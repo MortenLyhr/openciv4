@@ -9,6 +9,9 @@
 #endif
 
 #include <SDL3/SDL_init.h>
+#ifdef __EMSCRIPTEN__
+#include <emscripten/emscripten.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -27,15 +30,20 @@ namespace oc4::render
 {
 	namespace
 	{
-#ifdef __APPLE__
-		struct MslShader
+#if defined(__APPLE__) || defined(__EMSCRIPTEN__)
+		// Metal and WebGPU: the same HLSL as text, translated ahead of time by tools/shaders/gen_msl.py and gen_wgsl.py.
+		struct TranslatedShader
 		{
 			const char* file;
 			const char* entry;
 			const char* source;
 		};
-		const MslShader kMslShaders[] = {
+		const TranslatedShader kTranslatedShaders[] = {
+#ifdef __APPLE__
 #include "MslShaders.inc"
+#else
+#include "WgslShaders.inc"
+#endif
 		};
 #endif
 #ifdef OC4_SPIRV_SHADERS
@@ -52,14 +60,14 @@ namespace oc4::render
 
 		bool useVulkan()
 		{
-#if !defined(_WIN32) && !defined(__APPLE__)
+#if !defined(_WIN32) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
 			return true; // Linux: Vulkan is the only GPU backend with shaders
 #else
 			const char* gpu = std::getenv("OC4_GPU");
 			return gpu && std::strcmp(gpu, "vulkan") == 0;
 #endif
 		}
-#elif !defined(_WIN32) && !defined(__APPLE__)
+#elif !defined(_WIN32) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
 #error "Linux draws through Vulkan only: configure with -DOC4_SPIRV_SHADERS=ON"
 #endif
 		constexpr char kShaderBody[] = R"hlsl(
@@ -467,6 +475,8 @@ float4 PSOverlay(Out p) : SV_Target
 #endif
 #ifdef __APPLE__
 		m_device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_MSL, debug, nullptr);
+#elif defined(__EMSCRIPTEN__)
+		m_device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_PRIVATE, debug, "webgpu"); // (WGSL text, src/render/webgpu)
 #elif defined(_WIN32)
 		m_device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_DXBC, debug, nullptr);
 #else
@@ -576,20 +586,23 @@ float4 PSOverlay(Out p) : SV_Target
 			return shader;
 		}
 #endif
-#ifdef __APPLE__
-		// Metal: the same HLSL, translated ahead of time by tools/shaders/gen_msl.py.
+#if defined(__APPLE__) || defined(__EMSCRIPTEN__)
 		(void)source;
-		const MslShader* msl = nullptr;
-		for (const MslShader& candidate : kMslShaders)
+		const TranslatedShader* translated = nullptr;
+		for (const TranslatedShader& candidate : kTranslatedShaders)
 			if (std::strcmp(candidate.file, name) == 0 && std::strcmp(candidate.entry, entry) == 0)
-				msl = &candidate;
-		if (!msl)
-			throw std::runtime_error(std::format("{} {}: no Metal translation (run tools/shaders/gen_msl.py)", name, entry));
+				translated = &candidate;
+		if (!translated)
+			throw std::runtime_error(std::format("{} {}: no translation (run tools/shaders/gen_msl.py or gen_wgsl.py)", name, entry));
 		SDL_GPUShaderCreateInfo ci{};
-		ci.code = reinterpret_cast<const Uint8*>(msl->source);
-		ci.code_size = std::strlen(msl->source);
+		ci.code = reinterpret_cast<const Uint8*>(translated->source);
+		ci.code_size = std::strlen(translated->source);
 		ci.entrypoint = entry;
+#ifdef __APPLE__
 		ci.format = SDL_GPU_SHADERFORMAT_MSL;
+#else
+		ci.format = SDL_GPU_SHADERFORMAT_PRIVATE;
+#endif
 #elif !defined(_WIN32)
 		(void)source;
 		SDL_GPUShaderCreateInfo ci{}; // (unreachable: useVulkan() is always true on Linux)
@@ -1385,6 +1398,11 @@ float4 PSOverlay(Out p) : SV_Target
 			SDL_BlitGPUTexture(cmd, &blit);
 		}
 		SDL_SubmitGPUCommandBuffer(cmd);
+#ifdef __EMSCRIPTEN__
+		// The browser shows the frame (and delivers input) only once the page's code returns to it: suspended here through JSPI.
+		if (m_window)
+			emscripten_sleep(0);
+#endif
 	}
 
 	std::vector<uint8_t> Renderer::readback(uint32_t& width, uint32_t& height)

@@ -169,7 +169,16 @@ set(SDL_STATIC ON CACHE BOOL "" FORCE)
 set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
 set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
+if(EMSCRIPTEN)
+	set(SDL_GPU_PRIVATE 1) # SDL's GPU API on WebGPU: src/render/webgpu is SDL's private driver
+endif()
 add_subdirectory("${OC4_SDL3_DIR}" "${CMAKE_BINARY_DIR}/SDL3" EXCLUDE_FROM_ALL)
+if(EMSCRIPTEN)
+	target_sources(SDL3-static PRIVATE src/render/webgpu/SDL_gpu_webgpu.c)
+	target_include_directories(SDL3-static PRIVATE "${OC4_SDL3_DIR}/src")
+	set_source_files_properties(src/render/webgpu/SDL_gpu_webgpu.c TARGET_DIRECTORY SDL3-static PROPERTIES COMPILE_OPTIONS --use-port=emdawnwebgpu)
+	target_link_options(SDL3-static INTERFACE --use-port=emdawnwebgpu)
+endif()
 
 # Glyphs: DirectWrite's on Windows, FreeType's elsewhere (and in its test on Windows).
 set(OC4_FREETYPE_DIR "${PROJECT_SOURCE_DIR}/external/freetype-2.13.3" CACHE PATH "FreeType source tree")
@@ -254,6 +263,14 @@ target_link_libraries(soundscan PRIVATE oc4_options oc4_audio)
 # ---------------------------------------------------------------- apps
 add_executable(nifview apps/nifview/main.cpp)
 target_link_libraries(nifview PRIVATE oc4_options oc4_render)
+if(EMSCRIPTEN)
+	# The browser (tools/wasm/shell.html); OC4_WASM_PRELOAD packs files into it, e.g. "<folder>@/civ4".
+	set(OC4_WASM_PRELOAD "" CACHE STRING "Files packed into the browser builds (emcc --preload-file)")
+	target_link_options(nifview PRIVATE -sENVIRONMENT=web,worker -sJSPI -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB
+		"--shell-file=${PROJECT_SOURCE_DIR}/tools/wasm/shell.html" $<$<BOOL:${OC4_WASM_PRELOAD}>:--preload-file=${OC4_WASM_PRELOAD}>)
+	set_target_properties(nifview PROPERTIES SUFFIX ".html")
+	set_property(TARGET nifview APPEND PROPERTY LINK_DEPENDS "${PROJECT_SOURCE_DIR}/tools/wasm/shell.html")
+endif()
 
 set_target_properties(oc4_core oc4_nif oc4_gfx oc4_scene oc4_anim oc4_media oc4_render oc4_audio PROPERTIES FOLDER "libs")
 set_target_properties(nifscan nifdump themedump animscan soundscan PROPERTIES FOLDER "tools")
