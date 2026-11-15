@@ -13,8 +13,15 @@ if(MSVC)
 	add_link_options($<$<CONFIG:Release>:/DEBUG:FULL> $<$<CONFIG:Release>:/OPT:REF> $<$<CONFIG:Release>:/OPT:ICF>)
 endif()
 
-if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8 AND NOT EMSCRIPTEN)
 	message(FATAL_ERROR "openciv4 is 64-bit only")
+endif()
+
+if(EMSCRIPTEN)
+	# WebAssembly: threads (TurnWorker, Net) and wasm's own exceptions everywhere; the game core is linked in statically.
+	add_compile_options(-pthread -fwasm-exceptions)
+	add_link_options(-pthread -fwasm-exceptions)
+	add_compile_definitions(_XM_NO_INTRINSICS_)
 endif()
 
 # Whole-program optimisation: the game core spends much of a turn in small accessors
@@ -53,7 +60,16 @@ set(OC4_CIV4_DIR "" CACHE PATH "Civilization IV: Beyond the Sword install root (
 # ---------------------------------------------------------------- game core (x64 port of the BtS SDK)
 set(OC4_GAMECORE_DIR "${PROJECT_SOURCE_DIR}/gamecore")
 include(gamecore/GameCore.cmake)
+if(EMSCRIPTEN)
+	# Python 2.7 from its sources; its headers staged where the game core's build looks for them.
+	add_subdirectory(tools/wasm/python27)
+	set(OC4_PYTHON27_DIR "${CMAKE_BINARY_DIR}/python27")
+	file(COPY "${OC4_CPYTHON27_SOURCE_DIR}/Include/" "${PROJECT_SOURCE_DIR}/tools/wasm/python27/pyconfig.h" DESTINATION "${OC4_PYTHON27_DIR}/include")
+endif()
 add_subdirectory(gamecore)
+if(EMSCRIPTEN)
+	set_property(TARGET oc4_python27 PROPERTY INTERFACE_LINK_LIBRARIES oc4_python27_wasm)
+endif()
 
 # Mod game cores ported to x64, built when their sources are there (they are not part of this
 # repository). Each lands in build/<preset>/mods/<name>, for the mod's Assets folder.
@@ -298,7 +314,13 @@ foreach(_py IN ITEMS oc4engine:kOc4EnginePy oc4screens:kOc4ScreensPy oc4menu:kOc
 endforeach()
 target_include_directories(oc4core PRIVATE apps/oc4core "${CMAKE_BINARY_DIR}/generated")
 target_link_libraries(oc4core PRIVATE CvGameCoreDLL oc4_core oc4_render oc4_audio oc4_zlib)
-if(NOT WIN32 AND NOT APPLE)
+if(EMSCRIPTEN)
+	target_include_directories(oc4core PRIVATE "${OC4_CPYTHON27_SOURCE_DIR}/Modules")
+	# Node: the install, the Python library and the working folder mounted from the host (tools/wasm/node-mounts.js).
+	target_link_options(oc4core PRIVATE -lnodefs.js "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/node-mounts.js"
+		-sENVIRONMENT=node -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB -sPTHREAD_POOL_SIZE=4 -sEXIT_RUNTIME=1
+		-sFORCE_FILESYSTEM=1)
+elseif(NOT WIN32 AND NOT APPLE)
 	# Linux: MD5 of saves through OpenSSL's libcrypto (BCrypt on Windows, CommonCrypto on macOS)
 	find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 	target_link_libraries(oc4core PRIVATE OpenSSL::Crypto)

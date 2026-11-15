@@ -8,6 +8,8 @@
 #include <bcrypt.h>
 #elif defined(__APPLE__)
 #include <CommonCrypto/CommonDigest.h>
+#elif defined(__EMSCRIPTEN__)
+#include <md5.h> // (CPython's, built into the interpreter)
 #else
 #include <openssl/evp.h>
 #endif
@@ -134,6 +136,11 @@ namespace oc4::host
 				sizeof hash);
 #elif defined(__APPLE__)
 			CC_MD5(data.data(), CC_LONG(data.size()), hash);
+#elif defined(__EMSCRIPTEN__)
+			md5_state_t state;
+			md5_init(&state);
+			md5_append(&state, reinterpret_cast<const md5_byte_t*>(data.data()), int(data.size()));
+			md5_finish(&state, hash);
 #else
 			unsigned int length = sizeof hash;
 			EVP_Digest(data.data(), data.size(), hash, &length, EVP_md5(), nullptr);

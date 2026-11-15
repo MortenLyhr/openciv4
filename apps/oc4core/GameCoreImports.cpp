@@ -16,10 +16,14 @@ namespace oc4::host
 	{
 		if (modAssets)
 			std::fprintf(stderr, "[oc4core] a mod's own game core is not loaded on this platform yet: running the vanilla one\n");
+#ifdef __EMSCRIPTEN__
+		return "CvGameCoreDLL (linked in)";
+#else
 		Dl_info info{};
 		if (!dladdr(reinterpret_cast<const void*>(&DLLPublishToPython), &info) || !info.dli_fname)
 			throw std::runtime_error("cannot locate the game core");
 		return info.dli_fname;
+#endif
 	}
 
 	void setGameCoreModulePaths(const std::filesystem::path&, const std::filesystem::path&) {}
