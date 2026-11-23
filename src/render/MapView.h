@@ -35,6 +35,10 @@ namespace oc4::render
 			// city bars on the map; the cities, signs and plots stay.
 			bool cityScreen = false;
 			bool globeBuildings = true; // the cities' models in the globe view (Globe View Buildings Disabled: none)
+			// The camera is in close over a battle (Combat Zoom): as the original, no unit's flag nor
+			// health bar anywhere on the map until it backs out (seen in Wine; without Combat Zoom
+			// only the fighters' plots lose theirs).
+			bool battleZoom = false;
 		};
 
 		MapView(Renderer& renderer, const AssetResolver& assets);
