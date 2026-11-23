@@ -6,6 +6,7 @@
 #include "AutoSaves.h"
 #include "Diplomacy.h"
 #include "FAStar.h"
+#include "GreatWall.h"
 #include "Interface.h"
 #include "PythonHost.h"
 #include "Text.h"
@@ -177,10 +178,30 @@ namespace oc4::host
 			return std::exchange(effects, {});
 		}
 		std::vector<Effect> effects;
-		// The Great Wall built or lost somewhere: whoever draws the map looks again.
-		void AddGreatWall(CvCity*) override { ++greatWallVersion; }
-		void RemoveGreatWall(CvCity*) override { ++greatWallVersion; }
+		// The Great Wall (GreatWall.h): asked for by the game core, laid at the engine's next
+		// update (layGreatWalls: before the map is next captured), along the borders
+		// as they are then, and kept as laid. (A scenario sets its cities' buildings before
+		// their borders are drawn: the original's wall follows the borders it starts with.)
+		void AddGreatWall(CvCity* city) override;
+		void RemoveGreatWall(CvCity* city) override;
+		// The walls of a new game (none) or of a loaded one (fromWonders: saves don't keep
+		// OpenCiv4's wall, so it is laid again for a city with the wonder).
+		void resetGreatWalls(std::vector<GreatWall> walls, bool fromWonders);
+		// On the game's thread, while the game core stands still. wonderCities: the cities
+		// with the wonder, game core plots (asked only for a save without walls).
+		void layGreatWalls(const std::function<std::vector<std::pair<int, int>>()>& wonderCities = {});
+		std::vector<GreatWall> greatWalls() const
+		{
+			std::lock_guard lock(greatWallMutex);
+			return m_greatWalls;
+		}
 		std::atomic<uint64_t> greatWallVersion = 1;
+	private:
+		mutable std::mutex greatWallMutex;
+		std::vector<GreatWall> m_greatWalls;
+		std::vector<std::pair<std::array<int, 2>, bool>> m_greatWallAsked; // city plot, built (or lost)
+		bool m_greatWallFromWonders = false;
+	public:
 		std::mutex marksMutex;
 		std::vector<PlotMark> marks;
 		std::vector<Sign> signs;
