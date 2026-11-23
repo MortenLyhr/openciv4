@@ -1804,6 +1804,9 @@ namespace oc4::render
 			renderer->beginFrame(camera, view->seenBounds() || !mapShown ? Vec3{ 0, 0, 0 } : Vec3{ 0.05f, 0.07f, 0.10f });
 			view->options.cityScreen = cityView;
 			view->options.battleZoom = battleView;
+			// (the main interface's action buttons, BottomButtonContainer in CvMainInterface.py:
+			// yResolution - 113 to the bottom)
+			view->options.bottomPanel = ui.active() && !cityView ? 113.0f : 0.0f;
 			if (mapShown)
 				view->draw();
 			else
