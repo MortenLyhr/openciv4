@@ -845,6 +845,18 @@ if _walls:
 	void Screens::setTextHeight(std::function<int(const std::string&, int, int)> height) { g_textHeight = std::move(height); }
 	void Screens::setTableRow(std::function<std::array<float, 4>(const std::string&)> row) { g_tableRow = std::move(row); }
 
+	void Screens::endGame()
+	{
+		try
+		{
+			py::module_::import("oc4screens").attr("endGame")();
+		}
+		catch (py::error_already_set& e)
+		{
+			printPythonError(e);
+		}
+	}
+
 	bool Screens::start(int width, int height)
 	{
 		try
