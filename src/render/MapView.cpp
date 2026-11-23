@@ -2898,8 +2898,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				return;
 			// A river piece's triangles where they lie on the map, and for each cell of a grid
 			// over them the triangles that reach into it (in their order): a point is tested
-			// against those only. (Every triangle for every point of every tree near a river
-			// took most of a second whenever an improvement or a road changed.)
+			// against those only.
 			struct RiverCells
 			{
 				std::vector<Vec3> corners; // (placed)
