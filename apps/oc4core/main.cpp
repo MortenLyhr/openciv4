@@ -1046,7 +1046,7 @@ namespace
 		// A game played by hand is saved as the original saves it, or openciv4's own way
 		// (AutoSaves.h, the options' OpenCiv4 tab); a scripted game is not.
 		if (opt.viewSeconds <= 0)
-			utility.engine().onAutoSave = [&session, &game, &engine = utility.engine()](bool initial) {
+			utility.engine().onAutoSave = [&session, &game, &ui, &engine = utility.engine()](bool initial) {
 				const host::AutoSaveSettings how = engine.autoSave.get();
 				const int turn = game.getGameTurn();
 				if (!host::autoSaveDue(how, turn, initial))
@@ -1062,6 +1062,10 @@ namespace
 					fs::create_directories(folder);
 					session.saveGame(path);
 					std::printf("  autosaved turn %d: %s\n", turn, utf8Path(path).c_str());
+					// (seen in Wine: "Autosaving..." among the event messages at the top whenever an
+					// autosave is written, the first one included; TXT_KEY_AUTOSAVING)
+					ui.addMessage(game.getActivePlayer(), true, -1, gDLL->getText("TXT_KEY_AUTOSAVING"), nullptr, MESSAGE_TYPE_DISPLAY_ONLY,
+						nullptr, NO_COLOR, -1, -1, false, false);
 				};
 				try
 				{
