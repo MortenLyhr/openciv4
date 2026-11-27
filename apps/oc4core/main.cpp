@@ -31,7 +31,7 @@
 // opens it, Esc closes it), or with --own-interface the window's simple one.
 // --keys are typed in on your turns then (letters and Space as keys, '^', '@' and '+' before
 // one hold Ctrl, Alt and Shift ('&' Cmd, as the option Mac keys has it), '>' ends the turn, '~' is Esc, "(x,y)" right clicks that plot,
-// "[x,y]" left clicks it ("+[x,y]" with Shift held: '^', '@' and '+' as for keys), "%u", "%d", "%l", "%r", "%e", "%t", "%b", "%h" and "%i" type an arrow, Return, Tab, Backspace, Home or Insert into the window ("^%l" with Ctrl held, as a game hotkey), "<x,y>" clicks that pixel of the window (a figure there: its unit), "<x,y:x2,y2>" drags from one to the other with the left button, "#n" picks the n-th button of the popup up (OK if it has none), a
+// "[x,y]" left clicks it ("+[x,y]" with Shift held: '^', '@' and '+' as for keys), "%u", "%d", "%l", "%r", "%e", "%t", "%b", "%h", "%i", "%," and "%." type an arrow, Return, Tab, Backspace, Home, Insert, comma or period into the window ("^%l" with Ctrl held, as a game hotkey), "<x,y>" clicks that pixel of the window (a figure there: its unit), "<x,y:x2,y2>" drags from one to the other with the left button, "#n" picks the n-th button of the popup up (OK if it has none), a
 // popup nothing answers gets its first, 'text' goes into its next edit box, "{Name}" or
 // "{Name/part}" clicks the interface's widget so named, "^{Name}" with Ctrl held, "?{Name}" rests
 // the mouse on it); a '|' before one types it at once, while the others move too; with
@@ -415,6 +415,8 @@ namespace
 		case 'x': return render::key::Escape; // (into the window: what holds the right button sees it first)
 		case 'h': return render::key::Home;
 		case 'i': return render::key::Insert;
+		case ',': return render::key::Comma;
+		case '.': return render::key::Period;
 		default: return 0;
 		}
 	}
@@ -1757,7 +1759,9 @@ namespace
 					for (CLLNode<IDInfo>* n = ui.headSelectionListNode(); n; n = ui.nextSelectionListNode(n))
 						selectedBeforeClick->push_back(n->m_data);
 				}
-				if (!click.right && (!click.onFigure || click.twice) && !opt.ownInterface && screens.active())
+				// (Shift with a left click is the plot's menu, a city's too: seen in Wine, backlog #113)
+				const bool plotMenu = !click.right && click.shift && !click.ctrl && !click.alt;
+				if (!click.right && (!plotMenu || click.onCityBar) && (!click.onFigure || click.twice) && !opt.ownInterface && screens.active())
 					if (CvCity* city = ownCity)
 					{
 						if (click.twice || utility.cityOneClick())
@@ -1799,7 +1803,7 @@ namespace
 							own = u;
 					// Shift with a left click: the plot's menu at the mouse (CvGame::startFlyoutMenu), the
 					// selection and the camera as they are (seen in Wine, backlog #113).
-					const bool menu = click.shift && !click.ctrl && !click.alt;
+					const bool menu = plotMenu;
 					if (menu)
 					{
 						const auto [mx, my] = window.mousePosition();
