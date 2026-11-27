@@ -1801,10 +1801,11 @@ namespace oc4::render
 			const GlobeShape g = globeShape();
 			renderer->setGlobe(g.x, g.y, g.radius, g.wrapWidth);
 			fitFov();
-			// (beyond the map: black as the ground not seen, until the team's map is centred)
+			// (beyond the map: black, as the original draws past a flat map's edge, before and after
+			// the team's map is centred)
 			// (a movie playing with the Movie Quality low: no map behind it, black, as the original)
 			const bool mapShown = !(lowMovieQuality && !movies.empty());
-			renderer->beginFrame(camera, view->seenBounds() || !mapShown ? Vec3{ 0, 0, 0 } : Vec3{ 0.05f, 0.07f, 0.10f });
+			renderer->beginFrame(camera, Vec3{ 0, 0, 0 });
 			view->options.cityScreen = cityView;
 			view->options.yields = cityView || layers.yields;
 			view->options.battleZoom = battleView;
