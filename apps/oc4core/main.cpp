@@ -54,6 +54,7 @@
 // script and lets the AI play N turns.
 
 #include "AutoEndTurn.h"
+#include "AutoSaveStem.h"
 #include "CrashHandler.h"
 #include "EngineClasses.h"
 #include "GameCoreImports.h"
@@ -1067,13 +1068,9 @@ namespace
 					if (how.openciv4)
 					{
 						// (Documents\My Games\openciv4\Saves\auto; the active civilization and the
-						// game's map seed in the name, one save in 25 turns kept for good)
+						// game's map in the name, AutoSaveStem.h; one save in 25 turns kept for good)
 						const fs::path folder = documents / L"My Games" / L"openciv4" / L"Saves" / L"auto";
-						std::wstring civ;
-						if (const PlayerTypes active = game.getActivePlayer(); active != NO_PLAYER)
-							for (const wchar_t c : std::wstring(GC.getInitCore().getCivShortDesc(active).GetCString()))
-								civ += std::iswalnum(c) ? c : L'_';
-						const std::wstring stem = std::format(L"AutoSave_{}_{:08X}", civ, GC.getInitCore().getMapRandSeed());
+						const std::wstring stem = host::autoSaveStem(game);
 						const fs::path path = folder / host::openciv4AutoSaveName(stem, how, turn);
 						save(folder, path);
 						if (host::openciv4KeepsForGood(how, turn))
