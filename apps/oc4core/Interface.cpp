@@ -1090,6 +1090,7 @@ namespace oc4::host
 		m_dirty.set();
 		m_show = INTERFACE_SHOW;
 		m_worldBuilder = false;
+		m_debugForWorldBuilder = false; // (the next game's core starts out of debug mode)
 		m_showBeforeWorldBuilder = INTERFACE_SHOW;
 		m_cities.clear();
 		m_citiesShown.clear();
