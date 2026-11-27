@@ -121,13 +121,14 @@ class _Widget(object):
 		'bars', 'lists', 'columns', 'rows', 'headers', 'iconw', 'iconh', 'items', 'selected', 'color', 'size', 'defw', 'defh', 'points',
 		'offset', 'extent', 'picked', 'hoffset', 'hextent', 'cells', 'sort', 'inset', 'maxChars',
 		'allowed', 'minimum', 'maximum', 'value', 'upright', 'fill', 'grow', 'grid', 'helpWidget',
-		'selectable')
+		'selectable', 'rowHeight')
 
 	def __init__(self, name, kind):
 		self.name = name
 		self.kind = kind
 		self.parent = None
 		self.mode = 'abs'      # abs / rel (to the parent) / flow (in the parent's layout)
+		self.rowHeight = 0     # a list box's rows, 0 for the usual
 		self.x = self.y = self.w = self.h = 0
 		self.z = 0.0
 		self.style = ''
@@ -1845,7 +1846,7 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 		# (a list box's text is in the theme's normal font, size 3: a row of BUG's military
 		# advisor's list is 25 high, a table's text size 2)
 		style = w.style or w.pstyle
-		rowHeight = _rowHeight(style, 3)
+		rowHeight = w.rowHeight or _rowHeight(style, 3)  # (the host's own lists set theirs: oc4flyout)
 		w.extent = len(items) * rowHeight
 		_tableInner(base, x, y, width, height or w.extent, box, style, w, out)
 		_scrolls(w, x, y, x + width, y + height if height else y + w.extent, s.id, rowHeight, out)
