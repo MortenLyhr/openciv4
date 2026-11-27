@@ -5,6 +5,7 @@
 #include "Net.h"
 #include "SaveFile.h"
 #include "core/FileUtil.h"
+#include "render/Input.h"
 
 #include <cstring>
 
@@ -421,6 +422,21 @@ namespace oc4::host
 			return;
 		}
 		CvPlayerAI::getPlayerNonInl(active).setOption(eOption, bValue);
+	}
+
+	bool Utility::altKey()
+	{
+		return m_alt || render::heldModifiers().alt;
+	}
+
+	bool Utility::shiftKey()
+	{
+		return m_shift || render::heldModifiers().shift;
+	}
+
+	bool Utility::ctrlKey()
+	{
+		return m_ctrl || render::heldModifiers().ctrl;
 	}
 
 	bool Utility::getPlayerOption(PlayerOptionTypes ePlayerOption)

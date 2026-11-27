@@ -1659,6 +1659,14 @@ namespace
 						ui.clearSelectionList();
 					continue;
 				}
+				// A mouse button on the map, heard by the scripts first, as the original's (they may take
+				// it: the event manager's cheats, Ctrl+Alt on a city, Ctrl+Shift on a plot).
+				if (!click.either && screens.active())
+				{
+					const auto [mx, my] = window.mousePosition();
+					if (screens.mouseEvent(click.right ? 3 : 1, mx, my, click.x, click.y, false, click.shift, click.ctrl, click.alt))
+						continue;
+				}
 				// The city screen up: the clicks are the game core's, as the original engine hands them
 				// over. A plot the city can work is worked or let go (CvCity::alterWorkingPlot: the
 				// city's own plot gives its citizens back to the governor); a right click takes away
