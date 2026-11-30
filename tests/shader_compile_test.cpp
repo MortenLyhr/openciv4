@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -27,21 +28,15 @@ namespace
 		std::ostringstream ss;
 		ss << file.rdbuf();
 		const std::string text = ss.str();
-		const size_t namePos = text.find(name);
-		if (namePos == std::string::npos)
-		{
-			std::printf("FAILED: %.*s not found in %s\n", int(name.size()), name.data(), relPath);
-			return {};
-		}
-		constexpr std::string_view kOpen = "R\"hlsl(";
+		const std::string marker = std::string(name) + "[] = R\"hlsl(";
 		constexpr std::string_view kClose = ")hlsl\"";
-		const size_t start = text.find(kOpen, namePos);
+		const size_t start = text.find(marker);
 		if (start == std::string::npos)
 		{
-			std::printf("FAILED: R\"hlsl( not found after %.*s in %s\n", int(name.size()), name.data(), relPath);
+			std::printf("FAILED: %s not found in %s\n", marker.c_str(), relPath);
 			return {};
 		}
-		const size_t bodyStart = start + kOpen.size();
+		const size_t bodyStart = start + marker.size();
 		const size_t end = text.find(kClose, bodyStart);
 		if (end == std::string::npos)
 		{
@@ -76,11 +71,18 @@ int main()
 {
 	const std::filesystem::path root(OC4_SOURCE_DIR);
 	const std::string frame = readLiteral(root, "src/render/Renderer.h", "kFrameConstantsHlsl");
-	const std::string model = frame + readLiteral(root, "src/render/Renderer.cpp", "kShaderBody");
+	const std::string modelBody = readLiteral(root, "src/render/Renderer.cpp", "kShaderBody");
 	const std::string overlay = readLiteral(root, "src/render/Renderer.cpp", "kOverlayHlsl");
-	const std::string terrain = frame + readLiteral(root, "src/render/MapView.cpp", "kTerrainHlsl");
-	const std::string water = frame + readLiteral(root, "src/render/MapView.cpp", "kWaterHlsl");
+	const std::string terrainBody = readLiteral(root, "src/render/MapView.cpp", "kTerrainHlsl");
+	const std::string waterBody = readLiteral(root, "src/render/MapView.cpp", "kWaterHlsl");
+	if (frame.empty() || modelBody.empty() || overlay.empty() || terrainBody.empty() || waterBody.empty())
+		return 1;
 
+	const std::string model = frame + modelBody;
+	const std::string terrain = frame + terrainBody;
+	const std::string water = frame + waterBody;
+
+	// Keep in sync with SOURCES / ENTRIES in tools/shaders/gen_msl.py.
 	struct Entry
 	{
 		const std::string* source;
