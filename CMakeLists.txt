@@ -435,6 +435,12 @@ if(WIN32)
 	target_link_libraries(text_layout_test PRIVATE oc4_options oc4_render)
 	add_test(NAME text_layout COMMAND text_layout_test)
 	set_target_properties(text_layout_test PROPERTIES FOLDER "tests")
+
+	add_executable(shader_compile_test tests/shader_compile_test.cpp)
+	target_compile_definitions(shader_compile_test PRIVATE OC4_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+	target_link_libraries(shader_compile_test PRIVATE oc4_options d3dcompiler)
+	add_test(NAME shader_compile COMMAND shader_compile_test)
+	set_target_properties(shader_compile_test PROPERTIES FOLDER "tests")
 endif()
 
 set_target_properties(nifview oc4core PROPERTIES FOLDER "apps")

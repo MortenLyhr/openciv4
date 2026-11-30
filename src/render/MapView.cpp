@@ -225,8 +225,8 @@ float fogAt(float2 p)
 		uint a = plotAt(cell + kCorner[k]).a;
 		known[k] = float2((a & 4) ? 1 : 0, (a & 8) ? 1 : 0);
 	}
-	float2 k = lerp(lerp(known[3], known[2], w.x), lerp(known[0], known[1], w.x), w.y);
-	return k.x * lerp(0.55, 1, k.y);
+	float2 v = lerp(lerp(known[3], known[2], w.x), lerp(known[0], known[1], w.x), w.y);
+	return v.x * lerp(0.55, 1, v.y);
 }
 
 float4 PSTerrain(PSIn i) : SV_Target
@@ -324,9 +324,9 @@ float4 PSTerrain(PSIn i) : SV_Target
 		// along its south and east edges).
 		int2 own = int2(floor(p));
 		float river = 2;
-		[unroll] for (int k = 0; k < 9; ++k)
+		[unroll] for (int r = 0; r < 9; ++r)
 		{
-			int2 q = own + int2(k % 3 - 1, k / 3 - 1);
+			int2 q = own + int2(r % 3 - 1, r / 3 - 1);
 			uint flags = plotAt(q).a;
 			if (flags & 16)
 				river = min(river, length(p - float2(clamp(p.x, q.x, q.x + 1), q.y)));
@@ -353,8 +353,8 @@ float4 PSTerrain(PSIn i) : SV_Target
 		// What the active team knows, blended between plot centres: black where it has not
 		// been, dimmed where it does not see now.
 		float2 w = smoothstep(0, 1, f);
-		float2 k = lerp(lerp(known[3], known[2], w.x), lerp(known[0], known[1], w.x), w.y);
-		color *= k.x * lerp(0.55, 1, k.y);
+		float2 v = lerp(lerp(known[3], known[2], w.x), lerp(known[0], known[1], w.x), w.y);
+		color *= v.x * lerp(0.55, 1, v.y);
 	}
 	return float4(color * distanceFog(i.drawn), 1);
 }
