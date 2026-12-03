@@ -263,6 +263,14 @@ namespace oc4::host
 			throw std::runtime_error("multiplayer: no socket");
 		DWORD v6only = 0; // (IPv4 players too)
 		setsockopt(s, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<const char*>(&v6only), sizeof(v6only));
+#ifndef _WIN32
+		// (the port again at once, though the links of a game just closed on it still wait out their
+		// end: a host that makes the game chosen in its room, or starts one again, listens again
+		// right after. Windows lets it be bound so already; its SO_REUSEADDR would let another
+		// program take it.)
+		int reuse = 1;
+		setsockopt(s, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&reuse), sizeof(reuse));
+#endif
 		sockaddr_in6 addr{};
 		addr.sin6_family = AF_INET6;
 		addr.sin6_port = htons(port);
