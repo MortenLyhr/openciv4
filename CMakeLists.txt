@@ -267,6 +267,7 @@ add_executable(oc4core
 	apps/oc4core/DataStream.cpp
 	apps/oc4core/Diplomacy.cpp
 	apps/oc4core/Net.cpp
+	apps/oc4core/PortMap.cpp
 	apps/oc4core/EngineClasses.cpp
 	apps/oc4core/FAStar.cpp
 	apps/oc4core/GameCoreImports.cpp
@@ -356,6 +357,12 @@ target_include_directories(key_nav_test PRIVATE src)
 target_link_libraries(key_nav_test PRIVATE oc4_options)
 add_test(NAME key_nav COMMAND key_nav_test)
 set_target_properties(key_nav_test PROPERTIES FOLDER "tests")
+
+add_executable(upnp_text_test tests/upnp_text_test.cpp)
+target_include_directories(upnp_text_test PRIVATE apps/oc4core)
+target_link_libraries(upnp_text_test PRIVATE oc4_options)
+add_test(NAME upnp_text COMMAND upnp_text_test)
+set_target_properties(upnp_text_test PROPERTIES FOLDER "tests")
 
 add_executable(new_game_settings_test tests/new_game_settings_test.cpp)
 target_include_directories(new_game_settings_test PRIVATE apps/oc4core)

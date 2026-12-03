@@ -56,6 +56,7 @@
 #include "GameFont.h"
 #include "GameSession.h"
 #include "Net.h"
+#include "PortMap.h"
 #include "MapCapture.h"
 #include "Profiler.h"
 #include "PythonHost.h"
@@ -2456,17 +2457,34 @@ int wmain(int argc, wchar_t** argv)
 					std::printf(" %d", h);
 				std::printf(")\n");
 				std::fflush(stdout);
+				// The way in from the Internet: the home router asked to open the port (until the
+				// program ends), and the address to give the others said.
+				static host::PortMap wayIn;
+				const host::PortMap::Result way = wayIn.open(static_cast<uint16_t>(played.hostPort));
+				const host::WayInText said = host::wayInText(way, played.hostPort, utility.getCurrentLanguage() == 1);
+				for (const std::string& line : said.lines)
+					std::printf("  multiplayer: %s\n", line.c_str());
+				std::fflush(stdout);
 				// (the window up and live meanwhile, saying who has come; closing it gives up)
 				if (!menuWindow && played.view)
 					menuWindow.emplace(assets, opt.viewWidth, opt.viewHeight, !opt.screenshot.empty());
+				if (menuWindow && !said.address.empty())
+					render::MapWindow::copyText(said.address);
+				std::vector<std::pair<std::string, float>> shown;
+				for (const std::string& line : said.lines)
+					shown.emplace_back(line, 1.0f);
 				net.acceptPlayers(int(humans.size()) - 1, [&](int joined) {
 					if (!menuWindow)
 						return true;
-					menuWindow->setStatus(std::format("multiplayer: waiting for the others on port {} ({} of {} here)", played.hostPort,
-						joined + 1, humans.size()));
+					menuWindow->setStatus(utility.getCurrentLanguage() == 1
+							? std::format("Multijoueur : en attente des autres joueurs ({} sur {} sont là)", joined + 1, humans.size())
+							: std::format("multiplayer: waiting for the others on port {} ({} of {} here)", played.hostPort, joined + 1, humans.size()));
+					menuWindow->setMessages(shown);
 					menuWindow->frame(0.1f);
 					return menuWindow->pump();
 				});
+				if (menuWindow)
+					menuWindow->setMessages({});
 				net.welcome(std::vector<int>(humans.begin() + 1, humans.end()), humans, readWholeFile(played.load));
 				session.setupMultiplayer(humans, int(mine));
 				net.start();
