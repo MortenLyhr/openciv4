@@ -7,6 +7,7 @@
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
+#include <cerrno>
 #include <cstring>
 #include <format>
 #include <map>
@@ -123,11 +124,25 @@ namespace oc4::host
 			}
 		};
 
+		// Whether a send or a receive that failed was only cut short by a signal (a child process
+		// that ended, say): with the timeouts set the system does not start it again by itself, off
+		// Windows, and it is no sign of a link gone.
+		bool interrupted()
+		{
+#ifdef _WIN32
+			return false;
+#else
+			return errno == EINTR;
+#endif
+		}
+
 		bool sendAll(SOCKET s, const char* data, size_t size)
 		{
 			while (size > 0)
 			{
 				const int n = ::send(s, data, int(std::min<size_t>(size, 1 << 20)), kSendFlags);
+				if (n < 0 && interrupted())
+					continue;
 				if (n <= 0)
 					return false;
 				data += n;
@@ -141,6 +156,8 @@ namespace oc4::host
 			while (size > 0)
 			{
 				const int n = ::recv(s, data, int(std::min<size_t>(size, 1 << 20)), 0);
+				if (n < 0 && interrupted())
+					continue;
 				if (n <= 0)
 					return false;
 				data += n;
