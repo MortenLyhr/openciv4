@@ -85,6 +85,13 @@ namespace oc4::host
 			const std::vector<std::pair<std::filesystem::path, std::string>>& saveFolders, const std::vector<std::string>& mods,
 			const std::string& message = {}, const std::string& page = {});
 		std::optional<MenuChoice> takeMenuChoice();
+		// A multiplayer game's dialog over the game (python/oc4net.py): "gone" (the host's: these
+		// seats' players are gone; its choices "continue" and "quit"), "await" (another player's:
+		// the same, without a choice), "hostlost" ("alone", "quit"), "hostquit" ("menu"),
+		// "rehost". The choice clicked, "" none yet.
+		void showNetDialog(const std::string& kind, const std::vector<int>& seats = {});
+		void closeNetDialog();
+		std::string takeNetChoice();
 		// The menu's waiting page (startMenu with the page "wait"), a multiplayer game's room: the
 		// host's ("host": the address to give, how many of the players are here) or a joining
 		// player's ("join"). Its Cancel is the menu's Exit choice.

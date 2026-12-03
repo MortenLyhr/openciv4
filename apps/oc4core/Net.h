@@ -16,6 +16,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -41,6 +42,20 @@ namespace oc4::host
 			Bytes save;
 		};
 
+		// What the host tells the players of the game itself, outside the frames.
+		enum class Notice : uint32_t
+		{
+			Waiting = 1, // the game stands still: these seats' players are gone, and awaited
+			Retired = 2, // these seats are the AI's from now on, the game goes on
+			HostQuit = 3, // the host saved the game and ended it
+			Rehost = 4,  // the host starts the game again from a save: join it again
+		};
+		struct Told
+		{
+			Notice what = Notice::Waiting;
+			std::vector<int> seats;
+		};
+
 		static Net& get();
 
 		bool active() const { return m_active; }
@@ -51,8 +66,10 @@ namespace oc4::host
 		void listen(uint16_t port);
 		void acceptPlayers(int count, const std::function<bool(int)>& waiting = {});
 		void welcome(const std::vector<int>& seats, const std::vector<int>& humans, const Bytes& save);
-		// A player who joins: the host's address ("name:port"), then the host's answer (blocking).
-		void join(const std::string& address);
+		// A player who joins: the host's address ("name:port") and the seat it had in this game
+		// before, if any (it gets it again when it is free), then the host's answer (blocking;
+		// "multiplayer: rehost" thrown when the host starts the game again instead: join again).
+		void join(const std::string& address, int wantedSeat = -1);
 		Welcome awaitWelcome();
 		// The frames begin (the host makes them from now on).
 		void start();
@@ -76,8 +93,17 @@ namespace oc4::host
 		bool inFrame() const { return m_inFrame; }
 		void setInFrame(bool in) { m_inFrame = in; }
 
-		// The host: players whose link broke, to be made AI players (in a frame of their own).
+		// The host: players whose link broke (the game is the host's to pause, or to give their
+		// seats to the AI in a frame of their own).
 		std::vector<int> takeLostSeats();
+		// The host: no frames while paused (every game stands still, the links kept alive).
+		void setPaused(bool paused) { m_paused = paused; }
+		bool paused() const { return m_paused; }
+		// The host, while a player is awaited: true once a player has come to the port again.
+		bool pollReturning();
+		// The host: tells every player; a player: what the host told, oldest first.
+		void notify(Notice what, const std::vector<int>& seats = {});
+		std::optional<Told> takeNotice();
 		// For the window's caption: the players, a game out of sync, a lost host.
 		std::string status() const;
 
@@ -101,6 +127,9 @@ namespace oc4::host
 		std::thread m_pinger;                    // every link told "still here" each second
 		std::atomic<bool> m_pinging = false;
 		std::atomic<bool> m_cancelJoin = false;
+		std::atomic<bool> m_paused = false;
+		std::deque<Told> m_notices;              // a player's: what the host told, not taken yet
+		bool m_rehost = false;                   // a player's: told to join again while it waited for the welcome
 
 		mutable std::mutex m_mutex;
 		std::vector<Bytes> m_pending;            // the host's: orders for the next frame

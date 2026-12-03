@@ -22,6 +22,7 @@
 #include "oc4menu_py.h"    // kOc4MenuPy: python/oc4menu.py
 #include "oc4turnlog_py.h" // kOc4TurnLogPy: python/oc4turnlog.py
 #include "oc4options_py.h" // kOc4OptionsPy: python/oc4options.py
+#include "oc4net_py.h"     // kOc4NetPy: python/oc4net.py
 #include "oc4wb_py.h"      // kOc4WbPy: python/oc4wb.py
 
 namespace py = pybind11;
@@ -140,7 +141,7 @@ namespace oc4::host
 		// oc4options the options screen's tab control and the player's profile (CyGTabCtrl, CyUserProfile).
 		registerScreenFunctions(utility);
 		for (const auto& [source, name] : { std::pair{ kOc4EnginePy, "oc4engine" }, std::pair{ kOc4ScreensPy, "oc4screens" }, std::pair{ kOc4MenuPy, "oc4menu" }, std::pair{ kOc4TurnLogPy, "oc4turnlog" },
-				 std::pair{ kOc4OptionsPy, "oc4options" }, std::pair{ kOc4WbPy, "oc4wb" } })
+				 std::pair{ kOc4OptionsPy, "oc4options" }, std::pair{ kOc4NetPy, "oc4net" }, std::pair{ kOc4WbPy, "oc4wb" } })
 		{
 			const std::string file = std::string(name) + ".py";
 			PyObject* code = Py_CompileString(reinterpret_cast<const char*>(source), file.c_str(), Py_file_input);

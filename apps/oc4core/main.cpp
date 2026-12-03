@@ -123,6 +123,7 @@ namespace
 	// What the program runs as next, when a game leaves for another (the game menu's load,
 	// its main menu): these options with the install's and the mod's of this run.
 	std::optional<std::vector<std::wstring>> g_relaunch;
+	fs::path multiplayerFolder(); // (where a multiplayer game's start is kept: below)
 
 	struct Options
 	{
@@ -164,6 +165,8 @@ namespace
 		int hostPort = 0;
 		int humans = 2;
 		std::string join;
+		int seat = -1; // (joining: the seat this player had in the game before, to get it again)
+		std::string menuJoin; // (the menu: joins the game at this address at once, from its waiting room)
 	};
 
 	fs::path exeFolder()
@@ -289,6 +292,13 @@ namespace
 				o.humans = std::max(2, std::stoi(next().wstring()));
 			else if (a == L"--join")
 				o.join = next().string();
+			else if (a == L"--seat")
+				o.seat = std::stoi(next().wstring());
+			else if (a == L"--menu-join")
+			{
+				o.menuJoin = next().string();
+				o.menu = true;
+			}
 			else if (a == L"--save")
 				o.save = next();
 			else if (a == L"--exec-first")
@@ -943,6 +953,11 @@ namespace
 		// said in a message; loading another game, the main menu and the way out leave this
 		// game: the program starts again for what comes next (Shift+F8: the quick save).
 		bool leave = false;
+		// (multiplayer: the seats whose players are gone and awaited, the host's, and how many of
+		// them its dialog names; the host lost and the player asked what to do)
+		std::vector<int> awaited;
+		bool hostLost = false;
+		size_t awaitedShown = 0;
 		const fs::path saves = documentsFolder() / L"My Games" / L"Beyond the Sword" / L"Saves" / L"single";
 		const auto saved = [&](const fs::path& path) {
 			try
@@ -1022,24 +1037,130 @@ namespace
 				window.askHelp();
 				captured = {};
 			}
-			// Multiplayer: a player whose link broke is an AI player from the next frame on; a lost
-			// host leaves this game to itself, the other humans played by the AI.
-			if (host::Net& net = host::Net::get(); net.active())
+			// Multiplayer, as the original when a link breaks: the game stands still and the players
+			// are told who is awaited. The host chooses to go on without the player (the AI takes
+			// its civilization) or to save and stop; if the player comes to the host's address
+			// again, the host starts the game again from a save and everyone joins it again. A
+			// player who has lost the host chooses to go on alone or to save and stop.
+			if (host::Net& net = host::Net::get(); net.active() || hostLost)
 			{
-				if (net.isHost())
-					for (const int seat : net.takeLostSeats())
-						utility.sendMakeAI(static_cast<PlayerTypes>(seat));
-				else if (net.status().ends_with("the host has left"))
+				const auto multiSave = [&](const wchar_t* name) {
+					const fs::path file = saves.parent_path() / L"multi" / name;
+					saved(file);
+					return file;
+				};
+				if (net.active() && net.isHost())
 				{
-					net.stop();
-					for (int p = 0; p < GC.getMAX_CIV_PLAYERS(); ++p)
-						if (p != game.getActivePlayer() && GC.getInitCore().getSlotStatus(static_cast<PlayerTypes>(p)) == SS_TAKEN)
+					for (const int seat : net.takeLostSeats())
+						awaited.push_back(seat);
+					if (awaited.size() != awaitedShown)
+					{
+						net.setPaused(true);
+						net.notify(host::Net::Notice::Waiting, awaited);
+						screens.showNetDialog("gone", awaited);
+						awaitedShown = awaited.size();
+					}
+					if (net.paused())
+					{
+						const std::string choice = screens.takeNetChoice();
+						if (net.pollReturning())
 						{
-							GC.getInitCore().setSlotStatus(static_cast<PlayerTypes>(p), SS_COMPUTER);
-							CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(p)).updateHuman();
+							// (everyone from the same file again, as a hosted game begins)
+							const fs::path file = multiplayerFolder() / L"host-start.CivBeyondSwordSave";
+							session.saveGame(file);
+							net.notify(host::Net::Notice::Rehost);
+							screens.showNetDialog("rehost");
+							g_relaunch = std::vector<std::wstring>{ L"--play", L"--host", std::to_wstring(opt.hostPort), L"--humans", std::to_wstring(opt.humans),
+								L"--load", file.wstring() };
+							leave = true;
 						}
-					ui.addMessage(game.getActivePlayer(), true, 8, L"The host has left: the other players are played by the AI now.", nullptr,
-						MESSAGE_TYPE_INFO, nullptr, NO_COLOR, -1, -1, false, false);
+						else if (choice == "continue")
+						{
+							multiSave(L"Multiplayer.CivBeyondSwordSave");
+							for (const int seat : awaited)
+								utility.sendMakeAI(static_cast<PlayerTypes>(seat));
+							net.notify(host::Net::Notice::Retired, awaited);
+							for (const int seat : awaited)
+								ui.addMessage(game.getActivePlayer(), true, 10,
+									gDLL->getText("TXT_KEY_CONN_UPDATE_RETIRED", CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(seat)).getName()), nullptr,
+									MESSAGE_TYPE_INFO, nullptr, NO_COLOR, -1, -1, false, false);
+							awaited.clear();
+							awaitedShown = 0;
+							screens.closeNetDialog();
+							net.setPaused(false);
+						}
+						else if (choice == "quit")
+						{
+							multiSave(L"Multiplayer.CivBeyondSwordSave");
+							net.notify(host::Net::Notice::HostQuit);
+							g_relaunch = std::vector<std::wstring>{ L"--menu", L"--menu-page", L"multi" };
+							leave = true;
+						}
+					}
+				}
+				else
+				{
+					for (;;)
+					{
+						const std::optional<host::Net::Told> told = net.active() ? net.takeNotice() : std::nullopt;
+						if (!told)
+							break;
+						switch (told->what)
+						{
+						case host::Net::Notice::Waiting:
+							screens.showNetDialog("await", told->seats);
+							break;
+						case host::Net::Notice::Retired:
+							screens.closeNetDialog();
+							for (const int seat : told->seats)
+								ui.addMessage(game.getActivePlayer(), true, 10,
+									gDLL->getText("TXT_KEY_CONN_UPDATE_RETIRED", CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(seat)).getName()), nullptr,
+									MESSAGE_TYPE_INFO, nullptr, NO_COLOR, -1, -1, false, false);
+							break;
+						case host::Net::Notice::HostQuit:
+							hostLost = true;
+							net.stop();
+							screens.showNetDialog("hostquit");
+							break;
+						case host::Net::Notice::Rehost:
+							// (the host starts the game again: joined again from the menu's waiting
+							// room, for the same seat)
+							hostLost = true;
+							screens.showNetDialog("rehost");
+							g_relaunch = std::vector<std::wstring>{ L"--menu-join", fs::path(opt.join).wstring(), L"--seat",
+								std::to_wstring(int(game.getActivePlayer())) };
+							leave = true;
+							break;
+						}
+					}
+					if (!hostLost && net.active() && net.status().ends_with("the host has left"))
+					{
+						hostLost = true;
+						net.stop();
+						screens.showNetDialog("hostlost");
+					}
+					if (hostLost && !leave)
+					{
+						const std::string choice = screens.takeNetChoice();
+						if (choice == "alone")
+						{
+							for (int p = 0; p < GC.getMAX_CIV_PLAYERS(); ++p)
+								if (p != game.getActivePlayer() && GC.getInitCore().getSlotStatus(static_cast<PlayerTypes>(p)) == SS_TAKEN)
+								{
+									GC.getInitCore().setSlotStatus(static_cast<PlayerTypes>(p), SS_COMPUTER);
+									CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(p)).updateHuman();
+								}
+							screens.closeNetDialog();
+							hostLost = false;
+						}
+						else if (choice == "quit" || choice == "menu")
+						{
+							if (choice == "quit")
+								multiSave(L"Multiplayer.CivBeyondSwordSave");
+							g_relaunch = std::vector<std::wstring>{ L"--menu", L"--menu-page", L"multi" };
+							leave = true;
+						}
+					}
 				}
 			}
 			bool changed = false;
@@ -2070,10 +2191,10 @@ namespace
 		std::chrono::steady_clock::time_point m_last = std::chrono::steady_clock::now();
 	};
 
-	// Joins the multiplayer game at an address, from the waiting room: true with the host's
-	// welcome; false when it cannot (why, for the player to read) or the player cancels (no why).
+	// Joins the multiplayer game at an address, from the waiting room (asking for the seat this
+	// player had in it before, if any): true with the host's welcome; false when it cannot (why, for the player to read) or the player cancels (no why).
 	bool joinFromRoom(const Options& opt, render::MapWindow& window, host::Utility& utility, const std::string& title, const std::string& address,
-		host::Net::Welcome& welcome, std::string& why)
+		int wantedSeat, host::Net::Welcome& welcome, std::string& why)
 	{
 		const bool french = utility.getCurrentLanguage() == 1;
 		WaitingRoom room(opt, window, utility, title);
@@ -2083,9 +2204,26 @@ namespace
 		std::thread joining([&] {
 			try
 			{
-				net.join(address);
-				stage = 1;
-				welcome = net.awaitWelcome();
+				// (a host that starts its game again from a save, for a player who came back, says
+				// so: it is joined again once it is up)
+				for (;;)
+				{
+					net.join(address, wantedSeat);
+					stage = 1;
+					try
+					{
+						welcome = net.awaitWelcome();
+						break;
+					}
+					catch (const std::runtime_error& e)
+					{
+						net.stop();
+						if (std::string_view(e.what()).find("rehost") == std::string_view::npos)
+							throw;
+						stage = 0;
+						std::this_thread::sleep_for(std::chrono::seconds(2));
+					}
+				}
 				stage = 2;
 			}
 			catch (const std::exception& e)
@@ -2442,9 +2580,23 @@ int wmain(int argc, wchar_t** argv)
 				// (a save that cannot be played here: the menu again, saying why)
 				std::string message;
 				Options menuOpt = opt;
+				std::string autoJoin = opt.menuJoin;
+				int wantedSeat = opt.seat;
 				for (;;)
 				{
-					const auto choice = runMenu(menuOpt, *menuWindow, utility, title, maps, otherMods, played.viewKeys, message);
+					// (a game to join at once: one this player was in, started again by its host)
+					std::optional<host::MenuChoice> choice;
+					if (!autoJoin.empty())
+					{
+						choice.emplace();
+						choice->kind = host::MenuChoice::Kind::Join;
+						choice->join = std::exchange(autoJoin, {});
+					}
+					else
+					{
+						wantedSeat = -1;
+						choice = runMenu(menuOpt, *menuWindow, utility, title, maps, otherMods, played.viewKeys, message);
+					}
 					if (!choice || choice->kind == host::MenuChoice::Kind::Exit)
 					{
 						std::printf("\nmenu: %s\n", choice ? "exit" : "closed");
@@ -2461,7 +2613,7 @@ int wmain(int argc, wchar_t** argv)
 						// cancels: the menu's multiplayer page again, saying why)
 						std::printf("\nmultiplayer: joining %s\n", choice->join.c_str());
 						message.clear();
-						if (joinFromRoom(opt, *menuWindow, utility, title, choice->join, joined, message))
+						if (joinFromRoom(opt, *menuWindow, utility, title, choice->join, wantedSeat, joined, message))
 						{
 							played.join = choice->join;
 							haveJoined = true;
@@ -2530,8 +2682,24 @@ int wmain(int argc, wchar_t** argv)
 				if (!haveJoined)
 				{
 					std::printf("\nmultiplayer: joining %s\n", played.join.c_str());
-					host::Net::get().join(played.join);
-					joined = host::Net::get().awaitWelcome();
+					// (the host may be starting the game again from a save, for a player who came
+					// back: it says so, and is joined again once it is up)
+					for (;;)
+					{
+						host::Net::get().join(played.join, played.seat);
+						try
+						{
+							joined = host::Net::get().awaitWelcome();
+							break;
+						}
+						catch (const std::runtime_error& e)
+						{
+							host::Net::get().stop();
+							if (std::string_view(e.what()).find("rehost") == std::string_view::npos)
+								throw;
+							std::this_thread::sleep_for(std::chrono::seconds(2));
+						}
+					}
 				}
 				const fs::path file = multiplayerFolder() / L"joined.CivBeyondSwordSave";
 				std::ofstream(file, std::ios::binary).write(reinterpret_cast<const char*>(joined.save.data()), std::streamsize(joined.save.size()));
