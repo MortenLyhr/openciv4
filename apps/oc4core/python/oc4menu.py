@@ -39,6 +39,15 @@ def _t(key, fallback):
 	return text if text and text != key else fallback
 
 
+def _own(english, french):
+	"""openciv4's own words, which the game's texts do not have: in French when the game is."""
+	try:
+		import oc4options
+		return french if oc4options._language() == 1 else english
+	except Exception:
+		return english
+
+
 def _u(s):
 	if isinstance(s, unicode):
 		return s
@@ -180,26 +189,66 @@ def _modsPage(screen, W, H):
 	_button(screen, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), x + 30, y + h - 64, 200)
 
 
+def _multiFile():
+	try:
+		import oc4host
+		path = oc4host.profile_path()
+	except Exception:
+		return ''
+	return os.path.join(os.path.dirname(path), 'multiplayer.json') if path else ''
+
+
+def _lastAddress():
+	"""The address last joined (multiplayer.json beside openciv4's profile), u'' before any."""
+	try:
+		import json
+		f = open(_multiFile(), 'rb')
+		try:
+			return _u(json.loads(f.read()).get('address', u''))
+		finally:
+			f.close()
+	except Exception:
+		return u''
+
+
+def _keepAddress(address):
+	try:
+		import json
+		f = open(_multiFile(), 'wb')
+		try:
+			f.write(json.dumps({'address': address}))
+		finally:
+			f.close()
+	except Exception:
+		pass
+
+
 def _multiPage(screen, W, H):
 	"""Multiplayer: host a new game or a saved one for a number of humans (the others join it,
-	port 2056), or join one at an address."""
-	w, h = 520, 380
+	port 2056; the host is told the address to give them), or join one at an address: the one
+	last joined, until another is typed or pasted."""
+	w, h = 560, 400
 	x, y = (W - w) / 2, (H - h) / 2
 	screen.addPanel('MenuMultiPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 	screen.setLabel('MenuMultiHeader', 'Background', u'<font=3b>' + _t('TXT_KEY_MAIN_MENU_MULTIPLAYER', u'Multiplayer') + u'</font>',
 		1 << 2, W / 2, y + 18, 0, _cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
-	screen.setLabel('MenuHumansLabel', 'Background', u'<font=2>Human players</font>', 1 << 0, x + 30, y + 68, 0,
+	screen.setLabel('MenuHumansLabel', 'Background', u'<font=2>' + _own(u'Human players', u'Joueurs humains') + u'</font>', 1 << 0, x + 30, y + 68, 0,
 		_cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 	screen.addDropDownBoxGFC('MenuHumans', x + w - 190, y + 64, 160, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, _cpe.FontTypes.GAME_FONT)
 	for n in range(2, 9):
 		screen.addPullDownString('MenuHumans', u'%d' % n, n - 2, n, n == _state.get('humans', 2))
-	_button(screen, 'MenuHostNew', u'Host a new game', x + 30, y + 110, w - 60)
-	_button(screen, 'MenuHostLoad', u'Host a saved game', x + 30, y + 162, w - 60)
-	screen.setLabel('MenuAddressLabel', 'Background', u'<font=2>Join the game at</font>', 1 << 0, x + 30, y + 232, 0,
-		_cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+	_button(screen, 'MenuHostNew', _own(u'Host a new game', u'H\xe9berger une nouvelle partie'), x + 30, y + 110, w - 60)
+	_button(screen, 'MenuHostLoad', _own(u'Host a saved game', u'H\xe9berger une partie sauvegard\xe9e'), x + 30, y + 162, w - 60)
+	screen.setLabel('MenuAddressLabel', 'Background', u'<font=2>' + _own(u'Join the game at', u"Rejoindre la partie \xe0 l'adresse") + u'</font>', 1 << 0,
+		x + 30, y + 232, 0, _cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 	screen.addEditBoxGFC('MenuAddress', x + w - 290, y + 226, 260, 30, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, _cpe.FontTypes.GAME_FONT)
-	screen.setEditBoxString('MenuAddress', _state.get('address', u'127.0.0.1:2056'))
-	_button(screen, 'MenuJoin', u'Join', x + w - 230, y + h - 64, 200)
+	if 'address' not in _state:
+		_state['address'] = _lastAddress()
+	screen.setEditBoxString('MenuAddress', _state['address'])
+	screen.setLabel('MenuAddressHint', 'Background', u'<font=1>' + _own(u'Click in the box: Ctrl+V pastes the address the host gave you.',
+		u"Clique dans la case : Ctrl+V colle l'adresse re\xe7ue de celui qui h\xe9berge.") + u'</font>', 1 << 0,
+		x + 30, y + 270, 0, _cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+	_button(screen, 'MenuJoin', _own(u'Join', u'Rejoindre'), x + w - 230, y + h - 64, 200)
 	_button(screen, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), x + 30, y + h - 64, 200)
 
 
@@ -999,6 +1048,7 @@ def handleInput(args):
 	elif function == 'MenuJoin':
 		_state['address'] = _u(screen.getEditBoxString('MenuAddress')).strip()
 		if _state['address']:
+			_keepAddress(_state['address'])
 			_state['choice'] = ('join', _state['address'].encode('utf-8'))
 		return 1
 	elif function == 'MenuBack':
