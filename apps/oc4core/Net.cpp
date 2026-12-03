@@ -182,7 +182,8 @@ namespace oc4::host
 				FD_ZERO(&ready);
 				FD_SET(SOCKET(m_listener), &ready);
 				timeval wait{ 0, 100000 };
-				if (::select(0, &ready, nullptr, nullptr, &wait) > 0)
+				// (the highest socket and one: Windows does not read it, the others wait on none without it)
+				if (::select(int(m_listener) + 1, &ready, nullptr, nullptr, &wait) > 0)
 					break;
 				if (waiting && !waiting(i))
 					throw std::runtime_error("multiplayer: the host gave up waiting for the others");
