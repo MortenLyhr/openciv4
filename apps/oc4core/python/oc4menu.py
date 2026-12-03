@@ -64,7 +64,8 @@ def _screen():
 def show(title, maps, folders, message='', page='', mods=()):
 	"""The menu up, on its first page: maps are the map scripts' module names, folders
 	(folder, label) pairs where saved games are; with a message (a choice that could not be
-	played) on the page given ('new', 'custom' or 'load'; else the load page), saying it."""
+	played) on the page given ('new', 'custom', 'load' or 'multi'; else the load page), saying it.
+	The page 'wait' is a multiplayer game's waiting room (setWaiting)."""
 	_state['title'] = _u(title)
 	_state['maps'] = sorted([_u(m) for m in maps], key=lambda m: m.lower())
 	_state['folders'] = [(_u(f), _u(l)) for f, l in folders]
@@ -72,7 +73,8 @@ def show(title, maps, folders, message='', page='', mods=()):
 	_state['choice'] = None
 	_state['lists'] = {}
 	_state['message'] = _u(message)
-	_state['page'] = page if page in ('new', 'custom', 'load') else 'load' if message else 'main'
+	_state['page'] = page if page in ('new', 'custom', 'load', 'multi', 'wait') else 'load' if message else 'main'
+	_state['up'] = True
 	_draw()
 
 
@@ -99,6 +101,10 @@ def takeChoice():
 
 
 def escape():
+	if _state['page'] == 'wait':
+		# (the waiting room's way out is its Cancel)
+		_state['choice'] = ('exit',)
+		return True
 	if _state['page'] != 'main':
 		_keepPicks()
 		_keepCustom()
@@ -128,7 +134,8 @@ def _draw():
 		_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 	screen.setLabel('MenuVersion', 'Background', u'<font=1>openciv4 - temporary menu</font>', 1 << 1, W - 12, H - 24, 0,
 		_cpe.FontTypes.SMALL_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
-	{'main': _mainPage, 'new': _newPage, 'custom': _customPage, 'load': _loadPage, 'multi': _multiPage, 'mods': _modsPage}[_state['page']](screen, W, H)
+	{'main': _mainPage, 'new': _newPage, 'custom': _customPage, 'load': _loadPage, 'multi': _multiPage, 'mods': _modsPage,
+		'wait': _waitPage}[_state['page']](screen, W, H)
 
 
 def _background():
@@ -248,8 +255,59 @@ def _multiPage(screen, W, H):
 	screen.setLabel('MenuAddressHint', 'Background', u'<font=1>' + _own(u'Click in the box: Ctrl+V pastes the address the host gave you.',
 		u"Clique dans la case : Ctrl+V colle l'adresse re\xe7ue de celui qui h\xe9berge.") + u'</font>', 1 << 0,
 		x + 30, y + 270, 0, _cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+	# (why the game could not be joined, a line or two)
+	for i, line in enumerate(_state['message'].split(u'\n')[:2] if _state['message'] else []):
+		screen.setLabel('MenuMultiMessage%d' % i, 'Background', u'<font=2><color=255,96,96>' + line + u'</color></font>', 1 << 2, W / 2,
+			y + 294 + 20 * i, 0, _cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 	_button(screen, 'MenuJoin', _own(u'Join', u'Rejoindre'), x + w - 230, y + h - 64, 200)
 	_button(screen, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), x + 30, y + h - 64, 200)
+
+
+# A multiplayer game's waiting room, while the players gather: the host's, with the address to
+# give the others and how many are here, or a joining player's, while it reaches the host and
+# until the host has everyone. The host (the program) says what it shows: setWaiting.
+
+def setWaiting(role, headline, lines, address, here, players):
+	room = {'role': _u(role), 'headline': _u(headline), 'lines': [_u(l) for l in lines], 'address': _u(address), 'here': int(here),
+		'players': int(players)}
+	was = _state.get('room') or {}
+	room['copied'] = was.get('copied', False) and was.get('address') == room['address']
+	if room != was:
+		_state['room'] = room
+		if _state['up'] and _state['page'] == 'wait':
+			_draw()
+
+
+def _waitPage(screen, W, H):
+	room = _state.get('room') or {'role': u'host', 'headline': u'', 'lines': [], 'address': u'', 'here': 0, 'players': 0, 'copied': False}
+	general = _cpe.WidgetTypes.WIDGET_GENERAL
+	w = 720
+	h = 250 + 24 * len(room['lines']) + (110 if room['address'] else 0)
+	x, y = (W - w) / 2, max(70, (H - h) / 2)
+	screen.addPanel('MenuWaitPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	screen.setLabel('MenuWaitHeader', 'Background', u'<font=3b>' + _t('TXT_KEY_MAIN_MENU_MULTIPLAYER', u'Multiplayer') + u'</font>',
+		1 << 2, W / 2, y + 18, 0, _cpe.FontTypes.TITLE_FONT, general, -1, -1)
+	at = y + 64
+	if room['role'] == u'host' and room['players'] > 0:
+		screen.setLabel('MenuWaitCount', 'Background', u'<font=3>' + _own(u'Waiting for the other players: %d of %d are here',
+			u'En attente des autres joueurs : %d sur %d sont l\xe0') % (room['here'], room['players']) + u'</font>', 1 << 2, W / 2, at, 0,
+			_cpe.FontTypes.GAME_FONT, general, -1, -1)
+		at += 46
+	if room['headline']:
+		screen.setLabel('MenuWaitHeadline', 'Background', u'<font=3>' + room['headline'] + u'</font>', 1 << 2, W / 2, at, 0,
+			_cpe.FontTypes.GAME_FONT, general, -1, -1)
+		at += 38
+	if room['address']:
+		screen.setLabel('MenuWaitAddress', 'Background', u'<font=4b><color=255,230,140>' + room['address'] + u'</color></font>', 1 << 2, W / 2, at, 0,
+			_cpe.FontTypes.TITLE_FONT, general, -1, -1)
+		at += 48
+		_button(screen, 'MenuWaitCopy', _own(u'Copied!', u'Copi\xe9e !') if room['copied'] else _own(u'Copy the address', u"Copier l'adresse"),
+			W / 2 - 150, at, 300)
+		at += 62
+	for i, line in enumerate(room['lines']):
+		screen.setLabel('MenuWaitLine%d' % i, 'Background', u'<font=2>' + line + u'</font>', 1 << 2, W / 2, at, 0, _cpe.FontTypes.GAME_FONT, general, -1, -1)
+		at += 24
+	_button(screen, 'MenuWaitCancel', _own(u'Cancel', u'Annuler'), W / 2 - 100, y + h - 62, 200)
 
 
 def _leaders():
@@ -1045,6 +1103,16 @@ def handleInput(args):
 		_state['humans'] = screen.getPullDownData('MenuHumans', screen.getSelectedPullDownID('MenuHumans'))
 		_state['host'] = max(2, _state['humans'])
 		_state['page'] = 'new' if function == 'MenuHostNew' else 'load'
+	elif function == 'MenuWaitCopy':
+		room = _state.get('room') or {}
+		try:
+			import oc4host
+			oc4host.copy_text(room.get('address', u'').encode('utf-8'))
+			room['copied'] = True
+		except Exception:
+			pass
+	elif function == 'MenuWaitCancel':
+		_state['choice'] = ('exit',)
 	elif function == 'MenuJoin':
 		_state['address'] = _u(screen.getEditBoxString('MenuAddress')).strip()
 		if _state['address']:

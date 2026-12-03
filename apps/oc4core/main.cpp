@@ -102,6 +102,7 @@ extern char** environ;
 #include <cctype>
 #include <chrono>
 #include <format>
+#include <future>
 #include <cstdio>
 #include <cwctype>
 #include <filesystem>
@@ -2005,6 +2006,121 @@ namespace
 		return choice;
 	}
 
+	// A multiplayer game's waiting room: the menu's waiting page in the window (the game's own
+	// look: its picture, a panel, buttons), live while the host waits for the others or a player
+	// for the host.
+	class WaitingRoom
+	{
+	public:
+		WaitingRoom(const Options& opt, render::MapWindow& window, host::Utility& utility, const std::string& title)
+			: m_window(window), m_utility(utility), m_screens(utility)
+		{
+			window.setPlaying(true); // (the keys are the page's)
+			window.setStatus({});
+			host::Screens::setTextWidth([&window](const std::string& markup, int font) { return window.textWidth(markup, font); });
+			host::Screens::setTextHeight([&window](const std::string& markup, int width, int font) { return window.textHeight(markup, width, font); });
+			window.setUiWheel([this](int x, int y, int delta) { return m_screens.wheel(x, y, delta); });
+			if (opt.uiScale >= 0)
+				utility.forceUiScale(opt.uiScale);
+			window.setUiScale(utility.uiScale());
+			window.setAntiAliasing(utility.antiAliasing());
+			window.setEffects(utility.effects());
+			if (!m_screens.startMenu(int(window.width()), int(window.height()), title, {}, {}, {}, {}, "wait"))
+				throw std::runtime_error("the waiting room did not start");
+		}
+		WaitingRoom(const WaitingRoom&) = delete;
+		WaitingRoom& operator=(const WaitingRoom&) = delete;
+		~WaitingRoom()
+		{
+			m_screens.closeMenu();
+			m_window.setUi({});
+			m_window.setUiWheel({});
+		}
+
+		// What it says: see host::Screens::setWaiting.
+		void set(const std::string& role, const std::string& headline, const std::vector<std::string>& lines = {}, const std::string& address = {},
+			int here = 0, int players = 0)
+		{
+			m_screens.setWaiting(role, headline, lines, address, here, players);
+		}
+
+		// One frame of it; false once the player cancels (its button, Esc) or closes the window.
+		bool frame()
+		{
+			if (!m_window.pump())
+				return false;
+			const auto now = std::chrono::steady_clock::now();
+			m_screens.frame(m_window, int(m_window.width()), int(m_window.height()));
+			m_screens.input(m_window);
+			for (const auto& k : m_window.takeKeys())
+				if (k.key == render::key::Escape)
+					m_screens.escape();
+			m_window.takeClicks(); // (no map under it)
+			const bool cancelled = m_screens.takeMenuChoice().has_value();
+			m_window.setFullscreen(m_utility.graphicOptionChosen(GC.getInfoTypeForString("GRAPHICOPTION_FULLSCREEN", true)));
+			m_window.frame(std::min(std::chrono::duration<float>(now - m_last).count(), 0.1f));
+			m_last = now;
+			return !cancelled;
+		}
+
+	private:
+		render::MapWindow& m_window;
+		host::Utility& m_utility;
+		host::Screens m_screens;
+		std::chrono::steady_clock::time_point m_last = std::chrono::steady_clock::now();
+	};
+
+	// Joins the multiplayer game at an address, from the waiting room: true with the host's
+	// welcome; false when it cannot (why, for the player to read) or the player cancels (no why).
+	bool joinFromRoom(const Options& opt, render::MapWindow& window, host::Utility& utility, const std::string& title, const std::string& address,
+		host::Net::Welcome& welcome, std::string& why)
+	{
+		const bool french = utility.getCurrentLanguage() == 1;
+		WaitingRoom room(opt, window, utility, title);
+		host::Net& net = host::Net::get();
+		std::atomic<int> stage = 0; // (1 linked, 2 welcomed, -1 failed)
+		std::string error;
+		std::thread joining([&] {
+			try
+			{
+				net.join(address);
+				stage = 1;
+				welcome = net.awaitWelcome();
+				stage = 2;
+			}
+			catch (const std::exception& e)
+			{
+				error = e.what();
+				stage = -1;
+			}
+		});
+		bool cancelled = false;
+		while (stage >= 0 && stage < 2 && !cancelled)
+		{
+			if (stage == 0)
+				room.set("join", french ? "Connexion à " + address + "…" : "Reaching " + address + "…");
+			else
+				room.set("join", french ? "Connecté. La partie commence dès que tous les joueurs sont là." : "Linked. The game starts once all the players are here.");
+			cancelled = !room.frame();
+			std::this_thread::sleep_for(std::chrono::milliseconds(16));
+		}
+		if (cancelled)
+			net.cancelJoin();
+		joining.join();
+		if (stage == 2 && !cancelled)
+			return true;
+		net.stop();
+		if (cancelled)
+			return false;
+		std::printf("  %s\n", error.c_str());
+		if (error.find("closed the link") != std::string::npos)
+			why = french ? "Celui qui héberge a fermé sa partie." : "The host closed its game.";
+		else
+			why = french ? "Impossible de joindre " + address + ".\nVérifie l'adresse, et que l'autre joueur attend bien dans sa partie."
+						 : "Cannot reach " + address + ".\nCheck the address, and that the other player is waiting in its game.";
+		return false;
+	}
+
 	// The map in a window while the AI plays, or rendered into a file.
 	void runMapView(const Options& opt, const AssetResolver& assets, host::GameSession& session, host::Utility& utility, render::MapWindow* menuWindow = nullptr)
 	{
@@ -2154,6 +2270,8 @@ int wmain(int argc, wchar_t** argv)
 			if (std::error_code ec; !fs::is_directory(*modDir / "Assets", ec))
 				throw std::runtime_error("the mod is not there: " + modDir->string() + " (no Assets folder); pass --mod <its folder>");
 		}
+		// (what the menu and the waiting room are titled: the mod played, or the game)
+		const std::string gameTitle = modDir ? utf8Path(modDir->filename()) : "Civilization IV: Beyond the Sword";
 		// A save of another mod (or of none) played here before: the program of that mod loads it.
 		const auto otherMod = [&](const fs::path& save) -> std::optional<KnownMod> {
 			const std::string folder = host::SaveFile::read(save).modFolder;
@@ -2299,6 +2417,8 @@ int wmain(int argc, wchar_t** argv)
 			});
 			// The menu first: what it chooses is played as with --play, in its window.
 			Options played = opt;
+			host::Net::Welcome joined; // (a multiplayer game joined: the host's welcome)
+			bool haveJoined = false;
 			std::optional<render::MapWindow> menuWindow;
 			if (opt.menu)
 			{
@@ -2312,7 +2432,7 @@ int wmain(int argc, wchar_t** argv)
 						if (e.is_regular_file() && lowerAscii(utf8Path(e.path().extension())) == ".py" && seen.insert(lowerAscii(utf8Path(e.path().stem()))).second)
 							maps.push_back(utf8Path(e.path().stem()));
 				}
-				const std::string title = modDir ? utf8Path(modDir->filename()) : "Civilization IV: Beyond the Sword";
+				const std::string& title = gameTitle;
 				rememberMod({ modFolder, opt.mod.value_or(fs::path()), thisProgram() });
 				const std::vector<KnownMod> mods = readKnownMods();
 				std::vector<std::string> otherMods;
@@ -2337,8 +2457,18 @@ int wmain(int argc, wchar_t** argv)
 					played.humans = std::max(2, choice->host);
 					if (choice->kind == host::MenuChoice::Kind::Join)
 					{
-						played.join = choice->join;
-						break;
+						// (from the waiting room; a host that cannot be reached, or a join the player
+						// cancels: the menu's multiplayer page again, saying why)
+						std::printf("\nmultiplayer: joining %s\n", choice->join.c_str());
+						message.clear();
+						if (joinFromRoom(opt, *menuWindow, utility, title, choice->join, joined, message))
+						{
+							played.join = choice->join;
+							haveJoined = true;
+							break;
+						}
+						menuOpt.menuPage = "multi";
+						continue;
 					}
 					if (choice->kind == host::MenuChoice::Kind::NewGame)
 					{
@@ -2395,12 +2525,14 @@ int wmain(int argc, wchar_t** argv)
 				}
 			}
 			// Joining a multiplayer game: the host's save, loaded as any other.
-			host::Net::Welcome joined;
 			if (!played.join.empty())
 			{
-				std::printf("\nmultiplayer: joining %s\n", played.join.c_str());
-				host::Net::get().join(played.join);
-				joined = host::Net::get().awaitWelcome();
+				if (!haveJoined)
+				{
+					std::printf("\nmultiplayer: joining %s\n", played.join.c_str());
+					host::Net::get().join(played.join);
+					joined = host::Net::get().awaitWelcome();
+				}
 				const fs::path file = multiplayerFolder() / L"joined.CivBeyondSwordSave";
 				std::ofstream(file, std::ios::binary).write(reinterpret_cast<const char*>(joined.save.data()), std::streamsize(joined.save.size()));
 				std::printf("  multiplayer: seat %d, %zu humans, the game %zu bytes\n", joined.seat, joined.humans.size(), joined.save.size());
@@ -2457,37 +2589,66 @@ int wmain(int argc, wchar_t** argv)
 					std::printf(" %d", h);
 				std::printf(")\n");
 				std::fflush(stdout);
+				// (the window up and live meanwhile, as the game's waiting room; cancelling it, or
+				// closing it, gives up: the menu again)
+				if (!menuWindow && played.view)
+					menuWindow.emplace(assets, opt.viewWidth, opt.viewHeight, !opt.screenshot.empty());
+				const bool french = utility.getCurrentLanguage() == 1;
+				std::optional<WaitingRoom> room;
+				if (menuWindow)
+					room.emplace(opt, *menuWindow, utility, gameTitle);
+				bool gaveUp = false;
 				// The way in from the Internet: the home router asked to open the port (until the
 				// program ends), and the address to give the others said.
 				static host::PortMap wayIn;
-				const host::PortMap::Result way = wayIn.open(static_cast<uint16_t>(played.hostPort));
-				const host::WayInText said = host::wayInText(way, played.hostPort, utility.getCurrentLanguage() == 1);
+				host::PortMap::Result way;
+				{
+					if (room)
+						room->set("host", french ? "Ouverture du passage dans ta box…" : "Asking your router to open the way in…");
+					auto asked = std::async(std::launch::async, [&] { return wayIn.open(static_cast<uint16_t>(played.hostPort)); });
+					while (room && !gaveUp && asked.wait_for(std::chrono::milliseconds(16)) != std::future_status::ready)
+						gaveUp = !room->frame();
+					way = asked.get();
+				}
+				const host::WayInText said = host::wayInText(way, played.hostPort, french);
+				std::printf("  multiplayer: %s%s%s\n", said.headline.c_str(), said.address.empty() ? "" : ": ", said.address.c_str());
 				for (const std::string& line : said.lines)
 					std::printf("  multiplayer: %s\n", line.c_str());
 				std::fflush(stdout);
-				// (the window up and live meanwhile, saying who has come; closing it gives up)
-				if (!menuWindow && played.view)
-					menuWindow.emplace(assets, opt.viewWidth, opt.viewHeight, !opt.screenshot.empty());
-				if (menuWindow && !said.address.empty())
+				if (room && !said.address.empty())
 					render::MapWindow::copyText(said.address);
-				std::vector<std::pair<std::string, float>> shown;
-				for (const std::string& line : said.lines)
-					shown.emplace_back(line, 1.0f);
-				net.acceptPlayers(int(humans.size()) - 1, [&](int joined) {
-					if (!menuWindow)
-						return true;
-					menuWindow->setStatus(utility.getCurrentLanguage() == 1
-							? std::format("Multijoueur : en attente des autres joueurs ({} sur {} sont là)", joined + 1, humans.size())
-							: std::format("multiplayer: waiting for the others on port {} ({} of {} here)", played.hostPort, joined + 1, humans.size()));
-					menuWindow->setMessages(shown);
-					menuWindow->frame(0.1f);
-					return menuWindow->pump();
-				});
-				if (menuWindow)
-					menuWindow->setMessages({});
-				net.welcome(std::vector<int>(humans.begin() + 1, humans.end()), humans, readWholeFile(played.load));
-				session.setupMultiplayer(humans, int(mine));
-				net.start();
+				if (!gaveUp)
+					try
+					{
+						net.acceptPlayers(int(humans.size()) - 1, [&](int joined) {
+							if (!room)
+								return true;
+							room->set("host", said.headline, said.lines, said.address, joined + 1, int(humans.size()));
+							gaveUp = !room->frame();
+							return !gaveUp;
+						});
+					}
+					catch (const std::exception&)
+					{
+						if (!gaveUp)
+							throw;
+					}
+				room.reset();
+				if (gaveUp)
+				{
+					// (the menu again, on its multiplayer page)
+					std::printf("  multiplayer: the host gave up waiting for the others\n");
+					wayIn.close();
+					net.stop();
+					g_relaunch = std::vector<std::wstring>{ L"--menu", L"--menu-page", L"multi" };
+					played.view = false;
+				}
+				else
+				{
+					net.welcome(std::vector<int>(humans.begin() + 1, humans.end()), humans, readWholeFile(played.load));
+					session.setupMultiplayer(humans, int(mine));
+					net.start();
+				}
 			}
 			else if (!played.join.empty())
 			{

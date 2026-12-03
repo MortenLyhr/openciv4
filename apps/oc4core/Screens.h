@@ -85,6 +85,11 @@ namespace oc4::host
 			const std::vector<std::pair<std::filesystem::path, std::string>>& saveFolders, const std::vector<std::string>& mods,
 			const std::string& message = {}, const std::string& page = {});
 		std::optional<MenuChoice> takeMenuChoice();
+		// The menu's waiting page (startMenu with the page "wait"), a multiplayer game's room: the
+		// host's ("host": the address to give, how many of the players are here) or a joining
+		// player's ("join"). Its Cancel is the menu's Exit choice.
+		void setWaiting(const std::string& role, const std::string& headline, const std::vector<std::string>& lines, const std::string& address,
+			int here, int players);
 		void closeMenu();
 		// Every frame: the screens' update, their redraw when something is dirty, and what
 		// they draw for the window when it changed.

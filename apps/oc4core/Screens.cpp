@@ -265,6 +265,8 @@ namespace oc4::host
 			CoTaskMemFree(documents);
 			return path;
 		});
+		// (a text on the clipboard, for the player to paste elsewhere: a multiplayer game's address)
+		host.def("copy_text", [](const std::string& text) { render::MapWindow::copyText(text); });
 		// (the graphic options it has: the game core and the window ask the utility)
 		host.def("set_graphic_option", [&utility](int option, bool on) { utility.setGraphicOption(option, on); });
 		host.def("reset_graphic_options", [&utility] { utility.resetGraphicOptions(); });
@@ -769,6 +771,24 @@ if _walls:
 			m_active = m_menu = false;
 		}
 		return m_active;
+	}
+
+	void Screens::setWaiting(const std::string& role, const std::string& headline, const std::vector<std::string>& lines, const std::string& address,
+		int here, int players)
+	{
+		if (!m_menu)
+			return;
+		try
+		{
+			py::list more;
+			for (const std::string& line : lines)
+				more.append(py::bytes(line));
+			py::module_::import("oc4menu").attr("setWaiting")(py::bytes(role), py::bytes(headline), more, py::bytes(address), here, players);
+		}
+		catch (py::error_already_set& e)
+		{
+			printPythonError(e);
+		}
 	}
 
 	std::optional<MenuChoice> Screens::takeMenuChoice()

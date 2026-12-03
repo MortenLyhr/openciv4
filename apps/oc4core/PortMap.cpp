@@ -249,31 +249,33 @@ namespace oc4::host
 		if (way.mapped() && !way.behindAnother)
 		{
 			t.address = std::format("{}:{}", way.publicAddress, port);
-			t.lines.push_back(french ? std::format("Adresse à donner aux autres joueurs : {}", t.address) : std::format("The address to give the other players: {}", t.address));
-			t.lines.push_back(french ? "Elle est déjà copiée : colle-la dans un message. Eux cliquent sur Multijoueur, la collent (Ctrl+V), puis Rejoindre."
-									 : "It is copied already: paste it in a message. They click Multiplayer, paste it (Ctrl+V), then Join.");
+			t.headline = french ? "Donne cette adresse aux autres joueurs" : "Give this address to the other players";
+			t.lines.push_back(french ? "Elle est déjà copiée : colle-la dans un message pour eux." : "It is copied already: paste it in a message to them.");
+			t.lines.push_back(french ? "Eux cliquent sur Multijoueur, la collent avec Ctrl+V, puis cliquent sur Rejoindre."
+									 : "They click Multiplayer, paste it with Ctrl+V, then click Join.");
 			return t;
 		}
 		if (way.mapped())
 		{
-			const std::string its = way.publicAddress.empty() ? "?" : way.publicAddress;
-			t.lines.push_back(french ? std::format("Ta box a ouvert le passage, mais elle est elle-même derrière un autre réseau (son adresse : {}).", its)
-									 : std::format("Your router opened the way in, but it is itself behind another network (its address: {}).", its));
+			t.headline = french ? "Ta box est elle-même derrière un autre réseau" : "Your router is itself behind another network";
+			t.lines.push_back(french ? "Depuis Internet, les autres ne pourront sans doute pas te rejoindre." : "From the Internet, the others will probably not reach you.");
 		}
 		else if (way.why == PortMap::Why::NoRouter)
-			t.lines.push_back(french ? "Ta box n'a pas répondu : elle n'ouvre pas le passage toute seule (son réglage « UPnP » est éteint, ou il n'y a pas de box)."
-									 : "Your router did not answer: it does not open the way in by itself (its UPnP setting is off, or there is no router).");
+			t.headline = french ? "Ta box n'ouvre pas le passage toute seule" : "Your router does not open the way in by itself";
 		else
-			t.lines.push_back(french ? std::format("Ta box a refusé d'ouvrir le passage ({}).", way.detail)
-									 : std::format("Your router would not open the way in ({}).", way.detail));
+		{
+			t.headline = french ? "Ta box a refusé d'ouvrir le passage" : "Your router would not open the way in";
+			t.lines.push_back(std::format("({})", way.detail));
+		}
 		if (!local.empty())
 		{
 			t.address = local;
-			t.lines.push_back(french ? std::format("Dans ta maison, les autres joueurs peuvent rejoindre à l'adresse {} (elle est copiée).", local)
-									 : std::format("In your home, the other players can join at {} (it is copied).", local));
+			t.lines.push_back(french ? "Dans ta maison, les autres joueurs peuvent rejoindre à cette adresse (elle est copiée)."
+									 : "In your home, the other players can join at this address (it is copied).");
 		}
-		t.lines.push_back(french ? std::format("Depuis Internet : ouvre le port TCP {} dans les réglages de ta box, ou passe par un réseau privé comme Tailscale.", port)
-								 : std::format("From the Internet: open TCP port {} in your router's settings, or use a private network such as Tailscale.", port));
+		t.lines.push_back(french ? std::format("Depuis Internet : ouvre le port TCP {} dans les réglages de ta box,", port)
+								 : std::format("From the Internet: open TCP port {} in your router's settings,", port));
+		t.lines.push_back(french ? "ou passez par un réseau privé comme Tailscale." : "or use a private network such as Tailscale.");
 		return t;
 	}
 

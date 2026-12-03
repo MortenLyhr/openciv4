@@ -3,6 +3,7 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
@@ -13,6 +14,10 @@
 #include <map>
 #include <stdexcept>
 #include <utility>
+
+#ifndef _WIN32
+#include <fcntl.h>
+#endif
 
 #pragma comment(lib, "ws2_32.lib")
 
@@ -136,6 +141,44 @@ namespace oc4::host
 #endif
 		}
 
+		// A connect that gives up after so many milliseconds, or as soon as `cancel` is set (a
+		// plain one may wait minutes for a computer that does not answer).
+		bool connectWithin(SOCKET s, const sockaddr* to, int size, int milliseconds, const std::atomic<bool>& cancel)
+		{
+#ifdef _WIN32
+			u_long mode = 1;
+			ioctlsocket(s, FIONBIO, &mode);
+#else
+			const int flags = fcntl(s, F_GETFL, 0);
+			fcntl(s, F_SETFL, flags | O_NONBLOCK);
+#endif
+			::connect(s, to, size);
+			bool linked = false;
+			for (int waited = 0; waited < milliseconds && !cancel && !linked; waited += 200)
+			{
+				fd_set writable, failed;
+				FD_ZERO(&writable);
+				FD_ZERO(&failed);
+				FD_SET(s, &writable);
+				FD_SET(s, &failed);
+				timeval wait{ 0, 200000 };
+				if (::select(int(s) + 1, nullptr, &writable, &failed, &wait) <= 0)
+					continue;
+				int error = 0;
+				socklen_t length = sizeof(error);
+				linked = getsockopt(s, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&error), &length) == 0 && error == 0;
+				if (!linked)
+					break;
+			}
+#ifdef _WIN32
+			mode = 0;
+			ioctlsocket(s, FIONBIO, &mode);
+#else
+			fcntl(s, F_SETFL, flags);
+#endif
+			return linked;
+		}
+
 		bool sendAll(SOCKET s, const char* data, size_t size)
 		{
 			while (size > 0)
@@ -238,10 +281,23 @@ namespace oc4::host
 			std::printf("  multiplayer: waiting for player %d of %d\n", i + 2, count + 1);
 			for (;;)
 			{
+				// (a player who came and went again while the others are waited for: its place is
+				// free again; its link is kept aside until the end, the pings may still hold it)
+				{
+					std::lock_guard lock(m_mutex);
+					const auto gone = std::find_if(m_links.begin(), m_links.end(), [](const auto& link) { return !link->alive; });
+					if (gone != m_links.end())
+					{
+						std::printf("  multiplayer: a player left before the game began\n");
+						m_gone.push_back(std::move(*gone));
+						m_links.erase(gone);
+						--i;
+					}
+				}
 				fd_set ready;
 				FD_ZERO(&ready);
 				FD_SET(SOCKET(m_listener), &ready);
-				timeval wait{ 0, 100000 };
+				timeval wait{ 0, 20000 }; // (the window's frames between: often enough for its buttons)
 				// (the highest socket and one: Windows does not read it, the others wait on none without it)
 				if (::select(int(m_listener) + 1, &ready, nullptr, nullptr, &wait) > 0)
 					break;
@@ -300,16 +356,23 @@ namespace oc4::host
 		hints.ai_protocol = IPPROTO_TCP;
 		if (getaddrinfo(name.c_str(), port.c_str(), &hints, &found) != 0 || !found)
 			throw std::runtime_error("multiplayer: no such host " + address);
-		// (the host may still be loading its game: a minute of tries)
-		SOCKET s = INVALID_SOCKET;
-		for (int attempt = 0; attempt < 60 && s == INVALID_SOCKET; ++attempt)
 		{
-			if (attempt > 0)
-				std::this_thread::sleep_for(std::chrono::seconds(1));
-			for (addrinfo* a = found; a && s == INVALID_SOCKET; a = a->ai_next)
+			// (no welcome left from a join given up)
+			std::lock_guard lock(m_mutex);
+			m_welcomes.clear();
+		}
+		// (the host may still be loading its game: half a minute of tries, each given up after a few
+		// seconds, and all of them as soon as the player cancels: cancelJoin)
+		m_cancelJoin = false;
+		SOCKET s = INVALID_SOCKET;
+		for (int attempt = 0; attempt < 30 && s == INVALID_SOCKET && !m_cancelJoin; ++attempt)
+		{
+			for (int wait = 0; attempt > 0 && wait < 10 && !m_cancelJoin; ++wait)
+				std::this_thread::sleep_for(std::chrono::milliseconds(100));
+			for (addrinfo* a = found; a && s == INVALID_SOCKET && !m_cancelJoin; a = a->ai_next)
 			{
 				s = ::socket(a->ai_family, a->ai_socktype, a->ai_protocol);
-				if (s != INVALID_SOCKET && ::connect(s, a->ai_addr, int(a->ai_addrlen)) != 0)
+				if (s != INVALID_SOCKET && !connectWithin(s, a->ai_addr, int(a->ai_addrlen), 4000, m_cancelJoin))
 				{
 					closesocket(s);
 					s = INVALID_SOCKET;
@@ -317,6 +380,12 @@ namespace oc4::host
 			}
 		}
 		freeaddrinfo(found);
+		if (m_cancelJoin)
+		{
+			if (s != INVALID_SOCKET)
+				closesocket(s);
+			throw std::runtime_error("multiplayer: cancelled");
+		}
 		if (s == INVALID_SOCKET)
 			throw std::runtime_error("multiplayer: cannot reach " + address);
 		prepare(s);
@@ -331,6 +400,22 @@ namespace oc4::host
 		Link& host = *m_links.back();
 		host.reader = std::thread([this, &host] { readLoop(host); });
 		startPinging();
+	}
+
+	void Net::cancelJoin()
+	{
+		m_cancelJoin = true;
+		// (linked already and waiting to be welcomed: the link dropped, which awaitWelcome hears of)
+		std::vector<Link*> links;
+		{
+			std::lock_guard lock(m_mutex);
+			for (auto& link : m_links)
+				links.push_back(link.get());
+		}
+		for (Link* link : links)
+			lose(*link);
+		std::lock_guard lock(m_mutex);
+		g_welcomed.notify_all();
 	}
 
 	Net::Welcome Net::awaitWelcome()
@@ -379,6 +464,9 @@ namespace oc4::host
 			if (link->reader.joinable())
 				link->reader.join();
 		m_links.clear();
+		for (auto& link : m_gone)
+			closesocket(link->socket);
+		m_gone.clear();
 	}
 
 	void Net::readLoop(Link& link)

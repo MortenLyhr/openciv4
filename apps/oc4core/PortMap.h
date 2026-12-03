@@ -48,10 +48,11 @@ namespace oc4::host
 		uint16_t m_port = 0;
 	};
 
-	// What the host is told of its way in: lines to show (UTF-8, in French or in English), and
-	// the address to put on the clipboard for the others ("" none worth giving).
+	// What the host is told of its way in (UTF-8, in French or in English): a headline, the
+	// address to give the others ("" none worth giving), and lines saying more.
 	struct WayInText
 	{
+		std::string headline;
 		std::vector<std::string> lines;
 		std::string address;
 	};

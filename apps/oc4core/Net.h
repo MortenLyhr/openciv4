@@ -58,6 +58,9 @@ namespace oc4::host
 		void start();
 		// The others are gone (the host left, or this game ends): no more frames.
 		void stop();
+		// Gives up a join under way or a welcome waited for, from another thread: join or
+		// awaitWelcome then throws at once.
+		void cancelJoin();
 
 		// An order of this player: to the host, for the next frame.
 		void submit(Bytes command);
@@ -93,9 +96,11 @@ namespace oc4::host
 		std::atomic<bool> m_active = false, m_host = false, m_running = false, m_inFrame = false;
 		uintptr_t m_listener = ~uintptr_t(0);
 		std::vector<std::unique_ptr<Link>> m_links; // the host's: one per other player; a player's: the host
+		std::vector<std::unique_ptr<Link>> m_gone;  // the host's: players who left before the game began
 		std::thread m_producer;
 		std::thread m_pinger;                    // every link told "still here" each second
 		std::atomic<bool> m_pinging = false;
+		std::atomic<bool> m_cancelJoin = false;
 
 		mutable std::mutex m_mutex;
 		std::vector<Bytes> m_pending;            // the host's: orders for the next frame
