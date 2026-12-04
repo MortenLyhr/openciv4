@@ -1438,6 +1438,11 @@ if _walls:
 				// (a frame late now and then keeps the beat; a long stall starts it again)
 				m_nextMainUpdate = now - m_nextMainUpdate < kMainUpdate ? m_nextMainUpdate + kMainUpdate : now + kMainUpdate;
 				entry.attr("forceScreenUpdate")(py::make_tuple(m_mainId));
+				// The turn timer's time left, which the original engine draws itself
+				// (CvGameTextMgr::getTurnTimerText; nothing without the timer).
+				CvWString timer;
+				CvGameTextMgr::GetInstance().getTurnTimerText(timer);
+				screens.attr("setTurnTimer")(m_mainId, wide(std::wstring(timer.GetCString())));
 			}
 			// The turn log, as the game core asks for it.
 			switch (ui.turnLogRequest.exchange(Interface::TurnLog::None))

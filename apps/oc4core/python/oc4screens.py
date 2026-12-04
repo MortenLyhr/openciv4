@@ -3502,6 +3502,22 @@ for _name in ('CyGInterfaceScreen', 'CyInterface', 'CyGlobeLayerManager', 'CyAud
 	setattr(_cpe, _name, globals()[_name])
 
 # Profile options the interface asks every frame.
+def setTurnTimer(mainId, text):
+	"""The turn timer's time left over the main interface, as the original engine draws it: under
+	the top bar's middle (none: without the timer)."""
+	screen = CyGInterfaceScreen('MainInterface', int(mainId))
+	if not text:
+		if screen._s.get('OC4TurnTimer') is not None:
+			screen.deleteWidget('OC4TurnTimer')
+		return
+	label = u'<font=3>' + _text(text) + u'</font>'
+	w = screen._s.get('OC4TurnTimer')
+	if w is not None and getattr(w, 'text', None) == label:
+		return
+	screen.setLabel('OC4TurnTimer', 'Background', label, 1 << 2, screen.getXResolution() / 2, 52, -0.3, _cpe.FontTypes.GAME_FONT,
+		_cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+
+
 _cpe.CyUserProfile.isClockOn = lambda self: False
 _cpe.CyUserProfile.wasClockJustTurnedOn = lambda self: False
 _cpe.CyUserProfile.setClockJustTurnedOn = lambda self, b: None
