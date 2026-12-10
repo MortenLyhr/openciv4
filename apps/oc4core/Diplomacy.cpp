@@ -91,8 +91,10 @@ namespace oc4::host
 		}
 		if (active() || popupUp)
 			return false;
+		// (a leader's talk waits for the player's turn: one an AI starts in its own turn, after the
+		// player ended theirs, comes up when the player's next turn begins, as Wine shows it)
 		const PlayerTypes p = GC.getGame().getActivePlayer();
-		if (p == NO_PLAYER || playerOf(p).getDiplomacy().empty())
+		if (p == NO_PLAYER || !playerOf(p).isTurnActive() || playerOf(p).getDiplomacy().empty())
 			return false;
 		if (CvDiploParameters* params = playerOf(p).popFrontDiplomacy())
 		{

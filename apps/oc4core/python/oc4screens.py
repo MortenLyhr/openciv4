@@ -3445,9 +3445,17 @@ def diploShow():
 
 	# the answers, one under the other in the middle (gold under the mouse); they scroll when many
 	ay0, ay1 = fy(_FRAME_ANSWERS[0]) + 8, fy(_FRAME_ANSWERS[1])
-	screen.addScrollPanel('DiploAnswers', u'', cx + 8, ay0, CW - 16, ay1 - ay0, PanelStyles.PANEL_STYLE_EMPTY)
+	# (as wide as the frame: inside its 8 px margins 464 px, where Wine has some 460 for an answer)
+	screen.addScrollPanel('DiploAnswers', u'', cx, ay0, CW, ay1 - ay0, PanelStyles.PANEL_STYLE_EMPTY)
 	answers = []
-	step = 31
+	# (an answer wider than the panel wraps, its lines from x 583, 23 px into the frame, each
+	# further line 21 px lower, as Wine draws "I agree. We will convert to Confucianism immediately. (Convert
+	# Religion)" at 1600 x 900; one nearly as wide as the panel, "But of course... we now see the
+	# error of our ways. (Start Revolution)", 450 of 470 px, stays one line there)
+	step, lineStep, inset = 31, 21, 15
+	inner = CW - 16
+	room = inner - inset
+	y = 0
 	user = oc4host.diplo_user()
 	# (the highlighted answer, gold: on a new menu its last one, the way out; the mouse and the
 	# arrow keys move it, Enter takes it: seen in Wine)
@@ -3455,12 +3463,15 @@ def diploShow():
 	if menu != _diploSel[1] or not 0 <= _diploSel[0] < len(user):
 		_diploSel[:] = [len(user) - 1, menu]
 	for i, (comment, data1, data2, answer) in enumerate(user):
-		if i == _diploSel[0]:
-			answer = u'<color=255,230,153,255>' + answer + u'</color>'
-		text = u'<font=3>' + answer + u'</font>'
-		width = _textWidth(text, 3)
-		screen.setTextAt('DiploAnswer%d' % i, 'DiploAnswers', text, _FONT_LEFT, max(0, (CW - 16 - width) / 2), i * step, -0.1, FontTypes.GAME_FONT,
-			WidgetTypes.WIDGET_DIPLOMACY_RESPONSE, comment, i)
+		lines = _diploWrap(answer, room, inner)
+		for n, line in enumerate(lines):
+			if i == _diploSel[0]:
+				line = u'<color=255,230,153,255>' + line + u'</color>'
+			text = u'<font=3>' + line + u'</font>'
+			x = inset if len(lines) > 1 else max(0, (inner - _textWidth(text, 3)) / 2)
+			screen.setTextAt('DiploAnswer%d' % i if n == 0 else 'DiploAnswer%d_%d' % (i, n), 'DiploAnswers', text, _FONT_LEFT, x, y + n * lineStep, -0.1,
+				FontTypes.GAME_FONT, WidgetTypes.WIDGET_DIPLOMACY_RESPONSE, comment, i)
+		y += step + (len(lines) - 1) * lineStep
 		answers.append((comment, data1, data2))
 	_diplo['answers'] = answers
 
@@ -3572,9 +3583,32 @@ def _diploTrade():
 _diploAnswering = []
 
 
+def _diploWrap(answer, room, single):
+	"""An answer's lines: one if it is at most single wide, else whole words, each line at most
+	room wide."""
+	if _textWidth(u'<font=3>' + answer + u'</font>', 3) <= single:
+		return [answer]
+	lines, line = [], u''
+	for word in answer.split(u' '):
+		trial = line + u' ' + word if line else word
+		if line and _textWidth(u'<font=3>' + trial + u'</font>', 3) > room:
+			lines.append(line)
+			line = word
+		else:
+			line = trial
+	if line:
+		lines.append(line)
+	return lines
+
+
 def _diploAnswer(entry):
 	import CvDiplomacyInterface
 	_diploAnswering.append(False)
+	# (an answer ends the leader's own offer: renegotiating keeps its items on the table, but as
+	# the player's to propose, "Would you accept this deal?", not "We accept your offer."; seen in
+	# Wine after an AI cancelled a deal, "Care to negotiate?". CvDiplomacy.py sets the comment, and
+	# so the answers, before it calls showAllTrade; a counter-proposal sets the offer again)
+	oc4host.diplo_set_ai_offer(False)
 	try:
 		CvDiplomacyInterface.handleUserResponse(entry)
 	finally:
@@ -3589,10 +3623,11 @@ def diploClick(name, part, right=False, shift=False):
 	name = _str(name)
 	if right:
 		return
-	if name.startswith('DiploAnswer') and name[11:].isdigit():
+	# (a wrapped answer's further lines are "DiploAnswer<i>_<line>")
+	if name.startswith('DiploAnswer') and name[11:].split('_')[0].isdigit():
 		answers = _diplo.get('answers', [])
-		if int(name[11:]) < len(answers):
-			_diploAnswer(answers[int(name[11:])])
+		if int(name[11:].split('_')[0]) < len(answers):
+			_diploAnswer(answers[int(name[11:].split('_')[0])])
 		return
 	if name in ('DiploTheirClear', 'DiploOurClear'):
 		theirs = name == 'DiploTheirClear'
