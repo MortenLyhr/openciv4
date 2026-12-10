@@ -3085,6 +3085,11 @@ _diploAnswering = []
 def _diploAnswer(entry):
 	import CvDiplomacyInterface
 	_diploAnswering.append(False)
+	# (an answer ends the leader's own offer: renegotiating keeps its items on the table, but as
+	# the player's to propose, "Would you accept this deal?", not "We accept your offer."; seen in
+	# Wine after an AI cancelled a deal, "Care to negotiate?". CvDiplomacy.py sets the comment, and
+	# so the answers, before it calls showAllTrade; a counter-proposal sets the offer again)
+	oc4host.diplo_set_ai_offer(False)
 	try:
 		CvDiplomacyInterface.handleUserResponse(entry)
 	finally:
