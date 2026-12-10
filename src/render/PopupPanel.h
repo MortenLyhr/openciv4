@@ -53,12 +53,15 @@ namespace oc4::render
 		void answer(int item);
 		void choose(int item); // as a click on it
 		void moveChoice(int delta);
+		void spin(size_t item, int sign); // a spin box's arrow: its number a step up or down, kept in its bounds
 
 		ButtonArt& m_art;
 		Theme& m_theme;
 		bool m_skinsRead = false;
 		Theme::Skin m_glass, m_frame, m_tooltip; // the theme's window and tooltip (empty: our own look)
 		const Theme::Button* m_button = nullptr; // its standard button
+		const Theme::Button *m_spinUp = nullptr, *m_spinDown = nullptr; // a spin box's arrows
+		std::vector<std::pair<Rect, Rect>> m_spins; // per item: a spin box's up and down arrows where drawn (empty: none)
 		float m_headerSize = 22, m_textSize = 16, m_helpSize = 14; // its fonts
 		std::optional<MapWindow::PopupView> m_view;
 		std::vector<bool> m_checked; // per item: the radio button chosen, the checkbox ticked

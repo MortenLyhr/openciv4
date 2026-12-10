@@ -158,6 +158,7 @@ namespace oc4::render
 				std::string icon; // a DDS, or ",<file>,<atlas>,<column>,<row>" (64 pixel cells)
 				int group = 0;    // radio buttons and checkboxes
 				bool checked = false;
+				int spinStep = 0, spinMin = 0, spinMax = 0; // an edit box that is a spin box: its arrows' step, its bounds
 			};
 			uint64_t serial = 0; // another popup when it changes
 			std::string header;

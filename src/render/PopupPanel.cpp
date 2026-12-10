@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
+#include <tuple>
 #include <utility>
 
 namespace oc4::render
@@ -104,11 +106,33 @@ namespace oc4::render
 		hover(x, y);
 		if (m_answered)
 			return true;
+		for (size_t i = 0; i < m_spins.size(); ++i)
+			if (m_spins[i].first.contains(float(x), float(y)) || m_spins[i].second.contains(float(x), float(y)))
+			{
+				spin(i, m_spins[i].first.contains(float(x), float(y)) ? 1 : -1);
+				return true;
+			}
 		if (m_hoverOk)
 			answer(-1);
 		else if (m_hover >= 0)
 			choose(m_hover);
 		return true;
+	}
+
+	void PopupPanel::spin(size_t index, int sign)
+	{
+		const auto& item = m_view->items[index];
+		int value = item.spinMin;
+		try
+		{
+			value = std::stoi(m_edits[index]);
+		}
+		catch (...)
+		{
+		}
+		value = std::clamp(value + sign * item.spinStep, item.spinMin, item.spinMax);
+		m_edits[index] = std::to_wstring(value);
+		m_focus = int(index);
 	}
 
 	void PopupPanel::choose(int index)
@@ -197,6 +221,11 @@ namespace oc4::render
 			if (!text.empty())
 				text.pop_back();
 		}
+		else if (m_view->items[size_t(m_focus)].spinStep > 0) // (a spin box takes figures only)
+		{
+			if ((c >= L'0' && c <= L'9') || (c == L'-' && text.empty() && m_view->items[size_t(m_focus)].spinMin < 0))
+				text += c;
+		}
 		else if (c >= L' ' && c != 0x7F && text.size() < 256)
 			text += c;
 		return true;
@@ -230,6 +259,8 @@ namespace oc4::render
 			m_frame = m_theme.skin("SF_CtrlTheme_Civ4_Control_Window_NoTitleBar_InFrameBorder_Normal_Style", "GFC_CtrlTheme_Bitmap_Control_Border_Skin_Full_Default");
 			m_tooltip = m_theme.skin("GFC_Control_StandardToolTip_Style", "GFC_CtrlTheme_Bitmap_Control_ToolTip_Skin_Inner_Default");
 			m_button = m_theme.button("BUTTON_STYLE_STANDARD");
+			m_spinUp = m_theme.button("SF_CtrlTheme_Civ4_Control_SpinBox_UpButton_Style");
+			m_spinDown = m_theme.button("SF_CtrlTheme_Civ4_Control_SpinBox_DownButton_Style");
 			m_headerSize = m_theme.font(4).size;
 			m_textSize = m_theme.font(3).size;
 			m_helpSize = m_theme.font(2).size;
@@ -301,6 +332,7 @@ namespace oc4::render
 		m_scroll = std::clamp(m_scroll, 0.0f, m_scrollMax);
 		o.clip(m_list.x0, m_list.y0, m_list.x1, m_list.y1);
 		m_items.assign(items.size(), Rect{});
+		m_spins.assign(items.size(), {});
 		float iy = y - m_scroll;
 		const float rightEdge = x0 + w - kPadX - (m_scrollMax > 0 ? 10 : 0);
 		for (size_t i = 0; i < items.size(); ++i)
@@ -354,6 +386,38 @@ namespace oc4::render
 			{
 				// A box to type into, as the game's: dark, a light rim; the one with the focus shows where the text goes.
 				const bool focus = int(i) == m_focus;
+				if (item.spinStep > 0)
+				{
+					// A spin box, as the original's (the diplomacy gold, seen in Wine at 1600 x 900): 24
+					// high, as wide as its longest number needs (35 + 11 a figure, the World Builder's
+					// rule), the theme's up and down arrows 21 x 12 at its right.
+					const int figures = int(std::max(std::to_wstring(item.spinMin).size(), std::to_wstring(item.spinMax).size()));
+					const float bx1 = std::min(r.x1, r.x0 + 35 + 11 * float(figures)), ax0 = bx1 - 21;
+					const float by0 = r.y0 + 4, by1 = by0 + 24;
+					o.rect(r.x0, by0, ax0, by1, kEditFill, 0.95f, 2);
+					o.frame(r.x0, by0, ax0, by1, kEditRim, focus ? 0.95f : 0.6f, 2, 1);
+					o.text(m_edits[i] + (focus ? L"|" : L""), r.x0 + 6, by0 + (24 - m_textSize * 1.3f) / 2, m_textSize, kText);
+					const Rect up{ ax0, by0, bx1, by0 + 12 }, down{ ax0, by0 + 12, bx1, by1 };
+					m_spins[i] = { up, down };
+					const float mx = float(m_mouseX), my = float(m_mouseY);
+					for (const auto& [arrow, look, sign] : { std::tuple{ up, m_spinUp, 1.0f }, std::tuple{ down, m_spinDown, -1.0f } })
+					{
+						const size_t st = arrow.contains(mx, my) ? size_t(Theme::State::Rollover) : size_t(Theme::State::Default);
+						if (look && !look->skin[st].empty())
+							Theme::draw(o, look->skin[st], arrow.x0, arrow.y0, arrow.x1, arrow.y1);
+						else if (look && !look->skin[0].empty())
+							Theme::draw(o, look->skin[0], arrow.x0, arrow.y0, arrow.x1, arrow.y1);
+						else
+						{
+							// (without the theme: a small triangle)
+							const float cx = (arrow.x0 + arrow.x1) / 2, cy = (arrow.y0 + arrow.y1) / 2;
+							o.rect(arrow.x0, arrow.y0, arrow.x1, arrow.y1, kButton, 0.95f, 1);
+							o.line(cx - 3, cy + sign * 2, cx, cy - sign * 2, kText, 0.9f);
+							o.line(cx, cy - sign * 2, cx + 3, cy + sign * 2, kText, 0.9f);
+						}
+					}
+					break;
+				}
 				const float by0 = r.y0 + 4, by1 = by0 + 25;
 				o.rect(r.x0, by0, r.x1, by1, kEditFill, 0.95f, 3);
 				o.frame(r.x0, by0, r.x1, by1, kEditRim, focus ? 0.95f : 0.6f, 3, 1);

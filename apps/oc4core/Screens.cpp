@@ -579,6 +579,12 @@ namespace oc4::host
 				it.group = t[5].cast<int>();
 				it.checked = t[6].cast<bool>();
 				it.control = static_cast<Interface::Popup::Item::Control>(t[7].cast<int>());
+				if (t.size() > 10) // (a spin box: its step and bounds)
+				{
+					it.spinStep = t[8].cast<int>();
+					it.spinMin = t[9].cast<int>();
+					it.spinMax = t[10].cast<int>();
+				}
 			}
 			ui.queuePopup(std::move(p), front);
 		});

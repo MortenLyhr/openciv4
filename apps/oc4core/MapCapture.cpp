@@ -1592,6 +1592,9 @@ namespace oc4::host
 			out.icon = it.icon;
 			out.group = it.kind == Item::Kind::Radio ? int(it.control) * 1000 + it.group : it.group; // (a pulldown's group is not the radio buttons')
 			out.checked = it.checked;
+			out.spinStep = it.spinStep;
+			out.spinMin = it.spinMin;
+			out.spinMax = it.spinMax;
 			itemOf.push_back(int(i));
 		}
 		return v;

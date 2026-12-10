@@ -2683,6 +2683,8 @@ class CyPopup(object):
 		# (a box for its number, kept between the bounds)
 		self._spinners[int(iIndex)] = (int(iDefault), int(iMin), int(iMax))
 		self._add(_P_EDIT, u'%d' % int(iDefault), szHelpText, group=_SPIN_GROUPS + int(iIndex))
+		# (drawn as a spin box, its arrows stepping by iIncrement between the bounds)
+		self._items[-1].extend([max(1, int(iIncrement)), min(int(iMin), int(iMax)), max(int(iMin), int(iMax))])
 
 	# pulldowns and list boxes: their entries to choose from
 	def createPullDown(self, iGroup=0): pass

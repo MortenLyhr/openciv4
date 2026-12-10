@@ -132,6 +132,7 @@ namespace oc4::host
 				Control control = Control::RadioButtons;
 				CvWidgetDataStruct widget{ -1, -1, false, WIDGET_GENERAL };
 				bool checked = false; // checkbox; the radio item chosen
+				int spinStep = 0, spinMin = 0, spinMax = 0; // an edit box that is a spin box (CyPopup.createSpinBox): its step, bounds
 			};
 			CvPopupInfo* info = nullptr; // owned (deleted through its virtual destructor, in the DLL)
 			int python = -1;             // a script's popup: its number there
