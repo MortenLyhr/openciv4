@@ -94,6 +94,9 @@ namespace oc4::render
 
 		// The colour of the text's shadow (one pixel down and right) until changed again; black by default.
 		void setShadow(Color colour, float alpha) { m_shadow = colour; m_shadowAlpha = alpha; }
+		// Text drawn wider than its size by this factor (its letters' shapes stretched sideways,
+		// width() and text()'s widths too) until set back to 1.
+		void setTextStretch(float stretch) { m_stretch = stretch; }
 		void resetShadow() { setShadow({ 0, 0, 0 }, 0.8f); }
 		// The face for all text, and the pixel sizes of the markup's <font=0..4> (the theme's).
 		void setFonts(std::wstring family, const std::array<float, 5>& sizes);
@@ -158,6 +161,7 @@ namespace oc4::render
 		std::wstring m_family = L"Segoe UI";
 		Color m_shadow{ 0, 0, 0 };
 		float m_shadowAlpha = 0.8f;
+		float m_stretch = 1;
 		std::array<float, 5> m_sizes{ 10, 12, 14, 16, 22 };
 		std::map<std::tuple<std::wstring, int, bool, int, bool>, Layout> m_layouts;
 		uint64_t m_frame = 0;
