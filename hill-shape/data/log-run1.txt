@@ -1,0 +1,243 @@
+CAMERA-METHODS GetBasePitch GetBaseTurn GetCameraMovementSpeed GetCurrentPosition GetDefaultViewPortCenter GetDestinationPosition GetLookAt GetLookAtSpeed GetTargetDestination GetZoom JustLookAt JustLookAtPlot LookAt LookAtUnit MoveBaseTurnLeft MoveBaseTurnRight ReleaseLockedCamera ResetZoom SetBasePitch SetBaseTurn SetCameraMovementSpeed SetCurrentPosition SetDestinationPosition SetLookAtSpeed SetTargetDestination SetViewPortCenter SetZoom SimpleLookAt Translate ZoomIn ZoomOut isMoving setOrthoCamera  @0.03
+START 51 views, map 150x104, turn 0  @0.03
+UNITS player 0: 136; UNIT_AXEMAN x2, UNIT_INFANTRY x2, UNIT_MACEMAN x2, UNIT_MECHANIZED_INFANTRY x2, UNIT_MODERN_ARMOR x2, UNIT_RIFLEMAN x2, UNIT_SCOUT x1, UNIT_SETTLER x1, UNIT_SWORDSMAN x11, UNIT_WARRIOR x2, UNIT_WORKER x1  @0.03
+UNITS player 1: 2; UNIT_WARRIOR x1, UNIT_WORKER x1  @0.03
+ALLUNITS player 0 CIVILIZATION_ROME LEADER_JULIUS_CAESAR human 1 handicap HANDICAP_EMPEROR: cities 16; UNIT_AIRSHIP x1, UNIT_AMERICAN_NAVY_SEAL x1, UNIT_ARABIA_CAMELARCHER x1, UNIT_ARCHER x1, UNIT_ARTILLERY x1, UNIT_ARTIST x1, UNIT_ATTACK_SUBMARINE x1, UNIT_AT_INFANTRY x1, UNIT_AXEMAN x2, UNIT_AZTEC_JAGUAR x1, UNIT_BABYLON_BOWMAN x1, UNIT_BATTLESHIP x1, UNIT_BOMBER x1, UNIT_BUDDHIST_MISSIONARY x1, UNIT_BYZANTINE_CATAPHRACT x1, UNIT_CANNON x1, UNIT_CARAVEL x1, UNIT_CARRIER x1, UNIT_CARTHAGE_NUMIDIAN_CAVALRY x1, UNIT_CATAPULT x1, UNIT_CAVALRY x1, UNIT_CELTIC_GALLIC_WARRIOR x1, UNIT_CHARIOT x1, UNIT_CHINA_CHOKONU x1, UNIT_CHRISTIAN_MISSIONARY x1, UNIT_CONFUCIAN_MISSIONARY x1, UNIT_CROSSBOWMAN x1, UNIT_CUIRASSIER x1, UNIT_DESTROYER x1, UNIT_EGYPT_WARCHARIOT x1, UNIT_ENGINEER x1, UNIT_ENGLISH_REDCOAT x1, UNIT_ETHIOPIAN_OROMO_WARRIOR x1, UNIT_EXECUTIVE_1 x1, UNIT_EXECUTIVE_2 x1, UNIT_EXECUTIVE_3 x1, UNIT_EXECUTIVE_4 x1, UNIT_EXECUTIVE_5 x1, UNIT_EXECUTIVE_6 x1, UNIT_EXECUTIVE_7 x1, UNIT_EXPLORER x1, UNIT_FIGHTER x1, UNIT_FRENCH_MUSKETEER x1, UNIT_FRIGATE x1, UNIT_GALLEON x1, UNIT_GALLEY x1, UNIT_GERMAN_PANZER x1, UNIT_GREAT_GENERAL x1, UNIT_GREAT_SPY x1, UNIT_GREEK_PHALANX x1, UNIT_GRENADIER x1, UNIT_GUIDED_MISSILE x1, UNIT_GUNSHIP x1, UNIT_HINDU_MISSIONARY x1, UNIT_HOLY_ROMAN_LANDSKNECHT x1, UNIT_HORSE_ARCHER x1, UNIT_ICBM x1, UNIT_INCAN_QUECHUA x1, UNIT_INDIAN_FAST_WORKER x1, UNIT_INFANTRY x2, UNIT_IRONCLAD x1, UNIT_ISLAMIC_MISSIONARY x1, UNIT_JAPAN_SAMURAI x1, UNIT_JET_FIGHTER x1, UNIT_JEWISH_MISSIONARY x1, UNIT_KHMER_BALLISTA_ELEPHANT x1, UNIT_KNIGHT x1, UNIT_KOREAN_HWACHA x1, UNIT_LONGBOWMAN x1, UNIT_MACEMAN x2, UNIT_MACHINE_GUN x1, UNIT_MALI_SKIRMISHER x1, UNIT_MARINE x1, UNIT_MAYA_HOLKAN x1, UNIT_MECHANIZED_INFANTRY x2, UNIT_MERCHANT x1, UNIT_MISSILE_CRUISER x1, UNIT_MOBILE_ARTILLERY x1, UNIT_MOBILE_SAM x1, UNIT_MODERN_ARMOR x2, UNIT_MONGOL_KESHIK x1, UNIT_MUSKETMAN x1, UNIT_NATIVE_AMERICA_DOG_SOLDIER x1, UNIT_NETHERLANDS_OOSTINDIEVAARDER x1, UNIT_OTTOMAN_JANISSARY x1, UNIT_PARATROOPER x1, UNIT_PERSIA_IMMORTAL x1, UNIT_PIKEMAN x1, UNIT_PORTUGAL_CARRACK x1, UNIT_PRIVATEER x1, UNIT_PROPHET x1, UNIT_RIFLEMAN x2, UNIT_ROME_PRAETORIAN x1, UNIT_RUSSIA_COSSACK x1, UNIT_SAM_INFANTRY x1, UNIT_SCIENTIST x1, UNIT_SCOUT x1, UNIT_SETTLER x1, UNIT_SHIP_OF_THE_LINE x1, UNIT_SPANISH_CONQUISTADOR x1, UNIT_SPEARMAN x1, UNIT_SPY x1, UNIT_STEALTH_BOMBER x1, UNIT_STEALTH_DESTROYER x1, UNIT_SUBMARINE x1, UNIT_SUMERIAN_VULTURE x1, UNIT_SWORDSMAN x11, UNIT_TACTICAL_NUKE x1, UNIT_TANK x1, UNIT_TAOIST_MISSIONARY x1, UNIT_TRANSPORT x1, UNIT_TREBUCHET x1, UNIT_TRIREME x1, UNIT_VIKING_BESERKER x1, UNIT_WARRIOR x2, UNIT_WAR_ELEPHANT x1, UNIT_WORKBOAT x1, UNIT_WORKER x1, UNIT_ZULU_IMPI x1; techs 52 TECH_MYSTICISM TECH_MEDITATION TECH_POLYTHEISM TECH_PRIESTHOOD TECH_MONOTHEISM TECH_MONARCHY TECH_CODE_OF_LAWS TECH_FEUDALISM TECH_THEOLOGY TECH_CIVIL_SERVICE TECH_GUILDS TECH_DIVINE_RIGHT TECH_NATIONALISM TECH_CONSTITUTION TECH_CORPORATION TECH_FISHING TECH_THE_WHEEL TECH_AGRICULTURE TECH_POTTERY TECH_SAILING TECH_WRITING TECH_MATHEMATICS TECH_ALPHABET TECH_CALENDAR TECH_CURRENCY TECH_PAPER TECH_BANKING TECH_EDUCATION TECH_PRINTING_PRESS TECH_ECONOMICS TECH_ASTRONOMY TECH_CHEMISTRY TECH_SCIENTIFIC_METHOD TECH_PHYSICS TECH_ELECTRICITY TECH_HUNTING TECH_MINING TECH_MASONRY TECH_ANIMAL_HUSBANDRY TECH_BRONZE_WORKING TECH_IRON_WORKING TECH_METAL_CASTING TECH_COMPASS TECH_CONSTRUCTION TECH_MACHINERY TECH_ENGINEERING TECH_OPTICS TECH_GUNPOWDER TECH_REPLACEABLE_PARTS TECH_STEAM_POWER TECH_ASSEMBLY_LINE TECH_INDUSTRIALISM  @0.03
+ALLUNITS player 1 CIVILIZATION_VIKING LEADER_RAGNAR human 0 handicap HANDICAP_NOBLE: cities 1; UNIT_WARRIOR x1, UNIT_WORKER x1; techs 0   @0.03
+HANDICAP game HANDICAP_EMPEROR player 0 HANDICAP_EMPEROR player 1 HANDICAP_NOBLE gold 100000  @0.03
+MOVE _warmup 136 90  @33.14
+CAMERA _warmup target (11070.0 6930.0 64.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(11144.5 5085.7 1291.1) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(4465820032457769852874308714496.0 0.0 4295095214414228482949120.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(0.0 0.0 0.0) GetZoom=0.262769848108  @37.25
+READY _warmup 136 90 zoom 0.263 jpeg False  @37.25
+NEXT _warmup  @38.32
+ZLOG zlog-before.txt  @38.60
+SETUP shapes A-lone A2-lone B-pair-ew C-pair-ns D-diag-ne E-diag-nw F-2x2 H-row5 I-L J-3x3 K-plus P-peak Q-peak-hill  @42.00
+RAN C:\oc4shots\hs-setup.py  @42.00
+MOVE hs-setup 85 80  @42.00
+CAMERA hs-setup target (1890.0 5130.0 64.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(1964.5 3283.9 1293.1) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(13742188619382425008020622671872.0 303858159041278434624015433728.0 4157808181431408525312.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(77943279788689255698620651321425920.0 0.0 0.0) GetZoom=0.263000011444  @46.01
+READY hs-setup 85 80 zoom 0.263 jpeg False  @46.01
+NEXT hs-setup  @47.04
+ENGINE-METHODS addColoredPlot addColoredPlotAlt addLandmark addLandmarkPopup addSign clearAreaBorderPlots clearColoredPlots fillAreaBorderPlot fillAreaBorderPlotAlt getCityBillboardVisibility getCultureVisibility getNumSigns getSelectionCursorVisibility getSignByIndex getUnitFlagVisibility getUpdateRate isDirty isGlobeviewUp isNone reloadEffectInfos removeLandmark removeSign setCityBillboardVisibility setCultureVisibility setDirty setFogOfWar setSelectionCursorVisibility setUnitFlagVisibility setUpdateRate toggleGlobeview triggerEffect  @47.30
+MAP-METHODS calculatePathDistance erasePlots findBiggestArea findCity findSelectionGroup findWater getArea getBottomLatitude getClimate getCustomMapOption getGridHeight getGridWidth getIndexAfterLastArea getLandPlots getMapFractalFlags getMapScriptName getNextRiverID getNumAreas getNumBonuses getNumBonusesOnLand getNumCustomMapOptions getNumLandAreas getOwnedPlots getSeaLevel getTopLatitude getWorldSize incrementNextRiverID isNone isPlot isWrapX isWrapY numPlots plot plotByIndex plotNum plotX plotY pointToPlot rebuild recalculateAreas regenerateGameElements resetPathDistance sPlot sPlotByIndex setAllPlotTypes setRevealedPlots syncRandPlot updateFog updateMinOriginalStartDist updateMinimapColor updateVisibility  @47.30
+STEP 180.000 180.000 origin(10,10) (-11610.00 -7470.00 64.00)  @47.30
+CHECK 76,83 h point (270.00 5670.00 93.000) lookat (1890.00 5130.00 94.000) half-east 94.000 z777-in 94.000  @47.30
+CHECK 77,83 f point (450.00 5670.00 64.000) lookat (1890.00 5130.00 94.000) half-east 94.000 z777-in 94.000  @47.30
+CHECK 92,83 p point (3150.00 5670.00 175.000) lookat (1890.00 5130.00 94.000) half-east 94.000 z777-in 94.000  @47.30
+CHECK 89,82 h point (2610.00 5490.00 93.000) lookat (1890.00 5130.00 94.000) half-east 94.000 z777-in 94.000  @47.30
+CHECK 78,70 f point (630.00 3330.00 64.000) lookat (1890.00 5130.00 94.000) half-east 94.000 z777-in 94.000  @47.30
+CHECK 80,66 h point (990.00 2610.00 93.000) lookat (1890.00 5130.00 94.000) half-east 94.000 z777-in 94.000  @47.30
+CHECK 120,77 w point (8190.00 4590.00 49.500) lookat (1890.00 5130.00 94.000) half-east 94.000 z777-in 94.000  @47.30
+CHECK 10,10 f point (-11610.00 -7470.00 64.000) lookat (1890.00 5130.00 94.000) half-east 94.000 z777-in 94.000  @47.30
+ZLOG zlog-shapes.txt  @47.31
+RAN C:\oc4shots\hs-probe.py  @47.31
+MOVE hs-probe 85 80  @47.31
+CAMERA hs-probe target (1890.0 5130.0 64.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(1964.5 3283.9 1293.1) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(214721697177850390750322229248.0 66831914267902618894336.0 4157808181431408525312.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(77943279788689255698620651321425920.0 0.0 0.0) GetZoom=0.263000011444  @51.35
+READY hs-probe 85 80 zoom 0.263 jpeg False  @51.35
+NEXT hs-probe  @51.86
+PROBE probe-shapes8.txt 12337 points 0.2 s  @52.36
+RAN C:\oc4shots\hs-probe-field.py  @52.36
+MOVE hs-probe-field 85 80  @52.36
+CAMERA hs-probe-field target (1890.0 5130.0 64.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(1964.5 3283.9 1293.1) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(214721697177850390750322229248.0 66831914267902618894336.0 68887262562242338488320.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(51471514040427832410112.0 0.0 0.0) GetZoom=0.263000011444  @56.43
+READY hs-probe-field 85 80 zoom 0.263 jpeg False  @56.43
+NEXT hs-probe-field  @56.94
+PROBE probe-A-lone16.txt 1089 points 0.0 s  @57.22
+PROBE probe-F-2x216.txt 2401 points 0.0 s  @57.26
+PROBE probe-P-peak16.txt 1089 points 0.0 s  @57.29
+PROBE probe-A2-lone16.txt 1089 points 0.0 s  @57.31
+RAN C:\oc4shots\hs-probe-fine.py  @57.31
+MOVE hs-probe-fine 85 80  @57.31
+CAMERA hs-probe-fine target (1890.0 5130.0 64.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(1964.5 3283.9 1293.1) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(214721697177850390750322229248.0 66831914267902618894336.0 18058382557116455580682158080.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(264227966948617486336.0 215906350033743069948630007808.0 0.0) GetZoom=0.263000011444  @61.50
+READY hs-probe-fine 85 80 zoom 0.263 jpeg False  @61.50
+NEXT hs-probe-fine  @62.01
+PROBE probe-natural8.txt 25857 points 0.5 s  @62.78
+RAN C:\oc4shots\hs-probe-natural.py  @62.78
+MOVE hs-probe-natural 85 65  @62.78
+CAMERA hs-probe-natural target (1890.0 2430.0 64.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(1964.5 583.9 1293.1) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(214721697177850390750322229248.0 66831914267902618894336.0 71441737273806826297679906078720.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(1090195269845581311523160064.0 4157808181431408525312.0 77943279788689255698620651321425920.0) GetZoom=0.263000011444  @66.86
+READY hs-probe-natural 85 65 zoom 0.263 jpeg False  @66.86
+NEXT hs-probe-natural  @67.63
+MOVE sh-field-grid 85 80  @67.91
+CAMERA sh-field-grid target (1890.0 5130.0 64.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(1964.5 3283.8 1293.1) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(204724037385857194262528.0 17442955893063358087168.0 18315455137372446916608000.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(264227949356431441920.0 215906350033743069948630007808.0 0.0) GetZoom=0.263000011444  @71.96
+READY sh-field-grid 85 80 zoom 0.263 jpeg False  @71.96
+NEXT sh-field-grid  @72.72
+MOVE sh-field 85 80  @72.98
+CAMERA sh-field target (1890.0 5130.0 64.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(1964.5 3283.9 1293.1) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(204724037385857194262528.0 17442955893063358087168.0 4157808181431408525312.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(77943279788689255698620651321425920.0 0.0 0.0) GetZoom=0.263000011444  @77.07
+READY sh-field 85 80 zoom 0.263 jpeg False  @77.07
+NEXT sh-field  @77.83
+MOVE sh-A-grid 76 83  @78.09
+CAMERA sh-A-grid target (270.0 5670.0 93.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(337.6 4627.7 690.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(10.8 18315455137372446916608000.0 264227949356431441920.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(215906350033743069948630007808.0 0.0 0.0) GetZoom=0.15000000596  @82.20
+READY sh-A-grid 76 83 zoom 0.150 jpeg False  @82.20
+NEXT sh-A-grid  @82.97
+MOVE sh-A 76 83  @83.23
+CAMERA sh-A target (270.0 5670.0 93.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(337.6 4627.7 690.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(10.8 4157808181431408525312.0 77943279788689255698620651321425920.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(1.$ 0.0 0.0) GetZoom=0.15000000596  @87.34
+READY sh-A 76 83 zoom 0.150 jpeg False  @87.34
+NEXT sh-A  @88.10
+MOVE sh-B-grid 78 83  @88.36
+CAMERA sh-B-grid target (630.0 5670.0 93.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(697.6 4627.7 690.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(43.4 18315455137372446916608000.0 264227949356431441920.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(215906350033743069948630007808.0 0.0 0.0) GetZoom=0.15000000596  @92.56
+READY sh-B-grid 78 83 zoom 0.150 jpeg False  @92.56
+NEXT sh-B-grid  @93.07
+MOVE sh-B 78 83  @93.32
+CAMERA sh-B target (630.0 5670.0 93.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(697.6 4627.7 690.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(43.4 4157808181431408525312.0 77943279788689255698620651321425920.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(1.$ 0.0 0.0) GetZoom=0.15000000596  @97.33
+READY sh-B 78 83 zoom 0.150 jpeg False  @97.33
+NEXT sh-B  @97.84
+MOVE sh-C-grid 81 82  @98.10
+CAMERA sh-C-grid target (1170.0 5490.0 93.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(1237.6 4447.7 690.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(173.4 18315455137372446916608000.0 264227949356431441920.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(215906350033743069948630007808.0 0.0 0.0) GetZoom=0.15000000596  @102.30
+READY sh-C-grid 81 82 zoom 0.150 jpeg False  @102.31
+NEXT sh-C-grid  @103.08
+MOVE sh-C 81 82  @103.34
+CAMERA sh-C target (1170.0 5490.0 93.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(1237.6 4447.7 690.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(173.4 4157808181431408525312.0 77943279788689255698620651321425920.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(1.$ 0.0 0.0) GetZoom=0.15000000596  @107.54
+READY sh-C 81 82 zoom 0.150 jpeg False  @107.54
+NEXT sh-C  @108.04
+MOVE sh-D-grid 83 82  @108.31
+CAMERA sh-D-grid target (1530.0 5490.0 93.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(1597.6 4447.7 690.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(693.6 18315455137372446916608000.0 264227949356431441920.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(215906350033743069948630007808.0 0.0 0.0) GetZoom=0.15000000596  @112.42
+READY sh-D-grid 83 82 zoom 0.150 jpeg False  @112.42
+NEXT sh-D-grid  @113.19
+MOVE sh-D 83 82  @113.45
+CAMERA sh-D target (1530.0 5490.0 93.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(1597.6 4447.7 690.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(693.6 4157808181431408525312.0 77943279788689255698620651321425920.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(1.$ 0.0 0.0) GetZoom=0.15000000596  @117.61
+READY sh-D 83 82 zoom 0.150 jpeg False  @117.61
+NEXT sh-D  @118.40
+MOVE sh-E-grid 86 82  @118.66
+CAMERA sh-E-grid target (2070.0 5490.0 64.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(2137.6 4447.7 661.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(2774.5 18315455137372446916608000.0 264227949356431441920.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(215906350033743069948630007808.0 0.0 0.0) GetZoom=0.15000000596  @122.89
+READY sh-E-grid 86 82 zoom 0.150 jpeg False  @122.89
+NEXT sh-E-grid  @123.67
+MOVE sh-E 86 82  @123.95
+CAMERA sh-E target (2070.0 5490.0 64.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(2137.6 4447.7 661.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(2774.5 4157808181431408525312.0 77943279788689255698620651321425920.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(1.$ 0.0 0.0) GetZoom=0.15000000596  @128.00
+READY sh-E 86 82 zoom 0.150 jpeg False  @128.00
+NEXT sh-E  @128.78
+MOVE sh-F-grid 89 82  @129.04
+CAMERA sh-F-grid target (2610.0 5490.0 93.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(2677.6 4447.7 690.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(11098.1 18315455137372446916608000.0 264227949356431441920.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(215906350033743069948630007808.0 0.0 0.0) GetZoom=0.15000000596  @133.21
+READY sh-F-grid 89 82 zoom 0.150 jpeg False  @133.21
+NEXT sh-F-grid  @133.72
+MOVE sh-F 89 82  @133.98
+CAMERA sh-F target (2610.0 5490.0 93.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(2677.6 4447.7 690.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(11098.1 4157808181431408525312.0 77943279788689255698620651321425920.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(1.$ 0.0 0.0) GetZoom=0.15000000596  @138.05
+READY sh-F 89 82 zoom 0.150 jpeg False  @138.05
+NEXT sh-F  @138.82
+MOVE sh-P-grid 92 83  @139.08
+CAMERA sh-P-grid target (3150.0 5670.0 175.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(3217.6 4627.7 772.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(11637214208.0 18315455137372446916608000.0 264227949356431441920.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(215906350033743069948630007808.0 0.0 0.0) GetZoom=0.15000000596  @143.25
+READY sh-P-grid 92 83 zoom 0.150 jpeg False  @143.25
+NEXT sh-P-grid  @144.01
+MOVE sh-P 92 83  @144.27
+CAMERA sh-P target (3150.0 5670.0 175.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(3217.6 4627.7 772.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(11637214208.0 4157808181431408525312.0 77943279788689255698620651321425920.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(1.$ 0.0 0.0) GetZoom=0.15000000596  @148.41
+READY sh-P 92 83 zoom 0.150 jpeg False  @148.41
+NEXT sh-P  @149.17
+MOVE sh-A2-grid 94 83  @149.43
+CAMERA sh-A2-grid target (3510.0 5670.0 93.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(3577.6 4627.7 690.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(10.8 4578923203132000810915000745984.0 51471500529628950298624.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(0.0 0.0 0.0) GetZoom=0.15000000596  @153.53
+READY sh-A2-grid 94 83 zoom 0.150 jpeg False  @153.53
+NEXT sh-A2-grid  @154.30
+MOVE sh-A2 94 83  @154.57
+CAMERA sh-A2 target (3510.0 5670.0 93.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(3577.6 4627.7 690.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(10.8 264227069747129221120.0 215906350033743069948630007808.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(1.$ 0.0 0.0) GetZoom=0.15000000596  @158.71
+READY sh-A2 94 83 zoom 0.150 jpeg False  @158.71
+NEXT sh-A2  @159.49
+MOVE sh-H-grid 78 79  @159.75
+CAMERA sh-H-grid target (630.0 4950.0 93.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(697.6 3907.7 690.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(177569.8 18315455137372446916608000.0 264227949356431441920.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(215906350033743069948630007808.0 0.0 0.0) GetZoom=0.15000000596  @163.92
+READY sh-H-grid 78 79 zoom 0.150 jpeg False  @163.92
+NEXT sh-H-grid  @164.44
+MOVE sh-H 78 79  @164.70
+CAMERA sh-H target (630.0 4950.0 93.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(697.6 3907.7 690.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(177569.8 4157808181431408525312.0 77943279788689255698620651321425920.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(1.$ 0.0 0.0) GetZoom=0.15000000596  @168.94
+READY sh-H 78 79 zoom 0.150 jpeg False  @168.94
+NEXT sh-H  @169.71
+MOVE sh-I-grid 82 79  @169.97
+CAMERA sh-I-grid target (1350.0 4950.0 93.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(1417.6 3907.7 690.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(710279.2 18315455137372446916608000.0 264227949356431441920.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(215906350033743069948630007808.0 0.0 0.0) GetZoom=0.15000000596  @174.14
+READY sh-I-grid 82 79 zoom 0.150 jpeg False  @174.14
+NEXT sh-I-grid  @174.92
+MOVE sh-I 82 79  @175.19
+CAMERA sh-I target (1350.0 4950.0 93.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(1417.6 3907.7 690.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(710279.2 4157808181431408525312.0 77943279788689255698620651321425920.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(1.$ 0.0 0.0) GetZoom=0.15000000596  @179.39
+READY sh-I 82 79 zoom 0.150 jpeg False  @179.40
+NEXT sh-I  @179.91
+MOVE sh-K-grid 86 79  @180.16
+CAMERA sh-K-grid target (2070.0 4950.0 93.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(2137.6 3907.7 690.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(11364467.0 18315455137372446916608000.0 264227949356431441920.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(215906350033743069948630007808.0 0.0 0.0) GetZoom=0.15000000596  @184.35
+READY sh-K-grid 86 79 zoom 0.150 jpeg False  @184.35
+NEXT sh-K-grid  @185.12
+MOVE sh-K 86 79  @185.37
+CAMERA sh-K target (2070.0 4950.0 93.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(2137.6 3907.7 690.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(11364467.0 4157808181431408525312.0 77943279788689255698620651321425920.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(1.$ 0.0 0.0) GetZoom=0.15000000596  @189.53
+READY sh-K 86 79 zoom 0.150 jpeg False  @189.53
+NEXT sh-K  @190.05
+MOVE sh-J-grid 90 79  @190.31
+CAMERA sh-J-grid target (2790.0 4950.0 93.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(2857.6 3907.7 690.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(2841116.8 18315455137372446916608000.0 264227949356431441920.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(215906350033743069948630007808.0 0.0 0.0) GetZoom=0.15000000596  @194.40
+READY sh-J-grid 90 79 zoom 0.150 jpeg False  @194.40
+NEXT sh-J-grid  @195.18
+MOVE sh-J 90 79  @195.44
+CAMERA sh-J target (2790.0 4950.0 93.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(2857.6 3907.7 690.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(2841116.8 4157808181431408525312.0 77943279788689255698620651321425920.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(1.$ 0.0 0.0) GetZoom=0.15000000596  @199.64
+READY sh-J 90 79 zoom 0.150 jpeg False  @199.64
+NEXT sh-J  @200.41
+MOVE sh-Q-grid 93 79  @200.67
+CAMERA sh-Q-grid target (3330.0 4950.0 175.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(3397.6 3907.7 772.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(46548856832.0 18315455137372446916608000.0 264227949356431441920.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(215906350033743069948630007808.0 0.0 0.0) GetZoom=0.15000000596  @204.86
+READY sh-Q-grid 93 79 zoom 0.150 jpeg False  @204.86
+NEXT sh-Q-grid  @205.37
+MOVE sh-Q 93 79  @205.62
+CAMERA sh-Q target (3330.0 4950.0 175.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(3397.6 3907.7 772.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(46548856832.0 4157808181431408525312.0 77943279788689255698620651321425920.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(1.$ 0.0 0.0) GetZoom=0.15000000596  @209.74
+READY sh-Q 93 79 zoom 0.150 jpeg False  @209.74
+NEXT sh-Q  @210.51
+MOVE sh-A-close-grid 76 83  @210.77
+CAMERA sh-A-close-grid target (270.0 5670.0 93.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(328.4 4863.0 555.1) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(10.8 73158358480471013641378856960.0 818840809311207648395264.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(0.0 4295095214414228482949120.0 0.0) GetZoom=0.10000000149  @214.96
+READY sh-A-close-grid 76 83 zoom 0.100 jpeg False  @214.96
+NEXT sh-A-close-grid  @215.73
+MOVE sh-F-close-grid 89 82  @215.99
+CAMERA sh-F-close-grid target (2610.0 5490.0 93.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(2668.4 4683.0 555.1) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(11098.1 73158358480471013641378856960.0 818840809311207648395264.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(0.0 4295095214414228482949120.0 0.0) GetZoom=0.10000000149  @220.08
+READY sh-F-close-grid 89 82 zoom 0.100 jpeg False  @220.08
+NEXT sh-F-close-grid  @220.84
+MOVE sh-J-close-grid 90 79  @221.09
+CAMERA sh-J-close-grid target (2790.0 4950.0 93.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(2848.4 4143.0 555.1) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(2841116.8 73158358480471013641378856960.0 818840809311207648395264.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(0.0 4295095214414228482949120.0 0.0) GetZoom=0.10000000149  @225.20
+READY sh-J-close-grid 90 79 zoom 0.100 jpeg False  @225.20
+NEXT sh-J-close-grid  @225.97
+MOVE nat-hills-grid 85 70  @226.23
+CAMERA nat-hills-grid target (1890.0 3330.0 64.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(1964.5 1483.9 1293.1) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(0.0 1143217041484549855085854720.0 4578942848176569548639089721344.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(51471500529628950298624.0 0.0 0.0) GetZoom=0.263000011444  @230.31
+READY nat-hills-grid 85 70 zoom 0.263 jpeg False  @230.31
+NEXT nat-hills-grid  @231.09
+MOVE nat-hills 85 70  @231.35
+CAMERA nat-hills target (1890.0 3330.0 64.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(1964.5 1483.9 1293.1) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(0.0 1143217041484549855085854720.0 264228213239222108160.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(215906350033743069948630007808.0 0.0 0.0) GetZoom=0.263000011444  @235.41
+READY nat-hills 85 70 zoom 0.263 jpeg False  @235.41
+NEXT nat-hills  @236.19
+MOVE nat-hills-close-grid 85 70  @236.44
+CAMERA nat-hills-close-grid target (1890.0 3330.0 64.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(1957.6 2287.7 661.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(67110867228821947416576.0 0.0 0.0) GetLookAtSpeed=4.54482061469e+030 GetTargetDestination=(1.$ 0.0 0.0) GetZoom=0.15000000596  @240.48
+READY nat-hills-close-grid 85 70 zoom 0.150 jpeg False  @240.48
+NEXT nat-hills-close-grid  @241.50
+MOVE nat-hills-close 85 70  @241.77
+CAMERA nat-hills-close target (1890.0 3330.0 64.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(1957.6 2287.7 661.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(0.0 1143217041484549855085854720.0 1098563155679273733165416448.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(0.0 4295095214414228482949120.0 0.0) GetZoom=0.15000000596  @245.97
+READY nat-hills-close 85 70 zoom 0.150 jpeg False  @245.97
+NEXT nat-hills-close  @246.49
+MOVE nat-desert-close-grid 92 70  @246.75
+CAMERA nat-desert-close-grid target (3150.0 3330.0 64.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(3217.6 2287.7 661.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(67110867228821947416576.0 0.0 0.0) GetLookAtSpeed=4.54482061469e+030 GetTargetDestination=(1.$ 0.0 0.0) GetZoom=0.15000000596  @250.87
+READY nat-desert-close-grid 92 70 zoom 0.150 jpeg False  @250.87
+NEXT nat-desert-close-grid  @251.64
+MOVE nat-desert-close 92 70  @251.91
+CAMERA nat-desert-close target (3150.0 3330.0 64.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(3217.6 2287.7 661.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(0.0 71837836390510765277184.0 3199677493807497084928.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(71849401634353852710912.0 4157808181431408525312.0 77943279788689255698620651321425920.0) GetZoom=0.15000000596  @256.09
+READY nat-desert-close 92 70 zoom 0.150 jpeg False  @256.09
+NEXT nat-desert-close  @256.85
+MOVE nat-mixed-close-grid 85 60  @257.11
+CAMERA nat-mixed-close-grid target (1890.0 1530.0 64.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(1957.6 487.7 661.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(67110867228821947416576.0 0.0 0.0) GetLookAtSpeed=4.54482061469e+030 GetTargetDestination=(1.$ 0.0 0.0) GetZoom=0.15000000596  @261.30
+READY nat-mixed-close-grid 85 60 zoom 0.150 jpeg False  @261.30
+NEXT nat-mixed-close-grid  @262.08
+MOVE nat-mixed-close 85 60  @262.34
+CAMERA nat-mixed-close target (1890.0 1530.0 64.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(1957.6 487.7 661.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(0.0 73318228134822603128832.0 1098562048874629310592319488.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(0.0 4295095214414228482949120.0 0.0) GetZoom=0.15000000596  @266.46
+READY nat-mixed-close 85 60 zoom 0.150 jpeg False  @266.46
+NEXT nat-mixed-close  @266.98
+MOVE nat-edge-close-grid 85 75  @267.24
+CAMERA nat-edge-close-grid target (1890.0 4230.0 64.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(1957.6 3187.7 661.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(0.0 68294913110453551890432.0 73158358480471013641378856960.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(818840809311207648395264.0 0.0 4295095214414228482949120.0) GetZoom=0.15000000596  @271.44
+READY nat-edge-close-grid 85 75 zoom 0.150 jpeg False  @271.44
+NEXT nat-edge-close-grid  @272.20
+REDO A-lone F-2x2 A2-lone  @272.71
+RAN C:\oc4shots\hs-redo.py  @272.71
+MOVE hs-redo 85 80  @272.71
+CAMERA hs-redo target (1890.0 5130.0 64.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(1964.5 3283.9 1293.1) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(3435547154845606252005155667968.0 0.0 4295095214414228482949120.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(0.0 0.0 0.0) GetZoom=0.263000011444  @276.94
+READY hs-redo 85 80 zoom 0.263 jpeg False  @276.94
+NEXT hs-redo  @277.95
+PROBE probe-A-lone16-redo.txt 1089 points 0.0 s  @278.24
+PROBE probe-F-2x216-redo.txt 2401 points 0.1 s  @278.30
+PROBE probe-A2-lone16-redo.txt 1089 points 0.0 s  @278.32
+RAN C:\oc4shots\hs-probe-redo.py  @278.32
+MOVE hs-probe-redo 85 80  @278.32
+CAMERA hs-probe-redo target (1890.0 5130.0 64.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(1964.5 3283.9 1293.1) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(214721697177850390750322229248.0 66831914267902618894336.0 16930126499895052337152.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(264228142870477930496.0 215906350033743069948630007808.0 0.0) GetZoom=0.263000011444  @282.55
+READY hs-probe-redo 85 80 zoom 0.263 jpeg False  @282.55
+NEXT hs-probe-redo  @283.06
+MOVE sh-A-redo-grid 76 83  @283.31
+CAMERA sh-A-redo-grid target (270.0 5670.0 93.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(337.6 4627.7 690.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(10.8 16930126499895052337152.0 4578941639250749934009915015168.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(51471500529628950298624.0 0.0 0.0) GetZoom=0.15000000596  @287.57
+READY sh-A-redo-grid 76 83 zoom 0.150 jpeg False  @287.57
+NEXT sh-A-redo-grid  @288.33
+MOVE sh-F-redo-grid 89 82  @288.59
+CAMERA sh-F-redo-grid target (2610.0 5490.0 93.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(2677.6 4447.7 690.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(11098.1 16930126499895052337152.0 4578941639250749934009915015168.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(51471500529628950298624.0 0.0 0.0) GetZoom=0.15000000596  @292.71
+READY sh-F-redo-grid 89 82 zoom 0.150 jpeg False  @292.71
+NEXT sh-F-redo-grid  @293.50
+MOVE sh-A2-redo-grid 94 83  @293.76
+CAMERA sh-A2-redo-grid target (3510.0 5670.0 93.0) GetBasePitch=0.0 GetBaseTurn=0.0 GetCameraMovementSpeed=0 GetCurrentPosition=(3577.6 4627.7 690.7) GetDefaultViewPortCenter=(0.5000 0.5690) GetDestinationPosition=(10.8 71477899701092060495872.0 819024195888034174992384.0) GetLookAtSpeed=2.74105757724e+017 GetTargetDestination=(0.0 4295095214414228482949120.0 0.0) GetZoom=0.15000000596  @297.88
+READY sh-A2-redo-grid 94 83 zoom 0.150 jpeg False  @297.88
+NEXT sh-A2-redo-grid  @298.40
+DONE  @298.40
