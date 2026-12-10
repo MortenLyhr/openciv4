@@ -1509,14 +1509,11 @@ namespace oc4::host
 								const int era = player(c.owner).getCurrentEra();
 								const std::string kind = era >= 2 ? "med" : "an";
 								const std::string folder = "Art/Structures/Buildings/Walls/";
-								render::CityWallView walls{ wall->second.first, wall->second.second, {} };
+								render::CityWallView walls{ wall->second.first, wall->second.second };
 								if (walls.post.empty())
 									walls.post = folder + "post01_eu_" + kind + ".nif";
 								if (walls.wall.empty())
-								{
 									walls.wall = folder + "wall%1_eu_" + kind + ".nif";
-									walls.gate = folder + "gate01_eu_" + kind + ".nif";
-								}
 								c.walls.push_back(std::move(walls));
 							}
 						}
