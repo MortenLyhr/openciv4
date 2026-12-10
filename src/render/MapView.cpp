@@ -878,6 +878,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		};
 		std::unordered_map<uint64_t, std::deque<Motion>> motions;
 		std::unordered_map<uint64_t, Vec3> unitPositions; // the plot where each unit was last shown
+		std::unordered_map<uint64_t, UnitView> walkers; // units walking into a stack (MapSnapshot::walkers), till they are there
 		// Where each unit's figure was drawn last (round its middle), for clicks on them.
 		struct FigureHit
 		{
@@ -3264,8 +3265,25 @@ float4 PSWater(WaterOut i) : SV_Target
 			std::unordered_set<int> cityPlots;
 			for (const CityView& c : map.cities)
 				cityPlots.insert(c.x + c.y * map.width);
+			// The stacks' shown units, and the units walking into a stack, drawn while they walk and gone
+			// when they are there (as the original's: seen in Wine, backlog #110). A walker's walk is in
+			// one snapshot only; it is kept here until its last figure arrives.
+			const auto unitKey = [](const UnitView& u) { return uint64_t(uint32_t(u.owner)) << 32 | uint32_t(u.id); };
+			std::unordered_set<uint64_t> shownUnits;
 			for (const UnitView& u : map.units)
+				shownUnits.insert(unitKey(u));
+			std::erase_if(walkers, [&](const auto& w) { return shownUnits.contains(w.first) || (w.second.moveSteps.empty() && !motions.contains(w.first)); });
+			for (const UnitView& w : map.walkers)
+				if (!shownUnits.contains(unitKey(w)))
+					walkers[unitKey(w)] = w;
+			std::vector<const UnitView*> drawn;
+			for (const UnitView& u : map.units)
+				drawn.push_back(&u);
+			for (const auto& w : walkers)
+				drawn.push_back(&w.second);
+			for (const UnitView* const each : drawn)
 			{
+				const UnitView& u = *each;
 				// DirectionTypes: north 0, clockwise in eighths. Models face -Y. (Acting at another
 				// plot: facing it.)
 				float yaw = -float(u.direction) * std::numbers::pi_v<float> / 4 + std::numbers::pi_v<float>;
@@ -3332,6 +3350,8 @@ float4 PSWater(WaterOut i) : SV_Target
 				else if (!restingSince.contains(key))
 					restingSince[key] = unitPositions.contains(key) ? time : time - 1000;
 				unitPositions[key] = center;
+				if (!shownUnits.contains(key) && !motions.contains(key))
+					continue;
 				const size_t n = u.models.size();
 				const int columns = int(std::ceil(std::sqrt(double(n))));
 				const int rows = int((n + size_t(columns) - 1) / size_t(std::max(columns, 1)));
@@ -3435,6 +3455,10 @@ float4 PSWater(WaterOut i) : SV_Target
 					units.push_back(std::move(inst));
 				}
 			}
+			// (a walker's walk is laid out; one that has none, never shown before, is not drawn)
+			for (auto& w : walkers)
+				w.second.moveSteps.clear();
+			std::erase_if(walkers, [&](const auto& w) { return !motions.contains(w.first); });
 		}
 
 		// ------------------------------------------------------------ drawing

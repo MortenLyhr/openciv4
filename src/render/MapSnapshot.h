@@ -343,6 +343,10 @@ namespace oc4::render
 		std::vector<PlotView> plots; // x + y * width
 		std::vector<PlayerView> players;
 		std::vector<UnitView> units;
+		// Units that walked into a stack since the last snapshot (not its shown unit): the original's
+		// walk in over the shown unit and are gone when they are there. Drawn for their walk only (their
+		// moveSteps), with no flag, ring or health bar.
+		std::vector<UnitView> walkers;
 		std::vector<BattleView> battles;
 		std::vector<CityView> cities;
 		int turn = 0;

@@ -1221,6 +1221,7 @@ namespace oc4::host
 		}
 		s.plots.assign(size_t(s.width) * size_t(s.height), {});
 		s.units.clear();
+		s.walkers.clear();
 		s.cities.clear();
 		// The battles on: their units stand for their plots while they fight.
 		const auto battles = Entities::battles();
@@ -1299,49 +1300,60 @@ namespace oc4::host
 				for (int u = 0; u < count; ++u)
 					seenCount += seen(plot->getUnitByIndex(u)) ? 1 : 0;
 				// The unit standing for the stack: one of the plot's own domain, if any.
-				CvUnit* shown = nullptr;
-				for (int u = 0; u < count && !shown; ++u)
+				CvUnit* top = nullptr;
+				for (int u = 0; u < count && !top; ++u)
 				{
 					CvUnit* unit = plot->getUnitByIndex(u);
 					if (seen(unit) && (unit->getDomainType() == DOMAIN_SEA) == plot->isWater())
-						shown = unit;
+						top = unit;
 				}
-				for (int u = 0; u < count && !shown; ++u)
+				for (int u = 0; u < count && !top; ++u)
 					if (CvUnit* unit = plot->getUnitByIndex(u); seen(unit))
-						shown = unit;
+						top = unit;
 				// (one intercepting a plane: it, while it shoots)
 				for (int u = 0; u < count; ++u)
 					if (CvUnit* unit = plot->getUnitByIndex(u); seen(unit))
 						for (const Entities::Action& a : actions)
 							if (a.mission == 4 && a.unit.eOwner == unit->getOwner() && a.unit.iID == unit->getID())
-								shown = unit;
+								top = unit;
 				const auto fight = fighting.find(plot->getX() + plot->getY() * s.width);
 				if (fight != fighting.end())
 					for (int u = 0; u < count; ++u)
 						if (CvUnit* unit = plot->getUnitByIndex(u); unit && unit->getOwner() == fight->second.first.eOwner && unit->getID() == fight->second.first.iID)
-							shown = unit;
+							top = unit;
 				// (a plane flying a mission from there: it, while it flies)
 				for (int u = 0; u < count; ++u)
 					if (CvUnit* unit = plot->getUnitByIndex(u); seen(unit) && unit->getDomainType() == DOMAIN_AIR)
 						for (const Entities::Action& a : actions)
 							if (a.unit.eOwner == unit->getOwner() && a.unit.iID == unit->getID())
-								shown = unit;
-				if (shown && shown->getOwner() >= 0)
+								top = unit;
+				// The stack's shown unit, and the units that walked into the stack since the last snapshot: in
+				// the original one walks in, over the shown one, and is gone when it is there (seen in Wine,
+				// backlog #110: a warrior walking onto a tank's plot). The plot's other units are on it, under
+				// the shown one: their walks here are taken now. (Kept, a unit shown later, when the one above
+				// it leaves, walked them again: a worker that came from the north ran north and back to its plot.)
+				std::vector<std::pair<CvUnit*, std::optional<Entities::Movement>>> drawn;
+				if (top && top->getOwner() >= 0)
 				{
-					render::UnitView& u = s.units.emplace_back();
+					drawn.emplace_back(top, Entities::movement(top->getIDInfo(), plot->getX(), plot->getY()));
+					for (int k = 0; k < count; ++k)
+						if (CvUnit* any = plot->getUnitByIndex(k); any && any != top)
+							if (auto walk = Entities::movement(any->getIDInfo(), plot->getX(), plot->getY());
+								walk && !walk->plots.empty() && seen(any) && any->getOwner() >= 0 && any->getDomainType() == top->getDomainType())
+								drawn.emplace_back(any, std::move(walk));
+				}
+				for (const auto& d : drawn)
+				{
+					CvUnit* const shown = d.first;
+					const std::optional<Entities::Movement>& movement = d.second;
+					render::UnitView& u = shown == top ? s.units.emplace_back() : s.walkers.emplace_back();
 					u.id = shown->getID();
-					if (const auto movement = Entities::movement(shown->getIDInfo(), plot->getX(), plot->getY()))
+					if (movement)
 					{
 						for (const auto [x, y] : movement->plots)
 							u.moveSteps.push_back({ x, y });
 						u.moveSeconds = movement->seconds;
 					}
-					// (the plot's other units are on it, under the shown one: their walks here are
-					// taken now. Kept, a unit shown later, when the one above it leaves, walked them
-					// again: a worker that came from the north ran north and back to its plot.)
-					for (int k = 0; k < count; ++k)
-						if (const CvUnit* any = plot->getUnitByIndex(k); any && any != shown)
-							Entities::movement(any->getIDInfo(), plot->getX(), plot->getY());
 					if (fight != fighting.end() && shown->getOwner() == fight->second.first.eOwner && shown->getID() == fight->second.first.iID)
 						u.battle = fight->second.second.first, u.attacking = fight->second.second.second;
 					for (int k = 0; selection && k < count && !u.selected; ++k)
