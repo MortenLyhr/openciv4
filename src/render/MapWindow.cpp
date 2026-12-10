@@ -149,6 +149,11 @@ namespace oc4::render
 		// straight above it at CAMERA_CITY_ZOOM_IN_DISTANCE, while GetDefaultViewPortCenter still
 		// says 0.569), which keeps the fat cross's top row clear of the city screen's top panel.
 		static constexpr float kMapCentre = 0.569f, kCityCentre = 0.534f;
+		// A plot's picture on a screen (UiItem::Plot): seen from the south, about 40 degrees above the
+		// ground, from twice the script's distance in plots (the engine's units / 180), as matched
+		// by eye against Wine's pictures of BUG's Info screen at distances 200, 275 and 350 (a river,
+		// the roads and a town beside the capital in the same places). Wine's camera stays still.
+		static constexpr float kInsetYaw = -1.57079633f, kInsetPitch = 0.698132f, kInsetDistanceScale = 2.0f;
 		struct View
 		{
 			Vec3 target;
@@ -285,6 +290,19 @@ namespace oc4::render
 		std::function<void(uint64_t)> stopMovieSound;
 		std::vector<std::string> moviesDone;
 		bool lowMovieQuality = false; // (Movie Quality low: the map is not drawn while a movie plays)
+		// A screen's live picture of a plot (UiItem::Plot, BUG's Info screen's top cities): the
+		// map drawn again into a target of its own each frame, from a camera on that plot.
+		struct Inset
+		{
+			OffscreenTarget target;
+			bool used = false, drawn = false;
+		};
+		std::map<std::string, Inset> insets;
+		static std::string insetKey(const UiItem& it)
+		{
+			return std::format("{},{},{},{}|{},{}|{}", it.x0, it.y0, it.x1, it.y1, it.plotX, it.plotY, it.plotDistance);
+		}
+
 		static std::string modelKey(const UiItem& it)
 		{
 			if (it.kind == UiItem::Kind::Flag)
@@ -1782,8 +1800,61 @@ namespace oc4::render
 						at->second.bitmap = at->second.view->render(uint32_t(std::max(1.0f, (it.x1 - it.x0) * overlay->scale())), uint32_t(std::max(1.0f, (it.y1 - it.y0) * overlay->scale())));
 		}
 
+		// The camera of a plot's picture: on the plot's middle, at its ground, from the south (as
+		// the map starts), twice the script's distance away (the engine's units: 180 a plot).
+		Camera insetCamera(const UiItem& it, float aspect) const
+		{
+			const float s = view->plotSize();
+			Camera c;
+			c.target = { (float(it.plotX) + 0.5f) * s, (float(it.plotY) + 0.5f) * s, 0 };
+			c.target.z = view->groundHeight(c.target.x, c.target.y);
+			c.yaw = kInsetYaw;
+			c.pitch = kInsetPitch;
+			c.distance = std::max(it.plotDistance, 1.0f) / 180.0f * s * kInsetDistanceScale;
+			const float diagonal = std::clamp(view->map().cameraFov, 10.0f, 120.0f) * 3.14159265f / 180;
+			c.fovY = 2 * std::atan(std::tan(diagonal / 2) / std::hypot(aspect, 1.0f));
+			c.centreUp = 0.5f;
+			return c;
+		}
+
+		// Each plot's picture drawn into its target, as large as its item (before the frame's own
+		// map, so that what the map view keeps of its last draw is the frame's).
+		void renderInsets()
+		{
+			for (auto& [key, in] : insets)
+				in.used = in.drawn = false;
+			if (!ui.active() || view->empty())
+			{
+				insets.clear();
+				return;
+			}
+			for (const auto& it : ui.items())
+			{
+				if (it.kind != UiItem::Kind::Plot || it.plotX < 0 || it.plotY < 0)
+					continue;
+				Inset& in = insets[insetKey(it)];
+				in.used = true;
+				const uint32_t w = uint32_t(std::max(1.0f, (it.x1 - it.x0) * overlay->scale()));
+				const uint32_t h = uint32_t(std::max(1.0f, (it.y1 - it.y0) * overlay->scale()));
+				renderer->setGlobe(0, 0, 0, 0);
+				renderer->beginInset(in.target, w, h, insetCamera(it, float(w) / float(h)), { 0, 0, 0 });
+				view->drawInset();
+				renderer->endInset();
+				in.drawn = true;
+			}
+			std::erase_if(insets, [](const auto& e) { return !e.second.used; });
+		}
+
 		bool drawHead(const UiItem& it)
 		{
+			if (it.kind == UiItem::Kind::Plot)
+			{
+				const auto at = insets.find(insetKey(it));
+				if (at == insets.end() || !at->second.drawn || !at->second.target.color)
+					return false;
+				overlay->bitmap(at->second.target.color.get(), it.x0, it.y0, it.x1, it.y1, it.alpha);
+				return true;
+			}
 			if (it.kind == UiItem::Kind::Movie)
 			{
 				drawMovie(it);
@@ -1807,6 +1878,7 @@ namespace oc4::render
 		// The map, the cities' banners and the status lines.
 		void render()
 		{
+			renderInsets();
 			const GlobeShape g = globeShape();
 			renderer->setGlobe(g.x, g.y, g.radius, g.wrapWidth);
 			fitFov();

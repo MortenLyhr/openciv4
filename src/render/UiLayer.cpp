@@ -994,6 +994,7 @@ namespace oc4::render
 					minimap(x0, y0, x1, y1, it.style == "__screenmap");
 				break;
 			case Kind::Movie:
+			case Kind::Plot:
 				if (leaderhead)
 					leaderhead(it);
 				break;
