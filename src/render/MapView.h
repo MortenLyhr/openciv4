@@ -50,6 +50,11 @@ namespace oc4::render
 		void triggerEffect(const std::string& nif, int x, int y, float fx, float fy, float degrees, float scale);
 		// Between Renderer::beginFrame and endFrame.
 		void draw();
+		// The map again, between Renderer::beginInset and endInset (a screen's live picture of a
+		// plot): the ground, what stands on it and the cities; as Wine's, no units (nor their
+		// flags, health bars, rings), and no particles or bursts. What the main view keeps of its
+		// last draw (the figures it hit tests, its effects) stays the main view's.
+		void drawInset();
 		// The cities' banners and the units' flags, after endFrame.
 		void drawOverlay(Overlay& overlay);
 
@@ -100,6 +105,8 @@ namespace oc4::render
 		void setSoundHandler(std::function<void(const std::string& tag, float x, float y)> handler);
 
 	private:
+		void drawScene(bool inset);
+
 		struct Impl;
 		std::unique_ptr<Impl> m;
 	};

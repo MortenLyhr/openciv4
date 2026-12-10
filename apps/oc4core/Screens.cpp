@@ -1181,7 +1181,7 @@ if _walls:
 			{ "bar", Kind::Bar }, { "line", Kind::Line }, { "header", Kind::Header }, { "cell", Kind::Cell }, { "dropdown", Kind::Dropdown },
 			{ "endturn", Kind::EndTurnText }, { "endbutton", Kind::EndTurnButton }, { "minimap", Kind::Minimap }, { "graphic", Kind::Graphic },
 			{ "separator", Kind::Separator }, { "edit", Kind::Edit }, { "slider", Kind::Slider }, { "option", Kind::Cell }, { "flag", Kind::Flag }, { "scrollbar", Kind::Scrollbar },
-			{ "leaderhead", Kind::Leaderhead }, { "model", Kind::Model }, { "movie", Kind::Movie } };
+			{ "leaderhead", Kind::Leaderhead }, { "model", Kind::Model }, { "movie", Kind::Movie }, { "plot", Kind::Plot } };
 		std::vector<render::MapWindow::UiItem> items;
 		m_items.clear();
 		if (const char* dump = std::getenv("OC4_UI_DUMP"))
@@ -1276,6 +1276,13 @@ if _walls:
 				}
 				item.text.clear();
 			}
+			if (item.kind == Kind::Plot)
+			{
+				// ("x y distance option": the map around that plot, seen from that far)
+				int option = 0;
+				std::sscanf(item.text.c_str(), "%d %d %f %d", &item.plotX, &item.plotY, &item.plotDistance, &option);
+				item.text.clear();
+			}
 			if (item.kind == Kind::Model)
 			{
 				// ("tilt turn scale animated|button", "...|button|layers")
@@ -1301,7 +1308,7 @@ if _walls:
 			item.interactive = hitTest != HITTEST_NOHIT && (buttonLike || item.kind == Kind::Text || item.kind == Kind::Movie || (info.widget >= 0 && info.widget != WIDGET_GENERAL) ||
 				(item.kind == Kind::Header && info.part <= -100)); // (a sorting table's header)
 			item.blocks = (info.screen != m_mainId && (item.kind == Kind::Panel || item.kind == Kind::Image || item.kind == Kind::Graphic || item.kind == Kind::Leaderhead ||
-				item.kind == Kind::Model || item.kind == Kind::Movie)) ||
+				item.kind == Kind::Model || item.kind == Kind::Movie || item.kind == Kind::Plot)) ||
 				item.style == "__droplist";
 			items.push_back(std::move(item));
 			m_items.push_back(std::move(info));

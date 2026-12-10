@@ -212,7 +212,7 @@ namespace oc4::render
 			enum class Kind : uint8_t
 			{
 				Panel, Image, ImageButton, Button, CheckBox, Label, Text, Multiline, Bar, Line, Header, Cell, Dropdown, EndTurnText,
-				EndTurnButton, Minimap, Graphic, Separator, Edit, Slider, Flag, Scrollbar, Leaderhead, Model, Movie
+				EndTurnButton, Minimap, Graphic, Separator, Edit, Slider, Flag, Scrollbar, Leaderhead, Model, Movie, Plot
 			};
 			Kind kind = Kind::Panel;
 			float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
@@ -248,6 +248,10 @@ namespace oc4::render
 			// (texture; "opaque:" a white flag's) in the item's colour and this one.
 			std::string flagNif, flagKfm;
 			Color flagSecondary{};
+			// The map around a plot (Plot: a screen's live picture of a city, BUG's Info screen),
+			// looked at from that far (the engine's units, 180 a plot).
+			int plotX = -1, plotY = -1;
+			float plotDistance = 0;
 		};
 		void setUi(std::vector<UiItem> items);
 		// A screen's own minimap (a UiItem::Minimap of style "__screenmap": the military advisor's,

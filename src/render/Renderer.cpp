@@ -1220,7 +1220,8 @@ float4 PSOverlay(Out p) : SV_Target
 		const Vec3 up = camera.up();
 		const XMMATRIX view = XMMatrixLookAtRH(XMVectorSet(eye.x, eye.y, eye.z, 1),
 			XMVectorSet(camera.target.x, camera.target.y, camera.target.z, 1), XMVectorSet(up.x, up.y, up.z, 0));
-		const XMMATRIX proj = camera.projection(float(m_width) / float(m_height), nearZ, camera.distance * 20 + 1000);
+		const uint32_t w = m_target.color ? m_target.width : m_width, h = m_target.color ? m_target.height : m_height;
+		const XMMATRIX proj = camera.projection(float(w) / float(std::max(h, 1u)), nearZ, camera.distance * 20 + 1000);
 
 		FrameConstants fc{};
 		XMStoreFloat4x4(&fc.viewProj, XMMatrixTranspose(view * proj));
@@ -1381,12 +1382,8 @@ float4 PSOverlay(Out p) : SV_Target
 		m_particleDraws.clear();
 	}
 
-	void Renderer::beginView(OffscreenTarget& t, uint32_t width, uint32_t height, std::span<const float, 16> viewProj, Vec3 eye, const ViewLight& light,
-		Vec3 clearColor, float clearAlpha, bool alphaTwice)
+	void Renderer::makeTarget(OffscreenTarget& t, uint32_t width, uint32_t height)
 	{
-		width = std::max(width, 1u);
-		height = std::max(height, 1u);
-		endPass();
 		if (!t.color || t.width != width || t.height != height)
 		{
 			t = {};
@@ -1412,6 +1409,43 @@ float4 PSOverlay(Out p) : SV_Target
 			t.width = width;
 			t.height = height;
 		}
+	}
+
+	void Renderer::beginInset(OffscreenTarget& t, uint32_t width, uint32_t height, const Camera& camera, Vec3 clearColor)
+	{
+		width = std::max(width, 1u);
+		height = std::max(height, 1u);
+		endPass();
+		makeTarget(t, width, height);
+		m_frameCamera = m_camera;
+		m_camera = camera;
+		m_deferred.clear();
+		m_deferredWorlds.clear();
+		m_deferredMaterials.clear();
+		m_particleDraws.clear();
+		m_target = { t.color->texture, t.depth->texture, width, height };
+		m_clearColor = m_clearDepth = true;
+		m_clear[0] = clearColor.x, m_clear[1] = clearColor.y, m_clear[2] = clearColor.z, m_clear[3] = 1;
+		uploadFrameConstants();
+	}
+
+	void Renderer::endInset()
+	{
+		endFrame();
+		pass(); // (an inset with nothing drawn is still cleared)
+		endPass();
+		m_camera = m_frameCamera;
+		m_target = { m_color->texture, m_depth->texture, m_width, m_height };
+		uploadFrameConstants();
+	}
+
+	void Renderer::beginView(OffscreenTarget& t, uint32_t width, uint32_t height, std::span<const float, 16> viewProj, Vec3 eye, const ViewLight& light,
+		Vec3 clearColor, float clearAlpha, bool alphaTwice)
+	{
+		width = std::max(width, 1u);
+		height = std::max(height, 1u);
+		endPass();
+		makeTarget(t, width, height);
 		m_inView = true;
 		m_viewEye = eye;
 		m_deferred.clear();

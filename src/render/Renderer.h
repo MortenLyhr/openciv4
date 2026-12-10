@@ -245,6 +245,11 @@ float distanceFog(float3 p)
 		void beginView(OffscreenTarget& target, uint32_t width, uint32_t height, std::span<const float, 16> viewProj, Vec3 eye, const ViewLight& light,
 			Vec3 clearColor, float clearAlpha = 1.0f, bool alphaTwice = false);
 		void endView();
+		// The map drawn into a target of its own (made width x height) as this camera sees it (a
+		// screen's live picture of a plot): as beginFrame, with the ground and the fog, into the
+		// target. endInset draws its blended items and goes back to the frame's target and camera.
+		void beginInset(OffscreenTarget& target, uint32_t width, uint32_t height, const Camera& camera, Vec3 clearColor);
+		void endInset();
 		// In a view: what was drawn so far (its blended items too) becomes the backdrop of what
 		// comes next, which nothing of it hides (a leader in front of the scene behind him).
 		void viewLayer();
@@ -332,6 +337,7 @@ float distanceFog(float3 p)
 		};
 
 		void createTargets();
+		void makeTarget(OffscreenTarget& target, uint32_t width, uint32_t height);
 		void createPipelines();
 		SDL_GPUGraphicsPipeline* pipeline(const PipelineKey& key);
 		SDL_GPUGraphicsPipeline* modelPipeline(const scene::Material& m, bool particles = false);
@@ -378,7 +384,7 @@ float distanceFog(float3 p)
 		uint32_t m_fogColumns = 0, m_fogRows = 0, m_fogWrap = 0;
 		std::map<std::string, std::shared_ptr<GpuImage>> m_textures; // by asset key
 
-		Camera m_camera;
+		Camera m_camera, m_frameCamera; // (m_frameCamera: the frame's, kept while an inset draws)
 		float m_frame[56]{}; // the frame constants pushed with each pass
 		float m_viewProj[16]{};
 		float m_globe[4]{};

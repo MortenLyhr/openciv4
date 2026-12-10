@@ -800,7 +800,20 @@ class CyGInterfaceScreen(object):
 		w.tex2 = ''
 		w.text = u'0 0 1 1|'
 		return w
-	def addPlotGraphicGFC(self, *args): _log('CyGInterfaceScreen.addPlotGraphicGFC')
+	def addPlotGraphicGFC(self, szName, iX, iY, iWidth, iHeight, pPlot, iDistance, bOption=False, eWidgetType=-1, iData1=-1, iData2=-1):
+		"""A live picture of the map around one plot (BUG's Info screen, F9: the top five cities):
+		the host draws the map view looking at the plot from iDistance (the engine's units, 180 a
+		plot) into the widget (text: "x y distance"). The bool's meaning is not known; it is kept."""
+		x = y = -1
+		try:
+			x, y = int(pPlot.getX()), int(pPlot.getY())
+		except Exception:
+			pass
+		if x < 0 or y < 0:
+			return self._graphic(szName, None, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, '')
+		w = self._image('plot', szName, None, '', iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, 'abs')
+		w.text = u'%d %d %d %d' % (x, y, _int(iDistance), 1 if bOption else 0)
+		return w
 	# (the models are the engine's; their buttons stand in for them, as for units and buildings)
 	def addImprovementGraphicGFC(self, szName, iImprovement, iX, iY, iWidth, iHeight, eWidgetType=-1, iData1=-1, iData2=-1, fXRot=0, fZRot=0,
 			fScale=1, bAnimate=True):
