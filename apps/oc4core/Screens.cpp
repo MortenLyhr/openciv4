@@ -744,6 +744,17 @@ namespace oc4::host
 			}
 			ui.addPopup(info, static_cast<PlayerTypes>(player), false, false);
 		});
+		ui.spaceshipScreenUp = [] {
+			try
+			{
+				return py::module_::import("oc4screens").attr("spaceshipScreenUp")().cast<bool>();
+			}
+			catch (py::error_already_set& e)
+			{
+				printPythonError(e);
+			}
+			return false;
+		};
 		ui.screenUp = [] {
 			try
 			{

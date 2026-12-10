@@ -60,13 +60,21 @@ namespace oc4::host
 		void selectCity(CvCity* pNewValue, bool bTestProduction) override;
 		void addSelectedCity(CvCity* pNewValue, bool bToggle) override;
 		void clearSelectedCities() override;
-		// Next/previous city (Home, End, BUG's arrows by the minimap) with no city selected: the
-		// active player's city nearest the plot the camera looks at.
+		// Next or Previous City (Home, End) with no city selected: the active player's city nearest
+		// where the camera looks (seen in Wine: from 40,38 Roma, from 66,40 Cumae, from 86,72 Rome;
+		// Next and Previous alike), selected on the map as CvGame::cycleCities selects (bAdd) or
+		// with its screen.
 		void selectLookAtCity(bool bAdd) override;
+		// The plot the window's camera looks at (main.cpp sets it each frame; -1: none yet)
+		std::atomic<int> cameraPlotX = -1, cameraPlotY = -1;
 		bool isCitySelected(CvCity* pCity) override;
 		CvCity* getHeadSelectedCity() override;
 		bool isCitySelection() override { return getHeadSelectedCity() != nullptr; }
 		bool isCityScreenUp() override { return m_cityScreen && isCitySelection(); }
+		// The spaceship screen (the scripts' SPACE_SHIP_SCREEN) is shown: Home and End don't
+		// change the city then (CvGame::canDoControl's CONTROL_NEXTCITY, CONTROL_PREVCITY).
+		bool isSpaceshipScreenUp() const override;
+		std::function<bool()> spaceshipScreenUp;
 		CLLNode<IDInfo>* headSelectedCitiesNode() override { return m_cities.head(); }
 		CLLNode<IDInfo>* nextSelectedCitiesNode(CLLNode<IDInfo>* pNode) override { return m_cities.next(pNode); }
 

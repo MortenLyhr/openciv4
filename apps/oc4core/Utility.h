@@ -301,6 +301,12 @@ namespace oc4::host
 		void sendPlayerInfo(PlayerTypes eActivePlayer) override;
 		void sendGameInfo(const CvWString& szGameName, const CvWString& szAdminPassword) override;
 		bool isFMPMgrPublic() override { return false; } // (no internet game)
+		// Whether the loaded save's checksum check was skipped (CyGame.hasSkippedSaveChecksum; BUG's
+		// Victory screen warns, from BUFFY). The original rejects a save whose checksum doesn't
+		// match ("corrupt save file", seen in Wine) and skips no check: a game in it says no (seen
+		// in Wine, OC4Shots log, backlog #121). OpenCiv4 can't check the original's checksum (its
+		// salt is only in the executable), so it loads saves as the original loads a good one.
+		bool hasSkippedSaveChecksum() const override { return false; }
 		bool GetWorldBuilderMode() override { return m_interface.worldBuilder(); }
 		int getCurrentLanguage() const override { return m_language; }
 		void setCurrentLanguage(int iNewLanguage) override { m_language = iNewLanguage; }
