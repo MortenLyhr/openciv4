@@ -64,6 +64,7 @@ namespace oc4::render
 		void moveChoice(int delta);
 		// A choice with a picture: the theme's label button (its picture and text, no stone).
 		bool label(int item) const;
+		void spin(size_t item, int sign); // a spin box's arrow: its number a step up or down, kept in its bounds
 
 		ButtonArt& m_art;
 		Theme& m_theme;
@@ -72,6 +73,8 @@ namespace oc4::render
 		const Theme::Button* m_button = nullptr; // its standard button
 		const Theme::Button* m_label = nullptr;  // its label button (a choice with a picture)
 		Theme::Skin m_shaft, m_gripSkin;         // its scroll bar
+		const Theme::Button *m_spinUp = nullptr, *m_spinDown = nullptr; // a spin box's arrows
+		std::vector<std::pair<Rect, Rect>> m_spins; // per item: a spin box's up and down arrows where drawn (empty: none)
 		float m_headerSize = 22, m_textSize = 16, m_helpSize = 14; // its fonts
 		std::optional<MapWindow::PopupView> m_view;
 		std::vector<bool> m_checked; // per item: the radio button chosen, the checkbox ticked
