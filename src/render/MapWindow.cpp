@@ -289,9 +289,9 @@ namespace oc4::render
 		std::map<std::filesystem::path, SDL_Cursor*> cursors;
 		double helpAsked = 0; // (when the help shown was asked for)
 		bool fullscreen = false;
-		bool globeView = false;
-		Vec3 globeFrom;           // (the camera's before the globe view)
+		// (the camera's distance and tilt before F11 took it out to the globe; 0: none kept)
 		float globeFromDistance = 0, globeFromTilt = 0;
+		float zoomEase = 0.08f; // the time constant of the zoom's glide (seconds)
 		double restingSince = 0; // when the mouse last moved (seconds of the window's clock)
 		double clock = 0;
 		float minimapRect[4]{}; // where the minimap was drawn (x0, y0, x1, y1)
@@ -381,10 +381,22 @@ namespace oc4::render
 		}
 
 		float closestZoom() const { return std::max(view->map().cameraMinDistance, plot()); }
+		// Out as far as the globe view's: seen in Wine (backlog #128), the camera's farthest is
+		// 2.048 x the map's height above the point looked at on a map that wraps (19176 on an
+		// 84x52 map, 29475 on a 128x80 one), 1.2 x on one that doesn't (22454 on a 150x104 map).
 		float farthestZoom() const
 		{
 			const Vec3 size = view->worldSize();
-			return std::max(std::max(size.x, size.y) * 1.5f + plot(), view->map().cameraTopDistance);
+			return std::max(size.y * (view->map().wrapX ? 2.048f : 1.1995f), view->map().cameraTopDistance);
+		}
+
+		// The globe view is up while the camera is out past DF_GLOBE_TERRAIN's end (6400; seen in
+		// Wine: CyEngine().isGlobeviewUp turns on and off there, wheeling out or in), or gliding
+		// there.
+		bool globeShown() const
+		{
+			const float d = zoomTo > 0 ? zoomTo : camera.distance;
+			return view->worldSize().y > 0 && d > view->map().globeDistance;
 		}
 
 		XMMATRIX viewProjection() const
@@ -1448,13 +1460,14 @@ namespace oc4::render
 		{
 			const float from = zoomTo > 0 ? zoomTo : camera.distance;
 			zoomTo = std::clamp(from * std::pow(0.85f, notches), closestZoom(), farthestZoom());
+			zoomEase = 0.08f;
 		}
 
 		void easeZoom(float dt)
 		{
 			if (zoomTo <= 0)
 				return;
-			const float k = 1 - std::exp(-dt / 0.08f);
+			const float k = 1 - std::exp(-dt / zoomEase);
 			camera.distance += (zoomTo - camera.distance) * k;
 			if (std::abs(zoomTo - camera.distance) < 0.5f)
 				camera.distance = zoomTo, zoomTo = 0;
@@ -1676,7 +1689,7 @@ namespace oc4::render
 		void render()
 		{
 			const GlobeShape g = globeShape();
-			renderer->setGlobe(g.x, g.y, g.radius, g.wrapWidth);
+			renderer->setGlobe(g);
 			fitFov();
 			// (beyond the map: black as the ground not seen, until the team's map is centred)
 			renderer->beginFrame(camera, view->seenBounds() ? Vec3{ 0, 0, 0 } : Vec3{ 0.05f, 0.07f, 0.10f });
@@ -1766,13 +1779,22 @@ namespace oc4::render
 			overlay->text(text, x + 7, y + 4, size, { 1, 1, 1 }, 1, true);
 		}
 
-		// The globe view: the map round a sphere under the point looked at, once round its width
-		// (radius 0: the flat map).
+		// The globe view on a map that wraps: the map on a sphere under the point looked at, of
+		// radius 0.7025 x the map's height (seen in Wine: the globe's edge 0.343 x the camera's
+		// distance from its middle at the farthest, 2.048 x the map's height), bent into it from
+		// DF_GLOBE_MORPH's first distance to its last (CIV4DetailManager.xml). A map that doesn't
+		// wrap stays flat (seen in Wine: a flat map from above).
 		GlobeShape globeShape() const
 		{
-			if (const Vec3 size = view->worldSize(); globeView && size.x > 0)
-				return { camera.target.x, camera.target.y, size.x / (2 * 3.14159265f), view->map().wrapX ? size.x : 0 };
-			return {};
+			const Vec3 size = view->worldSize();
+			const MapSnapshot& m = view->map();
+			if (!m.wrapX || size.y <= 0)
+				return {};
+			const float from = m.globeMorphFrom, to = std::max(m.globeMorphTo * farthestZoom(), from + 1);
+			const float morph = std::clamp((camera.distance - from) / (to - from), 0.0f, 1.0f);
+			if (morph <= 0)
+				return {};
+			return { camera.target.x, camera.target.y, 0.7025f * size.y, size.x, size.y / 2, morph };
 		}
 
 		// A point of the map's ground on the screen (the copy nearest the camera on a wrapping
@@ -1786,10 +1808,10 @@ namespace oc4::render
 			GlobePoint p{ wx, wy, view->groundHeight(wx, wy) + lift };
 			if (g.radius > 0)
 			{
-				p = globeBend(g, p);
 				const Vec3 eye = camera.eye();
 				if (!globeFacing(g, p, { eye.x, eye.y, eye.z }))
 					return false;
+				p = globeBend(g, p);
 			}
 			XMFLOAT4 c;
 			XMStoreFloat4(&c, XMVector4Transform(XMVectorSet(p.x, p.y, p.z, 1), viewProjection()));
@@ -2747,35 +2769,31 @@ namespace oc4::render
 		m->satellite = satellite ? 1.0f : 0.0f;
 	}
 
+	// F11 (seen in Wine, backlog #128): the camera glides out to its farthest, straight down over
+	// the point it looks at, in about a second; again, back to the distance and tilt it had.
 	void MapWindow::setGlobeView(bool up)
 	{
-		if (up == m->globeView)
+		if (up == m->globeShown())
 			return;
-		m->globeView = up;
 		if (up)
 		{
-			m->globeFrom = m->camera.target;
-			m->globeFromDistance = m->camera.distance;
+			m->globeFromDistance = m->zoomTo > 0 ? m->zoomTo : m->camera.distance;
 			m->globeFromTilt = m->tilt;
-			// (the globe from far enough to see it whole: its radius is the map's width once round)
-			const Vec3 size = m->view->worldSize();
-			m->camera.target = { m->camera.target.x, size.y / 2, 0 };
-			m->fitFov();
-			m->camera.distance = size.x / (2 * 3.14159265f) * 1.334f / std::tan(m->camera.fovY / 2);
-			m->zoomTo = 0;
 			m->tilt = 0;
-			m->updatePitch();
+			m->zoomTo = m->farthestZoom();
 		}
 		else
 		{
-			m->camera.target = m->globeFrom;
-			m->camera.distance = m->globeFromDistance;
-			m->zoomTo = 0;
+			const MapSnapshot& s = m->view->map();
+			m->zoomTo = m->globeFromDistance > 0 && m->globeFromDistance <= s.globeDistance ? m->globeFromDistance : s.cameraStartDistance;
 			m->tilt = m->globeFromTilt;
-			m->updatePitch();
-			m->keepOnMap();
+			m->globeFromDistance = 0;
 		}
+		m->zoomEase = 0.19f;
+		m->updatePitch();
 	}
+
+	bool MapWindow::globeShown() const { return m->globeShown(); }
 
 	void MapWindow::setGraphics(Graphics g)
 	{

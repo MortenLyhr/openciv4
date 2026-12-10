@@ -7,6 +7,7 @@
 // constants (kFrameConstantsHlsl, uniform slot 0 of both stages).
 
 #include "core/AssetResolver.h"
+#include "render/GlobeBend.h"
 #include "scene/NifScene.h"
 
 #include <SDL3/SDL_gpu.h>
@@ -128,25 +129,27 @@ cbuffer Frame : register(b0, UNIFORMS)
 	float4 groundGrid;   // terrain heights: 1 / cell size, columns, rows, wrap width (0: none)
 	float4 fogGrid;      // the fog of war: plot size (0: none), columns, rows, wrap (1 X, 2 Y)
 	float4 globe;        // the globe view: the point it is centred on (xy), its radius (z, 0: flat), the map's wrap width (w)
+	float4 globeMap;     // ... the map's middle row (x), how far the flat map has bent into it (z: 0 flat, 1 the globe)
 	float3 unitLightDir;     float pad4; // the units' own light (flags bit 14): Art/Terrain/Lights/UnitLight.nif
 	float3 unitLightColor;   float pad5;
 	float3 unitAmbientLight; float pad6;
 };
 
-// The globe view: the map wrapped round a sphere centred under the point looked at, its width
-// once round (heights above the sphere's surface).
+// The globe view (a map that wraps east-west): the flat map laid on a sphere at its own scale
+// (a world unit of the map a world unit of arc), its middle row on the equator and the point looked
+// at on top (heights above the surface); morphed from the flat map by globeMap.z. Each copy of a
+// wrapping map goes on round the sphere. The same as GlobeBend.h's.
 float3 globeBend(float3 p)
 {
-	if (globe.z <= 0)
+	if (globe.z <= 0 || globeMap.z <= 0)
 		return p;
-	float2 d = p.xy - globe.xy;
-	if (globe.w > 0)
-		d.x -= globe.w * round(d.x / globe.w);
-	const float len = length(d);
-	const float a = min(len / globe.z, 3.14159);
-	const float2 dir = len > 1e-4 ? d / len : float2(0, 0);
+	const float lon = (p.x - globe.x) / globe.z;
+	const float lat = (p.y - globeMap.x) / globe.z, lat0 = (globe.y - globeMap.x) / globe.z;
+	const float3 u = float3(cos(lat) * sin(lon), sin(lat), cos(lat) * cos(lon));
+	const float3 r = float3(u.x, u.y * cos(lat0) - u.z * sin(lat0), u.y * sin(lat0) + u.z * cos(lat0));
 	const float h = globe.z + p.z;
-	return float3(globe.xy + dir * h * sin(a), h * cos(a) - globe.z);
+	const float3 s = float3(globe.x + r.x * h, globe.y + r.y * h, r.z * h - globe.z);
+	return lerp(p, s, globeMap.z);
 }
 
 // The original's distance fog (the landscape's iFogR/G/B: black), linear in the distance from the
@@ -304,10 +307,13 @@ float distanceFog(float3 p)
 		SDL_GPUShader* compile(std::string_view source, const char* name, const char* entry, SDL_GPUShaderStage stage, uint32_t samplers,
 			uint32_t storageBuffers, uint32_t uniformBuffers) const;
 		const Camera& camera() const { return m_camera; }
-		// The globe view: the map bent round a sphere centred under (x, y) of this radius (0: flat),
-		// wrapping every wrapWidth (0: not).
-		void setGlobe(float x, float y, float radius, float wrapWidth) { m_globe[0] = x, m_globe[1] = y, m_globe[2] = radius, m_globe[3] = wrapWidth; }
-		bool globe() const { return m_globe[2] > 0; }
+		// The globe view: the map bent round a sphere (GlobeBend.h; radius or morph 0: flat).
+		void setGlobe(const GlobeShape& g)
+		{
+			m_globe[0] = g.x, m_globe[1] = g.y, m_globe[2] = g.radius, m_globe[3] = g.wrapWidth;
+			m_globeMap[0] = g.equator, m_globeMap[2] = g.morph;
+		}
+		bool globe() const { return m_globe[2] > 0 && m_globeMap[2] > 0; }
 		// Row-major view-projection of the current frame (p_clip = M * p).
 		const float* viewProjection() const { return m_viewProj; }
 		// Cached by asset key; null when missing or unsupported (recorded in stats).
@@ -379,9 +385,10 @@ float distanceFog(float3 p)
 		std::map<std::string, std::shared_ptr<GpuImage>> m_textures; // by asset key
 
 		Camera m_camera;
-		float m_frame[56]{}; // the frame constants pushed with each pass
+		float m_frame[60]{}; // the frame constants pushed with each pass
 		float m_viewProj[16]{};
 		float m_globe[4]{};
+		float m_globeMap[4]{};
 		bool m_inView = false;        // between beginView and endView
 		bool m_fixedLit = false;      // setFixedLights: m_fixedLights hold the lights
 		float m_fixedLights[8 * 4 * 2 + 4]{};

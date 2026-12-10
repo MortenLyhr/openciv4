@@ -76,6 +76,8 @@ namespace oc4::host
 		std::atomic<uint64_t> globeVersion = 0;
 		void toggleGlobeview() override;
 		bool isGlobeviewUp() override { return globeUp; }
+		// (the camera went in or out past where the globe starts: the wheel's, or F11's glide)
+		void setGlobeviewUp(bool up);
 		// The camera's turn and tilt the game's controls and scripts set (Ctrl+Left/Right turn
 		// it 45 degrees, Alt+F looks straight down; CyCamera's Get/SetBaseTurn and BasePitch),
 		// in the original's degrees; cameraVersion changes with any of them.

@@ -289,8 +289,10 @@ namespace oc4::render
 		void setGraphics(Graphics graphics);
 		// Full screen or windowed (the profile's option; the menu's too, not only a game's).
 		void setFullscreen(bool on);
-		// The globe view: the camera back over the whole map (on), where it was (off).
+		// The globe view: the camera out to its farthest (on), back where it was (off); whether it
+		// is up (the camera out past where the globe starts, the wheel's too).
 		void setGlobeView(bool up);
+		bool globeShown() const;
 		// The game's turn and tilt of the view, in the original's degrees (CyCamera's base turn,
 		// Ctrl+Left/Right; its base pitch, which tilts the view up) and its satellite view (Alt+F:
 		// straight down, north up). The camera glides there.

@@ -69,9 +69,11 @@ namespace oc4::host
 		++cameraVersion;
 	}
 
-	void Engine::toggleGlobeview()
+	void Engine::toggleGlobeview() { setGlobeviewUp(!globeUp); }
+
+	void Engine::setGlobeviewUp(bool up)
 	{
-		globeUp = !globeUp;
+		globeUp = up;
 		++globeVersion;
 		// (the whole interface again: its buttons are the globe's, or the map's)
 		if (CvDLLInterfaceIFaceBase* ui = gDLL->getInterfaceIFace())

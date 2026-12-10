@@ -1529,6 +1529,12 @@ namespace
 				cameraShown = c;
 				window.setCameraAngles(engine.baseTurn, engine.basePitch, engine.satellite);
 			}
+			// The globe: up while the camera is out past where it starts (wheeled out or in there
+			// too, seen in Wine), F11 taking it out or back in.
+			if (engine.globeVersion == globeShown && window.globeShown() != engine.globeUp)
+			{
+				engine.setGlobeviewUp(window.globeShown());
+			}
 			// The globe: its view, and its layer's plots coloured (the game core's colours for the
 			// active player, again each turn).
 			if (const uint64_t g = engine.globeVersion; g != globeShown || (engine.globeLayer >= 0 && game.getGameTurn() != globeTurn))

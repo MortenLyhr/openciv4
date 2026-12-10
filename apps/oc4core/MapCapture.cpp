@@ -282,6 +282,29 @@ namespace oc4::host
 				for (const auto& fader : node->children)
 				{
 					const XmlNode* name = fader->type == XmlNode::Type::Element && fader->name == "Fader" ? fader->firstChildElement("Name") : nullptr;
+					// (the globe view's: DF_GLOBE_TERRAIN's last distance; DF_GLOBE_MORPH's first,
+					// and its last as a share of the farthest, "%CAMERA_MAX_DISTANCE*0.97")
+					if (name && (name->text == L"DF_GLOBE_TERRAIN" || name->text == L"DF_GLOBE_MORPH"))
+					{
+						const bool morph = name->text == L"DF_GLOBE_MORPH";
+						bool first = true;
+						for (const auto& key : fader->children)
+							if (key->type == XmlNode::Type::Element && key->name == "Key")
+							{
+								float distance = 0, share = 0, value = 0;
+								if (morph && std::swscanf(key->text.c_str(), L" %%CAMERA_MAX_DISTANCE * %f", &share) == 1 && share > 0)
+									m_snapshot.globeMorphTo = share;
+								else if (std::swscanf(key->text.c_str(), L"%f , %f", &distance, &value) == 2 && distance > 0)
+								{
+									if (!morph)
+										m_snapshot.globeDistance = distance;
+									else if (first)
+										m_snapshot.globeMorphFrom = distance;
+								}
+								first = false;
+							}
+						continue;
+					}
 					const auto target = name ? std::ranges::find(wanted, name->text, [](const auto& w) { return std::wstring_view(w.first); }) : std::end(wanted);
 					if (target == std::end(wanted))
 						continue;
