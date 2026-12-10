@@ -583,6 +583,8 @@ namespace
 			cameraTop = std::max(cameraPlots("CAMERA_SMALLEST_MAX_DISTANCE", 7000), cameraNearest + 1);
 		const auto hear = [&] {
 			const auto look = window.look();
+			ui.cameraPlotX = static_cast<int>(std::floor(look.x)); // (for Home and End with no city selected)
+			ui.cameraPlotY = static_cast<int>(std::floor(look.y));
 			const float closeness = std::clamp((cameraTop - look.distance) / (cameraTop - cameraNearest), 0.0f, 1.0f);
 			sounds.update({ look.x, look.y, look.distance, closeness, look.eyeX, look.eyeY, look.eyeZ }, era);
 			std::vector<std::pair<std::string, float>> lines;
@@ -2413,6 +2415,11 @@ int wmain(int argc, wchar_t** argv)
 			}
 			if (!opt.execFirst.empty())
 			{
+				if (opt.lookX >= 0) // (the camera's plot before the first frame: where it will look)
+				{
+					utility.gameInterface().cameraPlotX = opt.lookX;
+					utility.gameInterface().cameraPlotY = opt.lookY;
+				}
 				const auto bytes = readWholeFile(opt.execFirst);
 				python.run(std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
 			}

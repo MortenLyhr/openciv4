@@ -264,6 +264,11 @@ namespace oc4::host
 			m_shown.pop_front();
 	}
 
+	bool Interface::isSpaceshipScreenUp() const
+	{
+		return spaceshipScreenUp && spaceshipScreenUp();
+	}
+
 	std::vector<Interface::ShownMessage> Interface::shownMessages() const
 	{
 		const auto now = std::chrono::steady_clock::now();
@@ -815,6 +820,45 @@ namespace oc4::host
 		}
 		selectionChanged();
 		cityScreenChanged(wasUp);
+	}
+
+	void Interface::selectLookAtCity(bool bAdd)
+	{
+		const PlayerTypes me = GC.getGame().getActivePlayer();
+		const int x = cameraPlotX, y = cameraPlotY;
+		if (me == NO_PLAYER || x < 0 || y < 0)
+			return;
+		CvMap& map = GC.getMap();
+		const int width = map.getGridWidth(), height = map.getGridHeight();
+		const bool wrapX = map.isWrapX(), wrapY = map.isWrapY();
+		// (CvGameCoreUtils' plotDistance: the longer of the two steps and half the shorter)
+		const auto distance = [&](int cx, int cy) {
+			int dx = std::abs(cx - x), dy = std::abs(cy - y);
+			if (wrapX)
+				dx = std::min(dx, width - dx);
+			if (wrapY)
+				dy = std::min(dy, height - dy);
+			return std::max(dx, dy) + std::min(dx, dy) / 2;
+		};
+		CvCity* nearest = nullptr;
+		int best = 0;
+		int loop = 0;
+		const CvPlayer& player = CvPlayerAI::getPlayerNonInl(me);
+		for (CvCity* city = player.firstCity(&loop); city; city = player.nextCity(&loop))
+			if (const int d = distance(city->getX(), city->getY()); !nearest || d < best)
+			{
+				nearest = city;
+				best = d;
+			}
+		if (!nearest)
+			return;
+		if (bAdd)
+		{
+			clearSelectedCities();
+			addSelectedCity(nearest, false);
+		}
+		else
+			selectCity(nearest, false);
 	}
 
 	void Interface::addSelectedCity(CvCity* pNewValue, bool bToggle)
