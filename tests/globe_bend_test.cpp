@@ -1,7 +1,7 @@
 // Checks the globe view's bend on the CPU (src/render/GlobeBend.h), which places the overlay's
 // marks (a globe layer's colours) where the globe shows the map: flat when there is no globe, the
-// centre unmoved, a quarter of the way round on the sphere's side, the wrap, heights outward, and
-// the far side hidden from the eye.
+// centre unmoved, the map at its own scale on the sphere, looked at off the middle row, half bent,
+// heights outward, and the far side hidden from the eye.
 
 #include "render/GlobeBend.h"
 
@@ -29,8 +29,8 @@ namespace
 
 int main()
 {
-	const float width = 6283.1853f;                 // a map once round a sphere of radius 1000
-	const GlobeShape globe{ 500, 300, 1000, width };
+	// A sphere of radius 1000 under the point looked at (500, 300), the map's middle row there too.
+	const GlobeShape globe{ 500, 300, 1000, 6283.1853f, 300, 1 };
 	const GlobeShape flat{};
 
 	// No globe: the flat map's point.
@@ -41,26 +41,32 @@ int main()
 	check(near(globeBend(globe, { 500, 300, 0 }), { 500, 300, 0 }), "centre unmoved");
 	check(near(globeBend(globe, { 500, 300, 7 }), { 500, 300, 7 }), "centre's height straight up");
 
-	// A quarter of the way round (pi/2 * radius east): on the sphere's side, level with its centre.
+	// At the map's own scale: a quarter of the way round is pi/2 x the radius away on the map,
+	// east or south; there it is on the sphere's side, level with its centre.
 	const float quarter = 3.14159265f / 2 * 1000;
 	check(near(globeBend(globe, { 500 + quarter, 300, 0 }), { 1500, 300, -1000 }), "quarter east on the side");
 	check(near(globeBend(globe, { 500, 300 - quarter, 0 }), { 500, -700, -1000 }), "quarter south on the side");
 	// (a height there points outward, away from the centre)
 	check(near(globeBend(globe, { 500 + quarter, 300, 10 }), { 1510, 300, -1000 }), "height outward on the side");
 
-	// The wrap: a point a whole map width away is the same place.
-	check(near(globeBend(globe, { 500 + quarter + width, 300, 0 }), globeBend(globe, { 500 + quarter, 300, 0 })), "wrapped copy same place");
-	check(near(globeBend(globe, { 500 - quarter - width, 300, 0 }), globeBend(globe, { 500 - quarter, 300, 0 })), "wrapped copy west same place");
-	// (without wrap, the far point is not folded back)
-	const GlobeShape noWrap{ 500, 300, 1000, 0 };
-	check(!near(globeBend(noWrap, { 500 + quarter + width, 300, 0 }), globeBend(noWrap, { 500 + quarter, 300, 0 })), "no wrap: not folded");
+	// Looked at north of the middle row: the middle row's point below it tips away south.
+	const GlobeShape north{ 500, 300 + quarter, 1000, 6283.1853f, 300, 1 };
+	check(near(globeBend(north, { 500, 300 + quarter, 0 }), { 500, 300 + quarter, 0 }), "north centre unmoved");
+	check(near(globeBend(north, { 500, 300, 0 }), { 500, 300 + quarter - 1000, -1000 }), "middle row a quarter south");
+
+	// Halfway bent: halfway between the flat map and the globe.
+	GlobeShape half = globe;
+	half.morph = 0.5f;
+	check(near(globeBend(half, { 500 + quarter, 300, 0 }), { 500 + (quarter + 1000) / 2, 300, -500 }), "half bent halfway");
+	half.morph = 0;
+	check(near(globeBend(half, { 500 + quarter, 300, 0 }), { 500 + quarter, 300, 0 }), "unbent flat");
 
 	// Facing: the eye straight above the centre sees the near cap, not the far side.
 	const GlobePoint eye{ 500, 300, 3000 };
-	check(globeFacing(globe, globeBend(globe, { 500, 300, 0 }), eye), "centre faces the eye");
-	check(globeFacing(globe, globeBend(globe, { 500 + 400, 300 + 300, 0 }), eye), "near point faces the eye");
-	check(!globeFacing(globe, globeBend(globe, { 500 + 2 * quarter * 0.9f, 300, 0 }), eye), "far side hidden");
-	check(!globeFacing(globe, globeBend(globe, { 500 + quarter, 300, 0 }), eye), "limb at a quarter hidden from a finite eye");
+	check(globeFacing(globe, { 500, 300, 0 }, eye), "centre faces the eye");
+	check(globeFacing(globe, { 500 + 400, 300 + 300, 0 }, eye), "near point faces the eye");
+	check(!globeFacing(globe, { 500 + 2 * quarter * 0.9f, 300, 0 }, eye), "far side hidden");
+	check(!globeFacing(globe, { 500 + quarter, 300, 0 }, eye), "limb at a quarter hidden from a finite eye");
 
 	if (failures == 0)
 		std::printf("globe_bend: all checks passed\n");

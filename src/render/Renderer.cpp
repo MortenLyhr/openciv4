@@ -377,6 +377,7 @@ float4 PSOverlay(Out p) : SV_Target
 			XMFLOAT4 groundGrid;
 			XMFLOAT4 fogGrid;
 			XMFLOAT4 globe;
+			XMFLOAT4 globeMap;
 			XMFLOAT3 unitLightDir;
 			float pad4;
 			XMFLOAT3 unitLightColor;
@@ -1310,8 +1311,10 @@ float4 PSOverlay(Out p) : SV_Target
 		fc.ambientLight = { 0.45f, 0.47f, 0.52f };
 		writeUnitLight(fc);
 		fc.eyePos = { eye.x, eye.y, eye.z };
-		fc.fogDistance = camera.distance;
+		// (none on the globe: its far side and limb are as bright as its middle, seen in Wine)
+		fc.fogDistance = globe() ? 0 : camera.distance;
 		fc.globe = { m_globe[0], m_globe[1], m_globe[2], m_globe[3] };
+		fc.globeMap = { m_globeMap[0], m_globeMap[1], m_globeMap[2], m_globeMap[3] };
 		fc.groundGrid = m_ground ? XMFLOAT4{ 1.0f / m_groundCell, float(m_groundColumns), float(m_groundRows), m_groundWrap } : XMFLOAT4{ 0, 0, 0, 0 };
 		fc.fogGrid = m_fog ? XMFLOAT4{ m_fogPlot, float(m_fogColumns), float(m_fogRows), float(m_fogWrap) } : XMFLOAT4{ 0, 0, 0, 0 };
 		std::memcpy(m_frame, &fc, sizeof(fc));
