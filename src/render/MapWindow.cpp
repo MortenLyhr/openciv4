@@ -151,13 +151,14 @@ namespace oc4::render
 		// 6020; zoom 0.6, the coast seen there). Then the land plot 116,74 at zooms 0.1 to 0.45,
 		// each with and without the plot grid, the grid's rows against ours: ours sat 4-6 px high
 		// between 0.2 and 0.35 with those numbers (that plot was water, its target 14.5 units under
-		// the land, ours fixed near the land's level), so these are 0.005 lower there, which puts
-		// the rows within 1-4 px at every zoom. About 0.60 at 715 (zoom 0, the plot partly off
+		// the land), so these were 0.005 lower there; since the camera aims at the plot's surface
+		// (targetHeight), 0.0025-0.004 lower (0.624 at 1584 and 2216, 0.6195, 0.609), which puts the rows within
+		// 1-3 px at every zoom. About 0.60 at 715 (zoom 0, the plot partly off
 		// the screen). Linear between them.
 		static float mapCentre(float distance)
 		{
-			static constexpr std::array<std::array<float, 2>, 8> kAt{ { { 715, 0.600f }, { 932, 0.613f }, { 1584, 0.622f }, { 2216, 0.622f },
-				{ 2673, 0.618f }, { 3382, 0.608f }, { 4200, 0.598f }, { 6020, kMapCentre } } };
+			static constexpr std::array<std::array<float, 2>, 8> kAt{ { { 715, 0.600f }, { 932, 0.613f }, { 1584, 0.624f }, { 2216, 0.624f },
+				{ 2673, 0.6195f }, { 3382, 0.609f }, { 4200, 0.598f }, { 6020, kMapCentre } } };
 			if (distance <= kAt.front()[0])
 				return kAt.front()[1];
 			for (size_t i = 1; i < kAt.size(); ++i)
@@ -462,10 +463,30 @@ namespace oc4::render
 				camera.target.y = std::fmod(std::fmod(camera.target.y, size.y) + size.y, size.y);
 			else
 				camera.target.y = std::clamp(camera.target.y, ly, hy);
-			// A fixed focus plane: following the ground under the centre made the view rise and
-			// fall while panning over hills and peaks. Land sits near 0 and peaks stay well below
-			// the eye even at the closest zoom.
-			camera.target.z = 0;
+			camera.target.z = targetHeight(camera.target.x, camera.target.y);
+		}
+
+		// The height the camera looks at: the surface at the middle of the plot, as the original
+		// aims at CvPlot::getPoint() (the heightmap at the plot's centre). Seen in Wine (the
+		// OC4Shots CAMERA logs, every view centred on a plot): at each zoom the eye's height less
+		// the plot's is the same over water (49.5, coast and ocean alike), land (64), hills (93)
+		// and a peak (175), so its camera rises and falls with the plot it looks at. Over water it
+		// is the water's surface, not the sea floor: aiming at our sea floor put the plot grid
+		// 7 px higher than Wine's at zoom 0.4 (`testgames/shots/wine-height/`); our water is drawn
+		// at the land's level, 0.012 of a plot (MapView's water shader). Between plot centres
+		// (panning by hand, not measured) the four nearest centres' heights are blended, so the
+		// view moves smoothly and does not follow every lump of a hill.
+		float targetHeight(float wx, float wy) const
+		{
+			const float s = plot();
+			if (s <= 0)
+				return 0;
+			const float cx = wx / s - 0.5f, cy = wy / s - 0.5f;
+			const float ix = std::floor(cx), iy = std::floor(cy), fx = cx - ix, fy = cy - iy;
+			const auto at = [&](float px, float py) { return std::max(view->groundHeight((px + 0.5f) * s, (py + 0.5f) * s), 0.012f * s); };
+			const float a = at(ix, iy) + (at(ix + 1, iy) - at(ix, iy)) * fx;
+			const float b = at(ix, iy + 1) + (at(ix + 1, iy + 1) - at(ix, iy + 1)) * fx;
+			return a + (b - a) * fy;
 		}
 
 		View currentView() const { return { camera.target, camera.distance, camera.pitch, yaw, tilt, camera.yaw - yaw, camera.centreUp }; }
@@ -497,6 +518,7 @@ namespace oc4::render
 			const float k = g.t * g.t * (3 - 2 * g.t);
 			const auto mix = [k](float a, float b) { return a + (b - a) * k; };
 			camera.target = { mix(g.from.target.x, g.to.target.x), mix(g.from.target.y, g.to.target.y), 0 };
+			camera.target.z = targetHeight(camera.target.x, camera.target.y);
 			camera.distance = g.from.distance * std::pow(g.to.distance / std::max(g.from.distance, 1.0f), k);
 			camera.pitch = mix(g.from.pitch, g.to.pitch);
 			yaw = mix(g.from.yaw, g.to.yaw);
