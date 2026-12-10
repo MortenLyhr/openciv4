@@ -1412,21 +1412,26 @@ namespace oc4::host
 							event = EntityEventTypes(GC.getBuildInfo(build).getEntityEvent());
 						else if (const int told = Entities::restingEvent(*shown); told >= 0)
 							event = EntityEventTypes(told);
-						const char* type = shown->getFormationType();
 						const auto spot = [](const CvUnitEntry& e) { return render::UnitView::Spot{ e.m_position.x, e.m_position.y, e.m_fFacingDirection }; };
-						for (int k = 0; k < GC.getNumUnitFormationInfos() && u.spots.empty(); ++k)
-						{
-							const CvUnitFormationInfo& f = GC.getUnitFormationInfo(k);
-							if (f.getNumUnitEntries() != int(u.models.size()) || !type || std::strcmp(f.getFormationType(), type) != 0 ||
-								std::ranges::find(f.getEventTypes(), event) == f.getEventTypes().end())
-								continue;
-							for (int e = 0; e < f.getNumUnitEntries(); ++e)
-								u.spots.push_back(spot(f.getUnitEntry(e)));
-							if (f.getNumGreatUnitEntries() > 0)
-								u.leaderSpot = spot(f.getGreatUnitEntry(0));
-							if (f.getNumSiegeUnitEntries() > 0)
-								u.towerSpot = spot(f.getSiegeUnitEntry(0));
-						}
+						// (a type with no formation for the event, the default type's: the ranged units have
+						// only BOW BATTLE formations, and at rest the original stands them in the default
+						// IDLE ones, a line half a plot wide, as the warriors. Seen in Wine, backlog #131:
+						// archers, musketmen, riflemen and infantry at full, 2/3 and 1/3 health.)
+						const char* type = shown->getFormationType();
+						for (const char* t : { type, "FORMATION_TYPE_DEFAULT" })
+							for (int k = 0; t && k < GC.getNumUnitFormationInfos() && u.spots.empty(); ++k)
+							{
+								const CvUnitFormationInfo& f = GC.getUnitFormationInfo(k);
+								if (f.getNumUnitEntries() != int(u.models.size()) || std::strcmp(f.getFormationType(), t) != 0 ||
+									std::ranges::find(f.getEventTypes(), event) == f.getEventTypes().end())
+									continue;
+								for (int e = 0; e < f.getNumUnitEntries(); ++e)
+									u.spots.push_back(spot(f.getUnitEntry(e)));
+								if (f.getNumGreatUnitEntries() > 0)
+									u.leaderSpot = spot(f.getGreatUnitEntry(0));
+								if (f.getNumSiegeUnitEntries() > 0)
+									u.towerSpot = spot(f.getSiegeUnitEntry(0));
+							}
 					}
 					// (the great general's figure: its era's warlord, as CvUnitInfo::getArtInfo picks the
 					// early, middle or late art; the tags are not exported, BtS names them)
