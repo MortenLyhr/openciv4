@@ -421,6 +421,7 @@ namespace oc4::host
 	void GameSession::startScenario(const NewGameSettings& settings)
 	{
 		m_utility.setGameInitializing(true);
+		m_utility.engine().resetFogOfWar(); // (the fog of war's stack of the game before, its debug mode's, gone)
 		m_utility.setProfileOptionsFromPlayer(NO_PLAYER);
 		m_python.run(std::format("import random\nrandom.seed({})\n", settings.seed));
 		setupScenarioInitCore(settings);
@@ -477,6 +478,7 @@ namespace oc4::host
 			return;
 		}
 		m_utility.setGameInitializing(true);
+		m_utility.engine().resetFogOfWar(); // (the fog of war's stack of the game before, its debug mode's, gone)
 		m_utility.setProfileOptionsFromPlayer(NO_PLAYER);
 		setupInitCore(settings);
 		CvInitCore& ic = GC.getInitCore();
@@ -777,6 +779,7 @@ namespace oc4::host
 		checkMod(path, save, m_modFolder);
 
 		m_utility.setGameInitializing(true);
+		m_utility.engine().resetFogOfWar(); // (the fog of war's stack of the game before, its debug mode's, gone)
 		readInitCore(save);
 		CvInitCore& ic = GC.getInitCore();
 		switch (ic.getType())

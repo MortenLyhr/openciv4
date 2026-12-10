@@ -768,6 +768,7 @@ namespace
 		uint64_t marksShown = ~0ull; // the marks the window has
 		uint64_t cameraShown = 0;     // the game's camera turn and tilt the window has (engine.cameraVersion)
 		uint64_t globeShown = 0;      // ... and the globe's state it shows (engine.globeVersion)
+		uint64_t fogShown = ~0ull;    // ... and the fog of war's mode (engine.fogVersion)
 		int globeTurn = -1;
 		std::vector<render::MapWindow::PlotMarks::Mark> globeMarks;
 		uint64_t greatWallShown = 0; // the Great Wall the capture has (its cities)
@@ -1528,6 +1529,12 @@ namespace
 			{
 				cameraShown = c;
 				window.setCameraAngles(engine.baseTurn, engine.basePitch, engine.satellite);
+			}
+			// The fog of war's mode on top of the engine's stack: none in debug mode (CvGame::toggleDebugMode).
+			if (const uint64_t f = engine.fogVersion; f != fogShown)
+			{
+				fogShown = f;
+				window.setFogOfWarOff(engine.fogMode == FOGOFWARMODE_OFF);
 			}
 			// The globe: its view, and its layer's plots coloured (the game core's colours for the
 			// active player, again each turn).
