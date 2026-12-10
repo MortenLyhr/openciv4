@@ -463,8 +463,10 @@ namespace oc4::render
 				camera.target.y = std::fmod(std::fmod(camera.target.y, size.y) + size.y, size.y);
 			else
 				camera.target.y = std::clamp(camera.target.y, ly, hy);
-			camera.target.z = targetHeight(camera.target.x, camera.target.y);
 		}
+
+		// A point of the map (in plots) as the camera looks at it: with targetHeight's height.
+		Vec3 plotPoint(float px, float py) const { return { px * plot(), py * plot(), targetHeight(px * plot(), py * plot()) }; }
 
 		// The height the camera looks at: the surface at the middle of the plot, as the original
 		// aims at CvPlot::getPoint() (the heightmap at the plot's centre). Seen in Wine (the
@@ -475,7 +477,13 @@ namespace oc4::render
 		// 7 px higher than Wine's at zoom 0.4 (`testgames/shots/wine-height/`); our water is drawn
 		// at the land's level, 0.012 of a plot (MapView's water shader). Between plot centres
 		// (panning by hand, not measured) the four nearest centres' heights are blended, so the
-		// view moves smoothly and does not follow every lump of a hill.
+		// view moves smoothly and does not follow every lump of a hill. Only a look at a plot sets it
+		// (lookAt, centerOn, the city screen, a battle; a glide or travel there takes the height along):
+		// moved by hand the camera keeps its height, as the original's does. Seen in Wine (run
+		// `testgames/shots/pan/`, the right arrow held through the system, every frame's eye logged):
+		// from land (3,42) across TestMap's hill block to 12.6,42 the eye's height never changed (the
+		// target stayed at 64; centred on the hill 12,42 it is 93), and a look at a plot glides it
+		// over (159 to 64 as a view moved in).
 		float targetHeight(float wx, float wy) const
 		{
 			const float s = plot();
@@ -517,8 +525,7 @@ namespace oc4::render
 			g.t = std::min(g.t + dt / std::max(g.seconds, 0.01f), 1.0f);
 			const float k = g.t * g.t * (3 - 2 * g.t);
 			const auto mix = [k](float a, float b) { return a + (b - a) * k; };
-			camera.target = { mix(g.from.target.x, g.to.target.x), mix(g.from.target.y, g.to.target.y), 0 };
-			camera.target.z = targetHeight(camera.target.x, camera.target.y);
+			camera.target = { mix(g.from.target.x, g.to.target.x), mix(g.from.target.y, g.to.target.y), mix(g.from.target.z, g.to.target.z) };
 			camera.distance = g.from.distance * std::pow(g.to.distance / std::max(g.from.distance, 1.0f), k);
 			camera.pitch = mix(g.from.pitch, g.to.pitch);
 			yaw = mix(g.from.yaw, g.to.yaw);
@@ -540,7 +547,7 @@ namespace oc4::render
 			if (!cityView)
 				beforeCity = glide ? glide->to : currentView();
 			cityView = true;
-			View to{ { (float(x) + 0.5f) * plot(), (float(y) + 0.5f) * plot(), 0 }, std::max(view->map().cameraCityDistance, 5 * plot()),
+			View to{ plotPoint(float(x) + 0.5f, float(y) + 0.5f), std::max(view->map().cameraCityDistance, 5 * plot()),
 				std::numbers::pi_v<float> / 2, -std::numbers::pi_v<float> / 2, 0, 0, kCityCentre };
 			glideTo(to);
 		}
@@ -571,7 +578,7 @@ namespace oc4::render
 			if (!battleView)
 				beforeBattle = glide ? glide->to : currentView();
 			battleView = true;
-			View to{ { x * plot(), y * plot(), 0 }, kBattleDistance * plot(), kBattlePitch, beforeBattle->yaw - kBattleTurn * std::clamp(dirX, -1.0f, 1.0f),
+			View to{ plotPoint(x, y), kBattleDistance * plot(), kBattlePitch, beforeBattle->yaw - kBattleTurn * std::clamp(dirX, -1.0f, 1.0f),
 				beforeBattle->tilt };
 			glideTo(to, 1.0f);
 		}
@@ -598,7 +605,7 @@ namespace oc4::render
 			// (on its way somewhere, the camera goes there instead)
 			if (glide && !cityView)
 			{
-				glide->to.target = { (float(x) + 0.5f) * plot(), (float(y) + 0.5f) * plot(), 0 };
+				glide->to.target = plotPoint(float(x) + 0.5f, float(y) + 0.5f);
 				if (distance >= 0)
 					glide->to.distance = distance * plot();
 				return;
@@ -606,7 +613,7 @@ namespace oc4::render
 			if (cityView)
 				return; // (the city screen's view holds while it is up)
 			travelTo.reset();
-			camera.target = { (float(x) + 0.5f) * plot(), (float(y) + 0.5f) * plot(), 0 };
+			camera.target = plotPoint(float(x) + 0.5f, float(y) + 0.5f);
 			camera.distance = distance < 0 ? view->map().cameraStartDistance : distance * plot();
 			zoomTo = 0;
 			updatePitch();
@@ -623,7 +630,7 @@ namespace oc4::render
 		{
 			if (cityView)
 				return; // (the city screen's view holds while it is up)
-			const Vec3 to{ x * plot(), y * plot(), 0 };
+			const Vec3 to = plotPoint(x, y);
 			if (glide)
 			{
 				glide->to.target = to;
@@ -667,13 +674,13 @@ namespace oc4::render
 			const Vec3 way = shortestWay(camera.target, *travelTo);
 			if (std::hypot(way.x, way.y) < plot() * 0.01f)
 			{
-				camera.target = { camera.target.x + way.x, camera.target.y + way.y, camera.target.z };
+				camera.target = { camera.target.x + way.x, camera.target.y + way.y, travelTo->z };
 				travelTo.reset();
 			}
 			else
 			{
 				const float k = 1 - std::exp(-6.0f * dt);
-				camera.target = { camera.target.x + way.x * k, camera.target.y + way.y * k, camera.target.z };
+				camera.target = { camera.target.x + way.x * k, camera.target.y + way.y * k, camera.target.z + (travelTo->z - camera.target.z) * k };
 			}
 			keepOnMap();
 			travelAt = camera.target;
