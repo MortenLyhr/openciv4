@@ -911,7 +911,7 @@ namespace
 					return;
 				const fs::path folder = fs::path(documents) / L"My Games" / L"openciv4" / L"Saves" / L"auto";
 				CoTaskMemFree(documents);
-				// (each game its own: the active civilization and the game's map in the name,
+				// (each game its own: the active civilization and the game (its players and their starts) in the name,
 				// AutoSaveStem.h; every 25th turn kept for good)
 				const std::wstring stem = host::autoSaveStem(game);
 				const fs::path path = folder / std::format(L"{}_{}.CivBeyondSwordSave", stem, game.getGameTurn() % 10);
