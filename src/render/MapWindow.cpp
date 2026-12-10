@@ -141,6 +141,30 @@ namespace oc4::render
 		// straight above it at CAMERA_CITY_ZOOM_IN_DISTANCE, while GetDefaultViewPortCenter still
 		// says 0.569), which keeps the fat cross's top row clear of the city screen's top panel.
 		static constexpr float kMapCentre = 0.569f, kCityCentre = 0.534f;
+		// On the map the original draws it higher while the camera is tilted, measured in Wine
+		// (backlog #9). First TestMap's plot 116,77 filled with CyEngine().addColoredPlotAlt at
+		// zooms 0 to 0.4, its edges fitted with the logged camera (GetCurrentPosition and the
+		// target, a 42 degree diagonal field of view; within 3 px): 0.613 of the way up at 932
+		// units from the target (zoom 0.1), 0.628 at 1584 (0.2), 0.627 at the start distance 2216,
+		// 0.622 at 2673 (0.3), 0.613 at 3382 (0.35), 0.600 at 4200 (0.4), and
+		// GetDefaultViewPortCenter's 0.569 straight down (from 0.86 x CAMERA_SMALLEST_MAX_DISTANCE,
+		// 6020; zoom 0.6, the coast seen there). Then the land plot 116,74 at zooms 0.1 to 0.45,
+		// each with and without the plot grid, the grid's rows against ours: ours sat 4-6 px high
+		// between 0.2 and 0.35 with those numbers (that plot was water, its target 14.5 units under
+		// the land, ours fixed near the land's level), so these are 0.005 lower there, which puts
+		// the rows within 1-4 px at every zoom. About 0.60 at 715 (zoom 0, the plot partly off
+		// the screen). Linear between them.
+		static float mapCentre(float distance)
+		{
+			static constexpr std::array<std::array<float, 2>, 8> kAt{ { { 715, 0.600f }, { 932, 0.613f }, { 1584, 0.622f }, { 2216, 0.622f },
+				{ 2673, 0.618f }, { 3382, 0.608f }, { 4200, 0.598f }, { 6020, kMapCentre } } };
+			if (distance <= kAt.front()[0])
+				return kAt.front()[1];
+			for (size_t i = 1; i < kAt.size(); ++i)
+				if (distance <= kAt[i][0])
+					return kAt[i - 1][1] + (kAt[i][1] - kAt[i - 1][1]) * (distance - kAt[i - 1][0]) / (kAt[i][0] - kAt[i - 1][0]);
+			return kAt.back()[1];
+		}
 		struct View
 		{
 			Vec3 target;
@@ -330,6 +354,8 @@ namespace oc4::render
 			const float pitch = std::clamp(degrees * 3.14159265f / 180 + tilt - basePitchShown, 0.2f, 1.55f);
 			camera.pitch = pitch + (std::numbers::pi_v<float> / 2 - pitch) * satelliteShown;
 			camera.yaw = yaw + turnOffset();
+			if (!glide)
+				camera.centreUp = mapCentre(camera.distance) + (kMapCentre - mapCentre(camera.distance)) * satelliteShown;
 		}
 
 		// The original turns its camera a little: the eye east of south, more the closer it is
@@ -374,10 +400,10 @@ namespace oc4::render
 			const float w = float(renderer->width()), h = std::max(float(renderer->height()), 1.0f);
 			const float diagonal = std::clamp(view->map().cameraFov, 10.0f, 120.0f) * 3.14159265f / 180;
 			camera.fovY = 2 * std::atan(std::tan(diagonal / 2) * h / std::hypot(w, h));
-			// (what the camera looks at is drawn above the window's middle: kMapCentre, or the city
+			// (what the camera looks at is drawn above the window's middle: mapCentre, or the city
 			// screen's kCityCentre; a glide between them moves it along)
 			if (!glide)
-				camera.centreUp = cityView ? kCityCentre : kMapCentre;
+				camera.centreUp = cityView ? kCityCentre : mapCentre(camera.distance);
 		}
 
 		float closestZoom() const { return std::max(view->map().cameraMinDistance, plot()); }
