@@ -1399,6 +1399,13 @@ namespace oc4::host
 							s.models[size_t(u.models.back())].ranged = info->getActAsRanged();
 							s.models[size_t(u.models.back())].battleDistance = info->getBattleDistance();
 						}
+					// (a plane idles in the air over its plot, AIR_IDLE_HEIGHT, as the original's do on bare
+					// ground and in a city; one whose art acts as a land unit stands on the ground. Seen
+					// in Wine, backlog #131: the fighters, bombers, airship and guided missile fly, the
+					// tactical nuke and the ICBM stand.)
+					if (u.air)
+						if (const CvArtInfoUnit* info = shown->getArtInfo(0, era); info && !info->getActAsLand())
+							u.idleHeight = GC.getDefineFLOAT("AIR_IDLE_HEIGHT");
 					// (the great general's figure: its era's warlord, as CvUnitInfo::getArtInfo picks the
 					// early, middle or late art; the tags are not exported, BtS names them)
 					if (shown->getLeaderUnitType() != NO_UNIT)
