@@ -112,10 +112,11 @@ namespace oc4::render
 	};
 
 	// Walls built around a city (the LSystem's WallBuilder): posts, and wall pieces 1, 2 and
-	// 4 posts' distances long ("%1" in the name is 01, 02, 04), a gate.
+	// 4 posts' distances long ("%1" in the name is 01, 02, 04). No gate: the art defines have no
+	// gate mask, and the original under Wine draws none in any era (#123).
 	struct CityWallView
 	{
-		std::string post, wall, gate;
+		std::string post, wall;
 	};
 
 	// A building the city shows (CvCity::getVisibleBuildings) with the lots its art takes.

@@ -3311,7 +3311,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				for (const CityBuildingView& b : c.buildings)
 					put(b.model), put(b.width), put(b.height), put(b.water), put(b.scale);
 				for (const CityWallView& w : c.walls)
-					for (const std::string* s : { &w.post, &w.wall, &w.gate })
+					for (const std::string* s : { &w.post, &w.wall })
 						put(s->size()), key += *s;
 				for (const std::string& e : c.effects)
 					put(e.size()), key += e;
@@ -3504,8 +3504,8 @@ float4 PSWater(WaterOut i) : SV_Target
 
 		// The walls round the lots in use (on the paving's edge), turned with the city: posts at the
 		// corners and between the pieces, each side filled with the longest pieces that fit
-		// (4, 2 and 1 lengths: a side of the whole layout takes one of each), the gate in the
-		// middle of the side facing south.
+		// (4, 2 and 1 lengths: a side of the whole layout takes one of each). No gate, as the
+		// original under Wine draws none (#123).
 		template <size_t N>
 		void buildWalls(const CityView& c, const CityWallView& w, const std::array<uint8_t, N>& taken, float lot, float c0, float s0, Vec3 center)
 		{
@@ -3546,16 +3546,10 @@ float4 PSWater(WaterOut i) : SV_Target
 				if (LoadedModel* lm = model(pieceFile(length), {}); lm && !lm->bounds.empty())
 					pieces.push_back({ lm, lm->bounds.max.x - lm->bounds.min.x });
 			LoadedModel* post = model(w.post, {});
-			LoadedModel* gate = w.gate.empty() ? nullptr : model(w.gate, {});
 			if (pieces.empty())
 				return;
 			const float postWidth = post && !post->bounds.empty() ? post->bounds.max.x - post->bounds.min.x : 0;
 			const Vec3 corners[4] = { world(float(x0), float(y0)), world(float(x1), float(y0)), world(float(x1), float(y1)), world(float(x0), float(y1)) };
-			// The side whose middle is southmost gets the gate.
-			int gateSide = 0;
-			for (int s = 1; s < 4; ++s)
-				if ((corners[s] + corners[(s + 1) % 4]).y < (corners[gateSide] + corners[(gateSide + 1) % 4]).y)
-					gateSide = s;
 			const auto put = [&](LoadedModel* lm, Vec3 at, float yaw) {
 				at.z = ground(at.x, at.y);
 				const Vec3 mid = lm->bounds.center();
@@ -3583,8 +3577,6 @@ float4 PSWater(WaterOut i) : SV_Target
 						put(post, a + dir * (done + postWidth / 2), yaw);
 					done += postWidth;
 				}
-				if (gate && s == gateSide)
-					put(gate, a + dir * (sideLength / 2), yaw);
 			}
 		}
 
