@@ -763,6 +763,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			int work = -1;       // at work: UnitView::work
 			int damage = 0;      // its damage state: 0 none, 1..4 the model's damage layers
 			bool air = false;    // a plane (UnitView::air)
+			float idleHeight = 0; // how high it idles over the ground (UnitView::idleHeight)
 			int actionX = -1, actionY = -1;
 			int action = -1;     // acting (UnitView::action): since when (this view's clock), how long
 			float actionStart = 0, actionLength = 0;
@@ -3772,6 +3773,7 @@ float4 PSWater(WaterOut i) : SV_Target
 						inst.damage = std::clamp(int((1 - u.health) * float(states + 1)), 0, states);
 					}
 					inst.air = u.air;
+					inst.idleHeight = u.idleHeight;
 					if (u.action >= 0)
 					{
 						inst.action = u.action, inst.actionStart = time - u.actionSince, inst.actionLength = u.actionLength;
@@ -5091,6 +5093,10 @@ float4 PSWater(WaterOut i) : SV_Target
 					anchor = anchor + inst.step * battle.step;
 				float lift = 0;
 				const bool flying = inst.figure && flight(inst, anchor, yaw, lift);
+				// (a plane idles in the air, and flies its missions no lower: as high as its figure is
+				// large, AIR_IDLE_HEIGHT times the units' scale; measured in Wine at zoom 0.2, 141 world
+				// units by its shadow, scale 1.32)
+				lift = std::max(lift, inst.idleHeight * zoom);
 				if (motion)
 				{
 					// Walking: from where it was, facing the way, on its way to the plot.

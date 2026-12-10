@@ -1664,6 +1664,13 @@ namespace oc4::host
 									u.towerSpot = spot(f.getSiegeUnitEntry(0));
 							}
 					}
+					// (a plane idles in the air over its plot, AIR_IDLE_HEIGHT, as the original's do on bare
+					// ground and in a city; one whose art acts as a land unit stands on the ground. Seen
+					// in Wine, backlog #131: the fighters, bombers, airship and guided missile fly, the
+					// tactical nuke and the ICBM stand.)
+					if (u.air)
+						if (const CvArtInfoUnit* info = shown->getArtInfo(0, era); info && !info->getActAsLand())
+							u.idleHeight = GC.getDefineFLOAT("AIR_IDLE_HEIGHT");
 					// (the great general's figure: the warlord of the era the unit's entity was made in, as
 					// CvUnitInfo::getArtInfo picks the early, middle or late art; the tags are not exported,
 					// BtS names them. Not the owner's era now: an era change leaves it, see entityEra)

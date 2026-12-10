@@ -224,6 +224,10 @@ namespace oc4::render
 		int actionX = -1, actionY = -1;
 		std::string actionEffect;
 		bool air = false; // a plane: its missions are flown to their plot and back
+		// How high it idles over its plot, world units (a plot is 180): a plane's GlobalDefines
+		// AIR_IDLE_HEIGHT, unless its art acts as a land unit (bActAsLand: the tactical nuke stands
+		// on the ground); 0 for the rest.
+		float idleHeight = 0;
 		// The flag's medallions: one a unit seen on the plot (up to 7), its state as
 		// Medallions.kfm's (1 can move, 2 cannot, 3 white: not selected, 4 moved, can go on).
 		std::vector<uint8_t> medallions;
