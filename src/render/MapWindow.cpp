@@ -2284,10 +2284,9 @@ namespace oc4::render
 				// The original's plaque (measured in its pictures at 1600x900): the ground seen through
 				// it ~40% darker, a black rim (2 px, the top's lighter), the caption in white, and a
 				// black pointer under its middle (16 px wide, 17 tall) whose tip is on the plot. The
-				// caption is the theme's face, bold, 12 px high and stretched a third wider (Sylfaen 12
-				// as wide as 16: in Wine "Iron" is 33.5 px wide, its capitals 8 high, the plaque 18 high
-				// from rim to rim, at 1600x900; perhaps the original's 4:3 layout stretched to 16:9,
-				// not checked at another shape of window).
+				// caption is the theme's face, bold, 13 px (Wine at 1600x900, TestMap's signs at the
+				// start zoom: its captions' ink 19-44 px wide and 10 high, Sylfaen bold 13's within a
+				// pixel), and the plaque 18 px high from rim to rim.
 				// Its size and width (seen in Wine, backlog #7, the short signs of TestMap at the zooms
 				// 0.15, 0.263 (start), 0.3, 0.526 and 0.7, eye-to-target 6.7, 12.3, 14.9, 37.5 and 63.2
 				// plots): a sign nearer the camera than the start distance grows as the ground does
@@ -2300,8 +2299,7 @@ namespace oc4::render
 				const float k = std::max(1.0f, start / std::max(depth, 1.0f));
 				const float least = std::max(0.0f, 137 - 44.5f * std::log(std::max(camera.distance, start) / plot() / 14.85f));
 				const std::wstring text = widen(s.caption);
-				constexpr float kHeight = 18, kPad = 10, kTipW = 16, kTipH = 17, kSize = 12, kStretch = 4.0f / 3, kTextY = 0;
-				overlay->setTextStretch(kStretch);
+				constexpr float kHeight = 18, kPad = 10, kTipW = 16, kTipH = 17, kSize = 13, kTextY = 0;
 				const float w = k * std::max(overlay->width(text, kSize, true) + 2 * kPad, least);
 				const float r = std::round(2 * k), tipW = kTipW * k, tipH = std::round(kTipH * k);
 				const float x0 = std::round(sx - w / 2), x1 = x0 + std::round(w), y1 = std::round(sy - tipH), y0 = y1 - std::round(kHeight * k);
@@ -2314,7 +2312,6 @@ namespace oc4::render
 				overlay->quad(tx, ty, { 0, 0, 0 }, 1);
 				// (its ink 2 px under the top rim and 3 over the bottom one, as the original's)
 				overlay->text(text, sx, y0 + kTextY * k, kSize * k, { 0.92f, 0.93f, 0.9f }, 1, true, Overlay::Align::Center);
-				overlay->setTextStretch(1);
 			}
 		}
 

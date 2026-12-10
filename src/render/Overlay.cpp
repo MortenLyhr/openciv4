@@ -617,7 +617,7 @@ namespace oc4::render
 		};
 		for (const LaidText::Glyph& g : l.laid.glyphs)
 		{
-			const float gx = (x + g.x * m_stretch) * m_scale;
+			const float gx = (x + g.x) * m_scale;
 			float ix = std::floor(gx);
 			int quarter = int((gx - ix) * 4 + 0.5f);
 			if (quarter == 4)
@@ -626,8 +626,7 @@ namespace oc4::render
 			if (!s->width)
 				continue;
 			use(m_atlas.get());
-			const float x0 = ix + float(s->left) * m_stretch, y0 = std::floor((y + g.baseline) * m_scale + 0.5f) + float(s->top), x1 = x0 + float(s->width) * m_stretch,
-						y1 = y0 + float(s->height);
+			const float x0 = ix + float(s->left), y0 = std::floor((y + g.baseline) * m_scale + 0.5f) + float(s->top), x1 = x0 + float(s->width), y1 = y0 + float(s->height);
 			const float k = 1.0f / kAtlasSize, u0 = float(s->x) * k, v0 = float(s->y) * k, u1 = float(s->x + s->width) * k, v1 = float(s->y + s->height) * k;
 			const uint32_t c = colourOf(g.rgba);
 			pixelVertex(x0, y0, c, u0, v0), pixelVertex(x1, y0, c, u1, v0), pixelVertex(x1, y1, c, u1, v1);
@@ -652,7 +651,7 @@ namespace oc4::render
 		if (!m_drawing || text.empty())
 			return 0;
 		const Layout* l = layout(text, size, bold, 4096, false);
-		const float w = l->laid.width * m_stretch;
+		const float w = l->laid.width;
 		if (align == Align::Center)
 			x -= w / 2;
 		else if (align == Align::Right)
@@ -661,7 +660,7 @@ namespace oc4::render
 		return w;
 	}
 
-	float Overlay::width(std::wstring_view text, float size, bool bold) { return text.empty() ? 0 : layout(text, size, bold, 4096, false)->laid.width * m_stretch; }
+	float Overlay::width(std::wstring_view text, float size, bool bold) { return text.empty() ? 0 : layout(text, size, bold, 4096, false)->laid.width; }
 
 	float Overlay::textBlock(std::wstring_view text, float x, float y, float maxWidth, float size, Color color, float alpha, bool bold)
 	{
