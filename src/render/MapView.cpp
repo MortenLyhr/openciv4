@@ -33,7 +33,7 @@ namespace oc4::render
 		constexpr uint32_t kTile = 128;  // atlas tiles are resampled to this size
 		constexpr uint32_t kTileMips = 8; // 128 .. 1
 		constexpr uint32_t kSlots = 32;  // atlas slots per terrain
-		constexpr int kSub = 8;          // terrain quads per plot side
+		constexpr int kSub = 16;         // terrain quads per plot side (the original has a height every 1/16 plot)
 		constexpr size_t kMaxPlayers = 256;
 		constexpr std::array<float, 4> kDefaultGridLine = { 0, 0.5f, 1.0f / 128, 0 }; // a terrain without grid art: as BtS's land
 		constexpr size_t kGridTerrains = 64; // terrains with their own grid line (gridLines in the shader); more take the 64th's
@@ -1784,8 +1784,81 @@ float4 PSWater(WaterOut i) : SV_Target
 			return p && p->water ? -0.05f * S() : 0.012f * S();
 		}
 
+		// The original's hill and peak relief: the height tiles in its art,
+		// Art/Terrain/HeightMap/Hills/hill_NN_01.tga and Peaks/peak_NN_01.tga, 16 x 16 grey each.
+		// A tile fills the square between four plot centres; NN is which of its corners stand on a
+		// hill (or peak): 1 north-west, 2 north-east, 4 south-east, 8 south-west (the tiles show it:
+		// 230 at those corners, 0 at the others). Measured in the original under Wine (backlog
+		// #125: heights read with the camera's look-at every 1/16 plot through a lone hill, a lone
+		// peak, a 2x2 of hills): one height a 1/16 plot, straight lines between them; the tile's
+		// pixel column c lies c/16 east of the west centres, its row r (top first) (16 - r)/16 north
+		// of the south centres; a hill adds floor(pixel * fHillScale), a peak floor(pixel *
+		// fPeakScale) (CIV4TerrainSettings.xml: 0.13, 0.44), in world units (fZScale 1); a peak
+		// plot has only the peak tile, a hill only the hill tile; every plot took variant _01.
+		struct ReliefTiles
+		{
+			bool loaded = false, ok = false;
+			std::array<std::array<uint8_t, 256>, 16> hill{}, peak{}; // [corners][row * 16 + column]
+		};
+		mutable ReliefTiles relief;
+
+		void loadRelief() const
+		{
+			if (relief.loaded)
+				return;
+			relief.loaded = true;
+			relief.ok = true;
+			for (int kind = 0; kind < 2; ++kind)
+				for (int n = 1; n < 16; ++n)
+				{
+					const std::string key = makeAssetKey(kind == 0 ? std::format("art/terrain/heightmap/hills/hill_{:02}_01.tga", n)
+																	 : std::format("art/terrain/heightmap/peaks/peak_{:02}_01.tga", n));
+					auto& tile = (kind == 0 ? relief.hill : relief.peak)[size_t(n)];
+					try
+					{
+						const auto loc = assets.locate(key);
+						if (!loc)
+							throw std::runtime_error("not found");
+						const gfx::Image image = gfx::loadTga(assets.read(*loc));
+						if (image.width != 16 || image.height != 16)
+							throw std::runtime_error("not 16 x 16");
+						const std::vector<uint8_t> px = gfx::decodeBgra(image);
+						for (size_t i = 0; i < 256; ++i)
+							tile[i] = px[i * 4 + 1]; // (grey: B = G = R)
+					}
+					catch (const std::exception& e)
+					{
+						relief.ok = false;
+						std::fprintf(stderr, "MapView: height tile %s: %s\n", key.c_str(), e.what());
+					}
+				}
+		}
+
+		// The relief at a point of the 1/16-plot grid: (i, j) = 16 x the position in plots, plot
+		// (x, y)'s centre at (16x, 16y).
+		float reliefSample(int i, int j) const
+		{
+			const auto floorDiv = [](int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); };
+			const int tx = floorDiv(i, 16), column = i - 16 * tx;
+			const int ty = floorDiv(j - 1, 16), row = 16 - (j - 16 * ty);
+			float h = 0;
+			for (int kind = 0; kind < 2; ++kind)
+			{
+				const auto on = [&](int x, int y) {
+					const PlotView* q = map.plot(x, y);
+					return q && !q->water && (kind == 0 ? q->hills && !q->peak : q->peak);
+				};
+				const int corners = (on(tx, ty + 1) ? 1 : 0) | (on(tx + 1, ty + 1) ? 2 : 0) | (on(tx + 1, ty) ? 4 : 0) | (on(tx, ty) ? 8 : 0);
+				if (corners == 0)
+					continue;
+				const uint8_t v = (kind == 0 ? relief.hill : relief.peak)[size_t(corners)][size_t(row * 16 + column)];
+				h += std::floor(float(v) * (kind == 0 ? map.hillScale : map.peakScale));
+			}
+			return h;
+		}
+
 		// Height of the ground in world units: land and water levels blended between plot
-		// centres, hills and peaks as lumps around their plot.
+		// centres, hills and peaks from the original's height tiles (reliefSample).
 		float terrainHeight(float wx, float wy) const
 		{
 			const float px = wx / S(), py = wy / S();
@@ -1797,27 +1870,17 @@ float4 PSWater(WaterOut i) : SV_Target
 			float h = b0 + (b1 - b0) * fy;
 
 			const int ox = int(std::floor(px)), oy = int(std::floor(py));
-			const float hill = map.hillScale * S(), peak = map.peakScale * S();
-			for (int dy = -1; dy <= 1; ++dy)
-				for (int dx = -1; dx <= 1; ++dx)
-				{
-					const PlotView* q = map.plot(ox + dx, oy + dy);
-					if (!q || q->water || !(q->hills || q->peak))
-						continue;
-					const int hx = map.wrapX ? ((ox + dx) % map.width + map.width) % map.width : ox + dx;
-					const int hy = map.wrapY ? ((oy + dy) % map.height + map.height) % map.height : oy + dy;
-					const float qx = float(ox + dx) + 0.5f, qy = float(oy + dy) + 0.5f;
-					for (int k = 0; k < 3; ++k)
-					{
-						const float jx = (unitFloat(hash(hx, hy, k)) - 0.5f) * (q->peak ? 0.2f : 0.4f);
-						const float jy = (unitFloat(hash(hx, hy, k + 11)) - 0.5f) * (q->peak ? 0.2f : 0.4f);
-						const float d = std::hypot(px - qx - jx, py - qy - jy);
-						if (q->peak)
-							h += peak * (k == 0 ? 1.0f : 0.3f) * std::pow(bump(d / (k == 0 ? 0.6f : 0.4f)), 1.4f);
-						else
-							h += hill * (k == 0 ? 0.75f : 0.45f) * bump(d / (k == 0 ? 0.48f : 0.33f));
-					}
-				}
+			loadRelief();
+			if (relief.ok)
+			{
+				// (between the 1/16-plot points, straight lines: bilinear)
+				const float gx = cx * 16, gy = cy * 16;
+				const int gi = int(std::floor(gx)), gj = int(std::floor(gy));
+				const float ux = gx - float(gi), uy = gy - float(gj);
+				const float r0 = reliefSample(gi, gj) + (reliefSample(gi + 1, gj) - reliefSample(gi, gj)) * ux;
+				const float r1 = reliefSample(gi, gj + 1) + (reliefSample(gi + 1, gj + 1) - reliefSample(gi, gj + 1)) * ux;
+				h += r0 + (r1 - r0) * uy;
+			}
 			// River beds along the plot edges with river, as the original carves them.
 			float bed = 0;
 			const auto segment = [&](float ax, float ay, float bx, float by) {
