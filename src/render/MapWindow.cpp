@@ -2299,7 +2299,7 @@ namespace oc4::render
 				const float k = std::max(1.0f, start / std::max(depth, 1.0f));
 				const float least = std::max(0.0f, 137 - 44.5f * std::log(std::max(camera.distance, start) / plot() / 14.85f));
 				const std::wstring text = widen(s.caption);
-				constexpr float kHeight = 18, kPad = 10, kTipW = 16, kTipH = 17, kSize = 13, kTextY = 0;
+				constexpr float kHeight = 18, kPad = 10, kTipW = 16, kTipH = 17, kSize = 13, kTextY = -1;
 				const float w = k * std::max(overlay->width(text, kSize, true) + 2 * kPad, least);
 				const float r = std::round(2 * k), tipW = kTipW * k, tipH = std::round(kTipH * k);
 				const float x0 = std::round(sx - w / 2), x1 = x0 + std::round(w), y1 = std::round(sy - tipH), y0 = y1 - std::round(kHeight * k);
