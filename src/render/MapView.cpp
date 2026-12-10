@@ -2987,13 +2987,16 @@ float4 PSWater(WaterOut i) : SV_Target
 			addGreatWall();
 			// The layout's size is the detail manager's CITY_LAYOUT_SIZE; taken as half the side
 			// of the turned square here, which gives the original's proportions (measured: a
-			// size 16 city's paving is 0.39 of its 5-plot border across). The LSystem's art is
-			// 33.4 units a lot (its houses, and the paving: mod_city_lot.nif's 4x4 is 133.6
-			// across), scaled to the lot so that houses and paving stand side by side.
+			// size 16 city's paving is 0.39 of its 5-plot border across). The paving is 33.4 units
+			// a lot (mod_city_lot.nif's 4x4 is 133.6 across) and tiles the lots. The houses and
+			// buildings stand smaller than their lots, with paving between them: seen in Wine
+			// straight down, one house to a lot and about 0.7 of it, and a building's model 0.67
+			// of what lot / 33.4 makes it (the framed square of a size 24 city: 52 px against 78
+			// at 455 px a plot), so 50 units a lot.
 			constexpr int kLots = 16;
-			constexpr float kLotArt = 33.4f;
+			constexpr float kPavingArt = 33.4f, kHouseArt = 50.0f;
 			const float lot = 2 * map.cityLayoutSize * S() / kLots;
-			const float scale = lot / kLotArt;
+			const float scale = lot / kHouseArt;
 			const float c0 = std::cos(map.cityTwist), s0 = std::sin(map.cityTwist);
 			std::unordered_map<int, CityLayout> layouts;
 			for (const CityView& c : map.cities)
@@ -3125,8 +3128,8 @@ float4 PSWater(WaterOut i) : SV_Target
 										continue;
 									const Vec3 at = lotsCenter(bx + by * kLots, 2, 2, false);
 									const Vec3 middle = part ? part->bounds.center() : lm->bounds.center();
-									Instance inst = part ? placeStatic(lm, placement(at, map.cityTwist, scale), translation({ -middle.x, -middle.y, 0 }), &part->visible, &part->bounds)
-														 : placeStatic(lm, placement(at, map.cityTwist, scale), translation({ -middle.x, -middle.y, 0 }));
+									Instance inst = part ? placeStatic(lm, placement(at, map.cityTwist, lot / kPavingArt), translation({ -middle.x, -middle.y, 0 }), &part->visible, &part->bounds)
+														 : placeStatic(lm, placement(at, map.cityTwist, lot / kPavingArt), translation({ -middle.x, -middle.y, 0 }));
 									inst.team = teamColor(c.owner);
 									cities.push_back(std::move(inst));
 								}
