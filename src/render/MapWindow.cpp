@@ -334,7 +334,12 @@ namespace oc4::render
 		Vec3 anchor;
 		int lastX = 0, lastY = 0;
 		bool worldBuilder = false;
-		bool fogBeforeWorldBuilder = false;
+		// The fog of war: the player's (on in a game, V toggles it), shown unless the WorldBuilder
+		// is up or the game's engine mode has none (debug mode: CvGame::toggleDebugMode's
+		// FOGOFWARMODE_OFF).
+		bool fogWanted = false;
+		bool fogOff = false;
+		void updateFog() { view->options.fog = fogWanted && !worldBuilder && !fogOff; }
 
 		float plot() const { return view->plotSize(); }
 
@@ -1335,7 +1340,7 @@ namespace oc4::render
 			case 'U': o.units = !o.units; break;
 			case 'C': o.cities = !o.cities; break;
 			case 'L': o.banners = !o.banners; break;
-			case 'V': o.fog = !o.fog; break;
+			case 'V': fogWanted = !fogWanted; updateFog(); break;
 			case 'P': o.flags = !o.flags; break;
 			case key::Home: showWholeMap(); break;
 			case 'S':
@@ -3152,7 +3157,8 @@ namespace oc4::render
 	void MapWindow::setPlaying(bool playing)
 	{
 		m->playing = playing;
-		m->view->options.fog = playing; // you see what your team sees
+		m->fogWanted = playing; // you see what your team sees
+		m->updateFog();
 		m->updateTitle();
 	}
 	std::vector<MapWindow::PlotClick> MapWindow::takeClicks() { return std::exchange(m->clicks, {}); }
@@ -3293,16 +3299,16 @@ namespace oc4::render
 		if (on == m->worldBuilder)
 			return;
 		m->worldBuilder = on;
-		if (on)
-		{
-			m->fogBeforeWorldBuilder = m->view->options.fog;
-			m->view->options.fog = false;
-		}
-		else
-		{
-			m->view->options.fog = m->fogBeforeWorldBuilder;
-		}
+		m->updateFog();
     }
+
+	void MapWindow::setFogOfWarOff(bool off)
+	{
+		if (off == m->fogOff)
+			return;
+		m->fogOff = off;
+		m->updateFog();
+	}
 
 	void MapWindow::setGameFontLayout(std::vector<ButtonArt::FontGroup> groups) { m->art.setFontLayout(std::move(groups)); }
 

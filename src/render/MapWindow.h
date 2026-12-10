@@ -329,6 +329,9 @@ namespace oc4::render
 		void setCameraAngles(float turnDegrees, float pitchDegrees, bool satellite);
 		void setYieldSymbols(std::array<std::string, 3> symbols);
 		void setWorldBuilder(bool on);
+		// The game's fog of war off (the engine's FOGOFWARMODE_OFF on top of its stack: debug
+		// mode), or back to the player's.
+		void setFogOfWarOff(bool off);
 
 		// The plots the game marks (in the window's coordinates): a circle on a plot, or the
 		// outline round each set of plots of one layer and colour (a city's radius, a ranged

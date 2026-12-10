@@ -13,6 +13,9 @@
 #include "Xml.h"
 #include "generated/IFaceStubs.h"
 
+#include <mutex>
+#include <vector>
+
 #include "core/AssetResolver.h"
 #include "render/EdgeScroll.h"
 
@@ -98,6 +101,22 @@ namespace oc4::host
 		bool GetSatelliteMode() override { return satellite; }
 		bool GetGridMode() override { return grid; }
 		void SetGridMode(bool bVal) override { grid = bVal; }
+
+		// The fog of war's stack (CvDLLEngineIFaceBase's PushFogOfWar, PopFogOfWar,
+		// setFogOfWarFromStack): CvGame::toggleDebugMode pushes FOGOFWARMODE_OFF when debug mode
+		// goes on and pops it when it goes off, then shows the mode on top. The game core never
+		// calls them otherwise. Under the stack, the game's own mode: as the active team sees
+		// the map (FOGOFWARMODE_NOVIS). fogMode is the mode shown; fogVersion changes with it.
+		std::atomic<int> fogMode = FOGOFWARMODE_NOVIS;
+		std::atomic<uint64_t> fogVersion = 0;
+		void PushFogOfWar(FogOfWarModeTypes eNewMode) override;
+		FogOfWarModeTypes PopFogOfWar() override;
+		void setFogOfWarFromStack() override;
+		void resetFogOfWar(); // a new game's: the stack empty, the mode shown again
+	private:
+		std::mutex m_fogMutex;
+		std::vector<FogOfWarModeTypes> m_fogStack;
+	public:
 
 		// The plots the game core and the scripts mark on the map, by layer: coloured
 		// (addColoredPlot: a circle on the plot, the recommended city sites, the city's worked
