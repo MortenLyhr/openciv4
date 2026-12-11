@@ -1789,13 +1789,18 @@ namespace
 	// Where the mods the menu installs go: openciv4's own folder, never the game's Mods.
 	fs::path installedModsFolder() { return documentsFolder() / L"My Games" / L"openciv4" / L"Mods"; }
 
-	// The mods the menu can install: mods.ini beside the program (a release build's, with the
-	// checksums of its BULL cores), else the list built into it (apps/oc4core/mods.ini).
+	// The mods the menu can install: mods.ini beside the program, or in a macOS app's Resources (a
+	// release build's, with the checksums of its BULL cores), else the list built into it
+	// (apps/oc4core/mods.ini).
 	std::vector<mods::ModEntry> modList()
 	{
 		std::string text(reinterpret_cast<const char*>(kOc4ModsIni));
-		if (std::ifstream in(exeFolder() / "mods.ini", std::ios::binary); in)
-			text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+		for (const fs::path& file : { exeFolder() / "mods.ini", exeFolder().parent_path() / "Resources" / "mods.ini" })
+			if (std::ifstream in(file, std::ios::binary); in)
+			{
+				text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+				break;
+			}
 		try
 		{
 			return mods::parseManifest(text);
