@@ -200,15 +200,8 @@ namespace oc4::scene
 					++m_model.hiddenNodes;
 				props.apply(m_file, obj->properties, m_nodeOf.at(ref));
 				for (const Ref e : obj->extraData)
-				{
-					const auto* s = m_file.get<NiStringExtraData>(e);
-					if (s && s->value.starts_with("ContourGeometry"))
+					if (const auto* s = m_file.get<NiStringExtraData>(e); s && s->value.starts_with("ContourGeometry"))
 						props.contour = true;
-					// (not the animation's root, "KFAccumRoot = \nContourNode": a town's or a workshop's
-					// whole file, where nothing in Wine's pictures says its houses are raised)
-					if (s && s->value.starts_with("ContourNode"))
-						m_model.nodes[size_t(m_nodeOf.at(ref))].contourNode = true;
-				}
 
 				if (const auto* ps = dynamic_cast<const NiParticleSystem*>(obj))
 				{

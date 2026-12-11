@@ -670,9 +670,6 @@ float4 PSWater(WaterOut i) : SV_Target
 		std::vector<uint8_t> bindVisible;
 		// Its nodes laid on the terrain (scene::DrawItem::contour), if any: 1 per such node.
 		std::vector<uint8_t> contourNodes;
-		// How far its standing parts are raised (its own units): what stands on a node marked
-		// "ContourNode" has its lowest point on the ground. 0: none marked, or nothing below.
-		float contourLift = 0;
 		// The node the pieces hang below; per node the piece it belongs to (itself above).
 		int spread = -1;
 		// Its nodes' attachables ("ATTACH:<node>:<type>"), and those loaded.
@@ -1741,26 +1738,6 @@ float4 PSWater(WaterOut i) : SV_Target
 						lm.contourNodes.resize(lm.model.nodes.size(), 0);
 						lm.contourNodes[size_t(item.node)] = 1;
 					}
-				{
-					std::vector<uint8_t> marked(lm.model.nodes.size(), 0);
-					for (size_t i = 0; i < marked.size(); ++i)
-					{
-						const auto& node = lm.model.nodes[i];
-						marked[i] = node.contourNode || (node.parent >= 0 && marked[size_t(node.parent)]);
-					}
-					float lowest = 0;
-					for (const auto& item : lm.model.items)
-					{
-						if (item.contour || item.node < 0 || !lm.bindVisible[size_t(item.node)] || item.bindBounds.empty())
-							continue;
-						const bool stands = item.skinned
-							? std::ranges::any_of(item.bones, [&](int b) { return b >= 0 && marked[size_t(b)]; })
-							: marked[size_t(item.node)] != 0;
-						if (stands)
-							lowest = std::min(lowest, item.bindBounds.min.z);
-					}
-					lm.contourLift = -lowest;
-				}
 				lm.bounds = lm.model.bounds;
 				for (size_t i = 0; i < lm.model.nodes.size(); ++i)
 				{
@@ -4944,7 +4921,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		void drawModel(const LoadedModel& lm, std::span<const Affine> world, std::span<const uint8_t> visible,
 			std::span<const scene::Material> materials, Vec3 team, bool onGround, float base)
 		{
-			if (onGround || (lm.contourNodes.empty() && lm.contourLift <= 0))
+			if (lm.contourNodes.empty() || onGround)
 			{
 				renderer.draw(*lm.gpu, world, visible, materials, team, onGround);
 				return;
@@ -4953,17 +4930,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			for (size_t i = 0; i < standing.size() && i < lm.contourNodes.size(); ++i)
 				if (lm.contourNodes[i])
 					laid[i] = standing[i], standing[i] = 0;
-			if (lm.contourLift > 0 && !world.empty())
-			{
-				std::vector<Affine> raised(world.begin(), world.end());
-				for (auto& w : raised)
-					w.translation.z += lm.contourLift * world[0].scale;
-				renderer.draw(*lm.gpu, raised, standing, materials, team, false);
-			}
-			else
-				renderer.draw(*lm.gpu, world, standing, materials, team, false);
-			if (lm.contourNodes.empty())
-				return;
+			renderer.draw(*lm.gpu, world, standing, materials, team, false);
 			std::vector<Affine> lowered(world.begin(), world.end());
 			for (auto& w : lowered)
 				w.translation.z -= base;
