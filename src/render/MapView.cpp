@@ -3414,7 +3414,8 @@ float4 PSWater(WaterOut i) : SV_Target
 					// At sea, as the original shows it (Wine, films cb19 trireme against galley and
 					// cb21 battleship against destroyer): both ships come toward each other, the
 					// attacker 0.3 of a plot, the defender 0.45, and lie alongside, both turned the
-					// way of the attack, the attacker on its right about 0.2 of a plot from the other.
+					// way of the attack and some 18 degrees more to its right, the attacker on its
+					// right about 0.28 of a plot from the other.
 					if (u.sea && u.battle >= 0 && size_t(u.battle) < map.battles.size() && role == 0)
 					{
 						const BattleView& b = map.battles[size_t(u.battle)];
@@ -3425,8 +3426,8 @@ float4 PSWater(WaterOut i) : SV_Target
 						{
 							d = d * (1 / len);
 							const Vec3 right{ d.y, -d.x, 0 };
-							inst.step = (u.attacking ? d * 0.3f + right * 0.15f : d * -0.45f - right * 0.07f) * S();
-							inst.battleYaw = std::atan2(d.y, d.x) + std::numbers::pi_v<float> / 2;
+							inst.step = (u.attacking ? d * 0.3f + right * 0.2f : d * -0.45f - right * 0.08f) * S();
+							inst.battleYaw = std::atan2(d.y, d.x) - 0.3f + std::numbers::pi_v<float> / 2;
 						}
 					}
 					else if (u.battle >= 0 && size_t(u.battle) < map.battles.size() && u.attacking && role != 1)
