@@ -4541,7 +4541,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		void drawInstances(const std::vector<Instance>& list, const Frustum& frustum, bool needsSight = false, int laid = -1)
 		{
 			std::vector<Affine> world;
-			std::vector<scene::Material> materials;
+			std::vector<scene::Material> materials, shadowMaterials;
 			const float zoom = figureZoom();
 			for (const Instance& inst : list)
 			{
@@ -4718,7 +4718,19 @@ float4 PSWater(WaterOut i) : SV_Target
 						std::vector<Affine> shadowWorld = inst.shadow->bindWorld;
 						for (auto& w : shadowWorld)
 							w = at * w;
-						renderer.draw(*inst.shadow->gpu, shadowWorld, inst.shadow->bindVisible, {}, inst.team, true);
+						// As dark as its texture's alpha: the material's own alpha (0.6 in every shadow
+						// NIF) is left out. Seen in Wine, each shadow over the same view without units:
+						// the ground under a bomber's falls to 0.667 of itself (its texture's alpha
+						// 85/255 at most; times 0.6 it would be 0.80), under a blob shadow to 0.60
+						// (102/255; 0.76 with the 0.6), at zooms 0.12 to 0.3, on grass and on snow,
+						// for nine in ten figures of 104 unit types; the rest show the 0.6.
+						shadowMaterials.clear();
+						for (const auto& item : inst.shadow->model.items)
+						{
+							shadowMaterials.push_back(item.material);
+							shadowMaterials.back().alpha = 1;
+						}
+						renderer.draw(*inst.shadow->gpu, shadowWorld, inst.shadow->bindVisible, shadowMaterials, inst.team, true);
 					}
 					continue;
 				}
