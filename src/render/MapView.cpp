@@ -4039,6 +4039,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				bar.indices = { 0, 1, 2, 0, 2, 3 };
 				bar.material.lightingMode = 0;
 				bar.material.cull = scene::Cull::None;
+				bar.material.zWrite = false; // (a yield symbol drawn after it stands over it, wherever the two are)
 				barModel.items.push_back(std::move(bar));
 				barGpu = renderer.upload(barModel, assets, AssetLocation{});
 			}
@@ -5717,12 +5718,14 @@ float4 PSWater(WaterOut i) : SV_Target
 			// (the selection rings under the units: the figures on them cover them)
 			m->ringsDrawn = m->drawRings();
 			m->drawInstances(m->units, frustum, true);
-			m->drawYieldSymbols(frustum, options, false);
-			if (options.flags && !options.battleZoom)
-				m->drawFlags(frustum);
+			// (the health bars under the yield symbols: seen in Wine, a bar's green dimmed by the
+			// bread standing over it, wine-settler/select-settler.png)
 			if (options.flags && !options.battleZoom && options.healthBars && m->renderer.camera().distance > m->map.cameraMinDistance + 0.5f &&
 				m->renderer.camera().distance < 22 * m->S())
 				m->drawHealthBars(frustum);
+			m->drawYieldSymbols(frustum, options, false);
+			if (options.flags && !options.battleZoom)
+				m->drawFlags(frustum);
 		}
 		else
 			m->drawYieldSymbols(frustum, options, false);
