@@ -3644,7 +3644,13 @@ float4 PSWater(WaterOut i) : SV_Target
 			return m;
 		}
 
-		void drawYieldSymbols(const Frustum& frustum, const MapView::Options& options)
+		// In two goes. Before the units (clearOnly): each symbol's shape pushed out to the far
+		// plane, its depth alone, so that nothing drawn before it (a hill, a mine, a city) hides
+		// the symbol later. After the units: the symbols, blended, depth tested and not written,
+		// as their NIFs say ("zMode10", NiAlphaProperty blend SrcAlpha/InvSrcAlpha): a unit in
+		// front hides a symbol, a unit behind shows through it. Seen in Wine
+		// (wine-settler/select-settler.png): the selected settler's legs through the bread.
+		void drawYieldSymbols(const Frustum& frustum, const MapView::Options& options, bool clearOnly)
 		{
 			// (only near the ground: none from 32 plots away, as the original's beyond zoom 0.5)
 			if (!options.yields || renderer.camera().distance > 32 * S())
@@ -3736,6 +3742,25 @@ float4 PSWater(WaterOut i) : SV_Target
 							}
 							material[0] = sym.material;
 							material[0].alpha = alpha;
+							if (clearOnly)
+							{
+								// (the same pixels from the eye, 0.9 of the way to the far plane)
+								const Vec3 ray = place.translation - eye;
+								const float rl = std::sqrt(ray.x * ray.x + ray.y * ray.y + ray.z * ray.z);
+								const float push = rl > 1e-3f ? std::max(1.0f, 0.9f * (camera.distance * 20 + 1000) / rl) : 1.0f;
+								place.translation = eye + ray * push;
+								for (auto& row : place.rotation.m)
+									for (float& v : row)
+										v *= push;
+								material[0].alpha = 1;
+								material[0].srcBlend = scene::Blend::Zero;
+								material[0].dstBlend = scene::Blend::One;
+							}
+							else
+							{
+								material[0].zTest = true;
+								material[0].zWrite = material[0].zWriteUntested = false;
+							}
 							const Affine world[] = { place };
 							const uint8_t visible[] = { 1 };
 							renderer.draw(*sym.gpu, world, visible, material);
@@ -5060,7 +5085,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		if (options.cities)
 			m->drawInstances(m->cities, frustum);
 		m->drawGroundCircles(frustum);
-		m->drawYieldSymbols(frustum, options);
+		m->drawYieldSymbols(frustum, options, true);
 		m->figureHits.clear();
 		m->flagDraws.clear();
 		if (options.units && !options.cityScreen)
@@ -5069,12 +5094,15 @@ float4 PSWater(WaterOut i) : SV_Target
 			// (the selection rings under the units: the figures on them cover them)
 			m->ringsDrawn = m->drawRings();
 			m->drawInstances(m->units, frustum, true);
+			m->drawYieldSymbols(frustum, options, false);
 			if (options.flags)
 				m->drawFlags(frustum);
 			if (options.flags && options.healthBars && m->renderer.camera().distance > m->map.cameraMinDistance + 0.5f &&
 				m->renderer.camera().distance < 22 * m->S())
 				m->drawHealthBars(frustum);
 		}
+		else
+			m->drawYieldSymbols(frustum, options, false);
 		m->drawBursts(frustum);
 		// (the particles of what is no longer drawn: gone)
 		std::erase_if(m->effects, [&](const auto& e) { return e.second.drawn != m->effectFrame; });
