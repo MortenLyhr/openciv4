@@ -407,6 +407,15 @@ namespace oc4::host
 				if (const CvWString t = text(4); !t.empty())
 					ic.setFlagDecal(id, t);
 			}
+			// A scenario that names neither the leader nor the civilization: the original then keeps
+			// their texts as the player's own name and civilization description (not the short
+			// description or the adjective). Seen in the WorldBuilder save the original writes of
+			// such a scenario after Custom Scenario: "LeaderName=Julius Caesar", "CivDesc=Roman
+			// Empire", but "CivShortDesc=TXT_KEY_CIV_ROME_SHORT_DESC" (testgames/shots/wbsave).
+			if (ic.getLeaderName(id).empty())
+				ic.setLeaderName(id, GC.getLeaderHeadInfo(static_cast<LeaderHeadTypes>(leader)).getDescription());
+			if (ic.getCivDescription(id).empty())
+				ic.setCivDescription(id, GC.getCivilizationInfo(static_cast<CivilizationTypes>(civ)).getDescription());
 		}
 		const auto barbCiv = static_cast<CivilizationTypes>(GC.getDefineINT("BARBARIAN_CIVILIZATION"));
 		ic.setSlotStatus(barbarianPlayer(), SS_COMPUTER);
