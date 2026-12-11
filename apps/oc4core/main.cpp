@@ -1659,7 +1659,7 @@ namespace
 					if (ui.lookAtBattleZoom)
 						window.enterBattleView(ui.lookAtPointX, ui.lookAtPointY, ui.lookAtBattleDirX);
 					else
-						window.centerOnPoint(ui.lookAtPointX, ui.lookAtPointY);
+						window.panToBattle(ui.lookAtPointX, ui.lookAtPointY);
 				}
 				ui.lookAtPointX = ui.lookAtPointY = -1;
 			}

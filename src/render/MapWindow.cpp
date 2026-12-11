@@ -166,6 +166,9 @@ namespace oc4::render
 		std::optional<View> beforeCity; // where the camera was when the city screen came up
 		bool battleView = false;          // close in on a battle (Combat Zoom)
 		std::optional<View> beforeBattle; // the distance and turn to go back to after it
+		// (a battle looked at from where the camera was, without Combat Zoom: where it was, to go back
+		// to at the battle's end; any other look somewhere forgets it)
+		std::optional<Vec3> beforeBattlePan;
 		bool open = true, running = false, turnRequest = false, framed = false;
 		std::string status, title;
 		int mouseX = -1, mouseY = -1; // (in the interface's units, as the screens are)
@@ -530,8 +533,35 @@ namespace oc4::render
 
 		// Its end (the game core lets go of the camera, releaseLockedCamera): back out to the distance
 		// and turn from before, over where it is (the next unit's look moves it on).
+		// A battle looked at without Combat Zoom (CAMERALOOKAT_BATTLE): over its point, keeping where
+		// the camera was to go back there when the game lets it go (releaseLockedCamera).
+		void panToBattle(float x, float y)
+		{
+			const Vec3 from = beforeBattlePan ? *beforeBattlePan : glide ? glide->to.target : travelTo ? *travelTo : camera.target;
+			centerOnPoint(x, y);
+			if (!cityView)
+				beforeBattlePan = from;
+		}
+
 		void leaveBattleView()
 		{
+			// (without Combat Zoom: back where the camera was before the battle, as the original's;
+			// seen in Wine, film cb01: over the battle in 0.4 s, back in 0.6 s as it ends)
+			if (!battleView && beforeBattlePan)
+			{
+				const Vec3 back = *beforeBattlePan;
+				beforeBattlePan.reset();
+				if (cityView)
+					return;
+				if (glide)
+					glide->to.target = back;
+				else
+				{
+					travelTo = back;
+					travelAt = camera.target;
+				}
+				return;
+			}
 			if (!battleView)
 				return;
 			battleView = false;
@@ -547,6 +577,7 @@ namespace oc4::render
 		// (distance in plots; below 0: the game's, CAMERA_START_DISTANCE)
 		void lookAt(int x, int y, float distance = -1)
 		{
+			beforeBattlePan.reset();
 			// (on its way somewhere, the camera goes there instead)
 			if (glide && !cityView)
 			{
@@ -573,6 +604,7 @@ namespace oc4::render
 		// (a point of the map in plots: x 10.5 is the middle of the plot 10)
 		void centerOnPoint(float x, float y)
 		{
+			beforeBattlePan.reset();
 			if (cityView)
 				return; // (the city screen's view holds while it is up)
 			const Vec3 to{ x * plot(), y * plot(), 0 };
@@ -2646,6 +2678,7 @@ namespace oc4::render
 			m->padPlotX = x, m->padPlotY = y;
 	}
 	void MapWindow::centerOnPoint(float x, float y) { m->centerOnPoint(x, y); }
+	void MapWindow::panToBattle(float x, float y) { m->panToBattle(x, y); }
 	void MapWindow::enterBattleView(float x, float y, float dirX) { m->enterBattleView(x, y, dirX); }
 	void MapWindow::leaveBattleView() { m->leaveBattleView(); }
 	void MapWindow::frame(float dt) { m->frame(dt); }
