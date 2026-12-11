@@ -227,6 +227,10 @@ namespace oc4::scene
 		std::unordered_map<std::string, std::vector<int>> nodesByName; // duplicates in graph order
 		std::vector<DrawItem> items;
 		Bounds bounds; // bind pose
+		// The shapes that only say where trees go ("CutTree" in their extra data, never drawn):
+		// their node and their bounding sphere (the data's centre and radius).
+		struct CutShape { int node = -1; Vec3 center; float radius = 0; };
+		std::vector<CutShape> cutShapes;
 		size_t hiddenNodes = 0;
 		size_t particleSystems = 0;
 		std::vector<ParticleSystem> particles;
