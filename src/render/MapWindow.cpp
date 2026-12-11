@@ -1888,7 +1888,7 @@ namespace oc4::render
 					float sx = 0, sy = 0;
 					const bool ok = v >= 0 && v <= 1 && inside(u, v) && project(u, v, sx, sy);
 					if (ok && had)
-						overlay->line(px, py, sx, sy, pale, 0.4f * m.alpha, tx(2.5f));
+						overlay->line(px, py, sx, sy, pale, 0.28f * m.alpha, tx(2));
 					px = sx, py = sy, had = ok;
 				}
 			}
