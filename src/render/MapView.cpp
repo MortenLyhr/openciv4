@@ -3714,13 +3714,25 @@ float4 PSWater(WaterOut i) : SV_Target
 							// middle; the NIF's quad stands 1 unit over the ground, or over the water)
 							Vec3 at = centre + right * along + toward * (float(layer) * 12 * symbol * S() / 180) + Vec3{ 0, -40 * S() / 180, 0 };
 							at.z = std::max(ground(at.x, at.y), 0.012f * S()) + S() / 180;
+							// (in front of its own plot's units, behind the next plot's: half a plot
+							// nearer the eye along its line of sight, as much smaller, so it covers the
+							// same pixels. Seen in Wine: the bread on a selected settler's plot over the
+							// man, the films of backlog #132; a unit on the plot in front over a symbol.)
+							float scale = size;
+							const Vec3 d = eye - at;
+							if (const float dl = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z); dl > 1e-3f)
+							{
+								const float k = std::min(0.5f * S(), 0.5f * dl) / dl;
+								at = at + d * k;
+								scale = size * (1 - k);
+							}
 							Affine place;
 							place.translation = at;
 							for (int r = 0; r < 3; ++r)
 							{
-								place.rotation.m[size_t(r)][0] = (r == 0 ? right.x : r == 1 ? right.y : right.z) * size;
+								place.rotation.m[size_t(r)][0] = (r == 0 ? right.x : r == 1 ? right.y : right.z) * scale;
 								place.rotation.m[size_t(r)][1] = r == 0 ? facing.x : r == 1 ? facing.y : facing.z;
-								place.rotation.m[size_t(r)][2] = (r == 0 ? up.x : r == 1 ? up.y : up.z) * size;
+								place.rotation.m[size_t(r)][2] = (r == 0 ? up.x : r == 1 ? up.y : up.z) * scale;
 							}
 							material[0] = sym.material;
 							material[0].alpha = alpha;
