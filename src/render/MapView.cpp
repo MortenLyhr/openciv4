@@ -1639,21 +1639,32 @@ float4 PSWater(WaterOut i) : SV_Target
 					if (std::ranges::any_of(lm.model.cutShapes, [&](const auto& s) { return s.node == int(i); }))
 						continue;
 					Bounds b;
+					bool hiddenSphere = false;
 					for (const auto& item : lm.model.items)
 						for (int n = item.node; n >= 0; n = lm.model.nodes[size_t(n)].parent)
 							if (n == int(i))
 							{
+								// (a sphere the model hides clears nothing: seen in Wine, the modern
+								// pasture's, 152 units and hidden, leaves the jungle round its fence)
+								// (its own flag: the "TreeCut" node above it was hidden here, to keep it undrawn)
+								if (lm.model.nodes[size_t(item.node)].hidden)
+								{
+									hiddenSphere = true;
+									break;
+								}
 								for (const auto& v : item.vertices)
 									b.add(lm.bindWorld[size_t(item.node)].point(v.position));
 								break;
 							}
+					if (b.empty() && hiddenSphere)
+						continue;
 					const Vec3 c = lm.bindWorld[i].translation;
 					lm.treeCuts.push_back({ c, b.empty() ? 10.0f : std::max(b.max.x - b.min.x, b.max.y - b.min.y) / 2 });
 				}
 				// (a shape marked "CutTree" is not drawn and has no item: its own sphere. The deer's,
 				// elephant's, fur's and the plantation's are such, 53 to 77 units; they counted as 10)
 				for (const auto& s : lm.model.cutShapes)
-					if (s.node >= 0 && size_t(s.node) < lm.bindWorld.size())
+					if (s.node >= 0 && size_t(s.node) < lm.bindWorld.size() && !s.hidden)
 						lm.treeCuts.push_back({ lm.bindWorld[size_t(s.node)].point(s.center), s.radius * lm.bindWorld[size_t(s.node)].scale });
 				// The model's pieces (trees, houses) hang below the first node with more than one
 				// child: wrappers above it ("Scene Root" in another root) do not count.

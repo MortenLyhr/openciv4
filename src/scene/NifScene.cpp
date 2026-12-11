@@ -214,7 +214,7 @@ namespace oc4::scene
 						if (const auto* s = m_file.get<NiStringExtraData>(e); s && s->value.starts_with("CutTree"))
 						{
 							if (const auto* data = m_file.get<NiGeometryData>(geom->data); data && data->radius > 0)
-								m_model.cutShapes.push_back({ m_nodeOf.at(ref), data->center, data->radius });
+								m_model.cutShapes.push_back({ m_nodeOf.at(ref), data->center, data->radius, obj->hidden() });
 							return;
 						}
 					addGeometry(ref, *geom, props);
