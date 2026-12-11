@@ -131,6 +131,7 @@ namespace oc4::scene
 		Affine local;    // bind (file) transform
 		bool hidden = false; // APP_CULLED flag in the file; animations may toggle it
 		nif::Ref block = nif::kNoRef;
+		int billboard = -1; // an NiBillboardNode's mode (its low three bits), turned to the camera as it is drawn
 	};
 
 	struct DrawItem

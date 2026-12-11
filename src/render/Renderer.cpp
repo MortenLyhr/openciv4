@@ -1087,6 +1087,9 @@ float4 PSOverlay(Out p) : SV_Target
 	{
 		auto gpu = std::make_unique<GpuModel>();
 		RenderStats& stats = gpu->m_stats;
+		if (std::ranges::any_of(model.nodes, [](const scene::Node& n) { return n.billboard >= 0; }))
+			for (const scene::Node& n : model.nodes)
+				gpu->m_parents.push_back(n.parent), gpu->m_billboards.push_back(n.billboard);
 		for (const auto& item : model.items)
 		{
 			GpuModel::Mesh mesh;
@@ -1266,6 +1269,68 @@ float4 PSOverlay(Out p) : SV_Target
 		std::span<const scene::Material> materials, Vec3 teamColor, bool onGround)
 	{
 		const Vec3 eye = m_inView ? m_viewEye : m_camera.eye();
+		// Billboard nodes (NiBillboardNode) turned to the camera, their children with them: the
+		// plane under one lies in its x-y, facing +z (the ICBM's green glow, GlowPlane06 in
+		// ICBM.nif, a quad at z 6.4), so +z is turned to the eye (modes 0 and 3, "always face the
+		// camera / centre") or back along the view (2 and 4, "rigid"), x across the screen. Seen
+		// in Wine: the glow a round disc over the ICBM's tip from every side; flat in the model's
+		// own plane it was a sliver. (Mode 1, turning about the up axis only, is not done yet.)
+		std::vector<Affine> turned;
+		if (!model.m_billboards.empty() && world.size() == model.m_billboards.size())
+		{
+			turned.assign(world.begin(), world.end());
+			const auto inverse = [](const Affine& a) {
+				const auto& m = a.rotation.m;
+				const float det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
+					m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+				Affine r;
+				if (std::abs(det) < 1e-12f || a.scale == 0)
+					return r;
+				const float k = 1 / det;
+				auto& o = r.rotation.m;
+				o[0][0] = (m[1][1] * m[2][2] - m[1][2] * m[2][1]) * k, o[0][1] = (m[0][2] * m[2][1] - m[0][1] * m[2][2]) * k, o[0][2] = (m[0][1] * m[1][2] - m[0][2] * m[1][1]) * k;
+				o[1][0] = (m[1][2] * m[2][0] - m[1][0] * m[2][2]) * k, o[1][1] = (m[0][0] * m[2][2] - m[0][2] * m[2][0]) * k, o[1][2] = (m[0][2] * m[1][0] - m[0][0] * m[1][2]) * k;
+				o[2][0] = (m[1][0] * m[2][1] - m[1][1] * m[2][0]) * k, o[2][1] = (m[0][1] * m[2][0] - m[0][0] * m[2][1]) * k, o[2][2] = (m[0][0] * m[1][1] - m[0][1] * m[1][0]) * k;
+				r.scale = 1 / a.scale;
+				r.translation = (r.rotation * a.translation) * -r.scale;
+				return r;
+			};
+			// (in an offscreen view, which keeps only its eye, every mode faces the eye)
+			const Vec3 back = normalize(m_camera.eye() - m_camera.target);
+			const Vec3 up = m_camera.up();
+			// (the change each node underwent, carried down to its children)
+			std::vector<Affine> change(turned.size());
+			std::vector<uint8_t> changed(turned.size(), 0);
+			for (size_t i = 0; i < turned.size(); ++i)
+			{
+				const int parent = model.m_parents[i];
+				if (parent >= 0 && changed[size_t(parent)])
+				{
+					turned[i] = change[size_t(parent)] * turned[i];
+					change[i] = change[size_t(parent)], changed[i] = 1;
+				}
+				const int mode = model.m_billboards[i];
+				if (mode != 0 && mode != 2 && mode != 3 && mode != 4)
+					continue;
+				const Affine before = turned[i];
+				const Vec3 column{ before.rotation.m[0][0], before.rotation.m[1][0], before.rotation.m[2][0] };
+				const Vec3 z = mode == 0 || mode == 3 || m_inView ? normalize(eye - before.translation) : back;
+				Vec3 x = cross(up, z);
+				x = length(x) > 1e-4f ? normalize(x) : normalize(cross(Vec3{ 0, 0, 1 }, z));
+				const Vec3 y = cross(z, x);
+				Affine after = before;
+				after.scale = before.scale * length(column);
+				for (int r = 0; r < 3; ++r)
+				{
+					after.rotation.m[size_t(r)][0] = r == 0 ? x.x : r == 1 ? x.y : x.z;
+					after.rotation.m[size_t(r)][1] = r == 0 ? y.x : r == 1 ? y.y : y.z;
+					after.rotation.m[size_t(r)][2] = r == 0 ? z.x : r == 1 ? z.y : z.z;
+				}
+				turned[i] = after;
+				change[i] = after * inverse(before), changed[i] = 1;
+			}
+			world = std::span<const Affine>(turned);
+		}
 		const auto centerOf = [&](const GpuModel::Mesh& m) {
 			if (!m.skinned && m.node >= 0 && size_t(m.node) < world.size())
 				return world[size_t(m.node)].point(m.localCenter);
