@@ -73,7 +73,7 @@ cbuffer Object : register(b1, UNIFORMS)
 	float4 world[3];    // rigid items: 3x4 rows, p' = (dot(row0,p), dot(row1,p), dot(row2,p))
 	float4 baseUv[2];   // 2x3 rows: uv' = (dot(row0.xyz, (u,v,1)), dot(row1.xyz, (u,v,1)))
 	float4 decalUv[2];
-	uint flags;         // bit0 base map, bit1 alpha test, bits2-3 vertex color mode, bit4 lit, bit5 decal, bit6 team colour base, bit7 skinned, bit8 on the ground, bit11 a leader's shading, bit12 flag, bit13 alpha twice, bit14 the units' light, bit15 fixed light, bit16 mech team colour
+	uint flags;         // bit0 base map, bit1 alpha test, bits2-3 vertex color mode, bit4 lit, bit5 decal, bit6 team colour base, bit7 skinned, bit8 on the ground, bit11 a leader's shading, bit12 flag, bit13 alpha twice, bit14 the units' light, bit15 fixed light, bit18 a unit's gloss shader, bit19 the mech units' light, bit16 mech team colour
 	uint alphaFunc;
 	float alphaRef;
 	uint treesCut;      // a forest piece (its vertices' red: the tree, 1-based): trees 1..32 by bit not drawn
@@ -242,7 +242,7 @@ float4 PSMain(PSIn i, bool front : SV_IsFrontFace) : SV_Target
 		n = -n;
 	// (a unit: the units' own light)
 	const bool unitLit = (flags & 16384) != 0;
-	float ndl = saturate(dot(n, -(unitLit ? unitLightDir : lightDir)));
+	float ndl = saturate(dot(n, -((flags & 524288) ? mechLightDir : unitLit ? unitLightDir : lightDir)));
 
 	float3 amb = matAmbient.rgb;
 	float3 dif = matDiffuse.rgb;
@@ -330,6 +330,14 @@ float4 PSMain(PSIn i, bool front : SV_IsFrontFace) : SV_Target
 		base.rgb = (flags & 4096) ? base.rgb * decal.rgb : lerp(base.rgb, decal.rgb, decal.a);
 	}
 	c *= base;
+	if (flags & 262144)
+	{
+		// A unit's gloss shader (TCiv4SkinningGloss, TCiv4MechShaderGloss): the environment map
+		// where the eye's ray reflects to, (0.5 r.x + 0.5, -(0.5 r.z + 0.5)) wrapped, through the
+		// gloss map, added to the lit colour.
+		const float3 r = reflect(normalize(i.world - eyePos), normalize(i.nrm));
+		c.rgb += leaderEnv.Sample(baseSampler, float2(0.5 * r.x + 0.5, frac(-(0.5 * r.z + 0.5)))).rgb * leaderEnvMask.Sample(baseSampler, uvXform(baseUv, i.uv)).rgb;
+	}
 	if ((flags & 2) && !passes(alphaFunc, round(c.a * 255.0), alphaRef))
 		discard;
 	c.rgb *= fogAt(i.world.xy) * distanceFog(i.world);
@@ -387,6 +395,8 @@ float4 PSOverlay(Out p) : SV_Target
 			float pad5;
 			XMFLOAT3 unitAmbientLight;
 			float pad6;
+			XMFLOAT3 mechLightDir;
+			float pad7;
 		};
 
 		// The units' light, as the original lights them (Art/Terrain/Lights/UnitLight.nif, the
@@ -400,6 +410,11 @@ float4 PSOverlay(Out p) : SV_Target
 			fc.unitLightDir = { dir.x, dir.y, dir.z };
 			fc.unitLightColor = { 0.8f, 0.8f, 0.8f * 0.86275f };
 			fc.unitAmbientLight = { 0.43137f, 0.43137f, 0.35294f };
+			// The mech units' light (Art/Terrain/Lights/mechlight.nif, the art define
+			// LIGHTING_MECHLIGHT; Civ4Mech.fx's shaders light by it, ComputeCiv4MechLighting):
+			// from the south-east and high, the unit light's colours.
+			const Vec3 mech = normalize(Vec3{ -0.545f, 0.516f, -0.661f });
+			fc.mechLightDir = { mech.x, mech.y, mech.z };
 		}
 
 		struct ObjectConstants
@@ -1122,6 +1137,13 @@ float4 PSOverlay(Out p) : SV_Target
 				if (!std::ranges::all_of(mesh.leader, [](auto* t) { return t != nullptr; }))
 					std::ranges::fill(mesh.leader, nullptr);
 			}
+			if (item.material.envGloss)
+			{
+				const GpuImage* env = texture(assets, modelLocation, item.material.envMap, &stats);
+				const GpuImage* gloss = texture(assets, modelLocation, item.material.glossMap, &stats);
+				if (env && gloss)
+					mesh.leader[0] = env, mesh.leader[3] = gloss, mesh.envGloss = true;
+			}
 			stats.drawItems++;
 			stats.vertices += item.vertices.size();
 			stats.triangles += item.indices.size() / 3;
@@ -1174,8 +1196,9 @@ float4 PSOverlay(Out p) : SV_Target
 		const bool alphaTwice = m_inView && m_viewAlphaTwice && m.alphaBlend && m.srcBlend == scene::Blend::SrcAlpha && m.dstBlend == scene::Blend::InvSrcAlpha;
 		oc.flags = (mesh.texture ? 1u : 0u) | (m.alphaTest ? 2u : 0u) | (clothFlag ? 0u : (m.vertexColorMode & 3u) << 2) | (m.lightingMode && !clothFlag ? 16u : 0u) |
 			(mesh.decal ? 32u : 0u) | (m.baseIsTeamColor ? 64u : 0u) | (mesh.skinned ? 128u : 0u) | (onGround ? 256u : 0u) |
-			(m_inView && m_viewOnNothing && !m.alphaBlend ? 1024u : 0u) | (mesh.leader[0] ? 2048u : 0u) | (unitLight ? 16384u : 0u) | (clothFlag ? 4096u : 0u) | (alphaTwice ? 8192u : 0u) |
-			(m_fixedLit && !mesh.leader[0] ? 32768u : 0u) | (m.mechTeamColor && mesh.texture ? 65536u : 0u) | (m.mechUnlit && mesh.texture ? 131072u : 0u);
+			(m_inView && m_viewOnNothing && !m.alphaBlend ? 1024u : 0u) | (mesh.leader[0] && !mesh.envGloss ? 2048u : 0u) | (unitLight ? 16384u : 0u) | (clothFlag ? 4096u : 0u) | (alphaTwice ? 8192u : 0u) |
+			(m_fixedLit && !(mesh.leader[0] && !mesh.envGloss) ? 32768u : 0u) | (mesh.envGloss ? 262144u : 0u) |
+			(unitLight && m.shaderName.starts_with("TCiv4MechShader") ? 524288u : 0u) | (m.mechTeamColor && mesh.texture ? 65536u : 0u) | (m.mechUnlit && mesh.texture ? 131072u : 0u);
 		oc.alphaFunc = static_cast<uint32_t>(m.alphaFunc);
 		oc.alphaRef = m.alphaRef;
 		oc.treesCut = m.treesCut;
