@@ -3484,9 +3484,9 @@ float4 PSWater(WaterOut i) : SV_Target
 			return lower.second + (upper->second - lower.second) * t;
 		}
 
-		// Over the flag, a medallion for each unit on the plot (up to the model's 7): white, or
-		// for each selected unit how it can move (green: not moved yet, yellow: moved
-		// and can go on, red: cannot move).
+		// Over the flag, a medallion for each unit on the plot (up to the model's 7): for each of
+		// the player's own units how it can move (green: not moved yet, yellow: moved and can go
+		// on, red: cannot move), white for one that waits and for other players' units.
 		bool drawMedallions(const UnitView& u, const Affine& place)
 		{
 			if (map.flagMedallions < 0 || size_t(map.flagMedallions) >= map.models.size())
@@ -3496,7 +3496,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			if (!lm || lm->medallions.empty())
 				return false;
 			// (the states' rows of Medallions.dds: "off" shows its empty row, "fortify" the white
-			// one the original shows for every unit not selected, its own and others')
+			// one the original shows for a waiting unit and for others' units)
 			const int shown = std::clamp(int(u.medallions.size()), 1, 7);
 			anim::Pose pose = anim::Pose::bind(lm->model);
 			for (int k = 1; k <= shown; ++k)

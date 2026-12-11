@@ -1363,9 +1363,15 @@ namespace oc4::host
 							u.actionEffect = a.effect;
 						}
 					u.count = seenCount;
+					// (the flag's medallions, one a unit: the active player's units by how they can
+					// move, selected or not, white for one that waits (fortified, asleep, on
+					// sentry: CvUnit::isWaiting) and for every other player's unit. Seen in Wine,
+					// the films of backlog #132: a joined stack of nine all green with one of them
+					// selected and before any is, white for the one that fortified, white for a
+					// foreign stack.)
 					for (int k = 0; k < count && u.medallions.size() < 7; ++k)
 						if (const CvUnit* any = plot->getUnitByIndex(k); seen(any))
-							u.medallions.push_back(!selection || !selection->isSelected(any) || any->getOwner() != GC.getGame().getActivePlayer() ? 3
+							u.medallions.push_back(!selection || any->getOwner() != GC.getGame().getActivePlayer() || any->isWaiting() ? 3
 								: !any->canMove() ? 2 : any->hasMoved() ? 4 : 1);
 					u.health = shown->maxHitPoints() > 0 ? float(shown->currHitPoints()) / float(shown->maxHitPoints()) : 1.0f;
 					// (the health bar's length, as the engine asks the DLL for it: the unit's strength
