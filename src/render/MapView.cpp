@@ -4592,11 +4592,13 @@ float4 PSWater(WaterOut i) : SV_Target
 				// (a settler founding a city: until its founding is done; without one, gone)
 				if (inst.foundAt >= 0 && (!inst.model->found || time - inst.foundAt > inst.model->found->duration()))
 					continue;
+				// (a ship turns where it lies: its place off the shore is not turned with it)
+				float battleTurn = 0;
 				if (battle.fighting)
 				{
 					anchor = anchor + inst.step * battle.step;
 					if (!std::isnan(inst.battleYaw))
-						yaw += std::remainder(inst.battleYaw - yaw, 2 * std::numbers::pi_v<float>) * battle.step;
+						battleTurn = std::remainder(inst.battleYaw - yaw, 2 * std::numbers::pi_v<float>) * battle.step;
 				}
 				float lift = 0;
 				const bool flying = inst.figure && flight(inst, anchor, yaw, lift);
@@ -4622,7 +4624,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					const Vec3 offset{ inst.offset.x * c - inst.offset.y * s, inst.offset.x * s + inst.offset.y * c, 0 };
 					Vec3 at = anchor + offset * std::min(zoom, 1.6f);
 					at.z = ground(at.x, at.y) + lift;
-					place = placement(at, yaw, inst.scale * zoom);
+					place = placement(at, yaw + battleTurn, inst.scale * zoom);
 					if (!lm.bounds.empty())
 					{
 						// (as round as the figure is tall, a quarter of it: its weapons stick out of its bounds)
