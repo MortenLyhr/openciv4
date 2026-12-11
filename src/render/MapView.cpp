@@ -2754,7 +2754,10 @@ float4 PSWater(WaterOut i) : SV_Target
 						addLayout(map.plotLayouts[size_t(p.layout)], center, hash(x, y, 7), p.improvementState);
 					else if (p.improvement >= 0 && size_t(p.improvement) < map.improvements.size())
 						addDecor(map.improvements[size_t(p.improvement)], center, 0, hash(x, y, 7), p.improvementState);
-					if (p.bonus >= 0 && size_t(p.bonus) < map.bonuses.size())
+					// (not where the layout has the resource in it: PlotPiece::partOfBonus)
+					const bool laidOut = p.layout >= 0 && size_t(p.layout) < map.plotLayouts.size() &&
+						std::ranges::any_of(map.plotLayouts[size_t(p.layout)], &PlotPiece::partOfBonus);
+					if (p.bonus >= 0 && size_t(p.bonus) < map.bonuses.size() && !laidOut)
 						addDecor(map.bonuses[size_t(p.bonus)], center, 0, hash(x, y, 8), p.bonusState, !p.water);
 				}
 			addBridges();

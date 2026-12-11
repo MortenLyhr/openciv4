@@ -854,11 +854,24 @@ namespace oc4::host
 			return found.empty() ? nullptr : found[next() % found.size()];
 		};
 		const auto twistOf = [](const LArtRef& r) { return std::strtof(r.scalar("fTwist").c_str(), nullptr); };
-		// (Rotation: the art turned by one of these, in degrees)
-		const auto turnOf = [&](const LArtRef& r) {
+		// (Rotation: the art fits a leaf turned by one of these, in degrees. The file's 2x1 leaf
+		// has a house "1x2" for 90,270 and a house "2x1" for 0,180: the art is picked by the
+		// leaf's turn, not turned by it)
+		const auto rotationFits = [](const LArtRef& r, float degrees) {
 			const auto it = r.lists.find("Rotation");
-			return it == r.lists.end() || it->second.empty() ? 0.0f : std::strtof(it->second[next() % it->second.size()].c_str(), nullptr);
+			if (it == r.lists.end() || it->second.empty())
+				return true;
+			const int turn = ((int(std::lround(degrees)) % 360) + 360) % 360;
+			for (const std::string& v : it->second)
+				if (((int(std::lround(std::strtof(v.c_str(), nullptr))) % 360) + 360) % 360 == turn)
+					return true;
+			return false;
 		};
+		// (bApplyRotation, from the file's own overview: "if set, the art will be rotated
+		// according to its cumulative rotation when placed". Not set: it stands as its file has
+		// it. Seen in Wine: every plantation faces the same way, wine-improvements/
+		// imp-plantation.png, res-plantation-*.png)
+		const auto applied = [](const LArtRef& r, float degrees) { return r.scalar("bApplyRotation") == "1" ? degrees : 0.0f; };
 		constexpr float kDegrees = std::numbers::pi_v<float> / 180;
 		// (fCenterCut: the trees round it go, in world units)
 		const auto centerCut = [](const LArtRef& r) {
@@ -923,7 +936,7 @@ namespace oc4::host
 			// (a goal with an fTwist, the forts: turned by it and a quarter more, which puts
 			// the tower on the left corner and the gate front right, as the original draws
 			// them in every era)
-			piece.yaw = twistOf(*goal) + (r.degrees + turnOf(*goal) + goal->rotate + (goal->scalar("fTwist").empty() ? 0.0f : 90.0f)) * kDegrees;
+			piece.yaw = twistOf(*goal) + (applied(*goal, r.degrees) + goal->rotate + (goal->scalar("fTwist").empty() ? 0.0f : 90.0f)) * kDegrees;
 			piece.cut = centerCut(*goal);
 			return;
 		}
@@ -976,8 +989,12 @@ namespace oc4::host
 		{
 			int chosen = -1;
 			float best = 1e9f;
+			// (of those turned as its Rotation asks, if any is)
+			bool turned = false;
+			for (const Leaf& l : leaves)
+				turned = turned || (l.node == goalNode && rotationFits(*goal, l.degrees));
 			for (size_t i = 0; i < leaves.size(); ++i)
-				if (leaves[i].node == goalNode)
+				if (leaves[i].node == goalNode && (!turned || rotationFits(*goal, leaves[i].degrees)))
 					if (const float d = std::hypot(leaves[i].x, leaves[i].y) + float(next() % 1000) / 1000 * 3; d < best)
 						best = d, chosen = int(i);
 			if (chosen >= 0)
@@ -1004,10 +1021,21 @@ namespace oc4::host
 			piece.standing = !art.node.empty();
 			piece.x = (x * c - y * sn) / 12;
 			piece.y = (x * sn + y * c) / 12;
-			piece.yaw = twist + (degrees + turnOf(art) + art.rotate) * kDegrees;
+			piece.yaw = twist + (applied(art, degrees) + art.rotate) * kDegrees;
+			// (bIsPartOfBonus, from the file's overview: placed once, it keeps the plot's resource
+			// from its fixed placement. Seen in Wine: a dye plantation has 8 dye plants, ours had
+			// the crops' and the resource model's both, wine-improvements/res-plantation-dye.png)
+			piece.partOfBonus = art.scalar("bIsPartOfBonus") == "1";
 		};
 		if (goal->scalar("bPlace") != "0")
+		{
 			add(*goal, gx, gy, gdeg, goalNode);
+			// (the goal's own building is not turned by its fTwist. Seen in Wine: a dye, sugar or
+			// spice plantation's building faces as a plain plantation's, which has no fTwist, and
+			// the winery's tower, house and barrels stand in a row from left to right:
+			// wine-improvements/res-plantation-dye.png, res-plantation-sugar.png, res-winery-wine.png)
+			pieces.back().yaw -= twist;
+		}
 		else if (const float cut = centerCut(*goal); cut > 0)
 		{
 			// (no model: only the clearing round its lot)
@@ -1027,7 +1055,7 @@ namespace oc4::host
 			if (n == "szExtra")
 				for (size_t i = 0; i < nearest.size(); ++i)
 					if (!used[i])
-						if (const LArtRef* art = artOf(nearest[i].second->node, [&](const LArtRef& r) { return r.name == extra && !r.nif.empty(); }))
+						if (const LArtRef* art = artOf(nearest[i].second->node, [&](const LArtRef& r) { return r.name == extra && !r.nif.empty() && rotationFits(r, nearest[i].second->degrees); }))
 						{
 							add(*art, nearest[i].second->x, nearest[i].second->y, nearest[i].second->degrees, nearest[i].second->node);
 							used[i] = true;
@@ -1043,7 +1071,7 @@ namespace oc4::host
 				continue;
 			const Leaf& l = *nearest[i].second;
 			const LArtRef* art = artOf(l.node, [&](const LArtRef& r) {
-				return !r.nif.empty() && (houses ? r.name == "art:building" : r.name != goalName && r.scalar("bExtraGoalOnly") != "1" && r.lists.contains("Improvement"));
+				return !r.nif.empty() && rotationFits(r, l.degrees) && (houses ? r.name == "art:building" : r.name != goalName && r.scalar("bExtraGoalOnly") != "1" && r.lists.contains("Improvement"));
 			});
 			if (!art)
 				continue;
