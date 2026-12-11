@@ -1970,7 +1970,10 @@ namespace oc4::render
 			for (const auto& s : plotMarks.signs)
 			{
 				float sx = 0, sy = 0, depth = 0;
-				if (!groundToScreen((float(s.x) + 0.5f) * S, (float(s.y) + 0.5f) * S, 0.4f * S, sx, sy, &depth) || s.caption.empty())
+				// (its pointer's tip on the plot's middle, on the ground: seen in Wine, the unit gallery's
+				// signs among the units and in the city view keep their distance from the figures round
+				// them with no lift; 0.4 of a plot up, they stood about 50 px of 900 too high)
+				if (!groundToScreen((float(s.x) + 0.5f) * S, (float(s.y) + 0.5f) * S, 0, sx, sy, &depth) || s.caption.empty())
 					continue;
 				// The original's plaque (measured in its pictures at 1600x900): the ground seen through
 				// it ~40% darker, a black rim (2 px, the top's lighter), the caption in white, and a
