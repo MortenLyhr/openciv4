@@ -180,6 +180,8 @@ namespace oc4::scene
 					return;
 				const int index = int(m_model.nodes.size());
 				m_model.nodes.push_back({ obj->name, parent, { obj->rotation, obj->translation, obj->scale }, obj->hidden(), ref });
+				if (const auto* bb = dynamic_cast<const NiBillboardNode*>(obj))
+					m_model.nodes.back().billboard = bb->billboardMode & 7;
 				m_model.nodesByName[obj->name].push_back(index);
 				m_nodeOf[ref] = index;
 				if (const auto* node = dynamic_cast<const NiNode*>(obj))
