@@ -1339,14 +1339,11 @@ float4 PSOverlay(Out p) : SV_Target
 				m_particleVb = createBuffer(SDL_GPU_BUFFERUSAGE_VERTEX, nullptr, std::max(bytes * 2, 256u * 1024));
 			upload(m_particleVb->buffer, 0, particles.data(), bytes);
 		}
-		std::ranges::stable_sort(m_deferred, std::greater<>(), &Deferred::distance);
-		for (const auto& d : m_deferred)
-			drawMesh(*d.mesh, m_deferredMaterials[d.material], m_deferredWorlds[d.world], d.teamColor, d.onGround, d.unitLight);
-		m_deferred.clear();
-		// The particles, last: unlit, their texture by their colour, without writing depth.
-		uint32_t first = 0;
-		for (auto& p : m_particleDraws)
-		{
+		// (where each particle draw's vertices start in that buffer)
+		std::vector<uint32_t> firsts;
+		for (uint32_t first = 0; const auto& p : m_particleDraws)
+			firsts.push_back(first), first += uint32_t(p.vertices.size());
+		const auto drawParticle = [&](const ParticleDraw& p, uint32_t first) {
 			reserveSamplers(8);
 			pass();
 			scene::Material m = p.material;
@@ -1376,8 +1373,21 @@ float4 PSOverlay(Out p) : SV_Target
 			const SDL_GPUBufferBinding vb{ m_particleVb->buffer, 0 };
 			SDL_BindGPUVertexBuffers(m_pass, 0, &vb, 1);
 			SDL_DrawGPUPrimitives(m_pass, uint32_t(p.vertices.size()), 1, first, 0);
-			first += uint32_t(p.vertices.size());
-		}
+		};
+		// Particles that neither test nor write depth (their NiZBufferProperty off: a great
+		// person's highlight, fx_GreatPeople_*_Highlight.nif) go under the blended models: in Wine
+		// the Great General stands in front of his glow, olive; drawn last, it tinted him brown.
+		for (size_t k = 0; k < m_particleDraws.size(); ++k)
+			if (!m_particleDraws[k].material.zTest && !m_particleDraws[k].material.zWrite)
+				drawParticle(m_particleDraws[k], firsts[k]);
+		std::ranges::stable_sort(m_deferred, std::greater<>(), &Deferred::distance);
+		for (const auto& d : m_deferred)
+			drawMesh(*d.mesh, m_deferredMaterials[d.material], m_deferredWorlds[d.world], d.teamColor, d.onGround, d.unitLight);
+		m_deferred.clear();
+		// The other particles, last: unlit, their texture by their colour, without writing depth.
+		for (size_t k = 0; k < m_particleDraws.size(); ++k)
+			if (m_particleDraws[k].material.zTest || m_particleDraws[k].material.zWrite)
+				drawParticle(m_particleDraws[k], firsts[k]);
 		m_particleDraws.clear();
 	}
 
