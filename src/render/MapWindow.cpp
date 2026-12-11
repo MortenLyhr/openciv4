@@ -1985,6 +1985,11 @@ namespace oc4::render
 				// distance, 137 at 14.9 plots, 96 at 37.5, 72 at 63.2 (all short captions the same);
 				// nearer than the start it stays 145 and grows with the rest (Iron 313 px at 0.15).
 				const float start = view->map().cameraStartDistance;
+				// (none nearer the eye than the near plane, which clips the scene there: a sign's plot
+				// off the screen beside or under the camera can lie just in front of the eye, and its
+				// caption came out thousands of pixels tall, laid out and rasterised every frame)
+				if (depth < std::max(0.01f, camera.distance * 0.01f))
+					continue;
 				const float k = std::max(1.0f, start / std::max(depth, 1.0f));
 				const float least = std::max(0.0f, 137 - 44.5f * std::log(std::max(camera.distance, start) / plot() / 14.85f));
 				const std::wstring text = widen(s.caption);
@@ -1992,6 +1997,8 @@ namespace oc4::render
 				const float w = k * std::max(overlay->width(text, kSize, true) + 2 * kPad, least);
 				const float r = std::round(2 * k), tipW = kTipW * k, tipH = std::round(kTipH * k);
 				const float x0 = std::round(sx - w / 2), x1 = x0 + std::round(w), y1 = std::round(sy - tipH), y0 = y1 - std::round(kHeight * k);
+				if (x1 < 0 || x0 > overlay->screenWidth() || y0 > overlay->screenHeight() || y1 + tipH < 0)
+					continue; // (all of it off the screen)
 				overlay->rect(x0, y0, x1, y1, { 0, 0, 0 }, 0.38f);
 				overlay->rect(x0, y0, x1, y0 + r, { 0, 0, 0 }, 0.7f);
 				overlay->rect(x0, y1 - r, x1, y1, { 0, 0, 0 }, 1);
