@@ -102,6 +102,9 @@ namespace oc4::scene
 
 		bool zTest = true;
 		bool zWrite = true;
+		// With zTest off, its depth written all the same (D3D9's ZENABLE with ZFUNC_ALWAYS; SDL's GPU
+		// API writes no depth with the test off, so the test stays on and always passes).
+		bool zWriteUntested = false;
 		// Blended, and its depth written all the same (the leaders' shader: what it draws hides
 		// what comes after it, its see-through parts too).
 		bool blendWritesDepth = false;
