@@ -122,6 +122,7 @@ namespace oc4::scene
 			const NiStencilProperty* stencil = nullptr;
 			int materialOwner = -1, texturingOwner = -1;
 			bool contour = false; // under (or on) an object marked "ContourGeometry..."
+			const NiTextureEffect* envEffect = nullptr; // a node's environment map: on all under it
 
 			void apply(const File& f, const std::vector<Ref>& props, int node)
 			{
@@ -216,8 +217,14 @@ namespace oc4::scene
 					return;
 				}
 				if (const auto* node = dynamic_cast<const NiNode*>(obj))
+				{
+					// (texture type 2: an environment map; coordinates 2: a sphere map)
+					for (const Ref e : node->effects)
+						if (const auto* effect = m_file.get<NiTextureEffect>(e); effect && effect->switchState && effect->textureType == 2 && effect->coordGenType == 2)
+							props.envEffect = effect;
 					for (const Ref child : node->children)
 						visit(child, props);
+				}
 			}
 
 			// A particle system: its emitter, modifiers and emitter controller (their fields in the
@@ -443,6 +450,17 @@ namespace oc4::scene
 						m.decalClamp = static_cast<TexClamp>(std::min<uint32_t>(decal.clampMode, 3));
 					}
 				}
+				// A node's environment map (NiTextureEffect) on a mesh without a shader: added to the
+				// lit, textured colour, through the mesh's gloss map where it has one.
+				if (p.envEffect && m.shaderName.empty())
+					if (const auto* e = m_file.get<NiSourceTexture>(p.envEffect->sourceTexture); e && named(*e))
+					{
+						m.envMap = e->fileName;
+						m.envSphere = true;
+						if (p.texturing && p.texturing->maps[kTexGloss])
+							if (const auto* g = m_file.get<NiSourceTexture>(p.texturing->maps[kTexGloss]->source); g && named(*g))
+								m.glossMap = g->fileName;
+					}
 				if (p.texturing && m.shaderName.starts_with("TLeaderheadShader"))
 					for (size_t s = 0; s < p.texturing->shaderMaps.size() && s < 4; ++s)
 						if (const auto& sm = p.texturing->shaderMaps[s]; sm.map)

@@ -170,6 +170,7 @@ namespace oc4::render
 		// warlord: beside the formation, it strikes with it and falls with its last), and, an
 		// attacker the game core gave a siege tower (walls, a city attack bonus), the tower before it.
 		int leader = -1, siegeTower = -1;
+		bool mech = false;       // a mechanized unit (CvUnitInfo::isMechUnit): lit by the mech units' light
 		int count = 1;           // units on the plot
 		float health = 1;
 		float healthBar = 0; // its health bar's length in the original's units (its strength now)

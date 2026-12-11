@@ -47,6 +47,12 @@ namespace oc4::host
 			const char* shader = info.getShaderNIF();
 			return shader && *shader ? shader : info.getNIF();
 		}
+		// (a resource's too: the animals have one)
+		const char* shaderNif(const CvArtInfoBonus& info)
+		{
+			const char* shader = info.getShaderNIF();
+			return shader && *shader ? shader : info.getNIF();
+		}
 
 		// A worker at work: the animation its build's entity event plays (CvBuildInfo's
 		// EntityEvent, its first animation path), as the first of the path's categories; -1 none.
@@ -238,7 +244,7 @@ namespace oc4::host
 		s.bonuses.assign(size_t(std::max(GC.getNumBonusInfos(), 0)), -1);
 		for (int b = 0; b < GC.getNumBonusInfos(); ++b)
 			if (const CvArtInfoBonus* art = GC.getBonusInfo(static_cast<BonusTypes>(b)).getArtInfo())
-				s.bonuses[size_t(b)] = modelIndex(art, art->getNIF(), art->getKFM(), art->getScale() * bonusScale);
+				s.bonuses[size_t(b)] = modelIndex(art, shaderNif(*art), art->getKFM(), art->getScale() * bonusScale);
 		s.bonusButtons.assign(size_t(std::max(GC.getNumBonusInfos(), 0)), std::string());
 		for (int b = 0; b < GC.getNumBonusInfos(); ++b)
 			if (const char* button = GC.getBonusInfo(static_cast<BonusTypes>(b)).getButton())
@@ -1388,6 +1394,7 @@ namespace oc4::host
 						u.healthBar = (shown->getDomainType() == DOMAIN_AIR ? shown->airCurrCombatStrFloat(nullptr) : shown->currCombatStrFloat(nullptr, nullptr)) *
 							modifier;
 					u.promotionReady = shown->isPromotionReady();
+					u.mech = GC.getUnitInfo(shown->getUnitType()).isMechUnit();
 					if (const char* button = shown->getButton())
 						u.button = button;
 					// The formation's figures: each art definition as many times as the unit
