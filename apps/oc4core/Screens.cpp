@@ -745,20 +745,22 @@ if _walls:
 
 	bool Screens::startMenu(int width, int height, const std::string& title, const std::vector<std::string>& mapScripts,
 		const std::vector<std::pair<std::filesystem::path, std::string>>& saveFolders, const std::vector<std::string>& mods,
-		const std::string& message, const std::string& page)
+		const std::string& message, const std::string& page, const std::vector<std::string>& installable)
 	{
 		try
 		{
 			py::module_::import("oc4screens").attr("setResolution")(width, height);
 			py::module_ menu = py::module_::import("oc4menu");
-			py::list maps, folders, others;
+			py::list maps, folders, others, installs;
 			for (const std::string& m : mapScripts)
 				maps.append(py::bytes(m));
 			for (const auto& [folder, label] : saveFolders)
 				folders.append(py::make_tuple(py::bytes(utf8Path(folder)), py::bytes(label)));
 			for (const std::string& m : mods)
 				others.append(py::bytes(m));
-			menu.attr("show")(py::bytes(title), maps, folders, py::bytes(message), py::bytes(page), others);
+			for (const std::string& m : installable)
+				installs.append(py::bytes(m));
+			menu.attr("show")(py::bytes(title), maps, folders, py::bytes(message), py::bytes(page), others, installs);
 			m_mainId = menu.attr("MENU").cast<int>();
 			m_active = m_menu = true;
 			m_laidOut = m_seenSize = { width, height };
@@ -795,6 +797,11 @@ if _walls:
 			{
 				choice.kind = MenuChoice::Kind::Mod;
 				choice.mod = t[1].cast<std::string>();
+			}
+			else if (kind == "install")
+			{
+				choice.kind = MenuChoice::Kind::Install;
+				choice.install = t[1].cast<std::string>();
 			}
 			else if (kind == "join")
 			{

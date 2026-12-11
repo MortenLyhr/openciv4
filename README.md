@@ -28,6 +28,14 @@ XML, Python and art run on the vanilla game core. A mod with a game core of its 
 its `Assets` folder has the 64-bit build, `CvGameCoreDLL-x64.dll`, next to the 32-bit
 `CvGameCoreDLL.dll` the original game loads: one copy of the mod serves both games. How to
 port a mod's game core: [openciv4-dll/docs/PORTING.md](https://github.com/bssth/openciv4-dll/blob/main/docs/PORTING.md).
+On macOS and Linux the same rule holds for `libCvGameCoreDLL-arm64.dylib` / `libCvGameCoreDLL-x64.so`:
+the engine starts again with the mod's `Assets` first in the library path.
+
+The menu's **Load a Mod** page can also install mods from a list (`apps/oc4core/mods.ini`, or a
+`mods.ini` beside the program): BUG 4.4 from its official download, and in release builds
+BULL-x64's game core for each system. Each download must match the SHA-256 the list gives, and
+goes to `Documents/My Games/openciv4/Mods`, never into the game's own `Mods` folder.
+`oc4core --install-mod bug` does the same from the command line.
 
 ## What works
 
