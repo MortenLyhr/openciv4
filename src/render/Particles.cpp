@@ -219,7 +219,19 @@ namespace oc4::render
 			if (r <= 0)
 				continue;
 			const Vec3 at = d.worldSpace ? p.position : frame.point(p.position);
-			const nif::Color4 c = d.colorKeys.keys.empty() ? d.color : sample(d.colorKeys, p.age / p.life);
+			nif::Color4 c = d.colorKeys.keys.empty() ? d.color : sample(d.colorKeys, p.age / p.life);
+			// Lit with its colour as the material's ambient and diffuse (NiVertexColorProperty: source
+			// AMB_DIFF, lighting E_A_D), a particle is emissive + light * colour, cut at 1: where the
+			// material's emissive is already 1 the colour's channel cannot show.  (Below 1 the result
+			// needs the light, which particles do not have here: left as the colour.)  In Wine the
+			// great prophet's highlight (emissive 1 1 1, colour track's blue 1 -> 0.6) adds the same
+			// light to red, green and blue; with the track applied ours added a fifth less blue.
+			if (d.material.vertexColorMode == 2 && d.material.lightingMode == 1)
+			{
+				if (d.material.emissive.r >= 1) c.r = 1;
+				if (d.material.emissive.g >= 1) c.g = 1;
+				if (d.material.emissive.b >= 1) c.b = 1;
+			}
 			const uint32_t color = pack(c.r, c.g, c.b, c.a);
 			const float cs = std::cos(p.spin), sn = std::sin(p.spin);
 			const Vec3 rx = (right * cs + up * sn) * r, uy = (up * cs - right * sn) * r;
