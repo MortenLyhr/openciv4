@@ -411,6 +411,13 @@ namespace oc4::scene
 						m.decalTexture = src->fileName;
 						m.decalUv = toUv(decal);
 						m.decalClamp = static_cast<TexClamp>(std::min<uint32_t>(decal.clampMode, 3));
+						// A vertex keeps one set of coordinates. Over the team colour (one colour,
+						// any coordinates) it is the decal's: the work boat's hull
+						// (Workboat_Ancient.nif) has TeamColor.bmp on set 0 and its picture as the
+						// decal on set 1; on set 0 the picture came out wrong and the hull all
+						// team colour, where in Wine it is red and white.
+						if (m.baseIsTeamColor)
+							uvSet = decal.uvSet;
 					}
 				}
 				if (p.texturing && m.shaderName.starts_with("TLeaderheadShader"))
