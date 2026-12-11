@@ -959,39 +959,145 @@ namespace oc4::host
 			float x = 0, y = 0, degrees = 0;
 		};
 		std::vector<Leaf> leaves;
-		const auto expand = [&](auto&& self, const std::string& node, float x, float y, float degrees, int depth) -> void {
+		const bool housesRound = goal->scalar("bPlace") == "0";
+		// A lot has something to stand on it: a house, a crop, or one of the goal's extras.
+		const auto hasArt = [&](const std::string& node, auto&& wanted) {
+			const auto it = m_plotNodes.find(node);
+			if (it == m_plotNodes.end())
+				return false;
+			for (const LArtRef& r : it->second)
+				if (fits(r) && workedFits(r) && wanted(r))
+					return true;
+			return false;
+		};
+		const auto filling = [&](const LArtRef& r) {
+			if (r.nif.empty())
+				return false;
+			for (const auto& [n, extra] : goal->scalars)
+				if (n == "szExtra" && r.name == extra)
+					return true;
+			return housesRound ? r.name == "art:building" : r.name != goalName && r.scalar("bExtraGoalOnly") != "1" && r.lists.contains("Improvement");
+		};
+		// Whether a node can be split so that every lot under it gets something, and whether the
+		// goal's lot can come out of it (by the node's name: the plot's conditions are the same
+		// all over it).
+		std::map<std::string, bool> usableMemo, reachMemo;
+		const auto usable = [&](auto&& self, const std::string& node, int depth) -> bool {
+			if (node.rfind("BLeaf_", 0) == 0)
+				return hasArt(node, filling);
+			if (depth > 8 || node.rfind("Node_", 0) != 0)
+				return true; // (a ground leaf or a node of another layout: not counted)
+			if (const auto it = usableMemo.find(node); it != usableMemo.end())
+				return it->second;
+			bool any = false;
+			for (const LProduction& p : m_plotProductions)
+			{
+				if (p.from != node || !fits(p) || p.scalar("bGoalOnly") == "1" || p.scalar("bExtraGoalOnly") == "1")
+					continue;
+				bool all = true, lots = false;
+				for (const LProduction::To& t : p.to)
+				{
+					all = all && self(self, t.node, depth + 1);
+					lots = lots || t.node.rfind("BLeaf_", 0) == 0 || t.node.rfind("Node_", 0) == 0;
+				}
+				any = any || (all && lots);
+			}
+			return usableMemo[node] = any;
+		};
+		const auto reaches = [&](auto&& self, const std::string& node, int depth) -> bool {
+			if (node == goalNode)
+				return true;
+			if (depth > 8 || node.rfind("Node_", 0) != 0)
+				return false;
+			if (const auto it = reachMemo.find(node); it != reachMemo.end())
+				return it->second;
+			bool any = false;
+			for (const LProduction& p : m_plotProductions)
+				if (p.from == node && fits(p) && p.scalar("bExtraGoalOnly") != "1")
+					for (const LProduction::To& t : p.to)
+						any = any || self(self, t.node, depth + 1);
+			return reachMemo[node] = any;
+		};
+		// The plot's 12x12 cells split into lots. First towards the goal's lot, by the productions
+		// that lead to one (those marked bGoalOnly too: "the production can only be expanded if
+		// we're in GOAL seek mode", the file's overview), at each step the part nearest the plot's
+		// middle. The rest by a production whose lots all get something, where there is one.
+		// (Not documented, worked out from the file and from Wine: a spice, dye or sugar
+		// plantation's crops, which only fit 2x2 lots, stand right round its building and clear
+		// the jungle there, wine-improvements/res-plantation-spices.png, -dye.png, -sugar.png.
+		// With any production at random the 2x2 lots were few and far from the building.)
+		int goalLeaf = -1;
+		const auto expand = [&](auto&& self, const std::string& node, float x, float y, float degrees, int depth, bool seek) -> void {
 			if (node.rfind("BLeaf_", 0) == 0)
 			{
+				if (seek && node == goalNode)
+					goalLeaf = int(leaves.size());
 				leaves.push_back({ node, x, y, degrees });
 				return;
 			}
 			if (depth > 8 || node.rfind("Node_", 0) != 0)
 				return;
-			std::vector<const LProduction*> found;
-			for (const LProduction& p : m_plotProductions)
-				if (p.from == node && fits(p) && p.scalar("bGoalOnly") != "1" && p.scalar("bExtraGoalOnly") != "1")
-					found.push_back(&p);
-			if (found.empty())
-				return;
-			const LProduction& p = *found[next() % found.size()];
 			const float rc = std::cos(degrees * kDegrees), rs = std::sin(degrees * kDegrees);
-			for (const LProduction::To& t : p.to)
-				self(self, t.node, x + t.x * rc - t.y * rs, y + t.x * rs + t.y * rc, degrees + t.rotate, depth + 1);
+			const auto placed = [&](const LProduction::To& t) { return std::pair{ x + t.x * rc - t.y * rs, y + t.x * rs + t.y * rc }; };
+			const LProduction* chosen = nullptr;
+			int towards = -1;
+			if (seek)
+			{
+				float best = 1e9f;
+				for (const LProduction& p : m_plotProductions)
+					if (p.from == node && fits(p) && p.scalar("bExtraGoalOnly") != "1")
+						for (size_t i = 0; i < p.to.size(); ++i)
+							if (reaches(reaches, p.to[i].node, depth + 1))
+							{
+								const auto [tx, ty] = placed(p.to[i]);
+								bool rest = true;
+								for (size_t j = 0; j < p.to.size(); ++j)
+									rest = rest && (j == i || usable(usable, p.to[j].node, depth + 1));
+								// (a production that leaves a lot empty beside it: only if no other)
+								if (const float d = std::hypot(tx, ty) + float(next() % 1000) / 1000 * 1.5f + (rest ? 0.0f : 100.0f); d < best)
+									best = d, chosen = &p, towards = int(i);
+							}
+			}
+			if (!chosen)
+			{
+				std::vector<const LProduction*> found, full;
+				for (const LProduction& p : m_plotProductions)
+					if (p.from == node && fits(p) && p.scalar("bGoalOnly") != "1" && p.scalar("bExtraGoalOnly") != "1")
+					{
+						found.push_back(&p);
+						bool all = true, lots = false;
+						for (const LProduction::To& t : p.to)
+						{
+							all = all && usable(usable, t.node, depth + 1);
+							lots = lots || t.node.rfind("BLeaf_", 0) == 0 || t.node.rfind("Node_", 0) == 0;
+						}
+						if (all && lots)
+							full.push_back(&p);
+					}
+				if (found.empty())
+					return;
+				chosen = full.empty() ? found[next() % found.size()] : full[next() % full.size()];
+			}
+			for (size_t i = 0; i < chosen->to.size(); ++i)
+			{
+				const LProduction::To& t = chosen->to[i];
+				const auto [tx, ty] = placed(t);
+				self(self, t.node, tx, ty, degrees + t.rotate, depth + 1, int(i) == towards);
+			}
 		};
-		expand(expand, "Node_12x12", 0, 0, 0, 0);
+		expand(expand, "Node_12x12", 0, 0, 0, 0, reaches(reaches, "Node_12x12", 0));
 		const auto cells = [](const std::string& node) {
 			int w = 0, h = 0;
 			std::sscanf(node.c_str() + 6, "%dx%d", &w, &h);
 			return w * h;
 		};
-		// The goal's lot: a leaf of its size near the middle (none: the middle itself).
+		// The goal's lot: the one the split went for (none: a leaf of its size near the middle, or
+		// the middle itself).
 		float gx = 0, gy = 0, gdeg = 0;
 		{
-			int chosen = -1;
+			int chosen = goalLeaf;
 			float best = 1e9f;
-			// (whatever its turn: seen in Wine, a dye, sugar or spice plantation's building stands
-			// at the plot's middle; only on the leaves its Rotation asks for it stood at the edge)
-			for (size_t i = 0; i < leaves.size(); ++i)
+			for (size_t i = 0; goalLeaf < 0 && i < leaves.size(); ++i)
 				if (leaves[i].node == goalNode)
 					if (const float d = std::hypot(leaves[i].x, leaves[i].y) + float(next() % 1000) / 1000 * 3; d < best)
 						best = d, chosen = int(i);
