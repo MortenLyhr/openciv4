@@ -4191,7 +4191,9 @@ float4 PSWater(WaterOut i) : SV_Target
 			e.last = time;
 			e.drawn = effectFrame;
 			const Camera& cam = renderer.camera();
-			const Vec3 forward = normalize(cam.target - cam.eye()), right = normalize(cross(forward, Vec3{ 0, 0, 1 })), up = cross(right, forward);
+			// (the screen's up from the camera, not from the world's Z: looking straight down, forward
+			// is along Z and a right made from the two has no length, so the quads had no size)
+			const Vec3 forward = normalize(cam.target - cam.eye()), up = cam.up(), right = normalize(cross(forward, up));
 			for (size_t i = 0; i < e.particles.systems(); ++i)
 			{
 				std::vector<scene::Vertex> quads;
@@ -4403,7 +4405,9 @@ float4 PSWater(WaterOut i) : SV_Target
 		void drawBursts(const Frustum& frustum)
 		{
 			const Camera& cam = renderer.camera();
-			const Vec3 forward = normalize(cam.target - cam.eye()), right = normalize(cross(forward, Vec3{ 0, 0, 1 })), up = cross(right, forward);
+			// (the screen's up from the camera, not from the world's Z: looking straight down, forward
+			// is along Z and a right made from the two has no length, so the quads had no size)
+			const Vec3 forward = normalize(cam.target - cam.eye()), up = cam.up(), right = normalize(cross(forward, up));
 			std::vector<Affine> world;
 			std::vector<scene::Material> materials;
 			for (Burst& b : bursts)
