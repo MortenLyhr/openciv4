@@ -70,6 +70,7 @@ namespace oc4::render
 		uint32_t width = 0, height = 0, layers = 1, mips = 1;
 		TextureFormat format = TextureFormat::BGRA8;
 		bool coverage = false; // (the overlay's: one byte of coverage a pixel)
+		bool opaque = false;   // a model's texture with every texel's alpha 1 (its first level)
 	};
 
 	class GpuBuffer
@@ -101,6 +102,7 @@ namespace oc4::render
 			scene::Material material;
 			const GpuImage* texture = nullptr; // owned by the renderer's texture cache
 			const GpuImage* decal = nullptr;
+			bool solid = false; // nothing see-through in its texture and vertex colours: blended, it draws as not
 			bool envSphere = false; // leader[0] a node's environment map (sphere mapped), leader[3] the gloss map or none
 			bool envGloss = false; // leader[0] the environment map, leader[3] the gloss map: a unit's gloss shader
 			const GpuImage* leader[4]{}; // the leaders' shader's maps: environment, normals, specular, environment mask

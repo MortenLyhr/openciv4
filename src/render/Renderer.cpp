@@ -461,6 +461,53 @@ float4 PSOverlay(Out p) : SV_Target
 		// Without an alpha property Gamebryo ignores material alpha unless it is animated.
 		bool blended(const scene::Material& m) { return m.alphaBlend || (m.alphaAnimated && m.alpha < 0.999f); }
 
+		// Is every texel's alpha 1? (BC1: no block in its three-colour mode uses the see-through
+		// index; BC2: every 4-bit alpha 15; BC3: both end alphas 255 and no texel on the index for 0.)
+		bool allOpaque(gfx::PixelFormat format, std::span<const uint8_t> d)
+		{
+			if (format == gfx::PixelFormat::BGRA8)
+			{
+				for (size_t i = 3; i < d.size(); i += 4)
+					if (d[i] != 255)
+						return false;
+				return !d.empty();
+			}
+			const size_t block = format == gfx::PixelFormat::BC1 ? 8 : 16;
+			for (size_t i = 0; i + block <= d.size(); i += block)
+			{
+				const uint8_t* b = d.data() + i;
+				if (format == gfx::PixelFormat::BC1)
+				{
+					const uint16_t c0 = uint16_t(b[0] | (b[1] << 8)), c1 = uint16_t(b[2] | (b[3] << 8));
+					if (c0 > c1)
+						continue;
+					for (int k = 4; k < 8; ++k)
+						for (int s = 0; s < 8; s += 2)
+							if (((b[k] >> s) & 3) == 3)
+								return false;
+				}
+				else if (format == gfx::PixelFormat::BC2)
+				{
+					for (int k = 0; k < 8; ++k)
+						if (b[k] != 0xFF)
+							return false;
+				}
+				else
+				{
+					// (both ends 255: its six-alpha mode, where index 6 is alpha 0)
+					if (b[0] != 255 || b[1] != 255)
+						return false;
+					uint64_t bits = 0;
+					for (int k = 0; k < 6; ++k)
+						bits |= uint64_t(b[2 + k]) << (8 * k);
+					for (int k = 0; k < 16; ++k)
+						if (((bits >> (3 * k)) & 7) == 6)
+							return false;
+				}
+			}
+			return !d.empty();
+		}
+
 		void writeRows(const Affine& a, XMFLOAT4* rows)
 		{
 			for (int r = 0; r < 3; ++r)
@@ -1078,6 +1125,8 @@ float4 PSOverlay(Out p) : SV_Target
 					levels.emplace_back(reinterpret_cast<const uint8_t*>(d.data()), d.size());
 				}
 				image = createTexture(img.width, img.height, 1, uint32_t(img.mips.size()), toFormat(img.format), levels);
+				if (image && !levels.empty())
+					image->opaque = allOpaque(img.format, levels[0]);
 			}
 		}
 		catch (const std::exception&)
@@ -1140,6 +1189,8 @@ float4 PSOverlay(Out p) : SV_Target
 				mesh.texture = texture(assets, modelLocation, item.material.baseTexture, &stats);
 			if (!item.material.decalTexture.empty())
 				mesh.decal = decalOverride ? decalOverride : texture(assets, modelLocation, item.material.decalTexture, &stats);
+			mesh.solid = mesh.texture && mesh.texture->opaque && !mesh.decal
+				&& std::ranges::all_of(item.vertices, [](const scene::Vertex& v) { return (v.color >> 24) == 255; });
 			// (a leader's maps: all four, or its usual look)
 			const std::string* maps[] = { &item.material.envMap, &item.material.normalMap, &item.material.specularMap, &item.material.envMask };
 			if (std::ranges::all_of(maps, [](const std::string* s) { return !s->empty(); }))
@@ -1337,9 +1388,22 @@ float4 PSOverlay(Out p) : SV_Target
 			const GpuModel::Mesh& mesh = model.m_meshes[i];
 			if (mesh.node >= 0 && size_t(mesh.node) < visible.size() && !visible[size_t(mesh.node)])
 				continue;
-			const scene::Material& material = i < materials.size() ? materials[i] : mesh.material;
-			if (material.alphaAnimated && material.alpha <= 0.001f)
+			const scene::Material& given = i < materials.size() ? materials[i] : mesh.material;
+			if (given.alphaAnimated && given.alpha <= 0.001f)
 				continue;
+			// Blended by its texture's alpha with nothing see-through in it: the same picture drawn
+			// as not blended, and its faces hide each other by depth, as the original's do (a
+			// blended mesh writes depth there; here it writes none). Seen in Wine: the modern
+			// pasture's trough shows its blue water, which our drawing order put under its floor.
+			scene::Material solid;
+			const bool asSolid = mesh.solid && given.alphaBlend && !given.alphaTest && !given.alphaAnimated && given.alpha >= 0.999f && given.zWrite
+				&& given.srcBlend == scene::Blend::SrcAlpha && given.dstBlend == scene::Blend::InvSrcAlpha;
+			if (asSolid)
+			{
+				solid = given;
+				solid.alphaBlend = false;
+			}
+			const scene::Material& material = asSolid ? solid : given;
 			if (!blended(material) || material.blendUnsorted)
 			{
 				drawMesh(mesh, material, world, teamColor, onGround, unitLight);
