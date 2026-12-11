@@ -320,6 +320,8 @@ float4 PSMain(PSIn i, bool front : SV_IsFrontFace) : SV_Target
 		base = baseMap.Sample(baseSampler, uvXform(baseUv, i.uv));
 	if (flags & 65536)
 		base = float4(lerp(teamColor.rgb, base.rgb, base.a), 1); // (a mech unit: Civ4Mech.fx's team colour)
+	if (flags & 131072)
+		c.rgb = 1; // (its NonShader technique: unlit, Civ4Mech.fx)
 	if (flags & 32)
 	{
 		float4 decal = decalMap.Sample(decalSampler, uvXform(decalUv, i.uv));
@@ -1173,7 +1175,7 @@ float4 PSOverlay(Out p) : SV_Target
 		oc.flags = (mesh.texture ? 1u : 0u) | (m.alphaTest ? 2u : 0u) | (clothFlag ? 0u : (m.vertexColorMode & 3u) << 2) | (m.lightingMode && !clothFlag ? 16u : 0u) |
 			(mesh.decal ? 32u : 0u) | (m.baseIsTeamColor ? 64u : 0u) | (mesh.skinned ? 128u : 0u) | (onGround ? 256u : 0u) |
 			(m_inView && m_viewOnNothing && !m.alphaBlend ? 1024u : 0u) | (mesh.leader[0] ? 2048u : 0u) | (unitLight ? 16384u : 0u) | (clothFlag ? 4096u : 0u) | (alphaTwice ? 8192u : 0u) |
-			(m_fixedLit && !mesh.leader[0] ? 32768u : 0u) | (m.mechTeamColor && mesh.texture ? 65536u : 0u);
+			(m_fixedLit && !mesh.leader[0] ? 32768u : 0u) | (m.mechTeamColor && mesh.texture ? 65536u : 0u) | (m.mechUnlit && mesh.texture ? 131072u : 0u);
 		oc.alphaFunc = static_cast<uint32_t>(m.alphaFunc);
 		oc.alphaRef = m.alphaRef;
 		oc.treesCut = m.treesCut;
