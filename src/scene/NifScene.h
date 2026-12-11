@@ -91,6 +91,9 @@ namespace oc4::scene
 		// TCiv4SkinningGloss, TCiv4MechShaderGloss: the environment map (the glow slot) through
 		// the gloss map, added to the lit colour (Civ4SkinningTeamColor.fx, Civ4Mech.fx).
 		bool envGloss = false;
+		// A NiTextureEffect environment map on the mesh's node (sphere mapped): envMap added to
+		// the lit colour, through glossMap where the mesh has a gloss map (the ICBM's metal).
+		bool envSphere = false;
 		std::string glossMap;
 		bool mechUnlit = false; // TCiv4MechNonShader: fixed-function stages that never take the lighting
 		std::string decalTexture;

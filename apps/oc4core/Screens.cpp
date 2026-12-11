@@ -12,6 +12,7 @@
 #include "render/UiScale.h"
 
 #include "CvGameCoreDLL.h"
+#include "CvArtFileMgr.h"
 #include "CvCity.h"
 #include "CvDLLWidgetData.h"
 #include "CvGameAI.h"
@@ -88,6 +89,26 @@ namespace oc4::host
 		// A folder the options screen asked the player for (its Browse...: the system's folder
 		// dialog, from there), until the window opens it.
 		std::optional<std::string> g_folderRequest;
+
+		// The model a unit's or a resource's art shows where shaders are on: the SHADERNIF of
+		// the art define whose NIF this is ("the NIF used if the graphics card supports
+		// shaders", CvInfos.h); the model itself where no art has one.
+		std::string shaderModel(const std::string& nif)
+		{
+			const auto same = [&](const char* other) {
+				return other && std::ranges::equal(nif, std::string_view(other), [](char a, char b) {
+					return std::tolower(static_cast<unsigned char>(a == '\\' ? '/' : a)) == std::tolower(static_cast<unsigned char>(b == '\\' ? '/' : b)); });
+			};
+			if (nif.empty())
+				return nif;
+			for (int i = 0; i < ARTFILEMGR.getNumUnitArtInfos(); ++i)
+				if (const CvArtInfoUnit& art = ARTFILEMGR.getUnitArtInfo(i); same(art.getNIF()))
+					return art.getShaderNIF() && *art.getShaderNIF() ? art.getShaderNIF() : nif;
+			for (int i = 0; i < ARTFILEMGR.getNumBonusArtInfos(); ++i)
+				if (const CvArtInfoBonus& art = ARTFILEMGR.getBonusArtInfo(i); same(art.getNIF()))
+					return art.getShaderNIF() && *art.getShaderNIF() ? art.getShaderNIF() : nif;
+			return nif;
+		}
 
 		std::wstring toWide(py::handle o)
 		{
@@ -1557,6 +1578,8 @@ if _walls:
 			}
 			if (item.kind == Kind::Model)
 			{
+				// (a unit's or a resource's model: its art's SHADERNIF, as on the map)
+				item.texture = shaderModel(item.texture);
 				// ("tilt turn scale animated|button", "...|button|layers")
 				int animated = 1;
 				std::sscanf(item.text.c_str(), "%f %f %f %d", &item.modelTilt, &item.modelTurn, &item.modelScale, &animated);

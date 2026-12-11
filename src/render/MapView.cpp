@@ -741,6 +741,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			float phase = 0;
 			// A unit's figure: placed every frame, as it grows with the camera's distance.
 			bool figure = false;
+			bool mech = false; // ... of a mechanized unit
 			Vec3 anchor, offset;
 			float yaw = 0, scale = 1;
 			float turn = 0;        // a figure's turn from the unit's facing, where its formation stands (radians)
@@ -3768,6 +3769,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					Instance inst;
 					inst.model = lm;
 					inst.figure = true;
+					inst.mech = u.mech;
 					inst.anchor = center;
 					inst.offset = { ox * c - oy * s, ox * s + oy * c, 0 };
 					inst.yaw = yaw;
@@ -5248,6 +5250,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				// A unit's figure (and what it carries) in the units' own light, as the original's.
 				renderer.setUnitLight(inst.figure);
 				resolveAttachments(*inst.model); // (before it is drawn: what an attachable replaces)
+				renderer.setMechLight(inst.figure && inst.mech);
 				const LoadedModel& lm = *inst.model;
 				Affine place = inst.place;
 				if (inst.figure)
@@ -5439,6 +5442,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				drawEffects(inst, world, visible);
 			}
 			renderer.setUnitLight(false);
+			renderer.setMechLight(false);
 		}
 	};
 
