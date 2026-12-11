@@ -3533,7 +3533,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		// swordsman's bar (7.5 units with the best land strength 40) is 25 x 18 px of a 1800-px-high
 		// view at zoom 0.12 (the fader 3) and 16 x 12 at zoom 0.3 (the fader 2), 1.5 times smaller,
 		// where the distance alone made it 3 times smaller. It ends over the plot's middle and
-		// reaches left, behind the unit (UNIT_HEALTH_BILLBOARD_RADIUS) and up the screen from the
+		// reaches left, behind the unit (UNIT_HEALTH_BILLBOARD_RADIUS) and straight up from the
 		// ground (..._Z): in the scene, so what stands in front of it hides it.
 		scene::Model barModel;
 		std::unique_ptr<GpuModel> barGpu;
@@ -3583,7 +3583,10 @@ float4 PSWater(WaterOut i) : SV_Target
 					at = it->second;
 				at = at + toward * radius;
 				at.z = ground(at.x, at.y);
-				at = at + up * z; // (..._Z along the screen's up, as a billboard is moved)
+				// (..._Z straight up from the ground, not along the screen's up: seen in Wine,
+				// testgames/shots/hpbars, swordsmen at zooms 0.12 and 0.3, the bars along the
+				// screen's up stood 19 and 11 px of 900 too high, straight up within 2 px)
+				at.z += z;
 				at.x += wrapOffset(at.x);
 				// (a part of the view's height at the bar's depth, as world units)
 				const float view = 2 * std::max(dot(at - eye, forward), 1.0f) * tanHalf;
