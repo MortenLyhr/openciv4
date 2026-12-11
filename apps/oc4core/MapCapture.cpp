@@ -989,12 +989,10 @@ namespace oc4::host
 		{
 			int chosen = -1;
 			float best = 1e9f;
-			// (of those turned as its Rotation asks, if any is)
-			bool turned = false;
-			for (const Leaf& l : leaves)
-				turned = turned || (l.node == goalNode && rotationFits(*goal, l.degrees));
+			// (whatever its turn: seen in Wine, a dye, sugar or spice plantation's building stands
+			// at the plot's middle; only on the leaves its Rotation asks for it stood at the edge)
 			for (size_t i = 0; i < leaves.size(); ++i)
-				if (leaves[i].node == goalNode && (!turned || rotationFits(*goal, leaves[i].degrees)))
+				if (leaves[i].node == goalNode)
 					if (const float d = std::hypot(leaves[i].x, leaves[i].y) + float(next() % 1000) / 1000 * 3; d < best)
 						best = d, chosen = int(i);
 			if (chosen >= 0)
