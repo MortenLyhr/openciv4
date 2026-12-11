@@ -798,11 +798,11 @@ namespace oc4::host
 				std::sscanf(crop->node.c_str(), "%dx%d", &aw, &ah);
 				add(*crop, crop->scale, l.x, l.y, l.degrees + (w != h && aw == h && ah == w ? 90.0f : 0.0f));
 			}
-			const float improvementScale = defineOr("IMPROVEMENT_SCALE", 1);
+			// (the file's own art at its own Scale, not IMPROVEMENT_SCALE's 0.9 of it: see layOutImprovement)
 			std::vector<const LProduction::To*> spots;
 			for (const LProduction::To& t : farm->to)
 				if (t.node == "Leaf_Farm_4x4")
-					add(*goal, goal->scale * improvementScale, ox + t.x, oy + t.y, goal->rotate);
+					add(*goal, goal->scale, ox + t.x, oy + t.y, goal->rotate);
 				else
 					spots.push_back(&t);
 			for (const auto& [n, extra] : goal->scalars)
@@ -810,7 +810,7 @@ namespace oc4::host
 				{
 					const LProduction::To* spot = spots[next() % spots.size()];
 					if (const LArtRef* art = artOf(spot->node, [&](const LArtRef& r) { return r.name == extra && !r.nif.empty(); }))
-						add(*art, art->scale * improvementScale, ox + spot->x, oy + spot->y, art->rotate);
+						add(*art, art->scale, ox + spot->x, oy + spot->y, art->rotate);
 					std::erase(spots, spot);
 				}
 		}
@@ -866,8 +866,11 @@ namespace oc4::host
 			return std::strtof(r.scalar("fCenterCut").c_str(), nullptr) / plot;
 		};
 		const auto whole = [&](const LArtRef& goal) {
+			// (a goal with its own NIF: at the art reference's Scale. GlobalDefines' IMPROVEMENT_SCALE,
+			// 0.9, is for the art define's model only. Seen in Wine: the windmill and the pasture
+			// 1.11 times ours with it, the lumbermill, the art define's, the same as ours)
 			if (!goal.nif.empty())
-				return modelIndex(&goal, goal.nif.c_str(), goal.kfm.c_str(), goal.scale * improvementScale);
+				return modelIndex(&goal, goal.nif.c_str(), goal.kfm.c_str(), goal.scale);
 			const CvArtInfoImprovement* art = GC.getImprovementInfo(static_cast<ImprovementTypes>(improvement)).getArtInfo();
 			return art ? modelIndex(art, art->getNIF(), art->getKFM(), art->getScale() * improvementScale) : -1;
 		};
