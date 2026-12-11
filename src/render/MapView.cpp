@@ -3628,10 +3628,16 @@ float4 PSWater(WaterOut i) : SV_Target
 			quad.material.lightingMode = 0;
 			quad.material.emissive = { 1, 1, 1 };
 			quad.material.alphaBlend = true;
-			// (over the ground, the improvements and the cities, under the units: drawn when
-			// it comes, between them; see drawYieldSymbols)
+			// (over the ground, the improvements and the cities, drawn when it comes, between them
+			// and the units (see drawYieldSymbols); against the units by depth: a unit in front of a
+			// symbol hides it, a symbol in front of a unit covers it (seen in Wine: Roma's units,
+			// and the films of backlog #132, the bread on a selected settler's plot over the man).
+			// So no depth test, but its depth written where it is drawn: the units after it test
+			// against that.)
 			quad.material.zTest = false;
-			quad.material.zWrite = false;
+			quad.material.zWrite = true;
+			quad.material.alphaTest = true;
+			quad.material.alphaRef = 64;
 			quad.material.blendUnsorted = true;
 			quad.material.cull = scene::Cull::None;
 			m.items.push_back(std::move(quad));
