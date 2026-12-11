@@ -592,7 +592,7 @@ namespace
 					lines.push_back({ host::gameMarkup(m.text.c_str()), m.alpha });
 			window.setMessages(std::move(lines));
 			// (and what the game's controls show of the map)
-			window.setLayers({ ui.showYields, utility.engine().resourceLayer, utility.engine().unitLayer, ui.bareMap, utility.engine().grid });
+			window.setLayers({ ui.showYields || ui.foundYields, utility.engine().resourceLayer, utility.engine().unitLayer, ui.bareMap, utility.engine().grid });
 			const auto option = [&](const char* type) {
 				const int i = GC.getInfoTypeForString(type, true);
 				return i >= 0 && utility.getGraphicOption(static_cast<GraphicOptionTypes>(i));
@@ -1510,6 +1510,10 @@ namespace
 			if (engine.foundingDirty.exchange(false) || selected != coloredFor)
 			{
 				engine.clear(AREA_BORDER_LAYER_FOUNDING_BORDER, true);
+				// (with a unit that can found a city selected the original shows every plot's
+				// yields, as with the yields toggle on: seen in Wine, the films of backlog #132,
+				// a settler selected and not a warrior or a worker)
+				ui.foundYields = head && head->getOwner() == me && ui.canSelectionListFound();
 				bool founds = false;
 				for (int i = 0; head && head->getOwner() == me && i < GC.getNumActionInfos() && !founds; ++i)
 					// (where it can found now: none next to a city, as in the original)
