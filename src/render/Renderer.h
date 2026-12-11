@@ -102,6 +102,7 @@ namespace oc4::render
 			scene::Material material;
 			const GpuImage* texture = nullptr; // owned by the renderer's texture cache
 			const GpuImage* decal = nullptr;
+			bool envGloss = false; // leader[0] the environment map, leader[3] the gloss map: a unit's gloss shader
 			const GpuImage* leader[4]{}; // the leaders' shader's maps: environment, normals, specular, environment mask
 			int node = -1;
 			bool skinned = false;
@@ -135,6 +136,7 @@ cbuffer Frame : register(b0, UNIFORMS)
 	float3 unitLightDir;     float pad4; // the units' own light (flags bit 14): Art/Terrain/Lights/UnitLight.nif
 	float3 unitLightColor;   float pad5;
 	float3 unitAmbientLight; float pad6;
+	float3 mechLightDir;     float pad7; // the mech units' light (flags bit 19): Art/Terrain/Lights/mechlight.nif, the unit light's colours
 };
 
 // The globe view (a map that wraps east-west): the flat map laid on a sphere at its own scale
@@ -416,7 +418,7 @@ float distanceFog(float3 p)
 		std::map<std::string, std::shared_ptr<GpuImage>> m_textures; // by asset key
 
 		Camera m_camera, m_frameCamera; // (m_frameCamera: the frame's, kept while an inset draws)
-		float m_frame[60]{}; // the frame constants pushed with each pass
+		float m_frame[64]{}; // the frame constants pushed with each pass
 		float m_viewProj[16]{};
 		float m_globe[4]{};
 		float m_globeMap[4]{};
