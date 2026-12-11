@@ -4597,7 +4597,10 @@ float4 PSWater(WaterOut i) : SV_Target
 					const float c = std::cos(yaw - inst.yaw), s = std::sin(yaw - inst.yaw);
 					const Vec3 offset{ inst.offset.x * c - inst.offset.y * s, inst.offset.x * s + inst.offset.y * c, 0 };
 					Vec3 at = anchor + offset * std::min(zoom, 1.6f);
-					at.z = ground(at.x, at.y) + lift;
+					// (on the water's surface, not its floor: a ship sat 0.05 plot deep, and the water hid
+					// what reaches below its hull, the trireme's and galley's oars; in Wine they lie whole over
+					// the water, film cb19)
+					at.z = std::max(ground(at.x, at.y), kWaterLevel) + lift;
 					place = placement(at, yaw, inst.scale * zoom);
 					if (!lm.bounds.empty())
 					{
