@@ -213,9 +213,12 @@ namespace oc4::render
 	// of 20 slices lasts 5.1 s there).
 	constexpr float kBattleSliceSeconds = 0.25f;
 	constexpr int kBattleSetupSlices = 4, kBattleRoundSlices = 6;
-	// The attackers run up while the battle is set up (its first slices), to fight hand to hand this
-	// far across (in plots: a little short of the defenders' places, as the original's stop).
-	constexpr float kBattleRunUp = float(kBattleSetupSlices) * kBattleSliceSeconds, kBattleCloseIn = 0.7f;
+	// The attackers run up at the start of the battle's setup (its first slices: CvUnit.cpp's
+	// BATTLE_TURNS_SETUP), in 0.45 s, then wait for the first round; to fight hand to hand this far
+	// across (in plots: a little short of the defenders' places, as the original's stop). Seen in
+	// Wine, the films of backlog #133 (cb01, cb02, cb03, No Combat Zoom on): the attackers reach
+	// their foes 0.4 to 0.5 s after they set off; they took the whole second of the setup here.
+	constexpr float kBattleRunUp = 0.45f, kBattleCloseIn = 0.7f;
 	struct BattleRoundView
 	{
 		bool ranged = false;
