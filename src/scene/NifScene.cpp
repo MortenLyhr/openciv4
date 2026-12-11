@@ -57,7 +57,7 @@ namespace oc4::scene
 	{
 		std::vector<uint8_t> visible(nodes.size());
 		for (size_t i = 0; i < nodes.size(); ++i)
-			visible[i] = !hidden[i] && (nodes[i].parent < 0 || visible[size_t(nodes[i].parent)]);
+			visible[i] = !hidden[i] && !(i < replaced.size() && replaced[i]) && (nodes[i].parent < 0 || visible[size_t(nodes[i].parent)]);
 		return visible;
 	}
 
