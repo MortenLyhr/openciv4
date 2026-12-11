@@ -1350,6 +1350,7 @@ namespace oc4::host
 					u.owner = shown->getOwner();
 					u.shownOwner = shown->getVisualOwner(GC.getGame().getActiveTeam());
 					u.air = shown->getDomainType() == DOMAIN_AIR;
+					u.sea = shown->getDomainType() == DOMAIN_SEA;
 					u.direction = int(shown->getFacingDirection(false));
 					u.resting = Entities::resting(*shown);
 					u.work = workAnimation(*shown);
