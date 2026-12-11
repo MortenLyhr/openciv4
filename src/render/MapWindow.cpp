@@ -1872,7 +1872,10 @@ namespace oc4::render
 				if (ok)
 					overlay->quad(px, py, m.color, 0.10f * m.alpha);
 			}
-			// the diagonal lines, inside the rounded outline
+			// the diagonal lines, inside the rounded outline: pale, the colour half way to white (the
+			// texture is white; seen in Wine, the films of backlog #132: a stripe over grass (115, 135, 55)
+			// is (185, 146, 142) in the purple player's area, about 3 px wide at zoom 0.2)
+			const Color pale{ (m.color.r + 1) / 2, (m.color.g + 1) / 2, (m.color.b + 1) / 2 };
 			constexpr int kSamples = 24;
 			for (float c = -1.0f; c < 1.0f; c += 18.5f * kTexel)
 			{
@@ -1885,7 +1888,7 @@ namespace oc4::render
 					float sx = 0, sy = 0;
 					const bool ok = v >= 0 && v <= 1 && inside(u, v) && project(u, v, sx, sy);
 					if (ok && had)
-						overlay->line(px, py, sx, sy, m.color, 0.31f * m.alpha, tx(3));
+						overlay->line(px, py, sx, sy, pale, 0.5f * m.alpha, tx(1.5f));
 					px = sx, py = sy, had = ok;
 				}
 			}
