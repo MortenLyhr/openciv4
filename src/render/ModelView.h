@@ -55,6 +55,7 @@ namespace oc4::render
 		Particles m_particles;
 		OffscreenTarget m_target;
 		Bounds m_frame; // (its box as it first stands)
+		std::vector<Vec3> m_framePoints; // (... and the points it was made of: what must stay in the picture)
 		// Its own camera: the node it hangs from, its place there, its frustum (at distance 1).
 		int m_cameraNode = -1, m_cameraTarget = -1;
 		struct Layer

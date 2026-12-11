@@ -188,7 +188,10 @@ namespace oc4::render
 					if (!item.skinned)
 					{
 						if (item.node >= 0 && size_t(item.node) < world.size())
+						{
 							m_frame.add(world[size_t(item.node)].point(vx.position));
+							m_framePoints.push_back(world[size_t(item.node)].point(vx.position));
+						}
 						continue;
 					}
 					Vec3 p{};
@@ -196,6 +199,7 @@ namespace oc4::render
 						if (vx.weights[k] && vx.bones[k] < item.bones.size() && size_t(item.bones[vx.bones[k]]) < world.size())
 							p = p + (world[size_t(item.bones[vx.bones[k]])] * item.skinToBone[vx.bones[k]]).point(vx.position) * (float(vx.weights[k]) / 255.0f);
 					m_frame.add(p);
+					m_framePoints.push_back(p);
 				}
 			}
 			if (m_frame.empty())
@@ -275,15 +279,23 @@ namespace oc4::render
 		const float tanV = std::tan(fov / 2), tanH = tanV * aspect;
 		const Vec3 viewRight = normalize(cross(Vec3{ -back.x, -back.y, -back.z }, Vec3{ 0, 0, 1 })), viewUp = cross(viewRight, Vec3{ -back.x, -back.y, -back.z });
 		float distance = radius * 0.2f;
-		if (!b.empty())
+		// (the model's own points where it has them, its box's corners else: a figure fills the
+		// box as the original's does; seen in Wine, the selected settler stands 0.93 of the
+		// portrait's height, where the box's corners kept him at 0.73)
+		const auto fit = [&](Vec3 c) {
+			const Vec3 d = c - centre;
+			const float z = dot(d, back);
+			distance = std::max({ distance, std::abs(dot(d, viewRight)) / tanH + z, std::abs(dot(d, viewUp)) / tanV + z });
+		};
+		if (!m_framePoints.empty())
+			for (const Vec3& c : m_framePoints)
+				fit(c);
+		else if (!b.empty())
 			for (int k = 0; k < 8; ++k)
-			{
-				const Vec3 c{ k & 1 ? b.max.x : b.min.x, k & 2 ? b.max.y : b.min.y, k & 4 ? b.max.z : b.min.z };
-				const Vec3 d = c - centre;
-				const float z = dot(d, back);
-				distance = std::max({ distance, std::abs(dot(d, viewRight)) / tanH + z, std::abs(dot(d, viewUp)) / tanV + z });
-			}
-		distance = distance * 1.08f / m_scale;
+				fit({ k & 1 ? b.max.x : b.min.x, k & 2 ? b.max.y : b.min.y, k & 4 ? b.max.z : b.min.z });
+		// (round a box's corners a little room; its own points to the picture's edge: the settler's
+		// 0.93 of the height in Wine, his staff's ends not at equal distances from the middle)
+		distance = distance * (m_framePoints.empty() ? 1.08f : 1.0f) / m_scale;
 		const Vec3 eye = centre + back * distance;
 		const XMMATRIX view = XMMatrixLookAtRH(XMVectorSet(eye.x, eye.y, eye.z, 1), XMVectorSet(centre.x, centre.y, centre.z, 1), XMVectorSet(0, 0, 1, 0));
 		const XMMATRIX proj = XMMatrixPerspectiveFovRH(fov, aspect, std::max(distance - radius * 2, distance * 0.01f), distance + radius * 2);
