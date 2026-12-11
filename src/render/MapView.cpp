@@ -4282,9 +4282,18 @@ float4 PSWater(WaterOut i) : SV_Target
 				const auto& a = lm.attachments[k];
 				if (size_t(a.node) >= world.size()) // (its node itself hidden, a helper: shown all the same)
 					continue;
-				// ... unless the state playing hides it: a mine's smoke and fire, on in its On
-				// state, off in NotWorked.
-				if (inst.sequence && inst.sequence->drivesVisibility(a.node) && size_t(a.node) < visible.size() && !visible[size_t(a.node)])
+				// ... unless what plays hides it: a mine's smoke and fire, on in its On state, off in
+				// NotWorked; a ship's damage smoke, off in all its clips, idle included (Galley_MD_Idle.kf).
+				const auto drives = [&](const anim::Sequence* q) { return q && q->drivesVisibility(a.node); };
+				const bool byDamage = std::ranges::any_of(lm.damage, [&](const auto& layer) {
+					return std::ranges::any_of(layer, [&](const anim::Sequence& d) { return d.drivesVisibility(a.node); });
+				});
+				if ((drives(inst.sequence) || drives(lm.idle ? &*lm.idle : nullptr) || byDamage) && size_t(a.node) < visible.size() && !visible[size_t(a.node)])
+					continue;
+				// A node only the damage states switch is off unhurt: the gunship's oily smoke, "for
+				// the 4th Damage State" (CIV4AttachableInfos.xml), off in its first (DamBody1.kf); in
+				// Wine an unhurt gunship has none (film cb15).
+				if (byDamage && inst.damage == 0)
 					continue;
 				const LoadedModel& am = *a.model;
 				const Affine at = world[size_t(a.node)] * placement({}, 0, a.scale);
