@@ -772,7 +772,6 @@ float4 PSWater(WaterOut i) : SV_Target
 			LoadedModel* shadow = nullptr; // a figure's blob shadow, under this node
 			int shadowNode = -1;
 			float shadowScale = 1;
-			bool shadowFlat = false; // (a ship's: flat at the ground under it, not laid over the terrain)
 		};
 
 		Renderer& renderer;
@@ -3864,7 +3863,6 @@ float4 PSWater(WaterOut i) : SV_Target
 						{
 							inst.shadowNode = art.shadowNode.empty() ? -1 : lm->model.findNode(art.shadowNode);
 							inst.shadowScale = art.shadowScale;
-							inst.shadowFlat = u.sea;
 						}
 					units.push_back(std::move(inst));
 				}
@@ -5311,13 +5309,11 @@ float4 PSWater(WaterOut i) : SV_Target
 					{
 						// On the ground under the node it follows (the pelvis, as the figure walks).
 						const Vec3 p = inst.shadowNode >= 0 && size_t(inst.shadowNode) < world.size() ? world[size_t(inst.shadowNode)].translation : place.translation;
-						// (a ship's lies flat at the sea floor under it, under the water and the shore: in
-						// Wine no ship's shadow is seen on the water or the land, films cb19 and cb21)
-						const Affine at = placement({ p.x, p.y, inst.shadowFlat ? ground(p.x, p.y) + 0.5f : 0.5f }, yaw, inst.scale * zoom * inst.shadowScale);
+						const Affine at = placement({ p.x, p.y, 0.5f }, yaw, inst.scale * zoom * inst.shadowScale);
 						std::vector<Affine> shadowWorld = inst.shadow->bindWorld;
 						for (auto& w : shadowWorld)
 							w = at * w;
-						renderer.draw(*inst.shadow->gpu, shadowWorld, inst.shadow->bindVisible, {}, inst.team, !inst.shadowFlat);
+						renderer.draw(*inst.shadow->gpu, shadowWorld, inst.shadow->bindVisible, {}, inst.team, true);
 					}
 					continue;
 				}
