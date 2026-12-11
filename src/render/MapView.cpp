@@ -2517,7 +2517,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			for (const PlotPiece& piece : pieces)
 			{
 				const Vec3 at{ center.x + piece.x * S(), center.y + piece.y * S(), 0 };
-				if (piece.cut > 0)
+				if (piece.cut > 0 && !(piece.standing && !piece.node.empty()))
 					layoutCuts.push_back({ at, piece.cut * S() });
 				if (piece.node.empty())
 				{
@@ -2540,6 +2540,16 @@ float4 PSWater(WaterOut i) : SV_Target
 				{
 					// (a house of a city file: stands on the ground, as the city's own houses)
 					const Vec3 middle = part->bounds.center();
+					// (bCutTrees: the trees go as far as the piece itself reaches, which is more than
+					// its lot: a 2x2 lot is 30 units, the silk piece on it 88 by 68 in its file, at
+					// Scale 0.6. The size is not documented: worked out from Wine, where with the
+					// same number of pieces (the original's own log) a dye plantation on jungle keeps
+					// about 12 of the plot's 34 trees, a silk one on forest about 9 of 36; with the
+					// lot's half diagonal ours kept about 22 on both, with this about 14 and 16.
+					// wine-plantation-top/top46-dye.png, top46-silk.png, top46-spices.png)
+					if (piece.cut > 0)
+						layoutCuts.push_back({ at, part->bounds.empty() ? piece.cut * S() :
+							std::hypot(part->bounds.max.x - part->bounds.min.x, part->bounds.max.y - part->bounds.min.y) / 2 * art.scale });
 					decor.push_back(placeStatic(lm, placement({ at.x, at.y, ground(at.x, at.y) }, piece.yaw, art.scale),
 						translation({ -middle.x, -middle.y, 0 }), &part->visible, &part->bounds));
 					continue;
