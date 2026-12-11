@@ -1111,6 +1111,14 @@ namespace
 						if (ui.getCycleSelectionCounter() == 0)
 							game.updateSelectionList();
 					}
+					// (nothing selected in one's own turn: the next unit that needs orders is picked
+					// at once, whatever emptied the selection. Seen in Wine, the films of backlog #132:
+					// a deselect from the scripts (st06, st14) left nothing selected for one frame, then
+					// the plot's worker was selected, 0.2 s later. The same guards as above, and none
+					// with a city selected or in the World Builder.)
+					else if (ui.getCycleSelectionCounter() == 0 && !ui.getHeadSelectedUnit() && !ui.getHeadSelectedCity() && player.isTurnActive() &&
+						!ui.worldBuilder() && !ui.isDiploOrPopupWaiting() && !keptAttacker && !ui.isCityScreenUp())
+						game.updateSelectionList();
 					if (!ui.isDiploOrPopupWaiting())
 						game.updateTestEndTurn();
 					// Ending idle turns (the option): the "press Enter" lasting, nothing up over the map.
