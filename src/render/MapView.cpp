@@ -3526,12 +3526,15 @@ float4 PSWater(WaterOut i) : SV_Target
 
 		// The units' health bars as the original's billboards: a flat bar facing the camera, as
 		// long as the unit's strength now (UnitView::healthBar: a whole Modern Armor's is
-		// HEALTH_BAR_WIDTH / 2, a unit without strength has none), green from two thirds of its
-		// hit points, yellow from a third, red below (measured in the original: 75 % green,
-		// 66 % and 40 % yellow, 33 % red), as thick at every length (2.6 units times
-		// UNIT_HEALTH_BILLBOARD_SCALE: 13 px of 3200 at the start distance); ending over the
-		// plot's middle and reaching left, behind the unit (UNIT_HEALTH_BILLBOARD_RADIUS) and up the
-		// screen from the ground (..._Z): in the scene, so what stands in front of it hides it.
+		// HEALTH_BAR_WIDTH / 2, a unit without strength has none). Green above 67 % of its hit
+		// points, yellow above 34 %, red at 34 % and below (seen in Wine, testgames/shots/hpbars:
+		// a swordsman at 68 HP green, 67 yellow, 35 yellow, 34 red). Its size is fixed on the
+		// screen, times UNIT_HEALTH_BILLBOARD_SCALE, not by the distance: in Wine a whole
+		// swordsman's bar (7.5 units with the best land strength 40) is 25 x 18 px of a 1800-px-high
+		// view at zoom 0.12 (the fader 3) and 16 x 12 at zoom 0.3 (the fader 2), 1.5 times smaller,
+		// where the distance alone made it 3 times smaller. It ends over the plot's middle and
+		// reaches left, behind the unit (UNIT_HEALTH_BILLBOARD_RADIUS) and up the screen from the
+		// ground (..._Z): in the scene, so what stands in front of it hides it.
 		scene::Model barModel;
 		std::unique_ptr<GpuModel> barGpu;
 		bool barTried = false;
@@ -3562,7 +3565,9 @@ float4 PSWater(WaterOut i) : SV_Target
 			toward = length > 1e-3f ? toward * (1 / length) : Vec3{ 0, -1, 0 };
 			const Vec3 right{ -toward.y, toward.x, 0 }, up = camera.up(), facing = cross(up, right); // (it faces the camera)
 			const float unit = S() / 180; // (the faders are in the original's units: 180 a plot)
-			const float height = 2.6f * fader(map.healthScale, 2) * unit;
+			const float scale = fader(map.healthScale, 2);
+			const Vec3 forward = normalize(camera.target - eye);
+			const float tanHalf = std::tan(camera.fovY / 2);
 			const float radius = fader(map.healthRadius, -60) * unit, z = fader(map.healthZ, 75) * unit;
 			std::vector<scene::Material> material(1, barModel.items[0].material);
 			for (const UnitView& u : map.units)
@@ -3580,17 +3585,21 @@ float4 PSWater(WaterOut i) : SV_Target
 				at.z = ground(at.x, at.y);
 				at = at + up * z; // (..._Z along the screen's up, as a billboard is moved)
 				at.x += wrapOffset(at.x);
-				if (!frustum.sphere(at, width))
+				// (a part of the view's height at the bar's depth, as world units)
+				const float view = 2 * std::max(dot(at - eye, forward), 1.0f) * tanHalf;
+				const float height = 0.00333f * scale * view, barLength = 0.000617f * u.healthBar * scale * view;
+				if (!frustum.sphere(at, barLength))
 					continue;
 				Affine place;
 				place.translation = at;
 				for (int r = 0; r < 3; ++r)
 				{
-					place.rotation.m[size_t(r)][0] = (r == 0 ? right.x : r == 1 ? right.y : right.z) * width;
+					place.rotation.m[size_t(r)][0] = (r == 0 ? right.x : r == 1 ? right.y : right.z) * barLength;
 					place.rotation.m[size_t(r)][1] = r == 0 ? facing.x : r == 1 ? facing.y : facing.z;
 					place.rotation.m[size_t(r)][2] = (r == 0 ? up.x : r == 1 ? up.y : up.z) * height;
 				}
-				const nif::Color3 colour = health >= 2 / 3.0f ? nif::Color3{ 0, 1, 0 } : health >= 1 / 3.0f ? nif::Color3{ 1, 1, 0 } : nif::Color3{ 1, 0, 0 };
+				const int percent = int(std::lround(health * 100));
+				const nif::Color3 colour = percent > 67 ? nif::Color3{ 0, 1, 0 } : percent > 34 ? nif::Color3{ 1, 1, 0 } : nif::Color3{ 1, 0, 0 };
 				material[0].emissive = colour;
 				const Affine world[] = { place };
 				const uint8_t visible[] = { 1 };
