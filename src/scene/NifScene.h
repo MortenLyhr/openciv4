@@ -214,6 +214,9 @@ namespace oc4::scene
 	{
 		std::vector<Node> nodes;
 		std::unordered_map<std::string, std::vector<int>> nodesByName; // duplicates in graph order
+		// Per node (or empty): never shown, whatever an animation says. The nodes a model's attach
+		// point holds of its own once an attachable stands there (see MapView's resolveAttachments).
+		std::vector<uint8_t> replaced;
 		std::vector<DrawItem> items;
 		Bounds bounds; // bind pose
 		size_t hiddenNodes = 0;

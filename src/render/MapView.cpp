@@ -4223,9 +4223,26 @@ float4 PSWater(WaterOut i) : SV_Target
 					if (a.type == type)
 					{
 						if (LoadedModel* am = model(a.nif, ""))
+						{
 							lm.attachments.push_back({ am, node, a.scale > 0 ? a.scale : 1 });
+							// The attachable takes the place of what the model itself keeps under
+							// that node. Only GreatProphet.nif keeps anything there (of the 448
+							// NIFs of the art defines): Greatprophet_glow, a halo plate behind the
+							// head, under Attachable_Prophet_Highlight. Seen in Wine: a great
+							// prophet shows the attachable's soft glow alone, asleep or selected,
+							// from four sides, at three zooms and from straight above; the plate
+							// drew a crisp white disc round the head.
+							for (size_t n = 0; n < lm.model.nodes.size(); ++n)
+								if (lm.model.nodes[n].parent == node)
+								{
+									lm.model.replaced.resize(lm.model.nodes.size(), 0);
+									lm.model.replaced[n] = 1;
+								}
+						}
 						break;
 					}
+			if (!lm.model.replaced.empty())
+				lm.bindVisible = lm.model.visibility(lm.model.bindHidden());
 		}
 
 		// An instance's effects: its particles and the attachables on its nodes (each with its
@@ -4590,6 +4607,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					continue;
 				// A unit's figure (and what it carries) in the units' own light, as the original's.
 				renderer.setUnitLight(inst.figure);
+				resolveAttachments(*inst.model); // (before it is drawn: what an attachable replaces)
 				const LoadedModel& lm = *inst.model;
 				Affine place = inst.place;
 				if (inst.figure)
