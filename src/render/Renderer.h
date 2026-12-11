@@ -329,7 +329,7 @@ float distanceFog(float3 p)
 			int kind = 0; // 0 a model's, 1 the overlay's
 			bool blend = false;
 			int src = 0, dst = 0;
-			bool zTest = true, zWrite = true;
+			bool zTest = true, zWrite = true, zAlways = false;
 			int cull = 0;
 			auto operator<=>(const PipelineKey&) const = default;
 		};

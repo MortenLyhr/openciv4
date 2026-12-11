@@ -3635,7 +3635,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			// So no depth test, but its depth written where it is drawn: the units after it test
 			// against that.)
 			quad.material.zTest = false;
-			quad.material.zWrite = true;
+			quad.material.zWrite = quad.material.zWriteUntested = true;
 			quad.material.alphaTest = true;
 			quad.material.alphaRef = 64;
 			quad.material.blendUnsorted = true;
