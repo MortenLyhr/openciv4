@@ -1,0 +1,484 @@
+name: release
+
+# Builds Windows x64, macOS arm64 and Linux x86-64, runs the tests, packs each with Velopack
+# (installer, portable archive, update feed) and publishes them as one GitHub pre-release of this
+# repository. Installed copies update from this repository's releases (OC4_UPDATE_REPO), or from
+# the `feed` input's: see tools/package/README.md for moving the feed to another repository.
+#
+# Run it by hand (Actions -> release -> Run workflow, with a version), or push a tag
+# v<version>-unofficial.<n> (e.g. v0.4.1-unofficial.1). Versions are SemVer 2, as Velopack needs.
+on:
+  push:
+    tags: ["v*-unofficial*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version (SemVer 2, e.g. 0.4.1-unofficial.1); the release's tag is v<version>"
+        required: true
+      feed:
+        description: "The repository installed copies update from (default: this one)"
+        required: false
+        default: ""
+      bull_ref:
+        description: "BULL-x64's branch, tag or commit to build"
+        required: false
+        default: "x64"
+
+permissions:
+  contents: read
+
+env:
+  VPK_VERSION: 1.2.161
+  # (velopack/velopack's release asset velopack_libc_1.2.161.zip; GitHub's digest of it)
+  VELOPACK_LIBC_SHA256: 31de8f2cf05a47bd5328a9f98b0c41aec1582156f6075f1058b26941f7f17c20
+  BULL_REPO: MortenLyhr/BULL-x64
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+      feed: ${{ steps.v.outputs.feed }}
+      bull_ref: ${{ steps.v.outputs.bull_ref }}
+    steps:
+      - id: v
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_FEED: ${{ inputs.feed }}
+          INPUT_BULL_REF: ${{ inputs.bull_ref }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version="${GITHUB_REF_NAME#v}"; else version="$INPUT_VERSION"; fi
+          echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || { echo "not a SemVer 2 version: $version"; exit 1; }
+          feed="${INPUT_FEED:-$GITHUB_SERVER_URL/$GITHUB_REPOSITORY}"
+          echo "$feed" | grep -Eq '^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' || { echo "not a GitHub repository: $feed"; exit 1; }
+          {
+            echo "version=$version"
+            echo "tag=v$version"
+            echo "feed=$feed"
+            echo "bull_ref=${INPUT_BULL_REF:-x64}"
+          } >> "$GITHUB_OUTPUT"
+          echo "OpenCiv4 $version, updates from $feed" >> "$GITHUB_STEP_SUMMARY"
+
+  windows-x64:
+    needs: version
+    runs-on: windows-2022
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: ${{ needs.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      # (the same packages and cache as build.yml)
+      - name: Cache third-party packages
+        id: deps
+        uses: actions/cache@v4
+        with:
+          path: external
+          key: deps-${{ hashFiles('.github/workflows/build.yml') }}
+
+      - name: Fetch third-party packages
+        if: steps.deps.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ProgressPreference = "SilentlyContinue"
+          New-Item -ItemType Directory -Force external\downloads | Out-Null
+          function Get-Archive($url, $file) { Invoke-WebRequest $url -OutFile "external\downloads\$file" }
+
+          Get-Archive https://www.python.org/ftp/python/2.7.18/python-2.7.18.amd64.msi python.msi
+          Start-Process msiexec.exe -Wait -ArgumentList '/a', "`"$PWD\external\downloads\python.msi`"", '/qn', "TARGETDIR=`"$PWD\external\python27`""
+          if (-not (Test-Path external\python27\libs\python27.lib)) { throw "Python 2.7 did not unpack" }
+
+          Get-Archive https://github.com/pybind/pybind11/archive/refs/tags/v2.9.2.zip pybind11.zip
+          Expand-Archive external\downloads\pybind11.zip external
+
+          Get-Archive https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz zlib.tar.gz
+          tar -xzf external\downloads\zlib.tar.gz -C external
+
+          Get-Archive https://github.com/libsdl-org/SDL/releases/download/release-3.4.18/SDL3-3.4.18.zip sdl3.zip
+          Expand-Archive external\downloads\sdl3.zip external
+
+          New-Item -ItemType Directory -Force external\dr_libs | Out-Null
+          Invoke-WebRequest https://raw.githubusercontent.com/mackron/dr_libs/aec2dd20667f54acfdb66031217df6d240f56c52/dr_mp3.h -OutFile external\dr_libs\dr_mp3.h
+
+          Get-Archive https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip ffmpeg.zip
+          Expand-Archive external\downloads\ffmpeg.zip external
+          Rename-Item external\ffmpeg-n8.1-latest-win64-lgpl-shared-8.1 ffmpeg-8.1
+
+          Remove-Item -Recurse external\downloads
+
+      - name: Velopack's library
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ProgressPreference = "SilentlyContinue"
+          Invoke-WebRequest "https://github.com/velopack/velopack/releases/download/$env:VPK_VERSION/velopack_libc_$env:VPK_VERSION.zip" -OutFile velopack.zip
+          if ((Get-FileHash -Algorithm SHA256 velopack.zip).Hash -ne $env:VELOPACK_LIBC_SHA256) { throw "velopack_libc's checksum differs" }
+          Expand-Archive velopack.zip build\velopack
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Build
+        run: |
+          cmake --preset release -DOC4_VELOPACK_DIR=%CD%\build\velopack -DOC4_UPDATE_REPO=${{ needs.version.outputs.feed }}
+          cmake --build build\Release
+        shell: cmd
+
+      - name: Test
+        run: ctest --test-dir build\Release --output-on-failure
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.BULL_REPO }}
+          ref: ${{ needs.version.outputs.bull_ref }}
+          path: bull
+
+      # BULL-x64's game core for Windows (never played on Windows yet: the release says so).
+      - name: BULL-x64
+        id: bull
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          cmake -S gamecore -B build\bull -G Ninja -DCMAKE_BUILD_TYPE=Release -DOC4_PYTHON27_DIR="$PWD\external\python27" `
+            -DOC4_PYBIND11_DIR="$PWD\external\pybind11-2.9.2" -DOC4_MOD_SOURCE_DIR="$PWD\bull\SDK" -DOC4_MOD_DEFINITIONS=_MOD_AIAUTOPLAY
+          if ($LASTEXITCODE -ne 0) { throw "configure failed" }
+          cmake --build build\bull --target CvGameCoreDLL_mod
+          if ($LASTEXITCODE -ne 0) { throw "build failed" }
+          New-Item -ItemType Directory -Force build\bull-stage, build\dist | Out-Null
+          Copy-Item -Recurse bull\Assets build\bull-stage\Assets
+          Copy-Item build\bull\mod\CvGameCoreDLL-x64.dll build\bull-stage\Assets
+          Copy-Item bull\LICENSE build\bull-stage\Assets\BULL-LICENSE.txt
+          & "$env:SystemRoot\System32\tar.exe" -a -c -f build\dist\bull-x64-windows-x64.zip -C build\bull-stage Assets
+          if ($LASTEXITCODE -ne 0) { throw "zip failed" }
+          if (Test-Path apps\oc4core\mods.ini) {
+            python tools\package\fill_mods_ini.py apps\oc4core\mods.ini bull windows-x64 `
+              "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:TAG/bull-x64-windows-x64.zip" build\dist\bull-x64-windows-x64.zip build\dist\mods.ini
+          }
+
+      # Python 2.7 needs the Visual C++ 2008 runtime, which the package carries beside it.
+      - name: Visual C++ 2008 runtime
+        shell: pwsh
+        run: |
+          if (-not (Get-ChildItem C:\Windows\WinSxS -Directory -Filter "amd64_microsoft.vc90.crt_1fc8b3b9a1e18e3b_*")) {
+            choco install vcredist2008 -y --no-progress
+          }
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Pack
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          tools\make-demo.ps1 -Mod vanilla -Version $env:VERSION -Out build\dist -NoZip
+          dotnet tool install -g vpk --version $env:VPK_VERSION
+          vpk download github --repoUrl "${{ needs.version.outputs.feed }}" --pre --channel win -o build\releases --token "${{ secrets.GITHUB_TOKEN }}"
+          if ($LASTEXITCODE -ne 0) { Write-Host "no earlier release to make a delta from" }
+          vpk pack -u OpenCiv4 -v $env:VERSION -p "build\dist\openciv4-demo-vanilla-$env:VERSION" -e oc4core.exe `
+            --packTitle OpenCiv4 --icon apps\oc4core\openciv4.ico --channel win -o build\releases
+          if ($LASTEXITCODE -ne 0) { throw "vpk pack failed" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-x64
+          path: |
+            build/releases/
+            build/dist/bull-x64-*.zip
+
+  macos-arm64:
+    needs: version
+    runs-on: macos-15
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: ${{ needs.version.outputs.tag }}
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Tools
+        run: |
+          brew install ninja gettext gnupg
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -n 1)"
+          xcodebuild -version
+
+      # (the same Python and packages as build.yml, and their caches)
+      - name: Cache Python 2.7
+        id: python
+        uses: actions/cache@v4
+        with:
+          path: ~/.pyenv/versions/2.7.18
+          key: python-2.7.18-shared-macos-15-${{ runner.arch }}
+
+      - name: Build Python 2.7
+        if: steps.python.outputs.cache-hit != 'true'
+        run: |
+          brew install pyenv
+          PYTHON_CONFIGURE_OPTS=--enable-shared pyenv install 2.7.18
+
+      - name: Cache third-party packages
+        id: deps
+        uses: actions/cache@v4
+        with:
+          path: external
+          key: deps-macos-${{ hashFiles('.github/workflows/build.yml') }}
+
+      - name: Fetch third-party packages
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p external/dr_libs
+          get() { curl -sSfL "$1" | tar -xz -C external; }
+          get https://github.com/pybind/pybind11/archive/refs/tags/v2.9.2.tar.gz
+          get https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz
+          get https://github.com/libsdl-org/SDL/releases/download/release-3.4.18/SDL3-3.4.18.tar.gz
+          get https://github.com/freetype/freetype/archive/refs/tags/VER-2-13-3.tar.gz
+          mv external/freetype-VER-2-13-3 external/freetype-2.13.3
+          get https://github.com/microsoft/DirectXMath/archive/refs/tags/jun2026.tar.gz
+          mv external/DirectXMath-jun2026 external/DirectXMath
+          curl -sSfL -o external/dr_libs/dr_mp3.h https://raw.githubusercontent.com/mackron/dr_libs/aec2dd20667f54acfdb66031217df6d240f56c52/dr_mp3.h
+
+      # FFmpeg for the movies: LGPL and only Bink (Homebrew's is GPL), built from its signed source.
+      - name: Cache FFmpeg
+        id: ffmpeg
+        uses: actions/cache@v4
+        with:
+          path: ~/ffmpeg-mac
+          key: ffmpeg-8.1-bink-macos-15-${{ runner.arch }}-${{ hashFiles('tools/package/build-ffmpeg-macos.sh') }}
+
+      - name: Build FFmpeg
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        run: tools/package/build-ffmpeg-macos.sh "$HOME/ffmpeg-mac"
+
+      - name: Velopack's library
+        run: |
+          set -euo pipefail
+          curl -sSfL -o velopack.zip "https://github.com/velopack/velopack/releases/download/$VPK_VERSION/velopack_libc_$VPK_VERSION.zip"
+          echo "$VELOPACK_LIBC_SHA256  velopack.zip" | shasum -a 256 -c -
+          mkdir -p build/velopack && unzip -q velopack.zip -d build/velopack
+
+      - name: Build
+        run: |
+          cmake -S . -B build/macos -G Ninja -DCMAKE_BUILD_TYPE=Release -DOC4_PYTHON27_DIR=$HOME/.pyenv/versions/2.7.18 \
+            -DOC4_FFMPEG_DIR=$HOME/ffmpeg-mac -DOC4_VELOPACK_DIR=$PWD/build/velopack -DOC4_UPDATE_REPO=${{ needs.version.outputs.feed }}
+          cmake --build build/macos
+
+      - name: Test
+        run: ctest --test-dir build/macos --output-on-failure
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.BULL_REPO }}
+          ref: ${{ needs.version.outputs.bull_ref }}
+          path: bull
+
+      - name: BULL-x64
+        id: bull
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          PY=$HOME/.pyenv/versions/2.7.18
+          cmake -S gamecore -B build/bull -G Ninja -DCMAKE_BUILD_TYPE=Release -DOC4_PYTHON27_DIR=$PY \
+            -DOC4_PYBIND11_DIR=$PWD/external/pybind11-2.9.2 -DOC4_MOD_SOURCE_DIR=$PWD/bull/SDK -DOC4_MOD_DEFINITIONS=_MOD_AIAUTOPLAY
+          cmake --build build/bull --target CvGameCoreDLL_mod
+          mkdir -p build/bull-stage build/dist
+          cp -R bull/Assets build/bull-stage/Assets
+          core=build/bull-stage/Assets/libCvGameCoreDLL-arm64.dylib
+          cp build/bull/mod/libCvGameCoreDLL-arm64.dylib "$core"
+          cp bull/LICENSE build/bull-stage/Assets/BULL-LICENSE.txt
+          # (Python from the app: the engine's own copy, through its @rpath)
+          install_name_tool -change "$(otool -L "$core" | awk '/libpython2.7/ { print $1 }')" @rpath/libpython2.7.dylib "$core"
+          codesign --force --sign - "$core"
+          (cd build/bull-stage && zip -qr ../dist/bull-x64-macos-arm64.zip Assets)
+          if [ -f apps/oc4core/mods.ini ]; then
+            python3 tools/package/fill_mods_ini.py apps/oc4core/mods.ini bull macos-arm64 \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/bull-x64-macos-arm64.zip" build/dist/bull-x64-macos-arm64.zip build/dist/mods.ini
+          fi
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Pack
+        run: |
+          set -euo pipefail
+          mkdir -p build/dist
+          FFMPEG_LICENSE=$HOME/ffmpeg-mac/LICENSE.txt tools/package/make-macos-app.sh build/macos build/dist "$VERSION"
+          dotnet tool install -g vpk --version "$VPK_VERSION"
+          export PATH="$PATH:$HOME/.dotnet/tools"
+          vpk download github --repoUrl "${{ needs.version.outputs.feed }}" --pre --channel osx -o build/releases --token "${{ secrets.GITHUB_TOKEN }}" \
+            || echo "no earlier release to make a delta from"
+          # (signed ad hoc by vpk after it adds its updater; not notarized: see the release notes)
+          vpk pack -u OpenCiv4 -v "$VERSION" -p build/dist/OpenCiv4.app --mainExe oc4core --packTitle OpenCiv4 --runtime osx-arm64 \
+            --signAppIdentity - --signEntitlements tools/package/macos-entitlements.plist --channel osx -o build/releases
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos-arm64
+          path: |
+            build/releases/
+            build/dist/bull-x64-*.zip
+
+  linux-x64:
+    needs: version
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: ${{ needs.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang ninja-build patchelf zip libssl-dev libfuse2t64 \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev \
+            libwayland-dev wayland-protocols libdecor-0-dev libegl-dev libdrm-dev libgbm-dev libvulkan-dev \
+            libasound2-dev libpulse-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev \
+            libbz2-dev libreadline-dev libsqlite3-dev zlib1g-dev libncursesw5-dev libffi-dev liblzma-dev
+
+      - name: Cache Python 2.7
+        id: python
+        uses: actions/cache@v4
+        with:
+          path: ~/.pyenv/versions/2.7.18
+          key: python-2.7.18-shared-ubuntu-24.04-${{ runner.arch }}
+
+      - name: Build Python 2.7
+        if: steps.python.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 https://github.com/pyenv/pyenv.git /tmp/pyenv
+          PYENV_ROOT=$HOME/.pyenv PYTHON_CONFIGURE_OPTS=--enable-shared /tmp/pyenv/bin/pyenv install 2.7.18
+
+      - name: Third-party packages
+        run: |
+          set -euo pipefail
+          mkdir -p external/dr_libs
+          get() { curl -sSfL "$1" | tar -xz -C external; }
+          get https://github.com/pybind/pybind11/archive/refs/tags/v2.9.2.tar.gz
+          get https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz
+          get https://github.com/libsdl-org/SDL/releases/download/release-3.4.18/SDL3-3.4.18.tar.gz
+          get https://github.com/freetype/freetype/archive/refs/tags/VER-2-13-3.tar.gz
+          mv external/freetype-VER-2-13-3 external/freetype-2.13.3
+          get https://github.com/microsoft/DirectXMath/archive/refs/tags/jun2026.tar.gz
+          mv external/DirectXMath-jun2026 external/DirectXMath
+          curl -sSfL -o external/dr_libs/dr_mp3.h https://raw.githubusercontent.com/mackron/dr_libs/aec2dd20667f54acfdb66031217df6d240f56c52/dr_mp3.h
+          curl -sSfL https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-linux64-lgpl-shared-8.1.tar.xz | tar -xJ -C external
+          mv external/ffmpeg-n8.1-latest-linux64-lgpl-shared-8.1 external/ffmpeg-8.1-linux
+          curl -sSfL -o velopack.zip "https://github.com/velopack/velopack/releases/download/$VPK_VERSION/velopack_libc_$VPK_VERSION.zip"
+          echo "$VELOPACK_LIBC_SHA256  velopack.zip" | sha256sum -c -
+          mkdir -p build/velopack && unzip -q velopack.zip -d build/velopack
+
+      - name: Build
+        run: |
+          CC=clang CXX=clang++ cmake -S . -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DOC4_SPIRV_SHADERS=ON \
+            -DOC4_PYTHON27_DIR=$HOME/.pyenv/versions/2.7.18 -DOC4_FFMPEG_DIR=$PWD/external/ffmpeg-8.1-linux \
+            -DOC4_VELOPACK_DIR=$PWD/build/velopack -DOC4_UPDATE_REPO=${{ needs.version.outputs.feed }}
+          cmake --build build/linux
+
+      - name: Test
+        run: ctest --test-dir build/linux --output-on-failure
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.BULL_REPO }}
+          ref: ${{ needs.version.outputs.bull_ref }}
+          path: bull
+
+      - name: BULL-x64
+        id: bull
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          CC=clang CXX=clang++ cmake -S gamecore -B build/bull -G Ninja -DCMAKE_BUILD_TYPE=Release -DOC4_PYTHON27_DIR=$HOME/.pyenv/versions/2.7.18 \
+            -DOC4_PYBIND11_DIR=$PWD/external/pybind11-2.9.2 -DOC4_MOD_SOURCE_DIR=$PWD/bull/SDK -DOC4_MOD_DEFINITIONS=_MOD_AIAUTOPLAY
+          cmake --build build/bull --target CvGameCoreDLL_mod
+          mkdir -p build/bull-stage build/dist
+          cp -R bull/Assets build/bull-stage/Assets
+          cp build/bull/mod/libCvGameCoreDLL-x64.so build/bull-stage/Assets/
+          patchelf --remove-rpath build/bull-stage/Assets/libCvGameCoreDLL-x64.so
+          cp bull/LICENSE build/bull-stage/Assets/BULL-LICENSE.txt
+          (cd build/bull-stage && zip -qr ../dist/bull-x64-linux-x64.zip Assets)
+          if [ -f apps/oc4core/mods.ini ]; then
+            python3 tools/package/fill_mods_ini.py apps/oc4core/mods.ini bull linux-x64 \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/bull-x64-linux-x64.zip" build/dist/bull-x64-linux-x64.zip build/dist/mods.ini
+          fi
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Pack
+        run: |
+          set -euo pipefail
+          mkdir -p build/dist
+          tools/package/make-linux-dir.sh build/linux build/dist "$HOME/.pyenv/versions/2.7.18" "$PWD/external/ffmpeg-8.1-linux"
+          dotnet tool install -g vpk --version "$VPK_VERSION"
+          export PATH="$PATH:$HOME/.dotnet/tools"
+          vpk download github --repoUrl "${{ needs.version.outputs.feed }}" --pre --channel linux -o build/releases --token "${{ secrets.GITHUB_TOKEN }}" \
+            || echo "no earlier release to make a delta from"
+          vpk pack -u OpenCiv4 -v "$VERSION" -p build/dist/OpenCiv4 -e oc4core --packTitle OpenCiv4 --icon build/dist/openciv4.png \
+            --runtime linux-x64 --channel linux -o build/releases
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-x64
+          path: |
+            build/releases/
+            build/dist/bull-x64-*.zip
+
+  publish:
+    needs: [version, windows-x64, macos-arm64, linux-x64]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: ${{ needs.version.outputs.tag }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Upload the packages
+        run: |
+          set -euo pipefail
+          dotnet tool install -g vpk --version "$VPK_VERSION"
+          export PATH="$PATH:$HOME/.dotnet/tools"
+          for pair in windows-x64:win macos-arm64:osx linux-x64:linux; do
+            dir="artifacts/release-${pair%%:*}/releases"
+            vpk upload github -o "$dir" --channel "${pair##*:}" --repoUrl "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --token "$GH_TOKEN" \
+              --publish --pre --merge --releaseName "OpenCiv4 $VERSION (unofficial build)" --tag "$TAG" --targetCommitish "$GITHUB_SHA"
+          done
+          bull=$(find artifacts -name 'bull-x64-*.zip')
+          if [ -n "$bull" ]; then gh release upload "$TAG" $bull --repo "$GITHUB_REPOSITORY" --clobber; fi
+
+      - name: Release notes
+        run: |
+          set -euo pipefail
+          sed -e "s|{VERSION}|$VERSION|g" -e "s|{COMMIT}|$GITHUB_SHA|g" -e "s|{REPO}|$GITHUB_REPOSITORY|g" \
+            tools/package/release-notes.md > notes.md
+          for os in windows-x64 macos-arm64 linux-x64; do
+            if ! ls artifacts/release-$os/dist/bull-x64-*.zip >/dev/null 2>&1; then
+              echo "- BULL-x64's game core did not build for $os in this release." >> notes.md
+            fi
+          done
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease --notes-file notes.md

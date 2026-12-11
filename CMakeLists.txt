@@ -281,6 +281,7 @@ add_executable(oc4core
 	apps/oc4core/Text.cpp
 	apps/oc4core/TurnWorker.cpp
 	apps/oc4core/Unimplemented.cpp
+	apps/oc4core/Updates.cpp
 	apps/oc4core/Utility.cpp
 	apps/oc4core/Xml.cpp
 	$<$<PLATFORM_ID:Windows>:apps/oc4core/oc4core.rc>
@@ -331,6 +332,29 @@ list(TRANSFORM OC4_FFMPEG_DLLS PREPEND "${OC4_FFMPEG_DIR}/bin/" OUTPUT_VARIABLE 
 add_custom_command(TARGET oc4core POST_BUILD
 	COMMAND ${CMAKE_COMMAND} -E copy_if_different "${OC4_PYTHON27_DIR}/python27.dll" ${OC4_FFMPEG_DLL_FILES} "$<TARGET_FILE_DIR:oc4core>")
 endif()
+# Self-update (release builds): Velopack's C library, from its release's velopack_libc_<version>.zip
+# unpacked. The update feed is a GitHub repository's releases (pre-releases included).
+set(OC4_VELOPACK_DIR "" CACHE PATH "Velopack's C library (include/, lib/, lib-static/): release builds update themselves")
+set(OC4_UPDATE_REPO "https://github.com/bssth/openciv4" CACHE STRING "The GitHub repository whose releases installed copies update from")
+if(OC4_VELOPACK_DIR)
+	if(NOT EXISTS "${OC4_VELOPACK_DIR}/include/Velopack.hpp")
+		message(FATAL_ERROR "Velopack.hpp not found in OC4_VELOPACK_DIR")
+	endif()
+	target_include_directories(oc4core SYSTEM PRIVATE "${OC4_VELOPACK_DIR}/include")
+	target_compile_definitions(oc4core PRIVATE OC4_HAVE_VELOPACK "OC4_UPDATE_REPO=\"${OC4_UPDATE_REPO}\"")
+	if(WIN32)
+		# (the DLL: the static library would bring the Rust runtime's system libraries along)
+		target_link_libraries(oc4core PRIVATE "${OC4_VELOPACK_DIR}/lib/velopack_libc_win_x64_msvc.dll.lib")
+		add_custom_command(TARGET oc4core POST_BUILD
+			COMMAND ${CMAKE_COMMAND} -E copy_if_different "${OC4_VELOPACK_DIR}/lib/velopack_libc_win_x64_msvc.dll" "$<TARGET_FILE_DIR:oc4core>")
+	elseif(APPLE)
+		target_link_libraries(oc4core PRIVATE "${OC4_VELOPACK_DIR}/lib-static/velopack_libc_osx_${OC4_ARCH}_gnu.a"
+			"-framework CoreFoundation" "-framework Security" "-framework SystemConfiguration" "-framework IOKit")
+	else()
+		target_link_libraries(oc4core PRIVATE "${OC4_VELOPACK_DIR}/lib-static/velopack_libc_linux_${OC4_ARCH}_gnu.a" pthread dl m)
+	endif()
+endif()
+
 # ---------------------------------------------------------------- tests
 enable_testing()
 add_executable(hash_map_test tests/hash_map_test.cpp)

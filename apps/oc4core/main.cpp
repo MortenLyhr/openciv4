@@ -63,6 +63,7 @@
 #include "Screens.h"
 #include "TurnWorker.h"
 #include "Unimplemented.h"
+#include "Updates.h"
 #include "Utility.h"
 #include "Xml.h"
 
@@ -139,6 +140,7 @@ namespace
 		bool profile = false; // sample the autoplay and print where the time goes
 		fs::path profileOut;  // also write folded stacks for flame graphs
 		bool menu = false;    // the main menu first, then the game chosen there is played
+		bool update = false;  // --update: install a newer release (an installed release build), then stop
 		std::string menuPage; // ... opened on that page ("load")
 		std::vector<std::wstring> kept; // the options a relaunch keeps: the install's, the mod's, Python's, the logs', the window's
 		bool view = false;    // the map in a window
@@ -230,9 +232,14 @@ namespace
 		Options o;
 		if (wchar_t env[MAX_PATH]; GetEnvironmentVariableW(L"OC4_CIV4_DIR", env, MAX_PATH) > 0)
 			o.civ4Root = env;
-		// (a copy shipped with its Python: the standard library in "python" beside it)
-		if (std::error_code ec; fs::exists(exeFolder() / "python" / "Lib" / "os.py", ec))
-			o.pythonHome = exeFolder() / "python";
+		// (a copy shipped with its Python: the standard library in "python" beside it, Lib/ on
+		// Windows, lib/python2.7/ elsewhere; in a macOS app, Contents/Resources/python)
+		for (const fs::path& home : { exeFolder() / "python", exeFolder().parent_path() / "Resources" / "python" })
+			if (std::error_code ec; fs::exists(home / "Lib" / "os.py", ec) || fs::exists(home / "lib" / "python2.7" / "os.py", ec))
+			{
+				o.pythonHome = home;
+				break;
+			}
 		for (int i = 1; i < argc; ++i)
 		{
 			const std::wstring a = argv[i];
@@ -313,6 +320,8 @@ namespace
 				o.view = true;
 			else if (a == L"--menu")
 				o.menu = true;
+			else if (a == L"--update")
+				o.update = true;
 			else if (a == L"--play")
 				o.view = o.play = true;
 			else if (a == L"--own-interface")
@@ -358,7 +367,7 @@ namespace
 			o.menu = true; // (started as a game is: its menu)
 		if (o.civ4Root.empty())
 			o.civ4Root = findCiv4();
-		if (o.civ4Root.empty())
+		if (o.civ4Root.empty() && !o.update)
 			throw std::runtime_error("Beyond the Sword not found: pass --civ4 <folder with Assets, Warlords, Beyond the Sword> or set OC4_CIV4_DIR");
 		// The engine works in the Beyond the Sword folder: resolve command line paths first.
 		for (fs::path* p : { &o.civ4Root, &o.pythonHome, &o.logDir, &o.probeSave, &o.load, &o.save, &o.exec, &o.execFirst, &o.profileOut, &o.screenshot })
@@ -2094,6 +2103,7 @@ namespace
 
 int wmain(int argc, wchar_t** argv)
 {
+	host::startUpdates(); // (first: an installer's hook arguments are answered there)
 	std::setvbuf(stdout, nullptr, _IONBF, 0); // keep progress visible if the DLL crashes
 	host::installCrashHandler();
 	try
@@ -2121,6 +2131,8 @@ int wmain(int argc, wchar_t** argv)
 			}
 			return o;
 		}();
+		if (opt.update)
+			return host::updateNow();
 		const fs::path btsDir = opt.civ4Root / "Beyond the Sword", exePath = btsDir / "Civ4BeyondSword.exe";
 
 		// A mod is "Mods\Name" in the Beyond the Sword folder or, not installed, any folder by

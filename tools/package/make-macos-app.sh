@@ -1,0 +1,70 @@
+#!/bin/sh
+# Packs a macOS build as OpenCiv4.app: the engine, the game core, Python 2.7 (its library and its
+# standard library) and FFmpeg's libraries inside the bundle, nothing loaded from Homebrew or the
+# build machine. SDL3 is linked into the engine. No game or mod assets: the player has Beyond the
+# Sword. The bundle is signed ad hoc only (see README, "Releases").
+#
+#   tools/package/make-macos-app.sh <build dir> <out dir> <version> [python 2.7 prefix]
+set -eu
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+BUILD="$(cd "$1" && pwd)"
+OUT="$2"
+VERSION="$3"
+PY="${4:-$HOME/.pyenv/versions/2.7.18}"
+APP="$OUT/OpenCiv4.app"
+BIN="$APP/Contents/MacOS"
+RES="$APP/Contents/Resources"  # (only code in MacOS: codesign wants the rest here)
+
+[ -x "$BUILD/bin/oc4core" ] || { echo "build it first: $BUILD/bin/oc4core" >&2; exit 1; }
+rm -rf "$APP"
+mkdir -p "$BIN" "$RES"
+
+cp "$BUILD/bin/oc4core" "$BIN/"
+cp "$BUILD"/gamecore/libCvGameCoreDLL-*.dylib "$BIN/"
+[ -f "$OUT/mods.ini" ] && cp "$OUT/mods.ini" "$RES/"
+
+# Python's standard library (the engine finds it in Resources/python), without tests and Tk
+mkdir -p "$RES/python/lib"
+rsync -a --exclude test --exclude tests --exclude lib-tk --exclude idlelib --exclude lib2to3 --exclude ensurepip \
+	--exclude site-packages --exclude bsddb --exclude config --exclude '*.pyc' --exclude '*.pyo' \
+	"$PY/lib/python2.7" "$RES/python/lib/"
+rm -f "$RES"/python/lib/python2.7/lib-dynload/_tkinter.so "$RES"/python/lib/python2.7/lib-dynload/_ctypes_test.so \
+	"$RES"/python/lib/python2.7/lib-dynload/_testcapi.so
+cp "$PY/lib/python2.7/LICENSE.txt" "$RES/python/LICENSE.txt"
+# FFmpeg's licence (LGPL), when the workflow gives it: its libraries come in with the engine below
+[ -n "${FFMPEG_LICENSE:-}" ] && cp "$FFMPEG_LICENSE" "$RES/FFmpeg-LICENSE.txt"
+
+# Every library from outside the system into the bundle (Python, FFmpeg, their own), signed ad hoc
+python3 "$ROOT/tools/package/bundle_macos.py" "$APP/Contents" "$PY/lib"
+
+# The icon, from the Windows one
+ICONSET="$OUT/openciv4.iconset"
+rm -rf "$ICONSET" && mkdir -p "$ICONSET"
+sips -s format png "$ROOT/apps/oc4core/openciv4.ico" --out "$OUT/openciv4.png" >/dev/null
+for s in 16 32 128 256; do
+	sips -z $s $s "$OUT/openciv4.png" --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
+done
+iconutil -c icns "$ICONSET" -o "$RES/openciv4.icns"
+rm -rf "$ICONSET"
+
+cat > "$APP/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleExecutable</key><string>oc4core</string>
+	<key>CFBundleIdentifier</key><string>org.openciv4.OpenCiv4</string>
+	<key>CFBundleName</key><string>OpenCiv4</string>
+	<key>CFBundleDisplayName</key><string>OpenCiv4</string>
+	<key>CFBundleIconFile</key><string>openciv4</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>$VERSION</string>
+	<key>CFBundleVersion</key><string>$VERSION</string>
+	<key>LSMinimumSystemVersion</key><string>13.0</string>
+	<key>LSApplicationCategoryType</key><string>public.app-category.strategy-games</string>
+	<key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+EOF
+codesign --force --sign - "$APP"
+echo "$APP: $(du -sh "$APP" | cut -f1)"

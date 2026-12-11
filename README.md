@@ -23,6 +23,10 @@ Download the zip of the latest [release](https://github.com/bssth/openciv4/relea
 anywhere and start `Play Beyond the Sword.bat`; `README.txt` inside says the rest. Windows 10
 or 11, 64-bit, with a Direct3D 12 graphics card.
 
+Packages for Windows, macOS and Linux that update themselves (`oc4core --update`) are made by
+`.github/workflows/release.yml` with [Velopack](https://velopack.io): see
+[tools/package/README.md](tools/package/README.md).
+
 **Mods.** `Play Mod.bat` takes a mod's folder (drop it onto the file). Mods that change only
 XML, Python and art run on the vanilla game core. A mod with a game core of its own runs when
 its `Assets` folder has the 64-bit build, `CvGameCoreDLL-x64.dll`, next to the 32-bit

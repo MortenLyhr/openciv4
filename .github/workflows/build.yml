@@ -122,8 +122,9 @@ jobs:
           python3 tools/shaders/gen_msl.py --check
           python3 tools/shaders/gen_spirv.py --check
 
+  # (release.yml packs and publishes the v*-unofficial* tags)
   release:
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' && !contains(github.ref_name, 'unofficial')
     needs: windows-x64
     runs-on: ubuntu-latest
     permissions:
