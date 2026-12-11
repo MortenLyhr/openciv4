@@ -275,7 +275,8 @@ namespace oc4::render
 			if (it.kind == UiItem::Kind::Flag)
 				return std::format("flag|{}|{}|{}|{},{},{}|{},{},{}", it.flagNif, it.flagKfm, it.texture, it.color.r, it.color.g, it.color.b,
 					it.flagSecondary.r, it.flagSecondary.g, it.flagSecondary.b);
-			return std::format("{}|{}|{}|{}|{}|{}|{}", it.texture, it.texture2, it.modelTilt, it.modelTurn, it.modelScale, it.modelAnimated, it.modelLayers);
+			return std::format("{}|{}|{}|{}|{}|{}|{}|{},{},{}", it.texture, it.texture2, it.modelTilt, it.modelTurn, it.modelScale, it.modelAnimated, it.modelLayers,
+				it.modelColor[0], it.modelColor[1], it.modelColor[2]);
 		}
 		std::vector<MapWindow::UiClick> uiClicks;
 		bool downOnUi = false;
@@ -1577,6 +1578,8 @@ namespace oc4::render
 				if (!m.view)
 					m.view = std::make_unique<ModelView>(*renderer, resolver, it.texture, it.texture2, it.modelTilt, it.modelTurn, it.modelScale, it.modelAnimated,
 						it.modelLayers);
+					if (m.view && it.modelColor[0] >= 0)
+						m.view->setTeamColor({ it.modelColor[0], it.modelColor[1], it.modelColor[2] });
 				m.used = true;
 			}
 			std::erase_if(models, [](const auto& e) { return !e.second.used; });

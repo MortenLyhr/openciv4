@@ -1303,7 +1303,15 @@ if _walls:
 				item.texture = shaderModel(item.texture);
 				// ("tilt turn scale animated|button", "...|button|layers")
 				int animated = 1;
-				std::sscanf(item.text.c_str(), "%f %f %f %d", &item.modelTilt, &item.modelTurn, &item.modelScale, &animated);
+				int owner = -1;
+				std::sscanf(item.text.c_str(), "%f %f %f %d %d", &item.modelTilt, &item.modelTurn, &item.modelScale, &animated, &owner);
+				// (the player whose colour the model wears: the primary colour, as on the map)
+				if (owner >= 0 && owner < MAX_PLAYERS)
+					if (const int pc = CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(owner)).getPlayerColor(); pc >= 0 && pc < GC.getNumPlayerColorInfos())
+					{
+						const NiColorA& col = GC.getColorInfo(static_cast<ColorTypes>(GC.getPlayerColorInfo(static_cast<PlayerColorTypes>(pc)).getColorTypePrimary())).getColor();
+						item.modelColor = { col.r, col.g, col.b };
+					}
 				item.modelAnimated = animated != 0;
 				if (const size_t bar = item.text.find('|'); bar != std::string::npos)
 				{

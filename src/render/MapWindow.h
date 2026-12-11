@@ -240,6 +240,7 @@ namespace oc4::render
 			// A model on its own (Model: texture the NIF, texture2 the KFM, its button in
 			// leaderButton): turned so many degrees (tilted, about its up axis), so large, animated.
 			float modelTilt = 0, modelTurn = 0, modelScale = 1;
+			std::array<float, 3> modelColor{ -1, -1, -1 }; // the player's colour it wears (none: red below 0)
 			bool modelAnimated = true;
 			// ... or its KFM's clips as layers ("camera=<node>;<event code>:<e|l|o>;...", see
 			// ModelView): the spaceship screen's launch pad.

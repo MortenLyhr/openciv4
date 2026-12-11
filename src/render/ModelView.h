@@ -33,6 +33,8 @@ namespace oc4::render
 			float scale, bool animate, const std::string& layers = {}, const GpuImage* decal = nullptr);
 
 		bool loaded() const { return m_gpu != nullptr; }
+		// The player's colour the model wears (its team colour parts).
+		void setTeamColor(Vec3 color) { m_teamColor = color; }
 		// Seen as the original shows a player's flag (the main interface's, by the minimap):
 		// from the front, its pole in the middle across, its height filling the picture with a
 		// little to spare, a little more of it below the middle than above; its blended parts
@@ -67,6 +69,7 @@ namespace oc4::render
 		float m_frustumTop = 0.4f, m_frustumNear = 1, m_frustumFar = 10000;
 		float m_xRotation = 0, m_zRotation = 0, m_scale = 1;
 		bool m_animate = true;
+		Vec3 m_teamColor = kDefaultTeamColor;
 		bool m_flag = false;
 	};
 }

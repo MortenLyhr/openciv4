@@ -736,9 +736,10 @@ class CyGInterfaceScreen(object):
 			parts = w.text.split()
 			_set(w, 'text', u'%d %s %s' % (_int(eAttitude, -1), parts[1], parts[2]))
 
-	def _model(self, szName, art, button, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate):
+	def _model(self, szName, art, button, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, iOwner=-1):
 		"""A model on its own (the host draws the art's NIF, in its KFM's idle, turned so):
-		text "xrot zrot scale animate|button" (the button where the model cannot be drawn)."""
+		text "xrot zrot scale animate owner|button" (the button where the model cannot be drawn;
+		owner: the player whose colour it wears, -1 none)."""
 		nif = kfm = ''
 		try:
 			nif = _str(art.getNIF())
@@ -749,7 +750,7 @@ class CyGInterfaceScreen(object):
 			return self._graphic(szName, None, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, button)
 		w = self._image('model', szName, None, nif, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, 'abs')
 		w.tex2 = kfm
-		w.text = u'%g %g %g %d|%s' % (float(fXRot), float(fZRot), float(fScale), 1 if bAnimate else 0, _str(button))
+		w.text = u'%g %g %g %d %d|%s' % (float(fXRot), float(fZRot), float(fScale), 1 if bAnimate else 0, _int(iOwner, -1), _str(button))
 		return w
 
 	def _unitArt(self, iUnit, pUnit=None):
@@ -772,7 +773,13 @@ class CyGInterfaceScreen(object):
 		if _int(iUnit) < 0:
 			return self._graphic(szName, None, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, '')
 		button = _cpe.CyGlobalContext().getUnitInfo(_int(iUnit)).getButton()
-		self._model(szName, self._unitArt(_int(iUnit)), button, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate)
+		# (a unit type's model, no unit: the active player's colour; not seen in Wine)
+		owner = -1
+		try:
+			owner = _cpe.CyGame().getActivePlayer()
+		except Exception:
+			pass
+		self._model(szName, self._unitArt(_int(iUnit)), button, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, owner)
 
 	def addSpecificUnitGraphicGFC(self, szName, pUnit, iX, iY, iWidth, iHeight, eWidgetType=-1, iData1=-1, iData2=-1, fXRot=0, fZRot=0, fScale=1, bAnimate=True):
 		button, art = '', None
@@ -781,7 +788,13 @@ class CyGInterfaceScreen(object):
 			art = self._unitArt(pUnit.getUnitType(), pUnit)
 		except Exception:
 			pass
-		self._model(szName, art, button, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate)
+		# (the unit's owner's colour: seen in Wine, a Roman settler's portrait wears purple)
+		owner = -1
+		try:
+			owner = pUnit.getOwner()
+		except Exception:
+			pass
+		self._model(szName, art, button, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, owner)
 
 	def addBuildingGraphicGFC(self, szName, iBuilding, iX, iY, iWidth, iHeight, eWidgetType=-1, iData1=-1, iData2=-1, fXRot=0, fZRot=0, fScale=1, bAnimate=True):
 		if _int(iBuilding) < 0:

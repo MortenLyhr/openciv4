@@ -225,7 +225,7 @@ namespace oc4::render
 			materials.reserve(m_model.items.size());
 			for (const auto& item : m_model.items)
 				materials.push_back(anim::animatedMaterial(item, pose));
-			m_renderer.draw(*m_gpu, world, m_model.visibility(pose.hidden), materials);
+			m_renderer.draw(*m_gpu, world, m_model.visibility(pose.hidden), materials, m_teamColor);
 			const Vec3 right = normalize(cross(forward, up));
 			for (size_t i = 0; i < m_particles.systems(); ++i)
 			{
@@ -260,7 +260,7 @@ namespace oc4::render
 			materials.reserve(m_model.items.size());
 			for (const auto& item : m_model.items)
 				materials.push_back(anim::animatedMaterial(item, pose));
-			m_renderer.draw(*m_gpu, world, m_model.visibility(pose.hidden), materials);
+			m_renderer.draw(*m_gpu, world, m_model.visibility(pose.hidden), materials, m_teamColor);
 			m_renderer.endView();
 			return m_renderer.targetImage(m_target);
 		}
@@ -268,7 +268,9 @@ namespace oc4::render
 		const float radius = b.empty() ? 50.0f : std::max(length(b.max - b.min) * 0.5f, 1.0f);
 		const float fov = 0.5f, aspect = float(width) / float(height);
 		const float yaw = m_zRotation * std::numbers::pi_v<float> / 180, pitch = -m_xRotation * std::numbers::pi_v<float> / 180;
-		const Vec3 back{ std::sin(yaw) * std::cos(pitch), -std::cos(yaw) * std::cos(pitch), std::sin(pitch) };
+		// (turned the way the original turns it: seen in Wine, the selected settler's portrait at
+		// 30 degrees shows his left side, the bag on his back to the picture's left)
+		const Vec3 back{ -std::sin(yaw) * std::cos(pitch), -std::cos(yaw) * std::cos(pitch), std::sin(pitch) };
 		// (as near as its box's corners all stay in the picture, a little room round it)
 		const float tanV = std::tan(fov / 2), tanH = tanV * aspect;
 		const Vec3 viewRight = normalize(cross(Vec3{ -back.x, -back.y, -back.z }, Vec3{ 0, 0, 1 })), viewUp = cross(viewRight, Vec3{ -back.x, -back.y, -back.z });
@@ -294,7 +296,7 @@ namespace oc4::render
 		materials.reserve(m_model.items.size());
 		for (const auto& item : m_model.items)
 			materials.push_back(anim::animatedMaterial(item, pose));
-		m_renderer.draw(*m_gpu, world, m_model.visibility(pose.hidden), materials);
+		m_renderer.draw(*m_gpu, world, m_model.visibility(pose.hidden), materials, m_teamColor);
 		const Vec3 forward = normalize(centre - eye), right = normalize(cross(forward, Vec3{ 0, 0, 1 })), up = cross(right, forward);
 		for (size_t i = 0; i < m_particles.systems(); ++i)
 		{
