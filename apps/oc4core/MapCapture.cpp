@@ -1394,7 +1394,7 @@ namespace oc4::host
 						u.healthBar = (shown->getDomainType() == DOMAIN_AIR ? shown->airCurrCombatStrFloat(nullptr) : shown->currCombatStrFloat(nullptr, nullptr)) *
 							modifier;
 					u.promotionReady = shown->isPromotionReady();
-					u.mech = GC.getUnitInfo(shown->getUnitType()).isMechUnit();
+					u.mech = shown->isMechUnit(); // (CvUnit's is DllExport; CvUnitInfo's is not)
 					if (const char* button = shown->getButton())
 						u.button = button;
 					// The formation's figures: each art definition as many times as the unit
