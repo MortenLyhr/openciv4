@@ -1274,7 +1274,7 @@ float4 PSOverlay(Out p) : SV_Target
 		// ICBM.nif, a quad at z 6.4), so +z is turned to the eye (modes 0 and 3, "always face the
 		// camera / centre") or back along the view (2 and 4, "rigid"), x across the screen. Seen
 		// in Wine: the glow a round disc over the ICBM's tip from every side; flat in the model's
-		// own plane it was a sliver. (Mode 1, turning about the up axis only, is not done yet.)
+		// own plane it was a sliver. Mode 1 ("rotate about up") turns the node about its own y only.
 		std::vector<Affine> turned;
 		if (!model.m_billboards.empty() && world.size() == model.m_billboards.size())
 		{
@@ -1310,14 +1310,30 @@ float4 PSOverlay(Out p) : SV_Target
 					change[i] = change[size_t(parent)], changed[i] = 1;
 				}
 				const int mode = model.m_billboards[i];
-				if (mode != 0 && mode != 2 && mode != 3 && mode != 4)
+				if (mode < 0 || mode > 4)
 					continue;
 				const Affine before = turned[i];
 				const Vec3 column{ before.rotation.m[0][0], before.rotation.m[1][0], before.rotation.m[2][0] };
-				const Vec3 z = mode == 0 || mode == 3 || m_inView ? normalize(eye - before.translation) : back;
-				Vec3 x = cross(up, z);
-				x = length(x) > 1e-4f ? normalize(x) : normalize(cross(Vec3{ 0, 0, 1 }, z));
-				const Vec3 y = cross(z, x);
+				Vec3 x, y, z;
+				if (mode == 1)
+				{
+					// (about its own y only: an arrow or a bolt keeps its line, its face turned as
+					// far to the eye as that allows; the bolt, CrossbowBolt.nif, a quad along y)
+					y = normalize(Vec3{ before.rotation.m[0][1], before.rotation.m[1][1], before.rotation.m[2][1] });
+					const Vec3 toEye = eye - before.translation;
+					z = toEye - y * dot(toEye, y);
+					if (length(z) < 1e-4f)
+						continue;
+					z = normalize(z);
+					x = cross(y, z);
+				}
+				else
+				{
+					z = mode == 0 || mode == 3 || m_inView ? normalize(eye - before.translation) : back;
+					x = cross(up, z);
+					x = length(x) > 1e-4f ? normalize(x) : normalize(cross(Vec3{ 0, 0, 1 }, z));
+					y = cross(z, x);
+				}
 				Affine after = before;
 				after.scale = before.scale * length(column);
 				for (int r = 0; r < 3; ++r)
