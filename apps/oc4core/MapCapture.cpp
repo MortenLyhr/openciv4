@@ -1112,6 +1112,7 @@ namespace oc4::host
 			// from its fixed placement. Seen in Wine: a dye plantation has 8 dye plants, ours had
 			// the crops' and the resource model's both, wine-improvements/res-plantation-dye.png)
 			piece.partOfBonus = art.scalar("bIsPartOfBonus") == "1";
+			piece.contourNode = art.scalar("szForceContourNode");
 		};
 		if (goal->scalar("bPlace") != "0")
 		{

@@ -100,6 +100,7 @@ namespace oc4::render
 		float x = 0, y = 0, yaw = 0, scale = 1;
 		bool standing = false; // (a node: stands on the ground as a house, not laid on it as crops)
 		float cut = 0; // trees within this many plots of it go (bCutTrees, fCenterCut); 0: none
+		std::string contourNode;  // (szForceContourNode: the node of the piece drawn as contour geometry, unlit)
 		bool partOfBonus = false; // (bIsPartOfBonus: it is the plot's resource, whose own model is then not drawn)
 	};
 

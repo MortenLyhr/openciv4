@@ -2553,11 +2553,40 @@ float4 PSWater(WaterOut i) : SV_Target
 					// about 12 of the plot's 34 trees, a silk one on forest about 9 of 36; with the
 					// lot's half diagonal ours kept about 22 on both, with this about 14 and 16.
 					// wine-plantation-top/top46-dye.png, top46-silk.png, top46-spices.png)
+					// (and kTreeCutReach further, as a model's sphere: over silk, dye, spices and sugar
+					// without an improvement in jungle and forest the open ground a plot is 0.08 off
+					// the original's without it, 0.02 to 0.04 with it, 0.05 to 0.09 with twice it.
+					// wine-night-treecut/tj-b.png)
 					if (piece.cut > 0)
 						layoutCuts.push_back({ at, part->bounds.empty() ? piece.cut * S() :
-							std::hypot(part->bounds.max.x - part->bounds.min.x, part->bounds.max.y - part->bounds.min.y) / 2 * art.scale });
+							std::hypot(part->bounds.max.x - part->bounds.min.x, part->bounds.max.y - part->bounds.min.y) / 2 * art.scale + kTreeCutReach });
 					decor.push_back(placeStatic(lm, placement({ at.x, at.y, ground(at.x, at.y) }, piece.yaw, art.scale),
 						translation({ -middle.x, -middle.y, 0 }), &part->visible, &part->bounds));
+					// (szForceContourNode: that node of the piece is contour geometry, which the
+					// original draws with ContourShader.fx: the texture by the fog of war, no
+					// light ("vOut.Diff.rgb = 1.0f;//ComputeCiv4Lighting"). Seen in Wine: sugar
+					// cane without an improvement is light green all over, ours lit it nearly
+					// black: wine-night-treecut/sugar-close.png)
+					if (!piece.contourNode.empty())
+					{
+						Instance& inst = decor.back();
+						const std::string wanted = toLowerAscii(piece.contourNode);
+						for (size_t k = 0; k < lm->model.items.size(); ++k)
+						{
+							bool under = false;
+							for (int n = lm->model.items[k].node; n >= 0 && !under; n = lm->model.nodes[size_t(n)].parent)
+								under = part->visible.size() > size_t(n) && part->visible[size_t(n)] && toLowerAscii(lm->model.nodes[size_t(n)].name) == wanted;
+							if (!under)
+								continue;
+							if (inst.materials.empty())
+								for (const auto& i : lm->model.items)
+									inst.materials.push_back(i.material);
+							scene::Material& m = inst.materials[k];
+							m.lightingMode = 0;
+							m.vertexColorMode = 0;
+							m.emissive = { 1, 1, 1 };
+						}
+					}
 					continue;
 				}
 				// (the node stands somewhere in its file: moved to the middle of the plot's piece)
