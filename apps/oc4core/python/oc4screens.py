@@ -1675,10 +1675,13 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 	if kind == 'bar':
 		start = 0.0
 		for i, (pct, color) in enumerate(w.bars):
-			# stacked: each bar starts where the one before ended (BTS fills food/production this way)
+			# stacked: each bar starts where the one before ended, and its percentage is a share of what the ones before left
+			# empty, not of the whole bar: BTS's CvMainInterface.py gives the second part as e.g. rate / (cost - progress),
+			# and BUG's GP bar as fRate / fThreshold / (1 - fFirst)
+			length = max(0.0, min(1.0, pct)) * max(0.0, 1.0 - start)
 			out.append((base + (i,), 'bar', x, y, x + width, y + height, clip, w.style, u'', '', '', 0, 0, False, True, w.hittest, color,
-				w.wt, w.d1, w.d2, w.opt, w.z, w.seq + i * 0.001, start, pct, i == len(w.bars) - 1))
-			start += pct
+				w.wt, w.d1, w.d2, w.opt, w.z, w.seq + i * 0.001, start, length, i == len(w.bars) - 1))
+			start += length
 		return
 	color = w.color
 	flags = w.flags
