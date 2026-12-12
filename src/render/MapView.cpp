@@ -2741,7 +2741,14 @@ float4 PSWater(WaterOut i) : SV_Target
 
 		// Trees inside the tree cut spheres of the improvements, resources, roads and rivers go:
 		// a tree that is a node of its own, or one of a forest piece's trees (DrawItem::trees).
-		static constexpr float kRouteTreeCut = 0.12f;
+		// (how far from a road's points, in plots. Against Wine, the test map's road through four
+		// plots of forest on tundra: straight down (wine-night-forest/forest-top2.png) the share of
+		// leaf green a plot, against a forest plot without a road, is 0.176 to 0.17 there, and
+		// ours with 0.12, 0.08, 0.05, 0.03 and 0 gave 0.105, 0.115, 0.130, 0.143, 0.148 to 0.135,
+		// which asks for about 0.04; from the side (forest-near3.png) the original's road shows
+		// in its lane, and with 0.04 ours was hidden by the trees. 0.08 is between the two: by
+		// eye, not exact. 0.12 left a lane three trees wide.)
+		static constexpr float kRouteTreeCut = 0.08f;
 
 		void cutTrees()
 		{
