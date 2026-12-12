@@ -2874,15 +2874,32 @@ float4 PSWater(WaterOut i) : SV_Target
 			for (Instance& f : features)
 			{
 				const LoadedModel& lm = *f.model;
+				// (a tree's shadow goes with its tree, not by where the shadow itself lies: the pieces'
+				// "Shadow" / "Shadows" mesh numbers its shadows as the "Trees" mesh its trees, each
+				// about 11 west and 13 north of its tree (jungle02_01.nif and its like), so cut by
+				// their own places some shadows stayed where the trees were gone: dark blots in a
+				// road's lane through jungle, which the original does not have,
+				// wine-night-forest/forest-near2.png)
+				const auto isShadow = [&](const scene::DrawItem& i) {
+					return i.node >= 0 && size_t(i.node) < lm.model.nodes.size() && toLowerAscii(lm.model.nodes[size_t(i.node)].name).starts_with("shadow");
+				};
+				uint32_t treesMask = 0;
+				size_t treesCount = 0;
+				for (int pass = 0; pass < 2; ++pass)
 				for (size_t k = 0; k < lm.model.items.size(); ++k)
 				{
 					const scene::DrawItem& item = lm.model.items[k];
-					if (item.trees.empty() || item.node < 0 || size_t(item.node) >= f.world.size())
+					if (item.trees.empty() || item.node < 0 || size_t(item.node) >= f.world.size() || isShadow(item) != (pass == 1))
 						continue;
 					uint32_t treesCut = 0;
-					for (size_t t = 0; t < item.trees.size() && t < 32; ++t)
-						if (!std::isnan(item.trees[t].x) && inCut(f.world[size_t(item.node)].point({ item.trees[t].x, item.trees[t].y, 0 })))
-							treesCut |= 1u << t;
+					if (pass == 1 && treesCount == item.trees.size())
+						treesCut = treesMask;
+					else
+						for (size_t t = 0; t < item.trees.size() && t < 32; ++t)
+							if (!std::isnan(item.trees[t].x) && inCut(f.world[size_t(item.node)].point({ item.trees[t].x, item.trees[t].y, 0 })))
+								treesCut |= 1u << t;
+					if (pass == 0)
+						treesMask = treesCut, treesCount = item.trees.size();
 					if (!treesCut)
 						continue;
 					if (f.materials.empty())
