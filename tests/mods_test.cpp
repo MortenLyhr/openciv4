@@ -245,6 +245,67 @@ target = Base Mod
 		check(!install(unsummed, all, root / "Mods3", fetch).ok, "an entry without a checksum is not installed");
 	}
 
+	// A zip the player gives, a mod made of two others, and a zip picked from anywhere
+	{
+		const std::string bugZip = makeZip({ { "Assets/bug.py", "bug" }, { "Assets/shared.xml", "bug's" }, { "UserSettings/a.ini", "a" } });
+		const std::string bullZip = makeZip({ { "Assets/libcore.dylib", "core" }, { "Assets/shared.xml", "bull's" }, { "Assets/CvGameCoreDLL.dll", "32" } });
+		std::map<std::string, std::string> server{ { "https://example.org/bug.zip", bugZip } };
+		const Fetch fetch = [&](const std::string& url, const fs::path& to, std::string& error) {
+			if (!server.count(url))
+			{
+				error = "404";
+				return false;
+			}
+			writeFile(to, server[url]);
+			return true;
+		};
+		const std::string text = "[Bug]\nid = bug\nname = Bug\nversion = 1\nurl = https://example.org/bug.zip\nsha256 = " + Sha256::hex(bugZip.data(), bugZip.size()) +
+			"\ntarget = Bug\nmodini = NoCustomAssets = 1\n"
+			"[Bull]\nid = bull\nname = Bull\nversion = 2\nurl = https://example.org/releases\ntarget = Bull\n"
+			"[Both]\nid = both\nname = Both\nversion = 1 + 2\nunpack = combine\nparts = bug, bull\ntarget = Bug + Bull\nmodini = NoCustomAssets = 1\n";
+		const auto all = parseManifest(text);
+		const fs::path mods = root / "Combine";
+		check(all[2].unpack == "combine" && all[2].parts.size() == 2, "a combine entry parses");
+		check(throws([] { parseManifest("[a]\nid = a\nunpack = combine\ntarget = A\n"); }), "combine without parts refused");
+
+		const InstallResult notYet = install(all[2], all, mods, fetch);
+		check(!notYet.ok && notYet.message.find("Install a Zip") != std::string::npos, "Bull has no download yet: say how");
+		check(isInstalled(all[0], mods), "but Bug, which it could download, is in");
+
+		writeFile(root / "bull.zip", bullZip);
+		check(install(all[1], all, mods, fetch, root / "bull.zip").ok, "Bull from the zip given, without a checksum in the list");
+		check(isInstalled(all[1], mods) && readFile(mods / "Bull" / "Assets" / "libcore.dylib") == "core", "Bull installed alone");
+
+		const InstallResult both = install(all[2], all, mods, fetch);
+		check(both.ok, "Bug + Bull from the two installed folders");
+		check(readFile(mods / "Bug + Bull" / "Assets" / "bug.py") == "bug" && readFile(mods / "Bug + Bull" / "Assets" / "libcore.dylib") == "core", "both halves");
+		check(readFile(mods / "Bug + Bull" / "Assets" / "shared.xml") == "bull's", "the later part wins");
+		check(!fs::exists(mods / "Bug + Bull" / "Bug.ini") && fs::exists(mods / "Bug + Bull" / "Bug + Bull.ini"), "its own ini, not Bug's");
+		check(isInstalled(all[2], mods), "Bug + Bull installed"); check(fs::exists(mods / "Bug" / "Assets" / "bug.py"), "and the separate folders stay");
+
+		ModEntry summed = all[0];
+		check(!install(summed, all, root / "Other", fetch, root / "bull.zip").ok, "a zip that is not the listed file refused");
+
+		// picked zips: a known one by its checksum, a mod with Assets at the top, one in a folder
+		writeFile(root / "picked" / "whatever.zip", bugZip);
+		const InstallResult known = installZip(root / "picked" / "whatever.zip", all, root / "Picked");
+		check(known.ok && known.folder.filename() == "Bug", "a known zip goes to its own folder");
+		writeFile(root / "picked" / "My Mod.zip", makeZip({ { "Assets/x.xml", "x" } }));
+		const InstallResult top = installZip(root / "picked" / "My Mod.zip", all, root / "Picked");
+		check(top.ok && fs::exists(root / "Picked" / "My Mod" / "Assets" / "x.xml"), "Assets at the top: named after the zip");
+		writeFile(root / "picked" / "dl.zip", makeZip({ { "Fancy/Assets/y.xml", "y" }, { "Fancy/Readme.txt", "r" } }));
+		const InstallResult inside = installZip(root / "picked" / "dl.zip", all, root / "Picked");
+		check(inside.ok && fs::exists(root / "Picked" / "Fancy" / "Assets" / "y.xml"), "one folder at the top: its name");
+		writeFile(root / "picked" / "notamod.zip", makeZip({ { "readme.txt", "r" } }));
+		check(!installZip(root / "picked" / "notamod.zip", all, root / "Picked").ok, "no Assets: not a mod");
+
+		const auto folders = modFolders(root / "Picked");
+		check(folders.size() == 3, "three mod folders listed");
+		check(!needs64BitCore(mods / "Bull", "libcore.dylib"), "a mod with this system's core");
+		check(needs64BitCore(mods / "Bull", "other.so"), "a mod with only the 32-bit core");
+		check(!needs64BitCore(mods / "Bug", "libcore.dylib"), "a mod with no core");
+	}
+
 	// The manifest the engine carries parses, and BUG's entry is complete
 	{
 		std::ifstream in(fs::path(OC4_SOURCE_DIR) / "apps" / "oc4core" / "mods.ini", std::ios::binary);
@@ -258,6 +319,8 @@ target = Base Mod
 			for (const ModEntry& e : all)
 				bulls += e.id == "bull";
 			check(bulls == 3, "mods.ini has BULL for three systems");
+			const auto both = std::find_if(all.begin(), all.end(), [](const ModEntry& e) { return e.id == "bug-bull"; });
+			check(both != all.end() && both->target == "BUG + BULL" && both->parts == std::vector<std::string>{ "bug", "bull" }, "mods.ini has BUG + BULL");
 		}
 		catch (const std::exception& e)
 		{

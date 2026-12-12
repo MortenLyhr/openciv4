@@ -12,9 +12,10 @@
 //   platform = any                 or windows-x64, macos-arm64, linux-x64
 //   url = https://...              https only
 //   sha256 = <64 hex digits>       empty: not installable from this build (a release fills it in)
-//   unpack = zip                   the only kind so far
+//   unpack = zip                   or combine: no download, the folders of `parts` copied together
+//   parts = bug, bull              (combine) the ids whose folders make this one, in that order
 //   strip = 0                      leading folders of each name in the archive to drop
-//   target = BUG Mod               the folder under Mods it goes to (a later mod may add to it)
+//   target = BUG Mod               the folder under Mods it goes to
 //   requires = bug                 ids installed first
 //   modini = NoCustomAssets = 1    a line for "<target>/<target>.ini" ([CONFIG]), written once
 //   home = https://...             where it comes from, for the player
@@ -31,7 +32,7 @@ namespace oc4::mods
 	struct ModEntry
 	{
 		std::string section, id, name, version, platform = "any", url, sha256, unpack = "zip", target, home, licence;
-		std::vector<std::string> needs, modIni; // (needs: the manifest's "requires")
+		std::vector<std::string> needs, parts, modIni; // (needs: the manifest's "requires")
 		int strip = 0;
 	};
 
@@ -64,6 +65,22 @@ namespace oc4::mods
 	bool isInstalled(const ModEntry& entry, const std::filesystem::path& modsRoot);
 
 	// Downloads, checks and unpacks an entry into modsRoot/target, after the entries it requires
-	// (from `all`, for this platform) that are not installed yet.
-	InstallResult install(const ModEntry& entry, const std::vector<ModEntry>& all, const std::filesystem::path& modsRoot, const Fetch& fetch);
+	// (from `all`, for this platform) that are not installed yet. With `zip`, that file is unpacked
+	// instead of a download: it must match the entry's SHA-256 if the list has one (a build
+	// without, such as BULL's before a release, takes the file the player gives). A combine entry
+	// installs its parts that are not installed yet, then copies their folders into its own.
+	InstallResult install(const ModEntry& entry, const std::vector<ModEntry>& all, const std::filesystem::path& modsRoot, const Fetch& fetch,
+		const std::filesystem::path& zip = {});
+
+	// A zip the player picked: a known mod's (by its SHA-256) installs as that entry; any other is
+	// a mod folder of its own, named after the zip, when its Assets folder is at the top or in the
+	// one folder at the top (then named after that folder).
+	InstallResult installZip(const std::filesystem::path& zip, const std::vector<ModEntry>& all, const std::filesystem::path& modsRoot);
+
+	// The mod folders under a Mods folder: each folder with an Assets folder, by name.
+	std::vector<std::filesystem::path> modFolders(const std::filesystem::path& modsRoot);
+
+	// A mod made for the original game's 32-bit core: Assets/CvGameCoreDLL.dll, and no core for this
+	// system (coreFile, such as libCvGameCoreDLL-arm64.dylib). It plays on the game's own core.
+	bool needs64BitCore(const std::filesystem::path& modFolder, const std::string& coreFile);
 }

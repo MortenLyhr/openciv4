@@ -56,7 +56,7 @@ namespace oc4::host
 	{
 		enum class Kind
 		{
-			NewGame, Load, Join, Mod, Install, Exit
+			NewGame, Load, Join, Mod, Install, InstallZip, Exit
 		};
 		Kind kind = Kind::Exit;
 		NewGameSettings game;

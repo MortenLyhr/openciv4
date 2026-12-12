@@ -1,6 +1,6 @@
 // oc4core: the x64 engine for the Civ4 BtS game DLL.
 //
-//   oc4core [--civ4 <root>] [--mod <Mods\\Name> | <mod folder>] [--python-home <dir>] [--log-dir <dir>]
+//   oc4core [--civ4 <root>] [--mod <Mods\\Name> | <name> | <mod folder>] [--python-home <dir>] [--log-dir <dir>]
 //           [--turns N [--map Continents] [--size SMALL] [--players N] [--seed N]]
 //           [--option GAMEOPTION_X[=0|1]]... [--victories VICTORY_A,VICTORY_B | none] [--map-option N=V]...
 //           [--slot N=human|ai|closed[:CIV[:LEADER[:TEAM]]]]... [--advanced-start-points N]
@@ -142,7 +142,8 @@ namespace
 		bool profile = false; // sample the autoplay and print where the time goes
 		fs::path profileOut;  // also write folded stacks for flame graphs
 		bool menu = false;    // the main menu first, then the game chosen there is played
-		std::string installMod; // --install-mod: install this mods.ini id (and what it requires), then stop
+		std::string installMod; // --install-mod: install this mods.ini id (and what it requires), or a mod's zip, then stop
+		fs::path installFrom;   // --from: ... from this zip instead of its download
 		std::string menuPage; // ... opened on that page ("load")
 		std::vector<std::wstring> kept; // the options a relaunch keeps: the install's, the mod's, Python's, the logs', the window's
 		bool view = false;    // the map in a window
@@ -319,6 +320,8 @@ namespace
 				o.menu = true;
 			else if (a == L"--install-mod")
 				o.installMod = next().string();
+			else if (a == L"--from")
+				o.installFrom = next();
 			else if (a == L"--play")
 				o.view = o.play = true;
 			else if (a == L"--own-interface")
@@ -1812,14 +1815,27 @@ namespace
 		}
 	}
 
-	// The menu's list of what it can install: "section<TAB>label<TAB>installed|ready|release".
+	// The game core of this system that a mod brings in its Assets folder.
+	std::string modCoreFile()
+	{
+#if defined(_WIN32)
+		return std::string(OC4_GAME_CORE_NAME_STR) + ".dll";
+#elif defined(__APPLE__)
+		return std::string("lib") + OC4_GAME_CORE_NAME_STR + ".dylib";
+#else
+		return std::string("lib") + OC4_GAME_CORE_NAME_STR + ".so";
+#endif
+	}
+
+	// The menu's list of what it can install: "section<TAB>label<TAB>installed|ready|zip"
+	// (zip: no download in this build's list, its zip can be installed).
 	std::vector<std::string> installableMods()
 	{
 		std::vector<std::string> out;
 		const fs::path root = installedModsFolder();
 		for (const mods::ModEntry& e : mods::forThisPlatform(modList()))
 		{
-			const char* state = mods::isInstalled(e, root) ? "installed" : e.sha256.empty() ? "release" : "ready";
+			const char* state = mods::isInstalled(e, root) ? "installed" : e.unpack == "zip" && e.sha256.empty() ? "zip" : "ready";
 			out.push_back(e.section + '\t' + (e.name.empty() ? e.section : e.name + " " + e.version) + '\t' + state);
 		}
 		return out;
@@ -1830,7 +1846,7 @@ namespace
 
 	// Installs a mods.ini entry (by section, or by id for this platform) and remembers its folder
 	// as a mod played by this program, so that the menu's Load a Mod lists it.
-	mods::InstallResult installMod(const std::string& sectionOrId);
+	mods::InstallResult installMod(const std::string& sectionOrId, const fs::path& zip = {});
 
 	// A mod played from the menu here before: its name as saves have it ("Mods\Name\"; empty: the
 	// game without one), its --mod and the program that ran it (each has the game core of its mods).
@@ -1875,16 +1891,48 @@ namespace
 			out << m.folder << '\t' << utf8Path(m.mod) << '\t' << utf8Path(m.exe) << '\n';
 	}
 
-	mods::InstallResult installMod(const std::string& sectionOrId)
+	mods::InstallResult installMod(const std::string& sectionOrId, const fs::path& zip)
 	{
 		const std::vector<mods::ModEntry> all = modList(), here = mods::forThisPlatform(all);
 		const auto it = std::find_if(here.begin(), here.end(), [&](const mods::ModEntry& e) { return e.section == sectionOrId || e.id == sectionOrId; });
 		if (it == here.end())
 			return { false, "no mod " + sectionOrId + " in the mod list for " + mods::thisPlatform(), {} };
-		mods::InstallResult r = mods::install(*it, all, installedModsFolder(), mods::curlFetch);
-		if (r.ok)
-			rememberMod({ "Mods\\" + utf8Path(r.folder.filename()) + "\\", r.folder, thisProgram() });
-		return r;
+		return mods::install(*it, all, installedModsFolder(), mods::curlFetch, zip);
+	}
+
+	// A mod's zip the player picked (or gave --install-mod): unpacked into openciv4's Mods folder.
+	mods::InstallResult installModZip(const fs::path& zip) { return mods::installZip(zip, modList(), installedModsFolder()); }
+
+	// Every mod the menu can start: the folders in openciv4's Mods folder, then those in the game's
+	// Mods folder (by their full path: the save names them "Mods\Name\" all the same; the first of
+	// one name wins), then the others played here before. A mod folder dropped in is there at once.
+	std::vector<KnownMod> availableMods(const fs::path& btsDir)
+	{
+		std::vector<KnownMod> out;
+		const auto add = [&](const KnownMod& m) {
+			if (std::none_of(out.begin(), out.end(), [&](const KnownMod& o) { return _stricmp(o.folder.c_str(), m.folder.c_str()) == 0; }))
+				out.push_back(m);
+		};
+		for (const fs::path& root : { installedModsFolder(), btsDir / "Mods" })
+			for (const fs::path& f : mods::modFolders(root))
+				add({ "Mods\\" + utf8Path(f.filename()) + "\\", fs::absolute(f), thisProgram() });
+		for (const KnownMod& m : readKnownMods())
+			add(m);
+		return out;
+	}
+
+	// The menu's lines for them: "folder<TAB>note" (note: "32" for a mod with only the original's
+	// 32-bit game core, which plays on the game's own core here).
+	std::vector<std::string> modLines(const fs::path& btsDir, const std::string& except)
+	{
+		std::vector<std::string> out;
+		for (const KnownMod& m : availableMods(btsDir))
+			if (m.folder != except)
+			{
+				const fs::path dir = m.mod.empty() ? fs::path() : m.mod.is_absolute() ? m.mod : btsDir / m.mod;
+				out.push_back(m.folder + '\t' + (!dir.empty() && mods::needs64BitCore(dir, modCoreFile()) ? "32" : ""));
+			}
+		return out;
 	}
 
 	std::optional<KnownMod> findMod(const std::string& folder)
@@ -2184,11 +2232,24 @@ int wmain(int argc, wchar_t** argv)
 					o.kept.insert(o.kept.end(), { L"--mod", last->mod.wstring() });
 				}
 			}
+			// --mod <name>: the folder of that name in openciv4's Mods folder, else the game's.
+			if (o.mod && o.mod->is_relative() && !o.mod->has_parent_path() && !o.mod->empty())
+			{
+				std::error_code ec;
+				for (const fs::path& root : { installedModsFolder(), o.civ4Root / "Beyond the Sword" / "Mods" })
+					if (fs::is_directory(root / *o.mod / "Assets", ec))
+					{
+						o.mod = fs::absolute(root / *o.mod);
+						break;
+					}
+			}
 			return o;
 		}();
 		if (!opt.installMod.empty())
 		{
-			const auto r = installMod(opt.installMod);
+			std::error_code ec;
+			const bool zip = opt.installFrom.empty() && lowerAscii(utf8Path(fs::path(opt.installMod).extension())) == ".zip" && fs::is_regular_file(opt.installMod, ec);
+			const auto r = zip ? installModZip(opt.installMod) : installMod(opt.installMod, opt.installFrom);
 			std::printf("%s%s\n", r.message.c_str(), r.ok ? (" in " + utf8Path(r.folder)).c_str() : "");
 			return r.ok ? 0 : 1;
 		}
@@ -2211,7 +2272,10 @@ int wmain(int argc, wchar_t** argv)
 			dllModFolder = installed ? modFolder : modDir->string() + '\\';
 			// (without it a mod's game core reads the game's own XML, not its mod's, and fails)
 			if (std::error_code ec; !fs::is_directory(*modDir / "Assets", ec))
-				throw std::runtime_error("the mod is not there: " + modDir->string() + " (no Assets folder); pass --mod <its folder>");
+				throw std::runtime_error("the mod is not there: " + modDir->string() + " (no Assets folder); pass --mod <its folder or its name>");
+			if (mods::needs64BitCore(*modDir, modCoreFile()))
+				std::printf("[oc4core] %s has only the original's 32-bit game core (Assets/CvGameCoreDLL.dll), no %s: it plays on the game's own core and may not work\n",
+					utf8Path(modDir->filename()).c_str(), modCoreFile().c_str());
 		}
 #ifndef _WIN32
 		// A mod's own game core, as on Windows in its Assets folder (lib<core>.dylib / .so): the
@@ -2419,11 +2483,7 @@ int wmain(int argc, wchar_t** argv)
 				}
 				const std::string title = modDir ? utf8Path(modDir->filename()) : "Civilization IV: Beyond the Sword";
 				rememberMod({ modFolder, opt.mod.value_or(fs::path()), thisProgram() });
-				const std::vector<KnownMod> mods = readKnownMods();
-				std::vector<std::string> otherMods;
-				for (const KnownMod& m : mods)
-					if (m.folder != modFolder)
-						otherMods.push_back(m.folder);
+				std::vector<std::string> otherMods = modLines(btsDir, modFolder);
 				// (a save that cannot be played here: the menu again, saying why)
 				std::string message;
 				Options menuOpt = opt;
@@ -2476,22 +2536,26 @@ int wmain(int argc, wchar_t** argv)
 							continue;
 						}
 					}
-					if (choice->kind == host::MenuChoice::Kind::Install)
+					if (choice->kind == host::MenuChoice::Kind::Install || choice->kind == host::MenuChoice::Kind::InstallZip)
 					{
-						const auto r = installMod(choice->install);
+						mods::InstallResult r;
+						if (choice->kind == host::MenuChoice::Kind::Install)
+							r = installMod(choice->install);
+						else if (const std::optional<fs::path> zip = menuWindow->pickFile("Mod archives", "zip"))
+							r = installModZip(*zip);
+						else
+							r.message = "";
 						message = r.message;
-						std::printf("\nmenu: %s%s\n", message.c_str(), r.ok ? (" in " + utf8Path(r.folder)).c_str() : "");
-						otherMods.clear();
-						for (const KnownMod& m : readKnownMods())
-							if (m.folder != modFolder)
-								otherMods.push_back(m.folder);
+						if (!message.empty())
+							std::printf("\nmenu: %s%s\n", message.c_str(), r.ok ? (" in " + utf8Path(r.folder)).c_str() : "");
+						otherMods = modLines(btsDir, modFolder);
 						menuOpt.menuPage = "mods";
 						played.view = played.play = false;
 						continue;
 					}
 					if (choice->kind == host::MenuChoice::Kind::Mod)
 					{
-						for (const KnownMod& m : readKnownMods())
+						for (const KnownMod& m : availableMods(btsDir))
 							if (m.folder == choice->mod)
 								startAgain(opt, m, { L"--menu" });
 						return 0;

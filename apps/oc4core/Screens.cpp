@@ -798,6 +798,8 @@ if _walls:
 				choice.kind = MenuChoice::Kind::Mod;
 				choice.mod = t[1].cast<std::string>();
 			}
+			else if (kind == "installzip")
+				choice.kind = MenuChoice::Kind::InstallZip;
 			else if (kind == "install")
 			{
 				choice.kind = MenuChoice::Kind::Install;
