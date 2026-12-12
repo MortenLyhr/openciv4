@@ -7,6 +7,7 @@
 #include <cctype>
 #include <charconv>
 #include <cmath>
+#include <cstring>
 #include <format>
 
 namespace oc4::scene
@@ -577,6 +578,61 @@ namespace oc4::scene
 						v.uv = (*uvs)[i]; // map transforms are applied at draw time (they animate)
 					if (!data->colors.empty())
 						v.color = packColor(data->colors[i]);
+				}
+
+				// An environment map's gloss map on a set of coordinates of its own: a vertex carries
+				// one set, so the gloss map's are kept as what they are of the base ones (a part of
+				// the same picture: an affine map; fitted, and left alone where it is none).
+				if (item.material.envSphere && !item.material.glossMap.empty() && uvs && props.texturing && props.texturing->maps[kTexGloss])
+				{
+					const TexDesc& gloss = *props.texturing->maps[kTexGloss];
+					if (gloss.uvSet != uvSet && gloss.uvSet < data->uvSets.size() && n >= 3)
+					{
+						const UvTransform own = toUv(gloss);
+						const std::vector<Vec2>& to = data->uvSets[gloss.uvSet];
+						// (least squares: [u v 1] rows against each target coordinate)
+						double m[3][3] = {}, r[2][3] = {};
+						for (size_t i = 0; i < n; ++i)
+						{
+							const double a[3] = { (*uvs)[i].x, (*uvs)[i].y, 1 };
+							const Vec2 t = own.apply(to[i]);
+							for (int j = 0; j < 3; ++j)
+							{
+								for (int k = 0; k < 3; ++k)
+									m[j][k] += a[j] * a[k];
+								r[0][j] += a[j] * t.x;
+								r[1][j] += a[j] * t.y;
+							}
+						}
+						const auto det3 = [](const double q[3][3]) {
+							return q[0][0] * (q[1][1] * q[2][2] - q[1][2] * q[2][1]) - q[0][1] * (q[1][0] * q[2][2] - q[1][2] * q[2][0]) + q[0][2] * (q[1][0] * q[2][1] - q[1][1] * q[2][0]);
+						};
+						if (const double d = det3(m); std::abs(d) > 1e-9)
+						{
+							float rows[2][3];
+							for (int c = 0; c < 2; ++c)
+								for (int j = 0; j < 3; ++j)
+								{
+									double q[3][3];
+									for (int y = 0; y < 3; ++y)
+										for (int x = 0; x < 3; ++x)
+											q[y][x] = x == j ? r[c][y] : m[y][x];
+									rows[c][j] = float(det3(q) / d);
+								}
+							float worst = 0;
+							for (size_t i = 0; i < n; ++i)
+							{
+								const Vec2 t = own.apply(to[i]);
+								worst = std::max({ worst, std::abs(rows[0][0] * (*uvs)[i].x + rows[0][1] * (*uvs)[i].y + rows[0][2] - t.x),
+									std::abs(rows[1][0] * (*uvs)[i].x + rows[1][1] * (*uvs)[i].y + rows[1][2] - t.y) });
+							}
+							if (worst < 0.01f)
+							{
+								item.material.glossUvOwn = true;
+								std::memcpy(item.material.glossUv, rows, sizeof(rows));
+							}
+						}
+					}
 				}
 
 				const auto* skin = m_file.get<NiSkinInstance>(geom.skinInstance);

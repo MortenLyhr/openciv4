@@ -346,7 +346,11 @@ float4 PSMain(PSIn i, bool front : SV_IsFrontFace) : SV_Target
 		const float3 up0 = abs(V.z) < 0.95 ? float3(0, 0, 1) : float3(0, 1, 0);
 		const float3 right = normalize(cross(V, up0)), up = cross(right, V);
 		const float3 r = reflect(-V, normalize(i.nrm));
-		c.rgb += leaderEnv.Sample(baseSampler, float2(dot(r, right), -dot(r, up)) * 0.5 + 0.5).rgb * leaderEnvMask.Sample(baseSampler, uvXform(baseUv, i.uv)).rgb;
+		// (the gloss map by its own coordinates: in the decal's rows where the mesh has no decal)
+		float2 glossUv = uvXform(baseUv, i.uv);
+		if (!(flags & 32))
+			glossUv = uvXform(decalUv, i.uv);
+		c.rgb += leaderEnv.Sample(baseSampler, float2(dot(r, right), -dot(r, up)) * 0.5 + 0.5).rgb * leaderEnvMask.Sample(baseSampler, glossUv).rgb;
 	}
 	if ((flags & 2) && !passes(alphaFunc, round(c.a * 255.0), alphaRef))
 		discard;
@@ -1206,6 +1210,15 @@ float4 PSOverlay(Out p) : SV_Target
 		ObjectConstants oc{};
 		writeUvRows(m.baseUv, oc.baseUv);
 		writeUvRows(m.decalUv, oc.decalUv);
+		if (mesh.envSphere && !mesh.decal)
+		{
+			// (no decal: its rows carry the gloss map's coordinates, the base map's unless it has its own)
+			if (m.glossUvOwn)
+				for (int r = 0; r < 2; ++r)
+					oc.decalUv[r] = { m.glossUv[r][0], m.glossUv[r][1], m.glossUv[r][2], 0 };
+			else
+				oc.decalUv[0] = oc.baseUv[0], oc.decalUv[1] = oc.baseUv[1];
+		}
 		oc.diffuse = { m.diffuse.r, m.diffuse.g, m.diffuse.b, m.alpha };
 		oc.ambient = { m.ambient.r, m.ambient.g, m.ambient.b, 1 };
 		// A civilization flag's cloth as Civ4FlagDecal.fx draws it (TFlagShader): unlit, its

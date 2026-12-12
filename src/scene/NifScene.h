@@ -95,6 +95,10 @@ namespace oc4::scene
 		// the lit colour, through glossMap where the mesh has a gloss map (the ICBM's metal).
 		bool envSphere = false;
 		std::string glossMap;
+		// The gloss map's coordinates where it has a set of its own (the rice's water mask lies in
+		// another part of its picture): 2x3 rows from the mesh's base coordinates.
+		bool glossUvOwn = false;
+		float glossUv[2][3] = { { 1, 0, 0 }, { 0, 1, 0 } };
 		bool mechUnlit = false; // TCiv4MechNonShader: fixed-function stages that never take the lighting
 		std::string decalTexture;
 		UvTransform decalUv;
