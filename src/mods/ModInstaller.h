@@ -11,6 +11,8 @@
 //   version = 4.4
 //   platform = any                 or windows-x64, macos-arm64, linux-x64
 //   url = https://...              https only
+//   file = bull-x64-macos-arm64.zip  the download's file name (else the url's last part, if a .zip):
+//                                  a picked zip of that name is this mod when the list has no sha256
 //   sha256 = <64 hex digits>       empty: not installable from this build (a release fills it in)
 //   unpack = zip                   or combine: no download, the folders of `parts` copied together
 //   parts = bug, bull              (combine) the ids whose folders make this one, in that order
@@ -31,7 +33,7 @@ namespace oc4::mods
 {
 	struct ModEntry
 	{
-		std::string section, id, name, version, platform = "any", url, sha256, unpack = "zip", target, home, licence;
+		std::string section, id, name, version, platform = "any", url, file, sha256, unpack = "zip", target, home, licence;
 		std::vector<std::string> needs, parts, modIni; // (needs: the manifest's "requires")
 		int strip = 0;
 	};
@@ -72,7 +74,8 @@ namespace oc4::mods
 	InstallResult install(const ModEntry& entry, const std::vector<ModEntry>& all, const std::filesystem::path& modsRoot, const Fetch& fetch,
 		const std::filesystem::path& zip = {});
 
-	// A zip the player picked: a known mod's (by its SHA-256) installs as that entry; any other is
+	// A zip the player picked: a known mod's (by its SHA-256, or by its file name when the list has no
+	// SHA-256 for it, as BULL's before a release) installs as that entry; any other is
 	// a mod folder of its own, named after the zip, when its Assets folder is at the top or in the
 	// one folder at the top (then named after that folder).
 	InstallResult installZip(const std::filesystem::path& zip, const std::vector<ModEntry>& all, const std::filesystem::path& modsRoot);
