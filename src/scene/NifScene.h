@@ -125,6 +125,11 @@ namespace oc4::scene
 
 		// A forest piece's trees not drawn (DrawItem::trees): tree i by bit i - 1.
 		uint32_t treesCut = 0;
+
+		// The whole draw takes the fog of war of this one point of the map (x, y), not each
+		// pixel its own: a yield symbol, its plot's.
+		bool fogAtPoint = false;
+		float fogPoint[2] = { 0, 0 };
 	};
 
 	struct Node
