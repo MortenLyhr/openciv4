@@ -747,6 +747,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			float yaw = 0, scale = 1;
 			bool onGround = false; // heights over the terrain (roads)
 			bool route = false;    // a road or railroad piece: trees beside it go (cutTrees)
+			bool clearsPatch = false; // an improvement's whole model: the trees over its ground patch go (cutTrees)
 			bool laid = false;     // a piece laid on the terrain (rivers, roads, a farm's crops): drawn before the culture borders
 			int plot = -1;         // the plot it belongs to (fog of war)
 			uint64_t unit = 0;     // a unit's figure: owner and id
@@ -2522,7 +2523,10 @@ float4 PSWater(WaterOut i) : SV_Target
 					layoutCuts.push_back({ at, piece.cut * S() });
 				if (piece.node.empty())
 				{
+					const size_t before = decor.size();
 					addDecor(piece.model, at, piece.yaw, h++, state);
+					for (size_t i = before; i < decor.size(); ++i)
+						decor[i].clearsPatch = true;
 					continue;
 				}
 				if (piece.model < 0 || size_t(piece.model) >= map.models.size())
@@ -2794,6 +2798,37 @@ float4 PSWater(WaterOut i) : SV_Target
 				{
 					const Vec3 w = d.place.point(c);
 					cuts[plotKey(w.x, w.y)].push_back({ w, r * d.place.scale });
+				}
+				// (an improvement's ground patch, the trodden earth under a mine or a camp: the
+				// trees over it go, as far as its points reach from their middle)
+				if (d.clearsPatch && !d.model->contourNodes.empty())
+				{
+					std::vector<Affine> posed;
+					if (d.animated && (d.sequence || d.model->idle))
+					{
+						anim::Pose pose = anim::Pose::bind(d.model->model);
+						(d.sequence ? *d.sequence : *d.model->idle).apply(0, pose);
+						posed = d.model->model.worldTransforms(pose.locals);
+						for (auto& w : posed)
+							w = d.place * w;
+					}
+					const std::vector<Affine>& ws = posed.empty() ? d.world : posed;
+					for (const scene::DrawItem& item : d.model->model.items)
+					{
+						if (item.node < 0 || size_t(item.node) >= ws.size() || size_t(item.node) >= d.model->contourNodes.size() ||
+							d.model->contourNodes[size_t(item.node)] != 1)
+							continue;
+						Bounds box; // (in the patch's own frame)
+						for (const auto& v : item.vertices)
+							box.add(v.position);
+						if (box.empty())
+							continue;
+						float reach = 0;
+						for (const auto& v : item.vertices)
+							reach = std::max(reach, length(v.position - box.center()));
+						const Vec3 w = ws[size_t(item.node)].point(box.center());
+						cuts[plotKey(w.x, w.y)].push_back({ w, reach * ws[size_t(item.node)].scale });
+					}
 				}
 				if (d.model->water)
 					waters[plotKey(d.place.translation.x, d.place.translation.y)].push_back(&d);
