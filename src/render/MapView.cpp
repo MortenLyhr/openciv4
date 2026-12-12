@@ -697,6 +697,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		std::optional<Water> water;
 		std::vector<int> top;
 		Bounds bounds;
+		float sunk = 0; // the lowest point of its ground under its own water sheet (0 or below)
 
 		// The pieces with their own bounds, for house sets ("1x1_01", "2x1_03", ...).
 		struct Part
@@ -1628,6 +1629,23 @@ float4 PSWater(WaterOut i) : SV_Target
 						lm.contourNodes[size_t(item.node)] = 1;
 					}
 				lm.bounds = lm.model.bounds;
+				// How far the model's ground dips under its own water (Oasis.nif: "land" is a bowl
+				// 1.9 below the model's zero under "water", a blended "no sorter" sheet): the lowest
+				// point of another blended mesh under such a sheet.
+				for (const auto& sheet : lm.model.items)
+				{
+					if (!sheet.material.alphaBlend || !sheet.material.alphaNoSorter || sheet.node < 0 || sheet.vertices.empty())
+						continue;
+					Bounds over;
+					for (const auto& v : sheet.vertices)
+						over.add(lm.bindWorld[size_t(sheet.node)].point(v.position));
+					for (const auto& item : lm.model.items)
+						if (&item != &sheet && item.material.alphaBlend && item.node >= 0)
+							for (const auto& v : item.vertices)
+								if (const Vec3 p = lm.bindWorld[size_t(item.node)].point(v.position);
+									p.x >= over.min.x && p.x <= over.max.x && p.y >= over.min.y && p.y <= over.max.y && p.z < over.min.z)
+									lm.sunk = std::min(lm.sunk, p.z);
+				}
 				for (size_t i = 0; i < lm.model.nodes.size(); ++i)
 				{
 					const std::string name = toLowerAscii(lm.model.nodes[i].name);
@@ -2381,7 +2399,21 @@ float4 PSWater(WaterOut i) : SV_Target
 					return;
 				if (LoadedModel* lm = model(nif, {}))
 				{
-					at.z = std::max(ground(at.x, at.y), at.z);
+					const float groundZ = ground(at.x, at.y);
+					// A model whose ground is a bowl under its own water (the oasis) lies on the
+					// terrain, point by point, its bowl's bottom on it. Seen in Wine: the whole of
+					// the oasis's pond shows through its water. Standing at the height of the
+					// plot's middle, the bowl lay under the terrain wherever that rose, and all
+					// of its middle did.
+					if (lm->sunk < 0 && at.z <= groundZ)
+					{
+						Instance inst = placeStatic(lm, placement({ at.x, at.y, -lm->sunk * art.scale }, -float(rotation) * std::numbers::pi_v<float> / 2, art.scale));
+						inst.center.z += groundZ;
+						inst.onGround = true;
+						features.push_back(std::move(inst));
+						return;
+					}
+					at.z = std::max(groundZ, at.z);
 					features.push_back(placeStatic(lm, placement(at, -float(rotation) * std::numbers::pi_v<float> / 2, art.scale)));
 				}
 			};
