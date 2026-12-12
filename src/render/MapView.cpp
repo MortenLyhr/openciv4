@@ -1051,9 +1051,13 @@ float4 PSWater(WaterOut i) : SV_Target
 				mat.baseClamp = scene::TexClamp::ClampClamp;
 				mat.lightingMode = 0;
 				mat.alphaBlend = true;
-				mat.zTest = true;
-				// (its depth where it shows: the pieces laid lower on the ground, rivers and roads,
-				// blended and drawn after it or before, cannot cover it; what stands on it can)
+				// Drawn where it is drawn, after what stands on the plot and before the units, testing
+				// no depth: the original draws it over a city's buildings (seen in Wine, the city
+				// screen of a riverside Roma) and a farm's crops, and the units standing on it cover it.
+				// (its depth where it shows: the blended pieces laid lower on the ground, rivers and
+				// roads, drawn after it cannot cover it)
+				mat.blendUnsorted = true;
+				mat.zTest = false;
 				mat.zWrite = true;
 				mat.alphaTest = true;
 				mat.alphaFunc = scene::Compare::Greater;
