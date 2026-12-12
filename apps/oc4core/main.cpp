@@ -1827,8 +1827,8 @@ namespace
 #endif
 	}
 
-	// The menu's list of what it can install: "section<TAB>label<TAB>installed|ready|zip"
-	// (zip: no download in this build's list, its zip can be installed).
+	// The menu's list of what it can install: "section<TAB>label<TAB>installed|ready|zip<TAB>from"
+	// (zip: no download in this build's list, its zip can be installed; from: the download's site).
 	std::vector<std::string> installableMods()
 	{
 		std::vector<std::string> out;
@@ -1836,7 +1836,22 @@ namespace
 		for (const mods::ModEntry& e : mods::forThisPlatform(modList()))
 		{
 			const char* state = mods::isInstalled(e, root) ? "installed" : e.unpack == "zip" && e.sha256.empty() ? "zip" : "ready";
-			out.push_back(e.section + '\t' + (e.name.empty() ? e.section : e.name + " " + e.version) + '\t' + state);
+			// (where it comes from: the download's site, or the mods it is made of)
+			std::string from;
+			if (e.unpack == "combine")
+				for (const std::string& id : e.parts)
+				{
+					const auto all = mods::forThisPlatform(modList());
+					const auto p = std::find_if(all.begin(), all.end(), [&](const mods::ModEntry& m) { return m.id == id; });
+					from += (from.empty() ? "" : " + ") + (p == all.end() || p->name.empty() ? id : p->name);
+				}
+			else if (e.url.starts_with("https://"))
+			{
+				from = e.url.substr(8, e.url.find('/', 8) - 8);
+				if (from.starts_with("www."))
+					from.erase(0, 4);
+			}
+			out.push_back(e.section + '\t' + (e.name.empty() ? e.section : e.name + " " + e.version) + '\t' + state + '\t' + from);
 		}
 		return out;
 	}
