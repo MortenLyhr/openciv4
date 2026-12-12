@@ -1639,6 +1639,19 @@ float4 PSOverlay(Out p) : SV_Target
 		m_deferred.clear();
 	}
 
+	void Renderer::drawBlendedFrom(size_t mark)
+	{
+		if (mark >= m_deferred.size())
+			return;
+		std::ranges::stable_sort(m_deferred.begin() + std::ptrdiff_t(mark), m_deferred.end(), std::greater<>(), &Deferred::distance);
+		for (size_t i = mark; i < m_deferred.size(); ++i)
+		{
+			const Deferred& d = m_deferred[i];
+			drawMesh(*d.mesh, m_deferredMaterials[d.material], m_deferredWorlds[d.world], d.teamColor, d.onGround, d.unitLight);
+		}
+		m_deferred.resize(mark);
+	}
+
 	void Renderer::endFrame()
 	{
 		flushParticles(true);
