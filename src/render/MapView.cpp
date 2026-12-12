@@ -5158,9 +5158,9 @@ float4 PSWater(WaterOut i) : SV_Target
 
 			// The name in the upper half, what it builds in the lower, the icons above.
 			const std::wstring name = wide(c.name);
-			overlay.text(name, X(18.266f), Y(0.411f) + 1.5f * k, 12.5f * k, { 1, 1, 1 }, 1, false, Overlay::Align::Center);
+			overlay.text(name, X(18.266f), Y(0.411f), 12.5f * k, { 1, 1, 1 }, 1, false, Overlay::Align::Center);
 			if (!c.production.empty())
-				overlay.richText(wide(c.production), X(18.266f), Y(-15.589f) + 1.5f * k, 11 * k, false, { 1, 1, 1 }, 1, Overlay::Align::Center);
+				overlay.richText(wide(c.production), X(18.266f), Y(-15.589f), 12.5f * k, false, { 1, 1, 1 }, 1, Overlay::Align::Center);
 			if (!c.icons.empty())
 				overlay.richText(wide(c.icons), X(-0.112f), Y(17.902f), 14 * k, false, { 1, 1, 1 }, 1, Overlay::Align::Center);
 		}
