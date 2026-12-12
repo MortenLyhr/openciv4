@@ -639,7 +639,8 @@ namespace oc4::host
 		int yields = 0;
 		for (int y = 0; y < NUM_YIELD_TYPES; ++y)
 			yields += plot.getYield(static_cast<YieldTypes>(y));
-		const std::pair<uint64_t, int> layoutKey{ key, yields };
+		// (and whether it is water: a resource's own crops do not stand there)
+		const std::pair<uint64_t, int> layoutKey{ key, yields + (plot.isWater() ? 1 << 20 : 0) };
 		if (const auto it = m_plotLayouts.find(layoutKey); it != m_plotLayouts.end())
 			return it->second;
 
@@ -828,7 +829,19 @@ namespace oc4::host
 				}
 		}
 		else if (improvement == NO_IMPROVEMENT)
+		{
 			layOutImprovement(bonusName, improvement, pieces, fits, next, worked, yields);
+			// (on water nothing of it stands: seen in Wine, the test map's sugar, spices and dye on
+			// coast, with and without ice, show neither crops nor the resource's own model:
+			// wine-night-sea/sea-whale.png, sea-top.png. Silk and corn there were not seen. A piece
+			// without a model says the layout stands for the resource)
+			if (plot.isWater() && !pieces.empty())
+			{
+				pieces.clear();
+				pieces.emplace_back();
+				pieces.front().partOfBonus = true;
+			}
+		}
 		else if (improvementName != "IMPROVEMENT_FARM")
 			layOutImprovement(improvementName, improvement, pieces, fits, next, worked, yields);
 		const int index = pieces.empty() ? -1 : int(m_snapshot.plotLayouts.size());
