@@ -121,11 +121,12 @@ class _Widget(object):
 		'bars', 'lists', 'columns', 'rows', 'headers', 'iconw', 'iconh', 'items', 'selected', 'color', 'size', 'defw', 'defh', 'points',
 		'offset', 'extent', 'picked', 'hoffset', 'hextent', 'cells', 'sort', 'inset', 'maxChars',
 		'allowed', 'minimum', 'maximum', 'value', 'upright', 'fill', 'grow', 'grid', 'helpWidget',
-		'selectable', 'rowHeight')
+		'selectable', 'rowHeight', 'hoverLight')
 
 	def __init__(self, name, kind):
 		self.name = name
 		self.kind = kind
+		self.hoverLight = False # (lit under the mouse, the World Builder palette's pictures)
 		self.parent = None
 		self.mode = 'abs'      # abs / rel (to the parent) / flow (in the parent's layout)
 		self.rowHeight = 0     # a list box's rows, 0 for the usual
@@ -1319,7 +1320,9 @@ class CyGInterfaceScreen(object):
 
 	def addDropDownBoxGFC(self, szName, iX, iY, iWidth, eWidgetType=-1, iData1=-1, iData2=-1, eFontType=1):
 		w = self._s.add(szName, 'dropdown')
-		w.x, w.y, w.w, w.h, w.items = int(iX), int(iY), int(iWidth), 24, []
+		# (as high as the theme's combo box, GFC_Control_ComboBox's Default GSize(96,31) in
+		# Civ4Theme_ComboBox.thm: the script gives no height; its stone shows 24 of it, as in Wine)
+		w.x, w.y, w.w, w.h, w.items = int(iX), int(iY), int(iWidth), 31, []
 		w.wt, w.d1, w.d2, w.font = _int(eWidgetType), _int(iData1), _int(iData2), _int(eFontType, 1)
 
 	def attachDropDownBoxGFC(self, szAttachTo, szName, bEnabled=True):
@@ -1948,7 +1951,8 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 		# takes no clicks: the espionage advisor's leader names' panels, made after the leaders'
 		# buttons, show nothing in the original, and the buttons are clicked)
 		out.append((base + (-1,), kind, x, y + title, x + width, y + height, clip, w.style if w.style else w.pstyle, text, w.tex, w.tex2, w.font, flags,
-			w.state, w.enabled, w.hittest, color, w.wt, w.d1, w.d2, w.opt, w.z, w.seq))
+			w.state, w.enabled, w.hittest, color, w.wt, w.d1, w.d2, w.opt, w.z, w.seq) +
+			((False, False, True) if w.hoverLight and kind in ('imagebutton', 'checkbox') else ()))
 	if w.children:
 		inner, left, top = clip, x, y
 		scrolls = kind == 'panel' and w.scroll and width > 0 and height > 0

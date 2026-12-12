@@ -68,6 +68,7 @@ namespace oc4::render
 			// open techs); its alpha the theme's.
 			bool panelColour = false;
 			float tintAlpha = 1;
+			bool backcaps = false;  // its fill only behind the next layer's caps, the ring inside that one's margin (GFC_BITMAPSKIN_BACKCAPS_REGION)
 			bool sidesFill = false; // the ring inside its margin filled with its FactorColor (GFC_BITMAPSKIN_SIDES_FILL: a window's border round its glass)
 		};
 		using Skin = std::vector<Layer>;

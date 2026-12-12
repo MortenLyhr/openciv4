@@ -1038,14 +1038,14 @@ _volumeAccessors()
 # ---------------------------------------------------------------- the tab control
 
 class _Node(object):
-	__slots__ = ('id', 'kind', 'name', 'children', 'text', 'value', 'items', 'callback', 'flags', 'style', 'minimum', 'maximum', 'tip', 'disabled', 'offset', 'inside')
+	__slots__ = ('id', 'kind', 'name', 'children', 'text', 'value', 'items', 'callback', 'flags', 'style', 'minimum', 'maximum', 'tip', 'disabled', 'offset', 'inside', 'width')
 
 	def __init__(self, id, kind, name):
 		self.id, self.kind, self.name = id, kind, name
 		self.children, self.text, self.value, self.items, self.callback = [], u'', 0, (), None
 		self.flags, self.style, self.minimum, self.maximum, self.tip = set(), '', 0, 0, u''
 		self.disabled = False
-		self.offset, self.inside = 0, False # (a scroll panel: how far it is scrolled; being laid out inside)
+		self.offset, self.inside, self.width = 0, False, None # (a scroll panel: how far it is scrolled; being laid out inside)
 
 
 _state = {'ctrl': None, 'dirty': False, 'scrolling': 0}
@@ -1082,6 +1082,7 @@ class CyGTabCtrl(object):
 		self._next = 1
 		self._shown = True
 		self._size = (W, H)
+		self._close = None # (the node its title bar's x button stands for, if it has one)
 		_state['ctrl'] = self
 		_schedule()
 
@@ -1096,7 +1097,10 @@ class CyGTabCtrl(object):
 		# (the window's size: the game's options 800 x 600, BUG's 950 x 715 for its 14 tabs)
 		self._size = (max(400, int(w)), max(300, int(h)))
 		_schedule()
-	def setControlsExpanding(self, b): pass
+	def setControlsExpanding(self, b):
+		# (off: a pull down or a button as wide as it needs, not its box's width; the World
+		# Builder's diplomacy window, seen so in Wine)
+		self._narrow = not b
 	def setColumnLength(self, i): pass
 	def destroy(self):
 		self._shown = False
@@ -1310,6 +1314,13 @@ class CyGTabCtrl(object):
 		n.minimum, n.maximum, n.value = int(iMin), int(iMax), int(iValue)
 		self._callback(n, module, function, arg)
 
+	def setSliderWidth(self, name, width):
+		# (a slider's own width: the World Builder's diplomacy window's AI attitude, 100)
+		n = self._byName.get(str(name))
+		if n is not None:
+			n.width = int(width)
+			_schedule()
+
 	def attachHSlider(self, parent, name, module, function, arg, iMin, iMax, iValue):
 		self._slider('hslider', parent, name, module, function, arg, iMin, iMax, iValue)
 
@@ -1463,7 +1474,7 @@ def _natural(n):
 	if k == 'edit' and 'OC4_DIGITS' in n.flags:
 		return 64
 	if k == 'hslider':
-		return 210 # (the original's voice volume sliders)
+		return getattr(n, 'width', None) or 210 # (the original's voice volume sliders)
 	if k in ('vbox', 'scroll', 'panel'):
 		widths = [_natural(c) for c in n.children]
 		if None in widths:
@@ -1569,12 +1580,23 @@ def _place(screen, n, x, y, w, h):
 				heights[i] += left / len(grow)
 		cy = y + py
 		for c, ch in zip(n.children, heights):
-			_place(screen, c, x + px, cy, inner, ch)
+			cx, cw = x + px, inner
+			# (in a column that centres (LAYOUT_HCENTER), a control that does not expand as wide as
+			# it needs, in the middle: the diplomacy window's Restore Defaults and Exit, one under
+			# the other, seen in Wine)
+			if 'LAYOUT_HCENTER' in n.flags and c.kind in ('button', 'dropdown', 'label') and not _hgrow(c):
+				nat = _natural(c)
+				if nat is not None and nat < inner:
+					cx, cw = x + px + (inner - nat) / 2, nat
+			_place(screen, c, cx, cy, cw, ch)
 			cy += ch + _GAP
 		return
 	# (a control OpenCiv4 does not do: greyed, takes no clicks, its tool tip says why)
 	grey, ungrey = (_GREY, u'</color>') if n.disabled else (u'', u'')
 	if k == 'label':
+		if 'LAYOUT_HCENTER' in n.flags:
+			# (centred in its width: the diplomacy window's other player's name and attitude, in Wine)
+			x += max(0, (w - _width(n.text)) / 2)
 		screen.setLabel(name, 'Background', _FONT + grey + n.text + ungrey + u'</font>', 1 << 0, x, y + 4, 0, font, general, -1, -1)
 		if n.tip:
 			_tip(screen, name, n.tip)
@@ -1604,6 +1626,11 @@ def _place(screen, n, x, y, w, h):
 			screen.setEditBoxMaxCharCount(name, 4)
 	elif k == 'dropdown':
 		dw = min(w, 260)
+		ctrl = _state.get('ctrl')
+		if ctrl is not None and getattr(ctrl, '_narrow', False):
+			dw = min(dw, _natural(n))
+			if 'LAYOUT_HCENTER' in n.flags:
+				x += (w - dw) / 2
 		if 'LAYOUT_RIGHT' in n.flags:
 			x += w - dw
 		screen.addDropDownBoxGFC(name, x, y + 1, dw, general, -1, -1, font)
@@ -1615,6 +1642,8 @@ def _place(screen, n, x, y, w, h):
 			screen.enable(name, False)
 	elif k in ('hslider', 'vslider'):
 		# (the theme's slider: its fill on the side its control flag names, CF_SLIDER_FILL_UP / _DOWN)
+		if getattr(n, 'width', None):
+			w = min(w, n.width)
 		screen.addSlider(name, x, y, w, h, int(n.value), n.minimum, n.maximum, general, -1, -1, k == 'vslider')
 		screen.setSliderFill(name, 'down' if 'CF_SLIDER_FILL_DOWN' in n.flags else 'up' if 'CF_SLIDER_FILL_UP' in n.flags else '')
 	elif k == 'hsep':
@@ -1707,6 +1736,11 @@ def relayout():
 		screen.setStyle(name, style)
 	screen.setLabel('OptTitle', 'Background', u'<font=3b>' + _DARK + ctrl._title + u'</color></font>', 1 << 0, x0 + 12, y0 + 3, 0,
 		_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+	if ctrl._close is not None:
+		# (the title bar's x, as Wine shows it on the World Builder's diplomacy window)
+		screen.setButtonGFC('OptClose', u'', '', x0 + w - 15 - 9, y0 + 5, 15, 16, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1,
+			_cpe.ButtonStyles.BUTTON_STYLE_STANDARD)
+		screen.setStyle('OptClose', _CLOSE_STYLE)
 	y = _tabRows(screen, ctrl, x0 + 14, y0 + _TAB_Y, w - 28)
 	form = ctrl._tabs[min(ctrl._tab, len(ctrl._tabs) - 1)][0]
 	_place(screen, form, x0 + 30, y + 17, w - 60, h - (y + 17 - y0) - 30)
@@ -1715,7 +1749,10 @@ def relayout():
 # The theme's window, title bar and tabs (as oc4wb draws the WorldBuilder's tool window).
 _WINDOW_INNER = '@GFC_Control_DefaultWindow_Style|GFC_CtrlTheme_Bitmap_Control_Window_Skin_Inner_Default'
 _WINDOW_TITLE = '@|SF_CtrlTheme_Civ4_Control_Window_Skin_Standard_TitleBar_Full_Default'
-_WINDOW_FRAME = '@SF_CtrlTheme_Civ4_Control_Window_NoTitleBar_InFrameBorder_Normal_Style|GFC_CtrlTheme_Bitmap_Control_Border_Skin_Full_Default'
+# (the resizable one, its grip's dots at the bottom right: seen so in Wine on the options window
+# and the World Builder's diplomacy window)
+_WINDOW_FRAME = '@SF_CtrlTheme_Civ4_Control_Window_NoTitleBarResize_InFrameBorder_Normal_Style|GFC_CtrlTheme_Bitmap_Control_Border_Skin_Full_Default'
+_CLOSE_STYLE = 'SF_CtrlTheme_Civ4_Control_TitleBar_Standard_CloseButton_Normal_Style' # (15 x 16, win_glyphs.tga's x)
 _TAB_SKIN = '@GFC_CtrlTheme_Bitmap_Control_Tab_SkinStyle_Top_Begin_BaseLevel_Single|GFC_CtrlTheme_Bitmap_Control_Tab_Skin_Full_'
 _TAB_BASELINE = '@GFC_CtrlTheme_Bitmap_Control_Tab_SkinStyle_Top_Begin_BaseLevel_Single|GFC_CtrlTheme_Bitmap_Control_Tab_Skin_Baseline_Default'
 _DARK = u'<color=40,28,16>' # (the title's and the tabs' words: the theme's dark brown)
@@ -1764,6 +1801,12 @@ def handleInput(args):
 	if function == 'OptTab' and notify == 0:
 		ctrl._tab = ident
 		_schedule()
+		return 1
+	if function == 'OptClose' and notify == 0 and ctrl._close is not None:
+		n = ctrl._byName.get(ctrl._close)
+		if n is not None:
+			_call(n, n.callback[2] if n.callback else n.name)
+			_schedule()
 		return 1
 	if function != 'OptW':
 		return 0

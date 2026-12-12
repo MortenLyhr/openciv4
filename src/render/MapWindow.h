@@ -247,6 +247,7 @@ namespace oc4::render
 			int font = 1;       // FontTypes
 			int flags = 1;      // 1 left, 2 right, 4 centred (x0 is the anchor)
 			bool state = false, enabled = true;
+			bool hoverLight = false; // (lit under the mouse, additively, with a soft rim: the World Builder palette's pictures, as in Wine)
 			bool pulse = false; // (a button that glows on and off: the action recommended, GFC's multi list pulse)
 			bool listItem = false; // (a multi list's button: in the theme's MultiList_Item skins)
 			bool interactive = false; // takes clicks and has help

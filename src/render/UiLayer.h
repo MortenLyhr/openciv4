@@ -108,6 +108,7 @@ namespace oc4::render
 		// The theme's look for the item's style, in its state (toggled: a checkbox that is on);
 		// false if the theme has no such button.
 		bool themedButton(Overlay& o, const Item& it, int index, bool hot, bool toggled);
+		static void lightUnder(Overlay& o, float x0, float y0, float x1, float y1, float alpha);
 		const Theme::Panel* themedPanel(const Item& it) const;
 
 		// A widget's FontTypes (TITLE, GAME, SMALL, MENU, MENU_HIGHLIGHT) as the theme's sizes.

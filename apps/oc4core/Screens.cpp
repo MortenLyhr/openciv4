@@ -1538,6 +1538,8 @@ if _walls:
 				item.pulse = t[23].cast<bool>();
 			if (item.kind == Kind::ImageButton && t.size() >= 25)
 				item.listItem = t[24].cast<bool>();
+			if ((item.kind == Kind::ImageButton || item.kind == Kind::CheckBox) && t.size() >= 26)
+				item.hoverLight = t[25].cast<bool>();
 			if ((item.kind == Kind::Bar || item.kind == Kind::Scrollbar || item.kind == Kind::Slider) && t.size() >= 25)
 			{
 				item.barStart = t[23].cast<float>();

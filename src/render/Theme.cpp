@@ -772,6 +772,8 @@ namespace oc4::render
 						l.middle = Layer::Middle::Empty;
 					else if (f.text == "GFC_BITMAPSKIN_CENTER_FILL")
 						l.middle = Layer::Middle::Fill;
+					else if (f.text == "GFC_BITMAPSKIN_BACKCAPS_REGION")
+						l.backcaps = true;
 					else if (f.text == "GFC_BITMAPSKIN_SIDES_NOTVISIBLE")
 						l.sides = false;
 					else if (f.text == "GFC_BITMAPSKIN_SIDES_FILL")
@@ -1165,12 +1167,37 @@ namespace oc4::render
 
 	void Theme::draw(Overlay& o, const Skin& skin, float rx0, float ry0, float rx1, float ry1, float alpha)
 	{
-		for (const Layer& l : skin)
+		for (size_t i = 0; i < skin.size(); ++i)
 		{
+			const Layer& l = skin[i];
 			const float x0 = rx0 + l.indent[0], y0 = ry0 + l.indent[1], x1 = rx1 - l.indent[2], y1 = ry1 - l.indent[3];
 			if (x1 <= x0 || y1 <= y0)
 				continue;
-			if (l.middle == Layer::Middle::Fill && l.fillAlpha > 0)
+			const Layer* over = i + 1 < skin.size() ? &skin[i + 1] : nullptr;
+			if (l.middle == Layer::Middle::Fill && l.fillAlpha > 0 && l.backcaps && over && over->image && over->middle == Layer::Middle::Stretch)
+			{
+				// (GFC_BITMAPSKIN_BACKCAPS_REGION: the fill behind the next layer's caps only, its
+				// middle that layer's alone: a window's glass (Civ4Theme_Window.thm, win_bg_inner.tga
+				// at the colour BG's alpha 217) lets 13 to 21% of the map through in Wine, measured on
+				// the World Builder's diplomacy window against the same view without it; filled under
+				// it too, 4%. A panel's image is opaque (FactorCombine Modulate,Source), its margin 0:
+				// as before.)
+				const float ox0 = rx0 + over->indent[0], oy0 = ry0 + over->indent[1], ox1 = rx1 - over->indent[2], oy1 = ry1 - over->indent[3];
+				const float ml = std::min(over->margin[0], (ox1 - ox0) / 2), mr = std::min(over->margin[2], (ox1 - ox0) / 2);
+				const float mt = std::min(over->margin[1], (oy1 - oy0) / 2), mb = std::min(over->margin[3], (oy1 - oy0) / 2);
+				const float a = l.fillAlpha * alpha;
+				const float cx0 = std::max(x0, ox0 + ml), cy0 = std::max(y0, oy0 + mt), cx1 = std::min(x1, ox1 - mr), cy1 = std::min(y1, oy1 - mb);
+				if (cx1 <= cx0 || cy1 <= cy0)
+					o.rect(x0, y0, x1, y1, l.fill, a);
+				else
+				{
+					o.rect(x0, y0, x1, cy0, l.fill, a);
+					o.rect(x0, cy1, x1, y1, l.fill, a);
+					o.rect(x0, cy0, cx0, cy1, l.fill, a);
+					o.rect(cx1, cy0, x1, cy1, l.fill, a);
+				}
+			}
+			else if (l.middle == Layer::Middle::Fill && l.fillAlpha > 0)
 				o.rect(x0, y0, x1, y1, l.fill, l.fillAlpha * alpha);
 			else if (l.sidesFill && l.fillAlpha > 0 && !l.image)
 			{
@@ -1185,9 +1212,10 @@ namespace oc4::render
 			}
 			if (const Bitmap& b = l.image)
 			{
-				if (l.middle == Layer::Middle::Fixed && l.margin[0] + l.margin[1] + l.margin[2] + l.margin[3] == 0)
+				if (l.middle == Layer::Middle::Fixed)
 				{
-					// At its size, in the middle.
+					// At its size, in the middle (with a margin too: the combo box's arrow,
+					// combobox_glyph.tga, is a small mark in its button, as in Wine).
 					const float cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
 					draw(o, b, std::round(cx - b.width() / 2), std::round(cy - b.height() / 2), std::round(cx - b.width() / 2) + b.width(),
 						std::round(cy - b.height() / 2) + b.height(), alpha);

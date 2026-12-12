@@ -173,6 +173,8 @@ _diplomacy = {'ctrl': None}
 def initWBDiplomacyCtrl(szName, bStatic=True, bCloseButton=False):
 	import oc4options
 	_diplomacy['ctrl'] = oc4options.CyGTabCtrl(szName, bStatic, bCloseButton)
+	# (its title bar has an x in Wine, though the script asks for no close button; it does as Exit)
+	_diplomacy['ctrl']._close = 'WBDExitButton'
 
 
 def getWBToolDiplomacyTabCtrl(): return _diplomacy['ctrl']
@@ -402,6 +404,9 @@ def _shown():
 _WINDOW_INNER = '@GFC_Control_DefaultWindow_Style|GFC_CtrlTheme_Bitmap_Control_Window_Skin_Inner_Default'
 _WINDOW_TITLE = '@|SF_CtrlTheme_Civ4_Control_Window_Skin_Tool_TitleBar_Full_Default'
 _WINDOW_FRAME = '@SF_CtrlTheme_Civ4_Control_Window_Tool_InFrameBorder_Normal_Style|GFC_CtrlTheme_Bitmap_Control_Border_Skin_Full_Default'
+# (the edit window's: resizable, its grip's dots at the bottom right, seen so in Wine; the tool
+# palette's has none)
+_WINDOW_FRAME_RESIZE = '@SF_CtrlTheme_Civ4_Control_Window_ToolResize_InFrameBorder_Normal_Style|GFC_CtrlTheme_Bitmap_Control_Border_Skin_Full_Default'
 _TITLE_H = 20
 _TAB_SKIN = '@GFC_CtrlTheme_Bitmap_Control_Tab_SkinStyle_Top_Begin_BaseLevel_Single|GFC_CtrlTheme_Bitmap_Control_Tab_Skin_Full_'
 # The tabs end 13 px from the window's right edge. When they do not fit there (the map mode's),
@@ -424,6 +429,13 @@ def _text(key):
 		return _u(_cpe.CyTranslator().getText(key, ()))
 	except Exception:
 		return u''
+
+
+def _light(screen, name):
+	# (a palette's picture lights up under the mouse, as in Wine)
+	w = screen._s.get(name)
+	if w is not None:
+		w.hoverLight = True
 
 
 def _style(screen, name, style):
@@ -535,9 +547,11 @@ def _item(screen, ctrl, item, k, parent, cx, cy):
 	if known and item[2]:
 		screen.addCheckBoxGFCAt(parent, _add(name, ('item', ctrl, item)), item[2], _art('BUTTON_HILITE_SQUARE'), cx, cy, _ICON, _ICON, general, -1, -1,
 			_cpe.ButtonStyles.BUTTON_STYLE_LABEL)
+		_light(screen, name)
 		screen.setState(name, True)
 	elif item[2]:
 		screen.setImageButtonAt(_add(name, ('item', ctrl, item)), parent, item[2], cx, cy, _ICON, _ICON, general, -1, -1)
+		_light(screen, name)
 	else:
 		screen.setTextAt(_add(name, ('item', ctrl, item)), parent, item[3][:6], 0, cx, cy + 8, -0.3, _cpe.FontTypes.SMALL_FONT, general, -1, -1)
 	w = screen._s.get(name)
@@ -630,14 +644,16 @@ def _drawEdit(screen, ctrl):
 	except Exception:
 		RW, RH = 1600, 900
 	wx, wy = (RW - width) / 2, max(0, (RH - height) / 2)
-	for name, y, h, style in (('OC4WBWindow', _EDIT_TITLE_H, height - _EDIT_TITLE_H, _WINDOW_INNER), ('OC4WBFrame', _EDIT_TITLE_H, height - _EDIT_TITLE_H, _WINDOW_FRAME),
+	for name, y, h, style in (('OC4WBWindow', _EDIT_TITLE_H, height - _EDIT_TITLE_H, _WINDOW_INNER), ('OC4WBFrame', _EDIT_TITLE_H, height - _EDIT_TITLE_H, _WINDOW_FRAME_RESIZE),
 			('OC4WBTitleBar', 0, _EDIT_TITLE_H, _WINDOW_TITLE)):
 		screen.addPanel(_add(name), u'', u'', True, False, wx, wy + y, width, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 		_style(screen, name, style)
 	screen.setLabel(_add('OC4WBTitle'), 'Background', u'<font=3b>' + dark + _text(_TITLES['edit']) + u'</color></font>', 1 << 0, wx + 10, wy + 4, -0.3,
 		_cpe.FontTypes.TITLE_FONT, general, -1, -1)
-	screen.setText(_add('OC4WBClose', ('close',)), 'Background', u'<font=3>' + dark + u'x</color></font>', 1 << 2, wx + width - 18, wy + 4, -0.3,
-		_cpe.FontTypes.TITLE_FONT, general, -1, -1)
+	# (the title bar's x: the theme's close glyph, win_glyphs.tga, 15 x 16, as in Wine)
+	screen.setButtonGFC(_add('OC4WBClose', ('close',)), u'', '', wx + width - 15 - 9, wy + 5, 15, 16, general, -1, -1,
+		_cpe.ButtonStyles.BUTTON_STYLE_STANDARD)
+	screen.setStyle('OC4WBClose', 'SF_CtrlTheme_Civ4_Control_TitleBar_Standard_CloseButton_Normal_Style')
 	# the tabs
 	x = wx + 13
 	for i, name in enumerate(ctrl.sections):
@@ -651,7 +667,11 @@ def _drawEdit(screen, ctrl):
 		screen.setText(_add('OC4WBTab%d' % i, ('tab', ctrl, i)), 'Background', dark + name + u'</color>', 1 << 2, x + tw / 2, wy + _EDIT_TAB_Y + 4, -0.3,
 			_cpe.FontTypes.GAME_FONT, general, -1, -1)
 		x += tw + 1
+	# (the page under the tabs: darker than the window and the map still a little through it, 9%
+	# against the window's 13 to 21%, measured in Wine against the same view without the window;
+	# the theme's black25.tga panel comes closest)
 	screen.addPanel(_add('OC4WBBody'), u'', u'', True, False, wx + 11, wy + _EDIT_BODY_Y, width - 22, height - _EDIT_BODY_Y - 10, _cpe.PanelStyles.PANEL_STYLE_IN)
+	_style(screen, 'OC4WBBody', 'Panel_Black25_Style')
 	cx, cw = wx + 22, width - 44
 	if ctrl.active == 0:
 		y = _drawControls(screen, ctrl, controls, cx, wy + _EDIT_TOP, cw) + 6
@@ -683,7 +703,8 @@ def _drawControls(screen, ctrl, controls, x, y, width):
 				_cpe.ButtonStyles.BUTTON_STYLE_STANDARD)
 		elif kind == 'dropdown':
 			name = _add('OC4WBDrop%d' % k, ('drop', c[3], c[4]))
-			screen.addDropDownBoxGFC(name, x, y, width, general, -1, -1, font)
+			# (the combo box is 31 high, its stone the middle 24: the stone on this control's place)
+			screen.addDropDownBoxGFC(name, x, y - 3, width, general, -1, -1, font)
 			for i, choice in enumerate(c[2]):
 				screen.addPullDownString(name, choice, i, i, i == c[5])
 		elif kind == 'spinner':
