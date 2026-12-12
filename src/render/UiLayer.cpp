@@ -423,6 +423,27 @@ namespace oc4::render
 		return m_theme.loaded() && !it.style.empty() ? m_theme.panel(it.style) : nullptr;
 	}
 
+	void UiLayer::lightUnder(Overlay& o, float x0, float y0, float x1, float y1, float alpha)
+	{
+		// The World Builder palette's picture under the mouse, as Wine shows it: lighter by 63 of 255
+		// in each colour, added, and a soft rim round it, 41 at a pixel out and 14 at two (measured on
+		// the units tab against the same picture before the light came on). White with no alpha adds.
+		static const std::vector<uint8_t> kWhite{ 255, 255, 255, 0 };
+		constexpr uint64_t kKey = (uint64_t(0x7D) << 56) | 1;
+		const auto add = [&](float ax0, float ay0, float ax1, float ay1, float amount) {
+			o.imagePart(kKey, kWhite, 1, 1, 1, ax0, ay0, ax1, ay1, 0, 0, 1, 1, amount * alpha);
+		};
+		const auto ring = [&](float d, float amount) {
+			add(x0 - d, y0 - d, x1 + d, y0 - d + 1, amount);
+			add(x0 - d, y1 + d - 1, x1 + d, y1 + d, amount);
+			add(x0 - d, y0 - d + 1, x0 - d + 1, y1 + d - 1, amount);
+			add(x1 + d - 1, y0 - d + 1, x1 + d, y1 + d - 1, amount);
+		};
+		add(x0, y0, x1, y1, 63 / 255.f);
+		ring(1, 41 / 255.f);
+		ring(2, 14 / 255.f);
+	}
+
 	bool UiLayer::themedButton(Overlay& o, const Item& it, int index, bool hot, bool toggled)
 	{
 		const Theme::Button* b = m_theme.loaded() && !it.style.empty() ? m_theme.button(it.style) : nullptr;
@@ -712,7 +733,9 @@ namespace oc4::render
 					}
 					// (a screen's picture button has no look of its own under the mouse in the
 					// original: the civics screen's big civic buttons; the main interface's keep theirs)
-					if (hot && it.mainInterface)
+					if (hot && it.hoverLight)
+						lightUnder(o, x0, y0, x1, y1, alpha);
+					else if (hot && it.mainInterface)
 						o.frame(x0, y0, x1, y1, kHot, 1, 3, 2);
 				}
 				else if (!themedButton(o, it, int(i), hot, it.state) && w > 0)
@@ -742,11 +765,15 @@ namespace oc4::render
 					o.rect(x0, y0, x1, y1, hot ? Color{ 0.22f, 0.27f, 0.36f } : Color{ 0.12f, 0.14f, 0.2f }, 0.9f * alpha * dim, 4);
 					o.frame(x0, y0, x1, y1, hot ? kHot : kEdge, 0.8f * alpha * dim, 4, 1);
 				}
-				float tx = x0 + 6;
+				// (a themed pull down's text 10 in, the combo box's TextMargin, Civ4Theme_ComboBox.thm)
+				float tx = x0 + (combo ? 10 : 6);
 				if (!it.texture.empty() && icon(it.texture, x0 + 2, y0 + 2, x0 + h - 2, y1 - 2, alpha))
 					tx = x0 + h + 2;
 				const std::wstring text = widen(it.text);
-				const float size = m_sizes[2], ty = y0 + (h - o.richHeight(text, 4096, size, false)) / 2;
+				// (a button's, an edit box's and a pull down's text in the theme's control font, Size3:
+				// Font_Text of Civ4Theme_Button.thm and Civ4Theme_Edit.thm, the combo box's .Default;
+				// in Wine as big as a GAME_FONT label's, the World Builder's edit window)
+				const float size = m_sizes[3], ty = y0 + (h - o.richHeight(text, 4096, size, false)) / 2;
 				// (a themed button's label in its colours: dark on stone, light shadow)
 				const Theme::Button* look = themed && m_theme.loaded() ? m_theme.button(it.style) : nullptr;
 				const size_t st = !it.enabled ? 3 : hot ? 1 : 0;
@@ -757,6 +784,14 @@ namespace oc4::render
 					colour = look->text[st];
 					a = look->textAlpha[st];
 					o.setShadow(look->shadow[st], look->shadowAlpha[st]);
+				}
+				else if (combo)
+				{
+					// (the combo box's text: the theme's AltText, dark brown on the stone, with its
+					// light AltTextShadow at half (Civ4Theme_ComboBox.thm, Civ4Theme_Common.thm);
+					// seen so in Wine, the World Builder's and the options' pull downs)
+					colour = m_theme.colour("SF_CtrlTheme_Civ4_Control_Color_AltText", Color{ 64 / 255.0f, 40 / 255.0f, 38 / 255.0f });
+					o.setShadow(m_theme.colour("SF_CtrlTheme_Civ4_Control_Color_AltTextShadow", Color{ 1.0f, 227 / 255.0f, 200 / 255.0f }), 0.5f);
 				}
 				if (it.kind == Kind::Button && it.texture.empty())
 					o.richText(text, (x0 + x1) / 2, ty, size, false, colour, a, Overlay::Align::Center);
@@ -778,6 +813,13 @@ namespace oc4::render
 				break;
 			}
 			case Kind::CheckBox:
+				if (it.hoverLight && hot && icon(it.texture, x0, y0, x1, y1, alpha))
+				{
+					lightUnder(o, x0, y0, x1, y1, alpha);
+					if (it.state && !it.texture2.empty())
+						icon(it.texture2, x0, y0, x1, y1, alpha);
+					break;
+				}
 				if (icon(it.texture, x0, y0, x1, y1, alpha))
 				{
 					// (a picture with its own highlight, as the civics screen's: that highlight says
