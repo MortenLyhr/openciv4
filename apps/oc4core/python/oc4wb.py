@@ -15,6 +15,9 @@ _COLUMNS = 7         # items to a row of a palette
 _CELL = 35           # from one to the next
 _ICON = 31
 _widgets = []       # the widgets drawn (deleted and drawn again each time)
+_scrolled = {}      # a palette's scroll panel: (mode, tab, panel) -> how far it was scrolled
+_drawing = [None]   # (mode, tab) of the palette being drawn
+_picked = set()     # (mode, tab): the palettes where an item has been chosen
 _choices = {}       # a widget's name: what its click does
 
 
@@ -343,6 +346,7 @@ def _chosen(ctrl, item):
 	import CvScreensInterface as si
 	l, i = item[0], item[1]
 	tab = ctrl.active
+	_picked.add((ctrl.kind, tab))
 	if ctrl.kind == 'player':
 		si.WorldBuilderOnNormalPlayerBrushSelected((l, i, tab))
 	elif ctrl.kind == 'map':
@@ -368,6 +372,16 @@ def _add(name, choice=None):
 
 
 def _clear(screen):
+	# (what the panels were scrolled to: a palette drawn again keeps it, as the original's,
+	# whose palette is not rebuilt when an item is chosen; seen in the user's game 2026-12-12:
+	# a unit chosen down the list sent the list back to its top)
+	if _drawing[0] is not None:
+		for name in _widgets:
+			if name.startswith('OC4WBGrid'):
+				w = screen._s.get(name)
+				if w is not None:
+					_scrolled[_drawing[0] + (name,)] = (getattr(w, 'offset', 0), getattr(w, 'hoffset', 0))
+	_drawing[0] = None
 	for name in _widgets:
 		screen.deleteWidget(name)
 	del _widgets[:]
@@ -508,9 +522,13 @@ def _item(screen, ctrl, item, k, parent, cx, cy):
 	general = _cpe.WidgetTypes.WIDGET_GENERAL
 	# (the player mode's Technologies: a tech the player knows framed in yellow, as the original's,
 	# seen in Wine; an image check box that is on with the highlight BUTTON_HILITE_SQUARE
-	# (Button_SELECT.dds), the art CvWorldBuilderScreen.py gives its tool buttons' check boxes)
-	known = item[4] and ctrl.kind == 'player' and ctrl.active == 2
-	if item[4] and not known:
+	# (Button_SELECT.dds), the art CvWorldBuilderScreen.py gives its tool buttons' check boxes.
+	# The item chosen in a palette, the brush, is framed the same: seen in Wine, the Settler
+	# chosen in the player mode's Units, testgames/shots/wine-wb/pl-settler-chosen.png)
+	# Until one is chosen, none is framed (Wine, wb-open.png: the script's index starts at the
+	# first item, but the original frames nothing).
+	known = item[4] and ctrl.kind != 'edit' and ((ctrl.kind == 'player' and ctrl.active == 2) or (ctrl.kind, ctrl.active) in _picked)
+	if item[4] and not known and ctrl.kind == 'edit':
 		screen.attachPanelAt(parent, _add('OC4WBSel%d' % k), u'', u'', False, False, _cpe.PanelStyles.PANEL_STYLE_HUD_HELP, cx - 2, cy - 2, _CELL - 1, _CELL - 1,
 			general, -1, -1)
 	name = 'OC4WBItem%d' % k
@@ -548,6 +566,11 @@ def _drawGrid(screen, ctrl, items, x, y, w, h, k0=0):
 	one, as many as fit (the original's: the map mode's improvements eight)."""
 	grid = _add('OC4WBGrid%d' % k0)
 	screen.addScrollPanel(grid, u'', x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_EXTERNAL)
+	_drawing[0] = (ctrl.kind, ctrl.active)
+	at = _scrolled.get(_drawing[0] + (grid,))
+	panel = screen._s.get(grid)
+	if at and panel is not None:
+		panel.offset, panel.hoffset = at
 	columns = max(_COLUMNS, (w - 6) / _CELL)
 	places = _gridPlaces(items, columns)
 	if places and (places[-1][1] + 1) * _CELL > h - 6:
