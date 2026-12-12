@@ -4538,6 +4538,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		}
 
 		// laid: -1 every instance, 1 only those laid on the terrain (Instance::laid), 0 the others.
+		int afloatPass = 0; // drawInstances: 1 only the figures afloat, 2 all but those, 0 all
 		void drawInstances(const std::vector<Instance>& list, const Frustum& frustum, bool needsSight = false, int laid = -1)
 		{
 			std::vector<Affine> world;
@@ -4549,6 +4550,14 @@ float4 PSWater(WaterOut i) : SV_Target
 					continue;
 				if (fogged(inst, needsSight))
 					continue;
+				// (afloat: a figure on a water plot. Drawn before the sea's water,
+				// drawFrame)
+				if (afloatPass)
+				{
+					const bool afloat = inst.figure && ground(inst.anchor.x, inst.anchor.y) < kWaterLevel;
+					if (afloat != (afloatPass == 1))
+						continue;
+				}
 				// (each figure of a walking stack a little behind the first: the original's figures
 				// run one by one; a Wine stack of 3 axemen took 1.7 s where a scout takes 1 s)
 				const Motion* motion = nullptr;
@@ -4910,18 +4919,36 @@ float4 PSWater(WaterOut i) : SV_Target
 		// The sea's water over what is under it: the rivers' water laid on the ground (a delta's,
 		// out at sea, seen through the sea's) and what stands in the water.
 		m->renderer.drawGroundBlended();
+		// The ships, before the water: it is blended over what lies under its surface (Water.fx:
+		// AlphaBlendEnable, SrcAlpha / InvSrcAlpha, f3WaterAlpha), so a submarine's hull and a
+		// ship's below its waterline show through the water, and its shadow on the sea floor
+		// faintly. Seen in Wine (testgames/shots/wine-allunits/ua-120-submarine.png,
+		// ua-121-attack-submarine.png, ua-116-destroyer.png): the submarines' hulls pale blue
+		// with the tower clear above, the destroyer's red bottom all but gone, the shadows soft.
+		// Drawn after the water they stood whole and bright on it.
+		const bool unitsDrawn = options.units && !options.cityScreen;
+		m->figureHits.clear();
+		m->flagDraws.clear();
+		if (unitsDrawn)
+		{
+			const size_t mark = m->renderer.blendedMark();
+			m->afloatPass = 1;
+			m->drawInstances(m->units, frustum, true);
+			m->afloatPass = 0;
+			m->renderer.drawBlendedFrom(mark);
+			m->renderer.setUnitLight(false);
+		}
 		m->drawWater(frustum, options);
 		m->drawBorders(frustum, options, 2);
 		if (options.cities)
 			m->drawInstances(m->cities, frustum);
 		m->drawGroundCircles(frustum);
-		m->figureHits.clear();
-		m->flagDraws.clear();
 		if (options.units && !options.cityScreen)
 		{
 			m->drawPromotionGlows(frustum);
 			// (the selection rings under the units: the figures on them cover them)
 			m->ringsDrawn = m->drawRings();
+			m->afloatPass = 2;
 			m->drawInstances(m->units, frustum, true);
 			if (options.flags)
 				m->drawFlags(frustum);
