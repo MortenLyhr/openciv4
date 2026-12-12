@@ -1164,6 +1164,10 @@ float4 PSWater(WaterOut i) : SV_Target
 			}
 			if (!circleGpu)
 				return;
+			// (the cities' and improvements' blended pieces first, which would otherwise come at
+			// the frame's end, over the circles: a city's paving hid its own plot's circle and the
+			// parts of its neighbours' circles it reaches into)
+			renderer.drawBlendedNow();
 			std::vector<scene::Material> material(1, circleModel.items[0].material);
 			const uint8_t visible[] = { 1 };
 			for (const auto& c : groundCircles)
