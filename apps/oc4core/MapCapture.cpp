@@ -621,9 +621,11 @@ namespace oc4::host
 		// original lays out: on a worked plot without one, IMPROVEMENT_LAND_WORKED (a small
 		// farmhouse) or IMPROVEMENT_WATER_WORKED (nets).
 		const ImprovementTypes improvement = static_cast<ImprovementTypes>(shownImprovement);
-		if (improvement == NO_IMPROVEMENT || m_plotNodes.empty())
+		// (no improvement: still laid out where the file has a goal for the plot's resource,
+		// goal:BONUS_SILK and the like. See layOutImprovement)
+		if ((improvement == NO_IMPROVEMENT && bonus < 0) || m_plotNodes.empty())
 			return -1;
-		const std::string improvementName = text(GC.getImprovementInfo(improvement).getType());
+		const std::string improvementName = improvement == NO_IMPROVEMENT ? std::string() : text(GC.getImprovementInfo(improvement).getType());
 		// (an unowned plot: as the player looking at it, as the original draws it; Wine's test
 		// map has the industrial quarry and pasture outside any border for an industrial Rome)
 		const PlayerTypes owner = shownOwner != NO_PLAYER ? static_cast<PlayerTypes>(shownOwner) : GC.getGame().getActivePlayer();
@@ -814,6 +816,8 @@ namespace oc4::host
 					std::erase(spots, spot);
 				}
 		}
+		else if (improvement == NO_IMPROVEMENT)
+			layOutImprovement(bonusName, improvement, pieces, fits, next, worked);
 		else if (improvementName != "IMPROVEMENT_FARM")
 			layOutImprovement(improvementName, improvement, pieces, fits, next, worked);
 		const int index = pieces.empty() ? -1 : int(m_snapshot.plotLayouts.size());
@@ -884,6 +888,8 @@ namespace oc4::host
 			// 1.11 times ours with it, the lumbermill, the art define's, the same as ours)
 			if (!goal.nif.empty())
 				return modelIndex(&goal, goal.nif.c_str(), goal.kfm.c_str(), goal.scale);
+			if (improvement < 0)
+				return -1;
 			const CvArtInfoImprovement* art = GC.getImprovementInfo(static_cast<ImprovementTypes>(improvement)).getArtInfo();
 			return art ? modelIndex(art, art->getNIF(), art->getKFM(), art->getScale() * improvementScale) : -1;
 		};
@@ -1142,7 +1148,15 @@ namespace oc4::host
 							break;
 						}
 		// Houses or crops round it until they cover iCropArea cells.
-		const bool houses = goal->scalar("bPlace") == "0";
+		// (a resource's own goal, goal:BONUS_SILK, on a plot without an improvement: bPlace:0 too,
+		// but crops, not houses. From the original's own log, Logs/LSystem.log with the file's
+		// bEnableLogging:1: "doLayout for: goal:BONUS_SILK" finalises five lots, 20 cells for its
+		// iCropArea:20; dye five, or a 4x4 and a 2x2; spices and sugar three, 12 cells; and
+		// goal:BONUS_CORN, which is in the farm's leaf, none. Seen in Wine: silk without an
+		// improvement is five small light trees, the crop piece at its Scale 0.8, not Silk.nif's
+		// five large ones: wine-night-treecut/tj-b.png, silk-close2.png)
+		const bool ofBonus = name.starts_with("BONUS_");
+		const bool houses = goal->scalar("bPlace") == "0" && !ofBonus;
 		int wanted = std::atoi(goal->scalar("iCropArea").c_str());
 		// (on a bonus the bonus's own goal counts too, goal:BONUS_DYE's iCropArea:20 on top of the
 		// dye plantation's 10. From the original's own log, Logs/LSystem.log with the file's
@@ -1175,6 +1189,9 @@ namespace oc4::host
 			add(*art, l.x, l.y, l.degrees, l.node);
 			area += cells(l.node);
 		}
+		// (the goal's bIsPartOfBonus: the crops stand for the resource's own model)
+		if (ofBonus && goal->scalar("bIsPartOfBonus") == "1" && !pieces.empty())
+			pieces.front().partOfBonus = true;
 	}
 
 	// The houses a city of this era and art style draws from, as the LSystem's attributes say.
