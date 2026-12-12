@@ -2368,8 +2368,8 @@ namespace
 		return out;
 	}
 
-	// The menu's lines for them: "folder<TAB>note" (note: "32" for a mod with only the original's
-	// 32-bit game core, which plays on the game's own core here).
+	// The menu's lines for them: "folder<TAB>note" (note: "g" for one in the game's own Mods folder,
+	// "32" for a mod with only the original's 32-bit game core, which plays on the game's own core here).
 	std::vector<std::string> modLines(const fs::path& btsDir, const std::string& except)
 	{
 		std::vector<std::string> out;
@@ -2377,7 +2377,9 @@ namespace
 			if (m.folder != except)
 			{
 				const fs::path dir = m.mod.empty() ? fs::path() : m.mod.is_absolute() ? m.mod : btsDir / m.mod;
-				out.push_back(m.folder + '\t' + (!dir.empty() && mods::needs64BitCore(dir, modCoreFile()) ? "32" : ""));
+				std::error_code ec;
+				const bool games = !dir.empty() && fs::equivalent(dir.parent_path(), btsDir / "Mods", ec);
+				out.push_back(m.folder + '\t' + (games ? "g" : "") + (!dir.empty() && mods::needs64BitCore(dir, modCoreFile()) ? "32" : ""));
 			}
 		return out;
 	}
@@ -2997,7 +2999,7 @@ int wmain(int argc, wchar_t** argv)
 							if (!message.empty())
 								std::printf("\nmenu: %s%s\n", message.c_str(), r.ok ? (" in " + utf8Path(r.folder)).c_str() : "");
 							otherMods = modLines(btsDir, modFolder);
-							menuOpt.menuPage = "mods";
+							menuOpt.menuPage = "install";
 							played.view = played.play = false;
 							continue;
 						}

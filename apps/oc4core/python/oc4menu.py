@@ -67,7 +67,7 @@ def show(title, maps, folders, message='', page='', mods=(), installable=()):
 	_state['choice'] = None
 	_state['lists'] = {}
 	_state['message'] = _u(message)
-	_state['page'] = page if page in ('new', 'custom', 'load', 'mods') else 'load' if message else 'main'
+	_state['page'] = page if page in ('new', 'custom', 'load', 'mods', 'install') else 'load' if message else 'main'
 	_draw()
 
 
@@ -123,7 +123,7 @@ def _draw():
 		_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 	screen.setLabel('MenuVersion', 'Background', u'<font=1>openciv4 - temporary menu</font>', 1 << 1, W - 12, H - 24, 0,
 		_cpe.FontTypes.SMALL_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
-	{'main': _mainPage, 'new': _newPage, 'custom': _customPage, 'load': _loadPage, 'multi': _multiPage, 'mods': _modsPage}[_state['page']](screen, W, H)
+	{'main': _mainPage, 'new': _newPage, 'custom': _customPage, 'load': _loadPage, 'multi': _multiPage, 'mods': _modsPage, 'install': _installPage}[_state['page']](screen, W, H)
 
 
 def _openingMenu():
@@ -190,31 +190,58 @@ def _modName(folder):
 _INSTALL_STATES = {'installed': u'installed', 'ready': u'not installed', 'zip': u'from its zip'}
 
 
-def _modsPage(screen, W, H):
-	"""The mods: those in openciv4's Mods folder and the game's (a folder put there is listed) and
-	the others played here; the program starts again in the one chosen. Below them the mods the
-	host can install (its mods.ini): downloaded from their own site, checked and unpacked into
-	openciv4's Mods folder; or any mod's zip, picked with Install a Zip."""
-	w, h = 640, 600
+def _modTabs(screen, x, y, w, page):
+	"""The two tabs of the mods window, Load a Mod and Install a Mod (the one shown pressed)."""
+	tw = (w - 48 - 8) / 2
+	for i, (name, label, tab) in enumerate((('MenuTabLoad', _t('TXT_KEY_MAIN_MENU_LOAD_MOD', u'Load a Mod'), 'mods'),
+			('MenuTabInstall', u'Install a Mod', 'install'))):
+		# (the open tab bold, the other greyed: the theme's pressed button is hardly darker)
+		text = u'<font=3b>' + label + u'</font>' if tab == page else u'<font=3><color=140,130,115>' + label + u'</color></font>'
+		screen.setButtonGFC(name, text, '', x + 24 + i * (tw + 8), y + 18, tw, 34,
+			_cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, _cpe.ButtonStyles.BUTTON_STYLE_STANDARD)
+		screen.setState(name, tab == page)
+
+
+def _modsWindow(screen, W, H, page):
+	w, h = 640, 520
 	x, y = (W - w) / 2, (H - h) / 2
 	screen.addPanel('MenuModsPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
-	screen.setLabel('MenuModsHeader', 'Background', u'<font=3b>' + _t('TXT_KEY_MAIN_MENU_LOAD_MOD', u'Load a Mod') + u'</font>',
-		1 << 2, W / 2, y + 18, 0, _cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
-	screen.addTableControlGFC('MenuModList', 2, x + 24, y + 56, w - 48, 170, False, True, 24, 24, _cpe.TableStyles.TABLE_STYLE_STANDARD)
-	screen.setTableColumnHeader('MenuModList', 0, u'', w - 48 - 220)
-	screen.setTableColumnHeader('MenuModList', 1, u'', 220)
+	_modTabs(screen, x, y, w, page)
+	if _state['message']:
+		screen.setLabel('MenuModsMessage', 'Background', u'<font=2>' + _state['message'] + u'</font>', 1 << 2, W / 2, y + h - 104, 0,
+			_cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+	_button(screen, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), x + 24, y + h - 64, 160)
+	return x, y, w, h
+
+
+_MOD_NOTES = {'': u'', '32': u'only a 32-bit core', 'g': u'in the game\'s Mods', 'g32': u'in the game\'s Mods, 32-bit core'}
+
+
+def _modsPage(screen, W, H):
+	"""Load a Mod: the mods in openciv4's Mods folder and the game's (a folder put there is listed)
+	and the others played here; the program starts again in the one chosen, for that run."""
+	x, y, w, h = _modsWindow(screen, W, H, 'mods')
+	screen.addTableControlGFC('MenuModList', 2, x + 24, y + 68, w - 48, h - 200, False, True, 24, 24, _cpe.TableStyles.TABLE_STYLE_STANDARD)
+	screen.setTableColumnHeader('MenuModList', 0, u'', w - 48 - 260)
+	screen.setTableColumnHeader('MenuModList', 1, u'', 260)
 	for folder, note in _state['mods']:
 		row = screen.appendTableRow('MenuModList')
 		screen.setTableText('MenuModList', 0, row, _modName(folder), '', _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 0)
-		screen.setTableText('MenuModList', 1, row, u'needs a 64-bit core' if note == '32' else u'', '', _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 0)
+		screen.setTableText('MenuModList', 1, row, _MOD_NOTES.get(note, u''), '', _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 0)
 	if _state['mods']:
 		screen.selectRow('MenuModList', 0, True)
 	else:
-		screen.setLabel('MenuModsNone', 'Background', u'<font=2>No mods yet: install one below, or put its folder in openciv4\'s Mods folder.</font>',
-			1 << 2, W / 2, y + 120, 0, _cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
-	screen.setLabel('MenuInstallHeader', 'Background', u'<font=3b>Install</font>', 1 << 2, W / 2, y + 244, 0,
-		_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
-	screen.addTableControlGFC('MenuInstallList', 2, x + 24, y + 276, w - 48, 170, False, True, 24, 24, _cpe.TableStyles.TABLE_STYLE_STANDARD)
+		screen.setLabel('MenuModsNone', 'Background', u'<font=2>No mods yet: install one (Install a Mod), or put its folder in openciv4\'s Mods folder.</font>',
+			1 << 2, W / 2, y + 140, 0, _cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+	_button(screen, 'MenuModGo', _t('TXT_KEY_MAIN_MENU_LOAD_MOD', u'Load a Mod'), x + w - 184, y + h - 64, 160)
+
+
+def _installPage(screen, W, H):
+	"""Install a Mod: the mods the host can install (its mods.ini), downloaded from their own site,
+	checked and unpacked into openciv4's Mods folder; or any mod's zip, picked with Install a Zip.
+	Installed, they are on the Load a Mod tab."""
+	x, y, w, h = _modsWindow(screen, W, H, 'install')
+	screen.addTableControlGFC('MenuInstallList', 2, x + 24, y + 68, w - 48, h - 200, False, True, 24, 24, _cpe.TableStyles.TABLE_STYLE_STANDARD)
 	screen.setTableColumnHeader('MenuInstallList', 0, u'', w - 48 - 180)
 	screen.setTableColumnHeader('MenuInstallList', 1, u'', 180)
 	for section, label, state in _state['installable']:
@@ -223,15 +250,8 @@ def _modsPage(screen, W, H):
 		screen.setTableText('MenuInstallList', 1, row, _INSTALL_STATES.get(state, state), '', _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 0)
 	if _state['installable']:
 		screen.selectRow('MenuInstallList', 0, True)
-	if _state['message']:
-		screen.setLabel('MenuModsMessage', 'Background', u'<font=2>' + _state['message'] + u'</font>', 1 << 2, W / 2, y + h - 104, 0,
-			_cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
-	bw = 140
-	gap = (w - 48 - 4 * bw) / 3
-	_button(screen, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), x + 24, y + h - 64, bw)
-	_button(screen, 'MenuInstallGo', u'Install', x + 24 + (bw + gap), y + h - 64, bw)
-	_button(screen, 'MenuInstallZip', u'Install a Zip', x + 24 + 2 * (bw + gap), y + h - 64, bw)
-	_button(screen, 'MenuModGo', _t('TXT_KEY_MAIN_MENU_LOAD_MOD', u'Load a Mod'), x + 24 + 3 * (bw + gap), y + h - 64, bw)
+	_button(screen, 'MenuInstallZip', u'Install a Zip', x + w - 184 - 172, y + h - 64, 160)
+	_button(screen, 'MenuInstallGo', u'Install', x + w - 184, y + h - 64, 160)
 
 
 def _multiPage(screen, W, H):
@@ -1039,8 +1059,12 @@ def handleInput(args):
 		return 1
 	elif function == 'MenuMulti':
 		_state['page'] = 'multi'
-	elif function == 'MenuMods':
+	elif function in ('MenuMods', 'MenuTabLoad'):
 		_state['page'] = 'mods'
+		_state['message'] = u''
+	elif function == 'MenuTabInstall':
+		_state['page'] = 'install'
+		_state['message'] = u''
 	elif function == 'MenuInstallGo':
 		for i, m in enumerate(_state['installable']):
 			if screen.isRowSelected('MenuInstallList', i):
