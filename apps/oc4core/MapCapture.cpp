@@ -246,6 +246,9 @@ namespace oc4::host
 		for (int i = 0; i < GC.getNumImprovementInfos(); ++i)
 			if (const CvArtInfoImprovement* art = GC.getImprovementInfo(static_cast<ImprovementTypes>(i)).getArtInfo())
 				s.improvements[size_t(i)] = modelIndex(art, art->getNIF(), art->getKFM(), art->getScale() * improvementScale);
+		s.improvementsByRiver.assign(s.improvements.size(), 0);
+		for (int i = 0; i < GC.getNumImprovementInfos(); ++i)
+			s.improvementsByRiver[size_t(i)] = GC.getImprovementInfo(static_cast<ImprovementTypes>(i)).isRequiresRiverSide() ? 1 : 0;
 		s.bonuses.assign(size_t(std::max(GC.getNumBonusInfos(), 0)), -1);
 		for (int b = 0; b < GC.getNumBonusInfos(); ++b)
 			if (const CvArtInfoBonus* art = GC.getBonusInfo(static_cast<BonusTypes>(b)).getArtInfo())
