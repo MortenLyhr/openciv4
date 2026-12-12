@@ -232,6 +232,9 @@ float distanceFog(float3 p)
 		void setUnitLight(bool on) { m_unitLight = on; }
 		// Draws the blended items of this frame's instances, back to front, then the particles.
 		void endFrame();
+		// Draws now the particles queued so far, so that what is drawn next (the units) goes
+		// over them.
+		void drawParticlesNow();
 		// Draws now the blended items laid on the ground (rivers' water, roads) queued so far, back
 		// to front, so that what is drawn next (the sea's water) goes over them.
 		void drawGroundBlended();

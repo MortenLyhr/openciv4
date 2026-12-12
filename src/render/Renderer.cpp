@@ -1328,22 +1328,27 @@ float4 PSOverlay(Out p) : SV_Target
 
 	void Renderer::endFrame()
 	{
-		// (the particles' vertices first, in one buffer: an upload ends the pass)
-		std::vector<scene::Vertex> particles;
-		for (const auto& p : m_particleDraws)
-			particles.insert(particles.end(), p.vertices.begin(), p.vertices.end());
-		if (!particles.empty())
-		{
-			const uint32_t bytes = uint32_t(particles.size() * sizeof(scene::Vertex));
-			if (!m_particleVb || m_particleVb->size < bytes)
-				m_particleVb = createBuffer(SDL_GPU_BUFFERUSAGE_VERTEX, nullptr, std::max(bytes * 2, 256u * 1024));
-			upload(m_particleVb->buffer, 0, particles.data(), bytes);
-		}
 		std::ranges::stable_sort(m_deferred, std::greater<>(), &Deferred::distance);
 		for (const auto& d : m_deferred)
 			drawMesh(*d.mesh, m_deferredMaterials[d.material], m_deferredWorlds[d.world], d.teamColor, d.onGround, d.unitLight);
 		m_deferred.clear();
-		// The particles, last: unlit, their texture by their colour, without writing depth.
+		// The particles, last.
+		drawParticlesNow();
+	}
+
+	void Renderer::drawParticlesNow()
+	{
+		if (m_particleDraws.empty())
+			return;
+		// (their vertices in one buffer, written whole: the draws before it keep what they had)
+		std::vector<scene::Vertex> particles;
+		for (const auto& p : m_particleDraws)
+			particles.insert(particles.end(), p.vertices.begin(), p.vertices.end());
+		const uint32_t bytes = uint32_t(particles.size() * sizeof(scene::Vertex));
+		if (!m_particleVb || m_particleVb->size < bytes)
+			m_particleVb = createBuffer(SDL_GPU_BUFFERUSAGE_VERTEX, nullptr, std::max(bytes * 2, 256u * 1024));
+		upload(m_particleVb->buffer, 0, particles.data(), bytes);
+		// Unlit, their texture by their colour, without writing depth.
 		uint32_t first = 0;
 		for (auto& p : m_particleDraws)
 		{
