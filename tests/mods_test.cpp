@@ -102,6 +102,14 @@ namespace
 		std::ifstream in(p, std::ios::binary);
 		return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
 	}
+
+	// A text file the installer writes has the system's line ends (\r\n on Windows): compared without '\r'.
+	std::string readText(const fs::path& p)
+	{
+		std::string s = readFile(p);
+		std::erase(s, '\r');
+		return s;
+	}
 }
 
 int main()
@@ -228,7 +236,7 @@ target = Base Mod
 		check(fetched.size() == 2 && fetched[0] == "https://example.org/base.zip", "the base first");
 		check(readFile(mods / "Base Mod" / "Assets" / "core.lib") == "core", "the core's file, folder stripped");
 		check(readFile(mods / "Base Mod" / "Assets" / "base.py") == "core's base", "the later mod's file wins");
-		check(readFile(mods / "Base Mod" / "Base Mod.ini") == "[CONFIG]\nNoCustomAssets = 1\n", "the mod's ini");
+		check(readText(mods / "Base Mod" / "Base Mod.ini") == "[CONFIG]\nNoCustomAssets = 1\n", "the mod's ini");
 		check(isInstalled(here[0], mods) && isInstalled(here[1], mods), "both installed");
 		check(!fs::exists(mods / ".downloads" / "base-any.zip") && !fs::exists(mods / ".unpacking-core"), "no leftovers");
 
