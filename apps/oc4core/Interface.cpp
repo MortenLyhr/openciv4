@@ -217,7 +217,7 @@ namespace oc4::host
 			return;
 		show(szString.c_str(), iLength);
 		if (sounds && pszSound && *pszSound)
-			sounds->play(pszSound);
+			sounds->play(pszSound, std::nullopt, true);
 	}
 
 	void Interface::addCombatMessage(PlayerTypes ePlayer, CvWString szString)
