@@ -2382,14 +2382,6 @@ namespace
 		return out;
 	}
 
-	std::optional<KnownMod> findMod(const std::string& folder)
-	{
-		for (const KnownMod& m : readKnownMods())
-			if (_stricmp(m.folder.c_str(), folder.c_str()) == 0)
-				return m;
-		return std::nullopt;
-	}
-
 	void startAgain(const fs::path& startDir, const fs::path& program, const std::vector<std::wstring>& args)
 	{
 #ifdef _WIN32
@@ -2775,7 +2767,13 @@ int wmain(int argc, wchar_t** argv)
 		// A save of another mod (or of none) played here before: the program of that mod loads it.
 		const auto otherMod = [&](const fs::path& save) -> std::optional<KnownMod> {
 			const std::string folder = host::SaveFile::read(save).modFolder;
-			return _stricmp(folder.c_str(), modFolder.c_str()) == 0 ? std::nullopt : findMod(folder);
+			if (_stricmp(folder.c_str(), modFolder.c_str()) == 0)
+				return std::nullopt;
+			// (as the menu lists them: openciv4's Mods folder first, then the game's, then those played here)
+			for (const KnownMod& m : availableMods(btsDir))
+				if (_stricmp(m.folder.c_str(), folder.c_str()) == 0)
+					return m;
+			return std::nullopt;
 		};
 		const auto loadElsewhere = [&](const fs::path& save, int hostPort, int humans) {
 			const auto mod = otherMod(save);
