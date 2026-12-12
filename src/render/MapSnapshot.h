@@ -277,6 +277,7 @@ namespace oc4::render
 		int hillTerrain = -1, peakTerrain = -1; // graphical terrains drawn over hills and peaks
 		std::vector<FeatureArt> features; // by FeatureTypes
 		std::vector<int> improvements, bonuses; // by ImprovementTypes / BonusTypes: into models, -1 none
+		std::vector<uint8_t> improvementsByRiver; // by ImprovementTypes: 1 for one that needs a river beside it (bRequiresRiverSide: the watermill), whose model stands at the river
 		std::vector<std::string> bonusButtons;  // by BonusTypes: their button art (the resource layer's icons)
 		std::vector<RouteArt> routes;
 		std::vector<RiverArt> rivers;
