@@ -336,6 +336,10 @@ if(WIN32)
 list(TRANSFORM OC4_FFMPEG_DLLS PREPEND "${OC4_FFMPEG_DIR}/bin/" OUTPUT_VARIABLE OC4_FFMPEG_DLL_FILES)
 add_custom_command(TARGET oc4core POST_BUILD
 	COMMAND ${CMAKE_COMMAND} -E copy_if_different "${OC4_PYTHON27_DIR}/python27.dll" ${OC4_FFMPEG_DLL_FILES} "$<TARGET_FILE_DIR:oc4core>")
+else()
+	# A mod's own game core built elsewhere (BULL-x64's releases) asks for @rpath/libpython2.7:
+	# the build's oc4core finds it in this Python's lib folder (a packaged app carries its own).
+	set_property(TARGET oc4core APPEND PROPERTY BUILD_RPATH "${OC4_PYTHON27_DIR}/lib")
 endif()
 # Installing mods from the list in apps/oc4core/mods.ini (download, SHA-256, unzip): src/mods.
 add_library(oc4_mods STATIC src/mods/ModInstaller.cpp src/mods/Sha256.cpp src/mods/Zip.cpp)
