@@ -4404,6 +4404,13 @@ float4 PSWater(WaterOut i) : SV_Target
 							}
 							material[0] = sym.material;
 							material[0].alpha = alpha;
+							// (the fog of war of its own plot, all over it: drawn south of the plot's
+							// middle and moved towards the eye, it lies over the plot in front, and a
+							// visible plot's symbols were dimmed by that plot's fog. A hill seen from
+							// two plots away is visible while the plot in front of it is not.)
+							material[0].fogAtPoint = true;
+							material[0].fogPoint[0] = centre.x;
+							material[0].fogPoint[1] = centre.y;
 							if (clearOnly)
 							{
 								// (the same pixels from the eye, 0.9 of the way to the far plane)
