@@ -261,7 +261,7 @@ target = Base Mod
 		};
 		const std::string text = "[Bug]\nid = bug\nname = Bug\nversion = 1\nurl = https://example.org/bug.zip\nsha256 = " + Sha256::hex(bugZip.data(), bugZip.size()) +
 			"\ntarget = Bug\nmodini = NoCustomAssets = 1\n"
-			"[Bull]\nid = bull\nname = Bull\nversion = 2\nurl = https://example.org/releases\ntarget = Bull\n"
+			"[Bull]\nid = bull\nname = Bull\nversion = 2\nurl = https://example.org/releases\nfile = bull-test.zip\ntarget = Bull\n"
 			"[Both]\nid = both\nname = Both\nversion = 1 + 2\nunpack = combine\nparts = bug, bull\ntarget = Bug + Bull\nmodini = NoCustomAssets = 1\n";
 		const auto all = parseManifest(text);
 		const fs::path mods = root / "Combine";
@@ -269,7 +269,7 @@ target = Base Mod
 		check(throws([] { parseManifest("[a]\nid = a\nunpack = combine\ntarget = A\n"); }), "combine without parts refused");
 
 		const InstallResult notYet = install(all[2], all, mods, fetch);
-		check(!notYet.ok && notYet.message.find("Install a Zip") != std::string::npos, "Bull has no download yet: say how");
+		check(!notYet.ok && notYet.message.find("Choose a Zip File") != std::string::npos, "Bull has no download yet: say how");
 		check(isInstalled(all[0], mods), "but Bug, which it could download, is in");
 
 		writeFile(root / "bull.zip", bullZip);
@@ -296,11 +296,15 @@ target = Base Mod
 		writeFile(root / "picked" / "dl.zip", makeZip({ { "Fancy/Assets/y.xml", "y" }, { "Fancy/Readme.txt", "r" } }));
 		const InstallResult inside = installZip(root / "picked" / "dl.zip", all, root / "Picked");
 		check(inside.ok && fs::exists(root / "Picked" / "Fancy" / "Assets" / "y.xml"), "one folder at the top: its name");
+		writeFile(root / "picked" / "bull-test.zip", bullZip);
+		const InstallResult byName = installZip(root / "picked" / "bull-test.zip", all, root / "Picked");
+		check(byName.ok && byName.folder.filename() == "Bull", "a known mod without a checksum, by its file name");
+		check(isInstalled(all[1], root / "Picked"), "and installed as that mod");
 		writeFile(root / "picked" / "notamod.zip", makeZip({ { "readme.txt", "r" } }));
 		check(!installZip(root / "picked" / "notamod.zip", all, root / "Picked").ok, "no Assets: not a mod");
 
 		const auto folders = modFolders(root / "Picked");
-		check(folders.size() == 3, "three mod folders listed");
+		check(folders.size() == 4, "four mod folders listed");
 		check(!needs64BitCore(mods / "Bull", "libcore.dylib"), "a mod with this system's core");
 		check(needs64BitCore(mods / "Bull", "other.so"), "a mod with only the 32-bit core");
 		check(!needs64BitCore(mods / "Bug", "libcore.dylib"), "a mod with no core");

@@ -101,6 +101,7 @@ namespace oc4::mods
 			else if (key == "version") e.version = value;
 			else if (key == "platform") e.platform = value;
 			else if (key == "url") e.url = value;
+			else if (key == "file") e.file = value;
 			else if (key == "sha256")
 			{
 				e.sha256 = value;
@@ -248,6 +249,15 @@ namespace oc4::mods
 
 		std::string labelOf(const ModEntry& e) { return e.name.empty() ? e.section : e.name + " " + e.version; }
 
+		// The download's file name: `file`, else the url's last part if it is a .zip.
+		std::string fileName(const ModEntry& e)
+		{
+			if (!e.file.empty())
+				return e.file;
+			const std::string last = e.url.substr(e.url.find_last_of('/') + 1);
+			return last.ends_with(".zip") ? last : std::string();
+		}
+
 		// Copies a folder's files into another, over what is there (but for `skip`, at its top).
 		void copyInto(const fs::path& from, const fs::path& to, const std::vector<fs::path>& skip = {})
 		{
@@ -379,7 +389,8 @@ namespace oc4::mods
 			}
 			if (e.sha256.empty())
 			{
-				result.message = label + " is not in this build's download list: install its zip (Install a Zip), or use a release build";
+				result.message = label + " has no download in this build: choose its zip" + (fileName(e).empty() ? std::string() : " (" + fileName(e) + ")") +
+					" with Choose a Zip File..., then try again";
 				return result;
 			}
 			const fs::path downloads = modsRoot / ".downloads", archive = downloads / (e.id + "-" + e.platform + ".zip");
@@ -432,6 +443,9 @@ namespace oc4::mods
 		};
 		for (const ModEntry& e : forThisPlatform(all))
 			if (e.unpack == "zip" && e.sha256 == *sum)
+				return install(e, all, modsRoot, noDownloads, zip);
+		for (const ModEntry& e : forThisPlatform(all))
+			if (e.unpack == "zip" && e.sha256.empty() && !fileName(e).empty() && fileName(e) == zip.filename().string())
 				return install(e, all, modsRoot, noDownloads, zip);
 
 		ModEntry e;
