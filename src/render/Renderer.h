@@ -244,6 +244,9 @@ float distanceFog(float3 p)
 		void setMechLight(bool on) { m_mechLight = on; }
 		// Draws the blended items of this frame's instances, back to front, then the particles.
 		void endFrame();
+		// Draws now the particles queued so far, so that what is drawn next (the units) goes
+		// over them.
+		void drawParticlesNow();
 		// Draws now the blended items laid on the ground (rivers' water, roads) queued so far, back
 		// to front, so that what is drawn next (the sea's water) goes over them.
 		void drawGroundBlended();
@@ -455,6 +458,7 @@ float distanceFog(float3 p)
 			std::vector<scene::Vertex> vertices;
 		};
 		std::vector<ParticleDraw> m_particleDraws;
+		void flushParticles(bool blended);
 		std::shared_ptr<GpuBuffer> m_particleVb, m_overlayVb;
 		std::vector<std::vector<Affine>> m_deferredWorlds;
 		std::vector<scene::Material> m_deferredMaterials;

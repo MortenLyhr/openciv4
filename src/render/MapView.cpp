@@ -5805,6 +5805,9 @@ float4 PSWater(WaterOut i) : SV_Target
 			m->drawInstances(m->cities, frustum);
 		if (inset)
 			return;
+		// (the smoke and dust of the cities and improvements, before the units: a unit in an
+		// angry or sick city is not behind them, whatever way it is seen from)
+		m->renderer.drawParticlesNow();
 		m->drawGroundCircles(frustum);
 		m->drawYieldSymbols(frustum, options, true);
 		m->figureHits.clear();
