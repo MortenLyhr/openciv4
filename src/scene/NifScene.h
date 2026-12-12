@@ -167,6 +167,9 @@ namespace oc4::scene
 		// or a node over it: the original's ContourShader.fx adds the ground's height to its
 		// heights): a mine's ground patch, a resource's piles.
 		bool contour = false;
+		// "ContourGeometryUseZ": a thing with a height of its own standing on the terrain (a
+		// fence, a cabin), not a flat patch on it (a shadow, rubble).
+		bool contourUseZ = false;
 
 		// A forest piece: where its trees stand (its node's space), tree i (the red of its
 		// vertices' colour) at [i - 1]; not a number where there is none.

@@ -122,6 +122,7 @@ namespace oc4::scene
 			const NiStencilProperty* stencil = nullptr;
 			int materialOwner = -1, texturingOwner = -1;
 			bool contour = false; // under (or on) an object marked "ContourGeometry..."
+			bool contourUseZ = false; // ... "ContourGeometryUseZ"
 			const NiTextureEffect* envEffect = nullptr; // a node's environment map: on all under it
 
 			void apply(const File& f, const std::vector<Ref>& props, int node)
@@ -199,7 +200,10 @@ namespace oc4::scene
 				props.apply(m_file, obj->properties, m_nodeOf.at(ref));
 				for (const Ref e : obj->extraData)
 					if (const auto* s = m_file.get<NiStringExtraData>(e); s && s->value.starts_with("ContourGeometry"))
+					{
 						props.contour = true;
+						props.contourUseZ = s->value.starts_with("ContourGeometryUseZ");
+					}
 
 				if (const auto* ps = dynamic_cast<const NiParticleSystem*>(obj))
 				{
@@ -568,6 +572,7 @@ namespace oc4::scene
 				item.materialOwner = props.materialOwner;
 				item.texturingOwner = props.texturingOwner;
 				item.contour = props.contour;
+				item.contourUseZ = props.contour && props.contourUseZ;
 
 				const size_t n = data->vertices.size();
 				item.vertices.resize(n);

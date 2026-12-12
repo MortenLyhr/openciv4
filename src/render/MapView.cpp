@@ -668,7 +668,8 @@ float4 PSWater(WaterOut i) : SV_Target
 		bool embeddedMoves = false;              // ... which move or hide nodes, not only materials
 		std::vector<Affine> bindLocals, bindWorld;
 		std::vector<uint8_t> bindVisible;
-		// Its nodes laid on the terrain (scene::DrawItem::contour), if any: 1 per such node.
+		// Its nodes laid on the terrain (scene::DrawItem::contour), if any: 1 for a flat patch,
+		// 2 for a thing standing on it ("ContourGeometryUseZ").
 		std::vector<uint8_t> contourNodes;
 		// The node the pieces hang below; per node the piece it belongs to (itself above).
 		int spread = -1;
@@ -1627,7 +1628,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					if (item.contour && item.node >= 0)
 					{
 						lm.contourNodes.resize(lm.model.nodes.size(), 0);
-						lm.contourNodes[size_t(item.node)] = 1;
+						lm.contourNodes[size_t(item.node)] = item.contourUseZ ? 2 : 1;
 					}
 				lm.bounds = lm.model.bounds;
 				for (size_t i = 0; i < lm.model.nodes.size(); ++i)
@@ -4307,7 +4308,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					return;
 				std::vector<uint8_t> laid(visible.size(), 0);
 				for (size_t i = 0; i < laid.size() && i < lm.contourNodes.size(); ++i)
-					laid[i] = lm.contourNodes[i] ? visible[i] : 0;
+					laid[i] = lm.contourNodes[i] == 1 ? visible[i] : 0; // (the flat patches alone)
 				std::vector<Affine> lowered(world.begin(), world.end());
 				for (auto& w : lowered)
 					w.translation.z -= base;
@@ -4326,9 +4327,17 @@ float4 PSWater(WaterOut i) : SV_Target
 				renderer.draw(*lm.gpu, world, visible, materials, team, onGround);
 				return;
 			}
-			std::vector<uint8_t> standing(visible.begin(), visible.end()), laid(visible.size(), 0);
+			// The parts marked "ContourGeometryUseZ" (a forest preserve's cabin and fence) follow
+			// the terrain too but are things with a height: drawn here with their depth, not with
+			// the flat patches before everything. Seen in Wine (wine-improvements/
+			// imp-forest-preserve.png): the cabin's walls stand lit over its shadow patch; drawn
+			// with the patches, in the model's order, the shadow came over them, black.
+			std::vector<uint8_t> standing(visible.begin(), visible.end()), laid(visible.size(), 0), stood(visible.size(), 0);
+			bool anyStood = false;
 			for (size_t i = 0; i < standing.size() && i < lm.contourNodes.size(); ++i)
-				if (lm.contourNodes[i])
+				if (lm.contourNodes[i] == 2)
+					stood[i] = standing[i], standing[i] = 0, anyStood = anyStood || stood[i];
+				else if (lm.contourNodes[i])
 					laid[i] = standing[i], standing[i] = 0;
 			renderer.draw(*lm.gpu, world, standing, materials, team, false);
 			std::vector<Affine> lowered(world.begin(), world.end());
@@ -4336,6 +4345,8 @@ float4 PSWater(WaterOut i) : SV_Target
 				w.translation.z -= base;
 			if (!laidDrawn)
 				renderer.draw(*lm.gpu, lowered, laid, materials, team, true);
+			if (anyStood)
+				renderer.draw(*lm.gpu, lowered, stood, materials, team, true);
 		}
 
 		void drawEffects(const Instance& inst, std::span<const Affine> world, std::span<const uint8_t> visible)
