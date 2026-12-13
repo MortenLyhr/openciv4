@@ -109,6 +109,7 @@ extern char** environ;
 #endif
 
 #include <cctype>
+#include <cstdlib>
 #include <chrono>
 #include <format>
 #include <cstdio>
@@ -194,8 +195,10 @@ namespace
 
 	// Where Beyond the Sword is installed, when nothing says: the folder the game's installer
 	// records (Firaxis' registry key, INSTALLDIR its Beyond the Sword folder), else a Steam
-	// library that has it. A Civ4 root holds Assets and "Beyond the Sword".
-	fs::path findCiv4()
+	// library that has it, else a GOG install or a folder of games. A Civ4 root holds Assets
+	// and "Beyond the Sword". Wine prefixes (inside .app bundles, drive_c) are never searched.
+	// hint: set when Steam lists the game as installed but its folder holds no game files.
+	fs::path findCiv4(std::string& hint)
 	{
 		const auto isRoot = [](const fs::path& p) {
 			std::error_code ec;
@@ -219,12 +222,37 @@ namespace
 					if (isRoot(candidate))
 						return candidate;
 			}
+		// GOG's installer records its folder under its game ID (1760534591, from GOG's offline
+		// installer: innoextract --gog-game-id); the game files are in Civ4 inside it.
+		for (const wchar_t* key : { L"SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1760534591", L"SOFTWARE\\GOG.com\\Games\\1760534591" })
+			if (const std::wstring dir = readValue(HKEY_LOCAL_MACHINE, key, L"path"); !dir.empty())
+				for (const fs::path& candidate : { fs::path(dir), fs::path(dir) / "Civ4" })
+					if (isRoot(candidate))
+						return candidate;
 		// Steam: its own folder, then the libraries libraryfolders.vdf lists ("path" "D:\\SteamLibrary").
-		std::vector<fs::path> libraries;
+		std::vector<fs::path> steams, libraries;
 		if (const std::wstring steam = readValue(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath"); !steam.empty())
+			steams.push_back(fs::path(steam));
+		const char* homeEnv = std::getenv("HOME");
+		const fs::path home = homeEnv ? fs::path(homeEnv) : fs::path();
+#ifndef _WIN32
+		if (!home.empty())
 		{
-			libraries.push_back(fs::path(steam));
-			std::ifstream vdf(fs::path(steam) / "steamapps" / "libraryfolders.vdf");
+#ifdef __APPLE__
+			steams.push_back(home / "Library" / "Application Support" / "Steam");
+#else
+			// (Steam for Linux: its own link, the default folder, Flatpak, Snap)
+			steams.push_back(home / ".steam" / "steam");
+			steams.push_back(home / ".local" / "share" / "Steam");
+			steams.push_back(home / ".var" / "app" / "com.valvesoftware.Steam" / ".local" / "share" / "Steam");
+			steams.push_back(home / "snap" / "steam" / "common" / ".local" / "share" / "Steam");
+#endif
+		}
+#endif
+		for (const fs::path& steam : steams)
+		{
+			libraries.push_back(steam);
+			std::ifstream vdf(steam / "steamapps" / "libraryfolders.vdf");
 			for (std::string line; std::getline(vdf, line);)
 				if (const size_t key = line.find("\"path\""); key != std::string::npos)
 				{
@@ -244,6 +272,42 @@ namespace
 		for (const fs::path& library : libraries)
 			if (const fs::path p = library / "steamapps" / "common" / "Sid Meier's Civilization IV Beyond the Sword"; isRoot(p))
 				return p;
+		// Steam for macOS and Linux has no files for the game (app 8800): it marks it installed and
+		// leaves its folder empty (seen 2026-12-13 in Steam for Mac's content_log: "0 mounted depots").
+		std::error_code ec;
+		for (const fs::path& library : libraries)
+			if (fs::exists(library / "steamapps" / "appmanifest_8800.acf", ec))
+			{
+				hint = "Steam lists Beyond the Sword as installed in " + (library / "steamapps" / "common").string()
+					+ ", but no game files are there: Steam has the game for Windows only. Unpack GOG's offline installer with innoextract into ~/Games, where OpenCiv4 finds it";
+				break;
+			}
+		// A GOG install or a folder of games: each folder in these, and in it Civ4 (GOG's own
+		// layout) or game/Civ4 (GOG's offline installer unpacked by innoextract, seen 2026-12-13).
+		std::vector<fs::path> bases;
+#ifdef _WIN32
+		bases.push_back("C:\\GOG Games");
+#endif
+		if (!home.empty())
+			for (const char* name : { "Games", "GOG Games", "Applications" })
+				bases.push_back(home / name);
+#ifdef __APPLE__
+		bases.push_back("/Applications");
+#endif
+		for (const fs::path& base : bases)
+		{
+			if (!fs::is_directory(base, ec))
+				continue;
+			for (fs::directory_iterator it(base, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec))
+			{
+				const fs::path folder = it->path();
+				if (folder.extension() == ".app" || !it->is_directory(ec))
+					continue;
+				for (const fs::path& candidate : { folder, folder / "Civ4", folder / "game" / "Civ4" })
+					if (isRoot(candidate))
+						return candidate;
+			}
+		}
 		return {};
 	}
 
@@ -382,10 +446,11 @@ namespace
 		}
 		if (argc <= 1)
 			o.menu = true; // (started as a game is: its menu)
+		std::string hint;
 		if (o.civ4Root.empty())
-			o.civ4Root = findCiv4();
+			o.civ4Root = findCiv4(hint);
 		if (o.civ4Root.empty() && o.installMod.empty())
-			throw std::runtime_error("Beyond the Sword not found: pass --civ4 <folder with Assets, Warlords, Beyond the Sword> or set OC4_CIV4_DIR");
+			throw std::runtime_error("Beyond the Sword not found: pass --civ4 <folder with Assets, Warlords, Beyond the Sword> or set OC4_CIV4_DIR" + (hint.empty() ? std::string() : ". " + hint));
 		// The engine works in the Beyond the Sword folder: resolve command line paths first.
 		for (fs::path* p : { &o.civ4Root, &o.pythonHome, &o.logDir, &o.probeSave, &o.load, &o.save, &o.exec, &o.execFirst, &o.profileOut, &o.screenshot })
 			if (!p->empty())
