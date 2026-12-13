@@ -59,7 +59,7 @@ Copy-Item "$python\DLLs\sqlite3.dll" "$py\DLLs"
 Copy-Item "$python\LICENSE.txt" "$py\LICENSE.txt"
 
 # Velopack's library, in a build that updates itself (OC4_VELOPACK_DIR); the release's mod list
-if (Test-Path "$bin\velopack_libc_win_x64_msvc.dll") { Copy-Item "$bin\velopack_libc_win_x64_msvc.dll" $stage }
+if (Test-Path "$bin\velopack_libc.dll") { Copy-Item "$bin\velopack_libc.dll" $stage }
 if (Test-Path "$root\$Out\mods.ini") { Copy-Item "$root\$Out\mods.ini" $stage }
 
 # The launchers and the readme; for testing ported game cores, the export check

@@ -368,7 +368,9 @@ if(OC4_VELOPACK_DIR)
 		# (the DLL: the static library would bring the Rust runtime's system libraries along)
 		target_link_libraries(oc4core PRIVATE "${OC4_VELOPACK_DIR}/lib/velopack_libc_win_x64_msvc.dll.lib")
 		add_custom_command(TARGET oc4core POST_BUILD
-			COMMAND ${CMAKE_COMMAND} -E copy_if_different "${OC4_VELOPACK_DIR}/lib/velopack_libc_win_x64_msvc.dll" "$<TARGET_FILE_DIR:oc4core>")
+			COMMAND ${CMAKE_COMMAND} -E copy_if_different "${OC4_VELOPACK_DIR}/lib/velopack_libc_win_x64_msvc.dll" "$<TARGET_FILE_DIR:oc4core>/velopack_libc.dll")
+		# (under the name its import library gives: velopack_libc.dll; the release zip calls the file
+		# velopack_libc_win_x64_msvc.dll, and an installed oc4core.exe did not start without it)
 	elseif(APPLE)
 		target_link_libraries(oc4core PRIVATE "${OC4_VELOPACK_DIR}/lib-static/velopack_libc_osx_${OC4_ARCH}_gnu.a"
 			"-framework CoreFoundation" "-framework Security" "-framework SystemConfiguration" "-framework IOKit")
