@@ -3,7 +3,9 @@ name: build
 on:
   push:
     branches: [master]
-    tags: ["v*"]
+    # (not the fork's unofficial release tags: release.yml builds and tests those itself, and two macOS
+    # jobs at once were both turned away for runner capacity, 2026-12-13)
+    tags: ["v*", "!v*-unofficial*"]
   pull_request:
   workflow_dispatch:
 
