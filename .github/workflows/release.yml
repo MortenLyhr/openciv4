@@ -23,6 +23,11 @@ on:
         description: "BULL-x64's branch, tag or commit to build"
         required: false
         default: "x64"
+      publish:
+        description: "Publish the GitHub pre-release (off: the packages stay this run's artifacts)"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -179,10 +184,10 @@ jobs:
           $ErrorActionPreference = "Stop"
           tools\make-demo.ps1 -Mod vanilla -Version $env:VERSION -Out build\dist -NoZip
           dotnet tool install -g vpk --version $env:VPK_VERSION
-          vpk download github --repoUrl "${{ needs.version.outputs.feed }}" --pre --channel win -o build\releases --token "${{ secrets.GITHUB_TOKEN }}"
+          vpk download github --repoUrl "${{ needs.version.outputs.feed }}" --pre --channel win-beta -o build\releases --token "${{ secrets.GITHUB_TOKEN }}"
           if ($LASTEXITCODE -ne 0) { Write-Host "no earlier release to make a delta from" }
           vpk pack -u OpenCiv4 -v $env:VERSION -p "build\dist\openciv4-demo-vanilla-$env:VERSION" -e oc4core.exe `
-            --packTitle OpenCiv4 --icon apps\oc4core\openciv4.ico --channel win -o build\releases
+            --packTitle OpenCiv4 --icon apps\oc4core\openciv4.ico --channel win-beta -o build\releases
           if ($LASTEXITCODE -ne 0) { throw "vpk pack failed" }
 
       - uses: actions/upload-artifact@v4
@@ -315,11 +320,11 @@ jobs:
           FFMPEG_LICENSE=$HOME/ffmpeg-mac/LICENSE.txt tools/package/make-macos-app.sh build/macos build/dist "$VERSION"
           dotnet tool install -g vpk --version "$VPK_VERSION"
           export PATH="$PATH:$HOME/.dotnet/tools"
-          vpk download github --repoUrl "${{ needs.version.outputs.feed }}" --pre --channel osx -o build/releases --token "${{ secrets.GITHUB_TOKEN }}" \
+          vpk download github --repoUrl "${{ needs.version.outputs.feed }}" --pre --channel osx-beta -o build/releases --token "${{ secrets.GITHUB_TOKEN }}" \
             || echo "no earlier release to make a delta from"
           # (signed ad hoc by vpk after it adds its updater; not notarized: see the release notes)
           vpk pack -u OpenCiv4 -v "$VERSION" -p build/dist/OpenCiv4.app --mainExe oc4core --packTitle OpenCiv4 --runtime osx-arm64 \
-            --signAppIdentity - --signEntitlements tools/package/macos-entitlements.plist --channel osx -o build/releases
+            --signAppIdentity - --signEntitlements tools/package/macos-entitlements.plist --channel osx-beta -o build/releases
 
       - uses: actions/upload-artifact@v4
         with:
@@ -342,7 +347,7 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang ninja-build patchelf zip libssl-dev libfuse2t64 \
+          sudo apt-get install -y --no-install-recommends clang clang-tools ninja-build patchelf zip libssl-dev libfuse2t64 \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev \
             libwayland-dev wayland-protocols libdecor-0-dev libegl-dev libdrm-dev libgbm-dev libvulkan-dev \
             libasound2-dev libpulse-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev \
@@ -426,10 +431,10 @@ jobs:
           tools/package/make-linux-dir.sh build/linux build/dist "$HOME/.pyenv/versions/2.7.18" "$PWD/external/ffmpeg-8.1-linux"
           dotnet tool install -g vpk --version "$VPK_VERSION"
           export PATH="$PATH:$HOME/.dotnet/tools"
-          vpk download github --repoUrl "${{ needs.version.outputs.feed }}" --pre --channel linux -o build/releases --token "${{ secrets.GITHUB_TOKEN }}" \
+          vpk download github --repoUrl "${{ needs.version.outputs.feed }}" --pre --channel linux-beta -o build/releases --token "${{ secrets.GITHUB_TOKEN }}" \
             || echo "no earlier release to make a delta from"
           vpk pack -u OpenCiv4 -v "$VERSION" -p build/dist/OpenCiv4 -e oc4core --packTitle OpenCiv4 --icon build/dist/openciv4.png \
-            --runtime linux-x64 --channel linux -o build/releases
+            --runtime linux-x64 --channel linux-beta -o build/releases
 
       - uses: actions/upload-artifact@v4
         with:
@@ -439,6 +444,8 @@ jobs:
             build/dist/bull-x64-*.zip
 
   publish:
+    # (a pushed tag publishes; a run by hand only with its publish box ticked)
+    if: github.ref_type == 'tag' || inputs.publish
     needs: [version, windows-x64, macos-arm64, linux-x64]
     runs-on: ubuntu-24.04
     permissions:
@@ -463,7 +470,7 @@ jobs:
           set -euo pipefail
           dotnet tool install -g vpk --version "$VPK_VERSION"
           export PATH="$PATH:$HOME/.dotnet/tools"
-          for pair in windows-x64:win macos-arm64:osx linux-x64:linux; do
+          for pair in windows-x64:win-beta macos-arm64:osx-beta linux-x64:linux-beta; do
             dir="artifacts/release-${pair%%:*}/releases"
             vpk upload github -o "$dir" --channel "${pair##*:}" --repoUrl "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --token "$GH_TOKEN" \
               --publish --pre --merge --releaseName "OpenCiv4 $VERSION (unofficial build)" --tag "$TAG" --targetCommitish "$GITHUB_SHA"
