@@ -466,7 +466,11 @@ namespace oc4::render
 					a = look->textAlpha[st];
 					o.setShadow(look->shadow[st], look->shadowAlpha[st]);
 				}
-				if (it.kind == Kind::Button && it.texture.empty())
+				// (a button narrower than its text shows none: seen in Wine, the Hall of Fame's replay
+				// buttons, 10 wide and named after the game's leader, show only their stone)
+				if (it.kind == Kind::Button && w > 0 && o.richWidth(text, size, false) > w)
+					;
+				else if (it.kind == Kind::Button && it.texture.empty())
 					o.richText(text, (x0 + x1) / 2, ty, size, false, colour, a, Overlay::Align::Center);
 				else
 					o.richText(text, tx, ty, size, false, colour, a);
