@@ -1,8 +1,9 @@
 # Packs a demo of openciv4 for one mod or the unmodded game: the engine, the game core rebuilt as
 # 64-bit, Python 2.7 and the runtimes they need, launchers and a readme. No game or mod assets: the
 # player has Beyond the Sword and the mod installed.
-#   tools\make-demo.ps1 [-Mod vanilla|and2|com] [-Out build\dist] [-Build build\Release]
-param([string]$Mod = "and2", [string]$Out = "build\dist", [string]$Version = "", [string]$Build = "build\Release")
+#   tools\make-demo.ps1 [-Mod vanilla|and2|com] [-Out build\dist] [-Build build\Release] [-NoZip]
+# -NoZip leaves the folder unzipped (the release workflow packs it with Velopack instead).
+param([string]$Mod = "and2", [string]$Out = "build\dist", [string]$Version = "", [string]$Build = "build\Release", [switch]$NoZip)
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $bin = if ($Mod -eq "vanilla") { Join-Path $root "$Build\bin" } else { Join-Path $root "$Build\mods\$Mod" }
@@ -57,6 +58,10 @@ Get-ChildItem "$python\DLLs" -Filter *.pyd | Where-Object { $_.Name -notmatch "t
 Copy-Item "$python\DLLs\sqlite3.dll" "$py\DLLs"
 Copy-Item "$python\LICENSE.txt" "$py\LICENSE.txt"
 
+# Velopack's library, in a build that updates itself (OC4_VELOPACK_DIR); the release's mod list
+if (Test-Path "$bin\velopack_libc_win_x64_msvc.dll") { Copy-Item "$bin\velopack_libc_win_x64_msvc.dll" $stage }
+if (Test-Path "$root\$Out\mods.ini") { Copy-Item "$root\$Out\mods.ini" $stage }
+
 # The launchers and the readme; for testing ported game cores, the export check
 Copy-Item "$root\tools\demo\$Mod\*" $stage
 if ($Mod -eq "vanilla") {
@@ -64,6 +69,7 @@ if ($Mod -eq "vanilla") {
 	Copy-Item "$root\gamecore\tools\check-exports.ps1" "$stage\tools"
 }
 
+if ($NoZip) { "{0}: {1:N1} MB" -f $stage, ((Get-ChildItem -Recurse $stage | Measure-Object Length -Sum).Sum / 1MB); return }
 $zip = Join-Path $root "$Out\$name.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }
 # (Windows' tar: Compress-Archive of Windows PowerShell writes backslashes into the zip's paths)
