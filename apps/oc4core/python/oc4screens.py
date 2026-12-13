@@ -121,7 +121,7 @@ class _Widget(object):
 		'bars', 'lists', 'columns', 'rows', 'headers', 'iconw', 'iconh', 'items', 'selected', 'color', 'size', 'defw', 'defh', 'points',
 		'offset', 'extent', 'picked', 'hoffset', 'hextent', 'cells', 'sort', 'inset', 'maxChars',
 		'allowed', 'minimum', 'maximum', 'value', 'upright', 'fill', 'grow', 'grid', 'helpWidget',
-		'selectable', 'rowHeight', 'hoverLight')
+		'selectable', 'rowHeight', 'hoverLight', 'password')
 
 	def __init__(self, name, kind):
 		self.name = name
@@ -154,6 +154,7 @@ class _Widget(object):
 		self.maxChars = 0      # an edit box's: at most this many characters (0: any)
 		self.allowed = None    # ... and only these (None: any)
 		self.minimum, self.maximum, self.value, self.upright, self.fill = 0, 0, 0, False, '' # a slider's stops, where it is, its fill's side
+		self.password = False
 		self.bars = None       # stacked bars: [[percent, (r, g, b, a)], ...]
 		self.lists = None      # multi lists: [[(texture, wt, d1, d2, option, disabledTexture), ...], ...]
 		self.columns = None    # tables: [[header, width, right], ...]
@@ -1368,6 +1369,11 @@ class CyGInterfaceScreen(object):
 		w = self._s.get(szName)
 		return w.text if w is not None else u''
 
+	def setEditBoxPassword(self, szName):
+		w = self._s.get(szName)
+		if w is not None and w.kind == 'edit':
+			_set(w, 'password', True)
+
 	def setEditBoxMaxCharCount(self, szName, iMaxCharCount=0, *args):
 		w = self._s.get(szName)
 		if w is not None:
@@ -1934,7 +1940,7 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 	flags = w.flags
 	if kind == 'text' and w.mode == 'rel':
 		flags = (flags & ~(_FONT_CENTER | _FONT_RIGHT)) | _FONT_LEFT
-	text = w.text
+	text = u'*' * len(w.text) if kind == 'edit' and w.password else w.text
 	if kind == 'edit' and _editFocus[0] == (s.id, w.name):
 		text = text + u'|' # (the caret: typed into)
 	title = _title(w)
