@@ -1709,7 +1709,7 @@ if _walls:
 		// column's help, the religion screen and BUG's unit list theirs). The widget is known by
 		// its screen, name and part: a script that redraws on it (new widgets, the same name) hears
 		// it once. Only the game's screens (not the host's menu, options, turn log or talks).
-		constexpr int kMoveOn = 4, kMoveOff = 5;
+		constexpr int kMoveOn = 3, kMoveOff = 2; // NotifyCode in oc4engine.py (#181)
 		const int hovered = m_menu ? -1 : window.uiHovered();
 		std::optional<Item> now;
 		if (hovered >= 0 && size_t(hovered) < m_items.size())
@@ -1791,7 +1791,7 @@ if _walls:
 				// A slider: set to the stop nearest the mouse (pressed or dragged there); its script hears
 				// NOTIFY_SLIDER_NEWSTOP with the stop when it changes. No sound: the original's sliders
 				// make none.
-				constexpr int kSliderNewStop = 18;
+				constexpr int kSliderNewStop = 17; // NotifyCode in oc4engine.py (#181)
 				screens.attr("closeDropdown")();
 				if (right)
 					return;

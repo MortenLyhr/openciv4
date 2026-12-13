@@ -1825,7 +1825,7 @@ def handleInput(args):
 	elif n.kind == 'button' and notify == 0:
 		_call(n, n.callback[2] if n.callback else n.name)
 		_schedule()
-	elif n.kind in ('hslider', 'vslider') and notify == 18:
+	elif n.kind in ('hslider', 'vslider') and notify == 17: # NOTIFY_SLIDER_NEWSTOP (#181)
 		# (NOTIFY_SLIDER_NEWSTOP: the slider pressed or dragged to another stop; it shows it already)
 		n.value = int(data)
 		_call(n, (int(data), n.callback[2] if n.callback else n.name))
