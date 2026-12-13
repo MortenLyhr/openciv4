@@ -68,6 +68,12 @@ namespace oc4::host
 		SharedAutoSaveSettings autoSave;
 		// At most this many frames a second (the ini's SetMaxFrameRate; 0: as many as the display shows).
 		std::atomic<int> maxFrameRate = 0;
+		// The game's replay, asked for by the replay screen at the game's end (the original's
+		// CvScreensInterface.showReplay calls CyGame::saveReplay): the game core's CvReplayInfo,
+		// in its own bytes (CvReplayInfo::write), as a file in this folder. The Hall of Fame reads
+		// them back (Utility::loadReplays).
+		void SaveReplay(PlayerTypes ePlayer) override;
+		std::filesystem::path replays;
 
 		// The map's display the game's controls switch (Ctrl+R, the unit icons, Ctrl+T): the
 		// window shows them so.
@@ -550,6 +556,9 @@ namespace oc4::host
 		void uninitGlobals() override {}
 
 		bool isGameInitializing() override { return m_gameInitializing; }
+		// The Hall of Fame's games (CvHallOfFameInfo::loadReplays): every replay in the engine's
+		// replays folder that the game core can read.
+		int loadReplays(std::vector<CvReplayInfo*>& listReplays) override;
 		void setGameActive(bool active) { m_gameActive = active; }
 		// The game is over and the program goes on to the main menu or another game in the same
 		// process, as the original does: what the host kept of this one goes. (The game core's
