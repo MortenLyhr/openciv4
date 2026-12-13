@@ -14,8 +14,13 @@
 #include "CvInitCore.h"
 #include "CvMessageData.h"
 #include "CvPlayerAI.h"
+#include "CvReplayInfo.h"
+#include "CvGameTextMgr.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cstring>
+#include <fstream>
 #include <cstdio>
 #include <ctime>
 #include <set>
@@ -532,4 +537,97 @@ namespace oc4::host
 	{
 		std::fprintf(stderr, "[oc4core] %s: %s\n", szCaption ? szCaption : "Message", szText ? szText : "");
 	}
+
+	namespace
+	{
+		constexpr const wchar_t* kReplayExtension = L".CivBeyondSwordReplay";
+	}
+
+	void Engine::SaveReplay(PlayerTypes ePlayer)
+	{
+		if (replays.empty())
+			return;
+		try
+		{
+			CvReplayInfo info;
+			info.createInfo(ePlayer);
+			MemoryStream data;
+			info.write(data);
+
+			// Named as the original names them (seen in its Replays folder: crossover_BC-4000_2):
+			// the leader's name, the game's date as saves give it, and how many replays the folder
+			// had before (_0, _1, _2 in the order they were written).
+			CvGame& game = GC.getGameINLINE();
+			CvWString date;
+			CvGameTextMgr::GetInstance().setYearStr(date, game.getGameTurn(), true, game.getCalendar(), GC.getDefineINT("START_YEAR"), game.getGameSpeedType());
+			std::error_code ec;
+			std::filesystem::create_directories(replays, ec);
+			int count = 0;
+			for (const auto& e : std::filesystem::directory_iterator(replays, ec))
+				if (e.path().extension() == kReplayExtension)
+					++count;
+			std::string stem = gameText(info.getLeaderName().c_str()) + "_" + gameText(date.c_str());
+			for (char& c : stem)
+				if (c && std::strchr("\\/:*?\"<>|", c))
+					c = '_';
+			std::filesystem::path file;
+			for (int n = count;; ++n)
+				if (file = replays / std::filesystem::path(std::u8string(stem.begin(), stem.end()) + u8"_" + std::u8string(reinterpret_cast<const char8_t*>(std::to_string(n).c_str())) + u8".CivBeyondSwordReplay");
+					!std::filesystem::exists(file, ec))
+					break;
+			std::ofstream out(file, std::ios::binary | std::ios::trunc);
+			out.write(reinterpret_cast<const char*>(data.data().data()), std::streamsize(data.data().size()));
+			std::printf("  replay saved %s\n", utf8Path(file).c_str());
+		}
+		catch (const std::exception& e)
+		{
+			std::printf("  saving the replay failed: %s\n", e.what());
+		}
+	}
+
+	int Utility::loadReplays(std::vector<CvReplayInfo*>& listReplays)
+	{
+		std::error_code ec;
+		std::vector<std::filesystem::path> files;
+		for (const auto& e : std::filesystem::directory_iterator(m_engine.replays, ec))
+			if (e.path().extension() == kReplayExtension)
+				files.push_back(e.path());
+		std::sort(files.begin(), files.end());
+		for (std::filesystem::path file : files)
+		{
+			MemoryStream data(readWholeFile(file));
+			// (the list's owner, CvHallOfFameInfo, deletes them with the game core's operator
+			// delete, which frees through newMem's malloc)
+			CvReplayInfo* info = new (std::malloc(sizeof(CvReplayInfo))) CvReplayInfo();
+			bool ok = false;
+			try
+			{
+				ok = info->read(data);
+			}
+			catch (...)
+			{
+			}
+			// Only the games of the mod played now (none: the game itself), as the original lists
+			// them: seen in Wine, the plain game's Hall of Fame left out three replays whose mod is
+			// Mods\BUFFY-3.19.005\ and listed one with none. (Compared without case, '/' as '\'.)
+			const auto modKey = [](std::string m) {
+				for (char& c : m)
+					c = c == '/' ? '\\' : char(std::tolower(static_cast<unsigned char>(c)));
+				return m;
+			};
+			if (ok && modKey(info->getModName()) != modKey(getModName(true)))
+				ok = false, file.clear();
+			if (ok)
+				listReplays.push_back(info);
+			else
+			{
+				info->~CvReplayInfo();
+				std::free(info);
+				if (!file.empty())
+					std::printf("  not a replay this game reads: %s\n", utf8Path(file).c_str());
+			}
+		}
+		return int(listReplays.size());
+	}
+
 }

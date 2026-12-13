@@ -59,6 +59,12 @@ namespace oc4::host
 				onAutoSave(bInitial);
 		}
 		std::function<void(bool initial)> onAutoSave;
+		// The game's replay, asked for by the replay screen at the game's end (the original's
+		// CvScreensInterface.showReplay calls CyGame::saveReplay): the game core's CvReplayInfo,
+		// in its own bytes (CvReplayInfo::write), as a file in this folder. The Hall of Fame reads
+		// them back (Utility::loadReplays).
+		void SaveReplay(PlayerTypes ePlayer) override;
+		std::filesystem::path replays;
 
 		// The map's display the game's controls switch (Ctrl+R, the unit icons, Ctrl+T): the
 		// window shows them so.
@@ -426,6 +432,9 @@ namespace oc4::host
 		void uninitGlobals() override {}
 
 		bool isGameInitializing() override { return m_gameInitializing; }
+		// The Hall of Fame's games (CvHallOfFameInfo::loadReplays): every replay in the engine's
+		// replays folder that the game core can read.
+		int loadReplays(std::vector<CvReplayInfo*>& listReplays) override;
 		void setGameActive(bool active) { m_gameActive = active; }
 		void setGameInitializing(bool initializing) { m_gameInitializing = initializing; }
 
