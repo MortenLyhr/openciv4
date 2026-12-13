@@ -15,14 +15,20 @@ You need Civilization IV: Beyond the Sword (3.19) installed: these builds carry 
 check the app: open it once with right-click → Open, or System Settings → Privacy & Security →
 "Open Anyway".
 
-**Finding the game.** On Windows the game is found by itself (its registry key, or Steam). On macOS
-and Linux, not yet: start the program with the game's folder, the one with `Assets`, `Warlords` and
-`Beyond the Sword`:
+**Finding the game.** It is found by itself on all three systems: a Steam install (its libraries,
+the Windows files on macOS and Linux: see the guide), a GOG install (its registry key on Windows; on
+macOS and Linux a copy unpacked with innoextract in ~/Games or ~/GOG Games), or the CD's registry key.
+Otherwise start it with the game's folder, the one with `Assets`, `Warlords` and `Beyond the Sword`:
 
     /Applications/OpenCiv4.app/Contents/MacOS/oc4core --civ4 "<Beyond the Sword folder>" --menu
     ./OpenCiv4.AppImage --civ4 "<Beyond the Sword folder>" --menu
 
 or set `OC4_CIV4_DIR` to it.
+
+**What is in it.** OpenCiv4's master plus open pull requests that are not merged yet: those of
+MortenLyhr, and #181, #159, #160, #162, #163, #196, #197, #53, #55 and #40 of others (as on the
+branch this was built from: https://github.com/{REPO}/tree/beta). Saves keep the original game's
+format: a save from either game loads in the other.
 
 **Updates.** `oc4core --update` installs a newer release of this build, if there is one.
 
@@ -31,8 +37,9 @@ GPL-2.0, its source at that link) install from the menu's "Load a Mod" page in b
 BUG itself is downloaded from its own site when you ask, not carried here.
 
 **Known gaps.**
-- Only the macOS build has been played before release. The Windows and Linux builds pass the
-  tests but have not been played by whoever made this release: please say how they do.
+- Played before release on macOS (Apple Silicon) and Windows (from the zip, with Steam and GOG
+  copies). The Linux build passes the tests and ran on a VM without a GPU, not played.
 - BULL-x64 has been played on macOS only.
+- Left out: the Custom Game layout (#161) and the PitBoss server draft (#29).
 
 Version {VERSION}.
