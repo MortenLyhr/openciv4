@@ -330,6 +330,8 @@ jobs:
           # (signed ad hoc by vpk after it adds its updater; not notarized: see the release notes)
           vpk pack -u OpenCiv4 -v "$VERSION" -p build/dist/OpenCiv4.app --mainExe oc4core --packTitle OpenCiv4 --runtime osx-arm64 \
             --signAppIdentity - --signEntitlements tools/package/macos.entitlements --channel osx-beta -o build/releases
+          # (the installer then does not start the game: macOS called that "running in the background")
+          tools/package/pkg-no-autostart.sh build/releases/OpenCiv4-osx-beta-Setup.pkg
 
       - uses: actions/upload-artifact@v4
         with:

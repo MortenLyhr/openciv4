@@ -18,7 +18,8 @@ from: no need to download them.
 
 **Not signed.** Windows SmartScreen warns ("More info", then "Run anyway"). macOS says it cannot
 check the app: open it once with right-click → Open, or System Settings → Privacy & Security →
-"Open Anyway".
+"Open Anyway". The Mac installer does not start the game: start it from Applications or
+Launchpad.
 
 **Finding the game.** It is found by itself on all three systems: a Steam install (its libraries,
 the Windows files on macOS and Linux: see the guide), a GOG install (its registry key on Windows; on
