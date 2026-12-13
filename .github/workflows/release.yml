@@ -449,8 +449,11 @@ jobs:
             build/dist/bull-x64-*.zip
 
   publish:
-    # (a pushed tag publishes; a run by hand only with its publish box ticked)
-    if: github.ref_type == 'tag' || inputs.publish
+    # (a pushed tag publishes; a run by hand only with its publish box ticked. Windows and Linux must
+    # have packed; a macOS job GitHub had no runner for is left out of the release, and its notes say so)
+    if: >-
+      always() && (github.ref_type == 'tag' || inputs.publish) &&
+      needs.version.result == 'success' && needs.windows-x64.result == 'success' && needs.linux-x64.result == 'success'
     needs: [version, windows-x64, macos-arm64, linux-x64]
     runs-on: ubuntu-24.04
     permissions:
@@ -477,6 +480,7 @@ jobs:
           export PATH="$PATH:$HOME/.dotnet/tools"
           for pair in windows-x64:win-beta macos-arm64:osx-beta linux-x64:linux-beta; do
             dir="artifacts/release-${pair%%:*}/releases"
+            if [ ! -d "$dir" ]; then echo "no ${pair%%:*} packages in this run: left out"; continue; fi
             vpk upload github -o "$dir" --channel "${pair##*:}" --repoUrl "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --token "$GH_TOKEN" \
               --publish --pre --merge --releaseName "OpenCiv4 $VERSION (unofficial build)" --tag "$TAG" --targetCommitish "$GITHUB_SHA"
           done
@@ -488,7 +492,11 @@ jobs:
           set -euo pipefail
           sed -e "s|{VERSION}|$VERSION|g" -e "s|{COMMIT}|$GITHUB_SHA|g" -e "s|{REPO}|$GITHUB_REPOSITORY|g" \
             tools/package/release-notes.md > notes.md
+          if [ ! -d artifacts/release-macos-arm64 ]; then
+            echo "- No macOS package in this release: GitHub had no macOS runner for its build. A later release adds it." >> notes.md
+          fi
           for os in windows-x64 macos-arm64 linux-x64; do
+            [ -d artifacts/release-$os ] || continue
             if ! ls artifacts/release-$os/dist/bull-x64-*.zip >/dev/null 2>&1; then
               echo "- BULL-x64's game core did not build for $os in this release." >> notes.md
             fi
