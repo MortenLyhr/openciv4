@@ -28,7 +28,9 @@ or set `OC4_CIV4_DIR` to it.
 **What is in it.** OpenCiv4's master plus open pull requests that are not merged yet: those of
 MortenLyhr, and #181, #159, #160, #162, #163, #196, #197, #53, #55 and #40 of others (as on the
 branch this was built from: https://github.com/{REPO}/tree/beta). Saves keep the original game's
-format: a save from either game loads in the other.
+format, and the original game's saves load in OpenCiv4 (not yet a map with signs on it). The
+original game does not load OpenCiv4's saves: it checks a checksum OpenCiv4 cannot write. To move
+a game from OpenCiv4 to the original, save it as a WorldBuilder save; the original loads those.
 
 **Updates.** `oc4core --update` installs a newer release of this build, if there is one.
 
