@@ -10,6 +10,9 @@ name: release
 on:
   push:
     tags: ["v*-unofficial*"]
+    # (a test run that publishes nothing: push to release-test; a fork's own workflow_dispatch
+    # needs this file on its default branch first)
+    branches: [release-test]
   workflow_dispatch:
     inputs:
       version:
@@ -53,7 +56,9 @@ jobs:
           INPUT_FEED: ${{ inputs.feed }}
           INPUT_BULL_REF: ${{ inputs.bull_ref }}
         run: |
-          if [ "$GITHUB_REF_TYPE" = tag ]; then version="${GITHUB_REF_NAME#v}"; else version="$INPUT_VERSION"; fi
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version="${GITHUB_REF_NAME#v}"
+          elif [ "$GITHUB_EVENT_NAME" = push ]; then version="0.5.0-unofficial.test.$GITHUB_RUN_NUMBER"
+          else version="$INPUT_VERSION"; fi
           echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || { echo "not a SemVer 2 version: $version"; exit 1; }
           feed="${INPUT_FEED:-$GITHUB_SERVER_URL/$GITHUB_REPOSITORY}"
           echo "$feed" | grep -Eq '^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' || { echo "not a GitHub repository: $feed"; exit 1; }
