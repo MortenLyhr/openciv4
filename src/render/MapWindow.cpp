@@ -2017,9 +2017,10 @@ namespace oc4::render
 				return;
 			if (mapShown)
 			{
-				view->drawOverlay(*overlay);
 				drawMarks();
 				drawLayers();
+				// Keep city banners legible over yield icons and resource pins (#162).
+				view->drawOverlay(*overlay);
 				drawPath();
 			}
 			if (ui.active())
