@@ -279,7 +279,7 @@ namespace
 			if (fs::exists(library / "steamapps" / "appmanifest_8800.acf", ec))
 			{
 				hint = "Steam lists Beyond the Sword as installed in " + (library / "steamapps" / "common").string()
-					+ ", but no game files are there: Steam has the game for Windows only. Unpack GOG's offline installer with innoextract into ~/Games, where OpenCiv4 finds it";
+					+ ", but no game files are there: Steam has the game for Windows only. Download its Windows files there with steamcmd (+@sSteamCmdForcePlatformType windows +force_install_dir <that folder>/\"Sid Meier's Civilization IV Beyond the Sword\" +login <account> +app_update 8800 validate), or unpack GOG's offline installer with innoextract into ~/Games";
 				break;
 			}
 		// A GOG install or a folder of games: each folder in these, and in it Civ4 (GOG's own
