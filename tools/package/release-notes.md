@@ -5,11 +5,16 @@ not upstream.
 
 You need Civilization IV: Beyond the Sword (3.19) installed: these builds carry no game files.
 
-| System | Install | Or unpack and run |
+**Which file to download** (under Assets):
+
+| System | Install (updates itself) | Or unpack and run |
 | --- | --- | --- |
-| Windows 10/11, 64-bit | `OpenCiv4-win-Setup.exe` | `OpenCiv4-win-Portable.zip` |
-| macOS 13+, Apple Silicon | `OpenCiv4-osx-Setup.pkg` | `OpenCiv4-osx-Portable.zip` |
-| Linux x86-64 (glibc 2.39+, Vulkan) | — | `OpenCiv4.AppImage` (make it executable) |
+| Windows 10/11, 64-bit | `OpenCiv4-win-beta-Setup.exe` | `OpenCiv4-win-beta-Portable.zip` |
+| macOS 13+, Apple Silicon | `OpenCiv4-osx-beta-Setup.pkg` | `OpenCiv4-osx-beta-Portable.zip` |
+| Linux x86-64 (glibc 2.39+, Vulkan) | — | `OpenCiv4-linux-beta.AppImage` (make it executable) |
+
+The other files (`.nupkg`, `releases.*.json`, `bull-x64-*.zip`) are what installed copies update
+from: no need to download them.
 
 **Not signed.** Windows SmartScreen warns ("More info", then "Run anyway"). macOS says it cannot
 check the app: open it once with right-click → Open, or System Settings → Privacy & Security →
@@ -32,7 +37,7 @@ format, and the original game's saves load in OpenCiv4 (not yet a map with signs
 original game does not load OpenCiv4's saves: it checks a checksum OpenCiv4 cannot write. To move
 a game from OpenCiv4 to the original, save it as a WorldBuilder save; the original loads those.
 
-**Updates.** `oc4core --update` installs a newer release of this build, if there is one.
+**Updates.** An installed copy's main menu says when a newer release is out, with Update and Restart. (`oc4core --update` does the same from the command line.)
 
 **Mods.** BUG 4.4 and BULL-x64's game core (built here from https://github.com/MortenLyhr/BULL-x64,
 GPL-2.0, its source at that link) install from the menu's "Load a Mod" page in builds that have it.
