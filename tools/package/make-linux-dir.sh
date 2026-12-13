@@ -28,13 +28,16 @@ if [ -n "$FFMPEG" ]; then
 	cp "$FFMPEG/LICENSE.txt" "$DIR/FFmpeg-LICENSE.txt" 2>/dev/null || true
 fi
 
+# (once each, writable: pyenv's libpython2.7 is read-only, and patchelf changes the copies below)
+bring() { [ -e "$DIR/$(basename "$1")" ] || { cp -L "$1" "$DIR/" && chmod u+w "$DIR/$(basename "$1")"; }; }
+
 # Every library the engine and the game core load from the build machine's own folders (Python's,
 # FFmpeg's) beside them; then each looks beside itself first.
 LIBPATH="$PY/lib${FFMPEG:+:$FFMPEG/lib}"
 for f in "$DIR/oc4core" "$DIR"/libCvGameCoreDLL-*.so; do
 	LD_LIBRARY_PATH="$LIBPATH" ldd "$f" | awk '/=> \// { print $3 }' | while read -r lib; do
 		case "$lib" in
-			"$PY"/*|"${FFMPEG:-/nonexistent}"/*) cp -L "$lib" "$DIR/" ;;
+			"$PY"/*|"${FFMPEG:-/nonexistent}"/*) bring "$lib" ;;
 		esac
 	done
 done
@@ -42,9 +45,10 @@ done
 for f in "$DIR"/python/lib/python2.7/lib-dynload/*.so; do
 	LD_LIBRARY_PATH="$LIBPATH" ldd "$f" | awk '/=> \// { print $3 }' | while read -r lib; do
 		case "$lib" in
-			"$PY"/*) cp -L "$lib" "$DIR/" ;;
+			"$PY"/*) bring "$lib" ;;
 		esac
 	done
+	chmod u+w "$f"
 	patchelf --set-rpath '$ORIGIN/../../../..' "$f"
 done
 for f in "$DIR/oc4core" "$DIR"/*.so*; do
