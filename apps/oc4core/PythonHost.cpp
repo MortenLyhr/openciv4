@@ -1,4 +1,5 @@
 ﻿#include "PythonHost.h"
+#include "Updates.h"
 
 #include "core/FileUtil.h"
 
@@ -49,6 +50,13 @@ namespace oc4::host
 			return PyString_FromStringAndSize(src.data(), Py_ssize_t(src.size()));
 		}
 
+		// (the main menu's notice of a newer release: Updates.h; "" none, or not asked yet)
+		PyObject* pyUpdateAvailable(PyObject*, PyObject*)
+		{
+			const std::string v = updateAvailable();
+			return PyString_FromStringAndSize(v.data(), Py_ssize_t(v.size()));
+		}
+
 		PyObject* pyAllowDefaultImpl(PyObject*, PyObject*)
 		{
 			PythonHost::allowDefaultImpl();
@@ -59,6 +67,7 @@ namespace oc4::host
 			{ "find", pyFind, METH_VARARGS, "find(name) -> (filename, is_package) or None" },
 			{ "source", pySource, METH_VARARGS, "source(name) -> module source" },
 			{ "allow_default_impl", pyAllowDefaultImpl, METH_NOARGS, "let the DLL run its default implementation" },
+			{ "update_available", pyUpdateAvailable, METH_NOARGS, "update_available() -> a newer release's version, or ''" },
 			{ nullptr, nullptr, 0, nullptr },
 		};
 

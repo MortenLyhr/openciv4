@@ -1,4 +1,5 @@
-#include "Screens.h"
+﻿#include "Screens.h"
+#include "Updates.h"
 
 #include "GameFont.h"
 #include "Interface.h"
@@ -1015,6 +1016,8 @@ if _walls:
 			}
 			else if (kind == "installzip")
 				choice.kind = MenuChoice::Kind::InstallZip;
+			else if (kind == "update")
+				choice.kind = MenuChoice::Kind::Update;
 			else if (kind == "install")
 			{
 				choice.kind = MenuChoice::Kind::Install;
@@ -1210,6 +1213,12 @@ if _walls:
 					screens.attr("setResolution")(width, height);
 					py::module_::import("oc4menu").attr("relayout")();
 					py::module_::import("oc4options").attr("resized")();
+				}
+				// (a newer release found in the background since the menu was drawn: its notice)
+				if (const std::string update = updateAvailable(); update != m_updateShown)
+				{
+					m_updateShown = update;
+					py::module_::import("oc4menu").attr("updateChanged")();
 				}
 				const auto [mouseX, mouseY] = window.mousePosition();
 				screens.attr("setMouse")(std::max(mouseX, 0), std::max(mouseY, 0));

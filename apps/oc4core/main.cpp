@@ -1,4 +1,4 @@
-// oc4core: the x64 engine for the Civ4 BtS game DLL.
+﻿// oc4core: the x64 engine for the Civ4 BtS game DLL.
 //
 //   oc4core [--civ4 <root>] [--mod <Mods\\Name> | <name> | <mod folder>] [--python-home <dir>] [--log-dir <dir>]
 //           [--turns N [--map Continents] [--size SMALL] [--players N] [--seed N]]
@@ -3023,6 +3023,8 @@ int wmain(int argc, wchar_t** argv)
 			Options played = opt;
 			std::optional<render::MapWindow> menuWindow;
 			std::string message; // (a save that cannot be played here: the menu again, saying why)
+			if (played.menu)
+				host::checkForUpdateLater(); // (the menu's notice of a newer release, asked in the background)
 			for (bool first = true;; first = false)
 			{
 				if (played.menu)
@@ -3105,6 +3107,14 @@ int wmain(int argc, wchar_t** argv)
 							menuOpt.menuPage = "install";
 							played.view = played.play = false;
 							continue;
+						}
+						if (choice->kind == host::MenuChoice::Kind::Update)
+						{
+							// (the menu's notice: the newer release downloaded and installed, then the game
+							// starts again in its menu: Updates.cpp)
+							std::printf("\nmenu: update\n");
+							menuWindow.reset();
+							return host::updateNow();
 						}
 						if (choice->kind == host::MenuChoice::Kind::Mod)
 						{

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 // The game's Python screens as the original engine runs them: the main interface comes up
 // when a game starts (CvScreensInterface.showMainInterface), is updated every frame and
@@ -62,7 +62,7 @@ namespace oc4::host
 	{
 		enum class Kind
 		{
-			NewGame, Load, Join, Mod, Install, InstallZip, Exit
+			NewGame, Load, Join, Mod, Install, InstallZip, Update, Exit
 		};
 		Kind kind = Kind::Exit;
 		NewGameSettings game;
@@ -169,6 +169,7 @@ namespace oc4::host
 		std::string m_research; // the active player's research when the tech advisor was last told (empty: not up)
 		long long m_version = -1;
 		std::pair<int, int> m_laidOut{ -1, -1 }, m_seenSize{ -1, -1 }; // the size the screens were made for; the window's
+		std::string m_updateShown; // the newer release the menu was last drawn with (Updates.h)
 		std::chrono::steady_clock::time_point m_sizeChanged;
 		std::vector<Item> m_items;
 		int m_hovered = -1;

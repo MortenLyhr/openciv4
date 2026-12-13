@@ -83,7 +83,7 @@ def close():
 
 def takeChoice():
 	"""None while the player chooses; then ('new', {settings}), ('load', utf-8 path, humans to host for or 0),
-	('join', address), ('mod', its folder), ('install', a mods.ini section, utf-8) or ('exit',).
+	('join', address), ('mod', its folder), ('install', a mods.ini section, utf-8), ('update',) or ('exit',).
 	A new game's settings may also hold 'players' (a count), 'options' ({'GAMEOPTION_...': on}),
 	'victories' (['VICTORY_...'], those on), 'mapOptions' ({option: value}), 'slots'
 	({slot: {'status': 'human'|'ai'|'closed', 'civ', 'leader', 'team'}}) and 'advancedStartPoints';
@@ -180,6 +180,37 @@ def _mainPage(screen, W, H):
 	_button(screen, 'MenuMulti', _t('TXT_KEY_MAIN_MENU_MULTIPLAYER', u'Multiplayer'), x + 30, y + 216, w - 60)
 	_button(screen, 'MenuMods', _t('TXT_KEY_MAIN_MENU_LOAD_MOD', u'Load a Mod'), x + 30, y + 268, w - 60)
 	_button(screen, 'MenuExit', _t('TXT_KEY_MAIN_MENU_EXIT_GAME', u'Exit Game'), x + 30, y + 336, w - 60)
+	_updateNotice(screen, W, y + h)
+
+
+def _updateAvailable():
+	"""A newer release of an installed OpenCiv4, as the host found it in the background ('' none)."""
+	try:
+		import oc4host
+		return _u(oc4host.update_available())
+	except Exception:
+		return u''
+
+
+def _updateNotice(screen, W, below):
+	"""Under the main page's panel, once the host has found a newer release: a line saying so and
+	a button that installs it and starts the game again (OpenCiv4's own: the original has none)."""
+	version = _updateAvailable()
+	_state['update'] = version
+	if not version:
+		return
+	w = 360
+	x = (W - w) / 2
+	screen.addPanel('MenuUpdatePanel', u'', u'', True, False, x, below + 14, w, 100, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	screen.setLabel('MenuUpdateNote', 'Background', u'<font=2>' + u'OpenCiv4 %s is available.' % version + u'</font>', 1 << 2,
+		W / 2, below + 30, 0, _cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+	_button(screen, 'MenuUpdate', u'Update and Restart', x + 30, below + 60, w - 60)
+
+
+def updateChanged():
+	"""The host found a newer release after the menu was drawn: the main page again, with its notice."""
+	if _state.get('page') == 'main' and _state.get('update', u'') != _updateAvailable():
+		_draw()
 
 
 def _modName(folder):
@@ -1091,6 +1122,9 @@ def handleInput(args):
 		_state['page'] = 'load'
 	elif function == 'MenuExit':
 		_state['choice'] = ('exit',)
+		return 1
+	elif function == 'MenuUpdate':
+		_state['choice'] = ('update',)
 		return 1
 	elif function == 'MenuMulti':
 		_state['page'] = 'multi'

@@ -1,7 +1,10 @@
-#include "Updates.h"
+﻿#include "Updates.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <exception>
+#include <mutex>
+#include <thread>
 
 #ifdef OC4_HAVE_VELOPACK
 #include "Velopack.hpp"
@@ -53,5 +56,49 @@ namespace oc4::host
 		std::printf("this build cannot update itself (built without OC4_VELOPACK_DIR)\n");
 		return 1;
 #endif
+	}
+
+	namespace
+	{
+		std::mutex g_updateMutex;
+		std::string g_updateVersion; // (the newer release found; guarded by g_updateMutex)
+		std::once_flag g_updateAsked;
+	}
+
+	void checkForUpdateLater()
+	{
+		// (to see the notice without a newer release: OC4_TEST_UPDATE_NOTICE=<a version>; nothing is installed)
+		if (const char* test = std::getenv("OC4_TEST_UPDATE_NOTICE"); test && *test)
+		{
+			std::lock_guard lock(g_updateMutex);
+			g_updateVersion = test;
+			return;
+		}
+#ifdef OC4_HAVE_VELOPACK
+		std::call_once(g_updateAsked, [] {
+			std::thread([] {
+				try
+				{
+					Velopack::UpdateManager manager(std::make_unique<Velopack::GithubSource>(OC4_UPDATE_REPO, "", true));
+					if (const auto update = manager.CheckForUpdates())
+					{
+						std::lock_guard lock(g_updateMutex);
+						g_updateVersion = update->TargetFullRelease.Version;
+						std::printf("[oc4core] updates: %s is available (the menu offers it)\n", g_updateVersion.c_str());
+					}
+				}
+				catch (const std::exception&)
+				{
+					// (not an installed release, or no network: no notice)
+				}
+			}).detach();
+		});
+#endif
+	}
+
+	std::string updateAvailable()
+	{
+		std::lock_guard lock(g_updateMutex);
+		return g_updateVersion;
 	}
 }
