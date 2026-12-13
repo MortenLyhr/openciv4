@@ -18,7 +18,7 @@ into the package's `mods.ini` for the menu's installer.
   against FFmpeg's signature. Windows and Linux use BtbN's LGPL builds, as `build.yml` does.
 - `bundle_macos.py`: copies every library the app's code loads from outside the system into
   `Contents/MacOS` and points the code at it (`@rpath`); signs ad hoc.
-- `macos-entitlements.plist`: what the hardened runtime vpk signs with must allow (a mod's game
+- `macos.entitlements`: what the hardened runtime vpk signs with must allow (a mod's game
   core through `DYLD_LIBRARY_PATH`; libraries signed ad hoc).
 - `fill_mods_ini.py`: puts a built BULL zip's address and checksum into `mods.ini`.
 - `release-notes.md`: the release's text.
