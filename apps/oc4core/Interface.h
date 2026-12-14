@@ -533,8 +533,9 @@ namespace oc4::host
 			// captured or killed): no rounds; the attacker steps up, it surrenders and fades out.
 			bool surrender = false;
 			std::chrono::steady_clock::time_point start;
+			bool shown = false; // (its clock started: when first taken for drawing)
 		};
-		static std::vector<Battle> battles(); // those still on (any thread)
+		static std::vector<Battle> battles(); // those still on (any thread); starts the clock of new ones
 
 		// A settler that founded a city where the active player sees (MISSION_FOUND; the game
 		// removes it right after): its figures, kept a few seconds to play their founding.
