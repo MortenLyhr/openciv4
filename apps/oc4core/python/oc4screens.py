@@ -2341,7 +2341,22 @@ class CyInterface(object):
 	def ctrlKey(self): return oc4host.ui_key(1)
 	def altKey(self): return oc4host.ui_key(2)
 	def lookAtCityOffset(self, iCity): oc4host.ui_look_at_city(int(iCity))
-	def lookAtCityBuilding(self, iCity, iBuilding): oc4host.ui_look_at_city_building(int(iCity))
+	def lookAtCityBuilding(self, iCity, iBuilding):
+		oc4host.ui_look_at_city_building(int(iCity))
+		# (and a beam of light over the city, as the original shows it: seen in Wine, this call
+		# alone puts a bright column over the city that fades by 0.9 s, as EFFECT_CREATION_BIG_FAST
+		# does played there by itself (wine-films/rl-beam2/fm-rlfx-apart-hold50, at 2.2 s and at
+		# 26.2 s); the religion movie's (wine-films/fm-rl01-confucianism-hold36, 7.6 to 8.4 s).
+		# Which effect the original plays is inferred from those films, not documented)
+		try:
+			gc = _cpe.CyGlobalContext()
+			city = gc.getPlayer(gc.getGame().getActivePlayer()).getCity(int(iCity))
+			effect = gc.getInfoTypeForString('EFFECT_CREATION_BIG_FAST')
+			if not city.isNone() and effect >= 0:
+				CyEngine().triggerEffect(effect, city.plot().getPoint(), 0.0)
+		except Exception:
+			import traceback
+			traceback.print_exc()
 
 	def addMessage(self, iPlayer, bForce, iLength, szString, szSound='', eType=0, szIcon='', eFlashColor=-1, iFlashX=-1, iFlashY=-1,
 			bShowOffScreenArrows=False, bShowOnScreenArrows=False):
