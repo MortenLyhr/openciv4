@@ -79,6 +79,9 @@ namespace oc4::render
 			Vec3 color;
 		};
 		std::vector<SceneLight> m_lights;
+		// (and for its parts drawn with a shader, as a leaderhead's: its key light, "key_diffuse",
+		// shining on its middle, the colour of its "ambient" one)
+		std::optional<ViewLight> m_sceneLight;
 		Vec3 m_lightsAmbient{ 0, 0, 0 };
 		Vec3 m_bloomFactors{ 0.0f, 0.7f, 3.16f }, m_bloomMix{ 1.8f, 1.8f, 2.0f };
 		float m_xRotation = 0, m_zRotation = 0, m_scale = 1;

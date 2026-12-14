@@ -161,6 +161,30 @@ namespace oc4::render
 				}
 			}
 			if (m_cameraNode >= 0)
+			{
+				const auto bind = m_model.worldTransforms(m_model.bindLocals());
+				const Vec3 centre = m_model.bounds.empty() ? Vec3{} : (m_model.bounds.min + m_model.bounds.max) * 0.5f;
+				ViewLight sceneLight;
+				bool key = false;
+				for (size_t i = 0; i < m_model.nodes.size() && i < bind.size(); ++i)
+					if (const auto* light = m_file->get<nif::NiLight>(m_model.nodes[i].block))
+					{
+						std::string name = m_model.nodes[i].name;
+						std::ranges::transform(name, name.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+						const Vec3 colour{ light->diffuse.r * light->dimmer, light->diffuse.g * light->dimmer, light->diffuse.b * light->dimmer };
+						if (name.find("key_diffuse") != std::string::npos)
+						{
+							sceneLight.direction = normalize(centre - bind[i].translation);
+							sceneLight.color = colour;
+							key = true;
+						}
+						else if (name.find("ambient") != std::string::npos)
+							sceneLight.ambient = colour;
+					}
+				if (key)
+					m_sceneLight = sceneLight;
+			}
+			if (m_cameraNode >= 0)
 				for (const auto& block : m_file->blocks)
 					if (const auto* light = dynamic_cast<const nif::NiLight*>(block.get()))
 					{
@@ -268,6 +292,8 @@ namespace oc4::render
 			XMStoreFloat4x4(&m, view * proj);
 			ViewLight light;
 			light.direction = normalize(forward + Vec3{ 0.3f, 0.2f, -0.5f });
+			if (m_sceneLight)
+				light = *m_sceneLight;
 			m_renderer.beginView(m_target, width, height, std::span<const float, 16>(&m._11, 16), eye, light, { 0, 0, 0 }, 0.0f);
 			if (!m_lights.empty())
 			{
