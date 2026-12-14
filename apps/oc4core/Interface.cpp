@@ -227,7 +227,8 @@ namespace oc4::host
 	}
 
 	// A message to a player, as the original engine takes it: into the player's messages (the
-	// turn log, saved with the game; not one only to be shown), and for the active player on
+	// turn log, saved with the game; not one only to be shown; an open log shows it at once, as
+	// Wine's does: testgames/shots/combatlog/pics/r2-event.png), and for the active player on
 	// the screen for its length in seconds (EVENT_MESSAGE_TIME if none), its sound played.
 	void Interface::addMessage(PlayerTypes ePlayer, bool /*bForce*/, int iLength, CvWString szString, LPCTSTR pszSound,
 		InterfaceMessageTypes eType, LPCSTR pszIcon, ColorTypes eFlashColor, int iFlashX, int iFlashY, bool bShowOffScreenArrows,
@@ -236,8 +237,11 @@ namespace oc4::host
 		if (ePlayer < 0 || ePlayer >= GC.getMAX_PLAYERS())
 			return;
 		if (eType != MESSAGE_TYPE_DISPLAY_ONLY)
+		{
 			CvPlayerAI::getPlayerNonInl(ePlayer).addMessage(CvTalkingHeadMessage(GC.getGame().getGameTurn(), iLength, szString.c_str(), pszSound, eType,
 				pszIcon, eFlashColor, iFlashX, iFlashY, bShowOffScreenArrows, bShowOnScreenArrows));
+			dirtyTurnLog(ePlayer);
+		}
 		if (ePlayer != GC.getGame().getActivePlayer())
 			return;
 		if (!noEventMessages)
@@ -251,6 +255,7 @@ namespace oc4::host
 		if (ePlayer >= 0 && ePlayer < GC.getMAX_PLAYERS())
 			CvPlayerAI::getPlayerNonInl(ePlayer).addMessage(CvTalkingHeadMessage(GC.getGame().getGameTurn(), GC.getEVENT_MESSAGE_TIME(), szString.c_str(),
 				nullptr, MESSAGE_TYPE_COMBAT_MESSAGE));
+		dirtyTurnLog(ePlayer);
 	}
 
 	void Interface::addQuestMessage(PlayerTypes ePlayer, CvWString szString, int /*iQuestId*/)
@@ -258,6 +263,7 @@ namespace oc4::host
 		if (ePlayer >= 0 && ePlayer < GC.getMAX_PLAYERS())
 			CvPlayerAI::getPlayerNonInl(ePlayer).addMessage(CvTalkingHeadMessage(GC.getGame().getGameTurn(), GC.getEVENT_MESSAGE_TIME(), szString.c_str(),
 				nullptr, MESSAGE_TYPE_QUEST));
+		dirtyTurnLog(ePlayer);
 	}
 
 	// (the messages of the last turn again, when a game is loaded: CvPlayer::showMissedMessages)
