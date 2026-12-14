@@ -3901,11 +3901,15 @@ float4 PSWater(WaterOut i) : SV_Target
 				p.gone = true;
 				return p;
 			}
-			// Its death: in the first round after which no more than its place are alive.
+			// Its death: in the first round after which no more than its place are alive, at that
+			// round's end. Seen in Wine (battle start, end and each death timed in the films; rounds
+			// of 6 slices of 0.25 s after 4 of setup): the deaths begin at the end of their round,
+			// -0.27 to +0.2 s, in fm-cb01 (7.3, 9.3, 10.7 s against 7.57, 9.1, 10.6), fm-cb02 (9.2,
+			// 10.8 against 9.17, 10.67), fm-cb13 (8.80 against 8.87) and fm-cb15 (8.87 against 8.85).
 			for (size_t r = 0; r < b.rounds.size(); ++r)
 				if (b.rounds[r].alive[side] <= inst.figureIndex)
 				{
-					const float died = roundsAt + float(r) * roundLength + 0.3f * roundLength;
+					const float died = roundsAt + float(r + 1) * roundLength;
 					if (t < died)
 						break;
 					const int set = int(unitFloat(hash(inst.figureIndex, int(r), side)) * 3) % 3;
