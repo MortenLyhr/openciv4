@@ -200,6 +200,7 @@ class _Screen(object):
 		self.shownAt = 0       # when it was last shown (_shownSeq): the newest is on top
 		self.group = 0         # setScreenGroup: the Civilopedia's 1 (see _closeOthers)
 		self.passInput = False # (showScreen's bPassInput: the map under it still takes clicks and keys)
+		self.worldOff = False  # (enableWorldSounds(False): the map's sounds off while it is up)
 
 	def add(self, name, kind, parent=None, mode='abs'):
 		name = _str(name)
@@ -472,6 +473,8 @@ class CyGInterfaceScreen(object):
 			_forget(self._s)
 			_changed()
 			_screenMusic(self._s, False)
+			self._s.worldOff = False
+			_worldSounds()
 			oc4host.screen_closed(self._s.id)
 
 	def isActive(self):
@@ -510,7 +513,11 @@ class CyGInterfaceScreen(object):
 	def setDying(self, b): pass
 	def setShowFor(self, iMilliseconds): pass
 	def setExitText(self, *args): pass
-	def enableWorldSounds(self, b): pass
+	def enableWorldSounds(self, b):
+		# (the screen's own wish, while it is up: CvWonderMovieScreen and CvTechSplashScreen
+		# turn the map's sounds off; they come back as it closes)
+		self._s.worldOff = not b
+		_worldSounds()
 	def setFocus(self, szName): pass
 	def setActivation(self, szName, activation): pass
 	def setToolTipAlignment(self, szName, eAlign): pass
@@ -2488,6 +2495,20 @@ def hide(fileId):
 		_forget(s)
 		_changed()
 		_screenMusic(s, False)
+		s.worldOff = False
+		_worldSounds()
+
+
+def _worldSounds():
+	"""The map's sounds (its soundscape and the sounds on it) off while a screen that asked so
+	(enableWorldSounds(False)) is up, on again when none is: the original is silent under a
+	religion's or a wonder's movie (seen in Wine, fm-rl01-confucianism: after the movie's sound
+	nothing is heard until it closes)."""
+	off = False
+	for s in _screens.values():
+		if s.shown and s.worldOff:
+			off = True
+	oc4host.world_sounds(not off)
 
 
 def _screenMusic(s, shown):
@@ -2765,7 +2786,7 @@ class CyInterface(object):
 	def ctrlKey(self): return oc4host.ui_key(1)
 	def altKey(self): return oc4host.ui_key(2)
 	def lookAtCityOffset(self, iCity): oc4host.ui_look_at_city(int(iCity))
-	def lookAtCityBuilding(self, iCity, iBuilding): oc4host.ui_look_at_city(int(iCity))
+	def lookAtCityBuilding(self, iCity, iBuilding): oc4host.ui_look_at_city_building(int(iCity))
 
 	def addMessage(self, iPlayer, bForce, iLength, szString, szSound='', eType=0, szIcon='', eFlashColor=-1, iFlashX=-1, iFlashY=-1,
 			bShowOffScreenArrows=False, bShowOnScreenArrows=False):

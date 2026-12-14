@@ -322,6 +322,7 @@ namespace oc4::host
 		host.def("ui_clear_cities", [&ui] { ui.clearSelectedCities(); });
 		host.def("ui_city_selected", [&ui](int owner, int id) { return ui.isCitySelected(cityOf(owner, id)); });
 		host.def("ui_look_at_city", [&ui](int id) { ui.lookAtCityOffset(id); });
+		host.def("ui_look_at_city_building", [&ui](int id) { ui.lookAtCityBuilding(id); });
 		// the turn log: the active player's messages the game core keeps, (turn, text, plot x, y,
 		// type, colour), oldest first; a look at one's plot (the game core's coordinates). The
 		// colour is the message's own (addMessage's: a war declared COLOR_WARNING_TEXT, a great
@@ -465,6 +466,7 @@ namespace oc4::host
 		host.def("set_music_folder", [](const std::string& folder) { Sounds::setMusicFolder(folder); });
 		host.def("audio_devices", [](bool recording) { return audio::deviceNames(recording); });
 		host.def("choose_folder", [](const std::string& start) { g_folderRequest = start; });
+		host.def("world_sounds", [](bool on) { Sounds::setWorldSounds(on); });
 		host.def("set_volumes", [](std::vector<float> volumes) {
 			float v[6] = { 1, 1, 1, 1, 1, 1 };
 			for (size_t i = 0; i < 6 && i < volumes.size(); ++i)

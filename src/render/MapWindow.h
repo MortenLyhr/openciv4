@@ -57,6 +57,8 @@ namespace oc4::render
 		void centerOnPoint(float x, float y);
 		// A battle without Combat Zoom: over its point, and back at its end (leaveBattleView).
 		void panToBattle(float x, float y);
+		// Jumps over a point of the map (plots) at this eye distance (plots): no travel.
+		void lookAtPoint(float x, float y, float distanceInPlots);
 		// Combat Zoom: the camera glides in close over a battle's point (in plots), turned towards the
 		// attack (dirX: its east-west share, -1..1), and back out to where it was at the battle's end.
 		void enterBattleView(float x, float y, float dirX);
