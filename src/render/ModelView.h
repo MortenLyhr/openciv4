@@ -68,6 +68,10 @@ namespace oc4::render
 		float m_time = 0;
 		Affine m_cameraLocal;
 		float m_frustumTop = 0.4f, m_frustumNear = 1, m_frustumFar = 10000;
+		// Bloomed as the original blooms it, when its scene says how (its "BloomFactors" and
+		// "BloomColorChannelMix" lights): Civ4Bloom.fx's g_f3BloomFactors and channel mix.
+		bool m_bloom = false;
+		Vec3 m_bloomFactors{ 0.0f, 0.7f, 3.16f }, m_bloomMix{ 1.8f, 1.8f, 2.0f };
 		float m_xRotation = 0, m_zRotation = 0, m_scale = 1;
 		bool m_animate = true;
 		Vec3 m_teamColor = kDefaultTeamColor;

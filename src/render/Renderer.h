@@ -192,6 +192,8 @@ float distanceFog(float3 p)
 	{
 		std::shared_ptr<GpuImage> color, depth;
 		uint32_t width = 0, height = 0;
+		// (Renderer::bloom's: the high pass and its blur, 256 x 256, and the bloomed picture)
+		std::shared_ptr<GpuImage> highPass, blurred, bloomed;
 	};
 
 	// The light of a view: the direction it shines in, its colour, the ambient light.
@@ -282,6 +284,10 @@ float distanceFog(float3 p)
 		void setFixedLights(std::span<const PointLight> lights, Vec3 ambient);
 		void clearFixedLights();
 		const GpuImage* targetImage(OffscreenTarget& target) { return target.color.get(); }
+		// After endView: the target's picture bloomed as the original blooms a scene
+		// (Civ4Bloom.fx): factors its g_f3BloomFactors (.y the high pass's floor, .z its scale),
+		// channelMix its g_f3BloomColorChannelMix. Returns the bloomed picture.
+		const GpuImage* bloom(OffscreenTarget& target, Vec3 factors, Vec3 channelMix);
 		void present();
 
 		static constexpr size_t kMaxBones = 128;
@@ -413,6 +419,11 @@ float distanceFog(float3 p)
 		SDL_GPUShader* m_ps = nullptr;
 		SDL_GPUShader* m_overlayVs = nullptr;
 		SDL_GPUShader* m_overlayPs = nullptr;
+		SDL_GPUShader* m_postVs = nullptr;
+		SDL_GPUShader* m_postPs[3]{}; // the high pass, the blur across, the blur down and recombine
+		SDL_GPUGraphicsPipeline* m_postPipelines[3]{};
+		void postPass(SDL_GPUTexture* into, uint32_t width, uint32_t height, int stage, SDL_GPUTexture* picture, SDL_GPUTexture* blurred,
+			const float (&uniforms)[8]);
 		std::map<PipelineKey, SDL_GPUGraphicsPipeline*> m_pipelines;
 		SDL_GPUSampler* m_samplers[4]{}; // by scene::TexClamp
 		SDL_GPUSampler* m_trilinearSamplers[4]{}; // the same without anisotropy
