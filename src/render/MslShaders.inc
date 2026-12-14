@@ -750,6 +750,210 @@ fragment PSOverlay_out PSOverlay(PSOverlay_in in [[stage_in]], constant Overlay&
 }
 
 )msl" },
+{ "post.hlsl", "VSPost", R"msl(#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct VSPost_out
+{
+    float2 _entryPointOutput_uv [[user(locn0)]];
+    float4 gl_Position [[position]];
+};
+
+vertex VSPost_out VSPost(uint gl_VertexIndex [[vertex_id]])
+{
+    VSPost_out out = {};
+    float2 _100 = float2(float((gl_VertexIndex << uint(1)) & 2u), float(gl_VertexIndex & 2u));
+    float2 _114 = _100;
+    out.gl_Position = float4((_114.x * 2.0) - 1.0, 1.0 - (_114.y * 2.0), 0.0, 1.0);
+    out._entryPointOutput_uv = _100;
+    return out;
+}
+
+)msl" },
+{ "post.hlsl", "PSHighPass", R"msl(#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct Bloom
+{
+    float4 factors;
+    float4 channelMix;
+};
+
+struct PSHighPass_out
+{
+    float4 _entryPointOutput [[color(0)]];
+};
+
+struct PSHighPass_in
+{
+    float2 p_uv [[user(locn0)]];
+};
+
+fragment PSHighPass_out PSHighPass(PSHighPass_in in [[stage_in]], constant Bloom& _39 [[buffer(0)]], texture2d<float> picture [[texture(0)]], sampler pictureSampler [[sampler(0)]])
+{
+    PSHighPass_out out = {};
+    float3 _101 = picture.sample(pictureSampler, in.p_uv).xyz;
+    out._entryPointOutput = float4(fast::clamp((_101 * (_101 - _39.factors.yyy)) * _39.factors.z, float3(0.0), float3(1.0)), 1.0);
+    return out;
+}
+
+)msl" },
+{ "post.hlsl", "PSBlurH", R"msl(#pragma clang diagnostic ignored "-Wmissing-prototypes"
+#pragma clang diagnostic ignored "-Wmissing-braces"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+template<typename T, size_t Num>
+struct spvUnsafeArray
+{
+    T elements[Num ? Num : 1];
+    
+    thread T& operator [] (size_t pos) thread
+    {
+        return elements[pos];
+    }
+    constexpr const thread T& operator [] (size_t pos) const thread
+    {
+        return elements[pos];
+    }
+    
+    device T& operator [] (size_t pos) device
+    {
+        return elements[pos];
+    }
+    constexpr const device T& operator [] (size_t pos) const device
+    {
+        return elements[pos];
+    }
+    
+    constexpr const constant T& operator [] (size_t pos) const constant
+    {
+        return elements[pos];
+    }
+    
+    threadgroup T& operator [] (size_t pos) threadgroup
+    {
+        return elements[pos];
+    }
+    constexpr const threadgroup T& operator [] (size_t pos) const threadgroup
+    {
+        return elements[pos];
+    }
+};
+
+constant spvUnsafeArray<float, 13> _67 = spvUnsafeArray<float, 13>({ 0.017996989190578460693359375, 0.0331590473651885986328125, 0.0546700246632099151611328125, 0.080656908452510833740234375, 0.10648266971111297607421875, 0.12579441070556640625, 0.132980763912200927734375, 0.12579441070556640625, 0.10648266971111297607421875, 0.080656908452510833740234375, 0.0546700246632099151611328125, 0.0331590473651885986328125, 0.017996989190578460693359375 });
+
+struct PSBlurH_out
+{
+    float4 _entryPointOutput [[color(0)]];
+};
+
+struct PSBlurH_in
+{
+    float2 p_uv [[user(locn0)]];
+};
+
+fragment PSBlurH_out PSBlurH(PSBlurH_in in [[stage_in]], texture2d<float> picture [[texture(0)]], sampler pictureSampler [[sampler(0)]])
+{
+    PSBlurH_out out = {};
+    float3 _154;
+    _154 = float3(0.0);
+    float3 _135;
+    for (int _153 = 0; _153 < 13; _154 = _135, _153++)
+    {
+        _135 = _154 + (picture.sample(pictureSampler, (in.p_uv + float2(float(_153 - 6) * 0.0078125, 0.0))).xyz * _67[_153]);
+    }
+    out._entryPointOutput = float4(_154, 1.0);
+    return out;
+}
+
+)msl" },
+{ "post.hlsl", "PSBlurVRecombine", R"msl(#pragma clang diagnostic ignored "-Wmissing-prototypes"
+#pragma clang diagnostic ignored "-Wmissing-braces"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+template<typename T, size_t Num>
+struct spvUnsafeArray
+{
+    T elements[Num ? Num : 1];
+    
+    thread T& operator [] (size_t pos) thread
+    {
+        return elements[pos];
+    }
+    constexpr const thread T& operator [] (size_t pos) const thread
+    {
+        return elements[pos];
+    }
+    
+    device T& operator [] (size_t pos) device
+    {
+        return elements[pos];
+    }
+    constexpr const device T& operator [] (size_t pos) const device
+    {
+        return elements[pos];
+    }
+    
+    constexpr const constant T& operator [] (size_t pos) const constant
+    {
+        return elements[pos];
+    }
+    
+    threadgroup T& operator [] (size_t pos) threadgroup
+    {
+        return elements[pos];
+    }
+    constexpr const threadgroup T& operator [] (size_t pos) const threadgroup
+    {
+        return elements[pos];
+    }
+};
+
+struct Bloom
+{
+    float4 factors;
+    float4 channelMix;
+};
+
+constant spvUnsafeArray<float, 13> _67 = spvUnsafeArray<float, 13>({ 0.017996989190578460693359375, 0.0331590473651885986328125, 0.0546700246632099151611328125, 0.080656908452510833740234375, 0.10648266971111297607421875, 0.12579441070556640625, 0.132980763912200927734375, 0.12579441070556640625, 0.10648266971111297607421875, 0.080656908452510833740234375, 0.0546700246632099151611328125, 0.0331590473651885986328125, 0.017996989190578460693359375 });
+
+struct PSBlurVRecombine_out
+{
+    float4 _entryPointOutput [[color(0)]];
+};
+
+struct PSBlurVRecombine_in
+{
+    float2 p_uv [[user(locn0)]];
+};
+
+fragment PSBlurVRecombine_out PSBlurVRecombine(PSBlurVRecombine_in in [[stage_in]], constant Bloom& _109 [[buffer(0)]], texture2d<float> picture [[texture(0)]], texture2d<float> blurred [[texture(1)]], sampler pictureSampler [[sampler(0)]], sampler blurredSampler [[sampler(1)]])
+{
+    PSBlurVRecombine_out out = {};
+    float3 _140 = float3(0.0);
+    for (int _214 = 0; _214 < 13; _214++)
+    {
+        _140 += (blurred.sample(blurredSampler, (in.p_uv + float2(0.0, float(_214 - 6) * 0.0078125))).xyz * _67[_214]);
+    }
+    float4 _180 = picture.sample(pictureSampler, in.p_uv);
+    float4 _143 = _180;
+    out._entryPointOutput = float4(_180.xyz + ((_140 * _109.channelMix.xyz) * (((_140.x + _140.y) + _140.z) * 0.3333333432674407958984375)), _143.w);
+    return out;
+}
+
+)msl" },
 { "terrain.hlsl", "VSTerrain", R"msl(#include <metal_stdlib>
 #include <simd/simd.h>
 

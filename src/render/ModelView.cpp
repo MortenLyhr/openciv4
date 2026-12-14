@@ -134,6 +134,19 @@ namespace oc4::render
 							m_frustumFar = cam->frustumFar > m_frustumNear ? cam->frustumFar : m_frustumNear * 10000;
 							break;
 						}
+			// (its bloom: the lights "BloomFactors" and "BloomColorChannelMix" carry the shader's
+			// settings, "GSC:g_f3BloomFactors=diffuse" in their extra data, as diffuse times dimmer:
+			// in Con_Found.nif (0, 0.22, 1) x 3.16 and (0.9, 0.9, 1) x 2, Civ4Bloom.fx's defaults)
+			if (m_cameraNode >= 0)
+				for (const auto& block : m_file->blocks)
+					if (const auto* light = dynamic_cast<const nif::NiLight*>(block.get()))
+					{
+						const Vec3 value{ light->diffuse.r * light->dimmer, light->diffuse.g * light->dimmer, light->diffuse.b * light->dimmer };
+						if (light->name == "BloomFactors")
+							m_bloom = true, m_bloomFactors = value;
+						else if (light->name == "BloomColorChannelMix")
+							m_bloom = true, m_bloomMix = value;
+					}
 			m_particles = Particles(m_model, 7);
 			m_gpu = renderer.upload(m_model, assets, *at, decal);
 		}
@@ -243,6 +256,8 @@ namespace oc4::render
 					m_renderer.drawParticles(*m_gpu, i, m_model.particles[i].material, std::move(quads));
 			}
 			m_renderer.endView();
+			if (m_bloom)
+				return m_renderer.bloom(m_target, m_bloomFactors, m_bloomMix);
 			return m_renderer.targetImage(m_target);
 		}
 		const Bounds& b = m_frame;
