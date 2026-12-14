@@ -137,6 +137,29 @@ namespace oc4::render
 			// (its bloom: the lights "BloomFactors" and "BloomColorChannelMix" carry the shader's
 			// settings, "GSC:g_f3BloomFactors=diffuse" in their extra data, as diffuse times dimmer:
 			// in Con_Found.nif (0, 0.22, 1) x 3.16 and (0.9, 0.9, 1) x 2, Civ4Bloom.fx's defaults)
+			// (its own lights, as a leaderhead's: those its nodes hold in their effects lists, point
+			// lights as Direct3D has them, not the two that carry the bloom's settings)
+			if (m_cameraNode >= 0)
+			{
+				std::vector<nif::Ref> held;
+				for (size_t b = 0; b < m_file->blocks.size(); ++b)
+					if (const auto* node = m_file->get<nif::NiNode>(nif::Ref(b)))
+						for (const nif::Ref e : node->effects)
+							if (std::find(held.begin(), held.end(), e) == held.end())
+								held.push_back(e);
+				for (const nif::Ref r : held)
+				{
+					const auto* light = m_file->get<nif::NiLight>(r);
+					if (!light || !light->switchState || light->name.starts_with("Bloom"))
+						continue;
+					m_lightsAmbient = m_lightsAmbient + Vec3{ light->ambient.r * light->dimmer, light->ambient.g * light->dimmer, light->ambient.b * light->dimmer };
+					if (m_file->typeOf(r) != "NiPointLight")
+						continue;
+					for (size_t i = 0; i < m_model.nodes.size(); ++i)
+						if (m_model.nodes[i].block == r)
+							m_lights.push_back({ int(i), { light->diffuse.r * light->dimmer, light->diffuse.g * light->dimmer, light->diffuse.b * light->dimmer } });
+				}
+			}
 			if (m_cameraNode >= 0)
 				for (const auto& block : m_file->blocks)
 					if (const auto* light = dynamic_cast<const nif::NiLight*>(block.get()))
@@ -246,6 +269,13 @@ namespace oc4::render
 			ViewLight light;
 			light.direction = normalize(forward + Vec3{ 0.3f, 0.2f, -0.5f });
 			m_renderer.beginView(m_target, width, height, std::span<const float, 16>(&m._11, 16), eye, light, { 0, 0, 0 }, 0.0f);
+			if (!m_lights.empty())
+			{
+				std::vector<PointLight> lights;
+				for (const SceneLight& l : m_lights)
+					lights.push_back({ world[size_t(l.node)].translation, l.color });
+				m_renderer.setFixedLights(lights, m_lightsAmbient);
+			}
 			std::vector<scene::Material> materials;
 			materials.reserve(m_model.items.size());
 			for (const auto& item : m_model.items)
