@@ -231,6 +231,15 @@ namespace oc4::render
 
 	bool PopupPanel::pressGrip(int x, int y)
 	{
+		// (an arrow button: the list a row up or down, as the original's)
+		if (active() && m_scrollMax > 0)
+			for (const auto& [r, step] : { std::pair{ m_up, -36.0f }, std::pair{ m_down, 36.0f } })
+				if (r.x1 > r.x0 && r.contains(float(x), float(y)))
+				{
+					m_scroll = std::clamp(m_scroll + step, 0.0f, m_scrollMax);
+					m_gripHeld = false;
+					return true;
+				}
 		m_gripHeld = active() && m_scrollMax > 0 && m_grip.contains(float(x), float(y));
 		m_gripGrab = float(y) - m_grip.y0;
 		return m_gripHeld;
@@ -329,6 +338,8 @@ namespace oc4::render
 			m_label = m_theme.button("BUTTON_STYLE_LABEL");
 			m_shaft = m_theme.skin("GFC_Control_StandardScroll_Style", "GFC_CtrlTheme_Bitmap_Control_Scroll_Skin_VShaft_Default");
 			m_gripSkin = m_theme.skin("SF_CtrlTheme_Civ4_Control_Scroll_VGripButton_Style", "GFC_CtrlTheme_Bitmap_Control_Button_Skin_Default");
+			m_arrowUp = m_theme.skin("SF_CtrlTheme_Civ4_Control_Scroll_UpButton_Style", "GFC_CtrlTheme_Bitmap_Control_Button_Skin_Default");
+			m_arrowDown = m_theme.skin("SF_CtrlTheme_Civ4_Control_Scroll_DownButton_Style", "GFC_CtrlTheme_Bitmap_Control_Button_Skin_Default");
 			m_spinUp = m_theme.button("SF_CtrlTheme_Civ4_Control_SpinBox_UpButton_Style");
 			m_spinDown = m_theme.button("SF_CtrlTheme_Civ4_Control_SpinBox_DownButton_Style");
 			m_headerSize = m_theme.font(4).size;
@@ -612,18 +623,35 @@ namespace oc4::render
 		}
 		o.unclip();
 		m_grip = {};
+		m_up = m_down = {};
 		if (m_scrollMax > 0)
 		{
-			// Where the list is: the theme's scroll bar, as the original's (14 wide, 20 from the
+			// Where the list is: the theme's scroll bar, as the original's (16 wide, 20 from the
 			// window's right edge, from 21 under its top to 21 over its bottom when the title scrolls
-			// too); else a thin grip. (its grip can be taken a few pixels either side)
-			const float thumb = std::max(24.0f, (m_list.y1 - m_list.y0) * listHeight / scrolled);
+			// too; its up and down arrow buttons 19 tall at its ends, Civ4Theme_Scroll.thm's
+			// SF_CtrlTheme_Civ4_Control_Scroll_UpButton_Style GSize(16,19): seen in Wine,
+			// testgames/shots/msgtime/pics/m8-named.png, the bar at x 1546..1561, y 98..553 in a
+			// window to 1581); else a thin grip. (its grip can be taken a few pixels either side)
 			const bool themed = !m_shaft.empty() && !m_gripSkin.empty();
-			m_track = themed ? Rect{ x0 + w - 34, titleScrolls ? y0 + 21 : m_list.y0, x0 + w - 20, titleScrolls ? y0 + h - 21 : m_list.y1 } : m_list;
+			const bool arrows = themed && !m_arrowUp.empty() && !m_arrowDown.empty();
+			const Rect bar = themed ? Rect{ x0 + w - 36, titleScrolls ? y0 + 21 : m_list.y0, x0 + w - 20, titleScrolls ? y0 + h - 21 : m_list.y1 } : m_list;
+			m_track = bar;
+			if (arrows && bar.y1 - bar.y0 > 2 * 19 + 24)
+			{
+				m_up = { bar.x0, bar.y0, bar.x1, bar.y0 + 19 };
+				m_down = { bar.x0, bar.y1 - 19, bar.x1, bar.y1 };
+				m_track = { bar.x0, bar.y0 + 19, bar.x1, bar.y1 - 19 };
+			}
+			const float thumb = std::max(24.0f, (m_track.y1 - m_track.y0) * listHeight / scrolled);
 			const float ty = m_track.y0 + (m_track.y1 - m_track.y0 - thumb) * (m_scroll / m_scrollMax);
 			if (themed)
 			{
 				Theme::draw(o, m_shaft, m_track.x0, m_track.y0, m_track.x1, m_track.y1);
+				if (m_up.x1 > m_up.x0)
+				{
+					Theme::draw(o, m_arrowUp, m_up.x0, m_up.y0, m_up.x1, m_up.y1);
+					Theme::draw(o, m_arrowDown, m_down.x0, m_down.y0, m_down.x1, m_down.y1);
+				}
 				Theme::draw(o, m_gripSkin, m_track.x0, ty, m_track.x1, ty + thumb);
 				m_grip = { m_track.x0 - 3, ty, m_track.x1 + 3, ty + thumb };
 			}
