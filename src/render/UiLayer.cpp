@@ -854,8 +854,14 @@ namespace oc4::render
 				// whatever font it names, as the original draws it and as determineWidth measures it; a
 				// label in the one it names)
 				// (only a text lights up under the mouse; a label keeps its colour, its help aside)
+				// (one of the host's own with the style "__noshadow" without its shadow: a tab's dark
+				// word on its light stone, as Wine shows the Event Log's)
+				if (it.style == "__noshadow")
+					o.setShadow({ 0, 0, 0 }, 0);
 				label(y0, it.kind == Kind::Text ? m_sizes[3] : fontSize(it.font), it.kind != Kind::Text && fontBold(it.font),
 					it.kind == Kind::Text && it.interactive && hot ? kHot : kText);
+				if (it.style == "__noshadow")
+					o.resetShadow();
 				break;
 			case Kind::EndTurnText:
 				if (!it.text.empty())
@@ -954,6 +960,18 @@ namespace oc4::render
 				// leaves round a cell's content; cut with "..." where its column ends, as the original's:
 				// BUG's page editor's "GREATPEOPLE_TUR...")
 				const float size = m_sizes[size_t(std::clamp(it.font, 0, 4))];
+				if (it.flags & 32)
+				{
+					// (wrapped at its width, in the middle of the room the style leaves: a list of the
+					// host's own whose rows are as tall as their text, the turn log's)
+					float above = 0, below = 0;
+					if (const Theme::Table* t = m_theme.loaded() ? m_theme.table(it.style) : nullptr)
+						above = t->content[1], below = t->content[3];
+					const std::wstring text = widen(it.text);
+					const float width = x1 - 4 - tx, th = o.richHeight(text, width, size, false);
+					o.richBlock(text, tx, y0 + above + (h - above - below - th) / 2, width, size, false, kText, alpha);
+					break;
+				}
 				const std::wstring text = fitWithDots(o, widen(it.text), (right || centre ? x1 - x0 - 8 : x1 - 4 - tx), size, L"...");
 				float above = 0, below = 0;
 				if (const Theme::Table* t = m_theme.loaded() ? m_theme.table(it.style) : nullptr)
