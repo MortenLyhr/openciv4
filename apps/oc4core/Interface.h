@@ -347,6 +347,10 @@ namespace oc4::host
 			turnLogTarget.store(int(eTarget));
 			turnLogRequest.store(TurnLog::Show);
 		}
+		// A chat line from a player, as the original's Chat Log box sends it: into each recipient's
+		// messages (MESSAGE_TYPE_CHAT, its sender and target in the message's own fields) and on the
+		// active player's screen as "[sender to target]:  text".
+		void chat(PlayerTypes from, ChatTargetTypes target, const CvWString& text);
 		void dirtyTurnLog(PlayerTypes ePlayer) override
 		{
 			if (ePlayer == GC.getGame().getActivePlayer() && turnLogRequest.load() == TurnLog::None)

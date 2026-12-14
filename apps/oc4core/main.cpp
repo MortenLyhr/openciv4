@@ -1280,12 +1280,16 @@ namespace
 				}
 				else if (script.front() == '\'')
 				{
-					// 'text': what the popup's next edit box gets when it is answered.
+					// 'text': what the popup's next edit box gets when it is answered; with no popup up,
+					// typed into the screens' edit box that has the keys (the Event Log's chat box)
 					const size_t end = script.find('\'', 1);
 					const std::string text = script.substr(1, end == std::string::npos ? std::string::npos : end - 1);
 					std::wstring w(text.size(), L'\0');
 					w.resize(size_t(MultiByteToWideChar(CP_UTF8, 0, text.data(), int(text.size()), w.data(), int(w.size()))));
-					scriptEdits.push_back(std::move(w));
+					if (!ui.shownPopup())
+						window.typeText(text);
+					else
+						scriptEdits.push_back(std::move(w));
 					script.erase(0, end == std::string::npos ? script.size() : end + 1);
 				}
 				else if (script.front() == '#' && std::sscanf(script.c_str() + 1, "%d", &button) == 1)

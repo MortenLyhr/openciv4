@@ -1853,7 +1853,7 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 			# (a row a line taller for each line its text wraps to, at the cell's width less its
 			# room at the sides, 4 and 4)
 			line = _textHeight(u'<font=3>Ag</font>', 4096)
-			heights = [rowHeight + max(0, _textHeight(u'<font=3>' + item[0] + u'</font>', width - 8) - line) for item in items]
+			heights = [rowHeight + max(0, _textHeight(u'<font=3>' + item[0] + u'</font>', width - 12) - line) for item in items]
 		w.extent = sum(heights)
 		_tableInner(base, x, y, width, height or w.extent, box, style, w, out)
 		_scrolls(w, x, y, x + width, y + height if height else y + w.extent, s.id, rowHeight, out)
@@ -2217,6 +2217,18 @@ def typeIntoEdit(text):
 	for c in _text(text):
 		if c == u'\b':
 			value = value[:-1]
+		elif c == u'\r' and w.name == 'TurnLogChatEdit':
+			# (the Event Log's chat box: Return says the line, the box empty and still typed into, as
+			# Wine's: testgames/shots/chatsend)
+			_set(w, 'text', u'')
+			_changed()
+			try:
+				import oc4turnlog
+				oc4turnlog.send(value)
+			except Exception:
+				import traceback
+				traceback.print_exc()
+			return
 		elif c in (u'\r', u'\x1b'):
 			_editFocus[0] = None
 			if c == u'\r' and w.name.startswith('OC4WB'):
