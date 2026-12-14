@@ -38,9 +38,12 @@ _FONT = u'<font=3>'
 _DARK = u'<color=65,40,38>' # (the tabs' words: their darkest in Wine's picture, with no shadow)
 
 # The tabs, their words (CIV4GameText's) and the messages each lists, by the game core's
-# MessageTypes: chat, combat and quest messages in their own tabs, the rest in the first. (Which
-# message goes in which tab is not in the data: worked out from the tabs' names and the types.)
-# (the game core's MessageTypes, CvEnums.h: this file loads before CvPythonExtensions has them)
+# MessageTypes: chat, combat and quest messages in their own tabs, the rest in the first. (Not in
+# the data; the event and combat tabs as seen in Wine, below; chat and quests from their names.)
+# (the game core's MessageTypes, CvEnums.h: this file loads before CvPythonExtensions has them).
+# Seen in Wine after two battles (testgames/shots/combatlog): the Event Log lists their results
+# (MESSAGE_TYPE_INFO, with dates), the Combat Log the record CvEventManager.py sends with
+# CyInterface.addCombatMessage (hits, modifiers, odds), newest first.
 _CHAT, _COMBAT, _QUEST = 4, 5, 6
 _TABS = (
 	('TXT_KEY_EVENT_LOG', None),
@@ -139,8 +142,13 @@ def refresh():
 		turn, text, px, py, kind, colour = messages[i]
 		if not _listed(kind, tab):
 			continue
-		date = texts.getDateStr(turn, False, game.getCalendar(), game.getStartYear(), game.getGameSpeedType())
-		line = u'<color=%d,%d,%d,%d>%s: %s</color>' % (colour + (date, text))
+		if kind == _COMBAT:
+			# (the battles' record, CvEventManager's combat log, with no date: seen in Wine,
+			# testgames/shots/combatlog/pics/r3-combat.png)
+			line = u'<color=%d,%d,%d,%d>%s</color>' % (colour + (text,))
+		else:
+			date = texts.getDateStr(turn, False, game.getCalendar(), game.getStartYear(), game.getGameSpeedType())
+			line = u'<color=%d,%d,%d,%d>%s: %s</color>' % (colour + (date, text))
 		screen.appendListBoxString('TurnLogList', line, _cpe.WidgetTypes.WIDGET_GENERAL, i, -1, 1 << 0)
 
 
