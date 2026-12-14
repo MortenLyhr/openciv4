@@ -415,6 +415,12 @@ target_link_libraries(flag_art_test PRIVATE oc4_options oc4_render)
 add_test(NAME flag_art COMMAND flag_art_test)
 set_target_properties(flag_art_test PROPERTIES FOLDER "tests")
 
+add_executable(text_args_test tests/text_args_test.cpp apps/oc4core/Text.cpp)
+target_include_directories(text_args_test PRIVATE apps/oc4core)
+target_link_libraries(text_args_test PRIVATE oc4_options)
+add_test(NAME text_args COMMAND text_args_test)
+set_target_properties(text_args_test PROPERTIES FOLDER "tests")
+
 if(WIN32 AND TARGET freetype)
 	add_executable(text_layout_freetype_test tests/text_layout_test.cpp src/render/TextLayout.cpp src/render/FontFreeType.cpp src/render/FontVdmx.cpp)
 	target_include_directories(text_layout_freetype_test PRIVATE src)
