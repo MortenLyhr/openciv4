@@ -201,6 +201,7 @@ class _Screen(object):
 		self.group = 0         # setScreenGroup: the Civilopedia's 1 (see _closeOthers)
 		self.passInput = False # (showScreen's bPassInput: the map under it still takes clicks and keys)
 		self.worldOff = False  # (enableWorldSounds(False): the map's sounds off while it is up)
+		self.bgHidden = False  # (hide("Background"): the whole screen hidden, its widgets kept)
 
 	def add(self, name, kind, parent=None, mode='abs'):
 		name = _str(name)
@@ -474,6 +475,7 @@ class CyGInterfaceScreen(object):
 			_changed()
 			_screenMusic(self._s, False)
 			self._s.worldOff = False
+			self._s.bgHidden = False
 			_worldSounds()
 			oc4host.screen_closed(self._s.id)
 
@@ -595,11 +597,19 @@ class CyGInterfaceScreen(object):
 		w = self._s.get(szName)
 		if w is not None:
 			_set(w, 'shown', True)
+		elif _str(szName) == 'Background':
+			_set(self._s, 'bgHidden', False)
 
 	def hide(self, szName):
 		w = self._s.get(szName)
 		if w is not None:
 			_set(w, 'shown', False)
+		elif _str(szName) == 'Background':
+			# (the screen's own background, which every widget is on: hidden, the screen draws
+			# nothing until it is shown again. CvWonderMovieScreen hides it while the camera goes
+			# to the city and shows it with the movie 1.5 s later; seen in Wine,
+			# wine-films/fm-rl01-confucianism-hold36: no window until the movie, at 9.4 s)
+			_set(self._s, 'bgHidden', True)
 
 	def enable(self, szName, bEnable):
 		w = self._s.get(szName)
@@ -2052,7 +2062,7 @@ def display():
 	_sliders.clear()
 	# (the main interface first, then the screens in the order they were shown: the newest on top)
 	for s in sorted(_screens.values(), key=lambda s: (not s.main, s.shownAt, s.id)):
-		if not (s.main or s.shown):
+		if not (s.main or s.shown) or s.bgHidden:
 			continue
 		items = []
 		# (a screen's widgets are placed from its own corner, setDimensions: the 1024x768 screens
@@ -2519,6 +2529,7 @@ def hide(fileId):
 		_changed()
 		_screenMusic(s, False)
 		s.worldOff = False
+		s.bgHidden = False
 		_worldSounds()
 
 
