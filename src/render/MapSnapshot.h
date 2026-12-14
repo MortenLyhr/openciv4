@@ -291,6 +291,8 @@ namespace oc4::render
 			// to what it aims at, fSpeed world units a second (a plot is 180), then its explosion)
 			bool projectile = false;
 			float speed = 0;
+			// (effects: how much faster than its own time it plays, fUpdateRate)
+			float rate = 1;
 		};
 		std::vector<Attachable> attachables;
 		// The Great Wall (a building that is an area border obstacle): along the edges of the
