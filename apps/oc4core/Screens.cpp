@@ -1,4 +1,4 @@
-#include "Screens.h"
+﻿#include "Screens.h"
 
 #include "GameFont.h"
 #include "Interface.h"
@@ -323,7 +323,10 @@ namespace oc4::host
 		host.def("ui_city_selected", [&ui](int owner, int id) { return ui.isCitySelected(cityOf(owner, id)); });
 		host.def("ui_look_at_city", [&ui](int id) { ui.lookAtCityOffset(id); });
 		// the turn log: the active player's messages the game core keeps, (turn, text, plot x, y,
-		// type), oldest first; a look at one's plot (the game core's coordinates)
+		// type, colour), oldest first; a look at one's plot (the game core's coordinates). The
+		// colour is the message's own (addMessage's: a war declared COLOR_WARNING_TEXT, a great
+		// person born COLOR_UNIT_TEXT), as r, g, b, a from 0 to 255; white if it has none, as
+		// the messages on the map (Interface::show)
 		host.def("turnlog_messages", [] {
 			py::list out;
 			const PlayerTypes active = GC.getGame().getActivePlayer();
@@ -331,7 +334,14 @@ namespace oc4::host
 				return out;
 			for (const CvTalkingHeadMessage& m : CvPlayerAI::getPlayerNonInl(active).getGameMessages())
 				if (m.getDescription() && *m.getDescription())
-					out.append(py::make_tuple(m.getTurn(), wide(m.getDescription()), m.getX(), m.getY(), int(m.getMessageType())));
+				{
+					NiColorA c(1, 1, 1, 1);
+					if (const ColorTypes colour = m.getFlashColor(); colour > NO_COLOR && colour < GC.getNumColorInfos())
+						c = GC.getColorInfo(colour).getColor();
+					const auto byte = [](float v) { return std::clamp(int(v * 255.0f + 0.5f), 0, 255); };
+					out.append(py::make_tuple(m.getTurn(), wide(m.getDescription()), m.getX(), m.getY(), int(m.getMessageType()),
+						py::make_tuple(byte(c.r), byte(c.g), byte(c.b), byte(c.a))));
+				}
 			return out;
 		});
 		host.def("turnlog_look", [&ui](int x, int y) {
