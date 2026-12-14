@@ -64,16 +64,13 @@ def refresh():
 	texts = _cpe.CyGameTextMgr()
 	messages = oc4host.turnlog_messages()
 	_state['messages'] = messages
-	for i, (turn, text, px, py, kind, colour) in enumerate(messages):
+	# (the newest first, each line with its date in the message's own colour, as on the map;
+	# colours in its text stay: seen in Wine, wine-films/ev/fm-ev01-eventlog-hold18)
+	for i in range(len(messages) - 1, -1, -1):
+		turn, text, px, py, kind, colour = messages[i]
 		date = texts.getDateStr(turn, False, game.getCalendar(), game.getStartYear(), game.getGameSpeedType())
-		# (the line in the message's own colour, as on the map; colours in its text stay)
-		line = u'<color=%d,%d,%d,%d>%s</color>' % (colour + (text,))
-		screen.appendListBoxString('TurnLogList', u'<color=180,180,180,255>%s:</color> %s' % (date, line), _cpe.WidgetTypes.WIDGET_GENERAL, i, -1,
-			1 << 0)
-	# (the newest, at the bottom, in view)
-	w = screen._s.get('TurnLogList')
-	if w is not None:
-		w.offset = 1 << 30
+		line = u'<color=%d,%d,%d,%d>%s: %s</color>' % (colour + (date, text))
+		screen.appendListBoxString('TurnLogList', line, _cpe.WidgetTypes.WIDGET_GENERAL, i, -1, 1 << 0)
 
 
 def handleInput(args):
