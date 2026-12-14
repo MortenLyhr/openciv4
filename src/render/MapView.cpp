@@ -800,6 +800,8 @@ float4 PSWater(WaterOut i) : SV_Target
 			bool projectile = false;
 			Vec3 from, to;
 			float flight = 0, scale = 1, keysLast = -1;
+			// (set off by a dying figure's death clip: gone with the clip's end, at this time)
+			float cut = -1;
 		};
 		std::vector<Burst> bursts;
 		std::vector<std::function<void()>> pendingBursts; // (set off before the map came)
@@ -3820,6 +3822,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			const anim::Sequence* clip = nullptr;
 			float at = 0, step = 0;
 			bool dying = false;
+			float dieLeft = -1; // (in its death clip: how long until it ends)
 		};
 		// The battle's first rounds that are first strikes, one side's alone (CvUnit::planBattle: as
 		// many as the strikes one has more, or the other's figures killed in them by that many);
@@ -3913,7 +3916,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					p.dying = true;
 					if (d && at < d->duration())
 					{
-						p.clip = d, p.at = at;
+						p.clip = d, p.at = at, p.dieLeft = d->duration() - at;
 						return p;
 					}
 					at -= d ? d->duration() : 0;
@@ -3953,8 +3956,13 @@ float4 PSWater(WaterOut i) : SV_Target
 		// keys "SOUND:...,AS3D_..."): the strikes' of its first two, every death's.
 		void battleSounds(const Instance& inst, const BattlePose& p)
 		{
+			// (what its death clip sets off ends with the clip, all at once: seen in Wine, a tank's and a
+			// modern armor's fire (EFFECT_PANZER_DEATH_EXPLOSION, its particles 1.3 to 1.7 s) gone between two
+			// frames when their death clip ends, the vehicle still standing; films fm-cb15, fm-cb13)
+			keyCut = p.dieLeft >= 0 ? time + p.dieLeft : -1.0f;
 			if (p.clip)
 				clipSounds(inst, *p.clip, p.at, p.dying || inst.figureIndex < 2); // (every figure's arrows fly)
+			keyCut = -1;
 		}
 
 		// A figure acting (a mission's animation) at this time: pillaging (its melee strike,
@@ -4144,7 +4152,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					if (colon == std::string::npos)
 						break;
 					const size_t end = std::min(text.find_first_of(" ,;\r\n", colon + 1), text.size());
-					keyEffects.push_back({ text.substr(e + 6, colon - e - 6), text.substr(colon + 1, end - colon - 1) });
+					keyEffects.push_back({ text.substr(e + 6, colon - e - 6), text.substr(colon + 1, end - colon - 1), keyCut });
 				}
 				if (!sounds || !onSound || text.size() < 6 || _strnicmp(text.c_str(), "SOUND:", 6) != 0)
 					continue;
@@ -4330,7 +4338,9 @@ float4 PSWater(WaterOut i) : SV_Target
 		struct KeyEffect
 		{
 			std::string node, type;
+			float cut = -1;
 		};
+		float keyCut = -1; // (the death clip's end, while its keys are read)
 		std::vector<KeyEffect> keyEffects;
 		void spawnKeyEffects(const LoadedModel& lm, std::span<const Affine> world)
 		{
@@ -4354,7 +4364,12 @@ float4 PSWater(WaterOut i) : SV_Target
 				if (art->projectile)
 					addProjectile(*art, at.translation, at.scale); // (as large as the figure that sets it off)
 				else
+				{
+					const size_t before = bursts.size();
 					addBurst(effectModel(art->nif), at * placement({}, 0, art->scale > 0 ? art->scale : 1));
+					if (bursts.size() > before)
+						bursts.back().cut = k.cut;
+				}
 			}
 		}
 
@@ -4489,7 +4504,7 @@ float4 PSWater(WaterOut i) : SV_Target
 						renderer.drawParticles(*lm.gpu, i, lm.model.particles[i].material, std::move(quads));
 				}
 			}
-			std::erase_if(bursts, [&](const Burst& b) { return time >= b.until && (b.particles.alive() == 0 || time > b.until + 20); });
+			std::erase_if(bursts, [&](const Burst& b) { return (b.cut >= 0 && time >= b.cut) || (time >= b.until && (b.particles.alive() == 0 || time > b.until + 20)); });
 			for (const auto& [type, at] : std::exchange(explosions, {}))
 			{
 				const auto art = std::ranges::find_if(map.effects, [&](const auto& a) { return _stricmp(a.type.c_str(), type.c_str()) == 0; });
