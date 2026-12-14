@@ -660,21 +660,25 @@ namespace oc4::host
 	std::pair<int, int> gameCorePlot(std::pair<int, int> window) { return translatePlot(window, "getMapXFromViewportX", "getMapYFromViewportY"); }
 	std::pair<int, int> windowPlot(std::pair<int, int> gameCore) { return translatePlot(gameCore, "getViewportXFromMapX", "getViewportYFromMapY"); }
 
-	std::pair<std::string, float> effectArt(int effect)
+	EffectArt effectArt(int effect)
 	{
-		static std::unordered_map<int, std::pair<std::string, float>> cache;
+		static std::unordered_map<int, EffectArt> cache;
 		if (const auto it = cache.find(effect); it != cache.end())
 			return it->second;
-		std::pair<std::string, float> art{ {}, 1.0f };
+		EffectArt art;
 		try
 		{
 			py::object info = py::module_::import("CvPythonExtensions").attr("CyGlobalContext")().attr("getEffectInfo")(effect);
 			if (!info.is_none())
 			{
-				art.first = info.attr("getPath")().cast<std::string>();
+				art.path = info.attr("getPath")().cast<std::string>();
 				if (py::hasattr(info, "getScale"))
-					art.second = info.attr("getScale")().cast<float>();
+					art.scale = info.attr("getScale")().cast<float>();
 			}
+			// (not offered to Python: CvEffectInfo::getUpdateRate, DllExport)
+			if (effect >= 0 && effect < GC.getNumEffectInfos())
+				if (const float rate = GC.getEffectInfo(effect).getUpdateRate(); rate > 0 && rate < 100)
+					art.rate = rate;
 		}
 		catch (py::error_already_set& e)
 		{

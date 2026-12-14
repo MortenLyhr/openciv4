@@ -2725,10 +2725,10 @@ namespace oc4::render
 
 	void MapWindow::setPath(PathView path) { m->path = std::move(path); }
 
-	void MapWindow::triggerEffect(const std::string& nif, int x, int y, float fx, float fy, float degrees, float scale)
+	void MapWindow::triggerEffect(const std::string& nif, int x, int y, float fx, float fy, float degrees, float scale, float rate)
 	{
 		if (m->view)
-			m->view->triggerEffect(nif, x, y, fx, fy, degrees, scale);
+			m->view->triggerEffect(nif, x, y, fx, fy, degrees, scale, rate);
 	}
 
 	void MapWindow::setPlotMarks(PlotMarks marks)
