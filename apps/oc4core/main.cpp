@@ -903,6 +903,7 @@ namespace
 			return p && i >= 0 && size_t(i) < popupItems.size() ? capture.popupHelp(*p, popupItems[size_t(i)]) : std::string();
 		});
 		auto last = Clock::now(), captured = last, ticked = last, typed = last;
+		bool wasSelected = false, emptied = false; // (the selection had something; it was emptied since)
 		// (the option Keep the camera on a unit after it attacks: the unit, the window's inputs then,
 		// whether the camera went to it after the battle)
 		struct KeptAttacker
@@ -1335,6 +1336,10 @@ namespace
 				if (const auto now = Clock::now(); now - ticked > std::chrono::milliseconds(150))
 				{
 					ticked = now;
+					if (const bool selected = ui.getHeadSelectedUnit() || ui.getHeadSelectedCity(); selected)
+						emptied = false, wasSelected = true;
+					else if (std::exchange(wasSelected, false))
+						emptied = true;
 					ui.updatePopups(me);
 					// (not while a popup waits, as the game core's own calls: a new city's name is
 					// asked with the camera on the city, not on the next unit; nor while the option keeps
@@ -1347,14 +1352,19 @@ namespace
 						if (ui.getCycleSelectionCounter() == 0)
 							game.updateSelectionList();
 					}
-					// (nothing selected in one's own turn: the next unit that needs orders is picked
-					// at once, whatever emptied the selection. Seen in Wine, the films of backlog #132:
-					// a deselect from the scripts (st06, st14) left nothing selected for one frame, then
-					// the plot's worker was selected, 0.2 s later. The same guards as above, and none
-					// with a city selected or in the World Builder.)
-					else if (ui.getCycleSelectionCounter() == 0 && !ui.getHeadSelectedUnit() && !ui.getHeadSelectedCity() && player.isTurnActive() &&
+					// (the selection emptied in one's own turn: the next unit that needs orders is picked
+					// at once, whatever emptied it. Seen in Wine, the films of backlog #132: a deselect
+					// from the scripts (st06, st14) left nothing selected for one frame, then the plot's
+					// worker was selected, 0.2 s later. Only when it empties, not while it stays empty:
+					// units the scene scripts made with nothing selected stay unselected in Wine, 2.9 s
+					// in fm-cb02 until its own select step. The same guards as above, and none with a
+					// city selected or in the World Builder.)
+					else if (emptied && ui.getCycleSelectionCounter() == 0 && !ui.getHeadSelectedUnit() && !ui.getHeadSelectedCity() && player.isTurnActive() &&
 						!ui.worldBuilder() && !ui.isDiploOrPopupWaiting() && !keptAttacker && !ui.isCityScreenUp())
+					{
+						emptied = false;
 						game.updateSelectionList();
+					}
 					if (!ui.isDiploOrPopupWaiting())
 						game.updateTestEndTurn();
 					// Ending idle turns (the option): the "press Enter" lasting, nothing up over the map.
