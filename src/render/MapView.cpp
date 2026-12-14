@@ -4978,7 +4978,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			if (art == map.effects.end())
 				return;
 			const float wx = (float(x) + fx) * S(), wy = (float(y) + fy) * S();
-			addBurst(model(art->nif, ""), placement({ wx, wy, ground(wx, wy) }, 0, art->scale > 0 ? art->scale : 1));
+			addBurst(model(art->nif, ""), placement({ wx, wy, ground(wx, wy) }, 0, art->scale > 0 ? art->scale : 1), art->rate);
 		}
 
 		// A worker's figure at work: its work's beginning once, then the work again and again,
@@ -5309,7 +5309,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				if (art->projectile)
 					addProjectile(*art, at.translation, at.scale); // (as large as the figure that sets it off)
 				else
-					addBurst(effectModel(art->nif), at * placement({}, 0, art->scale > 0 ? art->scale : 1));
+					addBurst(effectModel(art->nif), at * placement({}, 0, art->scale > 0 ? art->scale : 1), art->rate);
 			}
 		}
 
@@ -5451,7 +5451,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			{
 				const auto art = std::ranges::find_if(map.effects, [&](const auto& a) { return _stricmp(a.type.c_str(), type.c_str()) == 0; });
 				if (art != map.effects.end() && !art->projectile)
-					addBurst(effectModel(art->nif), at * placement({}, 0, art->scale > 0 ? art->scale : 1));
+					addBurst(effectModel(art->nif), at * placement({}, 0, art->scale > 0 ? art->scale : 1), art->rate);
 			}
 		}
 		std::vector<std::pair<std::string, Affine>> explosions; // (set off by projectiles this frame)

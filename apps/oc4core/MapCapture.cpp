@@ -481,6 +481,9 @@ namespace oc4::host
 				a.projectile = projectile->text == L"1";
 			if (const XmlNode* speed = n->firstChildElement("fSpeed"))
 				a.speed = std::wcstof(speed->text.c_str(), nullptr);
+			if (const XmlNode* rate = n->firstChildElement("fUpdateRate"))
+				if (const float r = std::wcstof(rate->text.c_str(), nullptr); r > 0 && r < 100)
+					a.rate = r;
 		}
 	}
 
