@@ -257,6 +257,42 @@ namespace oc4::host
 		dirtyTurnLog(ePlayer);
 	}
 
+	void Interface::chat(PlayerTypes from, ChatTargetTypes target, const CvWString& text)
+	{
+		// (seen in Wine, testgames/shots/chatsend: "hi" said to all in a game of one human is in that
+		// player's Chat Log as "Julius Caesar> hi" and on the screen as "[Julius Caesar to all]:  hi",
+		// both in the sender's colour; the recipients by the target: all humans, the sender's team's,
+		// or that player, the sender too, as ChatTargetTypes has them)
+		if (from < 0 || from >= GC.getMAX_PLAYERS() || text.empty())
+			return;
+		const CvPlayerAI& sender = CvPlayerAI::getPlayerNonInl(from);
+		for (int p = 0; p < GC.getMAX_PLAYERS(); ++p)
+		{
+			const CvPlayerAI& to = CvPlayerAI::getPlayerNonInl(PlayerTypes(p));
+			if (!to.isAlive() || !to.isHuman())
+				continue;
+			const bool gets = p == from || target == CHATTARGET_ALL || (target == CHATTARGET_TEAM && to.getTeam() == sender.getTeam()) || target == p;
+			if (!gets)
+				continue;
+			CvTalkingHeadMessage m(GC.getGame().getGameTurn(), GC.getEVENT_MESSAGE_TIME(), text.c_str(), nullptr, MESSAGE_TYPE_CHAT);
+			m.setFromPlayer(from);
+			m.setTarget(target);
+			CvPlayerAI::getPlayerNonInl(PlayerTypes(p)).addMessage(m);
+			dirtyTurnLog(PlayerTypes(p));
+		}
+		if (GC.getGame().getActivePlayer() == NO_PLAYER || (from != GC.getGame().getActivePlayer() && target != CHATTARGET_ALL &&
+			!(target == CHATTARGET_TEAM && GET_PLAYER(GC.getGame().getActivePlayer()).getTeam() == sender.getTeam()) && target != GC.getGame().getActivePlayer()))
+			return;
+		const CvWString whom = target == CHATTARGET_ALL ? gDLL->getText("TXT_KEY_SYSTEM_ALL") : target == CHATTARGET_TEAM ? gDLL->getText("TXT_KEY_SYSTEM_TEAM")
+			: target >= 0 ? CvWString(CvPlayerAI::getPlayerNonInl(PlayerTypes(target)).getName()) : CvWString();
+		const CvWString line = gDLL->getText("TXT_KEY_SYSTEM_CHAT_STRING", sender.getName(), whom.GetCString(), text.GetCString());
+		ColorTypes colour = NO_COLOR;
+		if (sender.getPlayerColor() != NO_PLAYERCOLOR)
+			colour = ColorTypes(GC.getPlayerColorInfo(sender.getPlayerColor()).getTextColorType());
+		if (!noEventMessages)
+			show(line.GetCString(), GC.getEVENT_MESSAGE_TIME(), colour);
+	}
+
 	void Interface::addQuestMessage(PlayerTypes ePlayer, CvWString szString, int /*iQuestId*/)
 	{
 		if (ePlayer >= 0 && ePlayer < GC.getMAX_PLAYERS())

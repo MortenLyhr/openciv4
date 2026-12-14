@@ -152,16 +152,26 @@ def refresh():
 	if box is not None:
 		box.wrap = True
 	game = _cpe.CyGame()
+	gc = _cpe.CyGlobalContext()
 	texts = _cpe.CyGameTextMgr()
 	messages = oc4host.turnlog_messages()
 	_state['messages'] = messages
 	# (the newest first, each line with its date in the message's own colour, as on the map;
 	# colours in its text stay: seen in Wine, wine-films/ev/fm-ev01-eventlog-hold18)
 	for i in range(len(messages) - 1, -1, -1):
-		turn, text, px, py, kind, colour = messages[i]
+		turn, text, px, py, kind, colour, sender = messages[i]
 		if not _listed(kind, tab):
 			continue
-		if kind == _COMBAT:
+		if kind == _CHAT and sender >= 0:
+			# (a chat line: its sender's name and ">" in the sender's colour, the words white, no date:
+			# seen in Wine, testgames/shots/chatsend/pics/ch1-typed.png)
+			# (the name in the player's primary colour, not its text colour: Wine's Rome (196, 86, 255),
+			# COLOR_PLAYER_PURPLE; the line on the screen is in the text colour, (216, 165, 255))
+			pl = gc.getPlayer(sender)
+			c = gc.getColorInfo(gc.getPlayerColorInfo(pl.getPlayerColor()).getColorTypePrimary()).getColor()
+			byte = lambda v: max(0, min(255, int(v * 255 + 0.5)))
+			line = u'<color=%d,%d,%d,%d>%s></color> %s' % (byte(c.r), byte(c.g), byte(c.b), byte(c.a), pl.getName(), text)
+		elif kind == _COMBAT:
 			# (the battles' record, CvEventManager's combat log, with no date: seen in Wine,
 			# testgames/shots/combatlog/pics/r3-combat.png)
 			line = u'<color=%d,%d,%d,%d>%s</color>' % (colour + (text,))
@@ -184,6 +194,11 @@ def _chatControls(screen, tr):
 		pl = gc.getPlayer(p)
 		if p != active and pl.isAlive() and pl.isHuman():
 			targets.append((p, tr.getText('TXT_KEY_MISC_SAY_TO_PLAYER', (pl.getName(),))))
+	# (seen in Wine, testgames/shots/chatsend/pics/ch3-pulldown.png: in a game of one human only "Say
+	# to All:"; "Say to Team:" then only with another human on the team, which is inferred)
+	if not [p for p in range(gc.getMAX_CIV_PLAYERS()) if p != active and gc.getPlayer(p).isAlive() and gc.getPlayer(p).isHuman() and
+			gc.getPlayer(p).getTeam() == gc.getPlayer(active).getTeam()]:
+		targets = [t for t in targets if t[0] != _TO_TEAM]
 	if _state['target'] not in [t for t, _ in targets]:
 		_state['target'] = _TO_ALL
 	for target, label in targets:
@@ -196,6 +211,14 @@ def _chatControls(screen, tr):
 	screen.addEditBoxGFC('TurnLogChatEdit', x, y, w, h, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, _cpe.FontTypes.GAME_FONT)
 	screen.setStyle('TurnLogChatEdit', '__bare')
 	screen.setEditBoxString('TurnLogChatEdit', _state['typed'])
+
+
+def send(text):
+	"""(Return in the Chat Log's box: the line said to the chosen target; the box emptied, still typed
+	into, as Wine's)"""
+	if text.strip():
+		oc4host.turnlog_chat(int(_state['target']), text)
+	_state['typed'] = u''
 
 
 def handleInput(args):

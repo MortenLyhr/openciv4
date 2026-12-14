@@ -968,9 +968,11 @@ namespace oc4::render
 					float above = 0, below = 0;
 					if (const Theme::Table* t = m_theme.loaded() ? m_theme.table(it.style) : nullptr)
 						above = t->content[1], below = t->content[3];
+					// (8 from the row's left, not 4: the Event Log's lines at x 47 in a list at 39, seen in
+					// Wine, testgames/shots/chatsend/pics/ch1-typed.png and combatlog/pics/r2-event.png)
 					const std::wstring text = widen(it.text);
-					const float width = x1 - 4 - tx, th = o.richHeight(text, width, size, false);
-					o.richBlock(text, tx, y0 + above + (h - above - below - th) / 2, width, size, false, kText, alpha);
+					const float width = x1 - 8 - tx, th = o.richHeight(text, width, size, false);
+					o.richBlock(text, tx + 4, y0 + above + (h - above - below - th) / 2, width, size, false, kText, alpha);
 					break;
 				}
 				const std::wstring text = fitWithDots(o, widen(it.text), (right || centre ? x1 - x0 - 8 : x1 - 4 - tx), size, L"...");

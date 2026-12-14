@@ -341,9 +341,12 @@ namespace oc4::host
 						c = GC.getColorInfo(colour).getColor();
 					const auto byte = [](float v) { return std::clamp(int(v * 255.0f + 0.5f), 0, 255); };
 					out.append(py::make_tuple(m.getTurn(), wide(m.getDescription()), m.getX(), m.getY(), int(m.getMessageType()),
-						py::make_tuple(byte(c.r), byte(c.g), byte(c.b), byte(c.a))));
+						py::make_tuple(byte(c.r), byte(c.g), byte(c.b), byte(c.a)), int(m.getFromPlayer())));
 				}
 			return out;
+		});
+		host.def("turnlog_chat", [&ui](int target, py::object text) {
+			ui.chat(GC.getGame().getActivePlayer(), ChatTargetTypes(target), CvWString(toWide(text).c_str()));
 		});
 		host.def("turnlog_look", [&ui](int x, int y) {
 			const auto [vx, vy] = windowPlot({ x, y });
