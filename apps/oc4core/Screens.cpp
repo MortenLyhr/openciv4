@@ -228,6 +228,7 @@ namespace oc4::host
 		host.def("ui_clear_cities", [&ui] { ui.clearSelectedCities(); });
 		host.def("ui_city_selected", [&ui](int owner, int id) { return ui.isCitySelected(cityOf(owner, id)); });
 		host.def("ui_look_at_city", [&ui](int id) { ui.lookAtCityOffset(id); });
+		host.def("ui_look_at_city_building", [&ui](int id) { ui.lookAtCityBuilding(id); });
 		// the turn log: the active player's messages the game core keeps, (turn, text, plot x, y,
 		// type), oldest first; a look at one's plot (the game core's coordinates)
 		host.def("turnlog_messages", [] {
@@ -322,6 +323,7 @@ namespace oc4::host
 			if (const PlayerTypes active = GC.getGame().getActivePlayer(); active != NO_PLAYER && victory >= 0)
 				CvMessageControl::getInstance().sendLaunch(active, static_cast<VictoryTypes>(victory));
 		});
+		host.def("world_sounds", [](bool on) { Sounds::setWorldSounds(on); });
 		host.def("set_volumes", [](std::vector<float> volumes) {
 			float v[6] = { 1, 1, 1, 1, 1, 1 };
 			for (size_t i = 0; i < 6 && i < volumes.size(); ++i)

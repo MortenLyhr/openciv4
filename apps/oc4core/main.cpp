@@ -1656,12 +1656,15 @@ namespace
 			{
 				if (opt.lookX < 0 || opt.viewSeconds <= 0 || std::getenv("OC4_FOLLOW_CAMERA"))
 				{
-					if (ui.lookAtBattleZoom)
+					if (ui.lookAtJumpDistance > 0)
+						window.lookAtPoint(ui.lookAtPointX, ui.lookAtPointY, ui.lookAtJumpDistance);
+					else if (ui.lookAtBattleZoom)
 						window.enterBattleView(ui.lookAtPointX, ui.lookAtPointY, ui.lookAtBattleDirX);
 					else
 						window.centerOnPoint(ui.lookAtPointX, ui.lookAtPointY);
 				}
 				ui.lookAtPointX = ui.lookAtPointY = -1;
+				ui.lookAtJumpDistance = -1;
 			}
 			if (std::exchange(ui.releaseCamera, false))
 				window.leaveBattleView();
@@ -1680,7 +1683,7 @@ namespace
 				window.setMap(capture.capture(ui.worldBuilder() ? nullptr : &ui));
 				if (sounds.started())
 				{
-					sounds.setSoundscape(soundscapeHere());
+					sounds.setSoundscape(host::Sounds::worldSounds() ? soundscapeHere() : -1);
 					sounds.setTerritoryMusic(territoryMusicHere());
 				}
 				std::string state = game.getGameState() == GAMESTATE_OVER ? "the game is over" : !player.isAlive() ? "you have been defeated"

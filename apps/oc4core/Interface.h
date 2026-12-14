@@ -77,11 +77,18 @@ namespace oc4::host
 		// No Combat Zoom off): close in, turned towards the attack (its east-west share); then let go
 		// at the battle's end (releaseLockedCamera).
 		bool lookAtBattleZoom = false;
+		// ... and jumping there at this eye distance (plots; -1: none): a wonder's or religion's
+		// movie screen looking at its city (lookAtCityBuilding).
+		float lookAtJumpDistance = -1;
 		float lookAtBattleDirX = 0;
 		bool releaseCamera = false;
 		void releaseLockedCamera() override { releaseCamera = true; }
 		bool isSelected(const CvUnit* pUnit) const { return selected(pUnit); }
 		void lookAtCityOffset(int iCity) override;
+		// The scripts' CyInterface.lookAtCityBuilding (CvWonderMovieScreen, before a wonder's,
+		// religion's or project's movie): the camera jumps close to the city, which shows to the
+		// left of the movie's window.
+		void lookAtCityBuilding(int iCity);
 
 		// Actions as the original's interface asks the game about them (its action buttons and
 		// hotkeys run CvGame::handleAction), and the interface mode that waits for a plot (go

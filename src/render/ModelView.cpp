@@ -101,8 +101,16 @@ namespace oc4::render
 								clips.push_back({ a.kfFile, a.eventCode, std::move(s) });
 							}
 			if (clips.empty() && !m_layered)
-				if (anim::Sequence own = anim::Sequence::embedded(m_file, m_model); own.channelCount() > 0)
+			{
+				// (a scene with a camera of its own is a movie, a religion's founding: it plays once,
+				// as its controllers say, and holds its last picture, as the original's does, seen in
+				// Wine, wine-films/fm-rl01-confucianism-hold36: the camera comes close and stays)
+				bool movie = false;
+				for (const auto& b : m_file->blocks)
+					movie = movie || dynamic_cast<const nif::NiCamera*>(b.get()) != nullptr;
+				if (anim::Sequence own = anim::Sequence::embedded(m_file, m_model, movie); own.channelCount() > 0)
 					clips.push_back({ "embedded", 0, std::move(own) });
+			}
 			m_player = anim::Player(std::move(clips), std::move(anims));
 			if (!m_player.clips().empty())
 			{
