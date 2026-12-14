@@ -121,13 +121,14 @@ class _Widget(object):
 		'bars', 'lists', 'columns', 'rows', 'headers', 'iconw', 'iconh', 'items', 'selected', 'color', 'size', 'defw', 'defh', 'points',
 		'offset', 'extent', 'picked', 'hoffset', 'hextent', 'cells', 'sort', 'inset', 'maxChars',
 		'allowed', 'minimum', 'maximum', 'value', 'upright', 'fill', 'grow', 'grid', 'helpWidget',
-		'selectable')
+		'selectable', 'wrap')
 
 	def __init__(self, name, kind):
 		self.name = name
 		self.kind = kind
 		self.parent = None
 		self.mode = 'abs'      # abs / rel (to the parent) / flow (in the parent's layout)
+		self.wrap = False      # a list box's long lines wrapped, each row as tall as its text (the host's own: oc4turnlog)
 		self.x = self.y = self.w = self.h = 0
 		self.z = 0.0
 		self.style = ''
@@ -1533,6 +1534,7 @@ def version():
 	return _version[0]
 
 
+_CELL_WRAP = 1 << 5 # (a cell's flag of the host's own: its text wrapped at its width, not cut)
 _LIST_ROW = 20   # a step of the wheel in what scrolls by pixels
 _LIST_GAP = 2    # between a multi list's buttons, across and down (the original's)
 _DROP_ROW = 22   # a row of a pull down's open list
@@ -1846,17 +1848,24 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 		# advisor's list is 25 high, a table's text size 2)
 		style = w.style or w.pstyle
 		rowHeight = _rowHeight(style, 3)
-		w.extent = len(items) * rowHeight
+		heights = [rowHeight] * len(items)
+		if w.wrap:
+			# (a row a line taller for each line its text wraps to, at the cell's width less its
+			# room at the sides, 4 and 4)
+			line = _textHeight(u'<font=3>Ag</font>', 4096)
+			heights = [rowHeight + max(0, _textHeight(u'<font=3>' + item[0] + u'</font>', width - 8) - line) for item in items]
+		w.extent = sum(heights)
 		_tableInner(base, x, y, width, height or w.extent, box, style, w, out)
 		_scrolls(w, x, y, x + width, y + height if height else y + w.extent, s.id, rowHeight, out)
 		cy = y - w.offset
 		for i, item in enumerate(items):
-			if not height or (cy + rowHeight > y and cy < y + height):
-				out.append((base + (-200 - i,), 'row', x, cy, x + width, cy + rowHeight, box, style, u'', '', '', 0, i & 1, w.selected == i, True, 0, None,
+			rh = heights[i]
+			if not height or (cy + rh > y and cy < y + height):
+				out.append((base + (-200 - i,), 'row', x, cy, x + width, cy + rh, box, style, u'', '', '', 0, i & 1, w.selected == i, True, 0, None,
 					-1, -1, -1, False, w.z, w.seq))
-				out.append((base + (i,), 'cell', x, cy, x + width, cy + rowHeight, box, style, item[0], '', '', 3, item[4], w.selected == i, True, 0, None,
-					item[1], item[2], item[3], False, w.z, w.seq))
-			cy += rowHeight
+				out.append((base + (i,), 'cell', x, cy, x + width, cy + rh, box, style, item[0], '', '', 3, item[4] | (_CELL_WRAP if w.wrap else 0),
+					w.selected == i, True, 0, None, item[1], item[2], item[3], False, w.z, w.seq))
+			cy += rh
 		return
 	if kind == 'multiline' and w.mode != 'flow' and width > 0 and height > 0:
 		# (in a box of its own: clipped there, and it scrolls when it is longer)
