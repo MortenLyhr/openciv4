@@ -396,7 +396,7 @@ namespace oc4::render
 		};
 		void setPath(PathView path);
 		// An effect the game sets off there (MapView::triggerEffect).
-		void triggerEffect(const std::string& nif, int x, int y, float fx, float fy, float degrees, float scale);
+		void triggerEffect(const std::string& nif, int x, int y, float fx, float fy, float degrees, float scale, float rate = 1);
 		bool uiActive() const;
 		struct UiClick
 		{

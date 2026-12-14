@@ -2096,12 +2096,12 @@ namespace
 			// The effects the game core set off: at their plots, as they look.
 			for (const auto& e : engine.takeEffects())
 			{
-				const auto [path, scale] = host::effectArt(e.type);
+				const auto [path, scale, rate] = host::effectArt(e.type);
 				if (path.empty())
 					continue;
 				// (at the window's plots already: the game core gives their places in its viewport's
 				// coordinates, CvPlot::getPoint, as the map is captured)
-				window.triggerEffect(path, e.x, e.y, e.fx, e.fy, e.rotation, scale);
+				window.triggerEffect(path, e.x, e.y, e.fx, e.fy, e.rotation, scale, rate);
 			}
 			// The game's screens: their input, then their update (and redraw) for this frame.
 			screens.input(window);

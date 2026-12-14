@@ -818,6 +818,8 @@ float4 PSWater(WaterOut i) : SV_Target
 			bool projectile = false;
 			Vec3 from, to;
 			float flight = 0, scale = 1, keysLast = -1;
+			// (how much faster than its own time it plays: its effect's fUpdateRate)
+			float rate = 1;
 		};
 		std::vector<Burst> bursts;
 		std::vector<std::function<void()>> pendingBursts; // (set off before the map came)
@@ -5260,7 +5262,7 @@ float4 PSWater(WaterOut i) : SV_Target
 
 		// An effect shown there for its time: its animation's, else its emitters' (a looping
 		// one: a few seconds).
-		void addBurst(LoadedModel* lm, const Affine& place)
+		void addBurst(LoadedModel* lm, const Affine& place, float rate = 1)
 		{
 			if (!lm || bursts.size() >= 48 || !showEffects)
 				return;
@@ -5268,11 +5270,12 @@ float4 PSWater(WaterOut i) : SV_Target
 			b.model = lm;
 			b.place = place;
 			b.start = b.last = time;
+			b.rate = rate > 0 ? rate : 1;
 			float span = lm->embedded ? lm->embedded->duration() : 0;
 			if (span <= 0)
 				for (const auto& p : lm->model.particles)
 					span = std::max(span, p.loop ? 3.0f : std::min((p.stop - p.start) / p.frequency, 10.0f));
-			b.until = time + std::clamp(span, 0.5f, 10.0f);
+			b.until = time + std::clamp(span / b.rate, std::min(0.5f, span), 10.0f);
 			b.particles = Particles(lm->model, uint32_t(bursts.size() * 2654435761u + uint32_t(time * 1000)) | 1);
 			bursts.push_back(std::move(b));
 		}
@@ -5363,7 +5366,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			for (Burst& b : bursts)
 			{
 				const LoadedModel& lm = *b.model;
-				const float at = time - b.start;
+				const float at = (time - b.start) * b.rate;
 				anim::Pose pose = anim::Pose::bind(lm.model);
 				if (lm.embedded)
 					lm.embedded->apply(at, pose);
@@ -5424,7 +5427,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				if (time >= b.until)
 					b.particles.stopEmitting();
 				if (time > b.last)
-					b.particles.update(lm.model, time - b.last, world, shown);
+					b.particles.update(lm.model, (time - b.last) * b.rate, world, shown);
 				b.last = time;
 				if (!frustum.sphere(b.place.translation, std::max(lm.bounds.empty() ? 0.0f : length(lm.bounds.max - lm.bounds.min) * b.place.scale, 4 * S())))
 					continue;
@@ -5846,18 +5849,18 @@ float4 PSWater(WaterOut i) : SV_Target
 		m->cityLayouts.clear();
 	}
 	const MapSnapshot& MapView::map() const { return m->map; }
-	void MapView::triggerEffect(const std::string& nif, int x, int y, float fx, float fy, float degrees, float scale)
+	void MapView::triggerEffect(const std::string& nif, int x, int y, float fx, float fy, float degrees, float scale, float rate)
 	{
 		if (!m->hasMap)
 		{
 			if (m->pendingBursts.size() < 48)
-				m->pendingBursts.push_back([=, this] { triggerEffect(nif, x, y, fx, fy, degrees, scale); });
+				m->pendingBursts.push_back([=, this] { triggerEffect(nif, x, y, fx, fy, degrees, scale, rate); });
 			return;
 		}
 		if (m->bursts.size() >= 48)
 			return;
 		const float wx = (float(x) + fx) * m->S(), wy = (float(y) + fy) * m->S();
-		m->addBurst(m->model(nif, ""), placement({ wx, wy, m->ground(wx, wy) }, degrees * std::numbers::pi_v<float> / 180, scale > 0 ? scale : 1));
+		m->addBurst(m->model(nif, ""), placement({ wx, wy, m->ground(wx, wy) }, degrees * std::numbers::pi_v<float> / 180, scale > 0 ? scale : 1), rate);
 	}
 
 	void MapView::update(float dt)

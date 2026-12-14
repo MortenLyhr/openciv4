@@ -60,8 +60,9 @@ namespace oc4::render
 
 		void update(float dt);
 		// An effect set off (its NIF: particles, and what animates in it) at plot (x + fx, y + fy),
-		// turned that many degrees and scaled: shown for its time, then its particles die out.
-		void triggerEffect(const std::string& nif, int x, int y, float fx, float fy, float degrees, float scale);
+		// turned that many degrees and scaled, played rate times its own speed (the effect's
+		// fUpdateRate): shown for its time, then its particles die out.
+		void triggerEffect(const std::string& nif, int x, int y, float fx, float fy, float degrees, float scale, float rate = 1);
 		// Between Renderer::beginFrame and endFrame.
 		void draw();
 		// The map again, between Renderer::beginInset and endInset (a screen's live picture of a
