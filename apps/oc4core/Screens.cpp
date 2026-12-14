@@ -1,4 +1,4 @@
-﻿#include "Screens.h"
+#include "Screens.h"
 
 #include "GameFont.h"
 #include "Interface.h"
