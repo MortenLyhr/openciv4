@@ -1854,6 +1854,8 @@ namespace
 			screens.frame(window, int(window.width()), int(window.height()));
 			// (asked here, on this thread, once a frame: the game core asks isFocused on the worker too)
 			ui.screenFocus = ui.screenUp && ui.screenUp();
+			ui.screensHoldInput = screens.holdsInput();
+			ui.screenQueued = ui.screenPopupQueued();
 			// The game: the orders sent (the others' turns after ours: on the worker, below).
 			// (on the worker too: the update that ends our turn does the turn's work, half a
 			// second and more in a big mod; one that takes longer than a frame leaves the window
