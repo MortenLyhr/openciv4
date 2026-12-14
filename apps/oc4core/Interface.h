@@ -75,6 +75,10 @@ namespace oc4::host
 		// change the city then (CvGame::canDoControl's CONTROL_NEXTCITY, CONTROL_PREVCITY).
 		bool isSpaceshipScreenUp() const override;
 		std::function<bool()> spaceshipScreenUp;
+		// A screen of its own up that holds the input (a new tech's window, an advisor): set once a
+		// frame by the window's thread. New messages wait for the screen to go (seen in Wine).
+		std::atomic<bool> screensHoldInput = false;
+		std::atomic<bool> screenQueued = false; // (and a script's screen queued, set with it)
 		CLLNode<IDInfo>* headSelectedCitiesNode() override { return m_cities.head(); }
 		CLLNode<IDInfo>* nextSelectedCitiesNode(CLLNode<IDInfo>* pNode) override { return m_cities.next(pNode); }
 
@@ -297,6 +301,7 @@ namespace oc4::host
 		// The tech splash (the scripts' CvTechSplashScreen, with the tech's quote): only with the
 		// game's screens up (Screens::start); without them the game core plays the short sound instead.
 		bool techSplash = false;
+		bool screenPopupQueued() const;
 		bool noTechSplash() override { return !techSplash || noTechSplashOption; }
 		// CivilizationIV.ini's NoTechSplash and NoEventMessages (the options' OpenCiv4 tab): no tech
 		// splash; the messages not shown on the screen (still in the turn log, their sound played).
@@ -429,7 +434,15 @@ namespace oc4::host
 			int count = 1; // (the same message again while it is up: one line, "(x3)")
 		};
 		mutable std::mutex m_shownMutex;
-		std::deque<Shown> m_shown;
+		mutable std::deque<Shown> m_shown;
+		struct Waiting
+		{
+			Shown shown;
+			int seconds;
+			bool forScreen; // (a screen's popup was queued: waits for that screen to come and go)
+			std::chrono::steady_clock::time_point since;
+		};
+		mutable std::deque<Waiting> m_waiting;
 		static constexpr size_t kShownLines = 6; // (the original's box holds six)
 		mutable std::vector<unsigned char> m_minimapBase;
 		bool selected(const CvUnit* pUnit) const;

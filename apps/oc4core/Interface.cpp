@@ -243,7 +243,11 @@ namespace oc4::host
 		}
 		if (ePlayer != GC.getGame().getActivePlayer())
 			return;
-		if (!noEventMessages)
+		// (a length under 0, the game core's for a message the player sees elsewhere: in the log
+		// only, never on the screen. CvTeam::announceTechToPlayers gives "You have discovered X!"
+		// -1 when the tech's window shows, CvCity::doFoundMessage "X has been founded." always; in
+		// Wine both are in the Event Log and neither on the screen: testgames/shots/msgtime)
+		if (!noEventMessages && iLength >= 0)
 			show(szString.c_str(), iLength, eFlashColor);
 		if (sounds && pszSound && *pszSound)
 			sounds->play(pszSound, std::nullopt, true);
@@ -304,7 +308,7 @@ namespace oc4::host
 	// (the messages of the last turn again, when a game is loaded: CvPlayer::showMissedMessages)
 	void Interface::showMessage(CvTalkingHeadMessage& msg)
 	{
-		if (!noEventMessages)
+		if (!noEventMessages && msg.getLength() >= 0) // (as addMessage: one under 0 is the log's only)
 			show(msg.getDescription(), msg.getLength(), msg.getFlashColor());
 	}
 
@@ -312,6 +316,7 @@ namespace oc4::host
 	{
 		std::lock_guard lock(m_shownMutex);
 		m_shown.clear();
+		m_waiting.clear();
 	}
 
 	// As the original: a message's line shows at once, in its flash colour (white if it has
@@ -328,6 +333,22 @@ namespace oc4::host
 			colour = GC.getColorInfo(color).getColor();
 		std::lock_guard lock(m_shownMutex);
 		const auto now = std::chrono::steady_clock::now();
+		// (under a screen of its own that holds the input, a new tech's window: the line waits, and
+		// shows for its full time when the screen goes; the lines up already stay. Seen in Wine,
+		// testgames/shots/msgtime m1/m2: "Confucianism has been founded" only once Code of Laws'
+		// window is closed, the war lines from before shown under it. Other such screens (the
+		// advisors) are inferred to do the same.)
+		// (a script's screen queued and not up yet, a new tech's: CvEventManager.onTechAcquired
+		// queues showTechSplash before CvTeam::setHasTech founds the tech's religion, and Wine shows
+		// that line only once the window is gone)
+		const bool queued = !screensHoldInput && screenPopupQueued();
+		if (screensHoldInput || queued)
+		{
+			m_waiting.push_back({ Shown{ text, colour, now, 1 }, seconds, queued, now });
+			while (m_waiting.size() > kShownLines)
+				m_waiting.pop_front();
+			return;
+		}
 		std::erase_if(m_shown, [&](const Shown& s) { return s.until <= now; });
 		const auto until = now + std::chrono::seconds(std::max(seconds, 1));
 		// (the same one again while it is up, as a mod's weather has it plot after plot: one line,
@@ -348,10 +369,42 @@ namespace oc4::host
 		return spaceshipScreenUp && spaceshipScreenUp();
 	}
 
+	bool Interface::screenPopupQueued() const
+	{
+		for (const Queued& q : m_queued)
+			if (q.info && q.info->getButtonPopupType() == BUTTONPOPUP_PYTHON_SCREEN)
+				return true;
+		const PlayerTypes active = GC.getGame().getActivePlayer();
+		if (active != NO_PLAYER)
+			for (const CvPopupInfo* p : CvPlayerAI::getPlayerNonInl(active).getPopups())
+				if (p && p->getButtonPopupType() == BUTTONPOPUP_PYTHON_SCREEN)
+					return true;
+		return false;
+	}
+
 	std::vector<Interface::ShownMessage> Interface::shownMessages() const
 	{
 		const auto now = std::chrono::steady_clock::now();
 		std::lock_guard lock(m_shownMutex);
+		if (screensHoldInput)
+			for (Waiting& w : m_waiting)
+				w.forScreen = false; // (its screen is up: it goes when the screen does)
+		else if (!m_waiting.empty() && !screenQueued)
+		{
+			// (the next screen queued, the religion's movie after the tech's window: still waiting,
+			// as in Wine's wine-films/fm-rl01, where the line is not shown between the two)
+			// (one waiting for a screen that never came: after 3 s, as if it had)
+			const auto ready = [&](const Waiting& w) { return !w.forScreen || now - w.since > std::chrono::seconds(3); };
+			for (Waiting& w : m_waiting)
+				if (ready(w))
+				{
+					w.shown.until = now + std::chrono::seconds(std::max(w.seconds, 1));
+					m_shown.push_back(std::move(w.shown));
+				}
+			std::erase_if(m_waiting, ready);
+			while (m_shown.size() > kShownLines)
+				m_shown.pop_front();
+		}
 		std::vector<ShownMessage> out;
 		for (auto s = m_shown.rbegin(); s != m_shown.rend(); ++s)
 			if (s->until > now)
@@ -1225,6 +1278,7 @@ namespace oc4::host
 		{
 			std::lock_guard lock(m_shownMutex);
 			m_shown.clear();
+			m_waiting.clear();
 		}
 		m_minimapBase.clear();
 		m_selection.clear();
