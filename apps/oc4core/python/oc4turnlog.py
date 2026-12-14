@@ -11,7 +11,7 @@ import oc4screens
 
 TURN_LOG = 31001 # its python file id (none of the game's screens has it)
 
-_state = {'shown': False, 'messages': [], 'tab': 0}
+_state = {'shown': False, 'messages': [], 'tab': 0, 'target': -2, 'typed': u''}
 
 # The window as Wine shows it at 1600 x 900 (wine-films/ev/pics/fm-ev01-eventlog-hold18.png, the
 # game's pixels, measured on its edges): at the top left under the top bar, the theme's standard
@@ -28,6 +28,16 @@ _TAB_PAD = 22 # (a tab as wide as its word and this: Wine's 86, 78, 98 and 63, 2
 _BASELINE = (20, 157, 400, 7)
 _BOX = (20, 167, 392, 251)
 _LIST = (39, 177, 362, 215)
+# The Chat Log tab (seen so in Wine, testgames/shots/combatlog/pics/cl4-chat.png): its list shorter,
+# to 328; under it a pull down of whom to say it to, 40..399 x 341..365, "Say to All:" chosen; under
+# that the box to type into, its frame at x 41 and 398, y 380 and 404.
+_CHAT_LIST_H = 152
+_CHAT_TARGET = (38, 338, 364) # (the theme's combo box is 31 high, its stone 25 from 3 below its top and 2 in at the sides)
+_CHAT_EDIT = (38, 377, 364, 31) # (the border skin's light line is 3 inside its rectangle)
+_EDIT_INNER = '@GFC_Control_StandardEdit_Style|GFC_CtrlTheme_Bitmap_Control_Edit_Skin_Inner_Default'
+_EDIT_BORDER = '@SF_CtrlTheme_Civ4_Control_Edit_Standard_Border_Style|GFC_CtrlTheme_Bitmap_Control_Border_Skin_Full_Inactive' # (no focus glow: as Wine shows it unclicked)
+# (the game core's ChatTargetTypes, CvEnums.h)
+_TO_ALL, _TO_TEAM = -2, -3
 _WINDOW_INNER = '@GFC_Control_DefaultWindow_Style|GFC_CtrlTheme_Bitmap_Control_Window_Skin_Inner_Default'
 _WINDOW_TITLE = '@|SF_CtrlTheme_Civ4_Control_Window_Skin_Standard_TitleBar_Full_Default'
 _WINDOW_FRAME = '@SF_CtrlTheme_Civ4_Control_Window_NoTitleBarResize_InFrameBorder_Normal_Style|GFC_CtrlTheme_Bitmap_Control_Border_Skin_Full_Default'
@@ -89,8 +99,12 @@ def hide():
 		oc4screens.hide(TURN_LOG)
 
 
-def show():
+def show(target=-1):
+	"""(target: a ChatTargetTypes the game core asks for, showTurnLog: the Chat Log tab with it chosen;
+	CONTROL_CHAT_ALL / _TEAM, or Shift and a click on a human player's name)"""
 	_state['shown'] = True
+	if target != -1:
+		_state['tab'], _state['target'] = 1, target
 	refresh()
 
 
@@ -99,6 +113,9 @@ def refresh():
 	if not _state['shown']:
 		return
 	screen = _screen()
+	if _state['tab'] == 1:
+		# (what was typed so far stays when the log is drawn again)
+		_state['typed'] = screen.getEditBoxString('TurnLogChatEdit')
 	oc4screens.reset(TURN_LOG)
 	W, H = screen.getXResolution(), screen.getYResolution()
 	screen.setDimensions(0, 0, W, H)
@@ -128,7 +145,9 @@ def refresh():
 	screen.addPanel('TurnLogTabBaseline', u'', u'', True, False, _BASELINE[0], _BASELINE[1], _BASELINE[2], _BASELINE[3], _cpe.PanelStyles.PANEL_STYLE_MAIN)
 	screen.setStyle('TurnLogTabBaseline', _TAB_BASELINE)
 	screen.addPanel('TurnLogBox', u'', u'', True, False, _BOX[0], _BOX[1], _BOX[2], _BOX[3], _cpe.PanelStyles.PANEL_STYLE_IN)
-	screen.addListBoxGFC('TurnLogList', u'', _LIST[0], _LIST[1], _LIST[2], _LIST[3], _cpe.TableStyles.TABLE_STYLE_STANDARD)
+	screen.addListBoxGFC('TurnLogList', u'', _LIST[0], _LIST[1], _LIST[2], _CHAT_LIST_H if tab == 1 else _LIST[3], _cpe.TableStyles.TABLE_STYLE_STANDARD)
+	if tab == 1:
+		_chatControls(screen, tr)
 	box = screen._s.get('TurnLogList')
 	if box is not None:
 		box.wrap = True
@@ -152,10 +171,41 @@ def refresh():
 		screen.appendListBoxString('TurnLogList', line, _cpe.WidgetTypes.WIDGET_GENERAL, i, -1, 1 << 0)
 
 
+def _chatControls(screen, tr):
+	"""The Chat Log's pull down of whom to say it to (all, the team, each other human player, as the
+	game core's ChatTargetTypes and CvDLLWidgetData's Shift and click have them; the words
+	CIV4GameText's TXT_KEY_MISC_SAY_TO_ALL, _TEAM, _PLAYER) and the box to type into."""
+	x, y, w = _CHAT_TARGET
+	screen.addDropDownBoxGFC('TurnLogChatTarget', x, y, w, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, _cpe.FontTypes.GAME_FONT)
+	targets = [(_TO_ALL, tr.getText('TXT_KEY_MISC_SAY_TO_ALL', ())), (_TO_TEAM, tr.getText('TXT_KEY_MISC_SAY_TO_TEAM', ()))]
+	gc = _cpe.CyGlobalContext()
+	active = _cpe.CyGame().getActivePlayer()
+	for p in range(gc.getMAX_CIV_PLAYERS()):
+		pl = gc.getPlayer(p)
+		if p != active and pl.isAlive() and pl.isHuman():
+			targets.append((p, tr.getText('TXT_KEY_MISC_SAY_TO_PLAYER', (pl.getName(),))))
+	if _state['target'] not in [t for t, _ in targets]:
+		_state['target'] = _TO_ALL
+	for target, label in targets:
+		screen.addPullDownString('TurnLogChatTarget', label, -1, target, target == _state['target'])
+	x, y, w, h = _CHAT_EDIT
+	# (the theme's standard edit box, Civ4Theme_Edit.thm: its inner skin and its border's)
+	for name, style in (('TurnLogChatEditBack', _EDIT_INNER), ('TurnLogChatEditBorder', _EDIT_BORDER)):
+		screen.addPanel(name, u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+		screen.setStyle(name, style)
+	screen.addEditBoxGFC('TurnLogChatEdit', x, y, w, h, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, _cpe.FontTypes.GAME_FONT)
+	screen.setStyle('TurnLogChatEdit', '__bare')
+	screen.setEditBoxString('TurnLogChatEdit', _state['typed'])
+
+
 def handleInput(args):
 	notify, data, function = args[0], args[1], args[5]
 	if function == 'TurnLogClose' and notify == 0:
 		hide()
+		return 1
+	if function == 'TurnLogChatTarget' and notify == 11:
+		screen = _screen()
+		_state['target'] = screen.getPullDownData('TurnLogChatTarget', screen.getSelectedPullDownID('TurnLogChatTarget'))
 		return 1
 	if function == 'TurnLogTab' and notify == 0:
 		_state['tab'] = args[3]

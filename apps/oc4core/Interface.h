@@ -377,7 +377,11 @@ namespace oc4::host
 		// The turn log (Ctrl+Tab): the game core asks for it to come and go, to be shown, or
 		// says it changed; the screens see to it (python/oc4turnlog.py). Any thread.
 		void toggleTurnLog() override { turnLogRequest.store(TurnLog::Toggle); }
-		void showTurnLog(ChatTargetTypes) override { turnLogRequest.store(TurnLog::Show); }
+		void showTurnLog(ChatTargetTypes eTarget) override
+		{
+			turnLogTarget.store(int(eTarget));
+			turnLogRequest.store(TurnLog::Show);
+		}
 		void dirtyTurnLog(PlayerTypes ePlayer) override
 		{
 			if (ePlayer == GC.getGame().getActivePlayer() && turnLogRequest.load() == TurnLog::None)
@@ -395,6 +399,7 @@ namespace oc4::host
 			None, Toggle, Show, Refresh
 		};
 		std::atomic<TurnLog> turnLogRequest = TurnLog::None;
+		std::atomic<int> turnLogTarget = -1; // (the chat target showTurnLog asked for, NO_CHATTARGET none: the Chat Log tab with it)
 		void addQuestMessage(PlayerTypes ePlayer, CvWString szString, int iQuestId) override;
 		void showMessage(CvTalkingHeadMessage& msg) override;
 		void clearEventMessages() override;

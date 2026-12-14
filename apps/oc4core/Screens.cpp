@@ -1281,7 +1281,7 @@ if _walls:
 			switch (ui.turnLogRequest.exchange(Interface::TurnLog::None))
 			{
 			case Interface::TurnLog::Toggle: py::module_::import("oc4turnlog").attr("toggle")(); break;
-			case Interface::TurnLog::Show: py::module_::import("oc4turnlog").attr("show")(); break;
+			case Interface::TurnLog::Show: py::module_::import("oc4turnlog").attr("show")(ui.turnLogTarget.exchange(-1)); break;
 			case Interface::TurnLog::Refresh: py::module_::import("oc4turnlog").attr("refresh")(); break;
 			default: break;
 			}

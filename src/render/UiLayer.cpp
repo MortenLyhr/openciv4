@@ -758,9 +758,10 @@ namespace oc4::render
 					Theme::draw(o, m_comboBox[hot && !m_comboBox[1].empty() ? 1 : 0], x0, y0, x1 - bw, y1, alpha);
 					Theme::draw(o, m_comboButton[hot && !m_comboButton[1].empty() ? 1 : 0], x1 - bw, y0, x1, y1, alpha);
 				}
-				else if (!themed)
+				else if (!themed && it.style != "__bare")
 				{
-					// (a disabled edit box greyed: its box and text fainter)
+					// (a disabled edit box greyed: its box and text fainter; one of the host's own with the
+					// style "__bare" only its text, the theme's skins under it: the Event Log's chat box)
 					const float dim = it.kind == Kind::Edit && !it.enabled ? 0.45f : 1.0f;
 					o.rect(x0, y0, x1, y1, hot ? Color{ 0.22f, 0.27f, 0.36f } : Color{ 0.12f, 0.14f, 0.2f }, 0.9f * alpha * dim, 4);
 					o.frame(x0, y0, x1, y1, hot ? kHot : kEdge, 0.8f * alpha * dim, 4, 1);
