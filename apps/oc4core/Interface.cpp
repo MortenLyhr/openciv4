@@ -856,7 +856,7 @@ namespace oc4::host
 		// cb16) and 0.14 to 0.20 s over in all four lost by one figure (fm-cb13 an armor, cb15 a tank,
 		// cb19 a trireme, cb20 a frigate); in cb15 the tank's fire stops at its clip's end, 9.73 s,
 		// and the battle ends at 9.97 s. The rule is inferred: the SDK's planBattle has no such turn.
-		// The game core takes the dead unit away at its 21st update of 20, after that end anyway.)
+		// The game core's updates wait for it: see battleWait.)
 		for (int side = 0; side < BATTLE_UNIT_COUNT; ++side)
 			if (!b.rounds.empty() && b.rounds.back().alive[side] == 0 && b.rounds.front().alive[side] + b.rounds.front().killed[side] == 1)
 				b.held = 1;
@@ -899,8 +899,15 @@ namespace oc4::host
 		std::erase_if(g_battles, [&](const Battle& b) { return now > battleEnd(b); });
 		if (g_battles.empty())
 			return false;
-		if (now - g_lastSlice < std::chrono::milliseconds(int(1000 * render::kBattleSliceSeconds)))
+		const auto slice = std::chrono::milliseconds(int(1000 * render::kBattleSliceSeconds));
+		if (now - g_lastSlice < slice)
 			return true;
+		// (a battle shown longer: the game core's updates that end it, which take the dead unit
+		// away, wait until it is over as shown. Logged: it is gone after the update a slice
+		// before the planned end, about 4.85 s into a battle of 20 slices.)
+		for (const Battle& b : g_battles)
+			if (b.held > 0 && now >= b.start + slice * (b.slices - 1) && now < b.start + slice * (b.slices + b.held))
+				return true;
 		g_lastSlice = now;
 		return false;
 	}
