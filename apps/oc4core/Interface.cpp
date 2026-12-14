@@ -741,6 +741,17 @@ namespace oc4::host
 		const auto now = std::chrono::steady_clock::now();
 		std::lock_guard lock(g_battleMutex);
 		std::erase_if(g_battles, [&](const Battle& b) { return now > battleEnd(b); });
+		// (a new battle's clock starts when it is first taken for drawing, not where the game core
+		// planned it: the rest of that game update, 0.04 to 0.1 s, would otherwise be gone from
+		// the run-up before its first frame. Seen in Wine, fm-cb02-axe-spear-hold30: the picture
+		// stands still about 0.2 s as the battle begins (4.93 to 5.13 s), then the attackers run
+		// up from where they stood; ours showed them 40% of the way in on the first frame)
+		for (Battle& b : g_battles)
+			if (!b.shown)
+			{
+				b.shown = true;
+				b.start = g_lastSlice = now;
+			}
 		return g_battles;
 	}
 
