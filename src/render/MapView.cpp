@@ -4798,18 +4798,17 @@ float4 PSWater(WaterOut i) : SV_Target
 					const int set = int(unitFloat(hash(inst.figureIndex, int(r), side)) * 3) % 3;
 					const bool ranged = b.rounds[r].ranged || inst.ranged;
 					const anim::Sequence* d = pick(lm.die, set, ranged);
-					const anim::Sequence* f = pick(lm.dieFade, set, ranged);
-					float at = t - died;
+					const float at = t - died;
 					p.dying = true;
-					if (d && at < d->duration())
+					// (then it lies as its death clip left it until the battle's end, when all the dead
+					// are gone at once; no fading: seen in Wine, the spearmen of fm-cb02-axe-spear-hold30,
+					// dead from 7.6 s, lying to the battle's end at 11.6 s, gone in one frame, and the tank
+					// of fm-cb15, standing on after its death clip until the end)
+					if (d && t < end)
 					{
-						p.clip = d, p.at = at, p.dieLeft = d->duration() - at;
-						return p;
-					}
-					at -= d ? d->duration() : 0;
-					if (f && at < f->duration())
-					{
-						p.clip = f, p.at = at;
+						p.clip = d, p.at = std::min(at, d->duration());
+						if (at < d->duration())
+							p.dieLeft = d->duration() - at;
 						return p;
 					}
 					p.gone = true;
