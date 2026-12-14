@@ -603,7 +603,7 @@ namespace oc4::host
 
 		std::chrono::steady_clock::time_point battleEnd(const Entities::Battle& b)
 		{
-			return b.start + std::chrono::milliseconds(int(1000 * render::kBattleSliceSeconds * float(b.slices)) + 500);
+			return b.start + std::chrono::milliseconds(int(1000 * render::kBattleSliceSeconds * float(b.slices + b.held)) + 500);
 		}
 	}
 
@@ -723,6 +723,16 @@ namespace oc4::host
 		// (its length in the DLL's updates: the combat timer it set, as the mission time says at
 		// Utility::getSecsPerTurn's 1 second a turn)
 		b.slices = std::max(1, int(std::lround(def.getMissionTime() / 1.0f)));
+		// (a battle a lone figure loses, a vehicle's or a ship's, is shown a slice longer, its wreck
+		// standing still after its death clip: seen in Wine, the lengths against the slices planned,
+		// within 0.07 s in seven battles lost by formations (fm-cb01, cb02, cb03, cb05, cb11, cb12,
+		// cb16) and 0.14 to 0.20 s over in all four lost by one figure (fm-cb13 an armor, cb15 a tank,
+		// cb19 a trireme, cb20 a frigate); in cb15 the tank's fire stops at its clip's end, 9.73 s,
+		// and the battle ends at 9.97 s. The rule is inferred: the SDK's planBattle has no such turn.
+		// The game core takes the dead unit away at its 21st update of 20, after that end anyway.)
+		for (int side = 0; side < BATTLE_UNIT_COUNT; ++side)
+			if (!b.rounds.empty() && b.rounds.back().alive[side] == 0 && b.rounds.front().alive[side] + b.rounds.front().killed[side] == 1)
+				b.held = 1;
 		b.start = std::chrono::steady_clock::now();
 		std::lock_guard lock(g_battleMutex);
 		// (its first update a slice from now, not at once: the timer's last one, which ends the battle
