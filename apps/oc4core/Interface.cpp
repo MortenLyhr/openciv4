@@ -725,6 +725,10 @@ namespace oc4::host
 		b.slices = std::max(1, int(std::lround(def.getMissionTime() / 1.0f)));
 		b.start = std::chrono::steady_clock::now();
 		std::lock_guard lock(g_battleMutex);
+		// (its first update a slice from now, not at once: the timer's last one, which ends the battle
+		// and takes the dead away, then falls at its end, as in Wine, where a tank killed in a battle
+		// of 20 slices goes 5.2 s after the battle began (fm-cb15), not 19 slices after)
+		g_lastSlice = b.start;
 		b.serial = ++g_battleSerial;
 		g_battles.push_back(std::move(b));
 		if (std::getenv("OC4_PLAY_LOG"))
