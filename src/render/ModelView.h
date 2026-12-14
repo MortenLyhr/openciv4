@@ -68,6 +68,15 @@ namespace oc4::render
 		// Bloomed as the original blooms it, when its scene says how (its "BloomFactors" and
 		// "BloomColorChannelMix" lights): Civ4Bloom.fx's g_f3BloomFactors and channel mix.
 		bool m_bloom = false;
+		// Its own lights, when it has a camera of its own: the point lights its nodes hold (the
+		// model's node each hangs from, its colour), the ambient lights summed.
+		struct SceneLight
+		{
+			int node;
+			Vec3 color;
+		};
+		std::vector<SceneLight> m_lights;
+		Vec3 m_lightsAmbient{ 0, 0, 0 };
 		Vec3 m_bloomFactors{ 0.0f, 0.7f, 3.16f }, m_bloomMix{ 1.8f, 1.8f, 2.0f };
 		float m_xRotation = 0, m_zRotation = 0, m_scale = 1;
 		bool m_animate = true;
