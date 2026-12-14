@@ -2554,8 +2554,10 @@ def endGame():
 		if s.shown:
 			s.shown = False
 			_screenMusic(s, False)
+		s.worldOff = False
 		s.widgets, s.order, s.hideLists = {}, [], {}
 		s.minimap, s.mm, s.helpArea, s.endTurn = None, None, None, None
+	_worldSounds()
 	_drop[0], _drop[1] = None, 0
 	_editFocus[0] = None
 	_citySelection[0] = ()
