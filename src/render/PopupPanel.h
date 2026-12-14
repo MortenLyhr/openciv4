@@ -72,6 +72,8 @@ namespace oc4::render
 		const Theme::Button* m_button = nullptr; // its standard button
 		const Theme::Button* m_label = nullptr;  // its label button (a choice with a picture)
 		Theme::Skin m_shaft, m_gripSkin;         // its scroll bar
+		Theme::Skin m_arrowUp, m_arrowDown;      // its scroll bar's arrow buttons
+		Rect m_up{}, m_down{};                   // where they are drawn (empty: none)
 		float m_headerSize = 22, m_textSize = 16, m_helpSize = 14; // its fonts
 		std::optional<MapWindow::PopupView> m_view;
 		std::vector<bool> m_checked; // per item: the radio button chosen, the checkbox ticked
