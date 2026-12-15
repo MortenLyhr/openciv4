@@ -208,6 +208,10 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
       TAG: ${{ needs.version.outputs.tag }}
+      # The oldest macOS the package runs on, for the engine, the game core, BULL, Python and FFmpeg
+      # (without it they are built for the runner's own). 13.3: the first with std::to_chars for
+      # floats, which std::format needs. make-macos-app.sh reads it back from the built program.
+      MACOSX_DEPLOYMENT_TARGET: "13.3"
       HOMEBREW_NO_AUTO_UPDATE: 1
       HOMEBREW_NO_INSTALL_CLEANUP: 1
     steps:
@@ -221,13 +225,13 @@ jobs:
           sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -n 1)"
           xcodebuild -version
 
-      # (the same Python and packages as build.yml, and their caches)
+      # (the same Python and packages as build.yml; Python has its own cache here, being built for an older macOS)
       - name: Cache Python 2.7
         id: python
         uses: actions/cache@v4
         with:
           path: ~/.pyenv/versions/2.7.18
-          key: python-2.7.18-shared-macos-15-${{ runner.arch }}
+          key: python-2.7.18-shared-macos-15-for-${{ env.MACOSX_DEPLOYMENT_TARGET }}-${{ runner.arch }}
 
       - name: Build Python 2.7
         if: steps.python.outputs.cache-hit != 'true'
@@ -263,7 +267,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/ffmpeg-mac
-          key: ffmpeg-8.1-bink-macos-15-${{ runner.arch }}-${{ hashFiles('tools/package/build-ffmpeg-macos.sh') }}
+          key: ffmpeg-8.1-bink-macos-15-for-${{ env.MACOSX_DEPLOYMENT_TARGET }}-${{ runner.arch }}-${{ hashFiles('tools/package/build-ffmpeg-macos.sh') }}
 
       - name: Build FFmpeg
         if: steps.ffmpeg.outputs.cache-hit != 'true'

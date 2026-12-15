@@ -47,6 +47,11 @@ done
 iconutil -c icns "$ICONSET" -o "$RES/openciv4.icns"
 rm -rf "$ICONSET"
 
+# The oldest macOS the app says it runs on: the one the engine was built for (the workflow sets
+# MACOSX_DEPLOYMENT_TARGET; a build without it is for the building Mac's own macOS)
+MINOS="$(otool -l "$BIN/oc4core" | awk '$1 == "minos" { print $2; exit }')"
+[ -n "$MINOS" ] || { echo "no minimum macOS version in $BIN/oc4core" >&2; exit 1; }
+
 cat > "$APP/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -60,11 +65,11 @@ cat > "$APP/Contents/Info.plist" <<EOF
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>$VERSION</string>
 	<key>CFBundleVersion</key><string>$VERSION</string>
-	<key>LSMinimumSystemVersion</key><string>13.0</string>
+	<key>LSMinimumSystemVersion</key><string>$MINOS</string>
 	<key>LSApplicationCategoryType</key><string>public.app-category.strategy-games</string>
 	<key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>
 EOF
 codesign --force --sign - "$APP"
-echo "$APP: $(du -sh "$APP" | cut -f1)"
+echo "$APP: $(du -sh "$APP" | cut -f1), for macOS $MINOS and later"

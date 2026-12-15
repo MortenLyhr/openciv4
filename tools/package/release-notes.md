@@ -23,7 +23,7 @@ You need Civilization IV: Beyond the Sword (3.19) installed: these builds carry 
 | System | Install (updates itself) | Or unpack and run |
 | --- | --- | --- |
 | Windows 10/11, 64-bit | `OpenCiv4-win-beta-Setup.exe` | `OpenCiv4-win-beta-Portable.zip` |
-| macOS 13+, Apple Silicon | `OpenCiv4-osx-beta-Setup.pkg` | `OpenCiv4-osx-beta-Portable.zip` |
+| macOS 13.3+, Apple Silicon | `OpenCiv4-osx-beta-Setup.pkg` | `OpenCiv4-osx-beta-Portable.zip` |
 | Linux x86-64 (glibc 2.39+, Vulkan) | — | `OpenCiv4-linux-beta.AppImage` (make it executable) |
 
 The other files (`.nupkg`, `releases.*.json`, `bull-x64-*.zip`) are what installed copies update
