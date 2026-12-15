@@ -43,6 +43,8 @@ namespace oc4::render
 			// bottom (0: none shown). A selected unit whose plot's centre is under it gets its
 			// button's bubble over it, as the original's.
 			float bottomPanel = 0;
+			// The plots' yield symbols (the yield layer; on a city's screen, its plots' always).
+			bool yields = false;
 		};
 
 		MapView(Renderer& renderer, const AssetResolver& assets);
