@@ -1145,6 +1145,7 @@ namespace oc4::host
 		{
 			std::lock_guard lock(m_shownMutex);
 			m_shown.clear();
+			m_waiting.clear();
 		}
 		m_minimapBase.clear();
 		m_selection.clear();
@@ -1161,6 +1162,7 @@ namespace oc4::host
 		m_dirty.set();
 		m_show = INTERFACE_SHOW;
 		m_worldBuilder = false;
+		m_debugForWorldBuilder = false; // (the next game's core starts out of debug mode)
 		m_showBeforeWorldBuilder = INTERFACE_SHOW;
 		m_cities.clear();
 		m_citiesShown.clear();
