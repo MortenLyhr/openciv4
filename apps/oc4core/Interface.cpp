@@ -227,7 +227,8 @@ namespace oc4::host
 	}
 
 	// A message to a player, as the original engine takes it: into the player's messages (the
-	// turn log, saved with the game; not one only to be shown), and for the active player on
+	// turn log, saved with the game; not one only to be shown; an open log shows it at once, as
+	// Wine's does: testgames/shots/combatlog/pics/r2-event.png), and for the active player on
 	// the screen for its length in seconds (EVENT_MESSAGE_TIME if none), its sound played.
 	void Interface::addMessage(PlayerTypes ePlayer, bool /*bForce*/, int iLength, CvWString szString, LPCTSTR pszSound,
 		InterfaceMessageTypes eType, LPCSTR pszIcon, ColorTypes eFlashColor, int iFlashX, int iFlashY, bool bShowOffScreenArrows,
@@ -236,8 +237,11 @@ namespace oc4::host
 		if (ePlayer < 0 || ePlayer >= GC.getMAX_PLAYERS())
 			return;
 		if (eType != MESSAGE_TYPE_DISPLAY_ONLY)
+		{
 			CvPlayerAI::getPlayerNonInl(ePlayer).addMessage(CvTalkingHeadMessage(GC.getGame().getGameTurn(), iLength, szString.c_str(), pszSound, eType,
 				pszIcon, eFlashColor, iFlashX, iFlashY, bShowOffScreenArrows, bShowOnScreenArrows));
+			dirtyTurnLog(ePlayer);
+		}
 		if (ePlayer != GC.getGame().getActivePlayer())
 			return;
 		if (!noEventMessages)
@@ -251,6 +255,43 @@ namespace oc4::host
 		if (ePlayer >= 0 && ePlayer < GC.getMAX_PLAYERS())
 			CvPlayerAI::getPlayerNonInl(ePlayer).addMessage(CvTalkingHeadMessage(GC.getGame().getGameTurn(), GC.getEVENT_MESSAGE_TIME(), szString.c_str(),
 				nullptr, MESSAGE_TYPE_COMBAT_MESSAGE));
+		dirtyTurnLog(ePlayer);
+	}
+
+	void Interface::chat(PlayerTypes from, ChatTargetTypes target, const CvWString& text)
+	{
+		// (seen in Wine, testgames/shots/chatsend: "hi" said to all in a game of one human is in that
+		// player's Chat Log as "Julius Caesar> hi" and on the screen as "[Julius Caesar to all]:  hi",
+		// both in the sender's colour; the recipients by the target: all humans, the sender's team's,
+		// or that player, the sender too, as ChatTargetTypes has them)
+		if (from < 0 || from >= GC.getMAX_PLAYERS() || text.empty())
+			return;
+		const CvPlayerAI& sender = CvPlayerAI::getPlayerNonInl(from);
+		for (int p = 0; p < GC.getMAX_PLAYERS(); ++p)
+		{
+			const CvPlayerAI& to = CvPlayerAI::getPlayerNonInl(PlayerTypes(p));
+			if (!to.isAlive() || !to.isHuman())
+				continue;
+			const bool gets = p == from || target == CHATTARGET_ALL || (target == CHATTARGET_TEAM && to.getTeam() == sender.getTeam()) || target == p;
+			if (!gets)
+				continue;
+			CvTalkingHeadMessage m(GC.getGame().getGameTurn(), GC.getEVENT_MESSAGE_TIME(), text.c_str(), nullptr, MESSAGE_TYPE_CHAT);
+			m.setFromPlayer(from);
+			m.setTarget(target);
+			CvPlayerAI::getPlayerNonInl(PlayerTypes(p)).addMessage(m);
+			dirtyTurnLog(PlayerTypes(p));
+		}
+		if (GC.getGame().getActivePlayer() == NO_PLAYER || (from != GC.getGame().getActivePlayer() && target != CHATTARGET_ALL &&
+			!(target == CHATTARGET_TEAM && CvPlayerAI::getPlayerNonInl(GC.getGame().getActivePlayer()).getTeam() == sender.getTeam()) && target != GC.getGame().getActivePlayer()))
+			return;
+		const CvWString whom = target == CHATTARGET_ALL ? gDLL->getText("TXT_KEY_SYSTEM_ALL") : target == CHATTARGET_TEAM ? gDLL->getText("TXT_KEY_SYSTEM_TEAM")
+			: target >= 0 ? CvWString(CvPlayerAI::getPlayerNonInl(PlayerTypes(target)).getName()) : CvWString();
+		const CvWString line = gDLL->getText("TXT_KEY_SYSTEM_CHAT_STRING", sender.getName(), whom.GetCString(), text.GetCString());
+		ColorTypes colour = NO_COLOR;
+		if (sender.getPlayerColor() != NO_PLAYERCOLOR)
+			colour = ColorTypes(GC.getPlayerColorInfo(sender.getPlayerColor()).getTextColorType());
+		if (!noEventMessages)
+			show(line.GetCString(), GC.getEVENT_MESSAGE_TIME(), colour);
 	}
 
 	void Interface::addQuestMessage(PlayerTypes ePlayer, CvWString szString, int /*iQuestId*/)
@@ -258,6 +299,7 @@ namespace oc4::host
 		if (ePlayer >= 0 && ePlayer < GC.getMAX_PLAYERS())
 			CvPlayerAI::getPlayerNonInl(ePlayer).addMessage(CvTalkingHeadMessage(GC.getGame().getGameTurn(), GC.getEVENT_MESSAGE_TIME(), szString.c_str(),
 				nullptr, MESSAGE_TYPE_QUEST));
+		dirtyTurnLog(ePlayer);
 	}
 
 	// (the messages of the last turn again, when a game is loaded: CvPlayer::showMissedMessages)

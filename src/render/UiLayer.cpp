@@ -735,9 +735,10 @@ namespace oc4::render
 					Theme::draw(o, m_comboBox[hot && !m_comboBox[1].empty() ? 1 : 0], x0, y0, x1 - bw, y1, alpha);
 					Theme::draw(o, m_comboButton[hot && !m_comboButton[1].empty() ? 1 : 0], x1 - bw, y0, x1, y1, alpha);
 				}
-				else if (!themed)
+				else if (!themed && it.style != "__bare")
 				{
-					// (a disabled edit box greyed: its box and text fainter)
+					// (a disabled edit box greyed: its box and text fainter; one of the host's own with the
+					// style "__bare" only its text, the theme's skins under it: the Event Log's chat box)
 					const float dim = it.kind == Kind::Edit && !it.enabled ? 0.45f : 1.0f;
 					o.rect(x0, y0, x1, y1, hot ? Color{ 0.22f, 0.27f, 0.36f } : Color{ 0.12f, 0.14f, 0.2f }, 0.9f * alpha * dim, 4);
 					o.frame(x0, y0, x1, y1, hot ? kHot : kEdge, 0.8f * alpha * dim, 4, 1);
@@ -808,8 +809,14 @@ namespace oc4::render
 				// whatever font it names, as the original draws it and as determineWidth measures it; a
 				// label in the one it names)
 				// (only a text lights up under the mouse; a label keeps its colour, its help aside)
+				// (one of the host's own with the style "__noshadow" without its shadow: a tab's dark
+				// word on its light stone, as Wine shows the Event Log's)
+				if (it.style == "__noshadow")
+					o.setShadow({ 0, 0, 0 }, 0);
 				label(y0, it.kind == Kind::Text ? m_sizes[3] : fontSize(it.font), it.kind != Kind::Text && fontBold(it.font),
 					it.kind == Kind::Text && it.interactive && hot ? kHot : kText);
+				if (it.style == "__noshadow")
+					o.resetShadow();
 				break;
 			case Kind::EndTurnText:
 				if (!it.text.empty())
@@ -908,6 +915,20 @@ namespace oc4::render
 				// leaves round a cell's content; cut with "..." where its column ends, as the original's:
 				// BUG's page editor's "GREATPEOPLE_TUR...")
 				const float size = m_sizes[size_t(std::clamp(it.font, 0, 4))];
+				if (it.flags & 32)
+				{
+					// (wrapped at its width, in the middle of the room the style leaves: a list of the
+					// host's own whose rows are as tall as their text, the turn log's)
+					float above = 0, below = 0;
+					if (const Theme::Table* t = m_theme.loaded() ? m_theme.table(it.style) : nullptr)
+						above = t->content[1], below = t->content[3];
+					// (8 from the row's left, not 4: the Event Log's lines at x 47 in a list at 39, seen in
+					// Wine, testgames/shots/chatsend/pics/ch1-typed.png and combatlog/pics/r2-event.png)
+					const std::wstring text = widen(it.text);
+					const float width = x1 - 8 - tx, th = o.richHeight(text, width, size, false);
+					o.richBlock(text, tx + 4, y0 + above + (h - above - below - th) / 2, width, size, false, kText, alpha);
+					break;
+				}
 				const std::wstring text = fitWithDots(o, widen(it.text), (right || centre ? x1 - x0 - 8 : x1 - 4 - tx), size, L"...");
 				float above = 0, below = 0;
 				if (const Theme::Table* t = m_theme.loaded() ? m_theme.table(it.style) : nullptr)
