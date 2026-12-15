@@ -2112,7 +2112,7 @@ namespace
 			screens.frame(window, int(window.width()), int(window.height()));
 			// (asked here, on this thread, once a frame: the game core asks isFocused on the worker too)
 			ui.screenFocus = ui.screenUp && ui.screenUp();
-			ui.screensHoldInput = screens.holdsInput();
+			ui.screensHoldInput = screens.holdsMessages();
 			ui.screenQueued = ui.screenPopupQueued();
 			ui.passMessageTime(ui.screensHoldInput || ui.isPopupUp());
 			// The game: the orders sent (the others' turns after ours: on the worker, below).

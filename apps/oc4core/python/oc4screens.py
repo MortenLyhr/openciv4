@@ -2602,6 +2602,15 @@ def holdsInput():
 			return True
 	return False
 
+def holdsMessages():
+	"""The host: whether such a screen is up that new messages wait for too: not the Event Log's
+	window, over which they come and go as ever (seen in Wine, wine-films/fm-ev01-eventlog)."""
+	import oc4turnlog
+	for s in _screens.values():
+		if s.shown and not s.main and s.id not in (_DIPLO, oc4turnlog.TURN_LOG) and not s.passInput:
+			return True
+	return False
+
 def endGame():
 	"""The game is over (back to the main menu, another game in the same window): every screen it
 	had up goes, the main interface too, with their widgets; the next game shows its own."""
