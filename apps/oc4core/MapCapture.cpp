@@ -39,6 +39,22 @@ namespace oc4::host
 	{
 		CvPlayerAI& player(int i) { return CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(i)); }
 
+		// A unit's model: its art's SHADERNIF where it has one ("the NIF used if the graphics
+		// card supports shaders", CvInfos.h), as the original with shaders on shows it (seen in
+		// Wine: the knight's horse wears Knight_FX.nif's red cloth, not Knight.nif's cloth in the
+		// player's colour).
+		const char* unitNif(const CvArtInfoUnit& info)
+		{
+			const char* shader = info.getShaderNIF();
+			return shader && *shader ? shader : info.getNIF();
+		}
+		// (a resource's too: the animals have one)
+		const char* shaderNif(const CvArtInfoBonus& info)
+		{
+			const char* shader = info.getShaderNIF();
+			return shader && *shader ? shader : info.getNIF();
+		}
+
 		// A worker at work: the animation its build's entity event plays (CvBuildInfo's
 		// EntityEvent, its first animation path), as the first of the path's categories; -1 none.
 		int workAnimation(const CvUnit& unit)
@@ -229,7 +245,7 @@ namespace oc4::host
 		s.bonuses.assign(size_t(std::max(GC.getNumBonusInfos(), 0)), -1);
 		for (int b = 0; b < GC.getNumBonusInfos(); ++b)
 			if (const CvArtInfoBonus* art = GC.getBonusInfo(static_cast<BonusTypes>(b)).getArtInfo())
-				s.bonuses[size_t(b)] = modelIndex(art, art->getNIF(), art->getKFM(), art->getScale() * bonusScale);
+				s.bonuses[size_t(b)] = modelIndex(art, shaderNif(*art), art->getKFM(), art->getScale() * bonusScale);
 		s.bonusButtons.assign(size_t(std::max(GC.getNumBonusInfos(), 0)), std::string());
 		for (int b = 0; b < GC.getNumBonusInfos(); ++b)
 			if (const char* button = GC.getBonusInfo(static_cast<BonusTypes>(b)).getButton())
@@ -1406,6 +1422,7 @@ namespace oc4::host
 						u.healthBar = (shown->getDomainType() == DOMAIN_AIR ? shown->airCurrCombatStrFloat(nullptr) : shown->currCombatStrFloat(nullptr, nullptr)) *
 							modifier;
 					u.promotionReady = shown->isPromotionReady();
+					u.mech = shown->isMechUnit(); // (CvUnit's is DllExport; CvUnitInfo's is not)
 					if (const char* button = shown->getButton())
 						u.button = button;
 					// The formation's figures: each art definition as many times as the unit
@@ -1429,7 +1446,7 @@ namespace oc4::host
 					for (const int d : art)
 						if (const CvArtInfoUnit* info = shown->getArtInfo(d, era))
 						{
-							u.models.push_back(modelIndex(info, info->getNIF(), info->getKFM(), info->getScale(), info->getShadowNIF(), info->getShadowAttachNode(),
+							u.models.push_back(modelIndex(info, unitNif(*info), info->getKFM(), info->getScale(), info->getShadowNIF(), info->getShadowAttachNode(),
 								info->getShadowScale()));
 							s.models[size_t(u.models.back())].ranged = info->getActAsRanged();
 							s.models[size_t(u.models.back())].battleDistance = info->getBattleDistance();
@@ -1483,12 +1500,12 @@ namespace oc4::host
 						const int eras = GC.getNumEraInfos(), made = Entities::entityEra(*shown, era);
 						const char* tag = made > eras / 2 ? "ART_DEF_UNIT_WARLORD_MODERN" : made > eras / 4 ? "ART_DEF_UNIT_WARLORD_MEDIEVAL" : "ART_DEF_UNIT_WARLORD_ANCIENT";
 						if (const CvArtInfoUnit* info = ARTFILEMGR.getUnitArtInfo(tag))
-							u.leader = modelIndex(info, info->getNIF(), info->getKFM(), info->getScale(), info->getShadowNIF(), info->getShadowAttachNode(),
+							u.leader = modelIndex(info, unitNif(*info), info->getKFM(), info->getScale(), info->getShadowNIF(), info->getShadowAttachNode(),
 								info->getShadowScale());
 					}
 					if (u.battle >= 0 && u.attacking && Entities::siegeTower(*shown))
 						if (const CvArtInfoUnit* info = ARTFILEMGR.getUnitArtInfo("ART_DEF_UNIT_SIEGE_TOWER"))
-							u.siegeTower = modelIndex(info, info->getNIF(), info->getKFM(), info->getScale(), info->getShadowNIF(), info->getShadowAttachNode(),
+							u.siegeTower = modelIndex(info, unitNif(*info), info->getKFM(), info->getScale(), info->getShadowNIF(), info->getShadowAttachNode(),
 								info->getShadowScale());
 				}
 			}
@@ -1612,7 +1629,7 @@ namespace oc4::host
 			u.founded = std::chrono::duration<float>(std::chrono::steady_clock::now() - f.at).count();
 			for (const CvArtInfoUnit* info : f.figures)
 			{
-				u.models.push_back(modelIndex(info, info->getNIF(), info->getKFM(), info->getScale(), info->getShadowNIF(), info->getShadowAttachNode(),
+				u.models.push_back(modelIndex(info, unitNif(*info), info->getKFM(), info->getScale(), info->getShadowNIF(), info->getShadowAttachNode(),
 					info->getShadowScale()));
 				s.models[size_t(u.models.back())].ranged = info->getActAsRanged();
 			}

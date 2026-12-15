@@ -122,6 +122,7 @@ namespace oc4::scene
 			const NiStencilProperty* stencil = nullptr;
 			int materialOwner = -1, texturingOwner = -1;
 			bool contour = false; // under (or on) an object marked "ContourGeometry..."
+			const NiTextureEffect* envEffect = nullptr; // a node's environment map: on all under it
 
 			void apply(const File& f, const std::vector<Ref>& props, int node)
 			{
@@ -216,8 +217,14 @@ namespace oc4::scene
 					return;
 				}
 				if (const auto* node = dynamic_cast<const NiNode*>(obj))
+				{
+					// (texture type 2: an environment map; coordinates 2: a sphere map)
+					for (const Ref e : node->effects)
+						if (const auto* effect = m_file.get<NiTextureEffect>(e); effect && effect->switchState && effect->textureType == 2 && effect->coordGenType == 2)
+							props.envEffect = effect;
 					for (const Ref child : node->children)
 						visit(child, props);
+				}
 			}
 
 			// A particle system: its emitter, modifiers and emitter controller (their fields in the
@@ -394,6 +401,15 @@ namespace oc4::scene
 				// (BlendTextureAlpha of Texture and TFactor), stage 1 the decal over that, and no stage
 				// takes the vertex lighting (Civ4Mech.fx), so the model is drawn unlit.
 				m.mechUnlit = m.mechTeamColor && m.shaderName == "TCiv4MechNonShader";
+				// The units' shader models (an art define's SHADERNIF), as Civ4SkinningTeamColor.fx
+				// draws them: TCiv4Skinning and TCiv4SkinningGloss put the player's colour under the
+				// base map's alpha (lerp(f3TeamColor, base.rgb, base.a)) and are opaque;
+				// TCiv4SkinningNoTeamColor keeps the base map and its alpha.
+				const bool skinTeam = m.shaderName == "TCiv4Skinning" || m.shaderName == "TCiv4SkinningGloss";
+				// Lit by the units' light alone (ComputeCiv4UnitLighting / ComputeCiv4MechLighting:
+				// N.L * diffuse + ambient): no material colours, no vertex colours.
+				const bool shaderLit = m.shaderName.starts_with("TCiv4Skinning") || m.shaderName.starts_with("TCiv4MechShader");
+				const bool gloss = m.shaderName == "TCiv4SkinningGloss" || m.shaderName == "TCiv4MechShaderGloss";
 				if (p.texturing && p.texturing->maps[baseSlot])
 				{
 					const TexDesc& baseDesc = *p.texturing->maps[baseSlot];
@@ -411,6 +427,19 @@ namespace oc4::scene
 						m.baseIsTeamColor = lower.starts_with("teamcolor");
 					}
 				}
+				if (skinTeam && !m.baseTexture.empty() && !m.baseIsTeamColor)
+					m.mechTeamColor = true;
+				if (gloss && p.texturing && p.texturing->maps[kTexGloss] && p.texturing->maps[kTexGlow])
+				{
+					const auto* g = m_file.get<NiSourceTexture>(p.texturing->maps[kTexGloss]->source);
+					const auto* e = m_file.get<NiSourceTexture>(p.texturing->maps[kTexGlow]->source);
+					if (g && e && named(*g) && named(*e))
+					{
+						m.glossMap = g->fileName;
+						m.envMap = e->fileName;
+						m.envGloss = true;
+					}
+				}
 				if (p.texturing && p.texturing->maps[kTexDecal0])
 				{
 					const TexDesc& decal = *p.texturing->maps[kTexDecal0];
@@ -421,6 +450,17 @@ namespace oc4::scene
 						m.decalClamp = static_cast<TexClamp>(std::min<uint32_t>(decal.clampMode, 3));
 					}
 				}
+				// A node's environment map (NiTextureEffect) on a mesh without a shader: added to the
+				// lit, textured colour, through the mesh's gloss map where it has one.
+				if (p.envEffect && m.shaderName.empty())
+					if (const auto* e = m_file.get<NiSourceTexture>(p.envEffect->sourceTexture); e && named(*e))
+					{
+						m.envMap = e->fileName;
+						m.envSphere = true;
+						if (p.texturing && p.texturing->maps[kTexGloss])
+							if (const auto* g = m_file.get<NiSourceTexture>(p.texturing->maps[kTexGloss]->source); g && named(*g))
+								m.glossMap = g->fileName;
+					}
 				if (p.texturing && m.shaderName.starts_with("TLeaderheadShader"))
 					for (size_t s = 0; s < p.texturing->shaderMaps.size() && s < 4; ++s)
 						if (const auto& sm = p.texturing->shaderMaps[s]; sm.map)
@@ -442,6 +482,13 @@ namespace oc4::scene
 				{
 					m.vertexColorMode = p.vertexColor->vertexMode;
 					m.lightingMode = p.vertexColor->lightingMode;
+				}
+				if (shaderLit)
+				{
+					m.ambient = m.diffuse = { 1, 1, 1 };
+					m.emissive = { 0, 0, 0 };
+					m.vertexColorMode = 0;
+					m.lightingMode = 1;
 				}
 				if (p.zbuffer)
 				{

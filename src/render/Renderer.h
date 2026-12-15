@@ -101,6 +101,8 @@ namespace oc4::render
 			scene::Material material;
 			const GpuImage* texture = nullptr; // owned by the renderer's texture cache
 			const GpuImage* decal = nullptr;
+			bool envSphere = false; // leader[0] a node's environment map (sphere mapped), leader[3] the gloss map or none
+			bool envGloss = false; // leader[0] the environment map, leader[3] the gloss map: a unit's gloss shader
 			const GpuImage* leader[4]{}; // the leaders' shader's maps: environment, normals, specular, environment mask
 			int node = -1;
 			bool skinned = false;
@@ -131,6 +133,7 @@ cbuffer Frame : register(b0, UNIFORMS)
 	float3 unitLightDir;     float pad4; // the units' own light (flags bit 14): Art/Terrain/Lights/UnitLight.nif
 	float3 unitLightColor;   float pad5;
 	float3 unitAmbientLight; float pad6;
+	float3 mechLightDir;     float pad7; // the mech units' light (flags bit 19): Art/Terrain/Lights/mechlight.nif, the unit light's colours
 };
 
 // The globe view: the map wrapped round a sphere centred under the point looked at, its width
@@ -230,6 +233,8 @@ float distanceFog(float3 p)
 		// What draw lights the models with from now on: the units' own light (true; the original's
 		// Art/Terrain/Lights/UnitLight.nif, LIGHTING_UNITS) or the scene's (false, the default).
 		void setUnitLight(bool on) { m_unitLight = on; }
+		// (a mechanized unit's figure: the mech units' light on its meshes without a shader)
+		void setMechLight(bool on) { m_mechLight = on; }
 		// Draws the blended items of this frame's instances, back to front, then the particles.
 		void endFrame();
 		// Draws now the blended items laid on the ground (rivers' water, roads) queued so far, back
@@ -357,7 +362,7 @@ float distanceFog(float3 p)
 		void upload(SDL_GPUTexture* texture, uint32_t layer, uint32_t mip, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void* data,
 			uint32_t bytes);
 		void upload(SDL_GPUBuffer* buffer, uint32_t offset, const void* data, uint32_t bytes);
-		void drawMesh(const GpuModel::Mesh& mesh, const scene::Material& material, std::span<const Affine> world, Vec3 teamColor, bool onGround, bool unitLight);
+		void drawMesh(const GpuModel::Mesh& mesh, const scene::Material& material, std::span<const Affine> world, Vec3 teamColor, bool onGround, uint8_t unitLight);
 		void bindModelTextures(const GpuImage* base, const GpuImage* decal, const scene::Material& m, const GpuImage* const* leader,
 			bool onGround = false);
 		SDL_GPUSampler* sampler(int clamp) const { return m_samplers[clamp]; }
@@ -399,7 +404,7 @@ float distanceFog(float3 p)
 		std::map<std::string, std::shared_ptr<GpuImage>> m_textures; // by asset key
 
 		Camera m_camera;
-		float m_frame[56]{}; // the frame constants pushed with each pass
+		float m_frame[60]{}; // the frame constants pushed with each pass
 		float m_viewProj[16]{};
 		float m_globe[4]{};
 		bool m_inView = false;        // between beginView and endView
@@ -408,6 +413,7 @@ float distanceFog(float3 p)
 		bool m_viewOnNothing = false; // ... a view on nothing: what is not blended covers it (alpha 1)
 		bool m_viewAlphaTwice = false; // ... its blended items' alpha counted twice (beginView)
 		bool m_unitLight = false;     // setUnitLight
+		bool m_mechLight = false;     // setMechLight
 		Vec3 m_viewEye;
 
 		// Blended items of the current frame, drawn by endFrame.
@@ -419,7 +425,7 @@ float distanceFog(float3 p)
 			size_t material; // into m_deferredMaterials
 			Vec3 teamColor;
 			bool onGround;
-			bool unitLight;
+			uint8_t unitLight; // 1 the units' light, 2 a mechanized unit's
 		};
 		std::vector<Deferred> m_deferred;
 		struct ParticleDraw
