@@ -1580,6 +1580,19 @@ float4 PSOverlay(Out p) : SV_Target
 
 	void Renderer::endFrame()
 	{
+		flushParticles(true);
+	}
+
+	void Renderer::drawParticlesNow()
+	{
+		if (!m_particleDraws.empty())
+			flushParticles(false);
+	}
+
+	// The particles queued so far and, between those that leave depth alone and the others,
+	// the blended models (blended: at the frame's end).
+	void Renderer::flushParticles(bool blended)
+	{
 		// (the particles' vertices first, in one buffer: an upload ends the pass)
 		std::vector<scene::Vertex> particles;
 		for (const auto& p : m_particleDraws)
@@ -1632,10 +1645,13 @@ float4 PSOverlay(Out p) : SV_Target
 		for (size_t k = 0; k < m_particleDraws.size(); ++k)
 			if (!m_particleDraws[k].material.zTest && !m_particleDraws[k].material.zWrite)
 				drawParticle(m_particleDraws[k], firsts[k]);
-		std::ranges::stable_sort(m_deferred, std::greater<>(), &Deferred::distance);
-		for (const auto& d : m_deferred)
-			drawMesh(*d.mesh, m_deferredMaterials[d.material], m_deferredWorlds[d.world], d.teamColor, d.onGround, d.unitLight);
-		m_deferred.clear();
+		if (blended)
+		{
+			std::ranges::stable_sort(m_deferred, std::greater<>(), &Deferred::distance);
+			for (const auto& d : m_deferred)
+				drawMesh(*d.mesh, m_deferredMaterials[d.material], m_deferredWorlds[d.world], d.teamColor, d.onGround, d.unitLight);
+			m_deferred.clear();
+		}
 		// The other particles, last: unlit, their texture by their colour, without writing depth.
 		for (size_t k = 0; k < m_particleDraws.size(); ++k)
 			if (m_particleDraws[k].material.zTest || m_particleDraws[k].material.zWrite)
