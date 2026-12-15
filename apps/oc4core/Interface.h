@@ -75,6 +75,9 @@ namespace oc4::host
 		// frame by the window's thread. New messages wait for the screen to go (seen in Wine).
 		std::atomic<bool> screensHoldInput = false;
 		std::atomic<bool> screenQueued = false; // (and a script's screen queued, set with it)
+		// Once a frame, on the window's thread: the lines' time goes on, or stands still while a
+		// popup or such a screen is up.
+		void passMessageTime(bool stopped);
 		// The spaceship screen (the scripts' SPACE_SHIP_SCREEN) is shown: Home and End don't
 		// change the city then (CvGame::canDoControl's CONTROL_NEXTCITY, CONTROL_PREVCITY).
 		bool isSpaceshipScreenUp() const override;
@@ -431,6 +434,7 @@ namespace oc4::host
 			std::chrono::steady_clock::time_point since;
 		};
 		mutable std::deque<Waiting> m_waiting;
+		std::chrono::steady_clock::time_point m_messageTime = std::chrono::steady_clock::now(); // (passMessageTime's last)
 		static constexpr size_t kShownLines = 6; // (the original's box holds six)
 		mutable std::vector<unsigned char> m_minimapBase;
 		bool selected(const CvUnit* pUnit) const;

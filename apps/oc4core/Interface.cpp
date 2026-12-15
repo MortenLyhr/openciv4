@@ -361,6 +361,23 @@ namespace oc4::host
 		return false;
 	}
 
+	// The lines up stay while a popup or a screen that holds the input is up, and have the rest of
+	// their time when it goes. Seen in Wine: the war declarations (EVENT_MESSAGE_TIME, 10 s) go after
+	// 10 s with no window up (wine-films/ev), but stay the 30 s a tech's window or a religion's movie
+	// is up (wine-films/rl-*); "Confucianism has been founded" (EVENT_MESSAGE_TIME_LONG, 20 s) is
+	// there 36 s later when the question to convert was up for 22 of them (msgtime). The Event Log's
+	// window does not stop it (wine-films/ev). That every popup and advisor does is inferred.
+	void Interface::passMessageTime(bool stopped)
+	{
+		std::lock_guard lock(m_shownMutex);
+		const auto now = std::chrono::steady_clock::now();
+		if (stopped)
+			for (Shown& s : m_shown)
+				if (s.until > m_messageTime) // (one whose time was up before stays gone)
+					s.until += now - m_messageTime;
+		m_messageTime = now;
+	}
+
 	bool Interface::isSpaceshipScreenUp() const
 	{
 		return spaceshipScreenUp && spaceshipScreenUp();
