@@ -3033,7 +3033,14 @@ float4 PSWater(WaterOut i) : SV_Target
 
 		// Trees inside the tree cut spheres of the improvements, resources, roads and rivers go:
 		// a tree that is a node of its own, or one of a forest piece's trees (DrawItem::trees).
-		static constexpr float kRouteTreeCut = 0.12f;
+		// (how far from a road's points, in plots. Against Wine, the test map's road through four
+		// plots of forest on tundra: straight down (wine-night-forest/forest-top2.png) the share of
+		// leaf green a plot, against a forest plot without a road, is 0.176 to 0.17 there, and
+		// ours with 0.12, 0.08, 0.05, 0.03 and 0 gave 0.105, 0.115, 0.130, 0.143, 0.148 to 0.135,
+		// which asks for about 0.04; from the side (forest-near3.png) the original's road shows
+		// in its lane, and with 0.04 ours was hidden by the trees. 0.08 is between the two: by
+		// eye, not exact. 0.12 left a lane three trees wide.)
+		static constexpr float kRouteTreeCut = 0.08f;
 		// A model's clearing sphere reaches this much further than its radius. Measured in the
 		// original (Wine, straight down, the test map's rows of resources in jungle and in forest
 		// on desert, 76 plots: the share of open ground a plot, against ours with 0, 8, 12, 16 and
@@ -3224,15 +3231,32 @@ float4 PSWater(WaterOut i) : SV_Target
 			for (Instance& f : features)
 			{
 				const LoadedModel& lm = *f.model;
+				// (a tree's shadow goes with its tree, not by where the shadow itself lies: the pieces'
+				// "Shadow" / "Shadows" mesh numbers its shadows as the "Trees" mesh its trees, each
+				// about 11 west and 13 north of its tree (jungle02_01.nif and its like), so cut by
+				// their own places some shadows stayed where the trees were gone: dark blots in a
+				// road's lane through jungle, which the original does not have,
+				// wine-night-forest/forest-near2.png)
+				const auto isShadow = [&](const scene::DrawItem& i) {
+					return i.node >= 0 && size_t(i.node) < lm.model.nodes.size() && toLowerAscii(lm.model.nodes[size_t(i.node)].name).starts_with("shadow");
+				};
+				uint32_t treesMask = 0;
+				size_t treesCount = 0;
+				for (int pass = 0; pass < 2; ++pass)
 				for (size_t k = 0; k < lm.model.items.size(); ++k)
 				{
 					const scene::DrawItem& item = lm.model.items[k];
-					if (item.trees.empty() || item.node < 0 || size_t(item.node) >= f.world.size())
+					if (item.trees.empty() || item.node < 0 || size_t(item.node) >= f.world.size() || isShadow(item) != (pass == 1))
 						continue;
 					uint32_t treesCut = 0;
-					for (size_t t = 0; t < item.trees.size() && t < 32; ++t)
-						if (!std::isnan(item.trees[t].x) && inCut(f.world[size_t(item.node)].point({ item.trees[t].x, item.trees[t].y, 0 })))
-							treesCut |= 1u << t;
+					if (pass == 1 && treesCount == item.trees.size())
+						treesCut = treesMask;
+					else
+						for (size_t t = 0; t < item.trees.size() && t < 32; ++t)
+							if (!std::isnan(item.trees[t].x) && inCut(f.world[size_t(item.node)].point({ item.trees[t].x, item.trees[t].y, 0 })))
+								treesCut |= 1u << t;
+					if (pass == 0)
+						treesMask = treesCut, treesCount = item.trees.size();
 					if (!treesCut)
 						continue;
 					if (f.materials.empty())
