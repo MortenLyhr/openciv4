@@ -1630,7 +1630,7 @@ namespace oc4::host
 			render::BattleView& v = s.battles.emplace_back();
 			v.serial = b.serial;
 			v.elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - b.start).count();
-			v.slices = b.slices;
+			v.slices = b.slices + b.held;
 			v.collateral = b.collateral;
 			v.surrender = b.surrender;
 			v.firstStrikes[0] = b.firstStrikes[0], v.firstStrikes[1] = b.firstStrikes[1];

@@ -804,7 +804,7 @@ namespace oc4::host
 
 		std::chrono::steady_clock::time_point battleEnd(const Entities::Battle& b)
 		{
-			return b.start + std::chrono::milliseconds(int(1000 * render::kBattleSliceSeconds * float(b.slices)) + 500);
+			return b.start + std::chrono::milliseconds(int(1000 * render::kBattleSliceSeconds * float(b.slices + b.held)) + 500);
 		}
 	}
 
@@ -924,8 +924,22 @@ namespace oc4::host
 		// (its length in the DLL's updates: the combat timer it set, as the mission time says at
 		// Utility::getSecsPerTurn's 1 second a turn)
 		b.slices = std::max(1, int(std::lround(def.getMissionTime() / 1.0f)));
+		// (a battle a lone figure loses, a vehicle's or a ship's, is shown a slice longer, its wreck
+		// standing still after its death clip: seen in Wine, the lengths against the slices planned,
+		// within 0.07 s in seven battles lost by formations (fm-cb01, cb02, cb03, cb05, cb11, cb12,
+		// cb16) and 0.14 to 0.20 s over in all four lost by one figure (fm-cb13 an armor, cb15 a tank,
+		// cb19 a trireme, cb20 a frigate); in cb15 the tank's fire stops at its clip's end, 9.73 s,
+		// and the battle ends at 9.97 s. The rule is inferred: the SDK's planBattle has no such turn.
+		// The game core's updates wait for it: see battleWait.)
+		for (int side = 0; side < BATTLE_UNIT_COUNT; ++side)
+			if (!b.rounds.empty() && b.rounds.back().alive[side] == 0 && b.rounds.front().alive[side] + b.rounds.front().killed[side] == 1)
+				b.held = 1;
 		b.start = std::chrono::steady_clock::now();
 		std::lock_guard lock(g_battleMutex);
+		// (its first update a slice from now, not at once: the timer's last one, which ends the battle
+		// and takes the dead away, then falls at its end, as in Wine, where a tank killed in a battle
+		// of 20 slices goes 5.2 s after the battle began (fm-cb15), not 19 slices after)
+		g_lastSlice = b.start;
 		b.serial = ++g_battleSerial;
 		g_battles.push_back(std::move(b));
 		if (std::getenv("OC4_PLAY_LOG"))
@@ -938,6 +952,17 @@ namespace oc4::host
 		const auto now = std::chrono::steady_clock::now();
 		std::lock_guard lock(g_battleMutex);
 		std::erase_if(g_battles, [&](const Battle& b) { return now > battleEnd(b); });
+		// (a new battle's clock starts when it is first taken for drawing, not where the game core
+		// planned it: the rest of that game update, 0.04 to 0.1 s, would otherwise be gone from
+		// the run-up before its first frame. Seen in Wine, fm-cb02-axe-spear-hold30: the picture
+		// stands still about 0.2 s as the battle begins (4.93 to 5.13 s), then the attackers run
+		// up from where they stood; ours showed them 40% of the way in on the first frame)
+		for (Battle& b : g_battles)
+			if (!b.shown)
+			{
+				b.shown = true;
+				b.start = g_lastSlice = now;
+			}
 		return g_battles;
 	}
 
@@ -948,8 +973,15 @@ namespace oc4::host
 		std::erase_if(g_battles, [&](const Battle& b) { return now > battleEnd(b); });
 		if (g_battles.empty())
 			return false;
-		if (now - g_lastSlice < std::chrono::milliseconds(int(1000 * render::kBattleSliceSeconds)))
+		const auto slice = std::chrono::milliseconds(int(1000 * render::kBattleSliceSeconds));
+		if (now - g_lastSlice < slice)
 			return true;
+		// (a battle shown longer: the game core's updates that end it, which take the dead unit
+		// away, wait until it is over as shown. Logged: it is gone after the update a slice
+		// before the planned end, about 4.85 s into a battle of 20 slices.)
+		for (const Battle& b : g_battles)
+			if (b.held > 0 && now >= b.start + slice * (b.slices - 1) && now < b.start + slice * (b.slices + b.held))
+				return true;
 		g_lastSlice = now;
 		return false;
 	}
