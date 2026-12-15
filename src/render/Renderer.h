@@ -407,6 +407,7 @@ float distanceFog(float3 p)
 			const GpuImage* texture = nullptr;
 			scene::Material material;
 			std::vector<scene::Vertex> vertices;
+			float distance = 0; // from the eye to its middle
 		};
 		std::vector<ParticleDraw> m_particleDraws;
 		std::shared_ptr<GpuBuffer> m_particleVb, m_overlayVb;
