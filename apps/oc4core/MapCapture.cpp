@@ -1391,8 +1391,8 @@ namespace oc4::host
 						if (const CvUnit* any = plot->getUnitByIndex(k); seen(any))
 							u.medallions.push_back(!selection || !selection->isSelected(any) || any->getOwner() != GC.getGame().getActivePlayer() ? 3
 								: !any->canMove() ? 2 : any->hasMoved() ? 4 : 1);
-					// (the stack's other units, hidden under it: they stay on its plot)
-					for (int k = 0; k < count; ++k)
+					// (the stack's other units, hidden under it: they stay on its plot; a walker has none)
+					for (int k = 0; shown == top && k < count; ++k)
 						if (const CvUnit* any = plot->getUnitByIndex(k); seen(any) && any != shown)
 							u.hidden.push_back({ any->getOwner(), any->getID(), Entities::resting(*any) });
 					u.health = shown->maxHitPoints() > 0 ? float(shown->currHitPoints()) / float(shown->maxHitPoints()) : 1.0f;
