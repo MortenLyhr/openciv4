@@ -4154,10 +4154,16 @@ float4 PSWater(WaterOut i) : SV_Target
 			quad.material.lightingMode = 0;
 			quad.material.emissive = { 1, 1, 1 };
 			quad.material.alphaBlend = true;
-			// (over the ground, the improvements and the cities, under the units: drawn when
-			// it comes, between them; see drawYieldSymbols)
+			// (over the ground, the improvements and the cities, drawn when it comes, between them
+			// and the units (see drawYieldSymbols); against the units by depth: a unit in front of a
+			// symbol hides it, a symbol in front of a unit covers it (seen in Wine: Roma's units,
+			// and the films of backlog #132, the bread on a selected settler's plot over the man).
+			// So no depth test, but its depth written where it is drawn: the units after it test
+			// against that.)
 			quad.material.zTest = false;
-			quad.material.zWrite = false;
+			quad.material.zWrite = quad.material.zWriteUntested = true;
+			quad.material.alphaTest = true;
+			quad.material.alphaRef = 64;
 			quad.material.blendUnsorted = true;
 			quad.material.cull = scene::Cull::None;
 			m.items.push_back(std::move(quad));
@@ -4234,13 +4240,25 @@ float4 PSWater(WaterOut i) : SV_Target
 							// middle; the NIF's quad stands 1 unit over the ground, or over the water)
 							Vec3 at = centre + right * along + toward * (float(layer) * 12 * symbol * S() / 180) + Vec3{ 0, -40 * S() / 180, 0 };
 							at.z = std::max(ground(at.x, at.y), 0.012f * S()) + S() / 180;
+							// (in front of its own plot's units, behind the next plot's: half a plot
+							// nearer the eye along its line of sight, as much smaller, so it covers the
+							// same pixels. Seen in Wine: the bread on a selected settler's plot over the
+							// man, the films of backlog #132; a unit on the plot in front over a symbol.)
+							float scale = size;
+							const Vec3 d = eye - at;
+							if (const float dl = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z); dl > 1e-3f)
+							{
+								const float k = std::min(0.5f * S(), 0.5f * dl) / dl;
+								at = at + d * k;
+								scale = size * (1 - k);
+							}
 							Affine place;
 							place.translation = at;
 							for (int r = 0; r < 3; ++r)
 							{
-								place.rotation.m[size_t(r)][0] = (r == 0 ? right.x : r == 1 ? right.y : right.z) * size;
+								place.rotation.m[size_t(r)][0] = (r == 0 ? right.x : r == 1 ? right.y : right.z) * scale;
 								place.rotation.m[size_t(r)][1] = r == 0 ? facing.x : r == 1 ? facing.y : facing.z;
-								place.rotation.m[size_t(r)][2] = (r == 0 ? up.x : r == 1 ? up.y : up.z) * size;
+								place.rotation.m[size_t(r)][2] = (r == 0 ? up.x : r == 1 ? up.y : up.z) * scale;
 							}
 							material[0] = sym.material;
 							material[0].alpha = alpha;
