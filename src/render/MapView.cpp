@@ -5684,10 +5684,28 @@ float4 PSWater(WaterOut i) : SV_Target
 
 	void MapView::draw()
 	{
+		drawScene(false);
+	}
+
+	void MapView::drawInset()
+	{
 		if (!m->hasMap)
 			return;
-		m->frozen = options.frozen;
-		m->showEffects = options.effects;
+		const bool effects = m->showEffects;
+		m->showEffects = false;
+		drawScene(true);
+		m->showEffects = effects;
+	}
+
+	void MapView::drawScene(bool inset)
+	{
+		if (!m->hasMap)
+			return;
+		if (!inset)
+		{
+			m->frozen = options.frozen;
+			m->showEffects = options.effects;
+		}
 		if (m->fog != options.fog)
 		{
 			m->fog = options.fog;
@@ -5695,8 +5713,11 @@ float4 PSWater(WaterOut i) : SV_Target
 		}
 		Frustum frustum(m->renderer.viewProjection());
 		frustum.all = m->renderer.globe();
-		++m->effectFrame;
-		m->effectsThisFrame.clear();
+		if (!inset)
+		{
+			++m->effectFrame;
+			m->effectsThisFrame.clear();
+		}
 		m->drawTerrain(frustum, options);
 		m->renderer.setFog(options.fog ? m->plotTex.get() : nullptr, m->S(), uint32_t(m->map.width), uint32_t(m->map.height), m->map.wrapX,
 			m->map.wrapY);
@@ -5734,9 +5755,12 @@ float4 PSWater(WaterOut i) : SV_Target
 		// ua-121-attack-submarine.png, ua-116-destroyer.png): the submarines' hulls pale blue
 		// with the tower clear above, the destroyer's red bottom all but gone, the shadows soft.
 		// Drawn after the water they stood whole and bright on it.
-		const bool unitsDrawn = options.units && !options.cityScreen;
-		m->figureHits.clear();
-		m->flagDraws.clear();
+		const bool unitsDrawn = options.units && !options.cityScreen && !inset;
+		if (!inset)
+		{
+			m->figureHits.clear();
+			m->flagDraws.clear();
+		}
 		if (unitsDrawn)
 		{
 			const size_t mark = m->renderer.blendedMark();
@@ -5751,6 +5775,8 @@ float4 PSWater(WaterOut i) : SV_Target
 		m->drawBorders(frustum, options, 2);
 		if (options.cities && (options.globeBuildings || !m->renderer.globe()))
 			m->drawInstances(m->cities, frustum);
+		if (inset)
+			return;
 		m->drawGroundCircles(frustum);
 		m->drawYieldSymbols(frustum, options, true);
 		if (options.units && !options.cityScreen)
