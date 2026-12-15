@@ -121,7 +121,7 @@ class _Widget(object):
 		'bars', 'lists', 'columns', 'rows', 'headers', 'iconw', 'iconh', 'items', 'selected', 'color', 'size', 'defw', 'defh', 'points',
 		'offset', 'extent', 'picked', 'hoffset', 'hextent', 'cells', 'sort', 'inset', 'maxChars',
 		'allowed', 'minimum', 'maximum', 'value', 'upright', 'fill', 'grow', 'grid', 'helpWidget',
-		'selectable', 'rowHeight', 'hoverLight', 'password')
+		'selectable', 'rowHeight', 'hoverLight', 'password', 'wrap')
 
 	def __init__(self, name, kind):
 		self.name = name
@@ -130,6 +130,7 @@ class _Widget(object):
 		self.parent = None
 		self.mode = 'abs'      # abs / rel (to the parent) / flow (in the parent's layout)
 		self.rowHeight = 0     # a list box's rows, 0 for the usual
+		self.wrap = False      # a list box's long lines wrapped, each row as tall as its text (the host's own: oc4turnlog)
 		self.x = self.y = self.w = self.h = 0
 		self.z = 0.0
 		self.style = ''
@@ -201,6 +202,8 @@ class _Screen(object):
 		self.shownAt = 0       # when it was last shown (_shownSeq): the newest is on top
 		self.group = 0         # setScreenGroup: the Civilopedia's 1 (see _closeOthers)
 		self.passInput = False # (showScreen's bPassInput: the map under it still takes clicks and keys)
+		self.worldOff = False  # (enableWorldSounds(False): the map's sounds off while it is up)
+		self.bgHidden = False  # (hide("Background"): the whole screen hidden, its widgets kept)
 
 	def add(self, name, kind, parent=None, mode='abs'):
 		name = _str(name)
@@ -473,6 +476,9 @@ class CyGInterfaceScreen(object):
 			_forget(self._s)
 			_changed()
 			_screenMusic(self._s, False)
+			self._s.worldOff = False
+			self._s.bgHidden = False
+			_worldSounds()
 			oc4host.screen_closed(self._s.id)
 
 	def isActive(self):
@@ -511,7 +517,11 @@ class CyGInterfaceScreen(object):
 	def setDying(self, b): pass
 	def setShowFor(self, iMilliseconds): pass
 	def setExitText(self, *args): pass
-	def enableWorldSounds(self, b): pass
+	def enableWorldSounds(self, b):
+		# (the screen's own wish, while it is up: CvWonderMovieScreen and CvTechSplashScreen
+		# turn the map's sounds off; they come back as it closes)
+		self._s.worldOff = not b
+		_worldSounds()
 	def setFocus(self, szName): pass
 	def setActivation(self, szName, activation): pass
 	def setToolTipAlignment(self, szName, eAlign): pass
@@ -589,11 +599,19 @@ class CyGInterfaceScreen(object):
 		w = self._s.get(szName)
 		if w is not None:
 			_set(w, 'shown', True)
+		elif _str(szName) == 'Background':
+			_set(self._s, 'bgHidden', False)
 
 	def hide(self, szName):
 		w = self._s.get(szName)
 		if w is not None:
 			_set(w, 'shown', False)
+		elif _str(szName) == 'Background':
+			# (the screen's own background, which every widget is on: hidden, the screen draws
+			# nothing until it is shown again. CvWonderMovieScreen hides it while the camera goes
+			# to the city and shows it with the movie 1.5 s later; seen in Wine,
+			# wine-films/fm-rl01-confucianism-hold36: no window until the movie, at 9.4 s)
+			_set(self._s, 'bgHidden', True)
 
 	def enable(self, szName, bEnable):
 		w = self._s.get(szName)
@@ -1010,12 +1028,12 @@ class CyGInterfaceScreen(object):
 	# is 16 px in the original.
 	def addMultilineText(self, szName, szText, iX, iY, iWidth, iHeight, eType=-1, iData1=-1, iData2=-1, iJustify=_FONT_LEFT):
 		w = self._s.add(szName, 'multiline')
-		w.text, w.x, w.y, w.w, w.h = _text(szText), int(iX), int(iY), int(iWidth), int(iHeight)
+		w.text, w.x, w.y, w.w, w.h = _linksUnderlined(_text(szText)), int(iX), int(iY), int(iWidth), int(iHeight)
 		w.wt, w.d1, w.d2, w.flags, w.font = _int(eType), _int(iData1), _int(iData2), _int(iJustify, _FONT_LEFT), 3
 
 	def attachMultilineText(self, szAttachTo, szName, szText, eType=-1, iData1=-1, iData2=-1, iJustify=_FONT_LEFT):
 		w = self._s.add(szName, 'multiline', szAttachTo, 'flow')
-		w.text, w.wt, w.d1, w.d2, w.flags, w.font = _text(szText), _int(eType), _int(iData1), _int(iData2), _int(iJustify, _FONT_LEFT), 3
+		w.text, w.wt, w.d1, w.d2, w.flags, w.font = _linksUnderlined(_text(szText)), _int(eType), _int(iData1), _int(iData2), _int(iJustify, _FONT_LEFT), 3
 
 	# The engine's own: the end of turn message ("EndTurnText") and the end turn button
 	# ("EndTurnButton", its state "Red" or "Green").
@@ -1569,6 +1587,7 @@ def version():
 	return _version[0]
 
 
+_CELL_WRAP = 1 << 5 # (a cell's flag of the host's own: its text wrapped at its width, not cut)
 _LIST_ROW = 20   # a step of the wheel in what scrolls by pixels
 _LIST_GAP = 2    # between a multi list's buttons, across and down (the original's)
 _DROP_ROW = 22   # a row of a pull down's open list
@@ -1625,6 +1644,29 @@ def _clipTo(clip, rect):
 	if clip is not None:
 		rect = (max(rect[0], clip[0]), max(rect[1], clip[1]), min(rect[2], clip[2]), min(rect[3], clip[3]))
 	return (rect[0], rect[1], max(rect[0], rect[2]), max(rect[1], rect[3]))
+
+
+def _linksUnderlined(text):
+	"""A multiline text's links ([LINK=...] in the game's text) underlined as well as coloured,
+	as the original draws them there: seen in Wine, the tech window's Special Abilities
+	(CvTechSplashScreen, getTechHelp: "Enables Caste System", wine-films/fm-rl01-confucianism-hold36
+	at 4 s). A one-line text's are only coloured (the religion advisor's "Cannot Convert to
+	Buddhism", wine-religion/rel-founded-popup.png)."""
+	if u'<link=' not in text:
+		return text
+	out, at = [], 0
+	while True:
+		i = text.find(u'<link=', at)
+		close = text.find(u'>', i) if i >= 0 else -1
+		if close < 0:
+			break
+		end = text.find(u'</link>', close)
+		if end < 0:
+			break
+		out.append(text[at:close + 1] + u'<u>' + text[close + 1:end] + u'</u></link>')
+		at = end + 7
+	out.append(text[at:])
+	return u''.join(out)
 
 
 def _textHeight(text, width, font=1):
@@ -1882,17 +1924,24 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 		# advisor's list is 25 high, a table's text size 2)
 		style = w.style or w.pstyle
 		rowHeight = w.rowHeight or _rowHeight(style, 3)  # (the host's own lists set theirs: oc4flyout)
-		w.extent = len(items) * rowHeight
+		heights = [rowHeight] * len(items)
+		if w.wrap:
+			# (a row a line taller for each line its text wraps to, at the cell's width less its
+			# room at the sides, 4 and 4)
+			line = _textHeight(u'<font=3>Ag</font>', 4096)
+			heights = [rowHeight + max(0, _textHeight(u'<font=3>' + item[0] + u'</font>', width - 12) - line) for item in items]
+		w.extent = sum(heights)
 		_tableInner(base, x, y, width, height or w.extent, box, style, w, out)
 		_scrolls(w, x, y, x + width, y + height if height else y + w.extent, s.id, rowHeight, out)
 		cy = y - w.offset
 		for i, item in enumerate(items):
-			if not height or (cy + rowHeight > y and cy < y + height):
-				out.append((base + (-200 - i,), 'row', x, cy, x + width, cy + rowHeight, box, style, u'', '', '', 0, i & 1, w.selected == i, True, 0, None,
+			rh = heights[i]
+			if not height or (cy + rh > y and cy < y + height):
+				out.append((base + (-200 - i,), 'row', x, cy, x + width, cy + rh, box, style, u'', '', '', 0, i & 1, w.selected == i, True, 0, None,
 					-1, -1, -1, False, w.z, w.seq))
-				out.append((base + (i,), 'cell', x, cy, x + width, cy + rowHeight, box, style, item[0], '', '', 3, item[4], w.selected == i, True, 0, None,
-					item[1], item[2], item[3], False, w.z, w.seq))
-			cy += rowHeight
+				out.append((base + (i,), 'cell', x, cy, x + width, cy + rh, box, style, item[0], '', '', 3, item[4] | (_CELL_WRAP if w.wrap else 0),
+					w.selected == i, True, 0, None, item[1], item[2], item[3], False, w.z, w.seq))
+			cy += rh
 		return
 	if kind == 'multiline' and w.mode != 'flow' and width > 0 and height > 0:
 		# (in a box of its own: clipped there, and it scrolls when it is longer)
@@ -2028,7 +2077,7 @@ def display():
 	_sliders.clear()
 	# (the main interface first, then the screens in the order they were shown: the newest on top)
 	for s in sorted(_screens.values(), key=lambda s: (not s.main, s.shownAt, s.id)):
-		if not (s.main or s.shown):
+		if not (s.main or s.shown) or s.bgHidden:
 			continue
 		items = []
 		# (a screen's widgets are placed from its own corner, setDimensions: the 1024x768 screens
@@ -2248,6 +2297,18 @@ def typeIntoEdit(text):
 	for c in _text(text):
 		if c == u'\b':
 			value = value[:-1]
+		elif c == u'\r' and w.name == 'TurnLogChatEdit':
+			# (the Event Log's chat box: Return says the line, the box empty and still typed into, as
+			# Wine's: testgames/shots/chatsend)
+			_set(w, 'text', u'')
+			_changed()
+			try:
+				import oc4turnlog
+				oc4turnlog.send(value)
+			except Exception:
+				import traceback
+				traceback.print_exc()
+			return
 		elif c in (u'\r', u'\x1b'):
 			_editFocus[0] = None
 			if c == u'\r' and w.name.startswith('OC4WB'):
@@ -2494,6 +2555,21 @@ def hide(fileId):
 		_forget(s)
 		_changed()
 		_screenMusic(s, False)
+		s.worldOff = False
+		s.bgHidden = False
+		_worldSounds()
+
+
+def _worldSounds():
+	"""The map's sounds (its soundscape and the sounds on it) off while a screen that asked so
+	(enableWorldSounds(False)) is up, on again when none is: the original is silent under a
+	religion's or a wonder's movie (seen in Wine, fm-rl01-confucianism: after the movie's sound
+	nothing is heard until it closes)."""
+	off = False
+	for s in _screens.values():
+		if s.shown and s.worldOff:
+			off = True
+	oc4host.world_sounds(not off)
 
 
 def _screenMusic(s, shown):
@@ -2539,8 +2615,10 @@ def endGame():
 		if s.shown:
 			s.shown = False
 			_screenMusic(s, False)
+		s.worldOff = False
 		s.widgets, s.order, s.hideLists = {}, [], {}
 		s.minimap, s.mm, s.helpArea, s.endTurn = None, None, None, None
+	_worldSounds()
 	_drop[0], _drop[1] = None, 0
 	_editFocus[0] = None
 	_citySelection[0] = ()
@@ -2771,7 +2849,22 @@ class CyInterface(object):
 	def ctrlKey(self): return oc4host.ui_key(1)
 	def altKey(self): return oc4host.ui_key(2)
 	def lookAtCityOffset(self, iCity): oc4host.ui_look_at_city(int(iCity))
-	def lookAtCityBuilding(self, iCity, iBuilding): oc4host.ui_look_at_city(int(iCity))
+	def lookAtCityBuilding(self, iCity, iBuilding):
+		oc4host.ui_look_at_city_building(int(iCity))
+		# (and a beam of light over the city, as the original shows it: seen in Wine, this call
+		# alone puts a bright column over the city that fades by 0.9 s, as EFFECT_CREATION_BIG_FAST
+		# does played there by itself (wine-films/rl-beam2/fm-rlfx-apart-hold50, at 2.2 s and at
+		# 26.2 s); the religion movie's (wine-films/fm-rl01-confucianism-hold36, 7.6 to 8.4 s).
+		# Which effect the original plays is inferred from those films, not documented)
+		try:
+			gc = _cpe.CyGlobalContext()
+			city = gc.getPlayer(gc.getGame().getActivePlayer()).getCity(int(iCity))
+			effect = gc.getInfoTypeForString('EFFECT_CREATION_BIG_FAST')
+			if not city.isNone() and effect >= 0:
+				CyEngine().triggerEffect(effect, city.plot().getPoint(), 0.0)
+		except Exception:
+			import traceback
+			traceback.print_exc()
 
 	def addMessage(self, iPlayer, bForce, iLength, szString, szSound='', eType=0, szIcon='', eFlashColor=-1, iFlashX=-1, iFlashY=-1,
 			bShowOffScreenArrows=False, bShowOnScreenArrows=False):

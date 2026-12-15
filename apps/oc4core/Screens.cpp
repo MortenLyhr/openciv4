@@ -323,8 +323,12 @@ namespace oc4::host
 		host.def("ui_clear_cities", [&ui] { ui.clearSelectedCities(); });
 		host.def("ui_city_selected", [&ui](int owner, int id) { return ui.isCitySelected(cityOf(owner, id)); });
 		host.def("ui_look_at_city", [&ui](int id) { ui.lookAtCityOffset(id); });
+		host.def("ui_look_at_city_building", [&ui](int id) { ui.lookAtCityBuilding(id); });
 		// the turn log: the active player's messages the game core keeps, (turn, text, plot x, y,
-		// type), oldest first; a look at one's plot (the game core's coordinates)
+		// type, colour), oldest first; a look at one's plot (the game core's coordinates). The
+		// colour is the message's own (addMessage's: a war declared COLOR_WARNING_TEXT, a great
+		// person born COLOR_UNIT_TEXT), as r, g, b, a from 0 to 255; white if it has none, as
+		// the messages on the map (Interface::show)
 		host.def("turnlog_messages", [] {
 			py::list out;
 			const PlayerTypes active = GC.getGame().getActivePlayer();
@@ -332,8 +336,18 @@ namespace oc4::host
 				return out;
 			for (const CvTalkingHeadMessage& m : CvPlayerAI::getPlayerNonInl(active).getGameMessages())
 				if (m.getDescription() && *m.getDescription())
-					out.append(py::make_tuple(m.getTurn(), wide(m.getDescription()), m.getX(), m.getY(), int(m.getMessageType())));
+				{
+					NiColorA c(1, 1, 1, 1);
+					if (const ColorTypes colour = m.getFlashColor(); colour > NO_COLOR && colour < GC.getNumColorInfos())
+						c = GC.getColorInfo(colour).getColor();
+					const auto byte = [](float v) { return std::clamp(int(v * 255.0f + 0.5f), 0, 255); };
+					out.append(py::make_tuple(m.getTurn(), wide(m.getDescription()), m.getX(), m.getY(), int(m.getMessageType()),
+						py::make_tuple(byte(c.r), byte(c.g), byte(c.b), byte(c.a)), int(m.getFromPlayer())));
+				}
 			return out;
+		});
+		host.def("turnlog_chat", [&ui](int target, py::object text) {
+			ui.chat(GC.getGame().getActivePlayer(), ChatTargetTypes(target), CvWString(toWide(text).c_str()));
 		});
 		host.def("turnlog_look", [&ui](int x, int y) {
 			const auto [vx, vy] = windowPlot({ x, y });
@@ -456,6 +470,7 @@ namespace oc4::host
 		host.def("set_music_folder", [](const std::string& folder) { Sounds::setMusicFolder(folder); });
 		host.def("audio_devices", [](bool recording) { return audio::deviceNames(recording); });
 		host.def("choose_folder", [](const std::string& start) { g_folderRequest = start; });
+		host.def("world_sounds", [](bool on) { Sounds::setWorldSounds(on); });
 		host.def("set_volumes", [](std::vector<float> volumes) {
 			float v[6] = { 1, 1, 1, 1, 1, 1 };
 			for (size_t i = 0; i < 6 && i < volumes.size(); ++i)
@@ -845,21 +860,25 @@ namespace oc4::host
 	std::pair<int, int> gameCorePlot(std::pair<int, int> window) { return translatePlot(window, "getMapXFromViewportX", "getMapYFromViewportY"); }
 	std::pair<int, int> windowPlot(std::pair<int, int> gameCore) { return translatePlot(gameCore, "getViewportXFromMapX", "getViewportYFromMapY"); }
 
-	std::pair<std::string, float> effectArt(int effect)
+	EffectArt effectArt(int effect)
 	{
-		static std::unordered_map<int, std::pair<std::string, float>> cache;
+		static std::unordered_map<int, EffectArt> cache;
 		if (const auto it = cache.find(effect); it != cache.end())
 			return it->second;
-		std::pair<std::string, float> art{ {}, 1.0f };
+		EffectArt art;
 		try
 		{
 			py::object info = py::module_::import("CvPythonExtensions").attr("CyGlobalContext")().attr("getEffectInfo")(effect);
 			if (!info.is_none())
 			{
-				art.first = info.attr("getPath")().cast<std::string>();
+				art.path = info.attr("getPath")().cast<std::string>();
 				if (py::hasattr(info, "getScale"))
-					art.second = info.attr("getScale")().cast<float>();
+					art.scale = info.attr("getScale")().cast<float>();
 			}
+			// (not offered to Python: CvEffectInfo::getUpdateRate, DllExport)
+			if (effect >= 0 && effect < GC.getNumEffectInfos())
+				if (const float rate = GC.getEffectInfo(effect).getUpdateRate(); rate > 0 && rate < 100)
+					art.rate = rate;
 		}
 		catch (py::error_already_set& e)
 		{
@@ -1274,7 +1293,7 @@ if _walls:
 			switch (ui.turnLogRequest.exchange(Interface::TurnLog::None))
 			{
 			case Interface::TurnLog::Toggle: py::module_::import("oc4turnlog").attr("toggle")(); break;
-			case Interface::TurnLog::Show: py::module_::import("oc4turnlog").attr("show")(); break;
+			case Interface::TurnLog::Show: py::module_::import("oc4turnlog").attr("show")(ui.turnLogTarget.exchange(-1)); break;
 			case Interface::TurnLog::Refresh: py::module_::import("oc4turnlog").attr("refresh")(); break;
 			default: break;
 			}

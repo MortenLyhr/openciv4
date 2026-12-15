@@ -226,7 +226,8 @@ namespace oc4::host
 	}
 
 	// A message to a player, as the original engine takes it: into the player's messages (the
-	// turn log, saved with the game; not one only to be shown), and for the active player on
+	// turn log, saved with the game; not one only to be shown; an open log shows it at once, as
+	// Wine's does: testgames/shots/combatlog/pics/r2-event.png), and for the active player on
 	// the screen for its length in seconds (EVENT_MESSAGE_TIME if none), its sound played.
 	void Interface::addMessage(PlayerTypes ePlayer, bool /*bForce*/, int iLength, CvWString szString, LPCTSTR pszSound,
 		InterfaceMessageTypes eType, LPCSTR pszIcon, ColorTypes eFlashColor, int iFlashX, int iFlashY, bool bShowOffScreenArrows,
@@ -235,11 +236,18 @@ namespace oc4::host
 		if (ePlayer < 0 || ePlayer >= GC.getMAX_PLAYERS())
 			return;
 		if (eType != MESSAGE_TYPE_DISPLAY_ONLY)
+		{
 			CvPlayerAI::getPlayerNonInl(ePlayer).addMessage(CvTalkingHeadMessage(GC.getGame().getGameTurn(), iLength, szString.c_str(), pszSound, eType,
 				pszIcon, eFlashColor, iFlashX, iFlashY, bShowOffScreenArrows, bShowOnScreenArrows));
+			dirtyTurnLog(ePlayer);
+		}
 		if (ePlayer != GC.getGame().getActivePlayer())
 			return;
-		if (!noEventMessages)
+		// (a length under 0, the game core's for a message the player sees elsewhere: in the log
+		// only, never on the screen. CvTeam::announceTechToPlayers gives "You have discovered X!"
+		// -1 when the tech's window shows, CvCity::doFoundMessage "X has been founded." always; in
+		// Wine both are in the Event Log and neither on the screen: testgames/shots/msgtime)
+		if (!noEventMessages && iLength >= 0)
 			show(szString.c_str(), iLength, eFlashColor);
 		if (sounds && pszSound && *pszSound)
 			sounds->play(pszSound, std::nullopt, true);
@@ -250,6 +258,43 @@ namespace oc4::host
 		if (ePlayer >= 0 && ePlayer < GC.getMAX_PLAYERS())
 			CvPlayerAI::getPlayerNonInl(ePlayer).addMessage(CvTalkingHeadMessage(GC.getGame().getGameTurn(), GC.getEVENT_MESSAGE_TIME(), szString.c_str(),
 				nullptr, MESSAGE_TYPE_COMBAT_MESSAGE));
+		dirtyTurnLog(ePlayer);
+	}
+
+	void Interface::chat(PlayerTypes from, ChatTargetTypes target, const CvWString& text)
+	{
+		// (seen in Wine, testgames/shots/chatsend: "hi" said to all in a game of one human is in that
+		// player's Chat Log as "Julius Caesar> hi" and on the screen as "[Julius Caesar to all]:  hi",
+		// both in the sender's colour; the recipients by the target: all humans, the sender's team's,
+		// or that player, the sender too, as ChatTargetTypes has them)
+		if (from < 0 || from >= GC.getMAX_PLAYERS() || text.empty())
+			return;
+		const CvPlayerAI& sender = CvPlayerAI::getPlayerNonInl(from);
+		for (int p = 0; p < GC.getMAX_PLAYERS(); ++p)
+		{
+			const CvPlayerAI& to = CvPlayerAI::getPlayerNonInl(PlayerTypes(p));
+			if (!to.isAlive() || !to.isHuman())
+				continue;
+			const bool gets = p == from || target == CHATTARGET_ALL || (target == CHATTARGET_TEAM && to.getTeam() == sender.getTeam()) || target == p;
+			if (!gets)
+				continue;
+			CvTalkingHeadMessage m(GC.getGame().getGameTurn(), GC.getEVENT_MESSAGE_TIME(), text.c_str(), nullptr, MESSAGE_TYPE_CHAT);
+			m.setFromPlayer(from);
+			m.setTarget(target);
+			CvPlayerAI::getPlayerNonInl(PlayerTypes(p)).addMessage(m);
+			dirtyTurnLog(PlayerTypes(p));
+		}
+		if (GC.getGame().getActivePlayer() == NO_PLAYER || (from != GC.getGame().getActivePlayer() && target != CHATTARGET_ALL &&
+			!(target == CHATTARGET_TEAM && CvPlayerAI::getPlayerNonInl(GC.getGame().getActivePlayer()).getTeam() == sender.getTeam()) && target != GC.getGame().getActivePlayer()))
+			return;
+		const CvWString whom = target == CHATTARGET_ALL ? gDLL->getText("TXT_KEY_SYSTEM_ALL") : target == CHATTARGET_TEAM ? gDLL->getText("TXT_KEY_SYSTEM_TEAM")
+			: target >= 0 ? CvWString(CvPlayerAI::getPlayerNonInl(PlayerTypes(target)).getName()) : CvWString();
+		const CvWString line = gDLL->getText("TXT_KEY_SYSTEM_CHAT_STRING", sender.getName(), whom.GetCString(), text.GetCString());
+		ColorTypes colour = NO_COLOR;
+		if (sender.getPlayerColor() != NO_PLAYERCOLOR)
+			colour = ColorTypes(GC.getPlayerColorInfo(sender.getPlayerColor()).getTextColorType());
+		if (!noEventMessages)
+			show(line.GetCString(), GC.getEVENT_MESSAGE_TIME(), colour);
 	}
 
 	void Interface::addQuestMessage(PlayerTypes ePlayer, CvWString szString, int /*iQuestId*/)
@@ -257,12 +302,13 @@ namespace oc4::host
 		if (ePlayer >= 0 && ePlayer < GC.getMAX_PLAYERS())
 			CvPlayerAI::getPlayerNonInl(ePlayer).addMessage(CvTalkingHeadMessage(GC.getGame().getGameTurn(), GC.getEVENT_MESSAGE_TIME(), szString.c_str(),
 				nullptr, MESSAGE_TYPE_QUEST));
+		dirtyTurnLog(ePlayer);
 	}
 
 	// (the messages of the last turn again, when a game is loaded: CvPlayer::showMissedMessages)
 	void Interface::showMessage(CvTalkingHeadMessage& msg)
 	{
-		if (!noEventMessages)
+		if (!noEventMessages && msg.getLength() >= 0) // (as addMessage: one under 0 is the log's only)
 			show(msg.getDescription(), msg.getLength(), msg.getFlashColor());
 	}
 
@@ -270,6 +316,7 @@ namespace oc4::host
 	{
 		std::lock_guard lock(m_shownMutex);
 		m_shown.clear();
+		m_waiting.clear();
 	}
 
 	// As the original: a message's line shows at once, in its flash colour (white if it has
@@ -286,6 +333,22 @@ namespace oc4::host
 			colour = GC.getColorInfo(color).getColor();
 		std::lock_guard lock(m_shownMutex);
 		const auto now = std::chrono::steady_clock::now();
+		// (under a screen of its own that holds the input, a new tech's window: the line waits, and
+		// shows for its full time when the screen goes; the lines up already stay. Seen in Wine,
+		// testgames/shots/msgtime m1/m2: "Confucianism has been founded" only once Code of Laws'
+		// window is closed, the war lines from before shown under it. Other such screens (the
+		// advisors) are inferred to do the same.)
+		// (a script's screen queued and not up yet, a new tech's: CvEventManager.onTechAcquired
+		// queues showTechSplash before CvTeam::setHasTech founds the tech's religion, and Wine shows
+		// that line only once the window is gone)
+		const bool queued = !screensHoldInput && screenPopupQueued();
+		if (screensHoldInput || queued)
+		{
+			m_waiting.push_back({ Shown{ text, colour, now, 1 }, seconds, queued, now });
+			while (m_waiting.size() > kShownLines)
+				m_waiting.pop_front();
+			return;
+		}
 		std::erase_if(m_shown, [&](const Shown& s) { return s.until <= now; });
 		const auto until = now + std::chrono::seconds(std::max(seconds, 1));
 		// (the same one again while it is up, as a mod's weather has it plot after plot: one line,
@@ -306,10 +369,42 @@ namespace oc4::host
 		return spaceshipScreenUp && spaceshipScreenUp();
 	}
 
+	bool Interface::screenPopupQueued() const
+	{
+		for (const Queued& q : m_queued)
+			if (q.info && q.info->getButtonPopupType() == BUTTONPOPUP_PYTHON_SCREEN)
+				return true;
+		const PlayerTypes active = GC.getGame().getActivePlayer();
+		if (active != NO_PLAYER)
+			for (const CvPopupInfo* p : CvPlayerAI::getPlayerNonInl(active).getPopups())
+				if (p && p->getButtonPopupType() == BUTTONPOPUP_PYTHON_SCREEN)
+					return true;
+		return false;
+	}
+
 	std::vector<Interface::ShownMessage> Interface::shownMessages() const
 	{
 		const auto now = std::chrono::steady_clock::now();
 		std::lock_guard lock(m_shownMutex);
+		if (screensHoldInput)
+			for (Waiting& w : m_waiting)
+				w.forScreen = false; // (its screen is up: it goes when the screen does)
+		else if (!m_waiting.empty() && !screenQueued)
+		{
+			// (the next screen queued, the religion's movie after the tech's window: still waiting,
+			// as in Wine's wine-films/fm-rl01, where the line is not shown between the two)
+			// (one waiting for a screen that never came: after 3 s, as if it had)
+			const auto ready = [&](const Waiting& w) { return !w.forScreen || now - w.since > std::chrono::seconds(3); };
+			for (Waiting& w : m_waiting)
+				if (ready(w))
+				{
+					w.shown.until = now + std::chrono::seconds(std::max(w.seconds, 1));
+					m_shown.push_back(std::move(w.shown));
+				}
+			std::erase_if(m_waiting, ready);
+			while (m_shown.size() > kShownLines)
+				m_shown.pop_front();
+		}
 		std::vector<ShownMessage> out;
 		for (auto s = m_shown.rbegin(); s != m_shown.rend(); ++s)
 			if (s->until > now)
@@ -730,7 +825,7 @@ namespace oc4::host
 
 		std::chrono::steady_clock::time_point battleEnd(const Entities::Battle& b)
 		{
-			return b.start + std::chrono::milliseconds(int(1000 * render::kBattleSliceSeconds * float(b.slices)) + 500);
+			return b.start + std::chrono::milliseconds(int(1000 * render::kBattleSliceSeconds * float(b.slices + b.held)) + 500);
 		}
 	}
 
@@ -850,8 +945,22 @@ namespace oc4::host
 		// (its length in the DLL's updates: the combat timer it set, as the mission time says at
 		// Utility::getSecsPerTurn's 1 second a turn)
 		b.slices = std::max(1, int(std::lround(def.getMissionTime() / 1.0f)));
+		// (a battle a lone figure loses, a vehicle's or a ship's, is shown a slice longer, its wreck
+		// standing still after its death clip: seen in Wine, the lengths against the slices planned,
+		// within 0.07 s in seven battles lost by formations (fm-cb01, cb02, cb03, cb05, cb11, cb12,
+		// cb16) and 0.14 to 0.20 s over in all four lost by one figure (fm-cb13 an armor, cb15 a tank,
+		// cb19 a trireme, cb20 a frigate); in cb15 the tank's fire stops at its clip's end, 9.73 s,
+		// and the battle ends at 9.97 s. The rule is inferred: the SDK's planBattle has no such turn.
+		// The game core's updates wait for it: see battleWait.)
+		for (int side = 0; side < BATTLE_UNIT_COUNT; ++side)
+			if (!b.rounds.empty() && b.rounds.back().alive[side] == 0 && b.rounds.front().alive[side] + b.rounds.front().killed[side] == 1)
+				b.held = 1;
 		b.start = std::chrono::steady_clock::now();
 		std::lock_guard lock(g_battleMutex);
+		// (its first update a slice from now, not at once: the timer's last one, which ends the battle
+		// and takes the dead away, then falls at its end, as in Wine, where a tank killed in a battle
+		// of 20 slices goes 5.2 s after the battle began (fm-cb15), not 19 slices after)
+		g_lastSlice = b.start;
 		b.serial = ++g_battleSerial;
 		g_battles.push_back(std::move(b));
 		if (std::getenv("OC4_PLAY_LOG"))
@@ -864,6 +973,17 @@ namespace oc4::host
 		const auto now = std::chrono::steady_clock::now();
 		std::lock_guard lock(g_battleMutex);
 		std::erase_if(g_battles, [&](const Battle& b) { return now > battleEnd(b); });
+		// (a new battle's clock starts when it is first taken for drawing, not where the game core
+		// planned it: the rest of that game update, 0.04 to 0.1 s, would otherwise be gone from
+		// the run-up before its first frame. Seen in Wine, fm-cb02-axe-spear-hold30: the picture
+		// stands still about 0.2 s as the battle begins (4.93 to 5.13 s), then the attackers run
+		// up from where they stood; ours showed them 40% of the way in on the first frame)
+		for (Battle& b : g_battles)
+			if (!b.shown)
+			{
+				b.shown = true;
+				b.start = g_lastSlice = now;
+			}
 		return g_battles;
 	}
 
@@ -874,8 +994,15 @@ namespace oc4::host
 		std::erase_if(g_battles, [&](const Battle& b) { return now > battleEnd(b); });
 		if (g_battles.empty())
 			return false;
-		if (now - g_lastSlice < std::chrono::milliseconds(int(1000 * render::kBattleSliceSeconds)))
+		const auto slice = std::chrono::milliseconds(int(1000 * render::kBattleSliceSeconds));
+		if (now - g_lastSlice < slice)
 			return true;
+		// (a battle shown longer: the game core's updates that end it, which take the dead unit
+		// away, wait until it is over as shown. Logged: it is gone after the update a slice
+		// before the planned end, about 4.85 s into a battle of 20 slices.)
+		for (const Battle& b : g_battles)
+			if (b.held > 0 && now >= b.start + slice * (b.slices - 1) && now < b.start + slice * (b.slices + b.held))
+				return true;
 		g_lastSlice = now;
 		return false;
 	}
@@ -1055,6 +1182,29 @@ namespace oc4::host
 		}
 	}
 
+	void Interface::lookAtCityBuilding(int iCity)
+	{
+		// As the original, seen in Wine (testgames/shots/wine-films/fm-rl01-confucianism-hold36,
+		// its camera log): as the movie's screen comes up the camera jumps from zoom 0.200 to 0.096
+		// (CyCamera.GetZoom), an eye distance of 5.1 plots (oc4-film.sh's table of the original's
+		// zooms), and the city shows at 17% of the view's width and 46% of its height (x 265 of
+		// 1600, y 415 of 900), left of the window. The look-at point that puts it there, 1 plot
+		// east and 0.4 north of the city, is measured on OpenCiv4's view at that distance (the
+		// look-at plot drawn at x 790, y 330; a plot east moves the city 480 px left, a plot
+		// north 210 px down), not documented.
+		constexpr float kDistance = 5.1f, kRight = 1.0f, kUp = 0.4f;
+		const PlayerTypes active = GC.getGame().getActivePlayer();
+		if (active == NO_PLAYER || m_quietFocus)
+			return;
+		if (const CvCity* city = CvPlayerAI::getPlayerNonInl(active).getCity(iCity))
+		{
+			lookAtPointX = float(city->getX()) + 0.5f + kRight;
+			lookAtPointY = float(city->getY()) + 0.5f + kUp;
+			lookAtBattleZoom = false;
+			lookAtJumpDistance = kDistance;
+		}
+	}
+
 	bool Interface::canHandleAction(int iAction, CvPlot* pPlot, bool bTestVisible)
 	{
 		return iAction >= 0 && iAction < GC.getNumActionInfos() && GC.getGame().canHandleAction(iAction, pPlot, bTestVisible);
@@ -1128,6 +1278,7 @@ namespace oc4::host
 		{
 			std::lock_guard lock(m_shownMutex);
 			m_shown.clear();
+			m_waiting.clear();
 		}
 		m_minimapBase.clear();
 		m_selection.clear();

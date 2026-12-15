@@ -73,6 +73,8 @@ namespace oc4::render
 		const Theme::Button* m_button = nullptr; // its standard button
 		const Theme::Button* m_label = nullptr;  // its label button (a choice with a picture)
 		Theme::Skin m_shaft, m_gripSkin;         // its scroll bar
+		Theme::Skin m_arrowUp, m_arrowDown;      // its scroll bar's arrow buttons
+		Rect m_up{}, m_down{};                   // where they are drawn (empty: none)
 		const Theme::Button *m_spinUp = nullptr, *m_spinDown = nullptr; // a spin box's arrows
 		std::vector<std::pair<Rect, Rect>> m_spins; // per item: a spin box's up and down arrows where drawn (empty: none)
 		float m_headerSize = 22, m_textSize = 16, m_helpSize = 14; // its fonts

@@ -394,6 +394,53 @@ float4 PSOverlay(Out p) : SV_Target
 }
 )hlsl";
 
+		// The original's bloom (Beyond the Sword/Shaders/FX/Civ4Bloom.fx, its shader 2.0 techniques
+		// TBloom_T1..T3): a high pass of the picture, blurred across then down (13 taps, a tap
+		// every 2/256 of the picture), added back to it by its brightness times the channel mix.
+		constexpr char kPostHlsl[] = R"hlsl(
+cbuffer Bloom : register(b0, UNIFORMS)
+{
+	float4 factors;    // g_f3BloomFactors: .y the high pass's floor, .z its scale
+	float4 channelMix; // g_f3BloomColorChannelMix
+};
+Texture2D picture : register(t0, space2);
+SamplerState pictureSampler : register(s0, space2);
+Texture2D blurred : register(t1, space2);
+SamplerState blurredSampler : register(s1, space2);
+struct Out { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
+Out VSPost(uint id : SV_VertexID)
+{
+	Out o;
+	o.uv = float2((id << 1) & 2, id & 2);
+	o.pos = float4(o.uv.x * 2 - 1, 1 - o.uv.y * 2, 0, 1);
+	return o;
+}
+static const float kTexel = 2.0 / 256.0;
+static const float kBlur[13] = { 0.017996989, 0.033159046, 0.054670025, 0.080656908, 0.106482669, 0.125794409, 0.13298076,
+	0.125794409, 0.106482669, 0.080656908, 0.054670025, 0.033159046, 0.017996989 };
+float4 PSHighPass(Out p) : SV_Target
+{
+	const float3 c = picture.Sample(pictureSampler, p.uv).rgb;
+	return float4(saturate(c * (c - factors.yyy) * factors.z), 1);
+}
+float4 PSBlurH(Out p) : SV_Target
+{
+	float3 c = 0;
+	for (int i = 0; i < 13; ++i)
+		c += picture.Sample(pictureSampler, p.uv + float2((i - 6) * kTexel, 0)).rgb * kBlur[i];
+	return float4(c, 1);
+}
+float4 PSBlurVRecombine(Out p) : SV_Target
+{
+	float3 c = 0;
+	for (int i = 0; i < 13; ++i)
+		c += blurred.Sample(blurredSampler, p.uv + float2(0, (i - 6) * kTexel)).rgb * kBlur[i];
+	const float4 base = picture.Sample(pictureSampler, p.uv);
+	const float luminosity = (c.r + c.g + c.b) / 3.0;
+	return float4(base.rgb + luminosity * (c * channelMix.rgb), base.a);
+}
+)hlsl";
+
 		struct FrameConstants
 		{
 			XMFLOAT4X4 viewProj;
@@ -639,6 +686,12 @@ float4 PSOverlay(Out p) : SV_Target
 		SDL_WaitForGPUIdle(m_device);
 		for (auto& [key, p] : m_pipelines)
 			SDL_ReleaseGPUGraphicsPipeline(m_device, p);
+		for (SDL_GPUGraphicsPipeline* p : m_postPipelines)
+			if (p)
+				SDL_ReleaseGPUGraphicsPipeline(m_device, p);
+		for (SDL_GPUShader* s : { m_postVs, m_postPs[0], m_postPs[1], m_postPs[2] })
+			if (s)
+				SDL_ReleaseGPUShader(m_device, s);
 		for (SDL_GPUShader* s : { m_vs, m_ps, m_overlayVs, m_overlayPs })
 			SDL_ReleaseGPUShader(m_device, s);
 		for (SDL_GPUSampler* s : m_samplers)
@@ -819,6 +872,10 @@ float4 PSOverlay(Out p) : SV_Target
 		m_ps = compile(source, "model.hlsl", "PSMain", SDL_GPU_SHADERSTAGE_FRAGMENT, 7, 0, 4);
 		m_overlayVs = compile(kOverlayHlsl, "overlay.hlsl", "VSOverlay", SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, 2);
 		m_overlayPs = compile(kOverlayHlsl, "overlay.hlsl", "PSOverlay", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0, 2);
+		m_postVs = compile(kPostHlsl, "post.hlsl", "VSPost", SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, 0);
+		m_postPs[0] = compile(kPostHlsl, "post.hlsl", "PSHighPass", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 0, 1);
+		m_postPs[1] = compile(kPostHlsl, "post.hlsl", "PSBlurH", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 0, 1);
+		m_postPs[2] = compile(kPostHlsl, "post.hlsl", "PSBlurVRecombine", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 0, 1);
 
 		makeSamplers();
 		SDL_GPUSamplerCreateInfo gd{};
@@ -1848,6 +1905,75 @@ float4 PSOverlay(Out p) : SV_Target
 		m_fixedLit = false;
 		m_target = { m_color->texture, m_depth->texture, m_width, m_height };
 		uploadFrameConstants();
+	}
+
+	void Renderer::postPass(SDL_GPUTexture* into, uint32_t width, uint32_t height, int stage, SDL_GPUTexture* picture, SDL_GPUTexture* blurred,
+		const float (&uniforms)[8])
+	{
+		if (!m_postPipelines[stage])
+		{
+			SDL_GPUGraphicsPipelineCreateInfo ci{};
+			ci.vertex_shader = m_postVs;
+			ci.fragment_shader = m_postPs[stage];
+			ci.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+			ci.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+			ci.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+			SDL_GPUColorTargetDescription target{};
+			target.format = colorFormat();
+			ci.target_info.color_target_descriptions = &target;
+			ci.target_info.num_color_targets = 1;
+			if (!(m_postPipelines[stage] = SDL_CreateGPUGraphicsPipeline(m_device, &ci)))
+				fail("SDL_CreateGPUGraphicsPipeline(bloom)");
+		}
+		SDL_GPUColorTargetInfo color{};
+		color.texture = into;
+		color.load_op = SDL_GPU_LOADOP_DONT_CARE;
+		color.store_op = SDL_GPU_STOREOP_STORE;
+		SDL_GPURenderPass* p = SDL_BeginGPURenderPass(commands(), &color, 1, nullptr);
+		if (!p)
+			fail("SDL_BeginGPURenderPass(bloom)");
+		const SDL_GPUViewport vp{ 0, 0, float(width), float(height), 0, 1 };
+		SDL_SetGPUViewport(p, &vp);
+		SDL_BindGPUGraphicsPipeline(p, m_postPipelines[stage]);
+		const SDL_GPUTextureSamplerBinding samplers[2]{ { picture, m_linearClamp }, { blurred ? blurred : picture, m_linearClamp } };
+		SDL_BindGPUFragmentSamplers(p, 0, samplers, 2);
+		SDL_PushGPUFragmentUniformData(commands(), 0, uniforms, sizeof(uniforms));
+		SDL_DrawGPUPrimitives(p, 3, 1, 0, 0);
+		SDL_EndGPURenderPass(p);
+	}
+
+	const GpuImage* Renderer::bloom(OffscreenTarget& t, Vec3 factors, Vec3 channelMix)
+	{
+		if (!t.color)
+			return nullptr;
+		endPass();
+		const auto make = [&](std::shared_ptr<GpuImage>& image, uint32_t width, uint32_t height) {
+			if (image && image->width == width && image->height == height)
+				return;
+			SDL_GPUTextureCreateInfo ci{};
+			ci.type = SDL_GPU_TEXTURETYPE_2D;
+			ci.format = colorFormat();
+			ci.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+			ci.width = width;
+			ci.height = height;
+			ci.layer_count_or_depth = 1;
+			ci.num_levels = 1;
+			SDL_GPUTexture* texture = SDL_CreateGPUTexture(m_device, &ci);
+			if (!texture)
+				fail("SDL_CreateGPUTexture(bloom)");
+			image = std::make_shared<GpuImage>(m_device, texture);
+			image->width = width, image->height = height;
+		};
+		// (the high pass and its blur at 256 x 256: Civ4Bloom.fx's taps are 2/256 of the picture apart)
+		make(t.highPass, 256, 256);
+		make(t.blurred, 256, 256);
+		make(t.bloomed, t.width, t.height);
+		const float uniforms[8]{ factors.x, factors.y, factors.z, 0, channelMix.x, channelMix.y, channelMix.z, 0 };
+		postPass(t.highPass->texture, 256, 256, 0, t.color->texture, nullptr, uniforms);
+		postPass(t.blurred->texture, 256, 256, 1, t.highPass->texture, nullptr, uniforms);
+		postPass(t.bloomed->texture, t.width, t.height, 2, t.color->texture, t.blurred->texture, uniforms);
+		m_bound = nullptr;
+		return t.bloomed.get();
 	}
 
 	void Renderer::drawOverlay(std::span<const OverlayVertex> vertices, std::span<const OverlayDraw> draws)

@@ -1498,12 +1498,16 @@ namespace
 				}
 				else if (script.front() == '\'')
 				{
-					// 'text': what the popup's next edit box gets when it is answered.
+					// 'text': what the popup's next edit box gets when it is answered; with no popup up,
+					// typed into the screens' edit box that has the keys (the Event Log's chat box)
 					const size_t end = script.find('\'', 1);
 					const std::string text = script.substr(1, end == std::string::npos ? std::string::npos : end - 1);
 					std::wstring w(text.size(), L'\0');
 					w.resize(size_t(MultiByteToWideChar(CP_UTF8, 0, text.data(), int(text.size()), w.data(), int(w.size()))));
-					scriptEdits.push_back(std::move(w));
+					if (!ui.shownPopup())
+						window.typeText(text);
+					else
+						scriptEdits.push_back(std::move(w));
 					script.erase(0, end == std::string::npos ? script.size() : end + 1);
 				}
 				else if (script.front() == '#' && std::sscanf(script.c_str() + 1, "%d", &button) == 1)
@@ -2113,18 +2117,20 @@ namespace
 			// The effects the game core set off: at their plots, as they look.
 			for (const auto& e : engine.takeEffects())
 			{
-				const auto [path, scale] = host::effectArt(e.type);
+				const auto [path, scale, rate] = host::effectArt(e.type);
 				if (path.empty())
 					continue;
 				// (at the window's plots already: the game core gives their places in its viewport's
 				// coordinates, CvPlot::getPoint, as the map is captured)
-				window.triggerEffect(path, e.x, e.y, e.fx, e.fy, e.rotation, scale);
+				window.triggerEffect(path, e.x, e.y, e.fx, e.fy, e.rotation, scale, rate);
 			}
 			// The game's screens: their input, then their update (and redraw) for this frame.
 			screens.input(window);
 			screens.frame(window, int(window.width()), int(window.height()));
 			// (asked here, on this thread, once a frame: the game core asks isFocused on the worker too)
 			ui.screenFocus = ui.screenUp && ui.screenUp();
+			ui.screensHoldInput = screens.holdsInput();
+			ui.screenQueued = ui.screenPopupQueued();
 			// The game: the orders sent (the others' turns after ours: on the worker, below).
 			// (on the worker too: the update that ends our turn does the turn's work, half a
 			// second and more in a big mod; one that takes longer than a frame leaves the window
@@ -2179,12 +2185,15 @@ namespace
 			{
 				if (opt.lookX < 0 || opt.viewSeconds <= 0 || std::getenv("OC4_FOLLOW_CAMERA"))
 				{
-					if (ui.lookAtBattleZoom)
+					if (ui.lookAtJumpDistance > 0)
+						window.lookAtPoint(ui.lookAtPointX, ui.lookAtPointY, ui.lookAtJumpDistance);
+					else if (ui.lookAtBattleZoom)
 						window.enterBattleView(ui.lookAtPointX, ui.lookAtPointY, ui.lookAtBattleDirX);
 					else
 						window.panToBattle(ui.lookAtPointX, ui.lookAtPointY);
 				}
 				ui.lookAtPointX = ui.lookAtPointY = -1;
+				ui.lookAtJumpDistance = -1;
 			}
 			if (std::exchange(ui.releaseCamera, false))
 				window.leaveBattleView();
@@ -2216,7 +2225,7 @@ namespace
 				window.setMap(capture.capture(ui.worldBuilder() ? nullptr : &ui));
 				if (sounds.started())
 				{
-					sounds.setSoundscape(soundscapeHere());
+					sounds.setSoundscape(host::Sounds::worldSounds() ? soundscapeHere() : -1);
 					sounds.setTerritoryMusic(territoryMusicHere());
 				}
 				std::string state = game.getGameState() == GAMESTATE_OVER ? "the game is over" : !player.isAlive() ? "you have been defeated"

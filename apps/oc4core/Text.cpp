@@ -35,10 +35,14 @@ namespace oc4::host
 			{
 				if (s[i] != L'%' || i + 2 > s.size())
 					continue;
-				const wchar_t kind = s[i + 1];
+				// "%[s1_CivName]": the same placeholder in square brackets, which then ends at the
+				// "]" (the original's own texts: TXT_KEY_COMBAT_MESSAGE_HIT and the other combat
+				// lines in CIV4GameText_Misc1.xml, used by BULL's combat log).
+				const bool bracket = s[i + 1] == L'[' && i + 2 < s.size();
+				const wchar_t kind = s[i + (bracket ? 2 : 1)];
 				if (kind != L's' && kind != L'd' && kind != L'D' && kind != L'f' && kind != L'F')
 					continue;
-				size_t j = i + 2;
+				size_t j = i + (bracket ? 3 : 2);
 				int index = 0;
 				while (j < s.size() && std::iswdigit(s[j]))
 					index = index * 10 + (s[j++] - L'0');
@@ -71,6 +75,14 @@ namespace oc4::host
 						underscore |= s[k++] == L'_';
 					if (underscore)
 						j = k;
+				}
+				if (bracket)
+				{
+					// (the name inside the brackets may be any word: everything up to the "]")
+					const size_t close = s.find(L']', j);
+					if (close == std::wstring::npos || s.find(L'[', j) < close)
+						continue;
+					j = close + 1;
 				}
 				out.push_back({ i, j, kind, index, form });
 				i = j - 1;

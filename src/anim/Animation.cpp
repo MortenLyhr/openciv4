@@ -214,7 +214,8 @@ namespace oc4::anim
 
 		bool isTransformInterpolator(const NiObject* o)
 		{
-			return dynamic_cast<const NiTransformInterpolator*>(o) || dynamic_cast<const NiBSplineCompTransformInterpolator*>(o);
+			return dynamic_cast<const NiTransformInterpolator*>(o) || dynamic_cast<const NiBSplineCompTransformInterpolator*>(o) ||
+				dynamic_cast<const NiLookAtInterpolator*>(o);
 		}
 
 		bool isFloatInterpolator(const NiObject* o)
@@ -285,6 +286,21 @@ namespace oc4::anim
 		}
 		if (const auto* bi = dynamic_cast<const NiBSplineCompTransformInterpolator*>(&interpolator))
 			return sampleBSplineTransform(f, *bi, t);
+		// A look-at (a movie's camera: Art/Movies/Religion/*/..._Found.nif's Camera01): its place
+		// from its translation interpolator, its scale as kept. Its turn towards the node it looks
+		// at is not made here: the view that draws through the camera aims it (ModelView).
+		if (const auto* li = dynamic_cast<const NiLookAtInterpolator*>(&interpolator))
+		{
+			TRS out;
+			if (valid(li->translation))
+				out.translation = li->translation;
+			if (const auto* ti = f.get<NiObject>(li->translationInterp))
+				if (const auto v = samplePoint3Interpolator(f, *ti, t))
+					out.translation = *v;
+			if (valid(li->scale))
+				out.scale = li->scale;
+			return out;
+		}
 		return {};
 	}
 
@@ -491,13 +507,13 @@ namespace oc4::anim
 		return s;
 	}
 
-	Sequence Sequence::embedded(std::shared_ptr<const nif::File> file, const scene::Model& model)
+	Sequence Sequence::embedded(std::shared_ptr<const nif::File> file, const scene::Model& model, bool ownCycle)
 	{
 		Sequence s;
 		s.m_file = file;
 		s.m_name = "(embedded)";
 		const nif::File& f = *file;
-		bool timed = false;
+		bool timed = false, allClamp = true;
 		const auto follow = [&](Ref first, int node, bool onProperty) {
 			for (Ref r = first, guard = 0; r != kNoRef && guard < 64; ++guard)
 			{
@@ -539,6 +555,8 @@ namespace oc4::anim
 					}
 					s.m_startTime = std::min(s.m_startTime, ctrl->startTime);
 					s.m_stopTime = std::max(s.m_stopTime, ctrl->stopTime);
+					// (the controller's cycle: flags bits 1-2, 2 = clamp, Gamebryo's NiTimeController)
+					allClamp = allClamp && ((ctrl->flags >> 1) & 3) == uint16_t(CycleType::Clamp);
 				}
 			}
 		};
@@ -550,6 +568,10 @@ namespace oc4::anim
 					if (const auto* prop = f.get<NiProperty>(p))
 						follow(prop->controller, int(i), true);
 			}
+		// (a scene played as a movie keeps its controllers' own cycle: played once and held when
+		// they all say so, as the religions' founding scenes do)
+		if (ownCycle && timed && allClamp)
+			s.m_cycle = CycleType::Clamp;
 		return s;
 	}
 

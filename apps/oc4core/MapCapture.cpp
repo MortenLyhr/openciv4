@@ -481,6 +481,9 @@ namespace oc4::host
 				a.projectile = projectile->text == L"1";
 			if (const XmlNode* speed = n->firstChildElement("fSpeed"))
 				a.speed = std::wcstof(speed->text.c_str(), nullptr);
+			if (const XmlNode* rate = n->firstChildElement("fUpdateRate"))
+				if (const float r = std::wcstof(rate->text.c_str(), nullptr); r > 0 && r < 100)
+					a.rate = r;
 		}
 	}
 
@@ -1630,7 +1633,7 @@ namespace oc4::host
 			render::BattleView& v = s.battles.emplace_back();
 			v.serial = b.serial;
 			v.elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - b.start).count();
-			v.slices = b.slices;
+			v.slices = b.slices + b.held;
 			v.collateral = b.collateral;
 			v.surrender = b.surrender;
 			v.firstStrikes[0] = b.firstStrikes[0], v.firstStrikes[1] = b.firstStrikes[1];
