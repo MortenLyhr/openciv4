@@ -232,4 +232,8 @@ namespace oc4::scene
 	};
 
 	Model buildModel(const nif::File& file);
+
+	// Cuts the item's triangles in four at their edges' middles, at most `times` times over, until
+	// no edge is longer than `edge`: the same picture, with points enough to follow the terrain.
+	void subdivide(DrawItem& item, float edge, int times);
 }
