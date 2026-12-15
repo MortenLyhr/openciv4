@@ -799,11 +799,11 @@ namespace oc4::host
 				std::sscanf(crop->node.c_str(), "%dx%d", &aw, &ah);
 				add(*crop, crop->scale, l.x, l.y, l.degrees + (w != h && aw == h && ah == w ? 90.0f : 0.0f));
 			}
-			const float improvementScale = defineOr("IMPROVEMENT_SCALE", 1);
+			// (the file's own art at its own Scale, not IMPROVEMENT_SCALE's 0.9 of it: see layOutImprovement)
 			std::vector<const LProduction::To*> spots;
 			for (const LProduction::To& t : farm->to)
 				if (t.node == "Leaf_Farm_4x4")
-					add(*goal, goal->scale * improvementScale, ox + t.x, oy + t.y, goal->rotate);
+					add(*goal, goal->scale, ox + t.x, oy + t.y, goal->rotate);
 				else
 					spots.push_back(&t);
 			for (const auto& [n, extra] : goal->scalars)
@@ -811,7 +811,7 @@ namespace oc4::host
 				{
 					const LProduction::To* spot = spots[next() % spots.size()];
 					if (const LArtRef* art = artOf(spot->node, [&](const LArtRef& r) { return r.name == extra && !r.nif.empty(); }))
-						add(*art, art->scale * improvementScale, ox + spot->x, oy + spot->y, art->rotate);
+						add(*art, art->scale, ox + spot->x, oy + spot->y, art->rotate);
 					std::erase(spots, spot);
 				}
 		}
@@ -855,11 +855,24 @@ namespace oc4::host
 			return found.empty() ? nullptr : found[next() % found.size()];
 		};
 		const auto twistOf = [](const LArtRef& r) { return std::strtof(r.scalar("fTwist").c_str(), nullptr); };
-		// (Rotation: the art turned by one of these, in degrees)
-		const auto turnOf = [&](const LArtRef& r) {
+		// (Rotation: the art fits a leaf turned by one of these, in degrees. The file's 2x1 leaf
+		// has a house "1x2" for 90,270 and a house "2x1" for 0,180: the art is picked by the
+		// leaf's turn, not turned by it)
+		const auto rotationFits = [](const LArtRef& r, float degrees) {
 			const auto it = r.lists.find("Rotation");
-			return it == r.lists.end() || it->second.empty() ? 0.0f : std::strtof(it->second[next() % it->second.size()].c_str(), nullptr);
+			if (it == r.lists.end() || it->second.empty())
+				return true;
+			const int turn = ((int(std::lround(degrees)) % 360) + 360) % 360;
+			for (const std::string& v : it->second)
+				if (((int(std::lround(std::strtof(v.c_str(), nullptr))) % 360) + 360) % 360 == turn)
+					return true;
+			return false;
 		};
+		// (bApplyRotation, from the file's own overview: "if set, the art will be rotated
+		// according to its cumulative rotation when placed". Not set: it stands as its file has
+		// it. Seen in Wine: every plantation faces the same way, wine-improvements/
+		// imp-plantation.png, res-plantation-*.png)
+		const auto applied = [](const LArtRef& r, float degrees) { return r.scalar("bApplyRotation") == "1" ? degrees : 0.0f; };
 		constexpr float kDegrees = std::numbers::pi_v<float> / 180;
 		// (fCenterCut: the trees round it go, in world units)
 		const auto centerCut = [](const LArtRef& r) {
@@ -867,8 +880,11 @@ namespace oc4::host
 			return std::strtof(r.scalar("fCenterCut").c_str(), nullptr) / plot;
 		};
 		const auto whole = [&](const LArtRef& goal) {
+			// (a goal with its own NIF: at the art reference's Scale. GlobalDefines' IMPROVEMENT_SCALE,
+			// 0.9, is for the art define's model only. Seen in Wine: the windmill and the pasture
+			// 1.11 times ours with it, the lumbermill, the art define's, the same as ours)
 			if (!goal.nif.empty())
-				return modelIndex(&goal, goal.nif.c_str(), goal.kfm.c_str(), goal.scale * improvementScale);
+				return modelIndex(&goal, goal.nif.c_str(), goal.kfm.c_str(), goal.scale);
 			const CvArtInfoImprovement* art = GC.getImprovementInfo(static_cast<ImprovementTypes>(improvement)).getArtInfo();
 			return art ? modelIndex(art, art->getNIF(), art->getKFM(), art->getScale() * improvementScale) : -1;
 		};
@@ -921,7 +937,7 @@ namespace oc4::host
 			// (a goal with an fTwist, the forts: turned by it and a quarter more, which puts
 			// the tower on the left corner and the gate front right, as the original draws
 			// them in every era)
-			piece.yaw = twistOf(*goal) + (r.degrees + turnOf(*goal) + goal->rotate + (goal->scalar("fTwist").empty() ? 0.0f : 90.0f)) * kDegrees;
+			piece.yaw = twistOf(*goal) + (applied(*goal, r.degrees) + goal->rotate + (goal->scalar("fTwist").empty() ? 0.0f : 90.0f)) * kDegrees;
 			piece.cut = centerCut(*goal);
 			return;
 		}
@@ -944,6 +960,42 @@ namespace oc4::host
 			float x = 0, y = 0, degrees = 0;
 		};
 		std::vector<Leaf> leaves;
+		const bool housesRound = goal->scalar("bPlace") == "0";
+		// Whether the goal's lot can come out of a node (by the node's name: the plot's conditions
+		// are the same all over it).
+		std::map<std::string, bool> reachMemo;
+		const auto reaches = [&](auto&& self, const std::string& node, int depth) -> bool {
+			if (node == goalNode)
+				return true;
+			if (depth > 8 || node.rfind("Node_", 0) != 0)
+				return false;
+			if (const auto it = reachMemo.find(node); it != reachMemo.end())
+				return it->second;
+			bool any = false;
+			for (const LProduction& p : m_plotProductions)
+				if (p.from == node && fits(p) && p.scalar("bExtraGoalOnly") != "1")
+					for (const LProduction::To& t : p.to)
+						any = any || self(self, t.node, depth + 1);
+			return reachMemo[node] = any;
+		};
+		// The plot's 12x12 cells split into lots, as the original's own log shows it done
+		// (Logs/LSystem.log with the file's bEnableLogging:1, a plain game on the test map;
+		// the productions' places from the file).
+		// First a search for the goal's lot: at a node its productions in any order, those
+		// marked bGoalOnly too (the file's overview: "can only be expanded if we're in GOAL seek
+		// mode"); of a production the parts nearest the plot's middle first (the log names the
+		// nodes visited: of Node_12x12's 20 parts the 2x1 at 1,1.5, then the 4x4 at 2,-1; the
+		// 6x6 at -1,1 before any other); a part the goal's lot cannot come out of is passed over
+		// ("ShouldExploreNode returned false"); a lot turned against the goal's Rotation list is
+		// refused and the search goes back ("Finalize Failed", then the next production: a
+		// plantation's 3x2 under a 4x2 turned 90 refused, under one not turned taken).
+		// Then the rest by any one production each, not those marked bGoalOnly, bExtraGoalOnly or
+		// bNotBFS (the log: a silk plantation's 4x2 split into a 3x2 and a 2x1 that no crop fits,
+		// "BFS Finalize Failed", and left so; a dye plantation's always into two 2x2, its other
+		// production being bNotBFS).
+		// Houses (bPlace:0: cottage to town) have no such search in the log: all at random, the
+		// goal's lot then the one nearest the middle, as before.
+		int goalLeaf = -1;
 		const auto expand = [&](auto&& self, const std::string& node, float x, float y, float degrees, int depth) -> void {
 			if (node.rfind("BLeaf_", 0) == 0)
 			{
@@ -954,27 +1006,75 @@ namespace oc4::host
 				return;
 			std::vector<const LProduction*> found;
 			for (const LProduction& p : m_plotProductions)
-				if (p.from == node && fits(p) && p.scalar("bGoalOnly") != "1" && p.scalar("bExtraGoalOnly") != "1")
+				if (p.from == node && fits(p) && p.scalar("bGoalOnly") != "1" && p.scalar("bExtraGoalOnly") != "1" && p.scalar("bNotBFS") != "1")
 					found.push_back(&p);
 			if (found.empty())
 				return;
-			const LProduction& p = *found[next() % found.size()];
 			const float rc = std::cos(degrees * kDegrees), rs = std::sin(degrees * kDegrees);
-			for (const LProduction::To& t : p.to)
+			for (const LProduction::To& t : found[next() % found.size()]->to)
 				self(self, t.node, x + t.x * rc - t.y * rs, y + t.x * rs + t.y * rc, degrees + t.rotate, depth + 1);
 		};
-		expand(expand, "Node_12x12", 0, 0, 0, 0);
+		struct Part
+		{
+			const LProduction::To* to = nullptr;
+			float x = 0, y = 0;
+		};
+		std::vector<std::tuple<std::string, float, float, float, int>> beside; // the parts beside the way to the goal's lot
+		const auto seek = [&](auto&& self, const std::string& node, float x, float y, float degrees, int depth) -> bool {
+			if (node == goalNode)
+			{
+				if (!rotationFits(*goal, degrees))
+					return false;
+				goalLeaf = int(leaves.size());
+				leaves.push_back({ node, x, y, degrees });
+				return true;
+			}
+			if (!reaches(reaches, node, depth))
+				return false;
+			std::vector<const LProduction*> found;
+			for (const LProduction& p : m_plotProductions)
+				if (p.from == node && fits(p) && p.scalar("bExtraGoalOnly") != "1")
+					found.push_back(&p);
+			for (size_t i = found.size(); i > 1; --i)
+				std::swap(found[i - 1], found[next() % i]);
+			const float rc = std::cos(degrees * kDegrees), rs = std::sin(degrees * kDegrees);
+			for (const LProduction* p : found)
+			{
+				std::vector<Part> parts;
+				for (const LProduction::To& t : p->to)
+					parts.push_back({ &t, x + t.x * rc - t.y * rs, y + t.x * rs + t.y * rc });
+				std::ranges::stable_sort(parts, {}, [](const Part& part) { return std::hypot(part.x, part.y); });
+				for (const Part& part : parts)
+					if (self(self, part.to->node, part.x, part.y, degrees + part.to->rotate, depth + 1))
+					{
+						for (const Part& other : parts)
+							if (other.to != part.to)
+								beside.push_back({ other.to->node, other.x, other.y, degrees + other.to->rotate, depth + 1 });
+						return true;
+					}
+			}
+			return false;
+		};
+		if (!housesRound && seek(seek, "Node_12x12", 0, 0, 0, 0))
+			for (const auto& [node, x, y, degrees, depth] : beside)
+				expand(expand, node, x, y, degrees, depth);
+		else
+		{
+			leaves.clear(), goalLeaf = -1;
+			expand(expand, "Node_12x12", 0, 0, 0, 0);
+		}
 		const auto cells = [](const std::string& node) {
 			int w = 0, h = 0;
 			std::sscanf(node.c_str() + 6, "%dx%d", &w, &h);
 			return w * h;
 		};
-		// The goal's lot: a leaf of its size near the middle (none: the middle itself).
+		// The goal's lot: the one the split went for (none: a leaf of its size near the middle, or
+		// the middle itself).
 		float gx = 0, gy = 0, gdeg = 0;
 		{
-			int chosen = -1;
+			int chosen = goalLeaf;
 			float best = 1e9f;
-			for (size_t i = 0; i < leaves.size(); ++i)
+			for (size_t i = 0; goalLeaf < 0 && i < leaves.size(); ++i)
 				if (leaves[i].node == goalNode)
 					if (const float d = std::hypot(leaves[i].x, leaves[i].y) + float(next() % 1000) / 1000 * 3; d < best)
 						best = d, chosen = int(i);
@@ -1002,10 +1102,21 @@ namespace oc4::host
 			piece.standing = !art.node.empty();
 			piece.x = (x * c - y * sn) / 12;
 			piece.y = (x * sn + y * c) / 12;
-			piece.yaw = twist + (degrees + turnOf(art) + art.rotate) * kDegrees;
+			piece.yaw = twist + (applied(art, degrees) + art.rotate) * kDegrees;
+			// (bIsPartOfBonus, from the file's overview: placed once, it keeps the plot's resource
+			// from its fixed placement. Seen in Wine: a dye plantation has 8 dye plants, ours had
+			// the crops' and the resource model's both, wine-improvements/res-plantation-dye.png)
+			piece.partOfBonus = art.scalar("bIsPartOfBonus") == "1";
 		};
 		if (goal->scalar("bPlace") != "0")
+		{
 			add(*goal, gx, gy, gdeg, goalNode);
+			// (the goal's own building is not turned by its fTwist. Seen in Wine: a dye, sugar or
+			// spice plantation's building faces as a plain plantation's, which has no fTwist, and
+			// the winery's tower, house and barrels stand in a row from left to right:
+			// wine-improvements/res-plantation-dye.png, res-plantation-sugar.png, res-winery-wine.png)
+			pieces.back().yaw -= twist;
+		}
 		else if (const float cut = centerCut(*goal); cut > 0)
 		{
 			// (no model: only the clearing round its lot)
@@ -1025,7 +1136,7 @@ namespace oc4::host
 			if (n == "szExtra")
 				for (size_t i = 0; i < nearest.size(); ++i)
 					if (!used[i])
-						if (const LArtRef* art = artOf(nearest[i].second->node, [&](const LArtRef& r) { return r.name == extra && !r.nif.empty(); }))
+						if (const LArtRef* art = artOf(nearest[i].second->node, [&](const LArtRef& r) { return r.name == extra && !r.nif.empty() && rotationFits(r, nearest[i].second->degrees); }))
 						{
 							add(*art, nearest[i].second->x, nearest[i].second->y, nearest[i].second->degrees, nearest[i].second->node);
 							used[i] = true;
@@ -1033,7 +1144,24 @@ namespace oc4::host
 						}
 		// Houses or crops round it until they cover iCropArea cells.
 		const bool houses = goal->scalar("bPlace") == "0";
-		const int wanted = std::atoi(goal->scalar("iCropArea").c_str());
+		int wanted = std::atoi(goal->scalar("iCropArea").c_str());
+		// (on a bonus the bonus's own goal counts too, goal:BONUS_DYE's iCropArea:20 on top of the
+		// dye plantation's 10. From the original's own log, Logs/LSystem.log with the file's
+		// bEnableLogging:1: an unworked dye or silk plantation finalised eight 2x2 leaves, 32
+		// cells for 10 + 20; spices five, 20 for 8 + 12; sugar a 3x2 and two 2x2, 14 for 2 + 12.
+		// Not seen for houses: left as it was)
+		if (!houses)
+			for (const auto& [node, arts] : m_plotNodes)
+				if (const auto it = std::ranges::find_if(arts, [&](const LArtRef& r) { return r.name.starts_with("goal:BONUS_") && r.name != goalName && fits(r) && workedFits(r); }); it != arts.end())
+				{
+					wanted += std::atoi(it->scalar("iCropArea").c_str());
+					// (and its bIsPartOfBonus stands for the bonus's own model: the silk crops have
+					// no such mark, goal:BONUS_SILK has. Seen in Wine: a silk plantation shows the
+					// small shrubs only, wine-plantation-top/top46-silk.png)
+					if (it->scalar("bIsPartOfBonus") == "1" && !pieces.empty())
+						pieces.front().partOfBonus = true;
+					break;
+				}
 		int area = 0;
 		for (size_t i = 0; i < nearest.size() && area < wanted; ++i)
 		{
@@ -1041,7 +1169,7 @@ namespace oc4::host
 				continue;
 			const Leaf& l = *nearest[i].second;
 			const LArtRef* art = artOf(l.node, [&](const LArtRef& r) {
-				return !r.nif.empty() && (houses ? r.name == "art:building" : r.name != goalName && r.scalar("bExtraGoalOnly") != "1" && r.lists.contains("Improvement"));
+				return !r.nif.empty() && rotationFits(r, l.degrees) && (houses ? r.name == "art:building" : r.name != goalName && r.scalar("bExtraGoalOnly") != "1" && r.lists.contains("Improvement"));
 			});
 			if (!art)
 				continue;

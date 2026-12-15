@@ -2626,7 +2626,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			for (const PlotPiece& piece : pieces)
 			{
 				const Vec3 at{ center.x + piece.x * S(), center.y + piece.y * S(), 0 };
-				if (piece.cut > 0)
+				if (piece.cut > 0 && !(piece.standing && !piece.node.empty()))
 					layoutCuts.push_back({ at, piece.cut * S() });
 				if (piece.node.empty())
 				{
@@ -2649,6 +2649,16 @@ float4 PSWater(WaterOut i) : SV_Target
 				{
 					// (a house of a city file: stands on the ground, as the city's own houses)
 					const Vec3 middle = part->bounds.center();
+					// (bCutTrees: the trees go as far as the piece itself reaches, which is more than
+					// its lot: a 2x2 lot is 30 units, the silk piece on it 88 by 68 in its file, at
+					// Scale 0.6. The size is not documented: worked out from Wine, where with the
+					// same number of pieces (the original's own log) a dye plantation on jungle keeps
+					// about 12 of the plot's 34 trees, a silk one on forest about 9 of 36; with the
+					// lot's half diagonal ours kept about 22 on both, with this about 14 and 16.
+					// wine-plantation-top/top46-dye.png, top46-silk.png, top46-spices.png)
+					if (piece.cut > 0)
+						layoutCuts.push_back({ at, part->bounds.empty() ? piece.cut * S() :
+							std::hypot(part->bounds.max.x - part->bounds.min.x, part->bounds.max.y - part->bounds.min.y) / 2 * art.scale });
 					decor.push_back(placeStatic(lm, placement({ at.x, at.y, ground(at.x, at.y) }, piece.yaw, art.scale),
 						translation({ -middle.x, -middle.y, 0 }), &part->visible, &part->bounds));
 					continue;
@@ -2863,7 +2873,10 @@ float4 PSWater(WaterOut i) : SV_Target
 						addLayout(map.plotLayouts[size_t(p.layout)], center, hash(x, y, 7), p.improvementState);
 					else if (p.improvement >= 0 && size_t(p.improvement) < map.improvements.size())
 						addDecor(map.improvements[size_t(p.improvement)], center, 0, hash(x, y, 7), p.improvementState);
-					if (p.bonus >= 0 && size_t(p.bonus) < map.bonuses.size())
+					// (not where the layout has the resource in it: PlotPiece::partOfBonus)
+					const bool laidOut = p.layout >= 0 && size_t(p.layout) < map.plotLayouts.size() &&
+						std::ranges::any_of(map.plotLayouts[size_t(p.layout)], &PlotPiece::partOfBonus);
+					if (p.bonus >= 0 && size_t(p.bonus) < map.bonuses.size() && !laidOut)
 						addDecor(map.bonuses[size_t(p.bonus)], center, 0, hash(x, y, 8), p.bonusState, !p.water);
 				}
 			addBridges();
@@ -4490,6 +4503,14 @@ float4 PSWater(WaterOut i) : SV_Target
 		// An instance's effects: its particles and the attachables on its nodes (each with its
 		// own particles and animation).
 		bool frozen = false, showEffects = true; // (MapView::Options)
+		// Drawing only the improvements' ground patches (drawModel; "ContourGeometry": a mine's
+		// rubble, a windmill's dirt, a lumbermill's shadow), before what stands on them and
+		// without depth: a patch lies 1 to 4 units over the ground and, drawn after its building
+		// with its depth, came over the building's low parts (a mine's deck, a windmill's foot, a
+		// lumbermill's pile of stone). Seen in Wine those show whole over the patch
+		// (wine-improvements/imp-mine.png, imp-windmill.png, imp-lumbermill.png).
+		bool patchesOnly = false;
+		bool laidDrawn = false; // (the improvements' ground patches: drawn in that pass already)
 
 		// A model standing at a height (base: its place's): its parts marked ContourGeometry laid
 		// on the terrain, as the original's ContourShader.fx does (their heights over the ground
@@ -4498,6 +4519,26 @@ float4 PSWater(WaterOut i) : SV_Target
 		void drawModel(const LoadedModel& lm, std::span<const Affine> world, std::span<const uint8_t> visible,
 			std::span<const scene::Material> materials, Vec3 team, bool onGround, float base)
 		{
+			if (patchesOnly)
+			{
+				if (onGround || world.empty() || lm.contourNodes.empty())
+					return;
+				std::vector<uint8_t> laid(visible.size(), 0);
+				for (size_t i = 0; i < laid.size() && i < lm.contourNodes.size(); ++i)
+					laid[i] = lm.contourNodes[i] ? visible[i] : 0;
+				std::vector<Affine> lowered(world.begin(), world.end());
+				for (auto& w : lowered)
+					w.translation.z -= base;
+				std::vector<scene::Material> flat;
+				flat.reserve(lm.model.items.size());
+				for (size_t i = 0; i < lm.model.items.size(); ++i)
+				{
+					flat.push_back(i < materials.size() ? materials[i] : lm.model.items[i].material);
+					flat.back().zWrite = false;
+				}
+				renderer.draw(*lm.gpu, lowered, laid, flat, team, true);
+				return;
+			}
 			if (lm.contourNodes.empty() || onGround)
 			{
 				renderer.draw(*lm.gpu, world, visible, materials, team, onGround);
@@ -4511,12 +4552,13 @@ float4 PSWater(WaterOut i) : SV_Target
 			std::vector<Affine> lowered(world.begin(), world.end());
 			for (auto& w : lowered)
 				w.translation.z -= base;
-			renderer.draw(*lm.gpu, lowered, laid, materials, team, true);
+			if (!laidDrawn)
+				renderer.draw(*lm.gpu, lowered, laid, materials, team, true);
 		}
 
 		void drawEffects(const Instance& inst, std::span<const Affine> world, std::span<const uint8_t> visible)
 		{
-			if (!showEffects)
+			if (!showEffects || patchesOnly)
 				return;
 			LoadedModel& lm = *inst.model;
 			if (lm.model.particles.empty() && lm.attachTags.empty())
@@ -4984,7 +5026,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					const auto shownNodes = lm.model.visibility(pose.hidden);
 					drawModel(lm, world, shownNodes, materials, inst.team, inst.onGround, place.translation.z);
 					drawEffects(inst, world, shownNodes);
-					if (inst.shadow)
+					if (inst.shadow && !patchesOnly)
 					{
 						// On the ground under the node it follows (the pelvis, as the figure walks).
 						const Vec3 p = inst.shadowNode >= 0 && size_t(inst.shadowNode) < world.size() ? world[size_t(inst.shadowNode)].translation : place.translation;
@@ -5188,10 +5230,21 @@ float4 PSWater(WaterOut i) : SV_Target
 			m->renderer.drawGroundBlended();
 		}
 		m->drawBorders(frustum, options, 1);
+		if (options.improvements)
+		{
+			m->patchesOnly = true;
+			m->drawInstances(m->decor, frustum, false, 0);
+			m->patchesOnly = false;
+			m->renderer.drawGroundBlended();
+		}
 		if (options.features)
 			m->drawInstances(m->features, frustum);
 		if (options.improvements)
+		{
+			m->laidDrawn = true;
 			m->drawInstances(m->decor, frustum, false, 0);
+			m->laidDrawn = false;
+		}
 		// The sea's water over what is under it: the rivers' water laid on the ground (a delta's,
 		// out at sea, seen through the sea's) and what stands in the water.
 		m->renderer.drawGroundBlended();
