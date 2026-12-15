@@ -26,16 +26,22 @@ body:
   - type: textarea
     id: log
     attributes:
-      label: openciv4.log
-      description: Attach openciv4.log from the engine folder. After a crash it ends with the stack trace.
+      label: Log
+      description: |
+        The installed game writes no log by itself. Start it from a command line as below, play until the problem shows, quit, then zip the `oc4logs` folder and attach it. The game's messages and errors go to `openciv4.log`, the game core's and Python's logs beside it.
+
+        - Windows (cmd): `mkdir "%USERPROFILE%\Desktop\oc4logs"`, then `"%LOCALAPPDATA%\OpenCiv4\current\oc4core.exe" --log-dir "%USERPROFILE%\Desktop\oc4logs" > "%USERPROFILE%\Desktop\oc4logs\openciv4.log" 2>&1` (portable zip: the `current\oc4core.exe` in its folder)
+        - macOS (Terminal): `mkdir -p ~/Desktop/oc4logs`, then `/Applications/OpenCiv4.app/Contents/MacOS/oc4core --log-dir ~/Desktop/oc4logs > ~/Desktop/oc4logs/openciv4.log 2>&1`
+        - Linux: `mkdir -p ~/oc4logs`, then `./OpenCiv4-linux-beta.AppImage --log-dir ~/oc4logs > ~/oc4logs/openciv4.log 2>&1`
     validations:
       required: true
   - type: textarea
     id: save
     attributes:
       label: Save and screenshots
-      description: An autosave from before it happened (Documents\My Games\openciv4\Saves\auto) makes most bugs reproducible. Zip it to attach it.
+      description: An autosave from before it happened (Documents\My Games\Beyond the Sword\Saves\single\auto, or Documents\My Games\openciv4\Saves\auto) makes most bugs reproducible. Zip it to attach it.
   - type: input
     id: system
     attributes:
-      label: Windows version and graphics card
+      label: System and graphics card
+      description: Windows / macOS / Linux and its version; the graphics card and its driver; a Steam or GOG copy of Beyond the Sword.
