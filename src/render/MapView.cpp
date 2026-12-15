@@ -3016,7 +3016,32 @@ float4 PSWater(WaterOut i) : SV_Target
 					if (p.layout >= 0 && size_t(p.layout) < map.plotLayouts.size())
 						addLayout(map.plotLayouts[size_t(p.layout)], center, hash(x, y, 7), p.improvementState);
 					else if (p.improvement >= 0 && size_t(p.improvement) < map.improvements.size())
-						addDecor(map.improvements[size_t(p.improvement)], center, 0, hash(x, y, 7), p.improvementState);
+					{
+						// (an improvement that needs a river beside it, the watermill: at the river, turned
+						// to it, its wheel in the water. Seen in Wine, testgames/shots/wine-watermill/: the
+						// model's middle 0.4 of a plot from the plot's centre toward the river (measured on
+						// the -top views), its wheel, east at no turn, toward the river; with a river on two
+						// sides, west before east and south before east (wm-both-ew, wm-corner-se). North's
+						// place in that order is not seen: here it comes last.)
+						Vec3 at = center;
+						float yaw = 0;
+						if (size_t(p.improvement) < map.improvementsByRiver.size() && map.improvementsByRiver[size_t(p.improvement)])
+						{
+							const PlotView* north = map.plot(x, y + 1);
+							const PlotView* west = map.plot(x - 1, y);
+							const float pi = std::numbers::pi_v<float>;
+							const struct { bool river; float dx, dy, yaw; } sides[] = {
+								{ north && north->riverSouth, 0, 1, pi / 2 }, { p.riverEast, 1, 0, 0 },
+								{ p.riverSouth, 0, -1, -pi / 2 }, { west && west->riverEast, -1, 0, pi } };
+							for (const auto& side : sides)
+								if (side.river)
+								{
+									at = center + Vec3{ side.dx * 0.4f * S(), side.dy * 0.4f * S(), 0 };
+									yaw = side.yaw;
+								}
+						}
+						addDecor(map.improvements[size_t(p.improvement)], at, yaw, hash(x, y, 7), p.improvementState);
+					}
 					// (not where the layout has the resource in it: PlotPiece::partOfBonus)
 					const bool laidOut = p.layout >= 0 && size_t(p.layout) < map.plotLayouts.size() &&
 						std::ranges::any_of(map.plotLayouts[size_t(p.layout)], &PlotPiece::partOfBonus);
