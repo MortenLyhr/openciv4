@@ -1949,7 +1949,7 @@ namespace oc4::render
 				in.used = true;
 				const uint32_t w = uint32_t(std::max(1.0f, (it.x1 - it.x0) * overlay->scale()));
 				const uint32_t h = uint32_t(std::max(1.0f, (it.y1 - it.y0) * overlay->scale()));
-				renderer->setGlobe(0, 0, 0, 0);
+				renderer->setGlobe({}); // (flat)
 				renderer->beginInset(in.target, w, h, insetCamera(it, float(w) / float(h)), { 0, 0, 0 });
 				view->drawInset();
 				renderer->endInset();
@@ -3225,7 +3225,8 @@ namespace oc4::render
 		m->cityView = m->battleView = false;
 		m->beforeCity.reset();
 		m->beforeBattle.reset();
-		m->globeView = m->worldBuilder = false;
+		m->globeFromDistance = 0; // (the globe view down)
+		m->worldBuilder = false;
 		m->actions.clear();
 		m->actionClick.reset();
 		m->helpAction = -2;

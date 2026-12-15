@@ -439,7 +439,7 @@ float distanceFog(float3 p)
 		std::map<std::string, std::shared_ptr<GpuImage>> m_textures; // by asset key
 
 		Camera m_camera, m_frameCamera; // (m_frameCamera: the frame's, kept while an inset draws)
-		float m_frame[60]{}; // the frame constants pushed with each pass
+		float m_frame[64]{}; // the frame constants pushed with each pass
 		float m_viewProj[16]{};
 		float m_globe[4]{};
 		float m_globeMap[4]{};
@@ -471,6 +471,7 @@ float distanceFog(float3 p)
 			std::vector<scene::Vertex> vertices;
 		};
 		std::vector<ParticleDraw> m_particleDraws;
+		void flushParticles(bool blended);
 		std::shared_ptr<GpuBuffer> m_particleVb, m_overlayVb;
 		std::vector<std::vector<Affine>> m_deferredWorlds;
 		std::vector<scene::Material> m_deferredMaterials;
