@@ -245,6 +245,10 @@ float distanceFog(float3 p)
 		// Everything blended drawn so far, now (farthest first), instead of at endFrame: what comes
 		// after it is drawn over it.
 		void drawBlendedNow();
+		// How many blended meshes wait to be drawn, and those from a mark on drawn now, far to near
+		// (what was drawn since the mark, before what covers it: the ships before the sea's water).
+		size_t blendedMark() const { return m_deferred.size(); }
+		void drawBlendedFrom(size_t mark);
 		// Draws models into a target of its own (made width x height), as a camera of its own
 		// sees them: viewProj is its view * projection (DirectXMath's row vectors, p * M), at eye;
 		// no ground, no fog. endView draws its blended items and goes back to the frame's own
