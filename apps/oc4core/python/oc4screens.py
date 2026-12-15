@@ -2541,6 +2541,16 @@ def holdsInput():
 	return False
 
 
+def spaceshipScreenUp():
+	"""The host: whether the spaceship screen (the scripts' SPACE_SHIP_SCREEN) is shown."""
+	try:
+		import CvScreenEnums
+		s = _screens.get(CvScreenEnums.SPACE_SHIP_SCREEN)
+	except Exception:
+		return False
+	return bool(s and s.shown)
+
+
 def modalUp():
 	"""The host: whether a screen of its own is up over the map (an advisor, a wonder's movie)."""
 	for s in _screens.values():
