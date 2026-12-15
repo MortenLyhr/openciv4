@@ -57,6 +57,7 @@ namespace oc4::host
 			std::ranges::sort(out);
 			return out;
 		}
+		std::atomic<bool> g_worldSounds = true;
 		float userGain(Kind k)
 		{
 			switch (k)
@@ -604,7 +605,7 @@ namespace oc4::host
 
 	void Sounds::play(AudioScripts::Table table, int script, std::optional<Place> place)
 	{
-		if (!m->started || script < 0 || m_quiet)
+		if (!m->started || script < 0 || m_quiet || (table == AudioScripts::Script3D && !g_worldSounds))
 			return;
 		std::lock_guard lock(m->mutex);
 		if (m->queue.size() < 256)
@@ -661,6 +662,9 @@ namespace oc4::host
 		std::lock_guard lock(m->mutex);
 		m->territoryChange = std::move(music);
 	}
+
+	void Sounds::setWorldSounds(bool on) { g_worldSounds = on; }
+	bool Sounds::worldSounds() { return g_worldSounds; }
 
 	void Sounds::setVolumes(const float volumes[6])
 	{

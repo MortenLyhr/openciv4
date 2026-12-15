@@ -2026,12 +2026,12 @@ namespace
 			// The effects the game core set off: at their plots, as they look.
 			for (const auto& e : engine.takeEffects())
 			{
-				const auto [path, scale] = host::effectArt(e.type);
+				const auto [path, scale, rate] = host::effectArt(e.type);
 				if (path.empty())
 					continue;
 				// (at the window's plots already: the game core gives their places in its viewport's
 				// coordinates, CvPlot::getPoint, as the map is captured)
-				window.triggerEffect(path, e.x, e.y, e.fx, e.fy, e.rotation, scale);
+				window.triggerEffect(path, e.x, e.y, e.fx, e.fy, e.rotation, scale, rate);
 			}
 			// The game's screens: their input, then their update (and redraw) for this frame.
 			screens.input(window);
@@ -2094,12 +2094,15 @@ namespace
 			{
 				if (opt.lookX < 0 || opt.viewSeconds <= 0 || std::getenv("OC4_FOLLOW_CAMERA"))
 				{
-					if (ui.lookAtBattleZoom)
+					if (ui.lookAtJumpDistance > 0)
+						window.lookAtPoint(ui.lookAtPointX, ui.lookAtPointY, ui.lookAtJumpDistance);
+					else if (ui.lookAtBattleZoom)
 						window.enterBattleView(ui.lookAtPointX, ui.lookAtPointY, ui.lookAtBattleDirX);
 					else
 						window.panToBattle(ui.lookAtPointX, ui.lookAtPointY);
 				}
 				ui.lookAtPointX = ui.lookAtPointY = -1;
+				ui.lookAtJumpDistance = -1;
 			}
 			if (std::exchange(ui.releaseCamera, false))
 				window.leaveBattleView();
@@ -2131,7 +2134,7 @@ namespace
 				window.setMap(capture.capture(ui.worldBuilder() ? nullptr : &ui));
 				if (sounds.started())
 				{
-					sounds.setSoundscape(soundscapeHere());
+					sounds.setSoundscape(host::Sounds::worldSounds() ? soundscapeHere() : -1);
 					sounds.setTerritoryMusic(territoryMusicHere());
 				}
 				std::string state = game.getGameState() == GAMESTATE_OVER ? "the game is over" : !player.isAlive() ? "you have been defeated"

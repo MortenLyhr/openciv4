@@ -1161,6 +1161,29 @@ namespace oc4::host
 		}
 	}
 
+	void Interface::lookAtCityBuilding(int iCity)
+	{
+		// As the original, seen in Wine (testgames/shots/wine-films/fm-rl01-confucianism-hold36,
+		// its camera log): as the movie's screen comes up the camera jumps from zoom 0.200 to 0.096
+		// (CyCamera.GetZoom), an eye distance of 5.1 plots (oc4-film.sh's table of the original's
+		// zooms), and the city shows at 17% of the view's width and 46% of its height (x 265 of
+		// 1600, y 415 of 900), left of the window. The look-at point that puts it there, 1 plot
+		// east and 0.4 north of the city, is measured on OpenCiv4's view at that distance (the
+		// look-at plot drawn at x 790, y 330; a plot east moves the city 480 px left, a plot
+		// north 210 px down), not documented.
+		constexpr float kDistance = 5.1f, kRight = 1.0f, kUp = 0.4f;
+		const PlayerTypes active = GC.getGame().getActivePlayer();
+		if (active == NO_PLAYER || m_quietFocus)
+			return;
+		if (const CvCity* city = CvPlayerAI::getPlayerNonInl(active).getCity(iCity))
+		{
+			lookAtPointX = float(city->getX()) + 0.5f + kRight;
+			lookAtPointY = float(city->getY()) + 0.5f + kUp;
+			lookAtBattleZoom = false;
+			lookAtJumpDistance = kDistance;
+		}
+	}
+
 	bool Interface::canHandleAction(int iAction, CvPlot* pPlot, bool bTestVisible)
 	{
 		return iAction >= 0 && iAction < GC.getNumActionInfos() && GC.getGame().canHandleAction(iAction, pPlot, bTestVisible);

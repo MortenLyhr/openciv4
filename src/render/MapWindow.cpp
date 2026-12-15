@@ -706,6 +706,19 @@ namespace oc4::render
 			keepOnMap();
 		}
 
+		void lookAtPoint(float x, float y, float distance)
+		{
+			if (cityView)
+				return; // (the city screen's view holds while it is up)
+			glide.reset();
+			travelTo.reset();
+			camera.target = { x * plot(), y * plot(), 0 };
+			camera.distance = distance * plot();
+			zoomTo = 0;
+			updatePitch();
+			keepOnMap();
+		}
+
 		// The game looks at a plot (a unit selected, a city chosen, a click on the map): the camera
 		// travels there (or jumps, from far) and keeps the distance it is on its way to, so a glide
 		// (out of the city screen) or a wheel zoom in progress still ends where it was going.
@@ -3156,6 +3169,7 @@ namespace oc4::render
 	}
 	void MapWindow::centerOnPoint(float x, float y) { m->centerOnPoint(x, y); }
 	void MapWindow::panToBattle(float x, float y) { m->panToBattle(x, y); }
+	void MapWindow::lookAtPoint(float x, float y, float distanceInPlots) { m->lookAtPoint(x, y, distanceInPlots); }
 	void MapWindow::enterBattleView(float x, float y, float dirX) { m->enterBattleView(x, y, dirX); }
 	void MapWindow::leaveBattleView() { m->leaveBattleView(); }
 	void MapWindow::frame(float dt) { m->frame(dt); }
@@ -3222,10 +3236,10 @@ namespace oc4::render
 
 	void MapWindow::setPath(PathView path) { m->path = std::move(path); }
 
-	void MapWindow::triggerEffect(const std::string& nif, int x, int y, float fx, float fy, float degrees, float scale)
+	void MapWindow::triggerEffect(const std::string& nif, int x, int y, float fx, float fy, float degrees, float scale, float rate)
 	{
 		if (m->view)
-			m->view->triggerEffect(nif, x, y, fx, fy, degrees, scale);
+			m->view->triggerEffect(nif, x, y, fx, fy, degrees, scale, rate);
 	}
 
 	void MapWindow::setPlotMarks(PlotMarks marks)
