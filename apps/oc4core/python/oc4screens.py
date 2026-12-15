@@ -121,7 +121,7 @@ class _Widget(object):
 		'bars', 'lists', 'columns', 'rows', 'headers', 'iconw', 'iconh', 'items', 'selected', 'color', 'size', 'defw', 'defh', 'points',
 		'offset', 'extent', 'picked', 'hoffset', 'hextent', 'cells', 'sort', 'inset', 'maxChars',
 		'allowed', 'minimum', 'maximum', 'value', 'upright', 'fill', 'grow', 'grid', 'helpWidget',
-		'selectable', 'hoverLight', 'wrap')
+		'selectable', 'rowHeight', 'hoverLight', 'wrap')
 
 	def __init__(self, name, kind):
 		self.name = name
@@ -130,6 +130,7 @@ class _Widget(object):
 		self.parent = None
 		self.mode = 'abs'      # abs / rel (to the parent) / flow (in the parent's layout)
 		self.wrap = False      # a list box's long lines wrapped, each row as tall as its text (the host's own: oc4turnlog)
+		self.rowHeight = 0     # a list box's rows, 0 for the usual
 		self.x = self.y = self.w = self.h = 0
 		self.z = 0.0
 		self.style = ''
@@ -1873,7 +1874,7 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 		# (a list box's text is in the theme's normal font, size 3: a row of BUG's military
 		# advisor's list is 25 high, a table's text size 2)
 		style = w.style or w.pstyle
-		rowHeight = _rowHeight(style, 3)
+		rowHeight = w.rowHeight or _rowHeight(style, 3)  # (the host's own lists set theirs: oc4flyout)
 		heights = [rowHeight] * len(items)
 		if w.wrap:
 			# (a row a line taller for each line its text wraps to, at the cell's width less its
