@@ -77,6 +77,7 @@ cbuffer Object : register(b1, UNIFORMS)
 	uint alphaFunc;
 	float alphaRef;
 	uint treesCut;      // a forest piece (its vertices' red: the tree, 1-based): trees 1..32 by bit not drawn
+	float4 fogPoint;    // xy: with flags bit 25, the point whose fog of war the whole draw takes
 };
 
 cbuffer Bones : register(b2, UNIFORMS)
@@ -358,7 +359,7 @@ float4 PSMain(PSIn i, bool front : SV_IsFrontFace) : SV_Target
 	}
 	if ((flags & 2) && !passes(alphaFunc, round(c.a * 255.0), alphaRef))
 		discard;
-	c.rgb *= fogAt(i.world.xy) * distanceFog(i.world);
+	c.rgb *= fogAt((flags & 33554432) ? fogPoint.xy : i.world.xy) * distanceFog(i.world);
 	if (flags & 1024)
 		c.a = 1; // (opaque on a picture on nothing: its texture's alpha is no coverage)
 	if (flags & 8192)
@@ -450,6 +451,7 @@ float4 PSOverlay(Out p) : SV_Target
 			uint32_t alphaFunc;
 			float alphaRef;
 			uint32_t treesCut;
+			XMFLOAT4 fogPoint;
 		};
 
 		struct OverlayConstants
@@ -1341,6 +1343,11 @@ float4 PSOverlay(Out p) : SV_Target
 		oc.alphaFunc = static_cast<uint32_t>(m.alphaFunc);
 		oc.alphaRef = m.alphaRef;
 		oc.treesCut = m.treesCut;
+		if (m.fogAtPoint)
+		{
+			oc.flags |= 33554432u; // (bit 25)
+			oc.fogPoint = { m.fogPoint[0], m.fogPoint[1], 0, 0 };
+		}
 		SDL_PushGPUVertexUniformData(m_cmd, 1, &oc, sizeof(oc));
 		SDL_PushGPUFragmentUniformData(m_cmd, 1, &oc, sizeof(oc));
 		if (mesh.skinned)
