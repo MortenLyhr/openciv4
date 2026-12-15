@@ -28,6 +28,7 @@
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_mouse.h>
+#include <SDL3/SDL_timer.h>
 #include <SDL3/SDL_video.h>
 
 #include <windows.h>
@@ -35,6 +36,7 @@
 #include <DirectXMath.h>
 
 #include <algorithm>
+#include <atomic>
 #include <thread>
 #include <mutex>
 #include <set>
@@ -2837,6 +2839,37 @@ namespace oc4::render
 		for (SDL_Event e; m->window && SDL_PollEvent(&e);)
 			m->onEvent(e);
 		return m->open;
+	}
+
+	std::optional<std::filesystem::path> MapWindow::pickFile(const char* filterName, const char* extensions)
+	{
+		if (!m->window)
+			return std::nullopt;
+		struct Picked
+		{
+			std::atomic<bool> done{ false };
+			std::string file;
+		} picked;
+		const SDL_DialogFileFilter filter{ filterName, extensions };
+		SDL_ShowOpenFileDialog(
+			[](void* user, const char* const* files, int) {
+				auto* p = static_cast<Picked*>(user);
+				if (files && files[0])
+					p->file = files[0];
+				p->done = true;
+			},
+			&picked, m->window, &filter, 1, nullptr, false);
+		// (the window's own events wait: a click behind the dialog is not the menu's)
+		while (!picked.done)
+		{
+			for (SDL_Event e; SDL_PollEvent(&e);)
+				if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
+					m->onEvent(e);
+			SDL_Delay(15);
+		}
+		if (picked.file.empty())
+			return std::nullopt;
+		return std::filesystem::path(std::u8string(picked.file.begin(), picked.file.end()));
 	}
 
 	void MapWindow::setMap(const MapSnapshot& snapshot, int focusX, int focusY)

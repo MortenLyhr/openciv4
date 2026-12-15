@@ -28,6 +28,23 @@ XML, Python and art run on the vanilla game core. A mod with a game core of its 
 its `Assets` folder has the 64-bit build, `CvGameCoreDLL-x64.dll`, next to the 32-bit
 `CvGameCoreDLL.dll` the original game loads: one copy of the mod serves both games. How to
 port a mod's game core: [openciv4-dll/docs/PORTING.md](https://github.com/bssth/openciv4-dll/blob/main/docs/PORTING.md).
+On macOS and Linux the same rule holds for `libCvGameCoreDLL-arm64.dylib` / `libCvGameCoreDLL-x64.so`:
+the engine starts again with the mod's `Assets` first in the library path.
+
+Mods live in OpenCiv4's own folder, `Documents/My Games/openciv4/Mods`, next to its saves; it never
+writes into the game's own `Mods` folder. The menu's **Load a Mod** page lists every mod folder
+there and in the game's `Mods` folder (a folder put there is listed at once), and starts the one
+chosen for that run only: OpenCiv4 starts without a mod unless given `--mod <name or folder>`.
+A mod with only the original's 32-bit `CvGameCoreDLL.dll` is marked: it plays on the game's own core.
+The page installs mods three ways:
+
+- **Install a Zip:** a mod's zip from anywhere, unpacked into that folder.
+- **Install** from a list (`apps/oc4core/mods.ini`, or a `mods.ini` beside the program): BUG 4.4
+  from its official download, BULL-x64 (BULL's 64-bit game core, alone) from release builds, and
+  BUG + BULL, made from those two (installed, or installed first). Each download must match the
+  SHA-256 the list gives.
+- From the command line: `oc4core --install-mod bug`, `--install-mod bull --from <its zip>`, or
+  `--install-mod <a mod's zip>`.
 
 ## What works
 
