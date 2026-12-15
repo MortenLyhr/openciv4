@@ -983,12 +983,12 @@ class CyGInterfaceScreen(object):
 	# is 16 px in the original.
 	def addMultilineText(self, szName, szText, iX, iY, iWidth, iHeight, eType=-1, iData1=-1, iData2=-1, iJustify=_FONT_LEFT):
 		w = self._s.add(szName, 'multiline')
-		w.text, w.x, w.y, w.w, w.h = _text(szText), int(iX), int(iY), int(iWidth), int(iHeight)
+		w.text, w.x, w.y, w.w, w.h = _linksUnderlined(_text(szText)), int(iX), int(iY), int(iWidth), int(iHeight)
 		w.wt, w.d1, w.d2, w.flags, w.font = _int(eType), _int(iData1), _int(iData2), _int(iJustify, _FONT_LEFT), 3
 
 	def attachMultilineText(self, szAttachTo, szName, szText, eType=-1, iData1=-1, iData2=-1, iJustify=_FONT_LEFT):
 		w = self._s.add(szName, 'multiline', szAttachTo, 'flow')
-		w.text, w.wt, w.d1, w.d2, w.flags, w.font = _text(szText), _int(eType), _int(iData1), _int(iData2), _int(iJustify, _FONT_LEFT), 3
+		w.text, w.wt, w.d1, w.d2, w.flags, w.font = _linksUnderlined(_text(szText)), _int(eType), _int(iData1), _int(iData2), _int(iJustify, _FONT_LEFT), 3
 
 	# The engine's own: the end of turn message ("EndTurnText") and the end turn button
 	# ("EndTurnButton", its state "Red" or "Green").
@@ -1594,6 +1594,29 @@ def _clipTo(clip, rect):
 	if clip is not None:
 		rect = (max(rect[0], clip[0]), max(rect[1], clip[1]), min(rect[2], clip[2]), min(rect[3], clip[3]))
 	return (rect[0], rect[1], max(rect[0], rect[2]), max(rect[1], rect[3]))
+
+
+def _linksUnderlined(text):
+	"""A multiline text's links ([LINK=...] in the game's text) underlined as well as coloured,
+	as the original draws them there: seen in Wine, the tech window's Special Abilities
+	(CvTechSplashScreen, getTechHelp: "Enables Caste System", wine-films/fm-rl01-confucianism-hold36
+	at 4 s). A one-line text's are only coloured (the religion advisor's "Cannot Convert to
+	Buddhism", wine-religion/rel-founded-popup.png)."""
+	if u'<link=' not in text:
+		return text
+	out, at = [], 0
+	while True:
+		i = text.find(u'<link=', at)
+		close = text.find(u'>', i) if i >= 0 else -1
+		if close < 0:
+			break
+		end = text.find(u'</link>', close)
+		if end < 0:
+			break
+		out.append(text[at:close + 1] + u'<u>' + text[close + 1:end] + u'</u></link>')
+		at = end + 7
+	out.append(text[at:])
+	return u''.join(out)
 
 
 def _textHeight(text, width, font=1):
