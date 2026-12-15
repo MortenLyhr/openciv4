@@ -1804,10 +1804,9 @@ namespace
 					// (a double click selects the whole stack, as Alt does, and so groups it: "Double
 					// clicking on a stack of units will group them together", TXT_KEY_HINT_INTERFACE_6;
 					// seen in Wine, backlog #113)
+					// (none of one's units there: the selection stays, as the original's, seen in Wine)
 					if (own)
 						ui.selectGroup(own, click.shift, click.ctrl, click.alt || click.twice);
-					else
-						ui.clearSelectionList();
 					// (as the original's: the camera goes to the plot clicked, a unit there or not, but
 					// not to one's own city, its plot or a figure in it (Wine: so a double
 					// click's second click lands where the first did); a scripted game told where to
