@@ -285,7 +285,7 @@ namespace oc4::host
 			dirtyTurnLog(PlayerTypes(p));
 		}
 		if (GC.getGame().getActivePlayer() == NO_PLAYER || (from != GC.getGame().getActivePlayer() && target != CHATTARGET_ALL &&
-			!(target == CHATTARGET_TEAM && GET_PLAYER(GC.getGame().getActivePlayer()).getTeam() == sender.getTeam()) && target != GC.getGame().getActivePlayer()))
+			!(target == CHATTARGET_TEAM && CvPlayerAI::getPlayerNonInl(GC.getGame().getActivePlayer()).getTeam() == sender.getTeam()) && target != GC.getGame().getActivePlayer()))
 			return;
 		const CvWString whom = target == CHATTARGET_ALL ? gDLL->getText("TXT_KEY_SYSTEM_ALL") : target == CHATTARGET_TEAM ? gDLL->getText("TXT_KEY_SYSTEM_TEAM")
 			: target >= 0 ? CvWString(CvPlayerAI::getPlayerNonInl(PlayerTypes(target)).getName()) : CvWString();
