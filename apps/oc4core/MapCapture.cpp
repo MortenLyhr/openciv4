@@ -1599,6 +1599,9 @@ namespace oc4::host
 			out.checked = it.checked;
 			out.width = float(it.width), out.height = float(it.height);
 			out.centred = (it.flags & DLL_FONT_CENTER_JUSTIFY) != 0;
+			out.spinStep = it.spinStep;
+			out.spinMin = it.spinMin;
+			out.spinMax = it.spinMax;
 			itemOf.push_back(int(i));
 		}
 		return v;

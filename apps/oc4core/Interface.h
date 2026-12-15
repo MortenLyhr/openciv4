@@ -143,6 +143,7 @@ namespace oc4::host
 				bool checked = false; // checkbox; the radio item chosen
 				int width = 0, height = 0; // a picture (popupAddDDS): the size it is asked at
 				unsigned int flags = 0;    // a button: its text's DLL_FONT_* (the game menu's are centred)
+				int spinStep = 0, spinMin = 0, spinMax = 0; // an edit box that is a spin box (CyPopup.createSpinBox): its step, bounds
 			};
 			CvPopupInfo* info = nullptr; // owned (deleted through its virtual destructor, in the DLL)
 			int python = -1;             // a script's popup: its number there
