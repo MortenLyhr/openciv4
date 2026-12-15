@@ -39,6 +39,10 @@ namespace oc4::render
 			// health bar anywhere on the map until it backs out (seen in Wine; without Combat Zoom
 			// only the fighters' plots lose theirs).
 			bool battleZoom = false;
+			// The main interface's action buttons: their top edge, in points from the screen's
+			// bottom (0: none shown). A selected unit whose plot's centre is under it gets its
+			// button's bubble over it, as the original's.
+			float bottomPanel = 0;
 		};
 
 		MapView(Renderer& renderer, const AssetResolver& assets);
