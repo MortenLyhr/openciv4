@@ -389,6 +389,11 @@ namespace oc4::scene
 				const bool mech = m.shaderName.starts_with("TCiv4Mech");
 				const size_t baseSlot = p.texturing && (mech || !p.texturing->maps[kTexBase]) && p.texturing->maps[kTexDetail] ? kTexDetail : kTexBase;
 				m.mechTeamColor = mech && baseSlot == kTexDetail;
+				// Its NonShader technique (every unit's: trireme, galley, frigate, destroyer, battleship,
+				// tank, gunship) is fixed-function: stage 0 blends the texture over the team colour
+				// (BlendTextureAlpha of Texture and TFactor), stage 1 the decal over that, and no stage
+				// takes the vertex lighting (Civ4Mech.fx), so the model is drawn unlit.
+				m.mechUnlit = m.mechTeamColor && m.shaderName == "TCiv4MechNonShader";
 				if (p.texturing && p.texturing->maps[baseSlot])
 				{
 					const TexDesc& baseDesc = *p.texturing->maps[baseSlot];
