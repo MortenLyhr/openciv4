@@ -2754,6 +2754,8 @@ int wmain(int argc, wchar_t** argv)
 		host::PythonHost python(assets);
 		python.setExecutable(exePath);
 		host::Utility utility(assets, python, xml, opt.logDir);
+		// (replays beside the saves, in the original's folder: one Hall of Fame for both games)
+		utility.engine().replays = documentsFolder() / L"My Games" / L"Beyond the Sword" / L"Replays";
 		utility.setModFolder(dllModFolder);
 		// Before utility goes: the game core frees memory through its interface until it unloads.
 		const struct KeepGameCoreMemory
