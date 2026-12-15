@@ -267,6 +267,18 @@ namespace oc4::render
 				c.g = std::min(1.0f, d.material.emissive.g + c.g);
 				c.b = std::min(1.0f, d.material.emissive.b + c.b);
 			}
+			// With the vertex colour ignored (source IGNORE) its colour is the material's own, however its
+			// colour track goes: emissive alone (lighting E), or emissive + light * diffuse, the light
+			// counted as 1 as above.  Seen in Wine: the rifle shot's star and streak
+			// (fx_rifleblast_modern.nif: emissive 0.65 0.29 0, diffuse 0, its track white) are yellow.
+			// (the track's alpha still fades it: without that the blast stayed bright longer than Wine's)
+			if (d.material.vertexColorMode == 0)
+			{
+				const float light = d.material.lightingMode == 1 ? 1.0f : 0.0f;
+				c.r = std::min(1.0f, d.material.emissive.r + light * d.material.diffuse.r);
+				c.g = std::min(1.0f, d.material.emissive.g + light * d.material.diffuse.g);
+				c.b = std::min(1.0f, d.material.emissive.b + light * d.material.diffuse.b);
+			}
 			const uint32_t color = pack(c.r, c.g, c.b, c.a);
 			const float cs = std::cos(p.spin), sn = std::sin(p.spin);
 			const Vec3 rx = (right * cs + up * sn) * r, uy = (up * cs - right * sn) * r;
