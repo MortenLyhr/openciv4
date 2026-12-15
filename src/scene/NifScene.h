@@ -235,6 +235,17 @@ namespace oc4::scene
 			bool point = false;
 		};
 		std::vector<Gravity> gravity;
+		// Its material's alpha and emissive colour over the system's time (its NiAlphaController and
+		// NiMaterialColorController: the fireworks' glow dims, their sparks redden), one for all its
+		// particles. No keys: the material's own.
+		template <typename T> struct Track
+		{
+			nif::KeyGroup<T> keys;
+			float start = 0, stop = 0, frequency = 1;
+			bool loop = true;
+		};
+		Track<float> alpha;
+		Track<nif::Vec3> emissive;
 	};
 
 	struct Model

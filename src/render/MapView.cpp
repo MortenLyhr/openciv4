@@ -5103,7 +5103,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				e.particles.quads(i, world, right, up, quads);
 				if (!quads.empty())
 				{
-					scene::Material material = lm.model.particles[i].material;
+					scene::Material material = e.particles.material(i);
 					if (luminous)
 					{
 						// BtS blooms this effect after rendering.  Additive composition gives this
@@ -5466,7 +5466,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					std::vector<scene::Vertex> quads;
 					b.particles.quads(i, world, right, up, quads);
 					if (!quads.empty())
-						renderer.drawParticles(*lm.gpu, i, lm.model.particles[i].material, std::move(quads));
+						renderer.drawParticles(*lm.gpu, i, b.particles.material(i), std::move(quads));
 				}
 			}
 			std::erase_if(bursts, [&](const Burst& b) { return (b.cut >= 0 && time >= b.cut) || (time >= b.until && (b.particles.alive() == 0 || time > b.until + 20)); });

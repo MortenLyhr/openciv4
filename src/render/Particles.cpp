@@ -25,6 +25,28 @@ namespace oc4::render
 			return a.value + (b.value - a.value) * s;
 		}
 
+		Vec3 sample(const nif::KeyGroup<nif::Vec3>& g, float t)
+		{
+			const auto& k = g.keys;
+			if (k.empty())
+				return {};
+			if (t <= k.front().time)
+				return k.front().value;
+			if (t >= k.back().time)
+				return k.back().value;
+			const auto it = std::upper_bound(k.begin(), k.end(), t, [](float v, const auto& key) { return v < key.time; });
+			const Vec3 a = (it - 1)->value, b = it->value;
+			const float from = (it - 1)->time;
+			return a + (b - a) * (it->time > from ? (t - from) / (it->time - from) : 0.0f);
+		}
+
+		// A controller's own time, so long after its effect began.
+		float timeOf(float start, float stop, float frequency, bool loop, float seconds)
+		{
+			const float t = start + seconds * frequency, span = stop - start;
+			return span <= 0 ? t : loop ? start + std::fmod(seconds * frequency, span) : std::min(t, stop);
+		}
+
 		nif::Color4 sample(const nif::KeyGroup<nif::Color4>& g, float t)
 		{
 			const auto& k = g.keys;
@@ -148,10 +170,7 @@ namespace oc4::render
 
 			// Birth: as many a second as the controller's rate, while it emits and shows.
 			s.time += dt;
-			float t = d.start + s.time * d.frequency;
-			const float span = d.stop - d.start;
-			if (span > 0)
-				t = d.loop ? d.start + std::fmod(s.time * d.frequency, span) : std::min(t, d.stop);
+			const float t = timeOf(d.start, d.stop, d.frequency, d.loop, s.time);
 			const bool shown = d.node < 0 || size_t(d.node) >= visible.size() || visible[size_t(d.node)];
 			// (an "on" key passed since the last step: a burst, even when "off" follows at once)
 			bool burst = false;
@@ -234,6 +253,23 @@ namespace oc4::render
 		}
 	}
 
+	scene::Material Particles::material(size_t system) const
+	{
+		if (system >= m_systems.size())
+			return {};
+		const System& s = m_systems[system];
+		scene::Material m = s.desc->material;
+		const auto now = [&](const auto& track) { return sample(track.keys, timeOf(track.start, track.stop, track.frequency, track.loop, s.time)); };
+		if (!s.desc->alpha.keys.keys.empty())
+			m.alpha = now(s.desc->alpha);
+		if (!s.desc->emissive.keys.keys.empty())
+		{
+			const Vec3 c = now(s.desc->emissive);
+			m.emissive = { c.x, c.y, c.z };
+		}
+		return m;
+	}
+
 	void Particles::quads(size_t system, std::span<const Affine> world, Vec3 right, Vec3 up, std::vector<scene::Vertex>& out) const
 	{
 		if (system >= m_systems.size())
@@ -242,6 +278,7 @@ namespace oc4::render
 		const scene::ParticleSystem& d = *s.desc;
 		const Affine frame = d.node >= 0 && size_t(d.node) < world.size() ? world[size_t(d.node)] : Affine{};
 		const Vec3 normal = normalize(cross(up, right));
+		const scene::Material material = this->material(system);
 		for (const Particle& p : s.particles)
 		{
 			// (grown in, faded out: its size)
@@ -261,23 +298,25 @@ namespace oc4::render
 			// prophet's, emissive 1 1 1, the same light to red, green and blue though its track's
 			// blue falls to 0.6; the scientist's, emissive 0 0.71 1, as much green as blue; the
 			// merchant's, emissive 1 1 0, a quarter as much blue as red).
-			if (d.material.vertexColorMode == 2 && d.material.lightingMode == 1)
+			if (material.vertexColorMode == 2 && material.lightingMode == 1)
 			{
-				c.r = std::min(1.0f, d.material.emissive.r + c.r);
-				c.g = std::min(1.0f, d.material.emissive.g + c.g);
-				c.b = std::min(1.0f, d.material.emissive.b + c.b);
+				c.r = std::min(1.0f, material.emissive.r + c.r);
+				c.g = std::min(1.0f, material.emissive.g + c.g);
+				c.b = std::min(1.0f, material.emissive.b + c.b);
 			}
 			// With the vertex colour ignored (source IGNORE) its colour is the material's own, however its
 			// colour track goes: emissive alone (lighting E), or emissive + light * diffuse, the light
 			// counted as 1 as above.  Seen in Wine: the rifle shot's star and streak
 			// (fx_rifleblast_modern.nif: emissive 0.65 0.29 0, diffuse 0, its track white) are yellow.
-			// (the track's alpha still fades it: without that the blast stayed bright longer than Wine's)
-			if (d.material.vertexColorMode == 0)
+			// The track's alpha is left out with its colours: in Wine the flash and its streaks stay as
+			// bright and shrink away, they do not fade.
+			if (material.vertexColorMode == 0)
 			{
-				const float light = d.material.lightingMode == 1 ? 1.0f : 0.0f;
-				c.r = std::min(1.0f, d.material.emissive.r + light * d.material.diffuse.r);
-				c.g = std::min(1.0f, d.material.emissive.g + light * d.material.diffuse.g);
-				c.b = std::min(1.0f, d.material.emissive.b + light * d.material.diffuse.b);
+				const float light = material.lightingMode == 1 ? 1.0f : 0.0f;
+				c.r = std::min(1.0f, material.emissive.r + light * material.diffuse.r);
+				c.g = std::min(1.0f, material.emissive.g + light * material.diffuse.g);
+				c.b = std::min(1.0f, material.emissive.b + light * material.diffuse.b);
+				c.a = material.alpha;
 			}
 			const uint32_t color = pack(c.r, c.g, c.b, c.a);
 			const float cs = std::cos(p.spin), sn = std::sin(p.spin);
