@@ -1807,6 +1807,7 @@ namespace oc4::render
 			const bool mapShown = !(lowMovieQuality && !movies.empty());
 			renderer->beginFrame(camera, view->seenBounds() || !mapShown ? Vec3{ 0, 0, 0 } : Vec3{ 0.05f, 0.07f, 0.10f });
 			view->options.cityScreen = cityView;
+			view->options.battleZoom = battleView;
 			if (mapShown)
 				view->draw();
 			else
