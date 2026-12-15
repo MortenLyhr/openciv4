@@ -3,6 +3,19 @@ release workflow from commit {COMMIT}. It is temporary: it comes down once the o
 publishes builds for these systems. Report problems with it at https://github.com/{REPO}/issues,
 not upstream.
 
+**Reporting a problem: a log.** The installed game writes no log by itself. Start it from a command
+line like this, play until the problem shows, quit, then zip the `oc4logs` folder and attach it to
+the issue with an autosave from just before (`Documents\My Games\Beyond the Sword\Saves\single\auto`,
+or `Documents\My Games\openciv4\Saves\auto`):
+
+- Windows (cmd): `mkdir "%USERPROFILE%\Desktop\oc4logs"`, then
+  `"%LOCALAPPDATA%\OpenCiv4\current\oc4core.exe" --log-dir "%USERPROFILE%\Desktop\oc4logs" > "%USERPROFILE%\Desktop\oc4logs\openciv4.log" 2>&1`
+  (portable zip: the `current\oc4core.exe` in its folder)
+- macOS (Terminal): `mkdir -p ~/Desktop/oc4logs`, then
+  `/Applications/OpenCiv4.app/Contents/MacOS/oc4core --log-dir ~/Desktop/oc4logs > ~/Desktop/oc4logs/openciv4.log 2>&1`
+- Linux: `mkdir -p ~/oc4logs`, then
+  `./OpenCiv4-linux-beta.AppImage --log-dir ~/oc4logs > ~/oc4logs/openciv4.log 2>&1`
+
 You need Civilization IV: Beyond the Sword (3.19) installed: these builds carry no game files.
 
 **Which file to download** (under Assets):
