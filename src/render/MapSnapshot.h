@@ -225,6 +225,7 @@ namespace oc4::render
 		// AIR_IDLE_HEIGHT, unless its art acts as a land unit (bActAsLand: the tactical nuke stands
 		// on the ground); 0 for the rest.
 		float idleHeight = 0;
+		bool sea = false; // a ship: in a battle both ships come alongside each other
 		// The flag's medallions: one a unit seen on the plot (up to 7), its state as
 		// Medallions.kfm's (1 can move, 2 cannot, 3 white: not selected, 4 moved, can go on).
 		std::vector<uint8_t> medallions;

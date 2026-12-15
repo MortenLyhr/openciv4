@@ -383,9 +383,12 @@ namespace oc4::scene
 					m.emissive = p.material->emissive;
 					m.alpha = p.material->alpha;
 				}
-				// Civ4 mech units (TCiv4Mech* shaders) have no base map: the colour
-				// texture sits in the detail slot.
-				const size_t baseSlot = p.texturing && !p.texturing->maps[kTexBase] && p.texturing->maps[kTexDetail] ? kTexDetail : kTexBase;
+				// Civ4 mech units (TCiv4Mech* shaders) take their colour texture from the detail
+				// slot (Civ4Mech.fx: BaseMap is NTM "detail"), even where the base slot holds
+				// another map (the trireme's Trireme_256_Alpha.dds, which the shader leaves unused).
+				const bool mech = m.shaderName.starts_with("TCiv4Mech");
+				const size_t baseSlot = p.texturing && (mech || !p.texturing->maps[kTexBase]) && p.texturing->maps[kTexDetail] ? kTexDetail : kTexBase;
+				m.mechTeamColor = mech && baseSlot == kTexDetail;
 				if (p.texturing && p.texturing->maps[baseSlot])
 				{
 					const TexDesc& baseDesc = *p.texturing->maps[baseSlot];
