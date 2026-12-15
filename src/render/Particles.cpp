@@ -146,16 +146,21 @@ namespace oc4::render
 				for (const auto& g : d.gravity)
 				{
 					const Affine gw = nodeWorld(g.node >= 0 ? g.node : d.node);
+					const Vec3 at = d.worldSpace ? p.position : frame.point(p.position);
+					const Vec3 to = gw.translation - at;
 					Vec3 pull;
+					float away = length(to); // (how far it is from a point's pull, or from a plane's)
 					if (g.point)
-					{
-						const Vec3 at = d.worldSpace ? p.position : frame.point(p.position);
-						const Vec3 to = gw.translation - at;
-						const float len = length(to);
-						pull = len > 1e-4f ? to * (1 / len) : Vec3{};
-					}
+						pull = away > 1e-4f ? to * (1 / away) : Vec3{};
 					else
+					{
 						pull = normalize(gw.vector(g.axis));
+						away = std::abs(dot(to, pull));
+					}
+					// (weaker with the distance, by its decay: in Wine a smokestack's smoke stands over it,
+					// and a firework's sparks hang before they fall)
+					if (g.decay > 0)
+						pull = pull * std::exp(-g.decay * away);
 					// (in the world: as strong as its node is scaled, like the speeds)
 					if (!d.worldSpace)
 						pull = toFrame.vector(pull);
