@@ -3441,6 +3441,20 @@ float4 PSWater(WaterOut i) : SV_Target
 				else if (!restingSince.contains(key))
 					restingSince[key] = unitPositions.contains(key) ? time : time - 1000;
 				unitPositions[key] = center;
+				// (the stack's hidden units are on its plot, as they are: one shown later stands
+				// there, fortified if it is, instead of walking in from where it was last shown)
+				for (const UnitView::Hidden& h : u.hidden)
+				{
+					const uint64_t hiddenKey = uint64_t(uint32_t(h.owner)) << 32 | uint32_t(h.id);
+					if (walkers.contains(hiddenKey)) // (walking in: its walk is drawn)
+						continue;
+					unitPositions[hiddenKey] = center;
+					motions.erase(hiddenKey);
+					if (!h.resting)
+						restingSince.erase(hiddenKey);
+					else if (!restingSince.contains(hiddenKey))
+						restingSince[hiddenKey] = time - 1000;
+				}
 				if (!shownUnits.contains(key) && !motions.contains(key))
 					continue;
 				const size_t n = u.models.size();
