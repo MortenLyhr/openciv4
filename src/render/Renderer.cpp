@@ -1731,6 +1731,17 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 	// the blended models (blended: at the frame's end).
 	void Renderer::flushParticles(bool blended)
 	{
+		// Far to near, as the blended models (by the middle of each cloud): in Wine a burning wreck's
+		// smoke, higher and so nearer the eye, covers its flames.
+		const Vec3 eye = m_inView ? m_viewEye : m_camera.eye();
+		for (auto& p : m_particleDraws)
+		{
+			Bounds b;
+			for (const scene::Vertex& v : p.vertices)
+				b.add(v.position);
+			p.distance = length(b.center() - eye);
+		}
+		std::ranges::stable_sort(m_particleDraws, std::greater<>(), &ParticleDraw::distance);
 		// (the particles' vertices first, in one buffer: an upload ends the pass)
 		std::vector<scene::Vertex> particles;
 		for (const auto& p : m_particleDraws)
