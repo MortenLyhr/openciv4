@@ -668,7 +668,8 @@ float4 PSWater(WaterOut i) : SV_Target
 		bool embeddedMoves = false;              // ... which move or hide nodes, not only materials
 		std::vector<Affine> bindLocals, bindWorld;
 		std::vector<uint8_t> bindVisible;
-		// Its nodes laid on the terrain (scene::DrawItem::contour), if any: 1 per such node.
+		// Its nodes laid on the terrain (scene::DrawItem::contour), if any: 1 for a flat patch,
+		// 2 for a thing standing on it ("ContourGeometryUseZ").
 		std::vector<uint8_t> contourNodes;
 		// The node the pieces hang below; per node the piece it belongs to (itself above).
 		int spread = -1;
@@ -683,7 +684,16 @@ float4 PSWater(WaterOut i) : SV_Target
 		std::vector<Attachment> attachments;
 		bool attachResolved = false;
 		// Where the model clears trees (bind pose, model space): centre and radius.
-		std::vector<std::pair<Vec3, float>> treeCuts;
+		// Where the model clears trees: a sphere by its node (the model's states move the nodes).
+		struct TreeCut
+		{
+			int node = -1;
+			Vec3 local;         // the sphere's middle in the node's space
+			float radius = 0;   // in the model's units
+			bool hidden = false; // a sphere the model hides: a resource's still clears
+			bool shapeless = false; // a "TreeCut" node without a sphere
+		};
+		std::vector<TreeCut> treeCuts;
 		// A river piece's water ("ContourGeometry RiverBase": a grid over the plot textured with
 		// its bed and water): its triangles (model space, bind pose) with their texture
 		// coordinates, and where that texture is water. The trees standing in it go.
@@ -748,6 +758,8 @@ float4 PSWater(WaterOut i) : SV_Target
 			bool spread = false;   // its offset grows with the figures (the grid; a formation's spots do not)
 			bool onGround = false; // heights over the terrain (roads)
 			bool route = false;    // a road or railroad piece: trees beside it go (cutTrees)
+			bool clearsPatch = false; // an improvement's whole model: the trees over its ground patch go (cutTrees)
+			bool bonus = false;    // a resource's model: its hidden clearing spheres count too (cutTrees)
 			bool laid = false;     // a piece laid on the terrain (rivers, roads, a farm's crops): drawn before the culture borders
 			int plot = -1;         // the plot it belongs to (fog of war)
 			uint64_t unit = 0;     // a unit's figure: owner and id
@@ -1736,7 +1748,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					if (item.contour && item.node >= 0)
 					{
 						lm.contourNodes.resize(lm.model.nodes.size(), 0);
-						lm.contourNodes[size_t(item.node)] = 1;
+						lm.contourNodes[size_t(item.node)] = item.contourUseZ ? 2 : 1;
 					}
 				lm.bounds = lm.model.bounds;
 				for (size_t i = 0; i < lm.model.nodes.size(); ++i)
@@ -1753,28 +1765,19 @@ float4 PSWater(WaterOut i) : SV_Target
 						for (int n = item.node; n >= 0; n = lm.model.nodes[size_t(n)].parent)
 							if (n == int(i))
 							{
-								// (a sphere the model hides clears nothing: seen in Wine, the modern
-								// pasture's, 152 units and hidden, leaves the jungle round its fence)
 								// (its own flag: the "TreeCut" node above it was hidden here, to keep it undrawn)
-								if (lm.model.nodes[size_t(item.node)].hidden)
-								{
-									hiddenSphere = true;
-									break;
-								}
+								hiddenSphere = lm.model.nodes[size_t(item.node)].hidden;
 								for (const auto& v : item.vertices)
 									b.add(lm.bindWorld[size_t(item.node)].point(v.position));
 								break;
 							}
-					if (b.empty() && hiddenSphere)
-						continue;
-					const Vec3 c = lm.bindWorld[i].translation;
-					lm.treeCuts.push_back({ c, b.empty() ? 10.0f : std::max(b.max.x - b.min.x, b.max.y - b.min.y) / 2 });
+					lm.treeCuts.push_back({ int(i), {}, b.empty() ? 10.0f : std::max(b.max.x - b.min.x, b.max.y - b.min.y) / 2, hiddenSphere, b.empty() });
 				}
 				// (a shape marked "CutTree" is not drawn and has no item: its own sphere. The deer's,
 				// elephant's, fur's and the plantation's are such, 53 to 77 units; they counted as 10)
 				for (const auto& s : lm.model.cutShapes)
-					if (s.node >= 0 && size_t(s.node) < lm.bindWorld.size() && !s.hidden)
-						lm.treeCuts.push_back({ lm.bindWorld[size_t(s.node)].point(s.center), s.radius * lm.bindWorld[size_t(s.node)].scale });
+					if (s.node >= 0 && size_t(s.node) < lm.bindWorld.size())
+						lm.treeCuts.push_back({ s.node, s.center, s.radius * lm.bindWorld[size_t(s.node)].scale, s.hidden, false });
 				// The model's pieces (trees, houses) hang below the first node with more than one
 				// child: wrappers above it ("Scene Root" in another root) do not count.
 				const auto& nodes = lm.model.nodes;
@@ -2630,7 +2633,10 @@ float4 PSWater(WaterOut i) : SV_Target
 					layoutCuts.push_back({ at, piece.cut * S() });
 				if (piece.node.empty())
 				{
+					const size_t before = decor.size();
 					addDecor(piece.model, at, piece.yaw, h++, state);
+					for (size_t i = before; i < decor.size(); ++i)
+						decor[i].clearsPatch = true, decor[i].bonus = piece.partOfBonus;
 					continue;
 				}
 				if (piece.model < 0 || size_t(piece.model) >= map.models.size())
@@ -2656,11 +2662,40 @@ float4 PSWater(WaterOut i) : SV_Target
 					// about 12 of the plot's 34 trees, a silk one on forest about 9 of 36; with the
 					// lot's half diagonal ours kept about 22 on both, with this about 14 and 16.
 					// wine-plantation-top/top46-dye.png, top46-silk.png, top46-spices.png)
+					// (and kTreeCutReach further, as a model's sphere: over silk, dye, spices and sugar
+					// without an improvement in jungle and forest the open ground a plot is 0.08 off
+					// the original's without it, 0.02 to 0.04 with it, 0.05 to 0.09 with twice it.
+					// wine-night-treecut/tj-b.png)
 					if (piece.cut > 0)
 						layoutCuts.push_back({ at, part->bounds.empty() ? piece.cut * S() :
-							std::hypot(part->bounds.max.x - part->bounds.min.x, part->bounds.max.y - part->bounds.min.y) / 2 * art.scale });
+							std::hypot(part->bounds.max.x - part->bounds.min.x, part->bounds.max.y - part->bounds.min.y) / 2 * art.scale + kTreeCutReach });
 					decor.push_back(placeStatic(lm, placement({ at.x, at.y, ground(at.x, at.y) }, piece.yaw, art.scale),
 						translation({ -middle.x, -middle.y, 0 }), &part->visible, &part->bounds));
+					// (szForceContourNode: that node of the piece is contour geometry, which the
+					// original draws with ContourShader.fx: the texture by the fog of war, no
+					// light ("vOut.Diff.rgb = 1.0f;//ComputeCiv4Lighting"). Seen in Wine: sugar
+					// cane without an improvement is light green all over, ours lit it nearly
+					// black: wine-night-treecut/sugar-close.png)
+					if (!piece.contourNode.empty())
+					{
+						Instance& inst = decor.back();
+						const std::string wanted = toLowerAscii(piece.contourNode);
+						for (size_t k = 0; k < lm->model.items.size(); ++k)
+						{
+							bool under = false;
+							for (int n = lm->model.items[k].node; n >= 0 && !under; n = lm->model.nodes[size_t(n)].parent)
+								under = part->visible.size() > size_t(n) && part->visible[size_t(n)] && toLowerAscii(lm->model.nodes[size_t(n)].name) == wanted;
+							if (!under)
+								continue;
+							if (inst.materials.empty())
+								for (const auto& i : lm->model.items)
+									inst.materials.push_back(i.material);
+							scene::Material& m = inst.materials[k];
+							m.lightingMode = 0;
+							m.vertexColorMode = 0;
+							m.emissive = { 1, 1, 1 };
+						}
+					}
 					continue;
 				}
 				// (the node stands somewhere in its file: moved to the middle of the plot's piece)
@@ -2877,7 +2912,12 @@ float4 PSWater(WaterOut i) : SV_Target
 					const bool laidOut = p.layout >= 0 && size_t(p.layout) < map.plotLayouts.size() &&
 						std::ranges::any_of(map.plotLayouts[size_t(p.layout)], &PlotPiece::partOfBonus);
 					if (p.bonus >= 0 && size_t(p.bonus) < map.bonuses.size() && !laidOut)
+					{
+						const size_t before = decor.size();
 						addDecor(map.bonuses[size_t(p.bonus)], center, 0, hash(x, y, 8), p.bonusState, !p.water);
+						for (size_t i = before; i < decor.size(); ++i)
+							decor[i].bonus = true;
+					}
 				}
 			addBridges();
 		}
@@ -2885,6 +2925,14 @@ float4 PSWater(WaterOut i) : SV_Target
 		// Trees inside the tree cut spheres of the improvements, resources, roads and rivers go:
 		// a tree that is a node of its own, or one of a forest piece's trees (DrawItem::trees).
 		static constexpr float kRouteTreeCut = 0.12f;
+		// A model's clearing sphere reaches this much further than its radius. Measured in the
+		// original (Wine, straight down, the test map's rows of resources in jungle and in forest
+		// on desert, 76 plots: the share of open ground a plot, against ours with 0, 8, 12, 16 and
+		// 20 units more and with the radius times 1.25, 1.41 and 1.73): 12 fits best in each row.
+		static constexpr float kTreeCutReach = 12.0f;
+		// A resource's "TreeCut" node without a sphere (Copper.nif: Coal.nif's node, the sphere
+		// gone): in the original copper stands in a clearing the size of coal's (44 units).
+		static constexpr float kShapelessBonusCut = 44.0f;
 
 		void cutTrees()
 		{
@@ -2898,10 +2946,61 @@ float4 PSWater(WaterOut i) : SV_Target
 			std::unordered_map<int, std::vector<const Instance*>> waters; // by plot
 			for (const Instance& d : decor)
 			{
-				for (const auto& [c, r] : d.model->treeCuts)
+				if (!d.model->treeCuts.empty())
 				{
-					const Vec3 w = d.place.point(c);
-					cuts[plotKey(w.x, w.y)].push_back({ w, r * d.place.scale });
+					// (a model in one of its states: the nodes where the state puts them. Dye.nif's
+					// three spheres stand elsewhere not improved, improved and worked)
+					std::vector<Affine> posed;
+					if (d.animated && d.sequence)
+					{
+						anim::Pose pose = anim::Pose::bind(d.model->model);
+						d.sequence->apply(0, pose);
+						posed = d.model->model.worldTransforms(pose.locals);
+					}
+					const std::vector<Affine>& nodes = posed.empty() ? d.model->bindWorld : posed;
+					for (const LoadedModel::TreeCut& cut : d.model->treeCuts)
+					{
+						// (a sphere the model hides clears nothing: seen in Wine, the modern
+						// pasture's, 152 units and hidden, leaves the jungle round its fence. A
+						// resource's does: silk, spices and sugar stand in clearings, their spheres
+						// hidden)
+						if ((cut.hidden && !d.bonus) || cut.node < 0 || size_t(cut.node) >= nodes.size())
+							continue;
+						const Vec3 w = d.place.point(nodes[size_t(cut.node)].point(cut.local));
+						const float radius = cut.shapeless && d.bonus ? kShapelessBonusCut : cut.radius;
+						cuts[plotKey(w.x, w.y)].push_back({ w, radius * d.place.scale + kTreeCutReach });
+					}
+				}
+				// (an improvement's ground patch, the trodden earth under a mine or a camp: the
+				// trees over it go, as far as its points reach from their middle)
+				if (d.clearsPatch && !d.model->contourNodes.empty())
+				{
+					std::vector<Affine> posed;
+					if (d.animated && (d.sequence || d.model->idle))
+					{
+						anim::Pose pose = anim::Pose::bind(d.model->model);
+						(d.sequence ? *d.sequence : *d.model->idle).apply(0, pose);
+						posed = d.model->model.worldTransforms(pose.locals);
+						for (auto& w : posed)
+							w = d.place * w;
+					}
+					const std::vector<Affine>& ws = posed.empty() ? d.world : posed;
+					for (const scene::DrawItem& item : d.model->model.items)
+					{
+						if (item.node < 0 || size_t(item.node) >= ws.size() || size_t(item.node) >= d.model->contourNodes.size() ||
+							d.model->contourNodes[size_t(item.node)] != 1)
+							continue;
+						Bounds box; // (in the patch's own frame)
+						for (const auto& v : item.vertices)
+							box.add(v.position);
+						if (box.empty())
+							continue;
+						float reach = 0;
+						for (const auto& v : item.vertices)
+							reach = std::max(reach, length(v.position - box.center()));
+						const Vec3 w = ws[size_t(item.node)].point(box.center());
+						cuts[plotKey(w.x, w.y)].push_back({ w, reach * ws[size_t(item.node)].scale });
+					}
 				}
 				if (d.model->water)
 					waters[plotKey(d.place.translation.x, d.place.translation.y)].push_back(&d);
@@ -4525,7 +4624,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					return;
 				std::vector<uint8_t> laid(visible.size(), 0);
 				for (size_t i = 0; i < laid.size() && i < lm.contourNodes.size(); ++i)
-					laid[i] = lm.contourNodes[i] ? visible[i] : 0;
+					laid[i] = lm.contourNodes[i] == 1 ? visible[i] : 0; // (the flat patches alone)
 				std::vector<Affine> lowered(world.begin(), world.end());
 				for (auto& w : lowered)
 					w.translation.z -= base;
@@ -4544,9 +4643,17 @@ float4 PSWater(WaterOut i) : SV_Target
 				renderer.draw(*lm.gpu, world, visible, materials, team, onGround);
 				return;
 			}
-			std::vector<uint8_t> standing(visible.begin(), visible.end()), laid(visible.size(), 0);
+			// The parts marked "ContourGeometryUseZ" (a forest preserve's cabin and fence) follow
+			// the terrain too but are things with a height: drawn here with their depth, not with
+			// the flat patches before everything. Seen in Wine (wine-improvements/
+			// imp-forest-preserve.png): the cabin's walls stand lit over its shadow patch; drawn
+			// with the patches, in the model's order, the shadow came over them, black.
+			std::vector<uint8_t> standing(visible.begin(), visible.end()), laid(visible.size(), 0), stood(visible.size(), 0);
+			bool anyStood = false;
 			for (size_t i = 0; i < standing.size() && i < lm.contourNodes.size(); ++i)
-				if (lm.contourNodes[i])
+				if (lm.contourNodes[i] == 2)
+					stood[i] = standing[i], standing[i] = 0, anyStood = anyStood || stood[i];
+				else if (lm.contourNodes[i])
 					laid[i] = standing[i], standing[i] = 0;
 			renderer.draw(*lm.gpu, world, standing, materials, team, false);
 			std::vector<Affine> lowered(world.begin(), world.end());
@@ -4554,6 +4661,8 @@ float4 PSWater(WaterOut i) : SV_Target
 				w.translation.z -= base;
 			if (!laidDrawn)
 				renderer.draw(*lm.gpu, lowered, laid, materials, team, true);
+			if (anyStood)
+				renderer.draw(*lm.gpu, lowered, stood, materials, team, true);
 		}
 
 		void drawEffects(const Instance& inst, std::span<const Affine> world, std::span<const uint8_t> visible)

@@ -622,9 +622,11 @@ namespace oc4::host
 		// original lays out: on a worked plot without one, IMPROVEMENT_LAND_WORKED (a small
 		// farmhouse) or IMPROVEMENT_WATER_WORKED (nets).
 		const ImprovementTypes improvement = static_cast<ImprovementTypes>(shownImprovement);
-		if (improvement == NO_IMPROVEMENT || m_plotNodes.empty())
+		// (no improvement: still laid out where the file has a goal for the plot's resource,
+		// goal:BONUS_SILK and the like. See layOutImprovement)
+		if ((improvement == NO_IMPROVEMENT && bonus < 0) || m_plotNodes.empty())
 			return -1;
-		const std::string improvementName = text(GC.getImprovementInfo(improvement).getType());
+		const std::string improvementName = improvement == NO_IMPROVEMENT ? std::string() : text(GC.getImprovementInfo(improvement).getType());
 		// (an unowned plot: as the player looking at it, as the original draws it; Wine's test
 		// map has the industrial quarry and pasture outside any border for an industrial Rome)
 		const PlayerTypes owner = shownOwner != NO_PLAYER ? static_cast<PlayerTypes>(shownOwner) : GC.getGame().getActivePlayer();
@@ -634,7 +636,13 @@ namespace oc4::host
 		const uint32_t variant = (uint32_t(plot.getX()) * 73856093u) ^ (uint32_t(plot.getY()) * 19349663u);
 		const uint64_t key = uint64_t(uint8_t(era)) | uint64_t(uint16_t(bonus + 1)) << 8 | uint64_t(worked) << 24 | uint64_t(irrigated) << 25 |
 			uint64_t(variant % 64) << 26 | uint64_t(uint16_t(improvement)) << 32 | uint64_t(uint8_t(artStyle + 1)) << 48;
-		if (const auto it = m_plotLayouts.find(key); it != m_plotLayouts.end())
+		// The plot's yields together: the ground its crops cover goes by them (iCropAreaMultiplier).
+		int yields = 0;
+		for (int y = 0; y < NUM_YIELD_TYPES; ++y)
+			yields += plot.getYield(static_cast<YieldTypes>(y));
+		// (and whether it is water: a resource's own crops do not stand there)
+		const std::pair<uint64_t, int> layoutKey{ key, yields + (plot.isWater() ? 1 << 20 : 0) };
+		if (const auto it = m_plotLayouts.find(layoutKey); it != m_plotLayouts.end())
 			return it->second;
 
 		const std::string eraName = era >= 0 && era < GC.getNumEraInfos() ? text(GC.getEraInfo(static_cast<EraTypes>(era)).getType()) : "";
@@ -764,7 +772,13 @@ namespace oc4::host
 					int area = 0;
 					for (const Leaf& l : crops)
 						area += cells(l);
-					const int wanted = std::atoi(goal->scalar("iCropAreaMultiplier").c_str()) * 4;
+					// (iCropAreaMultiplier times the plot's yields together. From the original's own
+					// log, Logs/LSystem.log with the file's bEnableLogging:1, the test map's 20
+					// farms: multiplier 12, a grassland or plains farm (yields 3) 36 to 38 cells of
+					// crops, a tundra one (2) 24 to 30, a desert or snow one (1) 18, the farm's own
+					// 16 and one more; a corn farm, multiplier 10 and yields 6, 62. It was times 4
+					// whatever the plot)
+					const int wanted = std::atoi(goal->scalar("iCropAreaMultiplier").c_str()) * yields;
 					for (const auto& [d, l] : nearest)
 					{
 						if (area >= wanted)
@@ -815,12 +829,26 @@ namespace oc4::host
 					std::erase(spots, spot);
 				}
 		}
+		else if (improvement == NO_IMPROVEMENT)
+		{
+			layOutImprovement(bonusName, improvement, pieces, fits, next, worked, yields);
+			// (on water nothing of it stands: seen in Wine, the test map's sugar, spices and dye on
+			// coast, with and without ice, show neither crops nor the resource's own model:
+			// wine-night-sea/sea-whale.png, sea-top.png. Silk and corn there were not seen. A piece
+			// without a model says the layout stands for the resource)
+			if (plot.isWater() && !pieces.empty())
+			{
+				pieces.clear();
+				pieces.emplace_back();
+				pieces.front().partOfBonus = true;
+			}
+		}
 		else if (improvementName != "IMPROVEMENT_FARM")
-			layOutImprovement(improvementName, improvement, pieces, fits, next, worked);
+			layOutImprovement(improvementName, improvement, pieces, fits, next, worked, yields);
 		const int index = pieces.empty() ? -1 : int(m_snapshot.plotLayouts.size());
 		if (!pieces.empty())
 			m_snapshot.plotLayouts.push_back(std::move(pieces));
-		m_plotLayouts.emplace(key, index);
+		m_plotLayouts.emplace(layoutKey, index);
 		return index;
 	}
 
@@ -833,7 +861,7 @@ namespace oc4::host
 	// on a leaf near the middle, the goal's szExtra beside it and its crops round it. Nothing
 	// for an improvement the file has no goal for: its art define's model is drawn.
 	void MapCapture::layOutImprovement(const std::string& name, int improvement, std::vector<render::PlotPiece>& pieces,
-		const std::function<bool(const LAttributes&)>& fits, const std::function<uint32_t()>& next, bool worked)
+		const std::function<bool(const LAttributes&)>& fits, const std::function<uint32_t()>& next, bool worked, int yields)
 	{
 		const float improvementScale = defineOr("IMPROVEMENT_SCALE", 1);
 		const std::string goalName = "goal:" + name;
@@ -885,6 +913,8 @@ namespace oc4::host
 			// 1.11 times ours with it, the lumbermill, the art define's, the same as ours)
 			if (!goal.nif.empty())
 				return modelIndex(&goal, goal.nif.c_str(), goal.kfm.c_str(), goal.scale);
+			if (improvement < 0)
+				return -1;
 			const CvArtInfoImprovement* art = GC.getImprovementInfo(static_cast<ImprovementTypes>(improvement)).getArtInfo();
 			return art ? modelIndex(art, art->getNIF(), art->getKFM(), art->getScale() * improvementScale) : -1;
 		};
@@ -926,7 +956,7 @@ namespace oc4::host
 					if (auto r = reach(reach, to.node, to.x, to.y, to.rotate, 0))
 						reached.push_back(*r);
 		}
-		if (!reached.empty())
+		if (!reached.empty() && !name.starts_with("BONUS_"))
 		{
 			const Reached& r = reached[next() % reached.size()];
 			const LArtRef* goal = r.goal;
@@ -952,6 +982,10 @@ namespace oc4::host
 					goal = g, goalNode = node;
 					break;
 				}
+		// (goal:BONUS_CORN is in the farm's leaf: no lot of its own, its crops round the plot's middle)
+		if (!goal && name.starts_with("BONUS_"))
+			if (const LArtRef* g = artOf("Leaf_Farm_4x4", [&](const LArtRef& r) { return r.name == goalName; }))
+				goal = g, goalNode = "Leaf_Farm_4x4";
 		if (!goal)
 			return;
 		struct Leaf
@@ -1107,6 +1141,7 @@ namespace oc4::host
 			// from its fixed placement. Seen in Wine: a dye plantation has 8 dye plants, ours had
 			// the crops' and the resource model's both, wine-improvements/res-plantation-dye.png)
 			piece.partOfBonus = art.scalar("bIsPartOfBonus") == "1";
+			piece.contourNode = art.scalar("szForceContourNode");
 		};
 		if (goal->scalar("bPlace") != "0")
 		{
@@ -1143,8 +1178,25 @@ namespace oc4::host
 							break;
 						}
 		// Houses or crops round it until they cover iCropArea cells.
-		const bool houses = goal->scalar("bPlace") == "0";
+		// (a resource's own goal, goal:BONUS_SILK, on a plot without an improvement: bPlace:0 too,
+		// but crops, not houses. From the original's own log, Logs/LSystem.log with the file's
+		// bEnableLogging:1: "doLayout for: goal:BONUS_SILK" finalises five lots, 20 cells for its
+		// iCropArea:20; dye five, or a 4x4 and a 2x2; spices and sugar three, 12 cells; and
+		// goal:BONUS_CORN, which is in the farm's leaf, none. Seen in Wine: silk without an
+		// improvement is five small light trees, the crop piece at its Scale 0.8, not Silk.nif's
+		// five large ones: wine-night-treecut/tj-b.png, silk-close2.png)
+		const bool ofBonus = name.starts_with("BONUS_");
+		const bool houses = goal->scalar("bPlace") == "0" && !ofBonus;
 		int wanted = std::atoi(goal->scalar("iCropArea").c_str());
+		// (iCropAreaMultiplier: times the plot's yields together. From the original's own log, the
+		// test map's 84 corn plots without an improvement, goal:BONUS_CORN's multiplier 10: the
+		// cells of the lots finalised are 10 times food + production + commerce of the plot, not
+		// counting the corn, which an unowned plot's yield leaves out: desert 0, a desert hill
+		// 10 to 12, grassland 20 to 22, flood plains on desert 30 to 32, an oasis there 50 to 52,
+		// on grassland 70; ice and fallout 0. Seen in Wine: corn on bare desert shows nothing,
+		// on an oasis or flood plains a tidy block of stalks: wine-night-treecut/corn-close.png)
+		if (ofBonus)
+			wanted += std::atoi(goal->scalar("iCropAreaMultiplier").c_str()) * yields;
 		// (on a bonus the bonus's own goal counts too, goal:BONUS_DYE's iCropArea:20 on top of the
 		// dye plantation's 10. From the original's own log, Logs/LSystem.log with the file's
 		// bEnableLogging:1: an unworked dye or silk plantation finalised eight 2x2 leaves, 32
@@ -1169,12 +1221,28 @@ namespace oc4::host
 				continue;
 			const Leaf& l = *nearest[i].second;
 			const LArtRef* art = artOf(l.node, [&](const LArtRef& r) {
-				return !r.nif.empty() && rotationFits(r, l.degrees) && (houses ? r.name == "art:building" : r.name != goalName && r.scalar("bExtraGoalOnly") != "1" && r.lists.contains("Improvement"));
+				// (a resource's own crops: the art that names the resource; the corn's has no Improvement list)
+				const auto ofThisBonus = [&] {
+					const auto it = r.lists.find("Bonus");
+					return it != r.lists.end() && std::ranges::find(it->second, name) != it->second.end();
+				};
+				return !r.nif.empty() && rotationFits(r, l.degrees) && (houses ? r.name == "art:building" :
+					r.name != goalName && r.scalar("bExtraGoalOnly") != "1" && (ofBonus ? ofThisBonus() && !r.name.starts_with("goal:") : r.lists.contains("Improvement")));
 			});
 			if (!art)
 				continue;
 			add(*art, l.x, l.y, l.degrees, l.node);
 			area += cells(l.node);
+		}
+		// (the goal's bIsPartOfBonus: the crops stand for the resource's own model)
+		// (and where the plot's yields leave no ground for crops, nothing stands there: seen in
+		// Wine, corn on bare desert, under ice and in fallout has no stalks at all, not Corn.nif's
+		// either: wine-night-treecut/tj-a.png, corn-close2.png. A piece without a model says so)
+		if (ofBonus && goal->scalar("bIsPartOfBonus") == "1")
+		{
+			if (pieces.empty())
+				pieces.emplace_back();
+			pieces.front().partOfBonus = true;
 		}
 	}
 
