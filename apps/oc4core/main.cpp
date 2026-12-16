@@ -749,8 +749,10 @@ namespace
 			const auto look = window.look();
 			ui.cameraPlotX = static_cast<int>(std::floor(look.x)); // (for Home and End with no city selected)
 			ui.cameraPlotY = static_cast<int>(std::floor(look.y));
-			const float closeness = std::clamp((cameraTop - look.distance) / (cameraTop - cameraNearest), 0.0f, 1.0f);
-			sounds.update({ look.x, look.y, look.distance, closeness, look.eyeX, look.eyeY, look.eyeZ }, era);
+			// (the original's zoom against its camera's distance: CyCamera.GetZoom and
+			// GetCurrentPosition in Wine, 0 to 1 in six steps, are within 1% of this)
+			const float zoom = std::sqrt(std::max(0.0f, look.distance - cameraNearest) * plotSize / 21754.0f);
+			sounds.update({ look.x, look.y, look.distance, zoom, look.eyeX, look.eyeY, look.eyeZ }, era);
 			std::vector<render::MapWindow::Message> lines;
 			// (none over a talk: the leader's face is where they are; the turn log keeps them)
 			if (!utility.diplomacy().active())
