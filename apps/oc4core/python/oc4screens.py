@@ -176,7 +176,7 @@ class _Widget(object):
 		self.sort = None       # tables that sort: (column, descending) the rows are shown by, or (-1, False)
 		self.selectable = False  # tables: enableSelect(True): with no row selected, the first shown has the selected look
 		self.inset = 0         # scroll panels (addScrollPanel): where what is placed in them (attach...At) starts
-		self.below = 0         # scroll panels: room under what they hold, when it overflows
+		self.below = 0         # scroll panels: room under what they hold, when it overflows, no part of their page to the scroll bar
 		self.bar = ''          # scroll panels: their scroll bar's look ('__narrow': a tool window's)
 		self.grow = 0          # panels in a vertical panel's flow: higher by this, their share of its free height
 
@@ -1656,7 +1656,7 @@ def _scrolls(w, x0, y0, x1, y1, fileId, step, out, sideways=False):
 	if down:
 		_bars[(fileId, w.name, -2)] = (x1 - _BAR, y0, x1, y1, step)
 		out.append(((fileId, w.name, -2), 'scrollbar', x1 - _BAR, y0, x1, y1, None, w.bar, u'', '', '', 0, 0, False, True, 0, None, -1, -1, -1, False,
-			-1000.0, w.seq, float(offset) / w.extent, float(high) / w.extent))
+			-1000.0, w.seq, float(offset) / (w.extent - w.below), float(high - w.below) / (w.extent - w.below)))
 	if across:
 		right = x1 - (_BAR if down else 0)
 		_bars[(fileId, w.name, -3)] = (x0, y1 - _BAR, right, y1, step)
@@ -1877,11 +1877,16 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 		style = w.style or w.pstyle
 		rowHeight = _rowHeight(style, 3)
 		heights = [rowHeight] * len(items)
+		room = 0
 		if w.wrap:
 			# (a row a line taller for each line its text wraps to, at the cell's width less its
 			# room at the sides, 4 and 4)
 			line = _textHeight(u'<font=3>Ag</font>', 4096)
-			heights = [rowHeight + max(0, _textHeight(u'<font=3>' + item[0] + u'</font>', width - 12) - line) for item in items]
+			for room in (0, _BAR):
+				# (and beside its scroll bar once it has one)
+				heights = [rowHeight + max(0, _textHeight(u'<font=3>' + item[0] + u'</font>', width - room - 12) - line) for item in items]
+				if not height or sum(heights) <= height:
+					break
 		w.extent = sum(heights)
 		_tableInner(base, x, y, width, height or w.extent, box, style, w, out)
 		_scrolls(w, x, y, x + width, y + height if height else y + w.extent, s.id, rowHeight, out)
@@ -1891,7 +1896,7 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 			if not height or (cy + rh > y and cy < y + height):
 				out.append((base + (-200 - i,), 'row', x, cy, x + width, cy + rh, box, style, u'', '', '', 0, i & 1, w.selected == i, True, 0, None,
 					-1, -1, -1, False, w.z, w.seq))
-				out.append((base + (i,), 'cell', x, cy, x + width, cy + rh, box, style, item[0], '', '', 3, item[4] | (_CELL_WRAP if w.wrap else 0),
+				out.append((base + (i,), 'cell', x, cy, x + width - room, cy + rh, box, style, item[0], '', '', 3, item[4] | (_CELL_WRAP if w.wrap else 0),
 					w.selected == i, True, 0, None, item[1], item[2], item[3], False, w.z, w.seq))
 			cy += rh
 		return
@@ -1991,7 +1996,7 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 			# 17 rows end at its list's bottom edge, with no scroll bar in the original)
 			extent = max([i[5] for i in held] + [childFlow[1] - (2 if w.vertical and childFlow[1] > top + 4 else 0)]) - top
 			hextent = max([i[4] for i in held] + [left]) - left
-			w.extent = extent + 4 + w.below if extent > height else extent
+			w.extent = extent + (w.below or 4) if extent > height else extent
 			w.hextent = hextent + 4 if hextent > width else hextent
 			_scrolls(w, x, y, x + width, y + height, s.id, _LIST_ROW, out, w.sideways)
 
@@ -2195,7 +2200,7 @@ def scrollBar(fileId, name, part, to, step):
 	if r is None or w is None:
 		return
 	if part == -2:
-		key, shown, whole = 'offset', r[3] - r[1], w.extent
+		key, shown, whole = 'offset', r[3] - r[1] - w.below, w.extent - w.below
 	else:
 		key, shown, whole = 'hoffset', r[2] - r[0], w.hextent
 	if to >= 0:

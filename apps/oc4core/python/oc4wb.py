@@ -11,7 +11,8 @@ import oc4host
 import oc4screens
 
 _gc = _cpe.CyGlobalContext()
-_GRID_BELOW = 14     # (under the last row: from the length of the scroll bar's grip in Wine)
+_GRID_BELOW = 15     # (room under the last row, the page to the scroll bar without it: the grips of four lists in
+                     # Wine, 5, 14, 18 and 23 rows, are 100, 35, 27 and 21 long)
 _COLUMNS = 7         # items to a row of a palette
 _CELL = 34           # from one to the next (Wine, wine-wb/hv-tab-buildings.png)
 _ICON = 30
@@ -424,7 +425,7 @@ _TAB_CUT = _TAB_STYLE + 'GFC_CtrlTheme_Bitmap_Control_Tab_Skin_EndCut_'
 # there, its word cut. The arrows are the theme's tab arrows (12 x 25 each, the art
 # Civ4/tab_arrows.tga 14 x 14 in their middle); an arrow with nothing more that way is grey.
 _TAB_ARROWS = ('SF_CtrlTheme_Civ4_Control_Tab_Arrow_LeftButton_Style', 'SF_CtrlTheme_Civ4_Control_Tab_Arrow_RightButton_Style')
-_TAB_END, _ARROW_INDENT, _ARROW_X, _ARROW_Y, _ARROW_H = 11, 30, (39, 26), 6, 25
+_TAB_END, _ARROW_INDENT, _ARROW_X, _ARROW_Y, _ARROW_H = 11, 30, (38, 26), 6, 25
 _TITLES = {'player': 'TXT_KEY_WB_PLAYER_MODE', 'map': 'TXT_KEY_WB_MAP_MODE', 'edit': 'TXT_KEY_WB_WORLD_BUILDER_EDIT_CONTROL'}
 _WX, _WY, _WW = 0, 0, 315   # (seen in Wine at 1600 x 900: 315 wide in player and map mode)
 # (a tab: as wide as its word and 23, the next 3 over it, so one dark line parts them; the chosen
@@ -532,9 +533,8 @@ def _panel(screen, name, x, y, w, h, style):
 def _window(screen, x, y, w, h, bar, title, tx, ty, frame=_WINDOW_FRAME, top=_WINDOW_TITLE):
 	"""A tool window: its inside and its frame under its title bar, and its title."""
 	if h > bar:
-		# (the rounded frame's glass kept inside its corners)
-		d = 0 if frame == _WINDOW_FRAME else 3
-		_panel(screen, 'OC4WBWindow', x + d, y + bar, w - 2 * d, h - bar - d, _WINDOW_INNER)
+		# (the glass inside the border's margin, GFC_Control_Border_Size_Margin of its style)
+		_panel(screen, 'OC4WBWindow', x + 12, y + bar + 8, w - 24, h - bar - 8 - (10 if frame == _WINDOW_FRAME else 15), _WINDOW_INNER)
 		_panel(screen, 'OC4WBFrame', x, y + bar, w, h - bar, frame)
 	_panel(screen, 'OC4WBTitleBar', x, y, w, bar, top)
 	if title:
@@ -571,7 +571,7 @@ def _drawTabs(screen, ctrl, strip):
 		screen.setButtonGFC(tab, u'', '', x, y + (1 if on else 0), w if cut is None else cut - x, _TAB_H, general, -1, -1, _cpe.ButtonStyles.BUTTON_STYLE_STANDARD)
 		_style(screen, tab, skin + ('Select|' if on else 'Default|') + skin.split('|')[1] + ('SelectRollover' if on else 'Rollover'))
 		word = _add('OC4WBTab%d' % i, choice)
-		screen.setText(word, 'Background', name, 1 << 2, x + w / 2, y + _TAB_WORD, -0.3, _cpe.FontTypes.GAME_FONT, general, -1, -1)
+		screen.setText(word, 'Background', name, 1 << 0, x + (_TAB_ROOM + 1) / 2, y + _TAB_WORD, -0.3, _cpe.FontTypes.GAME_FONT, general, -1, -1)
 		screen.setStyle(word, '__stone')
 		widget = screen._s.get(word)
 		if cut is not None and widget is not None:
@@ -659,13 +659,15 @@ _SPIN_INNER = '@SF_CtrlTheme_Civ4_Control_SpinBox_Edit_Style|GFC_CtrlTheme_Bitma
 _SPIN_BORDER = '@SF_CtrlTheme_Civ4_Control_SpinBox_Edit_Border_Style|GFC_CtrlTheme_Bitmap_Control_Border_Skin_Full_Default'
 _SPIN_UP = 'SF_CtrlTheme_Civ4_Control_SpinBox_UpButton_Style'
 _SPIN_DOWN = 'SF_CtrlTheme_Civ4_Control_SpinBox_DownButton_Style'
+_BUTTON_WORD = 4
 _CONTROL_H = {'label': 21, 'edit': 24, 'dropdown': 24, 'spinner': 24, 'button': 26}
 
 
 def _gapAfter(controls, n):
 	if controls[n][0] == 'label' or n + 1 >= len(controls):
 		return 0
-	return 6 if controls[n + 1][0] == 'button' else 8
+	# (a pull down: 1 less, as in the unit's window in Wine)
+	return (6 if controls[n + 1][0] == 'button' else 8) - (1 if controls[n][0] == 'dropdown' else 0)
 
 
 def _controlsHeight(controls):
@@ -690,13 +692,13 @@ def _drawEdit(screen, ctrl):
 	controls = ctrl.controls[0] if ctrl.controls else []
 	rows = [] if unit else _itemsOf(ctrl, 0)
 	nrows = len(set(item[0] for item in rows))
-	height = _EDIT_TOP + _controlsHeight(controls) + (6 + (nrows - 1) * _EDIT_ROW + _EDIT_ICON + 18 if nrows else 18) + 6
+	height = _EDIT_TOP + _controlsHeight(controls) + (6 + (nrows - 1) * _EDIT_ROW + _EDIT_ICON + 18 if nrows else 20) + 7
 	width = _EDIT_W[unit]
 	try:
 		RW, RH = screen.getXResolution(), screen.getYResolution()
 	except Exception:
 		RW, RH = 1600, 900
-	wx, wy = (RW - width) / 2, max(0, (RH - height) / 2)
+	wx, wy = (RW - width) / 2, max(0, (RH - height + 1) / 2)
 	_window(screen, wx, wy, width, height, _EDIT_TITLE_H, _text(_TITLES['edit']), 12, 0, _EDIT_FRAME, _EDIT_TITLE)
 	# (the title bar's x: the theme's close glyph, win_glyphs.tga, 15 x 16, as in Wine)
 	_glyph(screen, 'OC4WBClose', ('close',), 'CloseButton', wx + width - 15 - 12, wy + 5)
@@ -742,8 +744,13 @@ def _drawControls(screen, ctrl, controls, x, y, width):
 			screen.setStyle(name, '__bare')
 			screen.setEditBoxString(name, c[1])
 		elif kind == 'button':
-			screen.setButtonGFC(_add('OC4WBCtl%d' % k, ('call', c[2], c[3], ())), c[1], '', x - 2, y - 3, width + 4, 32, general, -1, -1,
-				_cpe.ButtonStyles.BUTTON_STYLE_STANDARD)
+			name = _add('OC4WBCtl%d' % k, ('call', c[2], c[3], ()))
+			screen.setButtonGFC(name, u'', '', x - 3, y - 2, width + 6, 32, general, -1, -1, _cpe.ButtonStyles.BUTTON_STYLE_STANDARD)
+			# (its word 26 right of the middle, in both edit windows in Wine)
+			word = _add('OC4WBCtlWord%d' % k, ('call', c[2], c[3], ()))
+			wide = int(oc4screens._textWidth(c[1], 3))
+			screen.setText(word, 'Background', c[1], 1 << 0, x + (width - wide + 1) / 2 + 26, y + _BUTTON_WORD, -0.3, _cpe.FontTypes.GAME_FONT, general, -1, -1)
+			screen.setStyle(word, '__stone')
 		elif kind == 'dropdown':
 			name = _add('OC4WBDrop%d' % k, ('drop', c[3], c[4]))
 			# (the combo box is 31 high, its stone the middle 24: the stone on this control's place)

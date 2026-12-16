@@ -1178,25 +1178,27 @@ namespace oc4::render
 			const Layer* over = i + 1 < skin.size() ? &skin[i + 1] : nullptr;
 			if (l.middle == Layer::Middle::Fill && l.fillAlpha > 0 && l.backcaps && over && over->image && over->middle == Layer::Middle::Stretch)
 			{
-				// (GFC_BITMAPSKIN_BACKCAPS_REGION: the fill behind the next layer's caps only, its
-				// middle that layer's alone: a window's glass (Civ4Theme_Window.thm, win_bg_inner.tga
-				// at the colour BG's alpha 217) lets 13 to 21% of the map through in Wine, measured on
-				// the World Builder's diplomacy window against the same view without it; filled under
-				// it too, 4%. A panel's image is opaque (FactorCombine Modulate,Source), its margin 0:
-				// as before.)
-				const float ox0 = rx0 + over->indent[0], oy0 = ry0 + over->indent[1], ox1 = rx1 - over->indent[2], oy1 = ry1 - over->indent[3];
-				const float ml = std::min(over->margin[0], (ox1 - ox0) / 2), mr = std::min(over->margin[2], (ox1 - ox0) / 2);
-				const float mt = std::min(over->margin[1], (oy1 - oy0) / 2), mb = std::min(over->margin[3], (oy1 - oy0) / 2);
+				// (GFC_BITMAPSKIN_BACKCAPS_REGION: the fill only where the next layer's picture is not: a
+				// window's glass (Civ4Theme_Window.thm, win_bg_inner.tga at the colour BG's alpha 217) lets
+				// the map through in Wine, its light top and bottom, the picture's caps, as much as its
+				// middle: 10 to 17% everywhere, measured on the World Builder's palette; filled under the
+				// caps too, 2%. A panel's image is opaque (FactorCombine Modulate,Source): as before.)
 				const float a = l.fillAlpha * alpha;
-				const float cx0 = std::max(x0, ox0 + ml), cy0 = std::max(y0, oy0 + mt), cx1 = std::min(x1, ox1 - mr), cy1 = std::min(y1, oy1 - mb);
+				const float cx0 = std::max(x0, rx0 + over->indent[0]), cy0 = std::max(y0, ry0 + over->indent[1]);
+				const float cx1 = std::min(x1, rx1 - over->indent[2]), cy1 = std::min(y1, ry1 - over->indent[3]);
 				if (cx1 <= cx0 || cy1 <= cy0)
 					o.rect(x0, y0, x1, y1, l.fill, a);
 				else
 				{
-					o.rect(x0, y0, x1, cy0, l.fill, a);
-					o.rect(x0, cy1, x1, y1, l.fill, a);
-					o.rect(x0, cy0, cx0, cy1, l.fill, a);
-					o.rect(cx1, cy0, x1, cy1, l.fill, a);
+					const auto part = [&](float px0, float py0, float px1, float py1)
+					{
+						if (px1 > px0 && py1 > py0)
+							o.rect(px0, py0, px1, py1, l.fill, a);
+					};
+					part(x0, y0, x1, cy0);
+					part(x0, cy1, x1, y1);
+					part(x0, cy0, cx0, cy1);
+					part(cx1, cy0, x1, cy1);
 				}
 			}
 			else if (l.middle == Layer::Middle::Fill && l.fillAlpha > 0)
@@ -1207,10 +1209,23 @@ namespace oc4::render
 				const float ml = std::min(l.margin[0], (x1 - x0) / 2), mr = std::min(l.margin[2], (x1 - x0) / 2);
 				const float mt = std::min(l.margin[1], (y1 - y0) / 2), mb = std::min(l.margin[3], (y1 - y0) / 2);
 				const float a = l.fillAlpha * alpha;
-				o.rect(x0, y0, x1, y0 + mt, l.fill, a);
-				o.rect(x0, y1 - mb, x1, y1, l.fill, a);
-				o.rect(x0, y0 + mt, x0 + ml, y1 - mb, l.fill, a);
-				o.rect(x1 - mr, y0 + mt, x1, y1 - mb, l.fill, a);
+				if (l.backcaps && over && over->image && !over->section[0] && !over->section[2])
+				{
+					// (GFC_BITMAPSKIN_BACKCAPS_REGION, as above: a window's border has its pictures over the
+					// top and the bottom, win_bg_TBsides.tga without its left and right, and down the sides,
+					// win_bg_LRsides.tga: only the corners are left to the fill)
+					o.rect(x0, y0, x0 + ml, y0 + mt, l.fill, a);
+					o.rect(x1 - mr, y0, x1, y0 + mt, l.fill, a);
+					o.rect(x0, y1 - mb, x0 + ml, y1, l.fill, a);
+					o.rect(x1 - mr, y1 - mb, x1, y1, l.fill, a);
+				}
+				else
+				{
+					o.rect(x0, y0, x1, y0 + mt, l.fill, a);
+					o.rect(x0, y1 - mb, x1, y1, l.fill, a);
+					o.rect(x0, y0 + mt, x0 + ml, y1 - mb, l.fill, a);
+					o.rect(x1 - mr, y0 + mt, x1, y1 - mb, l.fill, a);
+				}
 			}
 			if (const Bitmap& b = l.image)
 			{
