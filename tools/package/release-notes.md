@@ -3,6 +3,16 @@ release workflow from commit {COMMIT}. It is temporary: it comes down once the o
 publishes builds for these systems. Report problems with it at https://github.com/{REPO}/issues,
 not upstream.
 
+**New since beta.3.** Mostly effects and sound, compared with films of the original game:
+
+- Guns, cannons, explosions and fireworks: their own colours, sizes and movement. Smokestacks smoke.
+- Burning units and cities: flames in the smoke, and gone when their time is up.
+- The nuclear explosion's stalk stands out of its dust. The light over a great person's birth has its
+  beams.
+- Sounds are as loud as the original's, also by distance and zoom.
+- A unit's shadow follows the ground on a hill.
+- Messages on the screen wait while a popup or a window is open, and show while the Event Log is open.
+
 **Reporting a problem: a log.** The installed game writes no log by itself. Start it from a command
 line like this, play until the problem shows, quit, then zip the `oc4logs` folder and attach it to
 the issue with an autosave from just before (`Documents\My Games\Beyond the Sword\Saves\single\auto`,
@@ -58,9 +68,11 @@ GPL-2.0, its source at that link) install from the menu's "Load a Mod" page in b
 BUG itself is downloaded from its own site when you ask, not carried here.
 
 **Known gaps.**
-- Played before release on macOS (Apple Silicon) and Windows (from the zip, with Steam and GOG
-  copies). The Linux build passes the tests and ran on a VM without a GPU, not played.
+- Earlier betas were played on macOS (Apple Silicon) and Windows (from the zip, with Steam and GOG
+  copies); beta.2 for Linux ran on a VM without a GPU, not played. This release passed the tests; its
+  packages were not played by hand before they came out.
 - BULL-x64 has been played on macOS only.
+- beta.2's macOS package needs macOS 27.2, whatever its notes say: take this one.
 - Left out: the Custom Game layout (#161) and the PitBoss server draft (#29).
 
 Version {VERSION}.
