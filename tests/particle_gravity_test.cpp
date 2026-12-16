@@ -1,10 +1,12 @@
 // Checks the pull on a firework's star (src/render/Particles.cpp) with the numbers of the original's
 // fx_fireworks_red.nif, drawn at half its size as CIV4EffectInfos.xml has it: it rises to the plane
 // of its gravity, hangs there and falls, however many pictures a second there are (the pull only
-// just stops it, so a coarse step would let it fly past).
+// just stops it, so a coarse step would let it fly past). And the embers of a burning city
+// (fx_occupied_burning.nif): pushed about at random, they spread as far at any number of pictures.
 
 #include "render/Particles.h"
 
+#include <cmath>
 #include <cstdio>
 
 using namespace oc4;
@@ -75,6 +77,37 @@ int main()
 		}
 		check(hung > 14 && hung < 23, "hangs at the plane after 1.6 s", fps, hung);
 		check(fell > -41 && fell < -30, "has fallen after 5 s", fps, fell);
+	}
+
+	// Embers with no speed of their own, 1 s after their birth: a speed that wanders by s * sqrt(t)
+	// along each axis (s: 1.1 * 67.8 / sqrt(3)) takes them s / sqrt(3) to the sides on the average.
+	scene::Model fire;
+	scene::ParticleSystem embers = star;
+	embers.maxParticles = 4000;
+	embers.speed = 0;
+	embers.birthRate = 1e6f;
+	embers.gravity[0] = {};
+	embers.gravity[0].node = 1;
+	embers.gravity[0].turbulence = 67.8f;
+	fire.particles.push_back(embers);
+	for (const int fps : { 240, 60, 30, 15 })
+	{
+		render::Particles particles(fire, 1);
+		for (int i = 0; i <= fps; i++)
+			particles.update(fire, 1.0f / float(fps), world, visible);
+		std::vector<scene::Vertex> quads;
+		particles.quads(0, world, { 1, 0, 0 }, { 0, 0, 1 }, quads);
+		const size_t corners = quads.size() / 4000;
+		double squares = 0;
+		for (size_t i = 0; corners > 0 && i + corners <= quads.size(); i += corners)
+		{
+			Bounds box;
+			for (size_t c = 0; c < corners; c++)
+				box.add(quads[i + c].position);
+			squares += double(box.center().x) * box.center().x;
+		}
+		const float spread = corners ? float(std::sqrt(squares / 4000)) / 0.5f : 0;
+		check(spread > 22.5f && spread < 27.5f, "embers spread after 1 s", fps, spread);
 	}
 
 	if (failures == 0)
