@@ -6,19 +6,20 @@
 #   tools/mp-two-copies.sh --civ4 <Civ4> [--turns 15] [--seed 7] [--map Continents] [--size SMALL]
 #                          [--port N, else a free one] [--seconds 3600] [--build <folder>] [--out <folder>]
 #                          [--break TURN] (the counter-test: the copy who joins is changed from then on)
+#                          [--hard] (war between the two, trades, popups answered, the mouse on the move)
 #                          [--state] (each check's whole game state too: large)
 #
 # Exit 0: in sync to the last turn; 1: apart; 2: the test itself did not get that far.
 set -uo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-civ4="${CIV4:-}" turns=15 seed=7 map=Continents size=SMALL port= seconds=3600 build="$root/build/Release" out="" brk=-1 state=0
+civ4="${CIV4:-}" turns=15 seed=7 map=Continents size=SMALL port= seconds=3600 build="$root/build/Release" out="" brk=-1 state=0 hard=0
 while [[ $# -gt 0 ]]; do
 	case "$1" in
 		--civ4) civ4="$2"; shift ;; --turns) turns="$2"; shift ;; --seed) seed="$2"; shift ;;
 		--map) map="$2"; shift ;; --size) size="$2"; shift ;; --port) port="$2"; shift ;;
 		--seconds) seconds="$2"; shift ;; --build) build="$2"; shift ;; --out) out="$2"; shift ;;
-		--break) brk="$2"; shift ;; --state) state=1 ;;
-		*) sed -n '2,13p' "$0"; exit 2 ;;
+		--break) brk="$2"; shift ;; --state) state=1 ;; --hard) hard=1 ;;
+		*) sed -n '2,14p' "$0"; exit 2 ;;
 	esac
 	shift
 done
@@ -36,6 +37,8 @@ OC4_DOCUMENTS="$out/host/docs" "$exe" --civ4 "$civ4" --map "$map" --size "$size"
 copy() { # host|join seed break, then the game's options
 	local side=$1 s=$2 b=$3; shift 3
 	[[ $state == 1 ]] && export OC4_MP_STATE_DIR="$out/$side/state"
+	# (hard: '.' keys that only wait, so that the window answers each popup with its first button)
+	[[ $hard == 1 ]] && { export OC4_PLAY_HARD=1 OC4_MP_MOUSE=$s; set -- "$@" --keys "$(printf '.%.0s' {1..20000})"; }
 	OC4_DOCUMENTS="$out/$side/docs" OC4_MP_LOG="$out/$side/mp.log" OC4_PLAY_LOG2="$out/$side/orders.txt" OC4_PLAY_FACTS="$out/$side/facts.txt" OC4_PLAY_SEED=$s OC4_PLAY_BREAK=$b \
 		exec "$exe" --civ4 "$civ4" --play --view-size 640x400 --view-seconds "$seconds" --screenshot "$out/$side/shot.png" "$@" >"$out/$side/game.log" 2>&1
 }
