@@ -1707,9 +1707,10 @@ namespace
 			last = now;
 			// Not our turn: the others move, a tenth of a second of the game at a time (or one of
 			// its updates, however long), then the map is captured again.
-			// (a leader talking to the player holds them until the talk is over, as the original's)
+			// (a leader talking to the player holds them until the talk is over, as the original's; not
+			// in a multiplayer game, where every player's game waits for this one's frames)
 			if (!CvPlayerAI::getPlayerNonInl(game.getActivePlayer()).isTurnActive() && game.getGameState() != GAMESTATE_OVER &&
-				!utility.diplomacy().active())
+				(!utility.diplomacy().active() || host::Net::get().active()))
 			{
 				// (a move shown: the next update a slice after the last, the window live meanwhile)
 				if (Clock::now() >= nextShownMoveUpdate)
