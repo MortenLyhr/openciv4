@@ -1742,9 +1742,16 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		const Vec3 eye = m_inView ? m_viewEye : m_camera.eye();
 		for (auto& p : m_particleDraws)
 		{
+			// (where its particles are, six vertices each, not their sizes: the big turning puffs of
+			// the wreck's dark smoke would shift its middle over and under the lit smoke's)
 			Bounds b;
-			for (const scene::Vertex& v : p.vertices)
-				b.add(v.position);
+			for (size_t i = 0; i + 6 <= p.vertices.size(); i += 6)
+			{
+				Bounds one;
+				for (size_t k = i; k < i + 6; ++k)
+					one.add(p.vertices[k].position);
+				b.add(one.center());
+			}
 			p.distance = length(b.center() - eye);
 		}
 		std::ranges::stable_sort(m_particleDraws, std::greater<>(), &ParticleDraw::distance);
