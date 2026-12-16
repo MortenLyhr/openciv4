@@ -2,6 +2,8 @@
 // Resource/Civ4 (and Resource/Fonts, Assets/res/Fonts), and a game installed in a Wine prefix has
 // the Windows fonts it ran with in drive_c/windows/Fonts. A fake install is laid out here.
 
+#include "render/Font.h"
+#include "render/TextLayout.h"
 #include "render/Theme.h"
 
 #include <algorithm>
@@ -24,9 +26,56 @@ namespace
 			++failures;
 		}
 	}
+
+	// The widths the original gives these texts (CyInterface.determineWidth, logged in Wine): in
+	// <font=1>, 2, 3, 4, 2b, 3b and 4b, Sylfaen at 12, 14, 16 and 22 px. Only where Sylfaen is: on
+	// Windows, or in the folder named on the command line (the game's Resource/Civ4).
+	void originalWidths(const char* folder)
+	{
+		static const struct
+		{
+			const wchar_t* text;
+			int widths[7];
+		} kLogged[] = {
+			{ L"The Apostolic Palace", { 103, 121, 139, 193, 141, 159, 213 } },
+			{ L"The United Nations", { 99, 115, 131, 181, 133, 149, 199 } },
+			{ L"Diplomatic Victory", { 95, 112, 129, 176, 130, 147, 194 } },
+			{ L"U.N. Secretary General", { 119, 134, 152, 213, 156, 174, 235 } },
+			{ L"Roman Empire", { 76, 86, 99, 137, 98, 111, 149 } },
+			{ L"MMMMMMMMMM", { 110, 130, 140, 200, 140, 150, 210 } },
+			{ L"iiiiiiiiii", { 30, 40, 50, 60, 50, 60, 70 } },
+		};
+		static constexpr struct
+		{
+			float size;
+			bool bold;
+		} kFonts[] = { { 12, false }, { 14, false }, { 16, false }, { 22, false }, { 14, true }, { 16, true }, { 22, true } };
+#ifndef _WIN32
+		if (!folder)
+		{
+			std::printf("text widths: not checked (no folder with Sylfaen given)\n");
+			return;
+		}
+#endif
+		Fonts fonts;
+		if (folder)
+			fonts.addFolders({ folder });
+		for (const auto& line : kLogged)
+			for (size_t i = 0; i < std::size(kFonts); ++i)
+			{
+				const std::wstring text = line.text;
+				const std::vector<TextSpan> spans{ { 0, text.size(), TextStyle{ kFonts[i].size, kFonts[i].bold } } };
+				const float width = layOut(fonts, L"Sylfaen", text, spans, {}, 4096).width;
+				if (width != float(line.widths[i]))
+				{
+					std::printf("FAILED: \"%ls\" at %g%s is %g wide, %d in the original\n", line.text, kFonts[i].size, kFonts[i].bold ? " bold" : "", width, line.widths[i]);
+					++failures;
+				}
+			}
+	}
 }
 
-int main()
+int main(int argc, char** argv)
 {
 	const fs::path tmp = fs::temp_directory_path() / "oc4_game_fonts_test";
 	fs::remove_all(tmp);
@@ -55,6 +104,7 @@ int main()
 	check(plain.fontFolders().size() == 3, "no prefix: the game's three folders");
 
 	fs::remove_all(tmp);
+	originalWidths(argc > 1 ? argv[1] : nullptr);
 	if (failures == 0)
 		std::printf("game fonts: ok\n");
 	return failures == 0 ? 0 : 1;
