@@ -121,7 +121,7 @@ def _draw():
 	screen.addPanel('MenuTitleBar', u'', u'', True, False, 0, 0, W, 56, _cpe.PanelStyles.PANEL_STYLE_TOPBAR)
 	screen.setLabel('MenuTitle', 'Background', u'<font=4b>' + _state['title'] + u'</font>', 1 << 2, W / 2, 14, 0,
 		_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
-	screen.setLabel('MenuVersion', 'Background', u'<font=1>openciv4 - temporary menu</font>', 1 << 1, W - 12, H - 24, 0,
+	screen.setLabel('MenuVersion', 'Background', u'<font=1>' + _versionText() + u'</font>', 1 << 1, W - 12, H - 24, 0,
 		_cpe.FontTypes.SMALL_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 	{'main': _mainPage, 'new': _newPage, 'custom': _customPage, 'load': _loadPage, 'multi': _multiPage, 'mods': _modsPage, 'install': _installPage}[_state['page']](screen, W, H)
 
@@ -190,6 +190,18 @@ def _updateAvailable():
 		return _u(oc4host.update_available())
 	except Exception:
 		return u''
+
+
+def _versionText():
+	"""The main menu's corner: the release this copy is, or the plain name for a build from source."""
+	try:
+		import oc4host
+		version = _u(oc4host.installed_version())
+	except Exception:
+		version = u''
+	if version:
+		return u'OpenCiv4 ' + version
+	return u'openciv4 - temporary menu'
 
 
 def _updateNotice(screen, W, below):

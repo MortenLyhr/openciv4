@@ -57,6 +57,13 @@ namespace oc4::host
 			return PyString_FromStringAndSize(v.data(), Py_ssize_t(v.size()));
 		}
 
+		// (the version in the menu's corner; "" for a build from source)
+		PyObject* pyInstalledVersion(PyObject*, PyObject*)
+		{
+			const std::string& v = installedVersion();
+			return PyString_FromStringAndSize(v.data(), Py_ssize_t(v.size()));
+		}
+
 		PyObject* pyAllowDefaultImpl(PyObject*, PyObject*)
 		{
 			PythonHost::allowDefaultImpl();
@@ -68,6 +75,7 @@ namespace oc4::host
 			{ "source", pySource, METH_VARARGS, "source(name) -> module source" },
 			{ "allow_default_impl", pyAllowDefaultImpl, METH_NOARGS, "let the DLL run its default implementation" },
 			{ "update_available", pyUpdateAvailable, METH_NOARGS, "update_available() -> a newer release's version, or ''" },
+			{ "installed_version", pyInstalledVersion, METH_NOARGS, "installed_version() -> this copy's release version, or ''" },
 			{ nullptr, nullptr, 0, nullptr },
 		};
 

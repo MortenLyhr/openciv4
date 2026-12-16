@@ -20,4 +20,8 @@ namespace oc4::host
 	void checkForUpdateLater();
 	// The newer release's version, once found ("" until then, or when there is none).
 	std::string updateAvailable();
+
+	// This copy's own version, when it was installed or unpacked from a release; "" for a build from
+	// source. Reads the package's files only, not the network.
+	const std::string& installedVersion();
 }

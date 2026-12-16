@@ -101,4 +101,24 @@ namespace oc4::host
 		std::lock_guard lock(g_updateMutex);
 		return g_updateVersion;
 	}
+
+	const std::string& installedVersion()
+	{
+		static const std::string version = []() -> std::string {
+#ifdef OC4_HAVE_VELOPACK
+			try
+			{
+				Velopack::UpdateManager manager(std::make_unique<Velopack::GithubSource>(OC4_UPDATE_REPO, "", true));
+				// (its string may carry the C string's closing zero)
+				return manager.GetCurrentVersion().c_str();
+			}
+			catch (const std::exception&)
+			{
+				// (a build from source, not a release's copy)
+			}
+#endif
+			return {};
+		}();
+		return version;
+	}
 }
