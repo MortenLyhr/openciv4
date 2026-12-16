@@ -3,7 +3,12 @@ release workflow from commit {COMMIT}. It is temporary: it comes down once the o
 publishes builds for these systems. Report problems with it at https://github.com/{REPO}/issues,
 not upstream.
 
-**New since beta.3.** Mostly effects and sound, compared with films of the original game:
+**New since beta.4.** Two small things; the game itself is the same:
+
+- The main menu's corner shows which version you have.
+- macOS: the app no longer writes files into itself, which broke its signature.
+
+**New in beta.4.** Mostly effects and sound, compared with films of the original game:
 
 - Guns, cannons, explosions and fireworks: their own colours, sizes and movement. Smokestacks smoke.
 - Burning units and cities: flames in the smoke, and gone when their time is up.
@@ -62,6 +67,8 @@ original game does not load OpenCiv4's saves: it checks a checksum OpenCiv4 cann
 a game from OpenCiv4 to the original, save it as a WorldBuilder save; the original loads those.
 
 **Updates.** An installed copy's main menu says when a newer release is out, with Update and Restart. (`oc4core --update` does the same from the command line.)
+On macOS the first update after the installer asks for an administrator's permission: the installer
+puts the app there as the system's.
 
 **Mods.** BUG 4.4 and BULL-x64's game core (built here from https://github.com/MortenLyhr/BULL-x64,
 GPL-2.0, its source at that link) install from the menu's "Load a Mod" page in builds that have it.
@@ -69,8 +76,9 @@ BUG itself is downloaded from its own site when you ask, not carried here.
 
 **Known gaps.**
 - Earlier betas were played on macOS (Apple Silicon) and Windows (from the zip, with Steam and GOG
-  copies); beta.2 for Linux ran on a VM without a GPU, not played. This release passed the tests; its
-  packages were not played by hand before they came out.
+  copies); beta.2 for Linux ran on a VM without a GPU, not played. On macOS the update from beta.2 to
+  beta.4 was tried. This release passed the tests; its packages were not played by hand before they
+  came out.
 - BULL-x64 has been played on macOS only.
 - beta.2's macOS package needs macOS 27.2, whatever its notes say: take this one.
 - Left out: the Custom Game layout (#161) and the PitBoss server draft (#29).
