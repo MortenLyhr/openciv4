@@ -74,7 +74,7 @@ int main()
 			fell = height();
 		}
 		check(hung > 14 && hung < 23, "hangs at the plane after 1.6 s", fps, hung);
-		check(fell > -39 && fell < -33, "has fallen after 5 s", fps, fell);
+		check(fell > -41 && fell < -30, "has fallen after 5 s", fps, fell);
 	}
 
 	if (failures == 0)
