@@ -43,7 +43,7 @@ copy host $((seed * 2)) -1 --load "$out/start.CivBeyondSwordSave" --host "$port"
 copy join $((seed * 2 + 1)) "$brk" --join "127.0.0.1:$port" & join=$!
 trap 'kill -KILL $host $join 2>/dev/null' EXIT
 
-turnOf() { tail -1 "$out/$1/mp.log" 2>/dev/null | sed -n 's/.* turn \([0-9]*\) .*/\1/p'; }
+turnOf() { tail -1 "$out/$1/mp.log" 2>/dev/null | sed -n 's/.* turn \([0-9]*\) .*/\1/p' | tail -1; } # (tail may give two lines of a file that grows)
 while kill -0 $host 2>/dev/null && kill -0 $join 2>/dev/null; do
 	h=$(turnOf host) j=$(turnOf join)
 	[[ ${h:-0} -ge $turns && ${j:-0} -ge $turns ]] && break
