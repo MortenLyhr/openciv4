@@ -12,8 +12,8 @@ import oc4screens
 
 _gc = _cpe.CyGlobalContext()
 _COLUMNS = 7         # items to a row of a palette
-_CELL = 35           # from one to the next
-_ICON = 31
+_CELL = 34           # from one to the next (Wine, wine-wb/hv-tab-buildings.png)
+_ICON = 30
 _widgets = []       # the widgets drawn (deleted and drawn again each time)
 _scrolled = {}      # a palette's scroll panel: (mode, tab, panel) -> how far it was scrolled
 _drawing = [None]   # (mode, tab) of the palette being drawn

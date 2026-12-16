@@ -105,6 +105,7 @@ namespace oc4::render
 				m_sizes[size_t(i)] = m_theme.font(i).size;
 			m_tooltip = m_theme.skin("GFC_Control_StandardToolTip_Style", "GFC_CtrlTheme_Bitmap_Control_ToolTip_Skin_Inner_Default");
 			m_listBorder = m_theme.skin("", "SF_CtrlTheme_Civ4_Control_MultiList_ItemBorder_Skin");
+			m_listThinBorder = m_theme.skin("", "SF_CtrlTheme_Civ4_Control_MultiList_ItemThinBorder_Skin");
 			m_listBorderGlow = m_theme.skin("", "SF_CtrlTheme_Civ4_Control_MultiList_ItemBorderGlow_Skin");
 			m_listFill = m_theme.skin("", "SF_CtrlTheme_Civ4_Control_MultiList_ItemFill_Skin");
 			m_listFillGlow = m_theme.skin("", "SF_CtrlTheme_Civ4_Control_MultiList_ItemFillGlow_Skin");
@@ -731,6 +732,10 @@ namespace oc4::render
 						o.frame(x0 - 2, y0 - 2, x1 + 2, y1 + 2, kGlow, (0.25f + 0.15f * beat) * alpha, 5, 3);
 						o.frame(x0, y0, x1, y1, { 0.45f, 0.75f, 1.0f }, (0.75f + 0.25f * beat) * alpha, 3, 2);
 					}
+					// (the World Builder palettes' and edit window's pictures: each in the theme's thin
+					// ring over its edge, seen in Wine; the skin has the ring 2 px inside its own box)
+					if (it.hoverLight)
+						Theme::draw(o, m_listThinBorder, x0 - 2, y0 - 2, x1 + 2, y1 + 2, alpha);
 					// (a screen's picture button has no look of its own under the mouse in the
 					// original: the civics screen's big civic buttons; the main interface's keep theirs)
 					if (hot && it.hoverLight)
