@@ -994,7 +994,7 @@ namespace oc4::render
 			// selection.tga in AltCell, a selected one in Select; Table_StandardCiv_Style adds the
 			// Rollover gold; GFC_Control_Size_ListItem, 24, is the cell's height)
 			t = std::make_unique<Table>();
-			static const char* const kRow[] = { "Default", "Rollover", "Select", "SelectRollover" };
+			static const char* const kRow[] = { "Default", "Rollover", "Select", "SelectRollover", "Multiselect", "MultiselectRollover" };
 			for (size_t alt = 0; alt < 2; ++alt)
 				for (size_t i = 0; i < Table::RowCount; ++i)
 					t->row[alt][i] = m->skin(s, m->property(s, std::string("GFC_CtrlTheme_Bitmap_Control_Table_Skin_Row_") + (alt ? "Alt_" : "") + kRow[i]));
