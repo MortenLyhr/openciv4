@@ -8,6 +8,11 @@ namespace oc4::render
 {
 	namespace
 	{
+		// How much harder a gravity modifier pulls than its strength says. Measured in Wine's films: the
+		// fireworks' stars (1.59 to 1.60 in four of four: 1 % off either way and they hang too long
+		// or too short), a mining spark's fall (1.6).
+		constexpr float kGravity = 1.6f;
+
 		// A float key group at t: linear between its keys, held before the first and after the last.
 		float sample(const nif::KeyGroup<float>& g, float t)
 		{
@@ -140,35 +145,43 @@ namespace oc4::render
 			const auto nodeWorld = [&](int n) { return n >= 0 && size_t(n) < world.size() ? world[size_t(n)] : Affine{}; };
 			const Affine frame = nodeWorld(d.node), toFrame = inverse(frame);
 			// Age, pull and move the living.
+			// (a pull that weakens with the distance in steps of 1/60 s at most: the fireworks' only just
+			// stops their stars, and at 30 pictures a second every other one flew past it)
+			const bool decays = std::ranges::any_of(d.gravity, [](const auto& g) { return g.decay > 0; });
+			const int steps = decays ? std::max(1, int(std::ceil(dt * 60 - 1e-3f))) : 1;
+			const float part = dt / float(steps);
 			for (Particle& p : s.particles)
 			{
 				p.age += dt;
-				for (const auto& g : d.gravity)
+				for (int k = 0; k < steps; k++)
 				{
-					const Affine gw = nodeWorld(g.node >= 0 ? g.node : d.node);
-					const Vec3 at = d.worldSpace ? p.position : frame.point(p.position);
-					const Vec3 to = gw.translation - at;
-					Vec3 pull;
-					float away = length(to); // (how far it is from a point's pull, or from a plane's)
-					if (g.point)
-						pull = away > 1e-4f ? to * (1 / away) : Vec3{};
-					else
+					for (const auto& g : d.gravity)
 					{
-						pull = normalize(gw.vector(g.axis));
-						away = std::abs(dot(to, pull));
+						const Affine gw = nodeWorld(g.node >= 0 ? g.node : d.node);
+						const Vec3 at = d.worldSpace ? p.position : frame.point(p.position);
+						const Vec3 to = gw.translation - at;
+						Vec3 pull;
+						float away = length(to); // (how far it is from a point's pull, or from a plane's)
+						if (g.point)
+							pull = away > 1e-4f ? to * (1 / away) : Vec3{};
+						else
+						{
+							pull = normalize(gw.vector(g.axis));
+							away = std::abs(dot(to, pull));
+						}
+						// (weaker with the distance, by its decay, in the system's own units: in Wine a smokestack's
+						// smoke stands over it, and a firework's star hangs 0.6 s before it falls)
+						if (g.decay > 0)
+							pull = pull * std::exp(-g.decay * away / std::max(frame.scale, 1e-6f));
+						// (in the world: as strong as the system is scaled, like the speeds)
+						if (!d.worldSpace)
+							pull = toFrame.vector(pull);
+						else
+							pull = pull * frame.scale;
+						p.velocity = p.velocity + pull * (g.strength * kGravity * part);
 					}
-					// (weaker with the distance, by its decay: in Wine a smokestack's smoke stands over it,
-					// and a firework's sparks hang before they fall)
-					if (g.decay > 0)
-						pull = pull * std::exp(-g.decay * away);
-					// (in the world: as strong as its node is scaled, like the speeds)
-					if (!d.worldSpace)
-						pull = toFrame.vector(pull);
-					else
-						pull = pull * gw.scale;
-					p.velocity = p.velocity + pull * (g.strength * dt);
+					p.position = p.position + p.velocity * part;
 				}
-				p.position = p.position + p.velocity * dt;
 				p.spin += p.spinSpeed * dt;
 			}
 			std::erase_if(s.particles, [](const Particle& p) { return p.age >= p.life; });
