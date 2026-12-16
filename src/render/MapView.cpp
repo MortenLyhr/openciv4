@@ -5276,8 +5276,8 @@ float4 PSWater(WaterOut i) : SV_Target
 			}
 		}
 
-		// An effect shown there for its time: its animation's, else its emitters' (a looping
-		// one: a few seconds).
+		// An effect shown there for its time: its animation's, else its emitters' (a looping one:
+		// once round; in Wine the mining spark, MiningSpark.nif, 0.9 s round, sprays once).
 		void addBurst(LoadedModel* lm, const Affine& place, float rate = 1)
 		{
 			if (!lm || bursts.size() >= 48 || !showEffects)
@@ -5290,7 +5290,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			float span = lm->embedded ? lm->embedded->duration() : 0;
 			if (span <= 0)
 				for (const auto& p : lm->model.particles)
-					span = std::max(span, p.loop ? 3.0f : std::min((p.stop - p.start) / p.frequency, 10.0f));
+					span = std::max(span, p.stop > p.start ? std::min((p.stop - p.start) / p.frequency, 10.0f) : p.loop ? 3.0f : 0.0f);
 			b.until = time + std::clamp(span / b.rate, std::min(0.5f, span), 10.0f);
 			b.particles = Particles(lm->model, uint32_t(bursts.size() * 2654435761u + uint32_t(time * 1000)) | 1);
 			bursts.push_back(std::move(b));
