@@ -335,6 +335,8 @@ float4 PSMain(PSIn i, bool front : SV_IsFrontFace) : SV_Target
 			base.a = 1 - (1 - base.a) * (1 - decal.a);
 	}
 	c *= base;
+	if (flags & 2097152) // (a particle's glow map: not coloured, faded with it by its alpha)
+		c.rgb += leaderEnv.Sample(baseSampler, uvXform(baseUv, i.uv)).rgb;
 	if (flags & 262144)
 	{
 		// A unit's gloss shader (TCiv4SkinningGloss, TCiv4MechShaderGloss): the environment map
@@ -1336,7 +1338,10 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 			gpu->m_meshes.push_back(std::move(mesh));
 		}
 		for (const auto& p : model.particles)
+		{
 			gpu->m_particleTextures.push_back(p.material.baseTexture.empty() ? nullptr : texture(assets, modelLocation, p.material.baseTexture, &stats));
+			gpu->m_particleGlows.push_back(p.material.glowTexture.empty() ? nullptr : texture(assets, modelLocation, p.material.glowTexture, &stats));
+		}
 		return gpu;
 	}
 
@@ -1677,6 +1682,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 			return;
 		ParticleDraw d;
 		d.texture = system < model.m_particleTextures.size() ? model.m_particleTextures[system] : nullptr;
+		d.glow = system < model.m_particleGlows.size() ? model.m_particleGlows[system] : nullptr;
 		d.material = material;
 		d.vertices = std::move(vertices);
 		m_particleDraws.push_back(std::move(d));
@@ -1776,14 +1782,15 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 			oc.emissive = { 1, 1, 1, 1 };
 			oc.teamColor = { 1, 1, 1, 1 };
 			writeRows(Affine{}, oc.world);
-			oc.flags = (p.texture ? 1u : 0u) | (m.alphaTest ? 2u : 0u) | 512u;
+			oc.flags = (p.texture ? 1u : 0u) | (m.alphaTest ? 2u : 0u) | 512u | (p.glow ? 2097152u : 0u);
 			oc.alphaFunc = static_cast<uint32_t>(m.alphaFunc);
 			oc.alphaRef = m.alphaRef;
 			SDL_PushGPUVertexUniformData(m_cmd, 1, &oc, sizeof(oc));
 			SDL_PushGPUFragmentUniformData(m_cmd, 1, &oc, sizeof(oc));
 			if (SDL_GPUGraphicsPipeline* pl = modelPipeline(m, true); pl != m_bound)
 				SDL_BindGPUGraphicsPipeline(m_pass, m_bound = pl);
-			bindModelTextures(p.texture, nullptr, m, nullptr);
+			const GpuImage* const glow[4] = { p.glow };
+			bindModelTextures(p.texture, nullptr, m, p.glow ? glow : nullptr);
 			const SDL_GPUBufferBinding vb{ m_particleVb->buffer, 0 };
 			SDL_BindGPUVertexBuffers(m_pass, 0, &vb, 1);
 			SDL_DrawGPUPrimitives(m_pass, uint32_t(p.vertices.size()), 1, first, 0);
