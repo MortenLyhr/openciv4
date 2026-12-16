@@ -630,6 +630,17 @@ namespace oc4::scene
 						v.color = packColor(data->colors[i]);
 				}
 
+				// With the vertex colours as the source of ambient and diffuse, the alpha is theirs too and
+				// the material's is not used; without any vertex colours the material's is (Microsoft's
+				// Direct3D 9 pages "Vertex Alpha" and "Diffuse Lighting").  Seen in Wine: the beams over a
+				// great person's birth (material alpha 0.01) and the wind swirl's curls (0.05) are plain
+				// to see.
+				if (item.material.vertexColorMode == 2 && !data->colors.empty())
+				{
+					item.material.vertexAlpha = true;
+					item.material.alpha = 1;
+				}
+
 				// An environment map's gloss map on a set of coordinates of its own: a vertex carries
 				// one set, so the gloss map's are kept as what they are of the base ones (a part of
 				// the same picture: an affine map; fitted, and left alone where it is none).
