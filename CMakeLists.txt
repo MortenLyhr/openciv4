@@ -403,6 +403,13 @@ target_link_libraries(globe_bend_test PRIVATE oc4_options)
 add_test(NAME globe_bend COMMAND globe_bend_test)
 set_target_properties(globe_bend_test PROPERTIES FOLDER "tests")
 
+# (the pathfinder alone: tests/fastar stands in for the game core's big header)
+add_executable(path_reuse_test tests/path_reuse_test.cpp apps/oc4core/FAStar.cpp)
+target_include_directories(path_reuse_test PRIVATE tests/fastar apps/oc4core gamecore/CvGameCoreDLL)
+target_link_libraries(path_reuse_test PRIVATE oc4_options)
+add_test(NAME path_reuse COMMAND path_reuse_test)
+set_target_properties(path_reuse_test PROPERTIES FOLDER "tests")
+
 add_executable(theme_combine_test tests/theme_combine_test.cpp)
 target_include_directories(theme_combine_test PRIVATE src)
 target_link_libraries(theme_combine_test PRIVATE oc4_options oc4_render)
