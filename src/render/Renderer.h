@@ -117,6 +117,7 @@ namespace oc4::render
 
 		std::vector<Mesh> m_meshes;
 		std::vector<const GpuImage*> m_particleTextures; // by scene::Model::particles
+		bool m_glowsOnly = true; // no particle system of it tests or writes depth
 		RenderStats m_stats;
 	};
 
@@ -469,6 +470,7 @@ float distanceFog(float3 p)
 			const GpuImage* texture = nullptr;
 			scene::Material material;
 			std::vector<scene::Vertex> vertices;
+			bool under = false; // under the blended models
 		};
 		std::vector<ParticleDraw> m_particleDraws;
 		void flushParticles(bool blended);
