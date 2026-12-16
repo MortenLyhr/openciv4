@@ -117,6 +117,7 @@ namespace oc4::render
 
 		std::vector<Mesh> m_meshes;
 		std::vector<const GpuImage*> m_particleTextures, m_particleGlows; // by scene::Model::particles
+		bool m_glowsOnly = true; // no particle system of it tests or writes depth
 		// The model's nodes' parents and billboard modes (-1: none), if it has a billboard node.
 		std::vector<int> m_parents, m_billboards;
 		RenderStats m_stats;
@@ -473,6 +474,7 @@ float distanceFog(float3 p)
 			scene::Material material;
 			std::vector<scene::Vertex> vertices;
 			float distance = 0; // from the eye to its middle
+			bool under = false; // under the blended models, whatever its distance
 		};
 		std::vector<ParticleDraw> m_particleDraws;
 		void flushParticles(bool blended);
