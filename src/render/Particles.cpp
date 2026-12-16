@@ -235,8 +235,11 @@ namespace oc4::render
 				const Vec3 dir{ std::sin(decl) * std::cos(planar), std::sin(decl) * std::sin(planar), std::cos(decl) };
 				const float speed = d.speed + (random() - 0.5f) * d.speedVariation;
 				Particle p;
-				p.position = emitter.point(local);
-				p.velocity = normalize(emitter.vector(dir)) * (speed * emitter.scale);
+				// (the emitter's size, speed and particles are in the system's scale, not the emitter
+				// node's: the nuclear explosion's, fx_explosion_nuke.nif, emitter nodes 1, systems 0.21
+				// to 0.25; in Wine its dust stays close round the stalk)
+				p.position = emitter.translation + emitter.rotation * (local * frame.scale);
+				p.velocity = normalize(emitter.vector(dir)) * (speed * frame.scale);
 				if (!d.worldSpace)
 				{
 					p.position = toFrame.point(p.position);
@@ -245,7 +248,7 @@ namespace oc4::render
 				p.life = std::max(0.05f, d.lifeSpan + (random() - 0.5f) * d.lifeSpanVariation);
 				p.age = early;
 				p.position = p.position + p.velocity * early;
-				p.radius = std::max(0.0f, d.radius + (random() - 0.5f) * d.radiusVariation) * (d.worldSpace ? emitter.scale : 1);
+				p.radius = std::max(0.0f, d.radius + (random() - 0.5f) * d.radiusVariation) * (d.worldSpace ? frame.scale : 1);
 				if (d.spins)
 				{
 					p.spinSpeed = d.spinSpeed + (random() * 2 - 1) * d.spinSpeedVariation;

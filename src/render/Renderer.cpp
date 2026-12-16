@@ -1350,14 +1350,11 @@ float4 PSOverlay(Out p) : SV_Target
 				m_particleVb = createBuffer(SDL_GPU_BUFFERUSAGE_VERTEX, nullptr, std::max(bytes * 2, 256u * 1024));
 			upload(m_particleVb->buffer, 0, particles.data(), bytes);
 		}
-		std::ranges::stable_sort(m_deferred, std::greater<>(), &Deferred::distance);
-		for (const auto& d : m_deferred)
-			drawMesh(*d.mesh, m_deferredMaterials[d.material], m_deferredWorlds[d.world], d.teamColor, d.onGround, d.unitLight);
-		m_deferred.clear();
-		// The particles, last: unlit, their texture by their colour, without writing depth.
+		// The particles (unlit, their texture by their colour, without writing depth) and the blended
+		// models, far to near together: in Wine the nuclear explosion's stalk (a model) stands out of
+		// its dust (particles), the dust behind it hidden, some in front.
 		uint32_t first = 0;
-		for (auto& p : m_particleDraws)
-		{
+		const auto drawParticle = [&](const ParticleDraw& p) {
 			reserveSamplers(8);
 			pass();
 			scene::Material m = p.material;
@@ -1388,7 +1385,20 @@ float4 PSOverlay(Out p) : SV_Target
 			SDL_BindGPUVertexBuffers(m_pass, 0, &vb, 1);
 			SDL_DrawGPUPrimitives(m_pass, uint32_t(p.vertices.size()), 1, first, 0);
 			first += uint32_t(p.vertices.size());
+		};
+		size_t next = 0;
+		const auto drawParticlesTo = [&](float distance) {
+			while (next < m_particleDraws.size() && m_particleDraws[next].distance >= distance)
+				drawParticle(m_particleDraws[next++]);
+		};
+		std::ranges::stable_sort(m_deferred, std::greater<>(), &Deferred::distance);
+		for (const auto& d : m_deferred)
+		{
+			drawParticlesTo(d.distance);
+			drawMesh(*d.mesh, m_deferredMaterials[d.material], m_deferredWorlds[d.world], d.teamColor, d.onGround, d.unitLight);
 		}
+		m_deferred.clear();
+		drawParticlesTo(-1);
 		m_particleDraws.clear();
 	}
 
