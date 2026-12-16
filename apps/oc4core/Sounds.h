@@ -79,7 +79,9 @@ namespace oc4::host
 		struct Listener
 		{
 			float x = 0, y = 0, distance = 9;
-			float closeness = 1; // 1 at the camera's closest zoom, 0 at its farthest
+			// The camera's zoom, 0 at its closest; 1 at 22454 (the farthest on the map where the
+			// original's ambience was measured by zoom), whatever this map's farthest is.
+			float zoom = 0;
 			// Where the camera is (plot units, its height too): a sound on the map is heard from
 			// there, as the original's listener is the camera.
 			float eyeX = 0, eyeY = 0, eyeZ = 9;
