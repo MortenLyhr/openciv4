@@ -229,6 +229,9 @@ namespace oc4::scene
 				p.node = m_nodeOf.at(ref);
 				uint32_t uvSet = 0;
 				p.material = makeMaterial(ps, props, uvSet);
+				if (props.texturing && props.texturing->maps[kTexGlow])
+					if (const auto* src = m_file.get<NiSourceTexture>(props.texturing->maps[kTexGlow]->source); src && named(*src))
+						p.material.glowTexture = src->fileName;
 				p.worldSpace = ps.worldSpace;
 				if (const auto* data = m_file.get<NiPSysData>(ps.data))
 					p.maxParticles = std::clamp<size_t>(data->numVertices, 1, 2000);
