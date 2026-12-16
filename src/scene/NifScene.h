@@ -100,6 +100,9 @@ namespace oc4::scene
 		bool glossUvOwn = false;
 		float glossUv[2][3] = { { 1, 0, 0 }, { 0, 1, 0 } };
 		bool mechUnlit = false; // TCiv4MechNonShader: fixed-function stages that never take the lighting
+		// A particle system's glow map: light of its own, added to the coloured base map (the
+		// flames' light on the smoke over a burning wreck).
+		std::string glowTexture;
 		std::string decalTexture;
 		UvTransform decalUv;
 		TexClamp decalClamp = TexClamp::WrapWrap;
@@ -133,6 +136,8 @@ namespace oc4::scene
 
 		// NiVertexColorProperty: 0 ignore, 1 emissive, 2 ambient+diffuse
 		uint32_t vertexColorMode = 0;
+		// Its alpha is the vertex colours' alone, not the material's or its animation's.
+		bool vertexAlpha = false;
 		// 0: emissive only (unlit), 1: emissive + ambient + diffuse
 		uint32_t lightingMode = 1;
 
@@ -235,6 +240,17 @@ namespace oc4::scene
 			bool point = false;
 		};
 		std::vector<Gravity> gravity;
+		// Its material's alpha and emissive colour over the system's time (its NiAlphaController and
+		// NiMaterialColorController: the fireworks' glow dims, their sparks redden), one for all its
+		// particles. No keys: the material's own.
+		template <typename T> struct Track
+		{
+			nif::KeyGroup<T> keys;
+			float start = 0, stop = 0, frequency = 1;
+			bool loop = true;
+		};
+		Track<float> alpha;
+		Track<nif::Vec3> emissive;
 	};
 
 	struct Model
@@ -266,4 +282,8 @@ namespace oc4::scene
 	};
 
 	Model buildModel(const nif::File& file);
+
+	// Cuts the item's triangles in four at their edges' middles, at most `times` times over, until
+	// no edge is longer than `edge`: the same picture, with points enough to follow the terrain.
+	void subdivide(DrawItem& item, float edge, int times);
 }

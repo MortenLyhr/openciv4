@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <map>
 
 namespace oc4::scene
 {
@@ -247,6 +248,9 @@ namespace oc4::scene
 				p.node = m_nodeOf.at(ref);
 				uint32_t uvSet = 0;
 				p.material = makeMaterial(ps, props, uvSet);
+				if (props.texturing && props.texturing->maps[kTexGlow])
+					if (const auto* src = m_file.get<NiSourceTexture>(props.texturing->maps[kTexGlow]->source); src && named(*src))
+						p.material.glowTexture = src->fileName;
 				p.worldSpace = ps.worldSpace;
 				if (const auto* data = m_file.get<NiPSysData>(ps.data))
 					p.maxParticles = std::clamp<size_t>(data->numVertices, 1, 2000);
@@ -351,6 +355,37 @@ namespace oc4::scene
 					}
 					c = o->nextController;
 				}
+				// The material's controllers: its alpha's and its emissive colour's keys.
+				if (props.material)
+					for (Ref c = props.material->controller; c >= 0;)
+					{
+						const auto* o = m_file.get<NiSingleInterpController>(c);
+						if (!o)
+							break;
+						const auto timed = [&](auto& track) {
+							track.start = o->startTime, track.stop = o->stopTime;
+							track.frequency = o->frequency > 0 ? o->frequency : 1;
+							track.loop = ((o->flags >> 1) & 3) != 2; // (cycle: loop, reverse; clamp)
+						};
+						const std::string& type = m_file.typeOf(c);
+						if (type == "NiAlphaController")
+						{
+							Ref keys = o->data;
+							if (const auto* fi = m_file.get<NiFloatInterpolator>(o->interpolator))
+								keys = fi->data;
+							if (const auto* d = m_file.get<NiFloatData>(keys))
+								p.alpha.keys = d->data, timed(p.alpha);
+						}
+						else if (type == "NiMaterialColorController" && o->targetColor == 3) // (3: emissive)
+						{
+							Ref keys = o->data;
+							if (const auto* pi = m_file.get<NiPoint3Interpolator>(o->interpolator))
+								keys = pi->data;
+							if (const auto* d = m_file.get<NiPosData>(keys))
+								p.emissive.keys = d->data, timed(p.emissive);
+						}
+						c = o->nextController;
+					}
 				m_model.particles.push_back(std::move(p));
 			}
 
@@ -598,6 +633,17 @@ namespace oc4::scene
 						v.color = packColor(data->colors[i]);
 				}
 
+				// With the vertex colours as the source of ambient and diffuse, the alpha is theirs too and
+				// the material's is not used; without any vertex colours the material's is (Microsoft's
+				// Direct3D 9 pages "Vertex Alpha" and "Diffuse Lighting").  Seen in Wine: the beams over a
+				// great person's birth (material alpha 0.01) and the wind swirl's curls (0.05) are plain
+				// to see.
+				if (item.material.vertexColorMode == 2 && !data->colors.empty())
+				{
+					item.material.vertexAlpha = true;
+					item.material.alpha = 1;
+				}
+
 				// An environment map's gloss map on a set of coordinates of its own: a vertex carries
 				// one set, so the gloss map's are kept as what they are of the base ones (a part of
 				// the same picture: an affine map; fitted, and left alone where it is none).
@@ -717,5 +763,42 @@ namespace oc4::scene
 		if (!file.complete())
 			m.warnings.push_back(std::format("partial file: {}", *file.error));
 		return m;
+	}
+
+	void subdivide(DrawItem& item, float edge, int times)
+	{
+		for (; times > 0; --times)
+		{
+			float longest = 0;
+			for (size_t i = 0; i + 2 < item.indices.size(); i += 3)
+				for (int k = 0; k < 3; ++k)
+					longest = std::max(longest, length(item.vertices[item.indices[i + size_t(k)]].position - item.vertices[item.indices[i + size_t((k + 1) % 3)]].position));
+			if (longest <= edge)
+				return;
+			std::map<std::pair<uint32_t, uint32_t>, uint32_t> middles; // (one for both triangles at an edge)
+			const auto middle = [&](uint32_t a, uint32_t b) {
+				const auto [it, fresh] = middles.try_emplace(std::minmax(a, b), uint32_t(item.vertices.size()));
+				if (fresh)
+				{
+					Vertex v = item.vertices[a];
+					const Vertex& w = item.vertices[b];
+					v.position = (v.position + w.position) * 0.5f;
+					v.normal = normalize(v.normal + w.normal);
+					v.uv = { (v.uv.x + w.uv.x) * 0.5f, (v.uv.y + w.uv.y) * 0.5f };
+					item.vertices.push_back(v);
+				}
+				return it->second;
+			};
+			std::vector<uint32_t> indices;
+			indices.reserve(item.indices.size() * 4);
+			for (size_t i = 0; i + 2 < item.indices.size(); i += 3)
+			{
+				const uint32_t a = item.indices[i], b = item.indices[i + 1], c = item.indices[i + 2];
+				const uint32_t ab = middle(a, b), bc = middle(b, c), ca = middle(c, a);
+				for (const uint32_t n : { a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca })
+					indices.push_back(n);
+			}
+			item.indices = std::move(indices);
+		}
 	}
 }

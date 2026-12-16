@@ -376,7 +376,7 @@ namespace oc4::anim
 			const MaterialOverride& o = pose.materials[size_t(item.materialOwner)];
 			if (o.any)
 			{
-				if (isSet(o.alpha))
+				if (isSet(o.alpha) && !m.vertexAlpha)
 				{
 					m.alpha = o.alpha;
 					m.alphaAnimated = true;

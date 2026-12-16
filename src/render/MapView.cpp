@@ -820,7 +820,8 @@ float4 PSWater(WaterOut i) : SV_Target
 			float flight = 0, scale = 1, keysLast = -1;
 			// (how much faster than its own time it plays: its effect's fUpdateRate)
 			float rate = 1;
-			// (set off by a dying figure's death clip: gone with the clip's end, at this time)
+			// (gone at this time, its particles too: its own time's end, or that of the death clip
+			// that set it off)
 			float cut = -1;
 		};
 		std::vector<Burst> bursts;
@@ -1696,12 +1697,12 @@ float4 PSWater(WaterOut i) : SV_Target
 			lm.water = std::move(w);
 		}
 
-		LoadedModel* model(const std::string& nif, const std::string& kfm, const ButtonArt::Icon* flag = nullptr, bool medallions = false)
+		LoadedModel* model(const std::string& nif, const std::string& kfm, const ButtonArt::Icon* flag = nullptr, bool medallions = false, bool draped = false)
 		{
 			if (nif.empty())
 				return nullptr;
 			const std::string key = makeAssetKey(nif);
-			auto& slot = models[key + '|' + makeAssetKey(kfm) + (flag ? '|' + std::to_string(flag->key) : "") + (medallions ? "|m" : "")];
+			auto& slot = models[key + '|' + makeAssetKey(kfm) + (flag ? '|' + std::to_string(flag->key) : "") + (medallions ? "|m" : "") + (draped ? "|d" : "")];
 			if (slot)
 				return slot->ok ? slot.get() : nullptr;
 			slot = std::make_unique<LoadedModel>();
@@ -1713,6 +1714,11 @@ float4 PSWater(WaterOut i) : SV_Target
 					throw std::runtime_error("not found");
 				const auto file = std::make_shared<nif::File>(nif::parseFile(assets.read(*loc)));
 				lm.model = scene::buildModel(*file);
+				// (laid on the terrain, which has a height every 1/16 plot, 11 units: a point about as
+				// often)
+				if (draped)
+					for (auto& item : lm.model.items)
+						scene::subdivide(item, S() / kSub, 4);
 				// (the engine's user properties: "ATTACH:<node>:<type>" lines, the effects on nodes)
 				for (const auto& block : file->blocks)
 					if (const auto* extra = dynamic_cast<const nif::NiStringExtraData*>(block.get()))
@@ -4099,7 +4105,7 @@ float4 PSWater(WaterOut i) : SV_Target
 						}
 					}
 					if (!art.shadow.empty())
-						if ((inst.shadow = model(art.shadow, {})))
+						if ((inst.shadow = model(art.shadow, {}, nullptr, false, true)))
 						{
 							inst.shadowNode = art.shadowNode.empty() ? -1 : lm->model.findNode(art.shadowNode);
 							inst.shadowScale = art.shadowScale;
@@ -5098,7 +5104,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				e.particles.quads(i, world, right, up, quads);
 				if (!quads.empty())
 				{
-					scene::Material material = lm.model.particles[i].material;
+					scene::Material material = e.particles.material(i);
 					if (luminous)
 					{
 						// BtS blooms this effect after rendering.  Additive composition gives this
@@ -5271,8 +5277,8 @@ float4 PSWater(WaterOut i) : SV_Target
 			}
 		}
 
-		// An effect shown there for its time: its animation's, else its emitters' (a looping
-		// one: a few seconds).
+		// An effect shown there for its time: its animation's, else its emitters' (a looping one:
+		// once round; in Wine the mining spark, MiningSpark.nif, 0.9 s round, sprays once).
 		void addBurst(LoadedModel* lm, const Affine& place, float rate = 1)
 		{
 			if (!lm || bursts.size() >= 48 || !showEffects)
@@ -5285,8 +5291,13 @@ float4 PSWater(WaterOut i) : SV_Target
 			float span = lm->embedded ? lm->embedded->duration() : 0;
 			if (span <= 0)
 				for (const auto& p : lm->model.particles)
-					span = std::max(span, p.loop ? 3.0f : std::min((p.stop - p.start) / p.frequency, 10.0f));
+					span = std::max(span, p.stop > p.start ? std::min((p.stop - p.start) / p.frequency, 10.0f) : p.loop ? 3.0f : 0.0f);
 			b.until = time + std::clamp(span / b.rate, std::min(0.5f, span), 10.0f);
+			// (then gone at once, its particles too: in Wine a burning wreck 10 s after it was set
+			// off, a city's fire 3.3 s, a great person's light 2.7 s. Not one longer than 10 s: the
+			// smokestack's smoke, 13.3 s round, goes on into a second one there.)
+			if (span > 0 && span <= 10)
+				b.cut = b.until;
 			b.particles = Particles(lm->model, uint32_t(bursts.size() * 2654435761u + uint32_t(time * 1000)) | 1);
 			bursts.push_back(std::move(b));
 		}
@@ -5325,8 +5336,8 @@ float4 PSWater(WaterOut i) : SV_Target
 				{
 					const size_t before = bursts.size();
 					addBurst(effectModel(art->nif), at * placement({}, 0, art->scale > 0 ? art->scale : 1), art->rate);
-					if (bursts.size() > before)
-						bursts.back().cut = k.cut;
+					if (bursts.size() > before && k.cut >= 0)
+						bursts.back().cut = bursts.back().cut < 0 ? k.cut : std::min(bursts.back().cut, k.cut);
 				}
 			}
 		}
@@ -5461,7 +5472,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					std::vector<scene::Vertex> quads;
 					b.particles.quads(i, world, right, up, quads);
 					if (!quads.empty())
-						renderer.drawParticles(*lm.gpu, i, lm.model.particles[i].material, std::move(quads));
+						renderer.drawParticles(*lm.gpu, i, b.particles.material(i), std::move(quads));
 				}
 			}
 			std::erase_if(bursts, [&](const Burst& b) { return (b.cut >= 0 && time >= b.cut) || (time >= b.until && (b.particles.alive() == 0 || time > b.until + 20)); });
