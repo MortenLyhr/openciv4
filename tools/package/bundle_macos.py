@@ -61,6 +61,17 @@ def resolve(dep, path, search):
     return None
 
 
+def minos(path):
+    """The oldest macOS a file was built for, as numbers ((13, 3)); () when it does not say."""
+    words = run('otool', '-l', path).split()
+    for key in ('minos', 'LC_VERSION_MIN_MACOSX'):
+        if key in words:
+            i = words.index(key)
+            value = words[i + 1] if key == 'minos' else words[words.index('version', i) + 1]
+            return tuple(int(v) for v in value.split('.'))
+    return ()
+
+
 def main():
     contents = os.path.abspath(sys.argv[1])
     folder = os.path.join(contents, 'MacOS')
@@ -120,6 +131,9 @@ def main():
                 for dep in deps(p):
                     if not dep.startswith(SYSTEM) and not dep.startswith('@rpath/'):
                         sys.exit('%s still loads %s' % (p, dep))
+                # (a library built for a newer macOS than the program, as Homebrew's are, may not load on the oldest)
+                if minos(p) > minos(os.path.join(folder, 'oc4core')):
+                    sys.exit('%s is built for macOS %s, newer than oc4core' % (p, '.'.join(map(str, minos(p)))))
 
 
 if __name__ == '__main__':

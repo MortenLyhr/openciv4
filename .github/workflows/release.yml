@@ -231,13 +231,15 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.pyenv/versions/2.7.18
-          key: python-2.7.18-shared-macos-15-for-${{ env.MACOSX_DEPLOYMENT_TARGET }}-${{ runner.arch }}
+          key: python-2.7.18-shared-nointl-macos-15-for-${{ env.MACOSX_DEPLOYMENT_TARGET }}-${{ runner.arch }}
 
       - name: Build Python 2.7
         if: steps.python.outputs.cache-hit != 'true'
         run: |
           brew install pyenv
-          PYTHON_CONFIGURE_OPTS=--enable-shared pyenv install 2.7.18
+          # (without libintl: Homebrew's is built for the runner's own macOS, and the game's Python needs nothing of it)
+          PYTHON_CONFIGURE_OPTS=--enable-shared LDFLAGS=-Wl,-dead_strip_dylibs \
+            ac_cv_lib_intl_textdomain=no ac_cv_header_libintl_h=no pyenv install 2.7.18
 
       - name: Cache third-party packages
         id: deps
