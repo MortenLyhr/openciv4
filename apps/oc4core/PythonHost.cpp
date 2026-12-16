@@ -226,6 +226,7 @@ del _oc4_text_open
 		m_home = pythonHome.string();
 		Py_NoSiteFlag = 1;
 		Py_IgnoreEnvironmentFlag = 1; // a PYTHONHASHSEED or PYTHONPATH of an installed Python would change dict order or modules
+		Py_DontWriteBytecodeFlag = 1; // no .pyc files into the program's own folder: in a Mac app they break its signature
 		Py_SetPythonHome(m_home.data());
 		Py_SetProgramName(const_cast<char*>("oc4core"));
 		Py_Initialize();
