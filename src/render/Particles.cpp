@@ -179,8 +179,10 @@ namespace oc4::render
 			const bool shown = d.node < 0 || size_t(d.node) >= visible.size() || visible[size_t(d.node)];
 			// (an "on" key passed since the last step: a burst, even when "off" follows at once)
 			bool burst = false;
+			// (a clock held at its end passes none: the omen horseman's fire, off at 3.33 s as its time
+			// ends, burst there again every frame)
 			for (const auto& k : d.activeKeys.keys)
-				if (k.value && (s.last < t ? k.time > s.last && k.time <= t : k.time <= t || k.time > s.last))
+				if (k.value && (s.last <= t ? k.time > s.last && k.time <= t : k.time <= t || k.time > s.last))
 					burst = true;
 			// As many as its rate for the time it was on in this step: the rifle blast's big flash
 			// (fx_rifleblast_modern.nif, 'pss blast': 30 a second, on 0.033 to 0.100 s) makes two, not a
@@ -313,17 +315,18 @@ namespace oc4::render
 				c.b = std::min(1.0f, material.emissive.b + c.b);
 			}
 			// With the vertex colour ignored (source IGNORE) its colour is the material's own, however its
-			// colour track goes: emissive alone (lighting E), or emissive + light * diffuse, the light
-			// counted as 1 as above.  Seen in Wine: the rifle shot's star and streak
-			// (fx_rifleblast_modern.nif: emissive 0.65 0.29 0, diffuse 0, its track white) are yellow.
+			// colour track goes: emissive + light * diffuse, the light counted as 1 as above.  Seen in
+			// Wine: the rifle shot's star and streak (fx_rifleblast_modern.nif: emissive 0.65 0.29 0,
+			// diffuse 0, its track white) are yellow.  Its diffuse counts with lighting E too: the omen
+			// horseman's fire (OMEN_HORSEMAN_EFFECT.nif: emissive 0.22 0.27 0, diffuse 1 1 1) has its
+			// texture's own colours in Wine, white to orange, not yellow-green.
 			// The track's alpha is left out with its colours: in Wine the flash and its streaks stay as
 			// bright and shrink away, they do not fade.
 			if (material.vertexColorMode == 0)
 			{
-				const float light = material.lightingMode == 1 ? 1.0f : 0.0f;
-				c.r = std::min(1.0f, material.emissive.r + light * material.diffuse.r);
-				c.g = std::min(1.0f, material.emissive.g + light * material.diffuse.g);
-				c.b = std::min(1.0f, material.emissive.b + light * material.diffuse.b);
+				c.r = std::min(1.0f, material.emissive.r + material.diffuse.r);
+				c.g = std::min(1.0f, material.emissive.g + material.diffuse.g);
+				c.b = std::min(1.0f, material.emissive.b + material.diffuse.b);
 				c.a = material.alpha;
 			}
 			const uint32_t color = pack(c.r, c.g, c.b, c.a);
