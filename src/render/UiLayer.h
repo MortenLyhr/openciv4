@@ -117,7 +117,7 @@ namespace oc4::render
 
 		ButtonArt& m_art;
 		Theme& m_theme;
-		std::map<std::string, Theme::Skin, std::less<>> m_namedSkins; // panels styled "@style|property": that skin of the theme
+		std::map<std::string, std::array<Theme::Skin, 2>, std::less<>> m_namedSkins; // panels and buttons styled "@style|property|property under the mouse": those skins of the theme
 		bool m_fontsRead = false;
 		Theme::Skin m_tooltip; // the theme's (the framed help's box)
 		Theme::Skin m_hudHelp; // the main interface's help box (PANEL_STYLE_HUD_HELP: see-through)
@@ -141,14 +141,15 @@ namespace oc4::render
 		std::array<std::array<Theme::Skin, 4>, 2> m_sliderGrip;
 		// Its arrows (up, down, left, right) plain, under the mouse and pressed. The open pull
 		// down's list has the combo box's own (SF_CtrlTheme_Civ4_Control_ComboBox_Standard_Scroll_Style):
-		// look 1. Shaft: plain and pressed, up and across; grip: plain, under the mouse and pressed.
+		// look 1; a tool window's list the narrow one (SF_CtrlTheme_Civ4_Control_AltTable_Standard_
+		// Scroll_Style): look 2. Shaft: plain and pressed, up and across; grip: plain, under the mouse and pressed.
 		struct BarLook
 		{
 			std::array<std::array<Theme::Skin, 2>, 2> shaft;
 			std::array<std::array<Theme::Skin, 3>, 2> grip;
 			std::array<std::array<Theme::Skin, 3>, 4> arrow;
 		};
-		std::array<BarLook, 2> m_bar;
+		std::array<BarLook, 3> m_bar;
 		BarPart m_barPart = BarPart::None;
 		float m_barGrab = 0; // (where along the grip it was taken)
 		std::optional<MapWindow::UiClick> m_barClick;

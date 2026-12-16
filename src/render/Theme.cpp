@@ -768,6 +768,8 @@ namespace oc4::render
 				{
 					if (f.text == "GFC_BITMAPSKIN_CENTER_FIXED")
 						l.middle = Layer::Middle::Fixed;
+					else if (f.text == "GFC_BITMAPSKIN_CENTER_TILE")
+						l.middle = Layer::Middle::Tile;
 					else if (f.text == "GFC_BITMAPSKIN_CENTER_EMPTY")
 						l.middle = Layer::Middle::Empty;
 					else if (f.text == "GFC_BITMAPSKIN_CENTER_FILL")
@@ -1241,6 +1243,19 @@ namespace oc4::render
 								continue;
 							if ((i == 0 && !l.section[0]) || (j == 0 && !l.section[1]) || (i == 2 && !l.section[2]) || (j == 2 && !l.section[3]))
 								continue;
+							if (middle && l.middle == Layer::Middle::Tile)
+							{
+								// (GFC_BITMAPSKIN_CENTER_TILE: the stone, bg.tga 256 x 76, at its size)
+								const float tw = sx[2] - sx[1], th = sy[2] - sy[1];
+								for (float ty = dy[1]; th >= 1 && ty < dy[2]; ty += th)
+									for (float tx = dx[1]; tw >= 1 && tx < dx[2]; tx += tw)
+									{
+										const float pw = std::min(tw, dx[2] - tx), ph = std::min(th, dy[2] - ty);
+										o.imagePart(b.picture->key, b.picture->bgra, b.picture->width, b.picture->height, 1, tx, ty, tx + pw, ty + ph, sx[1],
+											sy[1], sx[1] + pw, sy[1] + ph, alpha);
+									}
+								continue;
+							}
 							if (dx[i + 1] > dx[i] && dy[j + 1] > dy[j] && sx[i + 1] > sx[i] && sy[j + 1] > sy[j])
 								o.imagePart(b.picture->key, b.picture->bgra, b.picture->width, b.picture->height, 1, dx[i], dy[j], dx[i + 1], dy[j + 1], sx[i],
 									sy[j], sx[i + 1], sy[j + 1], alpha);
