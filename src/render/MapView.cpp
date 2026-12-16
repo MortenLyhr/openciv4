@@ -800,6 +800,8 @@ float4 PSWater(WaterOut i) : SV_Target
 			bool projectile = false;
 			Vec3 from, to;
 			float flight = 0, scale = 1, keysLast = -1;
+			// (gone at this time, its particles too: its own time's end)
+			float cut = -1;
 		};
 		std::vector<Burst> bursts;
 		std::vector<std::function<void()>> pendingBursts; // (set off before the map came)
@@ -4323,6 +4325,11 @@ float4 PSWater(WaterOut i) : SV_Target
 				for (const auto& p : lm->model.particles)
 					span = std::max(span, p.stop > p.start ? std::min((p.stop - p.start) / p.frequency, 10.0f) : p.loop ? 3.0f : 0.0f);
 			b.until = time + std::clamp(span, std::min(0.5f, span), 10.0f);
+			// (then gone at once, its particles too: in Wine a burning wreck 10 s after it was set
+			// off, a city's fire 3.3 s. Not one longer than 10 s: the smokestack's smoke, 13.3 s
+			// round, goes on into a second one there.)
+			if (span > 0 && span <= 10)
+				b.cut = b.until;
 			b.particles = Particles(lm->model, uint32_t(bursts.size() * 2654435761u + uint32_t(time * 1000)) | 1);
 			bursts.push_back(std::move(b));
 		}
@@ -4493,7 +4500,7 @@ float4 PSWater(WaterOut i) : SV_Target
 						renderer.drawParticles(*lm.gpu, i, b.particles.material(i), std::move(quads));
 				}
 			}
-			std::erase_if(bursts, [&](const Burst& b) { return time >= b.until && (b.particles.alive() == 0 || time > b.until + 20); });
+			std::erase_if(bursts, [&](const Burst& b) { return (b.cut >= 0 && time >= b.cut) || (time >= b.until && (b.particles.alive() == 0 || time > b.until + 20)); });
 			for (const auto& [type, at] : std::exchange(explosions, {}))
 			{
 				const auto art = std::ranges::find_if(map.effects, [&](const auto& a) { return _stricmp(a.type.c_str(), type.c_str()) == 0; });
