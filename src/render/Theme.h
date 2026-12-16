@@ -52,7 +52,7 @@ namespace oc4::render
 		{
 			enum class Middle : uint8_t
 			{
-				Stretch, Fixed, Empty, Fill
+				Stretch, Fixed, Empty, Fill, Tile // (Tile: at its size, repeated)
 			};
 			Bitmap image;          // cut into nine by the margin
 			Bitmap center;         // drawn at its size in the middle (a checkbox's mark)

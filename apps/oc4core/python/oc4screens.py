@@ -121,7 +121,7 @@ class _Widget(object):
 		'bars', 'lists', 'columns', 'rows', 'headers', 'iconw', 'iconh', 'items', 'selected', 'color', 'size', 'defw', 'defh', 'points',
 		'offset', 'extent', 'picked', 'hoffset', 'hextent', 'cells', 'sort', 'inset', 'maxChars',
 		'allowed', 'minimum', 'maximum', 'value', 'upright', 'fill', 'grow', 'grid', 'helpWidget',
-		'selectable', 'hoverLight', 'wrap')
+		'selectable', 'hoverLight', 'wrap', 'below', 'bar')
 
 	def __init__(self, name, kind):
 		self.name = name
@@ -176,6 +176,8 @@ class _Widget(object):
 		self.sort = None       # tables that sort: (column, descending) the rows are shown by, or (-1, False)
 		self.selectable = False  # tables: enableSelect(True): with no row selected, the first shown has the selected look
 		self.inset = 0         # scroll panels (addScrollPanel): where what is placed in them (attach...At) starts
+		self.below = 0         # scroll panels: room under what they hold, when it overflows
+		self.bar = ''          # scroll panels: their scroll bar's look ('__narrow': a tool window's)
 		self.grow = 0          # panels in a vertical panel's flow: higher by this, their share of its free height
 
 
@@ -1653,7 +1655,7 @@ def _scrolls(w, x0, y0, x1, y1, fileId, step, out, sideways=False):
 	# (over what the widget holds: nearer than anything of its screen)
 	if down:
 		_bars[(fileId, w.name, -2)] = (x1 - _BAR, y0, x1, y1, step)
-		out.append(((fileId, w.name, -2), 'scrollbar', x1 - _BAR, y0, x1, y1, None, '', u'', '', '', 0, 0, False, True, 0, None, -1, -1, -1, False,
+		out.append(((fileId, w.name, -2), 'scrollbar', x1 - _BAR, y0, x1, y1, None, w.bar, u'', '', '', 0, 0, False, True, 0, None, -1, -1, -1, False,
 			-1000.0, w.seq, float(offset) / w.extent, float(high) / w.extent))
 	if across:
 		right = x1 - (_BAR if down else 0)
@@ -1989,7 +1991,7 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 			# 17 rows end at its list's bottom edge, with no scroll bar in the original)
 			extent = max([i[5] for i in held] + [childFlow[1] - (2 if w.vertical and childFlow[1] > top + 4 else 0)]) - top
 			hextent = max([i[4] for i in held] + [left]) - left
-			w.extent = extent + 4 if extent > height else extent
+			w.extent = extent + 4 + w.below if extent > height else extent
 			w.hextent = hextent + 4 if hextent > width else hextent
 			_scrolls(w, x, y, x + width, y + height, s.id, _LIST_ROW, out, w.sideways)
 

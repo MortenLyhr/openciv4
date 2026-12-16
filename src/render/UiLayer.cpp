@@ -145,11 +145,12 @@ namespace oc4::render
 			constexpr std::string_view bs = "GFC_CtrlTheme_Bitmap_Control_Button_Skin_";
 			const auto barSkin = [&](std::string_view style, std::string_view state) { return m_theme.skin(style, std::string(bs) + std::string(state)); };
 			constexpr std::array<std::string_view, 3> states{ "Default", "Rollover", "Press" };
-			for (size_t look = 0; look < 2; ++look)
+			for (size_t look = 0; look < 3; ++look)
 			{
 				BarLook& b = m_bar[look];
-				const std::string prefix = look == 0 ? "SF_CtrlTheme_Civ4_Control_Scroll_" : "SF_CtrlTheme_Civ4_Control_ComboBox_Standard_Scroll_";
-				const std::string_view scroll = look == 0 ? "GFC_Control_StandardScroll_Style" : "SF_CtrlTheme_Civ4_Control_ComboBox_Standard_Scroll_Style";
+				const std::string prefix = look == 0 ? "SF_CtrlTheme_Civ4_Control_Scroll_" : look == 1 ? "SF_CtrlTheme_Civ4_Control_ComboBox_Standard_Scroll_" :
+					"SF_CtrlTheme_Civ4_Control_AltTable_Standard_Scroll_";
+				const std::string scroll = look == 0 ? "GFC_Control_StandardScroll_Style" : prefix + "Style";
 				for (size_t d = 0; d < 2; ++d)
 				{
 					const std::string shaft = std::string("GFC_CtrlTheme_Bitmap_Control_Scroll_Skin_") + (d == 0 ? "VShaft_" : "HShaft_");
@@ -496,14 +497,16 @@ namespace oc4::render
 	UiLayer::BarParts UiLayer::barParts(const Item& it)
 	{
 		// (the standard bar's arrows are as long as it is wide, 16, its grip at least 16; the
-		// pull down list's arrows 22, its grip at least 7: as the original draws them)
+		// pull down list's arrows 22, its grip at least 7: as the original draws them; the narrow
+		// one's arrows 12, its grip at least 8: Button_Size_Default and VGripMinLength,
+		// Civ4Theme_Custom.thm)
 		BarParts p;
 		p.down = it.y1 - it.y0 >= it.x1 - it.x0;
 		p.a0 = p.down ? it.y0 : it.x0;
 		p.a1 = p.down ? it.y1 : it.x1;
-		const bool combo = it.style == "__combo";
-		const float length = p.a1 - p.a0, minGrip = combo ? 7.0f : 16.0f;
-		const float arrow = std::clamp((length - minGrip) / 2, 0.0f, combo ? 22.0f : (p.down ? it.x1 - it.x0 : it.y1 - it.y0));
+		const bool combo = it.style == "__combo", narrow = it.style == "__narrow";
+		const float length = p.a1 - p.a0, minGrip = combo ? 7.0f : narrow ? 8.0f : 16.0f;
+		const float arrow = std::clamp((length - minGrip) / 2, 0.0f, combo ? 22.0f : narrow ? 12.0f : (p.down ? it.x1 - it.x0 : it.y1 - it.y0));
 		p.t0 = p.a0 + arrow;
 		p.t1 = p.a1 - arrow;
 		const float track = p.t1 - p.t0, shown = std::clamp(it.barPercent, 0.0f, 1.0f);
@@ -665,6 +668,27 @@ namespace oc4::render
 				else
 					o.richText(text, x0, y, size, bold, c, alpha);
 			};
+			// (a skin of the theme by its style and property, "@style|property": the engine's own
+			// controls the scripts do not draw, as the WorldBuilder's tool window and its tabs; with a
+			// third part, the property of its look under the mouse, its word over it included)
+			const auto namedSkin = [&] {
+				auto at = m_namedSkins.find(it.style);
+				if (at == m_namedSkins.end() && m_theme.loaded())
+				{
+					std::array<Theme::Skin, 2> skins;
+					const std::string_view name = it.style;
+					const size_t bar = name.find('|'), second = bar == std::string_view::npos ? bar : name.find('|', bar + 1);
+					if (bar != std::string_view::npos)
+						skins[0] = m_theme.skin(name.substr(1, bar - 1), name.substr(bar + 1, second == std::string_view::npos ? second : second - bar - 1));
+					if (second != std::string_view::npos)
+						skins[1] = m_theme.skin(name.substr(1, bar - 1), name.substr(second + 1));
+					at = m_namedSkins.emplace(it.style, std::move(skins)).first;
+				}
+				if (at == m_namedSkins.end())
+					return;
+				const bool lit = !at->second[1].empty() && (hot || (m_hover >= 0 && m_items[size_t(m_hover)].style == "__stone" && inside(it, m_mouseX, m_mouseY)));
+				Theme::draw(o, at->second[lit ? 1 : 0], x0, y0, x1, y1, it.alpha);
+			};
 			switch (it.kind)
 			{
 			case Kind::Panel:
@@ -686,19 +710,7 @@ namespace oc4::render
 					break;
 				}
 				if (it.style.starts_with('@'))
-				{
-					// (a skin of the theme by its style and property, "@style|property": the engine's own
-					// controls the scripts do not draw, as the WorldBuilder's tool window and its tabs)
-					auto at = m_namedSkins.find(it.style);
-					if (at == m_namedSkins.end() && m_theme.loaded())
-					{
-						const size_t bar = it.style.find('|');
-						at = m_namedSkins.emplace(it.style, bar == std::string::npos ? Theme::Skin{} :
-							m_theme.skin(std::string_view(it.style).substr(1, bar - 1), std::string_view(it.style).substr(bar + 1))).first;
-					}
-					if (at != m_namedSkins.end())
-						Theme::draw(o, at->second, x0, y0, x1, y1, it.alpha);
-				}
+					namedSkin();
 				else if (const Theme::Panel* p = themedPanel(it))
 				{
 					// (in the script's colour, setPanelColor, where the theme tints it by its own)
@@ -754,6 +766,11 @@ namespace oc4::render
 			case Kind::Dropdown:
 			case Kind::Edit:
 			{
+				if (it.style.starts_with('@'))
+				{
+					namedSkin();
+					break;
+				}
 				const bool themed = it.kind == Kind::Button && themedButton(o, it, int(i), hot, it.state);
 				// (a pull down in the theme's look: its box, and its button at the right)
 				const bool combo = it.kind == Kind::Dropdown && !m_comboBox[0].empty() && w > 30;
@@ -864,6 +881,17 @@ namespace oc4::render
 				// word on its light stone, as Wine shows the Event Log's)
 				if (it.style == "__noshadow")
 					o.setShadow({ 0, 0, 0 }, 0);
+				// ("__stone": the theme's AltText with its light AltTextShadow at half, the words on a
+				// window's title bar and on tabs (Civ4Theme_Window.thm, Civ4Theme_Tab.thm), the same under
+				// the mouse)
+				if (it.style == "__stone")
+				{
+					o.setShadow(m_theme.colour("SF_CtrlTheme_Civ4_Control_Color_AltTextShadow", Color{ 1.0f, 227 / 255.0f, 200 / 255.0f }), 0.5f);
+					label(y0, it.kind == Kind::Text ? m_sizes[3] : fontSize(it.font), it.kind != Kind::Text && fontBold(it.font),
+						m_theme.colour("SF_CtrlTheme_Civ4_Control_Color_AltText", Color{ 64 / 255.0f, 40 / 255.0f, 38 / 255.0f }));
+					o.resetShadow();
+					break;
+				}
 				label(y0, it.kind == Kind::Text ? m_sizes[3] : fontSize(it.font), it.kind != Kind::Text && fontBold(it.font),
 					it.kind == Kind::Text && it.interactive && hot ? kHot : kText);
 				if (it.style == "__noshadow")
@@ -1085,7 +1113,7 @@ namespace oc4::render
 				// with a light grip); pressed, held or under the mouse as the mouse has them.
 				const BarParts p = barParts(it);
 				const size_t d = p.down ? 0 : 1;
-				const BarLook& look = m_bar[it.style == "__combo" ? 1 : 0];
+				const BarLook& look = m_bar[it.style == "__combo" ? 1 : it.style == "__narrow" ? 2 : 0];
 				const bool held = int(i) == m_pressed && barHeld();
 				const BarPart under = hot && !barHeld() ? barPartAt(it, m_mouseX, m_mouseY) : BarPart::None;
 				const auto along = [&](float a, float b, float& rx0, float& ry0, float& rx1, float& ry1) {
