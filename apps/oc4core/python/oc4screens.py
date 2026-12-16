@@ -1235,6 +1235,10 @@ class CyGInterfaceScreen(object):
 		if w is None or w.rows is None or not 0 <= int(iRow) < len(w.rows):
 			return
 		w.rows[int(iRow)][int(iColumn)] = (_text(text), _str(szIcon), _int(eWidgetType), _int(iData1), _int(iData2), _int(iJustify, _FONT_LEFT))
+		# (a cell written into a sorted table: it is not sorted any more, its header's arrow gone, as
+		# in the original: its Domestic Advisor's rows are back in the cities' order after a build click)
+		if w.sort is not None and w.sort[0] >= 0:
+			w.sort = (-1, False)
 		_changed()
 
 	def setTableInt(self, szName, iColumn, iRow, text, szIcon='', eWidgetType=-1, iData1=-1, iData2=-1, iJustify=_FONT_LEFT):
@@ -1512,9 +1516,10 @@ class CyGInterfaceScreen(object):
 
 	def updateAppropriateCitySelection(self, szName='', iNumRows=0, iColumn=1):
 		"""The interface's selected cities become the cities of the table's selected rows (a row's
-		city: its WIDGET_ZOOM_CITY cell, else the city named in that column)."""
+		city: its WIDGET_ZOOM_CITY cell, else the city named in that column), none with no row
+		selected (seen in Wine: the advisor opened, or its last row taken out with Ctrl)."""
 		w = self._s.get(szName)
-		if w is None or w.rows is None or not w.picked:
+		if w is None or w.rows is None:
 			return
 		game = _cpe.CyGame()
 		player = _cpe.CyGlobalContext().getPlayer(game.getActivePlayer())
@@ -1538,7 +1543,11 @@ class CyGInterfaceScreen(object):
 					(loop, it) = player.nextCity(it, False)
 			if city is not None and not city.isNone():
 				cities.append((city.getOwner(), city.getID()))
-		if not cities or tuple(cities) == _citySelection[0] and all(oc4host.ui_city_selected(o, i) for o, i in cities):
+		if not cities:
+			_citySelection[0] = ()
+			oc4host.ui_clear_cities()
+			return
+		if tuple(cities) == _citySelection[0] and all(oc4host.ui_city_selected(o, i) for o, i in cities):
 			return
 		_citySelection[0] = tuple(cities)
 		oc4host.ui_clear_cities()
@@ -1881,21 +1890,18 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 		w.extent = len(w.rows) * rowHeight
 		_scrolls(w, x, top, x + width, y + height if height else top + w.extent, s.id, rowHeight, out)
 		cy = top - w.offset
-		order = range(len(w.rows))
-		if w.sort is not None and w.sort[0] >= 0:
-			column = w.sort[0]
-			order.sort(key=lambda ri: _sortKey(w.rows[ri].get(column)), reverse=w.sort[1])
-		for at, ri in enumerate(order):
-			r = w.rows[ri]
+		for ri, r in enumerate(w.rows):
 			if height and (cy + rowHeight <= top or cy >= y + height):
 				cy += rowHeight
 				continue
 			# (the row's look under its cells: every other one the theme's Alt_, selected; as wide
 			# as its columns, as in the original: BUG's domestic advisor's rows end with its last)
-			# (a table one selects rows of shows its first row selected while none is, as the original's
-			# GTable its current row: BUG's Domestic Advisor opens with its first city lit)
-			lit = ri in w.picked or (w.selectable and not w.picked and at == 0)
-			out.append((base + (-200 - ri,), 'row', x, cy, x + (sum(c[1] for c in w.columns) or width), cy + rowHeight, body, style, u'', '', '', 0, at & 1, lit, True, 0, None,
+			# (a table one selects rows of has a current row, the last one clicked and the first before
+			# that, always in the theme's Select, whether it is selected or not; the other selected
+			# rows are in its fainter Multiselect: seen in Wine, the colours from Civ4Theme_Common.thm)
+			current = w.selectable and ri == max(w.selected, 0)
+			lit = current or ri in w.picked
+			out.append((base + (-200 - ri,), 'row', x, cy, x + (sum(c[1] for c in w.columns) or width), cy + rowHeight, body, style, u'', '', '', 0, ri & 1 | (4 if lit and w.selectable and not current else 0), lit, True, 0, None,
 				-1, -1, -1, False, w.z, w.seq))
 			cx = x
 			for ci, c in enumerate(w.columns):
@@ -2384,12 +2390,25 @@ def sortBy(fileId, name, part):
 		return
 	column = -100 - int(part)
 	w.sort = (column, not w.sort[1]) if w.sort[0] == column else (column, False)
+	# (the rows themselves change places, so the scripts' row numbers are the places shown; what is
+	# selected stays by its place, and the current row goes along with its cells and is selected
+	# there too: the original's, from its own isRowSelected and getTableText in Wine)
+	order = range(len(w.rows))
+	order.sort(key=lambda ri: _sortKey(w.rows[ri].get(column)), reverse=w.sort[1])
+	w.rows = [w.rows[ri] for ri in order]
+	if w.cells:
+		w.cells = dict(((order.index(ri), ci), name) for (ri, ci), name in w.cells.items() if ri < len(order))
+	if w.selectable and order:
+		w.selected = order.index(min(max(w.selected, 0), len(order) - 1))
+		w.picked = frozenset(w.picked | set([w.selected]))
 	_changed()
 
 
 def rowClicked(fileId, name, part, shift, ctrl):
-	"""A click on a row of a table or a list box selects it (a table's: Ctrl adds or takes it,
-	Shift a range); the (row, column) the script hears of, or None."""
+	"""A click on a row of a table or a list box selects it (a table's: Ctrl adds or takes it; Shift,
+	with or without Ctrl, gives the rows from the current one to it the current one's state, the
+	others staying as they are: seen in Wine, testgames/shots/adv-select); the (row, column) the
+	script hears of, or None."""
 	s = _screens.get(int(fileId))
 	w = s.get(name) if s is not None else None
 	if w is None:
@@ -2397,14 +2416,15 @@ def rowClicked(fileId, name, part, shift, ctrl):
 	part = int(part)
 	if w.kind == 'table':
 		row, column = part >> 8, part & 0xFF
-		if ctrl:
-			picked = set(w.picked) ^ set([row])
-		elif shift and w.selected >= 0:
-			picked = set(range(min(row, w.selected), max(row, w.selected) + 1))
+		current = max(w.selected, 0)
+		if shift:
+			between = set(range(min(row, current), max(row, current) + 1))
+			picked = w.picked | between if current in w.picked else w.picked - between
+		elif ctrl:
+			picked = w.picked ^ set([row])
 		else:
 			picked = set([row])
-		if not shift:
-			w.selected = row
+		w.selected = row
 		_set(w, 'picked', frozenset(picked))
 		return (row, column)
 	if w.kind == 'listbox':

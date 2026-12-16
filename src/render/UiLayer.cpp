@@ -1021,7 +1021,7 @@ namespace oc4::render
 			{
 				// A table's or list box's row: the theme's skin for it (Civ4Theme_Table.thm's .Row):
 				// every other one Alt_, under the mouse Rollover (the whole row, whichever of its
-				// cells is), selected Select.
+				// cells is), selected Select, or Multiselect for one that is not the table's current row.
 				if (it.flags & 2)
 				{
 					// (the table's own background, under its rows: the theme's inner skin)
@@ -1040,7 +1040,8 @@ namespace oc4::render
 				if (const Theme::Table* t = m_theme.loaded() ? m_theme.table(it.style) : nullptr)
 				{
 					using R = Theme::Table::Row;
-					Theme::draw(o, t->row[alt][it.state ? (over ? R::SelectRollover : R::Select) : over ? R::Rollover : R::Default], x0, y0, x1, y1, alpha);
+					Theme::draw(o, t->row[alt][it.state ? (it.flags & 4 ? (over ? R::MultiselectRollover : R::Multiselect) : over ? R::SelectRollover : R::Select)
+						: over ? R::Rollover : R::Default], x0, y0, x1, y1, alpha);
 				}
 				else if (it.state || over)
 					o.rect(x0, y0, x1, y1, { 0.25f, 0.3f, 0.42f }, it.state ? 0.7f : 0.4f, 0);

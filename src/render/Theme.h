@@ -138,7 +138,7 @@ namespace oc4::render
 		{
 			enum Row : uint8_t
 			{
-				Default, Rollover, Select, SelectRollover, RowCount
+				Default, Rollover, Select, SelectRollover, Multiselect, MultiselectRollover, RowCount
 			};
 			std::array<std::array<Skin, RowCount>, 2> row; // [alt][state]
 			Skin inner; // its background (none with Flag_NoInnerFill: the Empty styles)
