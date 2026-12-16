@@ -1,5 +1,5 @@
 # For tools/mp-two-copies.sh: plays this copy's own player, as OC4_MP_CHECK_SCRIPT (run at every
-# check, every 30 frames, between frames). Every order goes the way the interface sends it (a
+# check, every 31 frames, between frames). Every order goes the way the interface sends it (a
 # selection's or CyMessageControl's net message), so it reaches the games in the host's frames:
 # each copy decides for its own player only, and only the frames can make the games the same.
 #
@@ -8,8 +8,8 @@
 # OC4_PLAY_BREAK  a turn: from it on this copy gets 1 gold a check, behind the others' backs (the
 #                 counter-test: the checksums must part)
 # OC4_PLAY_FACTS  a file for what the game is at each check: every player's gold, power, research,
-#                 cities and units. (The game's own checksum looks at a quarter of its subjects by
-#                 the turn slice, and a check each 30 frames always meets the same two quarters.)
+#                 cities and units. (The game's own checksum looks at one of four parts at each
+#                 check, so it may notice a difference some checks later than these do.)
 # OC4_PLAY_LOG2   a file for what was ordered
 import os, sys
 import random as _random
