@@ -124,6 +124,7 @@ namespace oc4::render
 		// A multi list's button (the unit's actions, the city's builds): the theme's MultiList_Item
 		// skins over its picture: its ring (HUDBorder), the glow under the mouse (added), its fill
 		// when pressed, darker when disabled, and the glow round a pulsing one.
+		Theme::Skin m_listThinBorder; // round the World Builder palettes' pictures
 		Theme::Skin m_listBorder, m_listBorderGlow, m_listFill, m_listFillGlow, m_listDisable;
 		Theme::Skin m_listPress, m_pulseInside, m_pulseDeep, m_pulseLight, m_pulseHalo;
 		void drawListButton(Overlay& o, const Item& it, bool hot, bool pressed, double clock);
