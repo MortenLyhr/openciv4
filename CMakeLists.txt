@@ -403,6 +403,12 @@ target_link_libraries(globe_bend_test PRIVATE oc4_options)
 add_test(NAME globe_bend COMMAND globe_bend_test)
 set_target_properties(globe_bend_test PROPERTIES FOLDER "tests")
 
+add_executable(particle_gravity_test tests/particle_gravity_test.cpp src/render/Particles.cpp)
+target_include_directories(particle_gravity_test PRIVATE src)
+target_link_libraries(particle_gravity_test PRIVATE oc4_options)
+add_test(NAME particle_gravity COMMAND particle_gravity_test)
+set_target_properties(particle_gravity_test PROPERTIES FOLDER "tests")
+
 add_executable(theme_combine_test tests/theme_combine_test.cpp)
 target_include_directories(theme_combine_test PRIVATE src)
 target_link_libraries(theme_combine_test PRIVATE oc4_options oc4_render)
