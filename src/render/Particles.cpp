@@ -145,10 +145,11 @@ namespace oc4::render
 			const auto nodeWorld = [&](int n) { return n >= 0 && size_t(n) < world.size() ? world[size_t(n)] : Affine{}; };
 			const Affine frame = nodeWorld(d.node), toFrame = inverse(frame);
 			// Age, pull and move the living.
-			// (a pull that weakens with the distance in steps of 1/60 s at most: the fireworks' only just
-			// stops their stars, and at 30 pictures a second every other one flew past it)
+			// (a pull that weakens with the distance in steps of 1/240 s at most: the fireworks' only
+			// just stops their stars; at 30 pictures a second nearly every other one flew past it, and
+			// coarser steps let a burst's stars fall apart, their sparks no longer in rows)
 			const bool decays = std::ranges::any_of(d.gravity, [](const auto& g) { return g.decay > 0; });
-			const int steps = decays ? std::max(1, int(std::ceil(dt * 60 - 1e-3f))) : 1;
+			const int steps = decays ? std::max(1, int(std::ceil(dt * 240 - 1e-3f))) : 1;
 			const float part = dt / float(steps);
 			for (Particle& p : s.particles)
 			{
