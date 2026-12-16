@@ -820,7 +820,8 @@ float4 PSWater(WaterOut i) : SV_Target
 			float flight = 0, scale = 1, keysLast = -1;
 			// (how much faster than its own time it plays: its effect's fUpdateRate)
 			float rate = 1;
-			// (set off by a dying figure's death clip: gone with the clip's end, at this time)
+			// (gone at this time, its particles too: its own time's end, or that of the death clip
+			// that set it off)
 			float cut = -1;
 		};
 		std::vector<Burst> bursts;
@@ -5292,6 +5293,11 @@ float4 PSWater(WaterOut i) : SV_Target
 				for (const auto& p : lm->model.particles)
 					span = std::max(span, p.stop > p.start ? std::min((p.stop - p.start) / p.frequency, 10.0f) : p.loop ? 3.0f : 0.0f);
 			b.until = time + std::clamp(span / b.rate, std::min(0.5f, span), 10.0f);
+			// (then gone at once, its particles too: in Wine a burning wreck 10 s after it was set
+			// off, a city's fire 3.3 s, a great person's light 2.7 s. Not one longer than 10 s: the
+			// smokestack's smoke, 13.3 s round, goes on into a second one there.)
+			if (span > 0 && span <= 10)
+				b.cut = b.until;
 			b.particles = Particles(lm->model, uint32_t(bursts.size() * 2654435761u + uint32_t(time * 1000)) | 1);
 			bursts.push_back(std::move(b));
 		}
@@ -5330,8 +5336,8 @@ float4 PSWater(WaterOut i) : SV_Target
 				{
 					const size_t before = bursts.size();
 					addBurst(effectModel(art->nif), at * placement({}, 0, art->scale > 0 ? art->scale : 1), art->rate);
-					if (bursts.size() > before)
-						bursts.back().cut = k.cut;
+					if (bursts.size() > before && k.cut >= 0)
+						bursts.back().cut = bursts.back().cut < 0 ? k.cut : std::min(bursts.back().cut, k.cut);
 				}
 			}
 		}
