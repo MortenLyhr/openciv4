@@ -1794,17 +1794,26 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		for (size_t k = 0; k < m_particleDraws.size(); ++k)
 			if (!m_particleDraws[k].material.zTest && !m_particleDraws[k].material.zWrite)
 				drawParticle(m_particleDraws[k], firsts[k]);
+		// The other particles (unlit, their texture by their colour, without writing depth) and the
+		// blended models, far to near together: in Wine the nuclear explosion's stalk (a model) stands
+		// out of its dust (particles), the dust behind it hidden, some in front.
+		size_t k = 0;
+		const auto drawParticlesTo = [&](float distance) {
+			for (; k < m_particleDraws.size() && m_particleDraws[k].distance >= distance; ++k)
+				if (m_particleDraws[k].material.zTest || m_particleDraws[k].material.zWrite)
+					drawParticle(m_particleDraws[k], firsts[k]);
+		};
 		if (blended)
 		{
 			std::ranges::stable_sort(m_deferred, std::greater<>(), &Deferred::distance);
 			for (const auto& d : m_deferred)
+			{
+				drawParticlesTo(d.distance);
 				drawMesh(*d.mesh, m_deferredMaterials[d.material], m_deferredWorlds[d.world], d.teamColor, d.onGround, d.unitLight);
+			}
 			m_deferred.clear();
 		}
-		// The other particles, last: unlit, their texture by their colour, without writing depth.
-		for (size_t k = 0; k < m_particleDraws.size(); ++k)
-			if (m_particleDraws[k].material.zTest || m_particleDraws[k].material.zWrite)
-				drawParticle(m_particleDraws[k], firsts[k]);
+		drawParticlesTo(-1);
 		m_particleDraws.clear();
 	}
 
