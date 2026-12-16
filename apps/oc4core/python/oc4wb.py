@@ -327,8 +327,10 @@ def _items(ctrl):
 		elif plot.isCity():
 			city = plot.getPlotCity()
 			if tab == 1:
+				# (the free ones too: CvWorldBuilderScreen.getNumBuilding, which the original asks
+				# through CvScreensInterface.WorldBuilderHasBuilding)
 				for i in range(gc.getNumBuildingInfos()):
-					out.append((0, i, gc.getBuildingInfo(i).getButton(), gc.getBuildingInfo(i).getDescription(), city.getNumRealBuilding(i) > 0, (W.WIDGET_PEDIA_JUMP_TO_BUILDING, i)))
+					out.append((0, i, gc.getBuildingInfo(i).getButton(), gc.getBuildingInfo(i).getDescription(), city.getNumBuilding(i) > 0, (W.WIDGET_PEDIA_JUMP_TO_BUILDING, i)))
 			elif tab == 0:
 				# (under the city's data, a row each: its religions, its holy cities, its
 				# corporations, its headquarters)
@@ -539,10 +541,9 @@ def _item(screen, ctrl, item, k, parent, cx, cy):
 	# chosen in the player mode's Units, testgames/shots/wine-wb/pl-settler-chosen.png)
 	# Until one is chosen, none is framed (Wine, wb-open.png: the script's index starts at the
 	# first item, but the original frames nothing).
-	known = item[4] and ctrl.kind != 'edit' and ((ctrl.kind == 'player' and ctrl.active == 2) or (ctrl.kind, ctrl.active) in _picked)
-	if item[4] and not known and ctrl.kind == 'edit':
-		screen.attachPanelAt(parent, _add('OC4WBSel%d' % k), u'', u'', False, False, _cpe.PanelStyles.PANEL_STYLE_HUD_HELP, cx - 2, cy - 2, _CELL - 1, _CELL - 1,
-			general, -1, -1)
+	# The edit window frames what the unit or the city has (its promotions, buildings, religions,
+	# corporations) the same way: not seen in our Wine pictures, taken from the known techs' frame.
+	known = item[4] and (ctrl.kind == 'edit' or (ctrl.kind == 'player' and ctrl.active == 2) or (ctrl.kind, ctrl.active) in _picked)
 	name = 'OC4WBItem%d' % k
 	if known and item[2]:
 		screen.addCheckBoxGFCAt(parent, _add(name, ('item', ctrl, item)), item[2], _art('BUTTON_HILITE_SQUARE'), cx, cy, _ICON, _ICON, general, -1, -1,
