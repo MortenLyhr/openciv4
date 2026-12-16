@@ -45,7 +45,6 @@ _CLOSE_STYLE = 'SF_CtrlTheme_Civ4_Control_TitleBar_Standard_CloseButton_Normal_S
 _TAB_SKIN = '@GFC_CtrlTheme_Bitmap_Control_Tab_SkinStyle_Top_Begin_BaseLevel_Single|GFC_CtrlTheme_Bitmap_Control_Tab_Skin_Full_'
 _TAB_BASELINE = '@GFC_CtrlTheme_Bitmap_Control_Tab_SkinStyle_Top_Begin_BaseLevel_Single|GFC_CtrlTheme_Bitmap_Control_Tab_Skin_Baseline_Default'
 _FONT = u'<font=3>'
-_DARK = u'<color=65,40,38>' # (the tabs' words: their darkest in Wine's picture, with no shadow)
 
 # The tabs, their words (CIV4GameText's) and the messages each lists, by the game core's
 # MessageTypes: chat, combat and quest messages in their own tabs, the rest in the first. (Not in
@@ -123,8 +122,10 @@ def refresh():
 	screen.setCloseOnEscape(True)
 	x0, y0, w, h = _WINDOW
 	# (the frame from the window's top, its upper edge under the title bar, as in Wine)
-	for name, top, style in (('TurnLogBack', _TITLE_H, _WINDOW_INNER), ('TurnLogFrame', 0, _WINDOW_FRAME), ('TurnLogTitleBar', None, _WINDOW_TITLE)):
-		screen.addPanel(name, u'', u'', True, False, x0, y0 + (top or 0), w, _TITLE_H if top is None else h - top, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	# (and the glass inside the border's margin, 12, 13, 12 and 15: GFC_Control_Border_Size_Margin of its style)
+	for name, side, top, height, style in (('TurnLogBack', 12, _TITLE_H, h - _TITLE_H - 15, _WINDOW_INNER), ('TurnLogFrame', 0, 0, h, _WINDOW_FRAME),
+			('TurnLogTitleBar', 0, 0, _TITLE_H, _WINDOW_TITLE)):
+		screen.addPanel(name, u'', u'', True, False, x0 + side, y0 + top, w - 2 * side, height, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 		screen.setStyle(name, style)
 	screen.setButtonGFC('TurnLogClose', u'', '', x0 + w - 15 - 9, y0 + 5, 15, 16, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1,
 		_cpe.ButtonStyles.BUTTON_STYLE_STANDARD)
@@ -138,9 +139,9 @@ def refresh():
 		back = 'TurnLogTabBack%d' % i
 		screen.addPanel(back, u'', u'', True, False, cx, ty, tw, _TAB_HEIGHT, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 		screen.setStyle(back, _TAB_SKIN + ('Select' if i == tab else 'Default'))
-		screen.setText('TurnLogTab%d' % i, 'Background', _FONT + _DARK + label + u'</color></font>', 1 << 2, cx + tw / 2, ty + 5, 0,
+		screen.setText('TurnLogTab%d' % i, 'Background', _FONT + label + u'</font>', 1 << 2, cx + tw / 2, ty + 5, 0,
 			_cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
-		screen.setStyle('TurnLogTab%d' % i, '__noshadow')
+		screen.setStyle('TurnLogTab%d' % i, '__stone')
 		cx += tw - 2
 	screen.addPanel('TurnLogTabBaseline', u'', u'', True, False, _BASELINE[0], _BASELINE[1], _BASELINE[2], _BASELINE[3], _cpe.PanelStyles.PANEL_STYLE_MAIN)
 	screen.setStyle('TurnLogTabBaseline', _TAB_BASELINE)

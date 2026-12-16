@@ -1730,18 +1730,20 @@ def relayout():
 	x0, y0 = (RW - w) / 2, max(0, (RH - h) / 2)
 	# (the window as the original's: the theme's standard window under its title bar, the title on
 	# the bar at the left, the tabs under it as wide as their words, then the tab's form)
-	for name, top, height, style in (('OptBack', _TITLE_H, h - _TITLE_H, _WINDOW_INNER), ('OptFrame', _TITLE_H, h - _TITLE_H, _WINDOW_FRAME),
-			('OptTitleBar', 0, _TITLE_H, _WINDOW_TITLE)):
-		screen.addPanel(name, u'', u'', True, False, x0, y0 + top, w, height, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	# (the glass inside the border's margin, 12, 8, 12 and 15: GFC_Control_Border_Size_Margin of its style)
+	for name, side, top, height, style in (('OptBack', 12, _TITLE_H + 8, h - _TITLE_H - 23, _WINDOW_INNER),
+			('OptFrame', 0, _TITLE_H, h - _TITLE_H, _WINDOW_FRAME), ('OptTitleBar', 0, 0, _TITLE_H, _WINDOW_TITLE)):
+		screen.addPanel(name, u'', u'', True, False, x0 + side, y0 + top, w - 2 * side, height, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 		screen.setStyle(name, style)
-	screen.setLabel('OptTitle', 'Background', u'<font=3b>' + _DARK + ctrl._title + u'</color></font>', 1 << 0, x0 + 12, y0 + 3, 0,
+	screen.setLabel('OptTitle', 'Background', u'<font=3b>' + ctrl._title + u'</font>', 1 << 0, x0 + 12, y0, 0,
 		_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+	screen.setStyle('OptTitle', '__stone')
 	if ctrl._close is not None:
 		# (the title bar's x, as Wine shows it on the World Builder's diplomacy window)
 		screen.setButtonGFC('OptClose', u'', '', x0 + w - 15 - 9, y0 + 5, 15, 16, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1,
 			_cpe.ButtonStyles.BUTTON_STYLE_STANDARD)
 		screen.setStyle('OptClose', _CLOSE_STYLE)
-	y = _tabRows(screen, ctrl, x0 + 14, y0 + _TAB_Y, w - 28)
+	y = _tabRows(screen, ctrl, x0 + 12, y0 + _TAB_Y, w - 24)
 	form = ctrl._tabs[min(ctrl._tab, len(ctrl._tabs) - 1)][0]
 	_place(screen, form, x0 + 30, y + 17, w - 60, h - (y + 17 - y0) - 30)
 
@@ -1751,18 +1753,20 @@ _WINDOW_INNER = '@GFC_Control_DefaultWindow_Style|GFC_CtrlTheme_Bitmap_Control_W
 _WINDOW_TITLE = '@|SF_CtrlTheme_Civ4_Control_Window_Skin_Standard_TitleBar_Full_Default'
 # (the resizable one, its grip's dots at the bottom right: seen so in Wine on the options window
 # and the World Builder's diplomacy window)
-_WINDOW_FRAME = '@SF_CtrlTheme_Civ4_Control_Window_NoTitleBarResize_InFrameBorder_Normal_Style|GFC_CtrlTheme_Bitmap_Control_Border_Skin_Full_Default'
+_WINDOW_FRAME = '@SF_CtrlTheme_Civ4_Control_Window_StandardResize_InFrameBorder_Normal_Style|GFC_CtrlTheme_Bitmap_Control_Border_Skin_Full_Default'
 _CLOSE_STYLE = 'SF_CtrlTheme_Civ4_Control_TitleBar_Standard_CloseButton_Normal_Style' # (15 x 16, win_glyphs.tga's x)
 _TAB_SKIN = '@GFC_CtrlTheme_Bitmap_Control_Tab_SkinStyle_Top_Begin_BaseLevel_Single|GFC_CtrlTheme_Bitmap_Control_Tab_Skin_Full_'
 _TAB_BASELINE = '@GFC_CtrlTheme_Bitmap_Control_Tab_SkinStyle_Top_Begin_BaseLevel_Single|GFC_CtrlTheme_Bitmap_Control_Tab_Skin_Baseline_Default'
-_DARK = u'<color=40,28,16>' # (the title's and the tabs' words: the theme's dark brown)
-_TITLE_H = 26
-_TAB_Y = 39
-_TAB_HEIGHT = 28
+# (measured in Wine on BUG's options window, testgames/shots/wine-bugopts/opt-bug-popup.png: the bar, the
+# tabs, a dark line apart, and their words, dark on the stone with its light shadow, as oc4wb's)
+_TITLE_H = 28
+_TAB_Y = 36
+_TAB_HEIGHT = 31
+_TAB_ROOM, _TAB_OVER, _TAB_WORD = 23, 3, 6
 
 
 def _tabWidth(label):
-	return _width(label) + 20
+	return _width(label) + _TAB_ROOM
 
 
 def _tabRows(screen, ctrl, x, y, width):
@@ -1775,20 +1779,23 @@ def _tabRows(screen, ctrl, x, y, width):
 			rows.append(row)
 			row, used = [], 0
 		row.append((i, label, tw))
-		used += tw + 2
+		used += tw - _TAB_OVER
 	if row:
 		rows.append(row)
 	for r in rows:
-		cx = x
+		places, cx = [], x
 		for i, label, tw in r:
+			places.append((i == ctrl._tab, i, label, tw, cx))
+			cx += tw - _TAB_OVER
+		for on, i, label, tw, cx in sorted(places): # (the one open over its neighbours)
 			back = 'OptTabBack%d' % i
 			screen.addPanel(back, u'', u'', True, False, cx, y, tw, _TAB_HEIGHT, _cpe.PanelStyles.PANEL_STYLE_MAIN)
-			screen.setStyle(back, _TAB_SKIN + ('Select' if i == ctrl._tab else 'Default'))
-			screen.setText('OptTab%d' % i, 'Background', _FONT + _DARK + label + u'</color></font>', 1 << 2, cx + tw / 2, y + 5, 0,
+			screen.setStyle(back, _TAB_SKIN + ('Select' if on else 'Default'))
+			screen.setText('OptTab%d' % i, 'Background', _FONT + label + u'</font>', 1 << 0, cx + (_TAB_ROOM + 1) / 2, y + _TAB_WORD, 0,
 				_cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
-			cx += tw + 2
+			screen.setStyle('OptTab%d' % i, '__stone')
 		y += _TAB_HEIGHT
-	screen.addPanel('OptTabBaseline', u'', u'', True, False, x, y - 2, width, 7, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	screen.addPanel('OptTabBaseline', u'', u'', True, False, x, y, width, 7, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 	screen.setStyle('OptTabBaseline', _TAB_BASELINE)
 	return y
 
