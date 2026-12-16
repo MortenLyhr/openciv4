@@ -286,6 +286,7 @@ namespace oc4::scene
 						g.axis = { at(2), at(3), at(4) };
 						g.decay = at(5), g.strength = at(6);
 						g.point = at(7) == 1;
+						g.turbulence = at(8); // (at(9), its scale, 0.02 in the one effect where it shows: not used)
 						p.gravity.push_back(g);
 					}
 				}

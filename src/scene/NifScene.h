@@ -209,6 +209,7 @@ namespace oc4::scene
 			Vec3 axis{ 0, 0, 1 };
 			float decay = 0, strength = 0;
 			bool point = false;
+			float turbulence = 0; // how hard its particles are pushed about at random
 		};
 		std::vector<Gravity> gravity;
 		// Its material's alpha and emissive colour over the system's time (its NiAlphaController and

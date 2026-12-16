@@ -13,6 +13,11 @@ namespace oc4::render
 		// or too short), a mining spark's fall (1.6).
 		constexpr float kGravity = 1.6f;
 
+		// How hard a gravity's turbulence pushes: a push in a random direction every moment, each on
+		// its own, so that a particle's speed wanders with the square root of the time. Measured in
+		// Wine's film of a burning city's embers: eight of them, so 0.85 to 1.35 would fit as well.
+		constexpr float kTurbulence = 1.1f;
+
 		// A float key group at t: linear between its keys, held before the first and after the last.
 		float sample(const nif::KeyGroup<float>& g, float t)
 		{
@@ -180,6 +185,11 @@ namespace oc4::render
 						else
 							pull = pull * frame.scale;
 						p.velocity = p.velocity + pull * (g.strength * kGravity * part);
+						if (g.turbulence > 0)
+						{
+							const Vec3 push{ random() * 2 - 1, random() * 2 - 1, random() * 2 - 1 };
+							p.velocity = p.velocity + push * (g.turbulence * kTurbulence * std::sqrt(part) * (d.worldSpace ? frame.scale : 1));
+						}
 					}
 					p.position = p.position + p.velocity * part;
 				}
