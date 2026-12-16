@@ -44,7 +44,8 @@ namespace oc4::render
 		{
 			int face = 0;
 			uint16_t index = 0;
-			float advance = 0; // in ems
+			float advance = 0; // in ems, as the font file has it
+			bool widened = false; // made bold from a face without its own: wider by that (layOut)
 		};
 		// The character's glyph in the face, else in the first fallback face that has it (else the face's missing glyph).
 		Glyph glyph(int face, char32_t c);

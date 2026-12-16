@@ -28,6 +28,8 @@ namespace oc4::render
 		{
 			ComPtr<IDWriteFont> font;
 			ComPtr<IDWriteFontFace> face;
+			ComPtr<IDWriteFontFace> plain; // the face without simulated styles, for the widths
+			bool simulatedBold = false;
 			Metrics metrics;
 			float unitsPerEm = 1;
 			bool bold = false, italic = false;
@@ -65,6 +67,17 @@ namespace oc4::render
 			face.font = font;
 			if (FAILED(font->CreateFontFace(&face.face)))
 				return -1;
+			face.plain = face.face;
+			if (face.face->GetSimulations() != DWRITE_FONT_SIMULATIONS_NONE)
+			{
+				face.simulatedBold = (face.face->GetSimulations() & DWRITE_FONT_SIMULATIONS_BOLD) != 0;
+				UINT32 count = 1;
+				ComPtr<IDWriteFontFile> file;
+				ComPtr<IDWriteFontFace> plain;
+				if (SUCCEEDED(face.face->GetFiles(&count, file.GetAddressOf())) && count == 1 &&
+					SUCCEEDED(factory->CreateFontFace(face.face->GetType(), 1, file.GetAddressOf(), face.face->GetIndex(), DWRITE_FONT_SIMULATIONS_NONE, &plain)))
+					face.plain = plain;
+			}
 			DWRITE_FONT_METRICS fm{};
 			face.face->GetMetrics(&fm);
 			face.unitsPerEm = float(fm.designUnitsPerEm);
@@ -97,8 +110,8 @@ namespace oc4::render
 			if (FAILED(f.face->GetGlyphIndices(&cp, 1, &index)) || index == 0)
 				return false;
 			DWRITE_GLYPH_METRICS gm{};
-			f.face->GetDesignGlyphMetrics(&index, 1, &gm, FALSE);
-			g = { face, index, float(gm.advanceWidth) / f.unitsPerEm };
+			f.plain->GetDesignGlyphMetrics(&index, 1, &gm, FALSE);
+			g = { face, index, float(gm.advanceWidth) / f.unitsPerEm, f.simulatedBold };
 			return true;
 		}
 	};
@@ -146,8 +159,8 @@ namespace oc4::render
 				Impl::Face& f = m->faces[size_t(face)];
 				UINT16 missing = 0;
 				DWRITE_GLYPH_METRICS gm{};
-				f.face->GetDesignGlyphMetrics(&missing, 1, &gm, FALSE);
-				g = { face, 0, float(gm.advanceWidth) / f.unitsPerEm };
+				f.plain->GetDesignGlyphMetrics(&missing, 1, &gm, FALSE);
+				g = { face, 0, float(gm.advanceWidth) / f.unitsPerEm, f.simulatedBold };
 			}
 		}
 		return m->faces[size_t(face)].glyphs[c] = g;
