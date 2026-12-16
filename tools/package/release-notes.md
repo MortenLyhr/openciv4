@@ -3,10 +3,18 @@ release workflow from commit {COMMIT}. It is temporary: it comes down once the o
 publishes builds for these systems. Report problems with it at https://github.com/{REPO}/issues,
 not upstream.
 
-**New since beta.4.** Two small things; the game itself is the same:
+**New since beta.5.**
 
-- The main menu's corner shows which version you have.
-- macOS: the app no longer writes files into itself, which broke its signature.
+- A unit's shown route no longer goes round the plot the mouse was on just before: a boat sent along
+  a coast follows it. The computer players find the shorter ways too, so games go a little
+  differently than in beta.5, and **in a network game everyone needs beta.6**. Saves are as before.
+- World Builder: the edit window frames the buildings a city has, and a unit's promotions.
+- A burning city's embers drift about as they rise.
+- macOS: one library inside the app was marked for macOS 26, which could stop the game on 13 to 15.
+  It is gone. Not tried on those systems: please tell whether it starts there.
+
+**New in beta.5.** The main menu's corner shows which version you have. macOS: the app no longer
+writes files into itself, which broke its signature.
 
 **New in beta.4.** Mostly effects and sound, compared with films of the original game:
 
@@ -76,9 +84,9 @@ BUG itself is downloaded from its own site when you ask, not carried here.
 
 **Known gaps.**
 - Earlier betas were played on macOS (Apple Silicon) and Windows (from the zip, with Steam and GOG
-  copies); beta.2 for Linux ran on a VM without a GPU, not played. On macOS the update from beta.2 to
-  beta.4 was tried. This release passed the tests; its packages were not played by hand before they
-  came out.
+  copies); beta.2 for Linux ran on a VM without a GPU, not played. On macOS the updates from beta.2 to
+  beta.4 and on to beta.5 were tried, and beta.5 was played on macOS 26.6.2 and 27.2. This release
+  passed the tests; its packages were not played by hand before they came out.
 - BULL-x64 has been played on macOS only.
 - beta.2's macOS package needs macOS 27.2, whatever its notes say: take this one.
 - Left out: the Custom Game layout (#161) and the PitBoss server draft (#29).
