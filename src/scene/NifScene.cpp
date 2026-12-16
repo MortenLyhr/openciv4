@@ -526,6 +526,17 @@ namespace oc4::scene
 						v.color = packColor(data->colors[i]);
 				}
 
+				// With the vertex colours as the source of ambient and diffuse, the alpha is theirs too and
+				// the material's is not used; without any vertex colours the material's is (Microsoft's
+				// Direct3D 9 pages "Vertex Alpha" and "Diffuse Lighting").  Seen in Wine: the beams over a
+				// great person's birth (material alpha 0.01) and the wind swirl's curls (0.05) are plain
+				// to see.
+				if (item.material.vertexColorMode == 2 && !data->colors.empty())
+				{
+					item.material.vertexAlpha = true;
+					item.material.alpha = 1;
+				}
+
 				const auto* skin = m_file.get<NiSkinInstance>(geom.skinInstance);
 				const auto* skinData = skin ? m_file.get<NiSkinData>(skin->data) : nullptr;
 				if (skin && skinData && skinData->bones.size() == skin->bones.size() && skin->bones.size() <= 255)

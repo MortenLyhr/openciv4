@@ -115,6 +115,8 @@ namespace oc4::scene
 
 		// NiVertexColorProperty: 0 ignore, 1 emissive, 2 ambient+diffuse
 		uint32_t vertexColorMode = 0;
+		// Its alpha is the vertex colours' alone, not the material's or its animation's.
+		bool vertexAlpha = false;
 		// 0: emissive only (unlit), 1: emissive + ambient + diffuse
 		uint32_t lightingMode = 1;
 
