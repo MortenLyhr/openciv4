@@ -572,7 +572,7 @@ namespace oc4::host
 				{
 					std::fprintf(f, "frame %u turn %d slice %d", frame.number, GC.getGame().getGameTurn(), GC.getGame().getTurnSlice());
 					if (check)
-						std::fprintf(f, " checksum %08X", unsigned(GC.getGame().calculateSyncChecksum()));
+						std::fprintf(f, " checksum %08X (%s)", unsigned(GC.getGame().calculateSyncChecksum()), net.status().c_str());
 					for (const auto& command : frame.commands)
 						std::fprintf(f, " [kind %d, %zu bytes]", int(command.empty() ? 0 : uint8_t(command[0])), command.size());
 					std::fprintf(f, "\n");

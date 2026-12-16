@@ -358,15 +358,8 @@ namespace oc4::host
 				if (has)
 				{
 					std::lock_guard lock(m_mutex);
-					for (const auto& [f, mine] : m_checksums)
-						if (f == frame && mine == checksum)
-							++m_matched;
-						else if (f == frame && m_problem.empty())
-						{
-							m_problem = std::format("out of sync at frame {}", frame);
-							std::printf("  multiplayer: player %d is out of sync at frame %u (%08X, the host %08X)\n", link.seat, frame,
-								unsigned(checksum), unsigned(mine));
-						}
+					m_theirs.push_back({ link.seat, frame, checksum });
+					compareChecksums();
 				}
 			}
 		}
@@ -456,6 +449,30 @@ namespace oc4::host
 		return true;
 	}
 
+	// A player may have run a frame before the host has: their checksum waits for the host's.
+	void Net::compareChecksums()
+	{
+		std::erase_if(m_theirs, [&](const Theirs& t) {
+			for (const auto& [frame, mine] : m_checksums)
+			{
+				if (frame != t.frame)
+					continue;
+				if (mine == t.checksum)
+					++m_matched;
+				else if (m_problem.empty())
+				{
+					m_problem = std::format("out of sync at frame {}", frame);
+					std::printf("  multiplayer: player %d is out of sync at frame %u (%08X, the host %08X)\n", t.seat, frame,
+						unsigned(t.checksum), unsigned(mine));
+				}
+				return true;
+			}
+			return t.frame < m_executed; // (run already, and no check of the host's: nothing to wait for)
+		});
+		if (m_theirs.size() > 256) // (more than any players can have waiting)
+			m_theirs.clear();
+	}
+
 	void Net::executed(uint32_t frame, int checksum)
 	{
 		const bool has = frame % kChecksumEvery == 0;
@@ -467,6 +484,7 @@ namespace oc4::host
 				m_checksums.push_back({ frame, checksum });
 				if (m_checksums.size() > 64)
 					m_checksums.erase(m_checksums.begin());
+				compareChecksums();
 			}
 		}
 		if (!m_host && !m_links.empty())

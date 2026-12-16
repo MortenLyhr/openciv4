@@ -63,8 +63,11 @@ namespace oc4::host
 		void submit(Bytes command);
 		// The game's next frame, when there is one (the game thread).
 		bool takeFrame(Frame& frame);
-		// A frame done; every kChecksumEvery-th with the game's checksum.
-		static constexpr uint32_t kChecksumEvery = 30;
+		// A frame done; every kChecksumEvery-th with the game's checksum. (An odd number: the
+		// checksum looks at one of four parts of the game, by the turn slice, which goes up by one
+		// a frame. An even one would meet the same one or two parts each time.)
+		static constexpr uint32_t kChecksumEvery = 31;
+		static_assert(kChecksumEvery % 2 == 1);
 		void executed(uint32_t frame, int checksum);
 		// While a frame's orders run: the game core's own messages then are every game's.
 		bool inFrame() const { return m_inFrame; }
@@ -82,6 +85,7 @@ namespace oc4::host
 		void produceLoop();
 		void broadcast(uint8_t type, const Bytes& payload);
 		void deliver(Frame frame);
+		void compareChecksums(); // (the host, m_mutex held)
 
 		std::atomic<bool> m_active = false, m_host = false, m_running = false, m_inFrame = false;
 		uintptr_t m_listener = ~uintptr_t(0);
@@ -94,6 +98,13 @@ namespace oc4::host
 		uint32_t m_nextFrame = 0;                // the host's: the next frame's number
 		uint32_t m_executed = 0;                 // frames this game has run
 		std::vector<std::pair<uint32_t, int>> m_checksums; // the host's own, by frame
+		struct Theirs
+		{
+			int seat;
+			uint32_t frame;
+			int checksum;
+		};
+		std::vector<Theirs> m_theirs;            // the host's: the players' not yet compared
 		std::vector<int> m_lostSeats;
 		std::string m_problem;                   // out of sync, a lost link
 		uint32_t m_matched = 0;                  // the host's: checksums that agreed
