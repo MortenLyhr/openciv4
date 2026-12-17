@@ -166,6 +166,11 @@ namespace oc4::render
 				m_sliderGrip[d] = { m_theme.skin(grip, "GFC_CtrlTheme_Bitmap_Control_Button_Skin_Default"),
 					m_theme.skin(grip, "GFC_CtrlTheme_Bitmap_Control_Button_Skin_Rollover"), m_theme.skin(grip, "GFC_CtrlTheme_Bitmap_Control_Button_Skin_Press"),
 					m_theme.skin(grip, "GFC_CtrlTheme_Bitmap_Control_Button_Skin_Disable") };
+				// (each one's last layer is the keyboard focus's light, SF_CtrlTheme_Civ4_Control_Color_Focus:
+				// in Wine on the one slider that has it, the others without)
+				for (size_t g = 0; g < 3; ++g)
+					if (m_sliderGrip[d][g].size() > 1)
+						m_sliderGrip[d][g].pop_back();
 			}
 		}
 		// (the screens are made again whenever something on them changes, often between a press
