@@ -344,7 +344,7 @@ namespace oc4::render
 			if (it.kind == UiItem::Kind::Flag)
 				return std::format("flag|{}|{}|{}|{},{},{}|{},{},{}", it.flagNif, it.flagKfm, it.texture, it.color.r, it.color.g, it.color.b,
 					it.flagSecondary.r, it.flagSecondary.g, it.flagSecondary.b);
-			return std::format("{}|{}|{}|{}|{}|{}|{}|{}|{},{},{}", it.modelScene, it.texture, it.texture2, it.modelTilt, it.modelTurn, it.modelScale, it.modelAnimated, it.modelLayers,
+			return std::format("{}|{}|{}|{}|{}|{}|{}|{}|{}|{},{},{}", it.modelClip, it.modelScene, it.texture, it.texture2, it.modelTilt, it.modelTurn, it.modelScale, it.modelAnimated, it.modelLayers,
 				it.modelColor[0], it.modelColor[1], it.modelColor[2]);
 		}
 		std::vector<MapWindow::UiClick> uiClicks;
@@ -1863,8 +1863,12 @@ namespace oc4::render
 					continue;
 				Shown& m = models[modelKey(it)];
 				if (!m.view)
+				{
 					m.view = std::make_unique<ModelView>(*renderer, resolver, it.texture, it.texture2, it.modelTilt, it.modelTurn, it.modelScale, it.modelAnimated,
-						it.modelLayers, nullptr, it.modelScene, false, it.modelSceneView);
+						it.modelLayers, nullptr, it.modelScene, false, it.modelSceneView, it.modelClip);
+					if (m.view && !it.modelShadow.empty())
+						m.view->setShadow(resolver, it.modelShadow, it.modelShadowNode, it.modelShadowScale);
+				}
 					if (m.view && it.modelColor[0] >= 0)
 						m.view->setTeamColor({ it.modelColor[0], it.modelColor[1], it.modelColor[2] });
 				m.used = true;
@@ -3050,8 +3054,9 @@ namespace oc4::render
 			// the place only: kept to the map, moved, it would show where the map ends)
 			const float left = (c[0].first + c[3].first) / 2, right = (c[1].first + c[2].first) / 2;
 			const float top = std::min(c[0].second, c[1].second), bottom = std::max(c[2].second, c[3].second);
-			const float l = std::clamp(std::round(std::min(left, right)), bx0, bx1 - 1), r = std::clamp(std::round(std::max(left, right)), l + 1, bx1);
-			const float t = std::clamp(std::round(std::min(top, bottom)), by0, by1 - 1), b = std::clamp(std::round(std::max(top, bottom)), t + 1, by1);
+			// (its line through the pixels the sides fall in: seen in Wine at zooms 0.30 to 0.53)
+			const float l = std::clamp(std::floor(std::min(left, right)), bx0, bx1 - 1), r = std::clamp(std::floor(std::max(left, right)) + 1, l + 1, bx1);
+			const float t = std::clamp(std::floor(std::min(top, bottom)), by0, by1 - 1), b = std::clamp(std::floor(std::max(top, bottom)) + 1, t + 1, by1);
 			const Color white{ 1, 1, 1 };
 			overlay->rect(l, t, r, t + 1, white, 1), overlay->rect(l, b - 1, r, b, white, 1);
 			overlay->rect(l, t, l + 1, b, white, 1), overlay->rect(r - 1, t, r, b, white, 1);

@@ -24,7 +24,7 @@ namespace oc4::render
 	}
 
 	ModelView::ModelView(Renderer& renderer, const AssetResolver& assets, const std::string& nif, const std::string& kfm, float xRotation,
-		float zRotation, float scale, bool animate, const std::string& layers, const GpuImage* decal, const std::string& backdrop, bool loops, int view)
+		float zRotation, float scale, bool animate, const std::string& layers, const GpuImage* decal, const std::string& backdrop, bool loops, int view, int clip)
 		: m_renderer(renderer), m_xRotation(xRotation), m_zRotation(zRotation), m_scale(scale > 0 ? scale : 1), m_animate(animate), m_view(view)
 	{
 		try
@@ -83,23 +83,25 @@ namespace oc4::render
 							m_layers.push_back({ std::move(s), colon == std::string::npos ? 'e' : token[colon + 1] });
 			}
 			// Its idle: the KFM's (event 1000 in the code's low 16 bits, as the map finds it), else the
-			// first; without one, its own controllers.
+			// one asked for, else the first; without one, its own controllers.
 			std::vector<anim::Clip> clips;
-			bool idle = false;
+			int best = 0; // (the clip's: 1 the first, 2 the one asked for, 3 an idle)
 			if (anims && !m_layered)
 				for (const auto& a : anims->animations)
-					if (const bool isIdle = (a.eventCode & 0xFFFF) == 1000; (isIdle && !idle) || clips.empty())
-						if (const auto kf = assets.locate(folder + a.kfFile))
-							if (anim::Sequence s = anim::Sequence::bind(std::make_shared<const nif::File>(nif::parseFile(assets.read(*kf))), a.sequenceIndex, m_model);
-								s.channelCount() > 0)
-							{
-								if (isIdle)
-								{
-									clips.clear();
-									idle = true;
-								}
-								clips.push_back({ a.kfFile, a.eventCode, std::move(s) });
-							}
+				{
+					const uint32_t code = a.eventCode & 0xFFFF;
+					const int rank = code == 1000 ? 3 : int(code) == clip ? 2 : 1;
+					if (rank <= best)
+						continue;
+					if (const auto kf = assets.locate(folder + a.kfFile))
+						if (anim::Sequence s = anim::Sequence::bind(std::make_shared<const nif::File>(nif::parseFile(assets.read(*kf))), a.sequenceIndex, m_model);
+							s.channelCount() > 0)
+						{
+							clips.clear();
+							best = rank;
+							clips.push_back({ a.kfFile, a.eventCode, std::move(s) });
+						}
+				}
 			if (clips.empty() && !m_layered)
 			{
 				// (a scene with a camera of its own is a movie, a religion's founding: it plays once,
@@ -235,21 +237,6 @@ namespace oc4::render
 		return m_player.clips().empty() ? anim::Pose::bind(m_model) : m_player.evaluate(m_model);
 	}
 
-	void ModelView::update(float dt)
-	{
-		if (!loaded() || !m_animate)
-			return;
-		m_time += dt;
-		if (m_backdrop)
-			m_backdrop->update(dt);
-		m_player.update(dt);
-		if (m_particles.any())
-		{
-			const anim::Pose p = pose();
-			m_particles.update(m_model, dt, m_model.worldTransforms(p.locals), m_model.visibility(p.hidden));
-		}
-	}
-
 	// Where the scenes are seen from, the model at their middle (its own size there). The scenes' files have cameras, but the original does not use those. These and the lens
 	// are fitted: our picture of each scene against the original's (seen in Wine, 303x200), with two to
 	// four models in it, until they lay on each other.
@@ -269,6 +256,46 @@ namespace oc4::render
 		{ { 105.3f, 280.5f, 60.0f }, -110.4f, -7.0f, false, 225 }, // Coast (its models stand turned: the Moai, the harbour, the drydock)
 		{ { 68.0f, -114.5f, 76.5f }, 120.95f, -29.86f },      // Sky
 	};
+	static const SceneCamera& sceneCamera(int view) { return kSceneCameras[std::clamp(view, 0, int(std::size(kSceneCameras)) - 1)]; }
+
+	// Where its nodes are: as they are, or in a landscape as large and turned as it stands there
+	// (its particles are born there too: the Colossus's torch).
+	std::vector<Affine> ModelView::placedInScene(std::vector<Affine> world) const
+	{
+		if (!m_backdrop)
+			return world;
+		const float turn = sceneCamera(m_view).turn * std::numbers::pi_v<float> / 180;
+		Affine scaled{ Mat33{}, Vec3{}, m_scale };
+		scaled.rotation.m[0][0] = scaled.rotation.m[1][1] = std::cos(turn);
+		scaled.rotation.m[1][0] = std::sin(turn), scaled.rotation.m[0][1] = -std::sin(turn);
+		for (Affine& a : world)
+			a = scaled * a;
+		return world;
+	}
+
+	void ModelView::setShadow(const AssetResolver& assets, const std::string& nif, const std::string& node, float scale)
+	{
+		m_shadow = std::make_unique<ModelView>(m_renderer, assets, nif, "", 0.0f, 0.0f, 1.0f, false);
+		if (!m_shadow->loaded())
+			m_shadow.reset();
+		m_shadowNode = node.empty() ? -1 : m_model.findNode(node);
+		m_shadowScale = scale;
+	}
+
+	void ModelView::update(float dt)
+	{
+		if (!loaded() || !m_animate)
+			return;
+		m_time += dt;
+		if (m_backdrop)
+			m_backdrop->update(dt);
+		m_player.update(dt);
+		if (m_particles.any())
+		{
+			const anim::Pose p = pose();
+			m_particles.update(m_model, dt, placedInScene(m_model.worldTransforms(p.locals)), m_model.visibility(p.hidden));
+		}
+	}
 
 	// The model in its scene, lit by the scene's lights. Its turn and tilt are passed over (the
 	// original does: the same picture for every angle, seen in Wine).
@@ -277,7 +304,7 @@ namespace oc4::render
 		ModelView& scene = *m_backdrop;
 		const anim::Pose scenePose = scene.pose();
 		const auto sceneWorld = scene.m_model.worldTransforms(scenePose.locals);
-		const SceneCamera& camera = kSceneCameras[std::clamp(m_view, 0, int(std::size(kSceneCameras)) - 1)];
+		const SceneCamera& camera = sceneCamera(m_view);
 		const Vec3 eye = camera.eye, up{ 0, 0, 1 };
 		const float yaw = camera.yaw * std::numbers::pi_v<float> / 180, pitch = camera.pitch * std::numbers::pi_v<float> / 180;
 		const Vec3 forward{ std::cos(yaw) * std::cos(pitch), std::sin(yaw) * std::cos(pitch), std::sin(pitch) };
@@ -307,16 +334,10 @@ namespace oc4::render
 				if (materials.push_back(anim::animatedMaterial(item, p)); &v != this && materials.back().alphaNoSorter)
 					materials.back().blendUnsorted = true; // (its sky and shore in the file's order, behind what is sorted)
 				else if (&v == this && camera.modelFirst)
-					materials.back().blendWritesDepth = materials.back().zWrite; // (the water stays away from it)
+					materials.back().blendWritesDepth = materials.back().zWrite = materials.back().zWriteFile; // (the water stays away from it, the boats' foam too)
 			m_renderer.draw(*v.m_gpu, w, v.m_model.visibility(p.hidden), materials, m_teamColor);
 		};
-		const float turn = camera.turn * std::numbers::pi_v<float> / 180;
-		Affine scaled{ Mat33{}, Vec3{}, m_scale };
-		scaled.rotation.m[0][0] = scaled.rotation.m[1][1] = std::cos(turn);
-		scaled.rotation.m[1][0] = std::sin(turn), scaled.rotation.m[0][1] = -std::sin(turn);
-		std::vector<Affine> placed = world;
-		for (Affine& a : placed)
-			a = scaled * a;
+		const std::vector<Affine> placed = placedInScene(world);
 		// On land and on the coast the scene first, so that its ground hides what of a model is under
 		// it; at sea the model first, so that the water lies over a submarine's hull and stays away
 		// from what a model has on it (the pale rim round an oil slick, the nets' foam).
@@ -324,6 +345,21 @@ namespace oc4::render
 			drawPart(*this, pose, placed), m_renderer.drawBlendedNow();
 		drawPart(scene, scenePose, sceneWorld);
 		m_renderer.drawBlendedNow();
+		if (m_shadow && !camera.modelFirst)
+		{
+			// (half a unit over the ground, as on the map; its material's alpha, 0.6, counts here, on
+			// the map it does not: seen in Wine under the gunship and the warrior)
+			const Vec3 p = m_shadowNode >= 0 && size_t(m_shadowNode) < placed.size() ? placed[size_t(m_shadowNode)].translation : Vec3{};
+			const Affine at{ Mat33{}, Vec3{ p.x, p.y, 0.5f }, m_scale * m_shadowScale };
+			std::vector<Affine> under = m_shadow->m_model.worldTransforms(m_shadow->pose().locals);
+			for (Affine& a : under)
+				a = at * a;
+			std::vector<scene::Material> materials;
+			for (const auto& item : m_shadow->m_model.items)
+				materials.push_back(item.material);
+			m_renderer.draw(*m_shadow->m_gpu, under, m_shadow->m_model.visibility(m_shadow->pose().hidden), materials, m_teamColor);
+			m_renderer.drawBlendedNow();
+		}
 		if (!camera.modelFirst)
 			drawPart(*this, pose, placed);
 		const Vec3 right = normalize(cross(forward, up));

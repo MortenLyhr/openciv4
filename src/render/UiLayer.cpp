@@ -371,18 +371,20 @@ namespace oc4::render
 		drawHelp(o, text);
 	}
 
-	float UiLayer::besideWidth(Overlay& o, const std::wstring& text)
+	float UiLayer::besideWidth(Overlay& o, const std::wstring& text, float size, float wrap)
 	{
 		// Wrapped word by word at 240, the space after a word counted, and the widest line's too: in
 		// Wine lines of 229 (the foreign advisor's "Julius Caesar (Organized, Imperialistic)") and
 		// 234 (the city screen's "Can only Hurry Production of a Unit or") stay whole and 237 (the
 		// finance advisor's "The Total Commerce from Foreign Trade") does not; their boxes are 18
 		// wider than that: 214 round 196, 223 round 201 and a space, 256 round 234 and a space.
-		constexpr float kWrap = 240;
-		if (m_besideFor == text)
+		// (the options windows' tips the same at their own width: on Windows 485, 444, 470 and 496)
+		if (m_besideFor == text && m_besideSize == size && m_besideWrap == wrap)
 			return m_besideWidth;
 		m_besideFor = text;
-		const float size = m_sizes[2], blank = o.richWidth(L"a a", size, false) - o.richWidth(L"aa", size, false);
+		m_besideSize = size;
+		m_besideWrap = wrap;
+		const float blank = o.richWidth(L"a a", size, false) - o.richWidth(L"aa", size, false);
 		float widest = 0;
 		size_t start = 0;
 		while (start <= text.size())
@@ -394,7 +396,7 @@ namespace oc4::render
 			{
 				const size_t space = std::min(text.find(L' ', word), end);
 				const std::wstring next = (line.empty() ? L"" : line + L" ") + text.substr(word, space - word);
-				if (!line.empty() && o.richWidth(next, size, false) + (space < end ? blank : 0) > kWrap)
+				if (!line.empty() && o.richWidth(next, size, false) + (space < end ? blank : 0) > wrap)
 				{
 					widest = std::max(widest, o.richWidth(line, size, false) + blank);
 					line = text.substr(word, space - word);
@@ -406,7 +408,7 @@ namespace oc4::render
 			widest = std::max(widest, o.richWidth(line, size, false));
 			start = end + 1;
 		}
-		return m_besideWidth = std::clamp(std::ceil(widest), 20.0f, kWrap);
+		return m_besideWidth = std::clamp(std::ceil(widest), 20.0f, wrap);
 	}
 
 	void UiLayer::drawHelp(Overlay& o, const std::wstring& text)
@@ -423,6 +425,8 @@ namespace oc4::render
 		const float widest = std::max(m_helpRight ? sw - m_helpX : m_helpX, m_helpWidth);
 		// (a tooltip: as wide as its longest line, up to its width)
 		float w = m_helpFit ? std::min(std::ceil(o.richWidth(text, size, false)) + 2 * inX, m_helpWidth) : m_helpWidth;
+		if (atMouse && w == m_helpWidth) // (wrapped: as wide as its widest line)
+			w = besideWidth(o, text, size, m_helpWidth - 2 * inX) + 2 * inX;
 		float h = o.richHeight(text, w - 2 * inX, size, false) + 2 * inY;
 		while (h > room && w < widest)
 		{
@@ -440,7 +444,7 @@ namespace oc4::render
 			// the screen below (the hurry buttons); as wide as its widest line.
 			const Item& it = m_items[size_t(m_hover)];
 			const float ix0 = std::min(it.x0, it.x1), ix1 = std::max(it.x0, it.x1);
-			w = besideWidth(o, text) + 2 * inX;
+			w = besideWidth(o, text, size) + 2 * inX;
 			h = o.richHeight(text, w - 2 * inX, size, false) + 2 * inY;
 			x = ix0 - 1 - w >= 0 ? ix0 - 1 - w : std::min(ix1, std::max(sw - w, 0.0f));
 			y = (it.y0 + h <= sh ? it.y0 : it.y1 - h) - 1;
@@ -1323,7 +1327,7 @@ namespace oc4::render
 			const Item& it = m_items[size_t(m_hover)];
 			constexpr float kPad = 10;
 			const float size = m_sizes[2];
-			besideWidth(o, m_help);
+			besideWidth(o, m_help, size);
 			const float w = m_besideWidth + 2 * kPad, h = o.richHeight(m_help, m_besideWidth, size, false) + 8;
 			const float left = std::min(it.x0, it.x1), right = std::max(it.x0, it.x1);
 			const float x = left - 1 - w >= 0 ? left - 1 - w : std::min(right, std::max(sw - w, 0.0f));

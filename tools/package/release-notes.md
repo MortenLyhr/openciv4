@@ -3,7 +3,24 @@ release workflow from commit {COMMIT}. It is temporary: it comes down once the o
 publishes builds for these systems. Report problems with it at https://github.com/{REPO}/issues,
 not upstream.
 
-**New since beta.7.**
+**New since beta.8.**
+
+- BUG's scoreboard shows its icons again in a game started from the menu: open borders, trade,
+  espionage, worst enemy and the others. They were missing in beta.7 and beta.8, and so was the icon
+  beside the espionage rate.
+- The Civilopedia's improvements are at work, resources look as they do when found, and coasts, torches and
+  shadows are closer to the original.
+- Smaller things as in the original: the minimap's camera box, unit buttons, windows' edges, open
+  pull-down lists, and the help under the mouse in the options windows.
+- BULL: a leader no longer demands your world map before maps can be traded (Paper). BULL 1.2 and the
+  original game do. (A demand already waiting in a save still comes.) Updating OpenCiv4 does not update an installed BULL: choose BULL, or BUG + BULL,
+  in the menu's mod list and press Download and Install again, also where it says "installed". That
+  can put BUG's settings back to the ones it came with, so copy the mod's `UserSettings` folder first.
+
+The game's own rules and saves are as in beta.8; only BULL has the changed rule. In a network game
+everyone needs the same beta, and the same BULL.
+
+**New in beta.8.**
 
 - The game no longer crashes when its window closes (seen on macOS). beta.7 did so after every game; with BUG's Info
   screen open on Top 5 cities, the betas before it did too.
@@ -12,8 +29,6 @@ not upstream.
   betas followed it under Wine). At an interface scale of 1, letters are drawn as sharp as there.
 - Help boxes, tables and lists sit where the original has them; help for a trade item or in the World
   Builder opens a little further below the mouse.
-
-The rules and saves are as in beta.7. In a network game everyone needs the same beta.
 
 **New in beta.7.** Mostly the screens and windows, compared with the original game:
 
