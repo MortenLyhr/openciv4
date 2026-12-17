@@ -7,6 +7,7 @@
 #include <cctype>
 #include <fstream>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 
@@ -258,8 +259,21 @@ namespace oc4::mods
 			return last.ends_with(".zip") ? last : std::string();
 		}
 
-		// Copies a folder's files into another, over what is there (but for `skip`, at its top).
-		void copyInto(const fs::path& from, const fs::path& to, const std::vector<fs::path>& skip = {})
+		// The player's own files in a mod's folder: what is in its UserSettings (BUG keeps its options
+		// there), as paths in the folder. A mod installed again leaves them as they are.
+		std::set<fs::path> settingsIn(const fs::path& folder)
+		{
+			std::set<fs::path> files;
+			std::error_code ec;
+			for (auto it = fs::recursive_directory_iterator(folder / "UserSettings", ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+				if (!it->is_directory())
+					files.insert(fs::relative(it->path(), folder));
+			return files;
+		}
+
+		// Copies a folder's files into another, over what is there (but for `skip`, at its top, and the
+		// files in `keep`).
+		void copyInto(const fs::path& from, const fs::path& to, const std::set<fs::path>& keep = {}, const std::vector<fs::path>& skip = {})
 		{
 			fs::create_directories(to);
 			for (auto it = fs::recursive_directory_iterator(from); it != fs::recursive_directory_iterator(); ++it)
@@ -273,7 +287,7 @@ namespace oc4::mods
 				}
 				if (it->is_directory())
 					fs::create_directories(to / rel);
-				else
+				else if (!keep.contains(rel))
 					fs::copy_file(it->path(), to / rel, fs::copy_options::overwrite_existing);
 			}
 		}
@@ -302,7 +316,7 @@ namespace oc4::mods
 			{
 				fs::remove_all(staging, ec);
 				ZipReader(archive).extractAll(staging, e.strip);
-				copyInto(staging, folder);
+				copyInto(staging, folder, settingsIn(folder));
 			}
 			catch (const std::exception& x)
 			{
@@ -351,10 +365,11 @@ namespace oc4::mods
 				const fs::path folder = modsRoot / u8(e.target);
 				try
 				{
+					const std::set<fs::path> settings = settingsIn(folder); // (before the first part's are copied)
 					for (const std::string& id : e.parts)
 					{
 						const ModEntry& part = *find(id);
-						copyInto(modsRoot / u8(part.target), folder, { fs::path(kReceipt), u8(part.target + ".ini") });
+						copyInto(modsRoot / u8(part.target), folder, settings, { fs::path(kReceipt), u8(part.target + ".ini") });
 					}
 				}
 				catch (const std::exception& x)
