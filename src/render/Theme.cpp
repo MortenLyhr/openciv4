@@ -790,6 +790,8 @@ namespace oc4::render
 					}
 					else if (f.text == "GFC_BITMAPSKIN_BACKCAPS_REGION")
 						l.backcaps = true;
+					else if (f.text == "GFC_BITMAPSKIN_BACKCAPS_PARTIAL")
+						l.softcaps = true;
 					else if (f.text == "GFC_BITMAPSKIN_SIDES_NOTVISIBLE")
 						l.sides = false;
 					else if (f.text == "GFC_BITMAPSKIN_SIDES_FILL")
@@ -830,7 +832,11 @@ namespace oc4::render
 					next = end = 0;
 				}
 			}
-			std::erase_if(out, [](const Layer& l) { return !l.image && !l.center && l.middle != Layer::Middle::Fill && !(l.sidesFill && l.fillAlpha > 0); });
+			// (A picture with GFC_BITMAPSKIN_BACKCAPS_REGION is not drawn: a window's border has two, one
+			// for each way, win_border.tga with a soft edge (PARTIAL) and win_border_x.tga with a hard
+			// light line round it (REGION); on Windows and in Wine only the soft one shows.)
+			const bool soft = std::any_of(out.begin(), out.end(), [](const Layer& l) { return l.softcaps && l.image; });
+			std::erase_if(out, [soft](const Layer& l) { return (soft && l.backcaps && l.image) || (!l.image && !l.center && l.middle != Layer::Middle::Fill && !(l.sidesFill && l.fillAlpha > 0)); });
 			return out;
 		}
 
@@ -1223,6 +1229,33 @@ namespace oc4::render
 			o.imagePart(b.picture->key, b.picture->bgra, b.picture->width, b.picture->height, 1, x0, y0, x1, y1, b.x0, b.y0, b.x1, b.y1, alpha);
 	}
 
+	// No room for both of a picture's caps: each keeps its outer part and loses as much where they
+	// meet. Seen on Windows on the unit buttons' health bars: progress.tga's caps, 5 and 8 in 8
+	// pixels, show the top one's rows 0 and 1, then the bottom one's from its third.
+	static void meet(float& a, float& b, float room)
+	{
+		if (a + b <= room)
+			return;
+		a = std::clamp(a - std::ceil((a + b - room) / 2), 0.0f, room);
+		b = room - a;
+	}
+
+	// A stretch of a picture along one side, in up to three parts: its first pixel's outer half and
+	// its last one's, each its own colour, and what is between their middles (one part when it is
+	// not made larger).
+	struct Ends
+	{
+		float d[4], s[4];
+	};
+	static Ends ends(float d0, float d1, float s0, float s1)
+	{
+		const float scale = (d1 - d0) / (s1 - s0);
+		if (scale <= 1.01f)
+			return { { d0, d0, d1, d1 }, { s0, s0, s1, s1 } };
+		const float half = std::min(scale / 2, (d1 - d0) / 2);
+		return { { d0, d0 + half, d1 - half, d1 }, { s0 + 0.49f, s0 + 0.5f, s1 - 0.5f + (s1 - s0 <= 1 ? 0.01f : 0.0f), s1 - 0.49f + (s1 - s0 <= 1 ? 0.01f : 0.0f) } }; // (a hair wide: none is not drawn)
+	}
+
 	bool Theme::covers(const Skin& skin, float rx0, float ry0, float rx1, float ry1, float x, float y)
 	{
 		for (const Layer& l : skin)
@@ -1238,10 +1271,7 @@ namespace oc4::render
 			if (l.middle != Layer::Middle::Empty || !l.image)
 				return true;
 			float ml = l.margin[0], mt = l.margin[1], mr = l.margin[2], mb = l.margin[3];
-			if (ml + mr > x1 - x0)
-				ml = mr = (x1 - x0) / 2;
-			if (mt + mb > y1 - y0)
-				mt = mb = (y1 - y0) / 2;
+			meet(ml, mr, x1 - x0), meet(mt, mb, y1 - y0);
 			if (x < x0 + ml || x >= x1 - mr || y < y0 + mt || y >= y1 - mb)
 				return true;
 		}
@@ -1333,12 +1363,9 @@ namespace oc4::render
 					// Nine pieces: the corners at their size, the sides and the middle stretched.
 					float ml = l.margin[0], mt = l.margin[1], mr = l.margin[2], mb = l.margin[3];
 					const float w = x1 - x0, h = y1 - y0;
-					if (ml + mr > w)
-						ml = mr = w / 2;
-					if (mt + mb > h)
-						mt = mb = h / 2;
-					const float sx[4] = { b.x0, b.x0 + l.margin[0], b.x1 - l.margin[2], b.x1 };
-					const float sy[4] = { b.y0, b.y0 + l.margin[1], b.y1 - l.margin[3], b.y1 };
+					meet(ml, mr, w), meet(mt, mb, h);
+					const float sx[4] = { b.x0, b.x0 + ml, b.x1 - mr, b.x1 };
+					const float sy[4] = { b.y0, b.y0 + mt, b.y1 - mb, b.y1 };
 					const float dx[4] = { x0, x0 + ml, x1 - mr, x1 };
 					const float dy[4] = { y0, y0 + mt, y1 - mb, y1 };
 					for (int j = 0; j < 3; ++j)
@@ -1363,8 +1390,17 @@ namespace oc4::render
 								continue;
 							}
 							if (dx[i + 1] > dx[i] && dy[j + 1] > dy[j] && sx[i + 1] > sx[i] && sy[j + 1] > sy[j])
-								o.imagePart(b.picture->key, b.picture->bgra, b.picture->width, b.picture->height, 1, dx[i], dy[j], dx[i + 1], dy[j + 1], sx[i],
-									sy[j], sx[i + 1], sy[j + 1], alpha);
+							{
+								// (stretched, its outer pixels reach its edge as they are: nothing of the picture
+								// beside it is mixed in. Seen in Wine: the OFFERS headings' shade, dip_LRheader.tga,
+								// goes to their ends, though the column next to it is see-through)
+								const Ends ex = ends(dx[i], dx[i + 1], sx[i], sx[i + 1]), ey = ends(dy[j], dy[j + 1], sy[j], sy[j + 1]);
+								for (int v = 0; v < 3; ++v)
+									for (int u = 0; u < 3; ++u)
+										if (ex.d[u + 1] > ex.d[u] && ey.d[v + 1] > ey.d[v])
+											o.imagePart(b.picture->key, b.picture->bgra, b.picture->width, b.picture->height, 1, ex.d[u], ey.d[v], ex.d[u + 1],
+												ey.d[v + 1], ex.s[u], ey.s[v], ex.s[u + 1], ey.s[v + 1], alpha);
+							}
 						}
 				}
 			}
