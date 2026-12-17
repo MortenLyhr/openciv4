@@ -1,45 +1,38 @@
 #pragma once
 
-// TRIAL: the links of a game that is locked in and has no network. The program that started it (the
-// door: tools/mp/sandbox/door) holds the network and hands over one open link, OC4_DOOR=<read>,<write>
-// (file numbers, handles on Windows). Every other player is a channel on it:
+// The links of a game that is locked in and has no network. The door (apps/oc4start), which has it, hands
+// over one open link, OC4_DOOR=<read>,<write>. Every other player is a channel on it:
 //   [kind][channel, 4 bytes][length, 4 bytes][data]
-// The game cannot say whom to reach: it asks the door to open what the player chose outside.
+// Whom the door lets in or reaches, the game asks for at the starter (Starter.h), not here.
+
+#include "Starter.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <map>
 #include <mutex>
 #include <thread>
+#include <utility>
 #include <vector>
-
-#ifdef _WIN32
-#include <windows.h>
-#else
-#include <cerrno>
-#include <unistd.h>
-#endif
 
 namespace oc4::host
 {
 	class Door
 	{
 	public:
-		enum Kind : uint8_t { Listen = 1, Connect, Opened, Data, Closed, Failed };
+		enum Kind : uint8_t { Opened = 3, Data, Closed, Failed };
 
 		// The door this game has, if any.
 		static Door* get()
 		{
 			static Door* const door = [] () -> Door* {
-				const char* given = std::getenv("OC4_DOOR");
-				long long in = 0, out = 0;
-				if (!given || std::sscanf(given, "%lld,%lld", &in, &out) != 2)
+				HandedFile in, out;
+				if (!handedOver("OC4_DOOR", in, out))
 					return nullptr;
 				Door* d = new Door;
 				d->m_in = in;
@@ -50,7 +43,8 @@ namespace oc4::host
 			return door;
 		}
 
-		void listen() { put(Listen, 0, nullptr, 0); }
+		// (the most that may wait unread on a channel: the host's game for a player who joins, orders for the host)
+		void setMost(size_t bytes) { m_most = bytes; }
 
 		// The next player who came (0: none now).
 		uint32_t accept()
@@ -63,18 +57,36 @@ namespace oc4::host
 			return c;
 		}
 
-		// The host, reached by the door (0: not).
-		uint32_t connect(int milliseconds)
+		// Nobody who came before this counts (a host reached after the player gave up).
+		void forget()
 		{
-			put(Connect, 0, nullptr, 0);
-			std::unique_lock lock(m_mutex);
-			m_failed = false;
-			m_changed.wait_for(lock, std::chrono::milliseconds(milliseconds), [&] { return !m_came.empty() || m_failed || m_gone; });
-			if (m_came.empty())
-				return 0;
-			const uint32_t c = m_came.front();
-			m_came.pop_front();
-			return c;
+			std::deque<uint32_t> old;
+			{
+				std::lock_guard lock(m_mutex);
+				old.swap(m_came);
+				m_failed = false;
+			}
+			for (const uint32_t c : old)
+				shut(c);
+		}
+
+		// The host, which the door is reaching (0: it could not, or the player gave up).
+		uint32_t reached(int milliseconds, const std::atomic<bool>& cancel)
+		{
+			for (int waited = 0; waited < milliseconds && !cancel; waited += 100)
+			{
+				std::unique_lock lock(m_mutex);
+				m_changed.wait_for(lock, std::chrono::milliseconds(100), [&] { return !m_came.empty() || m_failed || m_gone; });
+				if (!m_came.empty())
+				{
+					const uint32_t c = m_came.front();
+					m_came.pop_front();
+					return c;
+				}
+				if (m_gone || std::exchange(m_failed, false))
+					break;
+			}
+			return 0;
 		}
 
 		bool send(uint32_t channel, const char* data, size_t size)
@@ -151,24 +163,15 @@ namespace oc4::host
 		};
 		static constexpr size_t kMost = 64 << 10;
 
-		bool whole(char* data, size_t size, bool out)
+		bool whole(char* data, size_t size)
 		{
 			while (size > 0)
 			{
-#ifdef _WIN32
-				DWORD n = 0;
-				const BOOL ok = out ? WriteFile(HANDLE(intptr_t(m_out)), data, DWORD(size), &n, nullptr) : ReadFile(HANDLE(intptr_t(m_in)), data, DWORD(size), &n, nullptr);
-				if (!ok || n == 0)
+				const size_t n = m_in.read(data, size);
+				if (n == 0)
 					return false;
-#else
-				const ssize_t n = out ? ::write(int(m_out), data, size) : ::read(int(m_in), data, size);
-				if (n < 0 && errno == EINTR)
-					continue;
-				if (n <= 0)
-					return false;
-#endif
 				data += n;
-				size -= size_t(n);
+				size -= n;
 			}
 			return true;
 		}
@@ -183,14 +186,14 @@ namespace oc4::host
 			if (size > 0)
 				std::memcpy(&all[9], data, size);
 			std::lock_guard lock(m_writing);
-			return whole(all.data(), all.size(), true);
+			return m_out.write(all.data(), all.size());
 		}
 
 		void read()
 		{
 			char head[9];
 			std::vector<char> data;
-			while (whole(head, 9, false))
+			while (whole(head, 9))
 			{
 				uint32_t channel = 0, size = 0;
 				std::memcpy(&channel, head + 1, 4);
@@ -198,7 +201,7 @@ namespace oc4::host
 				if (size > kMost)
 					break;
 				data.resize(size);
-				if (size > 0 && !whole(data.data(), size, false))
+				if (size > 0 && !whole(data.data(), size))
 					break;
 				std::lock_guard lock(m_mutex);
 				if (head[0] == Opened)
@@ -208,8 +211,11 @@ namespace oc4::host
 				}
 				else if (head[0] == Data)
 				{
-					if (const auto at = m_channels.find(channel); at != m_channels.end())
+					if (const auto at = m_channels.find(channel); at != m_channels.end() && !at->second.ended)
+					{
 						at->second.bytes.insert(at->second.bytes.end(), data.begin(), data.end());
+						at->second.ended = at->second.bytes.size() > m_most; // (faster than the game can take it)
+					}
 				}
 				else if (head[0] == Closed)
 				{
@@ -225,7 +231,8 @@ namespace oc4::host
 			m_changed.notify_all();
 		}
 
-		long long m_in = 0, m_out = 0;
+		HandedFile m_in, m_out;
+		std::atomic<size_t> m_most = 4u << 20;
 		std::mutex m_mutex, m_writing;
 		std::condition_variable m_changed;
 		std::map<uint32_t, Channel> m_channels;

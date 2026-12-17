@@ -1,4 +1,5 @@
 #include "Screens.h"
+#include "Starter.h"
 #include "TailLink.h"
 
 #include "GameFont.h"
@@ -255,20 +256,23 @@ namespace oc4::host
 		host.def("engine_effect", [&engine](int effect, float x, float y, float z, float rotation) { engine.TriggerEffect(effect, NiPoint3(x, y, z), rotation); });
 		// The player's profile (oc4options): where it is kept, how loud the sounds play.
 		host.def("profile_path", [] {
-			PWSTR documents = nullptr;
 			std::string path;
-			if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &documents)))
+			if (const std::filesystem::path documents = documentsFolder(); !documents.empty())
 			{
-				const std::filesystem::path folder = std::filesystem::path(documents) / L"My Games" / L"openciv4";
+				const std::filesystem::path folder = documents / L"My Games" / L"openciv4";
 				std::error_code ec;
 				std::filesystem::create_directories(folder, ec);
 				path = (folder / L"profile.ini").string();
 			}
-			CoTaskMemFree(documents);
 			return path;
 		});
 		// (a text on the clipboard, for the player to paste elsewhere: a multiplayer game's address)
 		host.def("copy_text", [](const std::string& text) { render::MapWindow::copyText(text); });
+		// (locked in: a mod may write in this folder, if the player says so)
+		host.def("ask_folder", [](const std::string& folder) {
+			if (Starter* starter = Starter::get())
+				starter->askFolder(folder);
+		});
 		// (Tailscale's sign-in page, in the player's browser)
 		host.def("open_page", [](const std::string& address) { render::MapWindow::openPage(address); });
 		host.def("has_tailscale", [] { return TailLink::present(); });

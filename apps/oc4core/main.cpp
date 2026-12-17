@@ -58,6 +58,7 @@
 #include "Net.h"
 #include "PortMap.h"
 #include "RulesMark.h"
+#include "Starter.h"
 #include "TailLink.h"
 #include "MapCapture.h"
 #include "Profiler.h"
@@ -123,7 +124,7 @@ using namespace oc4;
 
 namespace
 {
-	fs::path documentsFolder();
+	using host::documentsFolder;
 
 	// What the program runs as next, when a game leaves for another (the game menu's load,
 	// its main menu): these options with the install's and the mod's of this run.
@@ -148,6 +149,7 @@ namespace
 		bool randLog = false; // log every synchronised random number to MessageControl.log (needs --log-dir)
 		bool profile = false; // sample the autoplay and print where the time goes
 		fs::path profileOut;  // also write folded stacks for flame graphs
+		bool where = false;   // say where the game's files are (for oc4start) and end
 		bool menu = false;    // the main menu first, then the game chosen there is played
 		std::string menuPage; // ... opened on that page ("load")
 		std::vector<std::wstring> kept; // the options a relaunch keeps: the install's, the mod's, Python's, the logs', the window's
@@ -345,6 +347,8 @@ namespace
 				o.game.seed = static_cast<unsigned>(std::stoul(next().wstring()));
 			else if (a == L"--view")
 				o.view = true;
+			else if (a == L"--where")
+				o.where = true;
 			else if (a == L"--menu")
 				o.menu = true;
 			else if (a == L"--play")
@@ -939,11 +943,10 @@ namespace
 		// auto, ten in turn), as the original does; a scripted one is not.
 		if (opt.viewSeconds <= 0)
 			utility.engine().onAutoSave = [&session, &game](bool) {
-				PWSTR documents = nullptr;
-				if (FAILED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &documents)))
+				const fs::path documents = documentsFolder();
+				if (documents.empty())
 					return;
-				const fs::path folder = fs::path(documents) / L"My Games" / L"openciv4" / L"Saves" / L"auto";
-				CoTaskMemFree(documents);
+				const fs::path folder = documents / L"My Games" / L"openciv4" / L"Saves" / L"auto";
 				// (each game its own: the active civilization and the game's map seed in the name;
 				// every 25th turn kept for good)
 				std::wstring civ;
@@ -1958,21 +1961,6 @@ namespace
 		return s;
 	}
 
-	fs::path documentsFolder()
-	{
-#ifdef _WIN32
-		// (locked in, Windows does not say where Documents is: who started the game does)
-		if (const wchar_t* given = _wgetenv(L"OC4_DOCUMENTS"); given && std::getenv("OC4_DOOR"))
-			return given;
-#endif
-		PWSTR documents = nullptr;
-		if (FAILED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &documents)))
-			return {};
-		const fs::path folder = documents;
-		CoTaskMemFree(documents);
-		return folder;
-	}
-
 	fs::path thisProgram()
 	{
 		wchar_t exe[MAX_PATH]{};
@@ -2033,6 +2021,15 @@ namespace
 
 	void startAgain(const fs::path& startDir, const fs::path& program, const std::vector<std::wstring>& args)
 	{
+		// (locked in: the starter does it, always with its own program)
+		if (host::Starter* starter = host::Starter::get())
+		{
+			std::vector<std::string> parts{ "restart" };
+			for (const std::wstring& a : args)
+				parts.push_back(utf8Path(fs::path(a)));
+			std::printf("\nstarting again: %s\n", starter->ask(parts.begin(), parts.end()).c_str());
+			return;
+		}
 #ifdef _WIN32
 		const std::wstring exe = program.wstring();
 		std::wstring line = L"\"" + exe + L"\"";
@@ -2428,6 +2425,8 @@ namespace
 	// The map in a window while the AI plays, or rendered into a file.
 	void runMapView(const Options& opt, const AssetResolver& assets, host::GameSession& session, host::Utility& utility, render::MapWindow* menuWindow = nullptr)
 	{
+		if (host::Starter* starter = host::Starter::get())
+			starter->played();
 		using Clock = std::chrono::steady_clock;
 		const bool offscreen = !opt.screenshot.empty();
 		if (offscreen && opt.play && opt.viewSeconds <= 0)
@@ -2532,6 +2531,8 @@ int wmain(int argc, wchar_t** argv)
 	{
 		const Options opt = [&] {
 			Options o = parseArgs(argc, argv);
+			if (o.where)
+				return o;
 			// Started as a game is (no options) by a program that has only played mods: the last of them
 			// (its game core reads no other).
 			if (argc <= 1)
@@ -2553,6 +2554,11 @@ int wmain(int argc, wchar_t** argv)
 			}
 			return o;
 		}();
+		if (opt.where)
+		{
+			std::printf("civ4\t%s\npython\t%s\ndocuments\t%s\n", utf8Path(opt.civ4Root).c_str(), utf8Path(opt.pythonHome).c_str(), utf8Path(documentsFolder()).c_str());
+			return 0;
+		}
 		const fs::path btsDir = opt.civ4Root / "Beyond the Sword", exePath = btsDir / "Civ4BeyondSword.exe";
 
 		// A mod is "Mods\Name" in the Beyond the Sword folder or, not installed, any folder by

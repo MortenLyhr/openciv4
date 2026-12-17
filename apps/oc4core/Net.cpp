@@ -291,7 +291,10 @@ namespace oc4::host
 	{
 		if (Door* door = Door::get())
 		{
-			door->listen();
+			Starter* starter = Starter::get();
+			if (!starter || starter->ask({ "host", std::to_string(port) }) != "yes")
+				throw std::runtime_error(std::format("multiplayer: cannot listen on port {}", port));
+			door->setMost(4u << 20);
 			m_listener = 0;
 			m_host = true;
 			return;
@@ -541,9 +544,20 @@ namespace oc4::host
 				m_rehost = false;
 				m_refused.clear();
 			}
-			const uint32_t c = door->connect(40000);
+			m_cancelJoin = false;
+			door->setMost(size_t(kGameMax) + (1u << 20));
+			door->forget();
+			Starter* starter = Starter::get();
+			const bool may = starter && starter->ask({ "join", address }) == "yes";
+			const uint32_t c = may ? door->reached(40000, m_cancelJoin) : 0;
+			if (m_cancelJoin)
+			{
+				if (c != 0)
+					door->shut(c);
+				throw std::runtime_error("multiplayer: cancelled");
+			}
 			if (c == 0)
-				throw std::runtime_error("multiplayer: cannot reach the host");
+				throw std::runtime_error("multiplayer: cannot reach " + address);
 			greet(uintptr_t(c), wantedSeat);
 			return;
 		}

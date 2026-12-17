@@ -3,6 +3,8 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 
+#include "Starter.h"
+
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -182,6 +184,8 @@ namespace oc4::host
 
 	bool TailLink::present()
 	{
+		if (Starter::get()) // (locked in: it may start no program)
+			return false;
 		std::error_code ec;
 		return fs::is_regular_file(helper(), ec);
 	}

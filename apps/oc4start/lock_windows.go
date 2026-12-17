@@ -1,0 +1,379 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"unsafe"
+)
+
+// Windows: an AppContainer, which reaches only what names it, with no network and no way to start a
+// program, in a job that ends with this program.
+
+var (
+	kernel32  = syscall.NewLazyDLL("kernel32.dll")
+	kernelbas = syscall.NewLazyDLL("kernelbase.dll")
+	userenv   = syscall.NewLazyDLL("userenv.dll")
+	advapi32  = syscall.NewLazyDLL("advapi32.dll")
+
+	createProfile   = userenv.NewProc("CreateAppContainerProfile")
+	deriveSid       = userenv.NewProc("DeriveAppContainerSidFromAppContainerName")
+	deriveCaps      = kernelbas.NewProc("DeriveCapabilitySidsFromName")
+	initAttributes  = kernel32.NewProc("InitializeProcThreadAttributeList")
+	updateAttribute = kernel32.NewProc("UpdateProcThreadAttribute")
+	createJob       = kernel32.NewProc("CreateJobObjectW")
+	setJob          = kernel32.NewProc("SetInformationJobObject")
+	assignJob       = kernel32.NewProc("AssignProcessToJobObject")
+	resumeThread    = kernel32.NewProc("ResumeThread")
+	getSecurity     = advapi32.NewProc("GetNamedSecurityInfoW")
+	toText          = advapi32.NewProc("ConvertSecurityDescriptorToStringSecurityDescriptorW")
+	createProcess   = kernel32.NewProc("CreateProcessW")
+)
+
+type child struct {
+	process, job syscall.Handle
+}
+
+func (c *child) wait() int {
+	syscall.WaitForSingleObject(c.process, syscall.INFINITE)
+	var code uint32
+	syscall.GetExitCodeProcess(c.process, &code)
+	return int(int32(code))
+}
+
+func (c *child) kill() { syscall.TerminateProcess(c.process, 1) }
+
+type capability struct {
+	sid        *syscall.SID
+	attributes uint32
+}
+
+type capabilities struct {
+	container *syscall.SID
+	list      *capability
+	count     uint32
+	reserved  uint32
+}
+
+func container(name string) (*syscall.SID, error) {
+	n, _ := syscall.UTF16PtrFromString(name)
+	var sid *syscall.SID
+	if r, _, _ := createProfile.Call(uintptr(unsafe.Pointer(n)), uintptr(unsafe.Pointer(n)), uintptr(unsafe.Pointer(n)), 0, 0, uintptr(unsafe.Pointer(&sid))); r == 0 {
+		return sid, nil
+	}
+	if r, _, _ := deriveSid.Call(uintptr(unsafe.Pointer(n)), uintptr(unsafe.Pointer(&sid))); r != 0 {
+		return nil, fmt.Errorf("no container of Windows' for the game (%08X)", uint32(r))
+	}
+	return sid, nil
+}
+
+func capabilityNamed(name string) (*syscall.SID, error) {
+	n, _ := syscall.UTF16PtrFromString(name)
+	var groups, sids *[1]*syscall.SID
+	var ng, ns uint32
+	r, _, err := deriveCaps.Call(uintptr(unsafe.Pointer(n)), uintptr(unsafe.Pointer(&groups)), uintptr(unsafe.Pointer(&ng)), uintptr(unsafe.Pointer(&sids)), uintptr(unsafe.Pointer(&ns)))
+	if r == 0 || ns == 0 {
+		return nil, err
+	}
+	return sids[0], nil
+}
+
+// Who may do what with a file or folder, as Windows' own text.
+func rights(path string) string {
+	p, _ := syscall.UTF16PtrFromString(path)
+	var sd uintptr
+	var text *uint16
+	var length uint32
+	if r, _, _ := getSecurity.Call(uintptr(unsafe.Pointer(p)), 1, 4, 0, 0, 0, 0, uintptr(unsafe.Pointer(&sd))); r != 0 {
+		return ""
+	}
+	defer syscall.LocalFree(syscall.Handle(sd))
+	if r, _, _ := toText.Call(sd, 1, 4, uintptr(unsafe.Pointer(&text)), uintptr(unsafe.Pointer(&length))); r == 0 {
+		return ""
+	}
+	defer syscall.LocalFree(syscall.Handle(unsafe.Pointer(text)))
+	return syscall.UTF16ToString(unsafe.Slice(text, length))
+}
+
+func icacls(args ...string) error {
+	cmd := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "icacls.exe"), args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("Windows does not let the game into %s: %s", args[0], strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// Lets the game's container into what it needs. What is set stays: it names only this container.
+func letIn(may allowed, sid string) error {
+	for _, p := range may.read {
+		if p == "" {
+			continue
+		}
+		info, err := os.Stat(p)
+		if err != nil {
+			continue
+		}
+		// (a folder under Program Files lets every container read already: ";;;AC)")
+		if r := rights(p); strings.Contains(r, ";;;AC)") || strings.Contains(r, ";;;"+sid+")") {
+			continue
+		}
+		what := "*" + sid + ":(OI)(CI)(RX)"
+		if !info.IsDir() {
+			what = "*" + sid + ":(RX)"
+		}
+		if err := icacls(p, "/grant", what, "/q"); err != nil {
+			return err
+		}
+	}
+	own := may.write[0]
+	// Its own folder: the files in it, not mods.txt; the folders in it, not Mods.
+	if !strings.Contains(rights(own), ";;;"+sid+")") {
+		if err := icacls(own, "/grant", "*"+sid+":(OI)(IO)(NP)(M)", "/grant", "*"+sid+":(RX,WD,AD)", "/q"); err != nil {
+			return err
+		}
+		// (the rights mods.txt has from its folder made its own, then those of the container cut down)
+		if err := icacls(may.neverIn[0], "/inheritance:d", "/q"); err != nil {
+			return err
+		}
+		if err := icacls(may.neverIn[0], "/grant:r", "*"+sid+":(RX)", "/q"); err != nil {
+			return err
+		}
+		if err := icacls(may.neverIn[1], "/grant", "*"+sid+":(OI)(CI)(RX)", "/q"); err != nil {
+			return err
+		}
+	}
+	// (by name: a folder a game has made there is not let into, whatever it has put in it)
+	folders := append([]string{filepath.Join(own, "Saves"), filepath.Join(own, "Profiles")}, may.write[1:]...)
+	for _, p := range folders {
+		os.MkdirAll(p, 0o755)
+		if strings.Contains(rights(p), "IO;0x1301bf;;;"+sid+")") {
+			continue
+		}
+		if err := writable(p, sid); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// What is in the folder may be changed, not the folder itself: it cannot be put elsewhere, nor a link in its place.
+func writable(folder, sid string) error {
+	if real(folder) != folder {
+		return fmt.Errorf("a folder of the game is a link to another place: %s", folder)
+	}
+	return icacls(folder, "/grant", "*"+sid+":(OI)(CI)(IO)(M)", "/grant", "*"+sid+":(RX,WD,AD)", "/q")
+}
+
+func startGame(may allowed, args []string, files []*os.File) (*child, error) {
+	sid, err := container("openciv4")
+	if err != nil {
+		return nil, err
+	}
+	text, _ := sid.String()
+	if err := letIn(may, text); err != nil {
+		return nil, err
+	}
+	// What the player allowed for this game: a key made for it, which no later game has.
+	var keys []*syscall.SID
+	if len(may.granted) > 0 {
+		key, err := capabilityNamed("openciv4.grant." + strconv.Itoa(os.Getpid()) + "." + nonce())
+		if err != nil {
+			return nil, err
+		}
+		name, _ := key.String()
+		for _, p := range may.granted {
+			if err := writable(p, name); err != nil {
+				return nil, err
+			}
+		}
+		keys = append(keys, key)
+	}
+	door, ask := fmt.Sprintf("OC4_DOOR=%d,%d", files[0].Fd(), files[1].Fd()), fmt.Sprintf("OC4_STARTER=%d,%d", files[2].Fd(), files[3].Fd())
+	return locked(sid, keys, environment(door, ask, "OC4_DOCUMENTS="+may.documents), files, filepath.Dir(may.program), append([]string{may.program}, args...))
+}
+
+func gameLibraries(program string) []string { return nil }
+
+// The door: its container has the network and nothing else. (Windows lets no container reach its own
+// computer, so for an address there, as tests use, it is not locked in.)
+func startDoor(address string, files []*os.File) (*child, error) {
+	me, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	var numbers []string
+	for _, f := range files {
+		numbers = append(numbers, strconv.Itoa(int(f.Fd())))
+	}
+	env := environment("OC4_HANDED=" + strings.Join(numbers, ","))
+	line := []string{me, "door"}
+	host, _, _ := net.SplitHostPort(address)
+	if ip := net.ParseIP(host); host == "localhost" || ip != nil && ip.IsLoopback() {
+		return locked(nil, nil, env, files, filepath.Dir(me), line)
+	}
+	sid, err := container("openciv4.door")
+	if err != nil {
+		return nil, err
+	}
+	text, _ := sid.String()
+	if r := rights(me); !strings.Contains(r, ";;;AC)") && !strings.Contains(r, ";;;"+text+")") {
+		if err := icacls(me, "/grant", "*"+text+":(RX)", "/q"); err != nil {
+			return nil, err
+		}
+	}
+	var keys []*syscall.SID
+	for _, name := range []string{"internetClient", "internetClientServer", "privateNetworkClientServer"} {
+		key, err := capabilityNamed(name)
+		if err != nil {
+			return nil, err
+		}
+		keys = append(keys, key)
+	}
+	return locked(sid, keys, env, files, filepath.Dir(me), line)
+}
+
+// Starts a program: in a container (if any) with these keys, handed these files alone, unable to start
+// others, in a job that ends with this program.
+func locked(sid *syscall.SID, keys []*syscall.SID, env []string, files []*os.File, folder string, line []string) (*child, error) {
+	const (
+		securityCapabilities = 0x00020009
+		childPolicy          = 0x0002000E
+		handleList           = 0x00020002
+		extended             = 0x00080000
+		unicode              = 0x00000400
+		suspended            = 0x00000004
+	)
+	count := uintptr(2)
+	if sid != nil {
+		count = 3
+	}
+	var size uintptr
+	initAttributes.Call(0, count, 0, uintptr(unsafe.Pointer(&size)))
+	room := make([]byte, size)
+	if r, _, err := initAttributes.Call(uintptr(unsafe.Pointer(&room[0])), count, 0, uintptr(unsafe.Pointer(&size))); r == 0 {
+		return nil, err
+	}
+	set := func(what uintptr, p unsafe.Pointer, n uintptr) error {
+		if r, _, err := updateAttribute.Call(uintptr(unsafe.Pointer(&room[0])), 0, what, uintptr(p), n, 0, 0); r == 0 {
+			return err
+		}
+		return nil
+	}
+	caps := &capabilities{container: sid}
+	list := make([]capability, 0, 8)
+	for _, k := range keys {
+		list = append(list, capability{k, 4})
+	}
+	if len(list) > 0 {
+		caps.list, caps.count = &list[0], uint32(len(list))
+	}
+	if sid != nil {
+		if err := set(securityCapabilities, unsafe.Pointer(caps), unsafe.Sizeof(*caps)); err != nil {
+			return nil, err
+		}
+	}
+	none := new(uint32)
+	*none = 1
+	if err := set(childPolicy, unsafe.Pointer(none), 4); err != nil {
+		return nil, err
+	}
+	var give []syscall.Handle
+	std := func(which int) syscall.Handle {
+		h, _ := syscall.GetStdHandle(which)
+		if h == 0 || h == syscall.InvalidHandle {
+			return 0
+		}
+		return h
+	}
+	out, errs := std(syscall.STD_OUTPUT_HANDLE), std(syscall.STD_ERROR_HANDLE)
+	for _, f := range files {
+		give = append(give, syscall.Handle(f.Fd()))
+	}
+	if out != 0 {
+		give = append(give, out)
+	}
+	if errs != 0 && errs != out {
+		give = append(give, errs)
+	}
+	var can []syscall.Handle
+	for _, h := range give {
+		if syscall.SetHandleInformation(h, syscall.HANDLE_FLAG_INHERIT, 1) == nil {
+			can = append(can, h)
+		}
+	}
+	if len(can) < len(files) {
+		return nil, errors.New("the link could not be handed over")
+	}
+	if err := set(handleList, unsafe.Pointer(&can[0]), uintptr(len(can))*unsafe.Sizeof(can[0])); err != nil {
+		return nil, err
+	}
+	var si struct {
+		syscall.StartupInfo
+		attributes unsafe.Pointer
+	}
+	si.Cb = uint32(unsafe.Sizeof(si))
+	si.attributes = unsafe.Pointer(&room[0])
+	si.Flags = syscall.STARTF_USESTDHANDLES
+	si.StdOutput, si.StdErr = out, errs
+	var parts []string
+	for _, a := range line {
+		parts = append(parts, syscall.EscapeArg(a))
+	}
+	command, err := syscall.UTF16FromString(strings.Join(parts, " "))
+	if err != nil {
+		return nil, err
+	}
+	var block []uint16
+	for _, e := range env {
+		u, err := syscall.UTF16FromString(e)
+		if err != nil {
+			return nil, err
+		}
+		block = append(block, u...)
+	}
+	block = append(block, 0)
+	dir, _ := syscall.UTF16PtrFromString(folder)
+	var pi syscall.ProcessInformation
+	r, _, err := createProcess.Call(0, uintptr(unsafe.Pointer(&command[0])), 0, 0, 1, extended|unicode|suspended, uintptr(unsafe.Pointer(&block[0])),
+		uintptr(unsafe.Pointer(dir)), uintptr(unsafe.Pointer(&si)), uintptr(unsafe.Pointer(&pi)))
+	for _, h := range can {
+		syscall.SetHandleInformation(h, syscall.HANDLE_FLAG_INHERIT, 0)
+	}
+	if r == 0 {
+		return nil, fmt.Errorf("%s: %w", filepath.Base(line[0]), err)
+	}
+	job, _, _ := createJob.Call(0, 0)
+	var limits [144]byte
+	*(*uint32)(unsafe.Pointer(&limits[16])) = 0x2000 // (its programs end with the job)
+	setJob.Call(job, 9, uintptr(unsafe.Pointer(&limits[0])), 144)
+	if r, _, err := assignJob.Call(job, uintptr(pi.Process)); r == 0 {
+		syscall.TerminateProcess(pi.Process, 1)
+		return nil, err
+	}
+	resumeThread.Call(uintptr(pi.Thread))
+	syscall.CloseHandle(pi.Thread)
+	return &child{pi.Process, syscall.Handle(job)}, nil
+}
+
+func handed(n int) []*os.File {
+	parts := strings.Split(os.Getenv("OC4_HANDED"), ",")
+	if len(parts) != n {
+		return nil
+	}
+	var files []*os.File
+	for i, p := range parts {
+		h, err := strconv.ParseUint(p, 10, 64)
+		if err != nil {
+			return nil
+		}
+		files = append(files, os.NewFile(uintptr(h), "handed"+strconv.Itoa(i)))
+	}
+	return files
+}

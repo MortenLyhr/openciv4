@@ -1,5 +1,7 @@
 ﻿#include "Utility.h"
 
+#include "Starter.h"
+
 #include "DataStream.h"
 #include "GameFont.h"
 #include "Net.h"
@@ -21,8 +23,26 @@
 #include <ctime>
 #include <set>
 
+#include <windows.h>
+#include <shlobj.h>
+
 namespace oc4::host
 {
+	std::filesystem::path documentsFolder()
+	{
+#ifdef _WIN32
+		// (a program in a container is not told by Windows)
+		if (const wchar_t* given = _wgetenv(L"OC4_DOCUMENTS"); given && *given)
+			return given;
+#endif
+		PWSTR documents = nullptr;
+		if (FAILED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &documents)))
+			return {};
+		const std::filesystem::path folder = documents;
+		CoTaskMemFree(documents);
+		return folder;
+	}
+
 	Utility::Utility(const AssetResolver& assets, PythonHost& python, Xml& xml, std::filesystem::path logDir)
 		: m_assets(assets), m_python(python), m_xml(xml), m_logDir(std::move(logDir))
 	{
