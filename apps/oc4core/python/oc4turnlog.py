@@ -20,7 +20,9 @@ _state = {'shown': False, 'messages': [], 'tab': 0, 'target': -2, 'typed': u''}
 # at 156-158; under them an inset box from (20, 167) to (411, 417); in that the list from (39, 177)
 # to (400, 391), its rows dark and light by turns, long lines wrapped. Here each as a rectangle
 # (x, y, width, height) of the game's pixels, the skins drawn in it as the theme has them. (Its
-# size and place at other resolutions were not seen: kept the same.)
+# size and place at other resolutions were not seen: kept the same.) The title bar moves it, its
+# edges and grip resize it: the list takes what the window gains, and it stays so when closed and
+# opened again (Wine, testgames/shots/adv-select, p5 to p7).
 _WINDOW = (8, 91, 424, 350)
 _TITLE_H = 27
 _TAB_X, _TAB_Y, _TAB_HEIGHT = 20, 127, 32 # (the tab skin is drawn 2 inside its rectangle at the top and sides)
@@ -60,6 +62,15 @@ _TABS = (
 	('TXT_KEY_COMBAT_MESSAGE_LOG', (_COMBAT,)),
 	('TXT_KEY_QUEST_MESSAGE_LOG', (_QUEST,)),
 )
+
+
+_place = [_WINDOW] # (where it was dragged to, and how big)
+_LEAST = (340, 290) # (the smallest it goes here: its four tabs, and the Chat Log's controls under some of the list)
+
+
+def _moved(rect):
+	_place[0] = rect
+	refresh()
 
 
 def _listed(kind, tab):
@@ -120,19 +131,22 @@ def refresh():
 	screen.setDimensions(0, 0, W, H)
 	screen.showScreen(_cpe.PopupStates.POPUPSTATE_IMMEDIATE, False)
 	screen.setCloseOnEscape(True)
-	x0, y0, w, h = _WINDOW
+	x0, y0, w, h = _place[0]
+	# (how far it was moved, and how much wider and higher it was made)
+	mx, my, gw, gh = x0 - _WINDOW[0], y0 - _WINDOW[1], w - _WINDOW[2], h - _WINDOW[3]
 	# (the frame from the window's top, its upper edge under the title bar, as in Wine)
 	# (and the glass inside the border's margin, 12, 13, 12 and 15: GFC_Control_Border_Size_Margin of its style)
 	for name, side, top, height, style in (('TurnLogBack', 12, _TITLE_H, h - _TITLE_H - 15, _WINDOW_INNER), ('TurnLogFrame', 0, 0, h, _WINDOW_FRAME),
 			('TurnLogTitleBar', 0, 0, _TITLE_H, _WINDOW_TITLE)):
 		screen.addOwnPanel(name, u'', u'', True, False, x0 + side, y0 + top, w - 2 * side, height, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 		screen.setStyle(name, style)
+	oc4screens.windowDrags(screen, 'turnlog', x0, y0, w, h, _TITLE_H, _LEAST, _moved)
 	screen.setButtonGFC('TurnLogClose', u'', '', x0 + w - 15 - 9, y0 + 5, 15, 16, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1,
 		_cpe.ButtonStyles.BUTTON_STYLE_STANDARD)
 	screen.setStyle('TurnLogClose', _CLOSE_STYLE)
 	tr = _cpe.CyTranslator()
 	tab = _state['tab']
-	cx, ty = _TAB_X, _TAB_Y
+	cx, ty = _TAB_X + mx, _TAB_Y + my
 	for i, (key, kinds) in enumerate(_TABS):
 		label = tr.getText(key, ())
 		tw = _width(label) + _TAB_PAD
@@ -143,15 +157,16 @@ def refresh():
 			_cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 		screen.setStyle('TurnLogTab%d' % i, '__stone')
 		cx += tw - 2
-	screen.addOwnPanel('TurnLogTabBaseline', u'', u'', True, False, _BASELINE[0], _BASELINE[1], _BASELINE[2], _BASELINE[3], _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	screen.addOwnPanel('TurnLogTabBaseline', u'', u'', True, False, _BASELINE[0] + mx, _BASELINE[1] + my, _BASELINE[2] + gw, _BASELINE[3], _cpe.PanelStyles.PANEL_STYLE_MAIN)
 	screen.setStyle('TurnLogTabBaseline', _TAB_BASELINE)
-	screen.addOwnPanel('TurnLogBox', u'', u'', True, False, _BOX[0], _BOX[1], _BOX[2], _BOX[3], _cpe.PanelStyles.PANEL_STYLE_IN)
-	screen.addListBoxGFC('TurnLogList', u'', _LIST[0], _LIST[1], _LIST[2], _CHAT_LIST_H if tab == 1 else _LIST[3], _cpe.TableStyles.TABLE_STYLE_STANDARD)
+	screen.addOwnPanel('TurnLogBox', u'', u'', True, False, _BOX[0] + mx, _BOX[1] + my, _BOX[2] + gw, _BOX[3] + gh, _cpe.PanelStyles.PANEL_STYLE_IN)
+	screen.addListBoxGFC('TurnLogList', u'', _LIST[0] + mx, _LIST[1] + my, _LIST[2] + gw, (_CHAT_LIST_H if tab == 1 else _LIST[3]) + gh, _cpe.TableStyles.TABLE_STYLE_STANDARD)
 	if tab == 1:
-		_chatControls(screen, tr)
+		_chatControls(screen, tr, mx, my + gh, gw)
 	box = screen._s.get('TurnLogList')
 	if box is not None:
 		box.wrap = True
+		screen.enableSelect('TurnLogList', False) # (no line of it is lit, the first neither: Wine)
 	game = _cpe.CyGame()
 	gc = _cpe.CyGlobalContext()
 	texts = _cpe.CyGameTextMgr()
@@ -182,11 +197,11 @@ def refresh():
 		screen.appendListBoxString('TurnLogList', line, _cpe.WidgetTypes.WIDGET_GENERAL, i, -1, 1 << 0)
 
 
-def _chatControls(screen, tr):
+def _chatControls(screen, tr, mx, my, gw):
 	"""The Chat Log's pull down of whom to say it to (all, the team, each other human player, as the
 	game core's ChatTargetTypes and CvDLLWidgetData's Shift and click have them; the words
 	CIV4GameText's TXT_KEY_MISC_SAY_TO_ALL, _TEAM, _PLAYER) and the box to type into."""
-	x, y, w = _CHAT_TARGET
+	x, y, w = _CHAT_TARGET[0] + mx, _CHAT_TARGET[1] + my, _CHAT_TARGET[2] + gw
 	screen.addDropDownBoxGFC('TurnLogChatTarget', x, y, w, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, _cpe.FontTypes.GAME_FONT)
 	targets = [(_TO_ALL, tr.getText('TXT_KEY_MISC_SAY_TO_ALL', ())), (_TO_TEAM, tr.getText('TXT_KEY_MISC_SAY_TO_TEAM', ()))]
 	gc = _cpe.CyGlobalContext()
@@ -204,7 +219,7 @@ def _chatControls(screen, tr):
 		_state['target'] = _TO_ALL
 	for target, label in targets:
 		screen.addPullDownString('TurnLogChatTarget', label, -1, target, target == _state['target'])
-	x, y, w, h = _CHAT_EDIT
+	x, y, w, h = _CHAT_EDIT[0] + mx, _CHAT_EDIT[1] + my, _CHAT_EDIT[2] + gw, _CHAT_EDIT[3]
 	# (the theme's standard edit box, Civ4Theme_Edit.thm: its inner skin and its border's)
 	for name, style in (('TurnLogChatEditBack', _EDIT_INNER), ('TurnLogChatEditBorder', _EDIT_BORDER)):
 		screen.addOwnPanel(name, u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
