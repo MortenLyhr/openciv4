@@ -21,7 +21,7 @@ _state = {
 	'saves': [],   # (path, name, label, modified) of the load page, newest first
 	'mods': [],    # (folder, note) of the other mods: in the Mods folders or played here, as saves name them ('Mods\Name\'; '': the game without one); note '32': only a 32-bit game core
 	'warned': None, # the 32-bit mod picked once: picked again, it starts
-	'installable': [], # (section, label, state, from) of the mods the host can install (mods.ini); state 'installed', 'ready' or 'zip'
+	'installable': [], # (section, label, state, from) of the mods the host can install (mods.ini); state 'installed', 'old', 'ready' or 'zip'
 	'choice': None,
 	'message': u'', # why the last choice could not be played (shown on the page it came from)
 	'picked': {},  # the new game page's choices, kept across pages: dropdown name -> index
@@ -187,7 +187,7 @@ def _modName(folder):
 	return name.split('\\')[-1] if name else u'Beyond the Sword (no mod)'
 
 
-_INSTALL_STATES = {'installed': u'installed', 'ready': u'not installed', 'zip': u'needs its zip'}
+_INSTALL_STATES = {'installed': u'installed', 'old': u'update available', 'ready': u'not installed', 'zip': u'needs its zip'}
 
 
 # The theme's tabs, as the World Builder's and the options' (oc4wb.py, oc4options.py).

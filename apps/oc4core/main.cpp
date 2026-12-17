@@ -2369,7 +2369,8 @@ namespace
 		const fs::path root = installedModsFolder();
 		for (const mods::ModEntry& e : mods::forThisPlatform(modList()))
 		{
-			const char* state = mods::isInstalled(e, root) ? "installed" : e.unpack == "zip" && e.sha256.empty() ? "zip" : "ready";
+			const mods::InstallState is = mods::installState(e, modList(), root);
+			const char* state = is == mods::InstallState::Current ? "installed" : is == mods::InstallState::Old ? "old" : e.unpack == "zip" && e.sha256.empty() ? "zip" : "ready";
 			// (where it comes from: the download's site, or the mods it is made of)
 			std::string from;
 			if (e.unpack == "combine")
