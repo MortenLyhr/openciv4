@@ -14,7 +14,19 @@ type child struct{ cmd *exec.Cmd }
 
 func (c *child) wait() int {
 	c.cmd.Wait()
+	if how, ok := c.cmd.ProcessState.Sys().(syscall.WaitStatus); ok && how.Signaled() {
+		return 128 + int(how.Signal()) // (as a shell has it)
+	}
 	return c.cmd.ProcessState.ExitCode()
+}
+
+// Whether a program that ended so had a fault; not when it was closed or stopped.
+func crashed(code int) bool {
+	switch syscall.Signal(code - 128) {
+	case syscall.SIGSEGV, syscall.SIGBUS, syscall.SIGILL, syscall.SIGFPE, syscall.SIGABRT, syscall.SIGTRAP:
+		return true
+	}
+	return false
 }
 
 func (c *child) kill() { c.cmd.Process.Signal(syscall.SIGKILL) }

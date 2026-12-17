@@ -272,6 +272,12 @@ func (s *starter) run() (int, error) {
 	args := s.first
 	for {
 		next, code, err := s.once(args, stop)
+		if err == nil && crashed(code) {
+			say("the game crashed (%d)", code)
+			if next == nil {
+				tell("OpenCiv4 has crashed.\n\nA game you were playing can be continued from its last save: start OpenCiv4 again and choose Load Game.")
+			}
+		}
 		if err != nil || next == nil {
 			return code, err
 		}

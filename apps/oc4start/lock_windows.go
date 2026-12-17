@@ -51,6 +51,10 @@ func (c *child) wait() int {
 	return int(int32(code))
 }
 
+// Whether a program that ended so had a fault (0xC0000005 and the like); not when it was closed or stopped
+// (0xC000013A: Ctrl+C).
+func crashed(code int) bool { return code < 0 && uint32(code) != 0xC000013A }
+
 func (c *child) kill() { syscall.TerminateProcess(c.process, 1) }
 
 type capability struct {
