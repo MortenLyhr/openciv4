@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""A player who does not play fair, to try a host with: joins a game on this computer, keeps up with
+its frames, and sends orders no honest program would. The host must leave each out and play on.
+
+    tools/mp/rogue.py PORT [SECONDS]          (a host started with --host PORT --humans 2, or more)
+
+Exit 0: the host was still making frames at the end, and none of the orders came back in one."""
+import socket, struct, sys, time
+
+port, seconds = int(sys.argv[1]), float(sys.argv[2]) if len(sys.argv) > 2 else 20
+s = socket.create_connection(('127.0.0.1', port), 10)
+s.settimeout(90)
+
+
+def send(kind, payload=b''):
+    s.sendall(struct.pack('<IB', len(payload) + 1, kind) + payload)
+
+
+def recv(n):
+    b = b''
+    while len(b) < n:
+        part = s.recv(n - len(b))
+        if not part:
+            raise EOFError('the host closed the link')
+        b += part
+    return b
+
+
+def message():
+    size = struct.unpack('<I', recv(4))[0]
+    b = recv(size)
+    return b[0], b[1:]
+
+
+def i32(*values):
+    return struct.pack('<%di' % len(values), *values)
+
+
+hello = open(sys.argv[3], 'rb').read() if len(sys.argv) > 3 else i32(-1)
+send(1, hello)
+while True:
+    kind, b = message()
+    if kind == 2:
+        break
+    if kind == 8:
+        print('refused at the door:', b.decode('utf-8', 'replace'))
+        sys.exit(3)
+seat = struct.unpack_from('<i', b)[0]
+print('seat', seat, 'the game', len(b), 'bytes')
+
+# (GameMessageTypes: CvEnums.h)
+TURN_COMPLETE, PUSH_MISSION, DO_COMMAND, PUSH_ORDER, DO_TASK, RESEARCH, CONVERT, CHANGE_WAR = 36, 38, 40, 41, 43, 44, 47, 67
+FLAG = b'\1'
+BIG = 0x7FFFFFF0
+orders = {
+    "the host's research stopped": b'\1' + i32(0, RESEARCH, 0, 7) + FLAG + i32(-1),
+    "the host's, under this seat": b'\1' + i32(seat, TURN_COMPLETE, 0),
+    'a player who cannot be': b'\1' + i32(seat, TURN_COMPLETE, BIG),
+    'the host made an AI player': b'\6' + i32(0),
+    'itself made an AI player': b'\6' + i32(seat),
+    'a tech off the list': b'\1' + i32(seat, RESEARCH, seat, 0) + FLAG + i32(BIG),
+    'a tech off the list, discovered': b'\1' + i32(seat, RESEARCH, seat, 1) + FLAG + i32(5000),
+    'a religion off the list': b'\1' + i32(seat, CONVERT, seat, 99999),
+    'a war on nobody': b'\1' + i32(seat, CHANGE_WAR, seat, -7) + FLAG,
+    'a move off the map': b'\1' + i32(seat, PUSH_MISSION, seat, 8192, 0, BIG, BIG, 0) + b'\0',
+    'cut short': b'\1' + i32(seat, RESEARCH, seat),
+    'too long': b'\1' + i32(seat, TURN_COMPLETE, seat) + b'x' * 400,
+    'empty': b'',
+    'of no kind': b'\x63' + i32(seat),
+    'of no message': b'\1' + i32(seat, 9999, seat),
+    'a deal with nobody': b'\3' + i32(seat, 4000, 0, 0),
+    'a deal of a million things': b'\3' + i32(seat, 0, 1000000, 9, 1, 1, 0),
+    'a talk with nobody': b'\2' + i32(seat, -5, 12, 3, 0),
+    'an option off the list': b'\5' + i32(seat, 123456, 1),
+}
+waiting = list(orders.items())
+good = b'\1' + i32(seat, TURN_COMPLETE, seat)
+frames = back = goodBack = 0
+start = last = time.time()
+while time.time() - start < seconds:
+    try:
+        kind, b = message()
+    except (EOFError, OSError) as e:
+        print('FAILED: after', frames, 'frames:', e)
+        sys.exit(1)
+    if kind != 4:
+        continue
+    number, n = struct.unpack_from('<II', b)
+    at = 8
+    for _ in range(n):
+        size = struct.unpack_from('<I', b, at)[0]
+        order = b[at + 4:at + 4 + size]
+        at += 4 + size
+        goodBack += order == good
+        if order in orders.values():
+            back += 1
+            print('FAILED: let through:', [k for k, v in orders.items() if v == order][0])
+    frames += 1
+    last = time.time()
+    send(5, struct.pack('<IiI', number, 0, 0))
+    if frames % 10 == 0 and waiting:
+        what, order = waiting.pop(0)
+        send(3, order)
+    elif not waiting and frames % 60 == 0:
+        send(3, good)
+print('%d orders sent, %d let through; %d honest ones came back; %d frames, the last %.1f s before the end' %
+      (len(orders) - len(waiting), back, goodBack, frames, start + seconds - last))
+sys.exit(0 if not back and not waiting and goodBack and start + seconds - last < 3 else 1)

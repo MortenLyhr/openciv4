@@ -59,6 +59,8 @@ namespace oc4::host
 		// Throws what loadGame would before it changes anything: not a save, another mod's.
 		void checkSave(const std::filesystem::path& path) const;
 		// Mod folder recorded in saves, e.g. "Mods\Rise of Mankind\" (empty without a mod).
+		// The game core is a mod's own, not OpenCiv4's (its messages may be laid out otherwise).
+		void setModGameCore(bool mods) { m_modGameCore = mods; }
 		void setModFolder(std::string folder) { m_modFolder = std::move(folder); }
 
 		// Development aid: reads a save step by step and reports where each part ends.
@@ -73,6 +75,7 @@ namespace oc4::host
 		Utility& m_utility;
 		PythonHost& m_python;
 		std::string m_modFolder;
+		bool m_modGameCore = false;
 
 		struct AutoPlay
 		{

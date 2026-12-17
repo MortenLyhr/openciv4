@@ -6,6 +6,7 @@
 #include "Diplomacy.h"
 #include "FAStar.h"
 #include "Interface.h"
+#include "OrderCheck.h"
 #include "PythonHost.h"
 #include "Text.h"
 #include "Xml.h"
@@ -279,6 +280,8 @@ namespace oc4::host
 		void setProfileOptionsFromPlayer(PlayerTypes ePlayer);
 		void pumpMessages();
 		// Multiplayer (Net): a frame's command run, and a player who left made an AI player.
+		// What the numbers in an order may be (OrderCheck), known once the game's data is read.
+		void setOrderLimits(const OrderLimits& limits) { m_orderLimits = limits; }
 		void runCommand(const std::vector<std::byte>& command);
 		void sendMakeAI(PlayerTypes ePlayer);
 
@@ -430,6 +433,7 @@ namespace oc4::host
 		void setGameInitializing(bool initializing) { m_gameInitializing = initializing; }
 
 	private:
+		OrderLimits m_orderLimits;
 		bool m_done = false;
 		const AssetResolver& m_assets;
 		PythonHost& m_python;

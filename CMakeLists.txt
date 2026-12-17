@@ -358,6 +358,13 @@ target_link_libraries(key_nav_test PRIVATE oc4_options)
 add_test(NAME key_nav COMMAND key_nav_test)
 set_target_properties(key_nav_test PROPERTIES FOLDER "tests")
 
+add_executable(order_check_test tests/order_check_test.cpp)
+target_compile_definitions(order_check_test PRIVATE _USRDLL)
+target_include_directories(order_check_test PRIVATE apps/oc4core gamecore/CvGameCoreDLL)
+target_link_libraries(order_check_test PRIVATE oc4_options)
+add_test(NAME order_check COMMAND order_check_test)
+set_target_properties(order_check_test PROPERTIES FOLDER "tests")
+
 add_executable(upnp_text_test tests/upnp_text_test.cpp)
 target_include_directories(upnp_text_test PRIVATE apps/oc4core)
 target_link_libraries(upnp_text_test PRIVATE oc4_options)

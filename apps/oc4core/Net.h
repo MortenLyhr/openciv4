@@ -18,6 +18,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -71,6 +72,10 @@ namespace oc4::host
 		// "multiplayer: rehost" thrown when the host starts the game again instead: join again).
 		void join(const std::string& address, int wantedSeat = -1);
 		Welcome awaitWelcome();
+		// The host: what each player's orders are checked with before they go into a frame: why one
+		// may not ("" it may), by the seat whose link it came over. (Set before start(); called on
+		// the links' threads.)
+		void setOrderCheck(std::function<std::string_view(int seat, const Bytes& order)> check) { m_orderCheck = std::move(check); }
 		// The frames begin (the host makes them from now on).
 		void start();
 		// The others are gone (the host left, or this game ends): no more frames.
@@ -132,6 +137,7 @@ namespace oc4::host
 		bool m_rehost = false;                   // a player's: told to join again while it waited for the welcome
 
 		mutable std::mutex m_mutex;
+		std::function<std::string_view(int, const Bytes&)> m_orderCheck;
 		std::vector<Bytes> m_pending;            // the host's: orders for the next frame
 		std::deque<Frame> m_frames;              // frames to run
 		uint32_t m_nextFrame = 0;                // the host's: the next frame's number
