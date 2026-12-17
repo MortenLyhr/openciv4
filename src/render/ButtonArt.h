@@ -43,7 +43,9 @@ namespace oc4::render
 		{
 			std::vector<int> codes;
 			int rows = 0;
+			bool operator==(const FontGroup&) const = default;
 		};
+		// (the font's icons asked for before are looked up again: there were none without it)
 		void setFontLayout(std::vector<FontGroup> groups);
 
 	private:
