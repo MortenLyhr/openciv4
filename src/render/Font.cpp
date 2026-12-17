@@ -3,6 +3,7 @@
 #include <dwrite_2.h>
 #include <wrl/client.h>
 
+#include <cmath>
 #include <map>
 #include <stdexcept>
 #include <tuple>
@@ -38,6 +39,7 @@ namespace oc4::render
 			bool fallbacksMade = false;
 			ComPtr<IDWriteFontFace1> kerned; // (null: no kerning pairs)
 			std::unordered_map<uint32_t, float> pairs;
+			std::unordered_map<uint32_t, int> pixelAdvances; // (by size and glyph)
 		};
 		std::vector<Face> faces;
 		std::map<std::tuple<std::wstring, bool, bool>, int> byName;
@@ -164,6 +166,19 @@ namespace oc4::render
 			}
 		}
 		return m->faces[size_t(face)].glyphs[c] = g;
+	}
+
+	int Fonts::pixelAdvance(int face, uint16_t glyph, int pixels)
+	{
+		Impl::Face& f = m->faces[size_t(face)];
+		const uint32_t key = uint32_t(pixels) << 16 | glyph;
+		if (const auto it = f.pixelAdvances.find(key); it != f.pixelAdvances.end())
+			return it->second;
+		const UINT16 index = glyph;
+		DWRITE_GLYPH_METRICS gm{};
+		if (FAILED(f.plain->GetGdiCompatibleGlyphMetrics(float(pixels), 1.0f, nullptr, FALSE, &index, 1, &gm, FALSE)))
+			f.plain->GetDesignGlyphMetrics(&index, 1, &gm, FALSE);
+		return f.pixelAdvances[key] = int(std::lround(float(gm.advanceWidth) / f.unitsPerEm * float(pixels)));
 	}
 
 	float Fonts::kerning(int face, uint16_t left, uint16_t right)

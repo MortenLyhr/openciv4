@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstring>
 #include <cstdlib>
 #include <cwctype>
@@ -220,6 +221,15 @@ namespace oc4::render
 			std::vector<int> fallbacks;
 			bool fallbacksMade = false;
 			float sizeSet = 0;
+			std::unordered_map<uint32_t, int> pixelAdvances; // (by size and glyph)
+
+			void setSize(float size)
+			{
+				if (sizeSet == size)
+					return;
+				FT_Set_Char_Size(face, 0, FT_F26Dot6(size * 64 + 0.5f), 72, 72);
+				sizeSet = size;
+			}
 		};
 		std::vector<Face> faces;
 		std::map<std::tuple<std::wstring, bool, bool>, int> byName;
@@ -413,6 +423,27 @@ namespace oc4::render
 		return m->faces[size_t(face)].glyphs[c] = g;
 	}
 
+	int Fonts::pixelAdvance(int face, uint16_t glyph, int pixels)
+	{
+		Impl::Face& f = m->faces[size_t(face)];
+		const uint32_t key = uint32_t(pixels) << 16 | glyph;
+		if (const auto it = f.pixelAdvances.find(key); it != f.pixelAdvances.end())
+			return it->second;
+		f.setSize(float(pixels));
+		// (hinted for black and white: FreeType then runs the instructions across as well as down, as GDI
+		// does. The same as GDI on Windows 11 for each of 504 characters of the game's Sylfaen at 8 to 40 px)
+		int width = 0;
+		if (FT_Load_Glyph(f.face, glyph, FT_LOAD_NO_BITMAP | FT_LOAD_TARGET_MONO) == 0)
+			width = int((f.face->glyph->advance.x + 32) >> 6);
+		else
+		{
+			FT_Fixed a = 0;
+			FT_Get_Advance(f.face, glyph, FT_LOAD_NO_SCALE, &a);
+			width = int(std::lround(float(a) / f.unitsPerEm * float(pixels)));
+		}
+		return f.pixelAdvances[key] = width;
+	}
+
 	float Fonts::kerning(int face, uint16_t left, uint16_t right)
 	{
 		Impl::Face& f = m->faces[size_t(face)];
@@ -448,11 +479,7 @@ namespace oc4::render
 	{
 		Impl::Face& f = m->faces[size_t(face)];
 		Bitmap b;
-		if (f.sizeSet != size)
-		{
-			FT_Set_Char_Size(f.face, 0, FT_F26Dot6(size * 64 + 0.5f), 72, 72);
-			f.sizeSet = size;
-		}
+		f.setSize(size);
 		if (FT_Load_Glyph(f.face, glyph, FT_LOAD_NO_BITMAP | FT_LOAD_TARGET_LIGHT) != 0)
 			return b;
 		FT_GlyphSlot slot = f.face->glyph;

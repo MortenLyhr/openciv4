@@ -49,6 +49,10 @@ namespace oc4::render
 		};
 		// The character's glyph in the face, else in the first fallback face that has it (else the face's missing glyph).
 		Glyph glyph(int face, char32_t c);
+		// A glyph's width in whole pixels at a whole size, as Windows' GDI gives it to the original's text: the
+		// font's own instructions for that size may make a letter a pixel wider or narrower than its width
+		// in ems rounds to. Without what a simulated bold adds.
+		int pixelAdvance(int face, uint16_t glyph, int pixels);
 		// The change of the advance between two glyphs of a face (its kerning pairs), in ems.
 		float kerning(int face, uint16_t left, uint16_t right);
 
