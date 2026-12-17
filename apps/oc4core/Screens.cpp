@@ -124,6 +124,12 @@ namespace oc4::host
 				if (art && place == 'a' && art->getActAsLand())
 					place = 'l';
 				scales = art;
+				if (art && place == 'l' && art->getShadowNIF())
+				{
+					item.modelShadow = art->getShadowNIF();
+					item.modelShadowNode = art->getShadowAttachNode() ? art->getShadowAttachNode() : "";
+					item.modelShadowScale = art->getShadowScale();
+				}
 			}
 			else if (kind == 'b')
 				scales = ARTFILEMGR.getBuildingArtInfo(tag);
@@ -140,6 +146,9 @@ namespace oc4::host
 			item.modelSceneView = int(place == 's' ? (unit ? render::SceneView::SeaUnit : render::SceneView::Sea) : place == 'a' ? render::SceneView::Sky :
 				place == 'c' ? render::SceneView::Coast : unit ? render::SceneView::LandUnit : render::SceneView::Land);
 			item.modelScale *= scales->getScale() * scales->getInterfaceScale();
+			// (seen in Wine: an improvement is worked, its windows lit, its boat's net out; a resource is
+			// not improved, the wine one vine)
+			item.modelClip = kind == 'i' ? 3 : 1;
 		}
 
 		std::wstring toWide(py::handle o)
