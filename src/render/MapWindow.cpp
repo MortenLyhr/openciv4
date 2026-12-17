@@ -3043,8 +3043,9 @@ namespace oc4::render
 			// the place only: kept to the map, moved, it would show where the map ends)
 			const float left = (c[0].first + c[3].first) / 2, right = (c[1].first + c[2].first) / 2;
 			const float top = std::min(c[0].second, c[1].second), bottom = std::max(c[2].second, c[3].second);
-			const float l = std::clamp(std::round(std::min(left, right)), bx0, bx1 - 1), r = std::clamp(std::round(std::max(left, right)), l + 1, bx1);
-			const float t = std::clamp(std::round(std::min(top, bottom)), by0, by1 - 1), b = std::clamp(std::round(std::max(top, bottom)), t + 1, by1);
+			// (its line through the pixels the sides fall in: seen in Wine at zooms 0.30 to 0.53)
+			const float l = std::clamp(std::floor(std::min(left, right)), bx0, bx1 - 1), r = std::clamp(std::floor(std::max(left, right)) + 1, l + 1, bx1);
+			const float t = std::clamp(std::floor(std::min(top, bottom)), by0, by1 - 1), b = std::clamp(std::floor(std::max(top, bottom)) + 1, t + 1, by1);
 			const Color white{ 1, 1, 1 };
 			overlay->rect(l, t, r, t + 1, white, 1), overlay->rect(l, b - 1, r, b, white, 1);
 			overlay->rect(l, t, l + 1, b, white, 1), overlay->rect(r - 1, t, r, b, white, 1);
