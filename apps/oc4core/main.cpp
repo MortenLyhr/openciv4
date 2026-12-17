@@ -1796,7 +1796,15 @@ namespace
 			// (a battle shown: the game goes on a battle slice at a time, as its animation)
 			if (player.isTurnActive() && !host::Entities::battleWait() && !ui.worldBuilder())
 			{
-				worker.start([&session] { session.update(); });
+				worker.start([&session] {
+					session.update();
+					// (multiplayer: the host waits for the slowest player, so a computer that draws
+					// fewer pictures a second than the game has frames would slow everyone down: it
+					// runs a few of those that wait between two pictures)
+					const host::Net& net = host::Net::get();
+					for (int more = 0; more < 4 && net.active() && net.framesWaiting() > 1 && !host::Entities::battleWait(); ++more)
+						session.update();
+				});
 				if (!worker.finishWithin(std::chrono::milliseconds(20)))
 				{
 					window.setBusy(true);

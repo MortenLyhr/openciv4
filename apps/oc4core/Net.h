@@ -101,6 +101,7 @@ namespace oc4::host
 		void submit(Bytes command);
 		// The game's next frame, when there is one (the game thread).
 		bool takeFrame(Frame& frame);
+		size_t framesWaiting() const; // ... that have come and not been taken
 		// A frame done; every kChecksumEvery-th with the game's checksum. (An odd number: the
 		// checksum looks at one of four parts of the game, by the turn slice, which goes up by one
 		// a frame. An even one would meet the same one or two parts each time.)

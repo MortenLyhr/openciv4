@@ -851,6 +851,12 @@ namespace oc4::host
 		return true;
 	}
 
+	size_t Net::framesWaiting() const
+	{
+		std::lock_guard lock(m_mutex);
+		return m_frames.size();
+	}
+
 	// A player may have run a frame before the host has: their checksum waits for the host's.
 	void Net::compareChecksums()
 	{
