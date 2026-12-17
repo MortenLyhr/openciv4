@@ -259,7 +259,15 @@ endif()
 set_target_properties(oc4_zlib PROPERTIES FOLDER "libs")
 
 # ---------------------------------------------------------------- engine
+# (multiplayer: the same rules on both sides, see the script)
+file(GLOB OC4_RULES_SOURCES CONFIGURE_DEPENDS gamecore/CvGameCoreDLL/*.cpp gamecore/CvGameCoreDLL/*.h)
+add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/generated/RulesMark.h"
+	COMMAND ${CMAKE_COMMAND} "-DROOT=${PROJECT_SOURCE_DIR}" "-DOUT=${CMAKE_BINARY_DIR}/generated/RulesMark.h" -P "${PROJECT_SOURCE_DIR}/tools/rules-mark.cmake"
+	DEPENDS tools/rules-mark.cmake ${OC4_RULES_SOURCES} apps/oc4core/FAStar.cpp apps/oc4core/GameSession.cpp apps/oc4core/Net.cpp
+		apps/oc4core/OrderCheck.h apps/oc4core/SaveFile.cpp apps/oc4core/TurnWorker.cpp apps/oc4core/Utility.cpp
+	COMMENT "Marking the rules" VERBATIM)
 add_executable(oc4core
+	"${CMAKE_BINARY_DIR}/generated/RulesMark.h"
 	apps/oc4core/main.cpp
 	apps/oc4core/Audio.cpp
 	apps/oc4core/Sounds.cpp

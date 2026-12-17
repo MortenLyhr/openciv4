@@ -10,6 +10,7 @@
 // and then all of them make the same players human (setupGame).
 
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -50,6 +51,8 @@ namespace oc4::host
 			Retired = 2, // these seats are the AI's from now on, the game goes on
 			HostQuit = 3, // the host saved the game and ended it
 			Rehost = 4,  // the host starts the game again from a save: join it again
+			Resync = 5,  // ... because a game had become another than the host's
+			Apart = 6,   // a game is another than the host's, and starting it again did not help
 		};
 		struct Told
 		{
@@ -58,6 +61,14 @@ namespace oc4::host
 		};
 
 		static Net& get();
+
+		// What both sides must have alike: the rules (tools/rules-mark.cmake) and the mod. A player
+		// with others is refused, and told which.
+		void setIdentity(std::string rules, std::string mod)
+		{
+			m_rules = std::move(rules);
+			m_mod = std::move(mod);
+		}
 
 		bool active() const { return m_active; }
 		bool isHost() const { return m_host; }
@@ -110,6 +121,8 @@ namespace oc4::host
 		bool pollReturning();
 		// The host: tells every player; a player: what the host told, oldest first.
 		void notify(Notice what, const std::vector<int>& seats = {});
+		// The host: true when a player's game was found to be another than its own since last asked.
+		bool takeApart() { return m_apart.exchange(false); }
 		std::optional<Told> takeNotice();
 		// For the window's caption: the players, a game out of sync, a lost host.
 		std::string status() const;
@@ -118,6 +131,8 @@ namespace oc4::host
 		struct Link;
 		Net() = default;
 		void readLoop(Link& link);
+		std::unique_ptr<Link> knock();           // the host: the next player who said who they are, if one has
+		std::string refusal(const Bytes& hello) const;
 		void produceLoop();
 		void broadcast(uint8_t type, const Bytes& payload);
 		void deliver(Frame frame);
@@ -129,6 +144,15 @@ namespace oc4::host
 		std::atomic<bool> m_active = false, m_host = false, m_running = false, m_inFrame = false;
 		uintptr_t m_listener = ~uintptr_t(0);
 		std::vector<std::unique_ptr<Link>> m_links; // the host's: one per other player; a player's: the host
+		struct Knock
+		{
+			uintptr_t socket;
+			std::chrono::steady_clock::time_point until;
+		};
+		std::vector<Knock> m_knocks;             // the host's: links that have not said who they are yet
+		std::string m_rules, m_mod;
+		std::string m_refused;                   // a player's: why the host refused it
+		std::atomic<bool> m_apart = false;
 		std::vector<std::unique_ptr<Link>> m_gone;  // the host's: players who left before the game began
 		std::thread m_producer;
 		std::thread m_pinger;                    // every link told "still here" each second

@@ -7,6 +7,7 @@
 #                 module is the mods', the same in every game)
 # OC4_PLAY_BREAK  a turn: from it on this copy gets 1 gold a check, behind the others' backs (the
 #                 counter-test: the checksums must part)
+# OC4_PLAY_BREAK_TO  ... until this turn only (whether the game mends itself)
 # OC4_PLAY_FACTS  a file for what the game is at each check: every player's gold, power, research,
 #                 cities and units. (The game's own checksum looks at one of four parts at each
 #                 check, so it may notice a difference some checks later than these do.)
@@ -218,7 +219,7 @@ def _play():
 	player, rng = gc.getPlayer(me), st["rng"]
 	done = []
 
-	if int(os.environ.get("OC4_PLAY_BREAK", "-1")) >= 0 and turn >= int(os.environ["OC4_PLAY_BREAK"]):
+	if 0 <= int(os.environ.get("OC4_PLAY_BREAK", "-1")) <= turn <= int(os.environ.get("OC4_PLAY_BREAK_TO", "9999")):
 		player.changeGold(1)
 
 	if os.environ.get("OC4_PLAY_FACTS"):

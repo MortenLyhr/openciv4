@@ -33,6 +33,7 @@ namespace oc4::host
 			kFrame = 4,   // the host to everyone: a frame's orders
 			kAck = 5,     // a player to the host: a frame run (with the checksum, now and then)
 			kPing = 6,    // either way, every second: still here (read and dropped)
+			kRefuse = 8,  // the host to a player who cannot play in its game: why (Net::refusal)
 			kNotice = 7,  // the host to everyone: of the game itself (Net::Notice, the seats it is about)
 		};
 
@@ -290,11 +291,133 @@ namespace oc4::host
 		m_host = true;
 	}
 
+	namespace
+	{
+		// (what a hello of this protocol has after the seat; changed when the messages change)
+		constexpr uint32_t kProtocol = 0x4F433402;
+		constexpr auto kHelloTime = std::chrono::seconds(5);
+		constexpr uint32_t kHelloMax = 1024;
+		constexpr size_t kKnocksMax = 16;
+#ifdef _WIN32
+		constexpr int kNoMore = SD_SEND;
+#else
+		constexpr int kNoMore = SHUT_WR;
+#endif
+
+		void putText(Net::Bytes& b, const std::string& text)
+		{
+			put32(b, uint32_t(text.size()));
+			for (const char c : text)
+				b.push_back(std::byte(c));
+		}
+
+		std::string text(Cursor& c)
+		{
+			const Net::Bytes b = c.bytes(c.u32());
+			return { reinterpret_cast<const char*>(b.data()), b.size() };
+		}
+
+		bool readable(SOCKET s)
+		{
+			fd_set ready;
+			FD_ZERO(&ready);
+			FD_SET(s, &ready);
+			timeval now{ 0, 0 };
+			return ::select(int(s) + 1, &ready, nullptr, nullptr, &now) > 0;
+		}
+
+		std::string lowered(std::string text)
+		{
+			for (char& c : text)
+				if (c >= 'A' && c <= 'Z')
+					c = char(c - 'A' + 'a');
+			return text;
+		}
+	}
+
+	// Why a player cannot play in this game ("" they can): "version", or "mod" and the host's.
+	std::string Net::refusal(const Bytes& hello) const
+	{
+		Cursor c{ hello };
+		c.u32(); // (the seat)
+		if (c.u32() != kProtocol)
+			return "version";
+		const std::string rules = text(c), mod = text(c);
+		if (!c.ok || (lowered(mod) == lowered(m_mod) && rules != m_rules))
+			return "version";
+		return lowered(mod) == lowered(m_mod) ? std::string() : "mod " + m_mod;
+	}
+
+	// Nobody who comes holds up the host: a link has a few seconds to say who it is, and is only
+	// read once all of it has come. (Anything may open the port: a browser, a scan.)
+	std::unique_ptr<Net::Link> Net::knock()
+	{
+		while (readable(SOCKET(m_listener)))
+		{
+			const SOCKET s = ::accept(SOCKET(m_listener), nullptr, nullptr);
+			if (s == INVALID_SOCKET)
+				break;
+			if (m_knocks.size() >= kKnocksMax)
+			{
+				closesocket(s);
+				continue;
+			}
+			prepare(s);
+			m_knocks.push_back({ uintptr_t(s), std::chrono::steady_clock::now() + kHelloTime });
+		}
+		for (size_t i = 0; i < m_knocks.size();)
+		{
+			const SOCKET s = SOCKET(m_knocks[i].socket);
+			bool drop = std::chrono::steady_clock::now() > m_knocks[i].until;
+			bool whole = false;
+			if (!drop && readable(s))
+			{
+				char seen[kHelloMax + 4];
+				const int n = int(::recv(s, seen, sizeof(seen), MSG_PEEK));
+				uint32_t size = 0;
+				if (n >= 4)
+					std::memcpy(&size, seen, 4);
+				drop = (n <= 0 && !interrupted()) || (n >= 4 && (size == 0 || size > kHelloMax));
+				whole = !drop && n >= 4 && uint32_t(n) >= size + 4;
+			}
+			if (!drop && !whole)
+			{
+				++i;
+				continue;
+			}
+			m_knocks.erase(m_knocks.begin() + ptrdiff_t(i));
+			auto link = std::make_unique<Link>();
+			link->socket = s;
+			uint8_t type = 0;
+			Bytes hello;
+			if (drop || !link->receive(type, hello, kHelloMax) || type != kHello)
+			{
+				closesocket(s);
+				continue;
+			}
+			if (const std::string why = refusal(hello); !why.empty())
+			{
+				std::printf("  multiplayer: a player refused: not the same %s\n", why.c_str());
+				std::fflush(stdout);
+				Bytes b;
+				putText(b, why);
+				link->send(kRefuse, b);
+				shutdown(s, kNoMore);
+				closesocket(s);
+				continue;
+			}
+			link->wanted = int(Cursor{ hello }.u32());
+			return link;
+		}
+		return nullptr;
+	}
+
 	void Net::acceptPlayers(int count, const std::function<bool(int)>& waiting)
 	{
 		for (int i = 0; i < count; ++i)
 		{
 			std::printf("  multiplayer: waiting for player %d of %d\n", i + 2, count + 1);
+			std::unique_ptr<Link> link;
 			for (;;)
 			{
 				// (a player who came and went again while the others are waited for: its place is
@@ -310,32 +433,13 @@ namespace oc4::host
 						--i;
 					}
 				}
-				fd_set ready;
-				FD_ZERO(&ready);
-				FD_SET(SOCKET(m_listener), &ready);
-				timeval wait{ 0, 20000 }; // (the window's frames between: often enough for its buttons)
-				// (the highest socket and one: Windows does not read it, the others wait on none without it)
-				if (::select(int(m_listener) + 1, &ready, nullptr, nullptr, &wait) > 0)
+				link = knock();
+				if (link)
 					break;
 				if (waiting && !waiting(i))
 					throw std::runtime_error("multiplayer: the host gave up waiting for the others");
+				std::this_thread::sleep_for(std::chrono::milliseconds(20)); // (the window's frames between)
 			}
-			const SOCKET s = ::accept(SOCKET(m_listener), nullptr, nullptr);
-			if (s == INVALID_SOCKET)
-				throw std::runtime_error("multiplayer: accept failed");
-			prepare(s);
-			auto link = std::make_unique<Link>();
-			link->socket = s;
-			uint8_t type = 0;
-			Bytes payload;
-			if (!link->receive(type, payload, kOrderMax) || type != kHello)
-			{
-				closesocket(s);
-				--i;
-				continue;
-			}
-			if (Cursor c{ payload }; payload.size() >= 4)
-				link->wanted = int(c.u32());
 			std::printf("  multiplayer: player %d joined\n", i + 2);
 			{
 				std::lock_guard lock(m_mutex);
@@ -377,8 +481,10 @@ namespace oc4::host
 				put32(b, uint32_t(h));
 			put32(b, uint32_t(save.size()));
 			b.insert(b.end(), save.begin(), save.end());
+			// (a player who has just left: the game begins all the same, and waits for them as for one
+			// lost later on)
 			if (!link.send(kWelcome, b))
-				throw std::runtime_error("multiplayer: a player left before the game began");
+				lose(link);
 		}
 	}
 
@@ -399,6 +505,7 @@ namespace oc4::host
 			m_welcomes.clear();
 			m_notices.clear();
 			m_rehost = false;
+			m_refused.clear();
 		}
 		// (the host may still be loading its game: half a minute of tries, each given up after a few
 		// seconds, and all of them as soon as the player cancels: cancelJoin)
@@ -432,6 +539,9 @@ namespace oc4::host
 		link->socket = s;
 		Bytes hello;
 		put32(hello, uint32_t(wantedSeat));
+		put32(hello, kProtocol);
+		putText(hello, m_rules);
+		putText(hello, m_mod);
 		link->send(kHello, hello);
 		{
 			std::lock_guard lock(m_mutex);
@@ -465,6 +575,8 @@ namespace oc4::host
 		g_welcomed.wait(lock, [&] { return !m_welcomes.empty() || m_rehost || (!m_links.empty() && !m_links.front()->alive); });
 		if (m_welcomes.empty() && m_rehost)
 			throw std::runtime_error("multiplayer: rehost");
+		if (m_welcomes.empty() && !m_refused.empty())
+			throw std::runtime_error("multiplayer: refused: " + m_refused);
 		if (m_welcomes.empty())
 			throw std::runtime_error("multiplayer: the host closed the link");
 		Welcome w = std::move(m_welcomes.front());
@@ -474,6 +586,13 @@ namespace oc4::host
 
 	void Net::start()
 	{
+		if (m_host) // (those who left while the game was made ready: awaited, as if they left now)
+			for (const auto& link : m_links)
+				if (!link->alive && link->seat >= 0)
+					m_lostSeats.push_back(link->seat);
+		for (const Knock& k : m_knocks) // (came too late to play)
+			closesocket(SOCKET(k.socket));
+		m_knocks.clear();
 		m_active = true;
 		m_running = true;
 		if (!m_host)
@@ -509,6 +628,9 @@ namespace oc4::host
 		m_links.clear();
 		for (auto& link : m_gone)
 			closesocket(link->socket);
+		for (const Knock& k : m_knocks)
+			closesocket(SOCKET(k.socket));
+		m_knocks.clear();
 		m_gone.clear();
 	}
 
@@ -544,6 +666,12 @@ namespace oc4::host
 					break;
 				deliver(std::move(f));
 			}
+			else if (type == kRefuse && !m_host)
+			{
+				std::lock_guard lock(m_mutex);
+				m_refused = text(c);
+				break;
+			}
 			else if (type == kNotice && !m_host)
 			{
 				Told told;
@@ -554,7 +682,7 @@ namespace oc4::host
 				if (!c.ok)
 					break;
 				std::lock_guard lock(m_mutex);
-				if (told.what == Notice::Rehost)
+				if (told.what == Notice::Rehost || told.what == Notice::Resync)
 					m_rehost = true;
 				m_notices.push_back(std::move(told));
 				g_welcomed.notify_all();
@@ -733,7 +861,7 @@ namespace oc4::host
 					continue;
 				if (mine == t.checksum)
 					++m_matched;
-				else if (m_problem.empty())
+				else if (m_apart = true; m_problem.empty())
 				{
 					m_problem = std::format("out of sync at frame {}", frame);
 					std::printf("  multiplayer: player %d is out of sync at frame %u (%08X, the host %08X)\n", t.seat, frame,
@@ -795,25 +923,9 @@ namespace oc4::host
 	{
 		if (!m_host || m_listener == ~uintptr_t(0))
 			return false;
-		fd_set ready;
-		FD_ZERO(&ready);
-		FD_SET(SOCKET(m_listener), &ready);
-		timeval wait{ 0, 0 };
-		if (::select(int(m_listener) + 1, &ready, nullptr, nullptr, &wait) <= 0)
+		std::unique_ptr<Link> link = knock();
+		if (!link)
 			return false;
-		const SOCKET s = ::accept(SOCKET(m_listener), nullptr, nullptr);
-		if (s == INVALID_SOCKET)
-			return false;
-		prepare(s);
-		auto link = std::make_unique<Link>();
-		link->socket = s;
-		uint8_t type = 0;
-		Bytes payload;
-		if (!link->receive(type, payload, kOrderMax) || type != kHello)
-		{
-			closesocket(s);
-			return false;
-		}
 		std::printf("  multiplayer: a player has come to the game again\n");
 		// (kept with the others: it is told what the host does next)
 		std::lock_guard lock(m_mutex);

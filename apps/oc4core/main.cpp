@@ -57,6 +57,7 @@
 #include "GameSession.h"
 #include "Net.h"
 #include "PortMap.h"
+#include "RulesMark.h"
 #include "TailLink.h"
 #include "MapCapture.h"
 #include "Profiler.h"
@@ -169,6 +170,7 @@ namespace
 		// Multiplayer: host on this port, for this many humans in all; or join a host ("name:port").
 		int hostPort = 0;
 		bool freePort = false; // hosting: the next free port when this one is taken (another game hosted here)
+		int resynced = -1, resyncs = 0; // hosting: the turn this game was last started again at, as the games had parted; how often
 		bool tailscale = false; // hosting: for friends on Tailscale (TailLink.h), nobody else
 		bool openRouter = false; // hosting: the home router asked (UPnP) to let the Internet in
 		int humans = 2;
@@ -298,6 +300,11 @@ namespace
 				o.hostPort = std::stoi(next().wstring());
 			else if (a == L"--free-port")
 				o.freePort = true;
+			else if (a == L"--resynced")
+			{
+				o.resynced = std::stoi(next().wstring());
+				o.resyncs = std::stoi(next().wstring());
+			}
 			else if (a == L"--tailscale")
 				o.tailscale = true;
 			else if (a == L"--open-router")
@@ -1022,6 +1029,7 @@ namespace
 		// (development: OC4_SHOT_EVERY=s with --screenshot saves a frame each s seconds beside it, <name>_<n>.png)
 		const double shotEvery = std::getenv("OC4_SHOT_EVERY") && !opt.screenshot.empty() ? std::atof(std::getenv("OC4_SHOT_EVERY")) : 0;
 		int shots = 0;
+		bool toldApart = false;
 		while (!leave && window.pump() && (opt.viewSeconds <= 0 || std::chrono::duration<double>(Clock::now() - start).count() < opt.viewSeconds))
 		{
 			++frames;
@@ -1063,8 +1071,42 @@ namespace
 					saved(file);
 					return file;
 				};
+				// (everyone from the same file again, as a hosted game begins)
+				const auto startAgainForAll = [&](host::Net::Notice what, const char* dialog) {
+					const fs::path file = multiplayerFile(L"host-start");
+					session.saveGame(file);
+					net.notify(what);
+					screens.showNetDialog(dialog);
+					g_relaunch = std::vector<std::wstring>{ L"--play", L"--host", std::to_wstring(opt.hostPort), L"--humans", std::to_wstring(opt.humans),
+						L"--load", file.wstring() };
+					if (opt.tailscale)
+						g_relaunch->push_back(L"--tailscale");
+					if (what == host::Net::Notice::Resync)
+						g_relaunch->insert(g_relaunch->end(), { L"--resynced", std::to_wstring(game.getGameTurn()), std::to_wstring(opt.resyncs + 1) });
+					leave = true;
+				};
+				const auto tellApart = [&] {
+					const bool french = utility.getCurrentLanguage() == 1;
+					ui.addMessage(game.getActivePlayer(), true, 20,
+						CvWString(french ? L"La partie n'est plus la m\u00eame chez tous les joueurs : sauvegardez, puis h\u00e9bergez la sauvegarde."
+										 : L"The game is no longer the same for all players: save it, then host the save."),
+						nullptr, MESSAGE_TYPE_INFO, nullptr, NO_COLOR, -1, -1, false, false);
+				};
 				if (net.active() && net.isHost())
 				{
+					// A player's game has become another than the host's: they would play on in two
+					// different games. All start again from the host's, at once; should that not last,
+					// again only after 3, 12, 27 ... turns, and the players are told meanwhile.
+					if (net.takeApart() && !leave)
+					{
+						if (opt.resyncs == 0 || game.getGameTurn() >= opt.resynced + 3 * opt.resyncs * opt.resyncs)
+							startAgainForAll(host::Net::Notice::Resync, "resync");
+						else if (!std::exchange(toldApart, true))
+						{
+							net.notify(host::Net::Notice::Apart);
+							tellApart();
+						}
+					}
 					for (const int seat : net.takeLostSeats())
 						awaited.push_back(seat);
 					if (awaited.size() != awaitedShown)
@@ -1079,16 +1121,7 @@ namespace
 						const std::string choice = screens.takeNetChoice();
 						if (net.pollReturning())
 						{
-							// (everyone from the same file again, as a hosted game begins)
-							const fs::path file = multiplayerFile(L"host-start");
-							session.saveGame(file);
-							net.notify(host::Net::Notice::Rehost);
-							screens.showNetDialog("rehost");
-							g_relaunch = std::vector<std::wstring>{ L"--play", L"--host", std::to_wstring(opt.hostPort), L"--humans", std::to_wstring(opt.humans),
-								L"--load", file.wstring() };
-							if (opt.tailscale)
-								g_relaunch->push_back(L"--tailscale");
-							leave = true;
+							startAgainForAll(host::Net::Notice::Rehost, "rehost");
 						}
 						else if (choice == "continue")
 						{
@@ -1138,11 +1171,15 @@ namespace
 							net.stop();
 							screens.showNetDialog("hostquit");
 							break;
+						case host::Net::Notice::Apart:
+							tellApart();
+							break;
+						case host::Net::Notice::Resync:
 						case host::Net::Notice::Rehost:
 							// (the host starts the game again: joined again from the menu's waiting
 							// room, for the same seat)
 							hostLost = true;
-							screens.showNetDialog("rehost");
+							screens.showNetDialog(told->what == host::Net::Notice::Resync ? "resync" : "rehost");
 							g_relaunch = std::vector<std::wstring>{ L"--menu-join", fs::path(opt.join).wstring(), L"--seat",
 								std::to_wstring(int(game.getActivePlayer())) };
 							leave = true;
@@ -2352,7 +2389,22 @@ namespace
 		if (cancelled)
 			return false;
 		std::printf("  %s\n", error.c_str());
-		if (error.find("closed the link") != std::string::npos)
+		if (const size_t mod = error.find("refused: mod "); mod != std::string::npos)
+		{
+			std::string theirs = error.substr(mod + 13);
+			if (theirs.ends_with('\\'))
+				theirs.pop_back();
+			theirs.erase(0, theirs.rfind('\\') + 1);
+			if (theirs.empty())
+				why = french ? "Celui qui héberge joue sans mod.\nPasse au jeu sans mod, puis rejoins sa partie." : "The host plays without a mod.\nSwitch to the game without one, then join again.";
+			else
+				why = french ? "Celui qui héberge joue avec le mod " + theirs + ".\nPasse à ce mod, puis rejoins sa partie."
+							 : "The host plays the mod " + theirs + ".\nSwitch to that mod, then join again.";
+		}
+		else if (error.find("refused: ") != std::string::npos)
+			why = french ? "Celui qui héberge a une autre version du jeu.\nIl faut la même version d'OpenCiv4 des deux côtés."
+						 : "The host has another version of the game.\nBoth of you need the same version of OpenCiv4.";
+		else if (error.find("closed the link") != std::string::npos)
 			why = french ? "Celui qui héberge a fermé sa partie." : "The host closed its game.";
 		else
 			why = french ? "Impossible de joindre " + address + ".\nVérifie l'adresse, et que l'autre joueur attend bien dans sa partie."
@@ -2650,6 +2702,7 @@ int wmain(int argc, wchar_t** argv)
 		{
 			host::GameSession session(utility, python);
 			session.setModFolder(modFolder);
+			host::Net::get().setIdentity(OC4_RULES_MARK, modFolder);
 			session.setModGameCore(modDir && gameCore.parent_path() == *modDir / "Assets");
 			if (opt.randLog)
 				GC.getLogging() = GC.getRandLogging() = true;

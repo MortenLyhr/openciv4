@@ -2,8 +2,10 @@
 """A player who does not play fair, to try a host with: joins a game on this computer, keeps up with
 its frames, and sends orders no honest program would. The host must leave each out and play on.
 
-    tools/mp/rogue.py PORT [SECONDS]          (a host started with --host PORT --humans 2, or more)
+    tools/mp/rogue.py PORT SECONDS MARK [MOD]   (a host started with --host PORT --humans 2, or more;
+                                                 MARK: of its build/Release/generated/RulesMark.h)
 
+Without MARK it says what an older program would, and has to be refused (exit 3).
 Exit 0: the host was still making frames at the end, and none of the orders came back in one."""
 import socket, struct, sys, time
 
@@ -36,7 +38,15 @@ def i32(*values):
     return struct.pack('<%di' % len(values), *values)
 
 
-hello = open(sys.argv[3], 'rb').read() if len(sys.argv) > 3 else i32(-1)
+def text(t):
+    return i32(len(t)) + t.encode()
+
+
+# (what an honest program says of itself: the host's own rules' mark, RulesMark.h of its build)
+if len(sys.argv) > 3:
+    hello = i32(-1, 0x4F433402) + text(sys.argv[3]) + text(sys.argv[4] if len(sys.argv) > 4 else '')
+else:
+    hello = i32(-1)
 send(1, hello)
 while True:
     kind, b = message()

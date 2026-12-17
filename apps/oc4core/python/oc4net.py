@@ -76,6 +76,9 @@ def _content():
 			('menu', _t('TXT_KEY_MAIN_MENU_GO_BACK') or u'Go Back')]
 	if kind == 'rehost':
 		return gone, [_own(u'The player is back: the game starts again for everyone...', u"Le joueur est revenu : la partie reprend pour tout le monde...")], []
+	if kind == 'resync':
+		return _own(u'One moment', u'Un instant'), [_own(u'The game had become different for one of the players.', u"La partie n'\xe9tait plus la m\xeame chez l'un des joueurs."),
+			_own(u'It starts again for everyone, from now...', u'Elle reprend pour tout le monde, \xe0 partir de maintenant...')], []
 	return u'', [], []
 
 
