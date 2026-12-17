@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -70,9 +71,13 @@ func (s *starter) updateNow() string {
 	}
 	cmd := exec.Command(s.game, "--update-for", strconv.Itoa(os.Getpid()))
 	quiet(cmd)
-	out, err := cmd.CombinedOutput()
-	say("update: %s", strings.TrimSpace(string(out)))
-	if err != nil {
+	// (a file, not a link to this program: the installer it starts keeps it open, and waits for this one to end)
+	if log, err := os.Create(filepath.Join(filepath.Dir(notesFile()), "update.log")); err == nil {
+		defer log.Close()
+		cmd.Stdout, cmd.Stderr = log, log
+	}
+	if err := cmd.Run(); err != nil {
+		say("update: %v", err)
 		return "no The update could not be installed. Try again later."
 	}
 	return "now"
