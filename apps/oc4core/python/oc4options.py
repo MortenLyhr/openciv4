@@ -1355,7 +1355,7 @@ _PAD, _FRAMED = 8, 10
 _SLIDER = (143, 28)
 _SLIDER_LEAST = 60 # (one that takes the height left over: the volumes', 94 high in Wine as they share the page)
 _IMAGE = {'SoundBlasterLogo': (256, 128)} # (an attached picture is as large as its file)
-_EDIT_WIDTH = 185
+_EDIT_WIDTH = 170 # (164 drawn and its margins, seen in the original on Windows 11 at 1600 x 900; 185 in Wine)
 _FONT = u'<font=3>' # (the controls' text: the theme's SF_CtrlTheme_Civ4_Control_Font_Size3_Normal, 16 px)
 _BOX = 20 # (a check box's picture; its mark is 14 across inside it)
 _OVER = 16 # (a scrolled panel's bar over its right edge)
