@@ -8,7 +8,7 @@
 //           [--profile] [--profile-out <stacks.folded>] [--rand-log] [--exec <script.py>] [--exec-first <script.py>]
 //           [--menu | --view | --play [--screenshot <file.png>] [--view-size WxH] [--ui-scale PERCENT] [--show-fps] [--wasd-pan] [--auto-end-turn] [--no-edge-scroll] [--look X,Y[,distance in plots]] [--keys <window keys>]
 //            [--view-seconds S]]
-//           [--host PORT [--humans N] [--open-router] | --join HOST:PORT]
+//           [--host PORT [--humans N] [--free-port] [--open-router] | --join HOST:PORT]
 //
 // A new game's setup beyond the world: --option turns a game option on (=0: off; else the
 // XML's default), --victories the only victory conditions (else all), --map-option sets the
@@ -89,6 +89,9 @@
 #include "CvDLLFAStarIFaceBase.h"
 #include "FAStarNode.h"
 
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 #include <pybind11/pybind11.h>
 
 #include <windows.h>
@@ -123,7 +126,8 @@ namespace
 	// What the program runs as next, when a game leaves for another (the game menu's load,
 	// its main menu): these options with the install's and the mod's of this run.
 	std::optional<std::vector<std::wstring>> g_relaunch;
-	fs::path multiplayerFolder(); // (where a multiplayer game's start is kept: below)
+	fs::path multiplayerFolder();
+	fs::path multiplayerFile(const wchar_t* kind); // (where a multiplayer game's start is kept: below)
 
 	struct Options
 	{
@@ -163,6 +167,7 @@ namespace
 		host::NewGameSettings game;
 		// Multiplayer: host on this port, for this many humans in all; or join a host ("name:port").
 		int hostPort = 0;
+		bool freePort = false; // hosting: the next free port when this one is taken (another game hosted here)
 		bool openRouter = false; // hosting: the home router asked (UPnP) to let the Internet in
 		int humans = 2;
 		std::string join;
@@ -289,6 +294,8 @@ namespace
 				o.load = next();
 			else if (a == L"--host")
 				o.hostPort = std::stoi(next().wstring());
+			else if (a == L"--free-port")
+				o.freePort = true;
 			else if (a == L"--open-router")
 				o.openRouter = true;
 			else if (a == L"--humans")
@@ -1069,7 +1076,7 @@ namespace
 						if (net.pollReturning())
 						{
 							// (everyone from the same file again, as a hosted game begins)
-							const fs::path file = multiplayerFolder() / L"host-start.CivBeyondSwordSave";
+							const fs::path file = multiplayerFile(L"host-start");
 							session.saveGame(file);
 							net.notify(host::Net::Notice::Rehost);
 							screens.showNetDialog("rehost");
@@ -2020,6 +2027,27 @@ namespace
 		return folder;
 	}
 
+	// A start file of this program's own: two games at once on one computer (hosted, joined or one
+	// of each) must not write over each other's.
+	fs::path multiplayerFile(const wchar_t* kind)
+	{
+#ifdef _WIN32
+		const unsigned long me = GetCurrentProcessId();
+#else
+		const unsigned long me = static_cast<unsigned long>(getpid());
+#endif
+		return multiplayerFolder() / std::format(L"{}-{}.CivBeyondSwordSave", kind, me);
+	}
+
+	// ... gone once every player has it.
+	void forgetMultiplayerFile(const fs::path& file)
+	{
+		const std::wstring name = file.filename().wstring();
+		std::error_code ec;
+		if (file.parent_path() == multiplayerFolder() && (name.starts_with(L"host-start-") || name.starts_with(L"joined-")))
+			fs::remove(file, ec);
+	}
+
 	// The temporary main menu (python/oc4menu.py; the original's is the engine's own): the
 	// game to play, before there is one. Its leading "{Name}" keys click its widgets, a few a
 	// second; with --view-seconds it gives up after that long (and saves --screenshot).
@@ -2137,7 +2165,7 @@ namespace
 	{
 	public:
 		WaitingRoom(const Options& opt, render::MapWindow& window, host::Utility& utility, const std::string& title)
-			: m_window(window), m_utility(utility), m_screens(utility)
+			: m_opt(opt), m_window(window), m_utility(utility), m_screens(utility)
 		{
 			window.setPlaying(true); // (the keys are the page's)
 			window.setStatus({});
@@ -2182,14 +2210,23 @@ namespace
 			m_window.setFullscreen(m_utility.graphicOptionChosen(GC.getInfoTypeForString("GRAPHICOPTION_FULLSCREEN", true)));
 			m_window.frame(std::min(std::chrono::duration<float>(now - m_last).count(), 0.1f));
 			m_last = now;
+			// (scripted, as the menu: given up after --view-seconds, with a --screenshot of it)
+			if (!m_opt.screenshot.empty() && m_opt.viewSeconds > 0 && std::chrono::duration<double>(now - m_start).count() > m_opt.viewSeconds)
+			{
+				m_window.saveScreenshot(m_opt.screenshot);
+				std::printf("  saved %s\n", m_opt.screenshot.string().c_str());
+				return false;
+			}
 			return !cancelled;
 		}
 
 	private:
+		const Options& m_opt;
 		render::MapWindow& m_window;
 		host::Utility& m_utility;
 		host::Screens m_screens;
-		std::chrono::steady_clock::time_point m_last = std::chrono::steady_clock::now();
+		const std::chrono::steady_clock::time_point m_start = std::chrono::steady_clock::now();
+		std::chrono::steady_clock::time_point m_last = m_start;
 	};
 
 	// Joins the multiplayer game at an address, from the waiting room (asking for the seat this
@@ -2422,7 +2459,7 @@ int wmain(int argc, wchar_t** argv)
 				return false;
 			std::vector<std::wstring> then{ L"--play", L"--load", save.wstring() };
 			if (hostPort > 0)
-				then.insert(then.end(), { L"--host", std::to_wstring(hostPort), L"--humans", std::to_wstring(humans) });
+				then.insert(then.end(), { L"--host", std::to_wstring(hostPort), L"--humans", std::to_wstring(humans), L"--free-port" });
 			startAgain(opt, *mod, then);
 			return true;
 		};
@@ -2607,6 +2644,7 @@ int wmain(int argc, wchar_t** argv)
 					played.turns = 0;
 					// (multiplayer: hosting it on the usual port, or joining one)
 					played.hostPort = choice->host > 0 ? 2056 : 0;
+					played.freePort = true;
 					played.humans = std::max(2, choice->host);
 					if (choice->kind == host::MenuChoice::Kind::Join)
 					{
@@ -2702,7 +2740,7 @@ int wmain(int argc, wchar_t** argv)
 						}
 					}
 				}
-				const fs::path file = multiplayerFolder() / L"joined.CivBeyondSwordSave";
+				const fs::path file = multiplayerFile(L"joined");
 				std::ofstream(file, std::ios::binary).write(reinterpret_cast<const char*>(joined.save.data()), std::streamsize(joined.save.size()));
 				std::printf("  multiplayer: seat %d, %zu humans, the game %zu bytes\n", joined.seat, joined.humans.size(), joined.save.size());
 				played.load = file;
@@ -2712,6 +2750,8 @@ int wmain(int argc, wchar_t** argv)
 				std::printf("\nload: %s\n", utf8Path(played.load.filename()).c_str());
 				stage("load game", [&] {
 					session.loadGame(played.load);
+					if (!played.join.empty())
+						forgetMultiplayerFile(played.load);
 					return true;
 				});
 			}
@@ -2734,10 +2774,12 @@ int wmain(int argc, wchar_t** argv)
 			// them their seats and the file, and the frames begin.
 			if (played.hostPort > 0 && played.load.empty())
 			{
-				const fs::path file = multiplayerFolder() / L"host-start.CivBeyondSwordSave";
+				const fs::path file = multiplayerFile(L"host-start");
 				session.saveGame(file);
 				g_relaunch = std::vector<std::wstring>{ L"--play", L"--host", std::to_wstring(played.hostPort), L"--humans",
 					std::to_wstring(played.humans), L"--load", file.wstring() };
+				if (played.freePort)
+					g_relaunch->push_back(L"--free-port");
 				played.view = false;
 			}
 			else if (played.hostPort > 0)
@@ -2752,7 +2794,17 @@ int wmain(int argc, wchar_t** argv)
 							humans.push_back(p);
 					}
 				host::Net& net = host::Net::get();
-				net.listen(static_cast<uint16_t>(played.hostPort));
+				for (int tries = played.freePort ? 10 : 1;; ++played.hostPort)
+					try
+					{
+						net.listen(static_cast<uint16_t>(played.hostPort));
+						break;
+					}
+					catch (const std::exception&)
+					{
+						if (--tries == 0)
+							throw;
+					}
 				std::printf("\nmultiplayer: hosting on port %d for %zu humans (seats", played.hostPort, humans.size());
 				for (const int h : humans)
 					std::printf(" %d", h);
@@ -2809,12 +2861,14 @@ int wmain(int argc, wchar_t** argv)
 					std::printf("  multiplayer: the host gave up waiting for the others\n");
 					wayIn.close();
 					net.stop();
+					forgetMultiplayerFile(played.load);
 					g_relaunch = std::vector<std::wstring>{ L"--menu", L"--menu-page", L"multi" };
 					played.view = false;
 				}
 				else
 				{
 					net.welcome(std::vector<int>(humans.begin() + 1, humans.end()), humans, readWholeFile(played.load));
+					forgetMultiplayerFile(played.load);
 					session.setupMultiplayer(humans, int(mine));
 					net.start();
 				}
