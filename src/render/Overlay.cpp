@@ -695,6 +695,22 @@ namespace oc4::render
 		return l->laid.height;
 	}
 
+	std::wstring helpText(std::wstring text)
+	{
+		for (size_t i = text.find(L'<'); i != std::wstring::npos; i = text.find(L'<', i))
+		{
+			std::wstring tag = text.substr(i + 1, 5);
+			for (wchar_t& c : tag)
+				c = wchar_t(std::towlower(c));
+			const size_t close = text.find(L'>', i);
+			if (close != std::wstring::npos && (tag.starts_with(L"link=") || tag == L"/link"))
+				text.erase(i, close - i + 1);
+			else
+				++i;
+		}
+		return text;
+	}
+
 	float Overlay::richHeight(std::wstring_view markup, float maxWidth, float size, bool bold)
 	{
 		return markup.empty() ? 0 : layout(markup, size, bold, std::max(maxWidth, 1.0f), true)->laid.height;

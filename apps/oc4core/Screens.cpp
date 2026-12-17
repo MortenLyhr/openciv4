@@ -1373,7 +1373,8 @@ if _walls:
 				}
 			const std::string text = hovered >= 0 && size_t(hovered) < m_items.size() ? help(m_items[size_t(hovered)]) : std::string();
 			float x = 7, y = float(height) - 172, w = 300;
-			bool right = true, down = false, framed = false, fit = false, floating = false;
+			bool right = true, down = false, framed = false, floating = false;
+			int fit = 0;
 			try
 			{
 				// (a tooltip at the widget where the original shows one: the World Builder's)
@@ -1389,7 +1390,8 @@ if _walls:
 					right = t[3].cast<bool>();
 					down = t[4].cast<bool>();
 					// (in the theme's tooltip, as Wine's: the map under it at 15 %)
-					fit = framed = true;
+					framed = true;
+					fit = t[5].cast<bool>() ? 2 : 1;
 				}
 				else if (py::object area = py::module_::import("oc4screens").attr("helpArea")(); !area.is_none())
 				{

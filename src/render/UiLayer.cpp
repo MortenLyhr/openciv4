@@ -371,24 +371,63 @@ namespace oc4::render
 		drawHelp(o, text);
 	}
 
+	float UiLayer::besideWidth(Overlay& o, const std::wstring& text)
+	{
+		// Wrapped word by word at 240, the space after a word counted, and the widest line's too: in
+		// Wine lines of 229 (the foreign advisor's "Julius Caesar (Organized, Imperialistic)") and
+		// 234 (the city screen's "Can only Hurry Production of a Unit or") stay whole and 237 (the
+		// finance advisor's "The Total Commerce from Foreign Trade") does not; their boxes are 18
+		// wider than that: 214 round 196, 223 round 201 and a space, 256 round 234 and a space.
+		constexpr float kWrap = 240;
+		if (m_besideFor == text)
+			return m_besideWidth;
+		m_besideFor = text;
+		const float size = m_sizes[2], blank = o.richWidth(L"a a", size, false) - o.richWidth(L"aa", size, false);
+		float widest = 0;
+		size_t start = 0;
+		while (start <= text.size())
+		{
+			const size_t end = std::min(text.find(L'\n', start), text.size());
+			std::wstring line;
+			size_t word = start;
+			while (word < end)
+			{
+				const size_t space = std::min(text.find(L' ', word), end);
+				const std::wstring next = (line.empty() ? L"" : line + L" ") + text.substr(word, space - word);
+				if (!line.empty() && o.richWidth(next, size, false) + (space < end ? blank : 0) > kWrap)
+				{
+					widest = std::max(widest, o.richWidth(line, size, false) + blank);
+					line = text.substr(word, space - word);
+				}
+				else
+					line = next;
+				word = space + 1;
+			}
+			widest = std::max(widest, o.richWidth(line, size, false));
+			start = end + 1;
+		}
+		return m_besideWidth = std::clamp(std::ceil(widest), 20.0f, kWrap);
+	}
+
 	void UiLayer::drawHelp(Overlay& o, const std::wstring& text)
 	{
 		// The main interface's: the theme's HUD help panel (help_panel.tga in HelpBG, 35 %), the
 		// map seen through it, the text 4 in from its sides (as in the original: BUG + BULL in
 		// Wine); the city screen's, framed: the theme's tooltip.
 		const bool see = !m_helpFramed && !m_hudHelp.empty();
-		const float inX = see ? 4.0f : 10.0f, inY = 5;
+		const bool atMouse = m_helpFit == 2;
+		const float inX = see ? 4.0f : 10.0f, inY = m_helpFit || m_helpFloating ? 4.0f : 5.0f, size = m_sizes[atMouse ? 3 : 2];
 		const float sw = o.screenWidth(), sh = o.screenHeight();
 		// A help taller than the room it grows into gets wider, then is kept on the screen.
 		const float room = std::max(m_helpDown ? sh - m_helpY : m_helpY, 100.0f);
 		const float widest = std::max(m_helpRight ? sw - m_helpX : m_helpX, m_helpWidth);
 		// (a tooltip: as wide as its longest line, up to its width)
-		float w = m_helpFit ? std::min(std::ceil(o.richWidth(text, m_sizes[2], false)) + 2 * inX + 2, m_helpWidth) : m_helpWidth;
-		float h = o.richHeight(text, w - 2 * inX, m_sizes[2], false) + 2 * inY;
+		float w = m_helpFit ? std::min(std::ceil(o.richWidth(text, size, false)) + 2 * inX, m_helpWidth) : m_helpWidth;
+		float h = o.richHeight(text, w - 2 * inX, size, false) + 2 * inY;
 		while (h > room && w < widest)
 		{
 			w = std::min(w * 1.5f, widest);
-			h = o.richHeight(text, w - 2 * inX, m_sizes[2], false) + 2 * inY;
+			h = o.richHeight(text, w - 2 * inX, size, false) + 2 * inY;
 		}
 		float x = std::clamp(m_helpRight ? m_helpX : m_helpX - w, 0.0f, std::max(sw - w, 0.0f));
 		float y = std::clamp(m_helpDown ? m_helpY : m_helpY - h, 0.0f, std::max(sh - h, 0.0f));
@@ -398,14 +437,13 @@ namespace oc4::render
 			// the widget under the mouse, as the original (BUG + BULL in Wine, Roma's screen at
 			// 1600x900): its right edge at the widget's left (on its right when there is no room),
 			// its top at the widget's top, or its bottom at the widget's bottom when it would run off
-			// the screen below (the hurry buttons); as wide as its widest line, wrapped at 240.
+			// the screen below (the hurry buttons); as wide as its widest line.
 			const Item& it = m_items[size_t(m_hover)];
 			const float ix0 = std::min(it.x0, it.x1), ix1 = std::max(it.x0, it.x1);
-			constexpr float kWrap = 240;
-			w = std::min(std::ceil(o.richWidth(text, m_sizes[2], false)) + 2 * inX + 2, kWrap + 2 * inX);
-			h = o.richHeight(text, w - 2 * inX, m_sizes[2], false) + 2 * inY;
-			x = ix0 - w >= 0 ? ix0 - w : std::min(ix1, std::max(sw - w, 0.0f));
-			y = it.y0 + h <= sh ? it.y0 : it.y1 - h;
+			w = besideWidth(o, text) + 2 * inX;
+			h = o.richHeight(text, w - 2 * inX, size, false) + 2 * inY;
+			x = ix0 - 1 - w >= 0 ? ix0 - 1 - w : std::min(ix1, std::max(sw - w, 0.0f));
+			y = (it.y0 + h <= sh ? it.y0 : it.y1 - h) - 1;
 			y = std::clamp(y, 0.0f, std::max(sh - h, 0.0f));
 		}
 		if (see)
@@ -417,7 +455,7 @@ namespace oc4::render
 			o.rect(x, y, x + w, y + h, kPanel, 0.93f, 5);
 			o.frame(x, y, x + w, y + h, kEdge, 0.6f, 5, 1);
 		}
-		o.richBlock(text, x + inX, y + inY, w - 2 * inX, m_sizes[2], false, kText);
+		o.richBlock(text, x + inX, y + inY, w - 2 * inX, size, false, kText);
 	}
 
 	const Theme::Panel* UiLayer::themedPanel(const Item& it) const
@@ -583,14 +621,19 @@ namespace oc4::render
 		barStep(x, y);
 	}
 
-	void UiLayer::setHelp(const std::string& text, float x, float y, float width, bool expandRight, bool expandDown, bool framed, bool fit, bool floating)
+	void UiLayer::setHelp(const std::string& text, float x, float y, float width, bool expandRight, bool expandDown, bool framed, int fit, bool floating)
 	{
+		std::wstring wide = helpText(widen(text));
+		const bool stays = fit == 2 && m_helpFit == 2 && !wide.empty() && wide == m_help; // (the next row's, the same text)
 		m_helpFramed = framed;
 		m_helpFit = fit;
 		m_helpFloating = floating;
-		m_help = widen(text);
-		m_helpX = x;
-		m_helpY = y;
+		m_help = std::move(wide);
+		if (!stays)
+		{
+			m_helpX = x;
+			m_helpY = y;
+		}
 		m_helpWidth = std::max(200.0f, width);
 		m_helpRight = expandRight;
 		m_helpDown = expandDown;
@@ -1274,43 +1317,15 @@ namespace oc4::render
 		{
 			// A screen's widget (not the main interface's, which has its help area): the help in the
 			// theme's tooltip beside it, as the original: its top at the widget's, its right edge at
-			// the widget's left (on its right when there is no room), wrapped at 220 and as wide as
-			// its widest line (measured in Wine, BUG's Finance Advisor at 1600x900).
+			// the widget's left (on its right when there is no room), as wide as its widest line
+			// (measured in Wine, BUG's Finance Advisor at 1600x900).
 			const Item& it = m_items[size_t(m_hover)];
-			constexpr float kWrap = 220, kPad = 10;
+			constexpr float kPad = 10;
 			const float size = m_sizes[2];
-			if (m_besideFor != m_help)
-			{
-				m_besideFor = m_help;
-				// (its lines wrapped word by word at kWrap; the widest of them)
-				float widest = 0;
-				size_t start = 0;
-				while (start <= m_help.size())
-				{
-					const size_t end = std::min(m_help.find(L'\n', start), m_help.size());
-					std::wstring line;
-					size_t word = start;
-					while (word < end)
-					{
-						const size_t space = std::min(m_help.find(L' ', word), end);
-						const std::wstring next = (line.empty() ? L"" : line + L" ") + m_help.substr(word, space - word);
-						if (!line.empty() && o.richWidth(next, size, false) > kWrap)
-						{
-							widest = std::max(widest, o.richWidth(line, size, false));
-							line = m_help.substr(word, space - word);
-						}
-						else
-							line = next;
-						word = space + 1;
-					}
-					widest = std::max(widest, o.richWidth(line, size, false));
-					start = end + 1;
-				}
-				m_besideWidth = std::clamp(std::ceil(widest) + 1, 20.0f, kWrap);
-			}
-			const float w = m_besideWidth + 2 * kPad, h = o.richHeight(m_help, m_besideWidth, size, false) + 10;
+			besideWidth(o, m_help);
+			const float w = m_besideWidth + 2 * kPad, h = o.richHeight(m_help, m_besideWidth, size, false) + 8;
 			const float left = std::min(it.x0, it.x1), right = std::max(it.x0, it.x1);
-			const float x = left - w >= 0 ? left - w : std::min(right, std::max(sw - w, 0.0f));
+			const float x = left - 1 - w >= 0 ? left - 1 - w : std::min(right, std::max(sw - w, 0.0f));
 			const float y = std::clamp(it.y0, 0.0f, std::max(sh - h, 0.0f));
 			if (!m_tooltip.empty())
 				Theme::draw(o, m_tooltip, x, y, x + w, y + h);
@@ -1319,7 +1334,7 @@ namespace oc4::render
 				o.rect(x, y, x + w, y + h, kPanel, 0.93f, 5);
 				o.frame(x, y, x + w, y + h, kEdge, 0.6f, 5, 1);
 			}
-			o.richBlock(m_help, x + kPad, y + 5, m_besideWidth, size, false, kText);
+			o.richBlock(m_help, x + kPad, y + 4, m_besideWidth, size, false, kText);
 		}
 		else if (!m_help.empty())
 			drawHelp(o, m_help);
