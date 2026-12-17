@@ -57,17 +57,28 @@ namespace oc4::render
 		float kerning(int face, uint16_t left, uint16_t right);
 
 		// Coverage (0..255) of a glyph drawn at size pixels, its origin at (subpixelX, 0); left, top: the bitmap's offset from the origin.
+		// asOriginal, at a whole size: as Windows' GDI draws it for the original, its outline fitted to the
+		// pixels by the font's own instructions and then smoothed (subpixelX is not used).
 		struct Bitmap
 		{
 			int left = 0, top = 0, width = 0, height = 0;
 			std::vector<uint8_t> alpha;
+			bool final = false; // (drawn as it is: the original's own steps of smoothing)
 		};
-		Bitmap rasterize(int face, uint16_t glyph, float size, float subpixelX);
+		Bitmap rasterize(int face, uint16_t glyph, float size, float subpixelX, bool asOriginal = false);
 
 		// A face's VDMX table (the OpenType "VDMX" bytes) as Metrics::pixelLines.
 		static std::vector<std::pair<int16_t, int16_t>> readVdmx(const uint8_t* data, size_t size);
 
 	private:
+		// How many of each pixel's 4 x 4 samples lie in a glyph.
+		struct Samples
+		{
+			int left = 0, top = 0, width = 0, height = 0;
+			std::vector<uint8_t> counts;
+		};
+		static Bitmap smoothed(const Samples& s, bool bold);
+
 		struct Impl;
 		std::unique_ptr<Impl> m;
 	};
