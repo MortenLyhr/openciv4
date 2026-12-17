@@ -41,6 +41,7 @@ if(NOT WIN32)
 	add_library(oc4_posix STATIC gamecore/compat/posix/oc4_posix.cpp src/posix/oc4_wmain.cpp)
 	target_include_directories(oc4_posix PUBLIC gamecore/compat/posix)
 	target_compile_features(oc4_posix PUBLIC cxx_std_20)
+	target_link_libraries(oc4_posix PUBLIC ${CMAKE_DL_LIBS})
 	target_link_libraries(oc4_options INTERFACE oc4_posix)
 	set(OC4_DIRECTXMATH_DIR "${PROJECT_SOURCE_DIR}/external/DirectXMath" CACHE PATH "DirectXMath (MIT), part of the Windows SDK on Windows")
 	target_include_directories(oc4_options SYSTEM INTERFACE "${OC4_DIRECTXMATH_DIR}/Inc")
@@ -177,6 +178,7 @@ add_library(oc4_render STATIC
 	src/render/ButtonArt.cpp
 	src/render/Cursor.cpp
 	$<IF:$<BOOL:${OC4_FREETYPE}>,src/render/FontFreeType.cpp,src/render/Font.cpp>
+	src/render/FontSmoothing.cpp
 	src/render/FontVdmx.cpp
 	src/render/Input.cpp
 	src/render/Leaderhead.cpp
@@ -292,6 +294,7 @@ add_executable(oc4core
 	apps/oc4core/Text.cpp
 	apps/oc4core/TurnWorker.cpp
 	apps/oc4core/Unimplemented.cpp
+	apps/oc4core/Updates.cpp
 	apps/oc4core/Utility.cpp
 	apps/oc4core/Xml.cpp
 	$<$<PLATFORM_ID:Windows>:apps/oc4core/oc4core.rc>
@@ -361,9 +364,62 @@ add_library(oc4_mods STATIC src/mods/ModList.cpp)
 target_include_directories(oc4_mods PUBLIC src)
 set_target_properties(oc4_mods PROPERTIES CXX_STANDARD 20 CXX_SCAN_FOR_MODULES OFF)
 target_link_libraries(oc4core PRIVATE oc4_mods)
+# The starter, which locks the game in (apps/oc4start, Go, nothing but its standard library): beside the game.
+# Without Go only windowless runs and tests (OC4_UNLOCKED=1) play.
+find_program(OC4_GO go DOC "Go, for the starter (apps/oc4start)")
+if(OC4_GO)
+	set(OC4_START "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/oc4start${CMAKE_EXECUTABLE_SUFFIX}")
+	file(GLOB OC4_START_SOURCES CONFIGURE_DEPENDS apps/oc4start/*.go apps/oc4start/go.mod)
+	add_custom_command(OUTPUT "${OC4_START}"
+		COMMAND ${CMAKE_COMMAND} -E env CGO_ENABLED=0 GOTOOLCHAIN=local "${OC4_GO}" build -trimpath -ldflags "-s -w$<$<BOOL:${WIN32}>: -H windowsgui>" -o "${OC4_START}" .
+		WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/apps/oc4start" DEPENDS ${OC4_START_SOURCES} VERBATIM)
+	add_custom_target(oc4start ALL DEPENDS "${OC4_START}")
+else()
+	message(WARNING "Go not found (OC4_GO): no starter, so the game will not open a window")
+endif()
+# Self-update (release builds): Velopack's C library, from its release's velopack_libc_<version>.zip
+# unpacked. The update feed is a GitHub repository's releases (pre-releases included).
+set(OC4_VELOPACK_DIR "" CACHE PATH "Velopack's C library (include/, lib/, lib-static/): release builds update themselves")
+set(OC4_UPDATE_REPO "https://github.com/bssth/openciv4" CACHE STRING "The GitHub repository whose releases installed copies update from")
+if(OC4_VELOPACK_DIR)
+	if(NOT EXISTS "${OC4_VELOPACK_DIR}/include/Velopack.hpp")
+		message(FATAL_ERROR "Velopack.hpp not found in OC4_VELOPACK_DIR")
+	endif()
+	target_include_directories(oc4core SYSTEM PRIVATE "${OC4_VELOPACK_DIR}/include")
+	target_compile_definitions(oc4core PRIVATE OC4_HAVE_VELOPACK "OC4_UPDATE_REPO=\"${OC4_UPDATE_REPO}\"")
+	if(WIN32)
+		# (the DLL: the static library would bring the Rust runtime's system libraries along)
+		target_link_libraries(oc4core PRIVATE "${OC4_VELOPACK_DIR}/lib/velopack_libc_win_x64_msvc.dll.lib")
+		add_custom_command(TARGET oc4core POST_BUILD
+			COMMAND ${CMAKE_COMMAND} -E copy_if_different "${OC4_VELOPACK_DIR}/lib/velopack_libc_win_x64_msvc.dll" "$<TARGET_FILE_DIR:oc4core>/velopack_libc.dll")
+		# (under the name its import library gives: velopack_libc.dll; the release zip calls the file
+		# velopack_libc_win_x64_msvc.dll, and an installed oc4core.exe did not start without it)
+	elseif(APPLE)
+		target_link_libraries(oc4core PRIVATE "${OC4_VELOPACK_DIR}/lib-static/velopack_libc_osx_${OC4_ARCH}_gnu.a"
+			"-framework CoreFoundation" "-framework Security" "-framework SystemConfiguration" "-framework IOKit")
+	else()
+		target_link_libraries(oc4core PRIVATE "${OC4_VELOPACK_DIR}/lib-static/velopack_libc_linux_${OC4_ARCH}_gnu.a" pthread dl m)
+	endif()
+endif()
 
 # ---------------------------------------------------------------- tests
 enable_testing()
+add_executable(asset_paths_test tests/asset_paths_test.cpp)
+target_link_libraries(asset_paths_test PRIVATE oc4_options oc4_core)
+add_test(NAME asset_paths COMMAND asset_paths_test)
+set_target_properties(asset_paths_test PROPERTIES FOLDER "tests")
+
+add_executable(save_container_test tests/save_container_test.cpp apps/oc4core/SaveFile.cpp) # (#40's; play's save_file_test is below)
+target_include_directories(save_container_test PRIVATE apps/oc4core)
+target_link_libraries(save_container_test PRIVATE oc4_options oc4_core oc4_zlib)
+if(WIN32)
+	target_link_libraries(save_container_test PRIVATE bcrypt)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+	target_link_libraries(save_container_test PRIVATE OpenSSL::Crypto)
+endif()
+add_test(NAME save_container COMMAND save_container_test)
+set_target_properties(save_container_test PROPERTIES FOLDER "tests")
+
 add_executable(hash_map_test tests/hash_map_test.cpp)
 target_include_directories(hash_map_test PRIVATE gamecore/compat)
 target_link_libraries(hash_map_test PRIVATE oc4_options)
@@ -548,6 +604,19 @@ target_link_libraries(theme_table_test PRIVATE oc4_options oc4_render)
 add_test(NAME theme_table COMMAND theme_table_test)
 set_target_properties(theme_table_test PROPERTIES FOLDER "tests")
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+	option(OC4_VULKAN_TEST "Run the Vulkan smoke test (requires a display and Vulkan driver)" OFF)
+	if(OC4_VULKAN_TEST)
+		add_executable(vulkan_smoke_test tests/vulkan_smoke_test.cpp)
+		target_link_libraries(vulkan_smoke_test PRIVATE oc4_options oc4_render)
+		set_target_properties(vulkan_smoke_test PROPERTIES FOLDER "tests")
+		add_test(NAME vulkan_smoke COMMAND vulkan_smoke_test)
+		set_tests_properties(vulkan_smoke PROPERTIES TIMEOUT 30
+			ENVIRONMENT "OC4_GPU_DEBUG=1"
+			FAIL_REGULAR_EXPRESSION "Validation Error:")
+	endif()
+endif()
+
 add_executable(text_args_test tests/text_args_test.cpp apps/oc4core/Text.cpp)
 target_include_directories(text_args_test PRIVATE apps/oc4core)
 target_link_libraries(text_args_test PRIVATE oc4_options)
@@ -555,7 +624,7 @@ add_test(NAME text_args COMMAND text_args_test)
 set_target_properties(text_args_test PROPERTIES FOLDER "tests")
 
 if(WIN32 AND TARGET freetype)
-	add_executable(text_layout_freetype_test tests/text_layout_test.cpp src/render/TextLayout.cpp src/render/FontFreeType.cpp src/render/FontVdmx.cpp)
+	add_executable(text_layout_freetype_test tests/text_layout_test.cpp src/render/TextLayout.cpp src/render/FontFreeType.cpp src/render/FontSmoothing.cpp src/render/FontVdmx.cpp)
 	target_include_directories(text_layout_freetype_test PRIVATE src)
 	target_link_libraries(text_layout_freetype_test PRIVATE oc4_options freetype dwrite)
 	add_test(NAME text_layout_freetype COMMAND text_layout_freetype_test)

@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"unsafe"
 )
@@ -43,6 +44,45 @@ func pickZip() string {
 		return ""
 	}
 	return syscall.UTF16ToString(name)
+}
+
+var (
+	browseForFolder = syscall.NewLazyDLL("shell32.dll").NewProc("SHBrowseForFolderW")
+	pathFromList    = syscall.NewLazyDLL("shell32.dll").NewProc("SHGetPathFromIDListW")
+	initializeCom   = syscall.NewLazyDLL("ole32.dll").NewProc("CoInitializeEx")
+	freeCom         = syscall.NewLazyDLL("ole32.dll").NewProc("CoTaskMemFree")
+)
+
+// The folder of Beyond the Sword, "" none. (OC4_START_PICK_FOLDER: this one, for tests)
+func pickFolder() string {
+	if p, ok := os.LookupEnv("OC4_START_PICK_FOLDER"); ok {
+		return p
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	initializeCom.Call(0, 2) // (COINIT_APARTMENTTHREADED, as its newer look asks for)
+	// (BROWSEINFOW, shlobj_core.h)
+	var ask struct {
+		owner, root uintptr
+		name, title *uint16
+		flags       uint32
+		callback    uintptr
+		param       uintptr
+		image       int32
+	}
+	ask.title, _ = syscall.UTF16PtrFromString("Choose the folder of Civilization IV: Beyond the Sword")
+	const onlyFolders, newLook, noNewFolder = 1, 0x40, 0x200
+	ask.flags = onlyFolders | newLook | noNewFolder
+	list, _, _ := browseForFolder.Call(uintptr(unsafe.Pointer(&ask)))
+	if list == 0 {
+		return ""
+	}
+	defer freeCom.Call(list)
+	path := make([]uint16, syscall.MAX_PATH)
+	if ok, _, _ := pathFromList.Call(list, uintptr(unsafe.Pointer(&path[0]))); ok == 0 {
+		return ""
+	}
+	return syscall.UTF16ToString(path)
 }
 
 // The mod's files have the rights of the folder they are in now, and none from where they were unpacked.

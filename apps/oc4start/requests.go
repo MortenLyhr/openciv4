@@ -18,6 +18,8 @@ import (
 //	forbid <mod> <folder>  ... and may not any more         yes, no (nobody is asked)
 //	install <section>      a mod of OpenCiv4's list         yes or no, and why
 //	installzip             one the player picks             yes or no, and why
+//	update                 is there a newer OpenCiv4?        wait, no, newer <version>
+//	updatenow              install it                      now (the game ends), no, no and why
 //	restart <options...>   it ends, and is to be started so  yes, no
 //
 // The second answer: the options the game is to be started with again.
@@ -72,6 +74,10 @@ func (s *starter) request(line string, args []string, d *doorman) (string, []str
 		return s.install(part[1]), nil
 	case part[0] == "installzip" && len(part) == 1:
 		return s.installZip(), nil
+	case part[0] == "update" && len(part) == 1:
+		return s.newer.answer(), nil
+	case part[0] == "updatenow" && len(part) == 1:
+		return s.updateNow(), nil
 	case part[0] == "restart":
 		if next, why := s.restart(part[1:]); why == "" {
 			if mod := valueOf(next, "--mod"); mod != "" && !s.admit(s.modFolder(mod)) {

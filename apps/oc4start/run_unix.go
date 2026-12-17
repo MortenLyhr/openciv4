@@ -20,6 +20,9 @@ func (c *child) wait() int {
 	return c.cmd.ProcessState.ExitCode()
 }
 
+// (a window of its own it would have only on Windows)
+func quiet(cmd *exec.Cmd) {}
+
 // Whether a program that ended so had a fault; not when it was closed or stopped.
 func crashed(code int) bool {
 	switch syscall.Signal(code - 128) {

@@ -1,8 +1,9 @@
 # Packs a demo of openciv4 for one mod or the unmodded game: the engine, the game core rebuilt as
 # 64-bit, Python 2.7 and the runtimes they need, launchers and a readme. No game or mod assets: the
 # player has Beyond the Sword and the mod installed.
-#   tools\make-demo.ps1 [-Mod vanilla|and2|com] [-Out build\dist] [-Build build\Release]
-param([string]$Mod = "and2", [string]$Out = "build\dist", [string]$Version = "", [string]$Build = "build\Release")
+#   tools\make-demo.ps1 [-Mod vanilla|and2|com] [-Out build\dist] [-Build build\Release] [-NoZip]
+# -NoZip leaves the folder unzipped (the release workflow packs it with Velopack instead).
+param([string]$Mod = "and2", [string]$Out = "build\dist", [string]$Version = "", [string]$Build = "build\Release", [switch]$NoZip)
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $bin = if ($Mod -eq "vanilla") { Join-Path $root "$Build\bin" } else { Join-Path $root "$Build\mods\$Mod" }
@@ -16,6 +17,10 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 
 # The engine and the game core
 Copy-Item "$bin\oc4core.exe", "$bin\CvGameCoreDLL-x64.dll", "$bin\python27.dll" $stage
+
+# The starter, which locks the game in: without it the game opens no window
+if (-not (Test-Path "$root\$Build\bin\oc4start.exe")) { throw "build the starter first: it needs Go (OC4_GO), $Build\bin\oc4start.exe" }
+Copy-Item "$root\$Build\bin\oc4start.exe" $stage
 
 # FFmpeg's libraries for the movies (LGPL), if the build has them
 $ffmpeg = @("avutil-60.dll", "avcodec-62.dll", "avformat-62.dll", "swresample-6.dll") | ForEach-Object { "$bin\$_" }
@@ -57,6 +62,10 @@ Get-ChildItem "$python\DLLs" -Filter *.pyd | Where-Object { $_.Name -notmatch "t
 Copy-Item "$python\DLLs\sqlite3.dll" "$py\DLLs"
 Copy-Item "$python\LICENSE.txt" "$py\LICENSE.txt"
 
+# Velopack's library, in a build that updates itself (OC4_VELOPACK_DIR); the release's mod list
+if (Test-Path "$bin\velopack_libc.dll") { Copy-Item "$bin\velopack_libc.dll" $stage }
+if (Test-Path "$root\$Out\mods.ini") { Copy-Item "$root\$Out\mods.ini" $stage }
+
 # The launchers and the readme; for testing ported game cores, the export check
 Copy-Item "$root\tools\demo\$Mod\*" $stage
 if ($Mod -eq "vanilla") {
@@ -64,6 +73,7 @@ if ($Mod -eq "vanilla") {
 	Copy-Item "$root\gamecore\tools\check-exports.ps1" "$stage\tools"
 }
 
+if ($NoZip) { "{0}: {1:N1} MB" -f $stage, ((Get-ChildItem -Recurse $stage | Measure-Object Length -Sum).Sum / 1MB); return }
 $zip = Join-Path $root "$Out\$name.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }
 # (Windows' tar: Compress-Archive of Windows PowerShell writes backslashes into the zip's paths)

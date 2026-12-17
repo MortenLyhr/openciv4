@@ -72,6 +72,32 @@ namespace
 					++failures;
 				}
 			}
+
+		// The "m" of "Amount" at 14 px, pixel by pixel as the original draws it (a picture of the Financial
+		// Advisor's help on Windows 11): whole pixels for the stems, the curves smoothed.
+		static constexpr uint8_t F = 255, kLetter[6][11] = {
+			{ F, F, 151, 227, 227, 130, 151, 227, 227, 120, 0 },
+			{ 0, F, 139, 0, 108, F, 139, 0, 108, 213, 0 },
+			{ 0, F, 0, 0, 0, F, 0, 0, 0, F, 0 },
+			{ 0, F, 0, 0, 0, F, 0, 0, 0, F, 0 },
+			{ 0, F, 0, 0, 0, F, 0, 0, 0, F, 0 },
+			{ F, F, F, 0, F, F, F, 0, F, F, F },
+		};
+		const Fonts::Glyph m = fonts.glyph(fonts.face(L"Sylfaen", false, false), U'm');
+		const Fonts::Bitmap b = fonts.rasterize(m.face, m.index, 14, 0, true);
+		int wrong = b.top == -6 ? 0 : 66;
+		for (int y = 0; y < 6; ++y)
+			for (int x = 0; x < 11; ++x)
+			{
+				const int column = x - b.left;
+				const bool inside = column >= 0 && column < b.width && y < b.height;
+				wrong += (inside ? b.alpha[size_t(y) * size_t(b.width) + size_t(column)] : 0) != kLetter[y][x];
+			}
+		if (wrong)
+		{
+			std::printf("FAILED: %d of 66 pixels of the \"m\" at 14 px differ from the original's\n", wrong);
+			++failures;
+		}
 	}
 }
 

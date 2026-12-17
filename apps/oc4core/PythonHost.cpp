@@ -1,4 +1,5 @@
 ﻿#include "PythonHost.h"
+#include "Updates.h"
 
 #include "core/FileUtil.h"
 
@@ -49,6 +50,20 @@ namespace oc4::host
 			return PyString_FromStringAndSize(src.data(), Py_ssize_t(src.size()));
 		}
 
+		// (the main menu's notice of a newer release: Updates.h; "" none, or not asked yet)
+		PyObject* pyUpdateAvailable(PyObject*, PyObject*)
+		{
+			const std::string v = updateAvailable();
+			return PyString_FromStringAndSize(v.data(), Py_ssize_t(v.size()));
+		}
+
+		// (the version in the menu's corner; "" for a build from source)
+		PyObject* pyInstalledVersion(PyObject*, PyObject*)
+		{
+			const std::string& v = installedVersion();
+			return PyString_FromStringAndSize(v.data(), Py_ssize_t(v.size()));
+		}
+
 		PyObject* pyAllowDefaultImpl(PyObject*, PyObject*)
 		{
 			PythonHost::allowDefaultImpl();
@@ -59,6 +74,8 @@ namespace oc4::host
 			{ "find", pyFind, METH_VARARGS, "find(name) -> (filename, is_package) or None" },
 			{ "source", pySource, METH_VARARGS, "source(name) -> module source" },
 			{ "allow_default_impl", pyAllowDefaultImpl, METH_NOARGS, "let the DLL run its default implementation" },
+			{ "update_available", pyUpdateAvailable, METH_NOARGS, "update_available() -> a newer release's version, or ''" },
+			{ "installed_version", pyInstalledVersion, METH_NOARGS, "installed_version() -> this copy's release version, or ''" },
 			{ nullptr, nullptr, 0, nullptr },
 		};
 
@@ -209,6 +226,7 @@ del _oc4_text_open
 		m_home = pythonHome.string();
 		Py_NoSiteFlag = 1;
 		Py_IgnoreEnvironmentFlag = 1; // a PYTHONHASHSEED or PYTHONPATH of an installed Python would change dict order or modules
+		Py_DontWriteBytecodeFlag = 1; // no .pyc files into the program's own folder: in a Mac app they break its signature
 		Py_SetPythonHome(m_home.data());
 		Py_SetProgramName(const_cast<char*>("oc4core"));
 		Py_Initialize();

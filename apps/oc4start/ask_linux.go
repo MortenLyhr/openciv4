@@ -20,4 +20,13 @@ func question(text string) bool {
 	return false
 }
 
-func tell(text string) {}
+func tell(text string) {
+	if os.Getenv("OC4_START_ANSWER") != "" {
+		return
+	}
+	if p, err := exec.LookPath("zenity"); err == nil {
+		exec.Command(p, "--info", "--no-markup", "--title=OpenCiv4", "--text="+text).Run()
+	} else if p, err := exec.LookPath("kdialog"); err == nil {
+		exec.Command(p, "--title", "OpenCiv4", "--msgbox", text).Run()
+	}
+}

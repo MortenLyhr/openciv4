@@ -33,6 +33,7 @@ var (
 	resumeThread    = kernel32.NewProc("ResumeThread")
 	getSecurity     = advapi32.NewProc("GetNamedSecurityInfoW")
 	toText          = advapi32.NewProc("ConvertSecurityDescriptorToStringSecurityDescriptorW")
+	getConsole      = kernel32.NewProc("GetConsoleCP")
 	createProcess   = kernel32.NewProc("CreateProcessW")
 )
 
@@ -109,9 +110,21 @@ func rights(path string) string {
 	return syscall.UTF16ToString(unsafe.Slice(text, length))
 }
 
+// No console window for a program started from one that has none (as from the desktop).
+func quiet(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: noWindow()}
+}
+
+func noWindow() uint32 {
+	if page, _, _ := getConsole.Call(); page == 0 {
+		return 0x08000000 // CREATE_NO_WINDOW
+	}
+	return 0
+}
+
 func icacls(args ...string) error {
 	cmd := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "icacls.exe"), args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	quiet(cmd)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("Windows does not let the game into %s: %s", args[0], strings.TrimSpace(string(out)))
 	}
@@ -210,7 +223,7 @@ func startGame(may allowed, args []string, files []*os.File) (*child, error) {
 		keys = append(keys, key)
 	}
 	door, ask := fmt.Sprintf("OC4_DOOR=%d,%d", files[0].Fd(), files[1].Fd()), fmt.Sprintf("OC4_STARTER=%d,%d", files[2].Fd(), files[3].Fd())
-	c, err := locked(sid, keys, environment(door, ask, "OC4_DOCUMENTS="+may.documents), files, filepath.Dir(may.program), append([]string{may.program}, args...))
+	c, err := locked(sid, keys, environment(door, ask, "OC4_DOCUMENTS="+may.documents, "OC4_RELEASE="+may.release), files, filepath.Dir(may.program), append([]string{may.program}, args...))
 	if err != nil {
 		undo()
 		return nil, err
@@ -372,7 +385,7 @@ func locked(sid *syscall.SID, keys []*syscall.SID, env []string, files []*os.Fil
 	block = append(block, 0)
 	dir, _ := syscall.UTF16PtrFromString(folder)
 	var pi syscall.ProcessInformation
-	r, _, err := createProcess.Call(0, uintptr(unsafe.Pointer(&command[0])), 0, 0, 1, extended|unicode|suspended, uintptr(unsafe.Pointer(&block[0])),
+	r, _, err := createProcess.Call(0, uintptr(unsafe.Pointer(&command[0])), 0, 0, 1, uintptr(extended|unicode|suspended|noWindow()), uintptr(unsafe.Pointer(&block[0])),
 		uintptr(unsafe.Pointer(dir)), uintptr(unsafe.Pointer(&si)), uintptr(unsafe.Pointer(&pi)))
 	for _, h := range can {
 		syscall.SetHandleInformation(h, syscall.HANDLE_FLAG_INHERIT, 0)

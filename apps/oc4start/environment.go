@@ -19,7 +19,7 @@ func environment(more ...string) []string {
 	for _, e := range os.Environ() {
 		name, _, _ := strings.Cut(e, "=")
 		name = strings.ToUpper(name)
-		if keep[name] || strings.HasPrefix(name, "LC_") || strings.HasPrefix(name, "OC4_") && !strings.HasPrefix(name, "OC4_START") && name != "OC4_DOCUMENTS" {
+		if keep[name] || strings.HasPrefix(name, "LC_") || strings.HasPrefix(name, "OC4_") && !strings.HasPrefix(name, "OC4_START") && name != "OC4_DOCUMENTS" && name != "OC4_RELEASE" {
 			out = append(out, e)
 		}
 	}
@@ -35,6 +35,7 @@ func (s *starter) where() (map[string]string, error) {
 		}
 	}
 	cmd := exec.Command(s.game, args...)
+	quiet(cmd)
 	var said bytes.Buffer
 	cmd.Stderr = &said
 	out, err := cmd.Output()

@@ -365,7 +365,6 @@ namespace oc4::render
 		// (the camera's distance and tilt before F11 took it out to the globe; 0: none kept)
 		float globeFromDistance = 0, globeFromTilt = 0;
 		float zoomEase = 0.08f; // the time constant of the zoom's glide (seconds)
-		double restingSince = 0; // when the mouse last moved (seconds of the window's clock)
 		double clock = 0;
 		float minimapRect[4]{}; // where the minimap was drawn (x0, y0, x1, y1)
 		Vec3 anchor;
@@ -1231,7 +1230,6 @@ namespace oc4::render
 					{
 						const auto [dx, dy] = padDigitStep(padTileFlick.digit);
 						padPlaceCursor(padPlotX + dx, padPlotY + dy);
-						restingSince = clock;
 					}
 				}
 				const auto [cx, cy] = padPinTarget();
@@ -1262,7 +1260,6 @@ namespace oc4::render
 							const auto centred = [&](float v, int d) { return (std::floor(v / plot()) + float(d) + 0.5f) * plot(); };
 							camera.target.x = centred(camera.target.x, dx), camera.target.y = centred(camera.target.y, dy);
 							keepOnMap();
-							restingSince = clock;
 						}
 				}
 			}
@@ -1294,9 +1291,6 @@ namespace oc4::render
 				const Vec3 forward{ -std::cos(camera.yaw), -std::sin(camera.yaw), 0 }, side{ -std::sin(camera.yaw), std::cos(camera.yaw), 0 };
 				camera.target = camera.target + (forward * -pan.y + side * pan.x) * (camera.distance * 0.9f * dt);
 				keepOnMap();
-				// (the map moved under a pointer that did not: what it is over is another plot)
-				if (padPointer && mouseX >= 0)
-					restingSince = clock;
 			}
 			// The triggers zoom: ZR in, ZL out.
 			if (const int zoom = int(padTriggerHeld(padAxis[SDL_GAMEPAD_AXIS_RIGHT_TRIGGER])) - int(padTriggerHeld(padAxis[SDL_GAMEPAD_AXIS_LEFT_TRIGGER])))
@@ -1486,8 +1480,6 @@ namespace oc4::render
 
 		void onMouseMove(int x, int y)
 		{
-			if (x != mouseX || y != mouseY)
-				restingSince = clock;
 			mouseX = x;
 			mouseY = y;
 			popup.hover(x, y);
@@ -2080,9 +2072,10 @@ namespace oc4::render
 				return;
 			if (mapShown)
 			{
-				view->drawOverlay(*overlay);
 				drawMarks();
 				drawLayers();
+				// Keep city banners legible over yield icons and resource pins (#162).
+				view->drawOverlay(*overlay);
 				drawPath();
 			}
 			if (ui.active())
@@ -2922,7 +2915,7 @@ namespace oc4::render
 
 		bool plotHelpWanted(std::pair<int, int> plot)
 		{
-			return plotHelp && plot.first >= 0 && !panning && !orbiting && clock - restingSince >= 0.4 && !overInterface();
+			return plotHelp && plot.first >= 0 && !panning && !orbiting && !overInterface();
 		}
 
 		// The mouse over the minimap or one of the interface's panels or controls.

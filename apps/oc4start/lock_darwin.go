@@ -86,7 +86,7 @@ func startGame(may allowed, args []string, files []*os.File) (*child, error) {
 		rule("(allow file-read* file-write* (subpath @))", p)
 	}
 	line = append(line, "-p", rules, may.program)
-	env := environment("OC4_DOOR=3,4", "OC4_STARTER=5,6", "OC4_DOCUMENTS="+may.documents)
+	env := environment("OC4_DOOR=3,4", "OC4_STARTER=5,6", "OC4_DOCUMENTS="+may.documents, "OC4_RELEASE="+may.release)
 	return launch(env, files, filepath.Dir(may.program), append(line, args...)...)
 }
 

@@ -1,6 +1,7 @@
 #include "Screens.h"
 #include "Starter.h"
 #include "TailLink.h"
+#include "Updates.h"
 
 #include "GameFont.h"
 #include "Interface.h"
@@ -1353,6 +1354,12 @@ if _walls:
 					py::module_::import("oc4menu").attr("relayout")();
 					py::module_::import("oc4options").attr("resized")();
 					py::module_::import("oc4net").attr("resized")();
+				}
+				// (a newer release found in the background since the menu was drawn: its notice)
+				if (const std::string update = updateAvailable(); update != m_updateShown)
+				{
+					m_updateShown = update;
+					py::module_::import("oc4menu").attr("updateChanged")();
 				}
 				const auto [mouseX, mouseY] = window.mousePosition();
 				screens.attr("setMouse")(std::max(mouseX, 0), std::max(mouseY, 0));

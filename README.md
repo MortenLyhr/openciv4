@@ -19,11 +19,18 @@ is rebuilt for x64.
 
 Discussion: [CivFanatics thread](https://forums.civfanatics.com/threads/openciv4-clean-room-x64-engine-reimplementation.705223/).
 
+[Headless Linux setup and validation](docs/linux-headless.md) provides a dependency
+bootstrap, a Clang/Ninja preset and asset-free CI checks alongside the Linux runtime work.
+
 ## Playing
 
 Download the zip of the latest [release](https://github.com/bssth/openciv4/releases), unpack it
 anywhere and start `Play Beyond the Sword.bat`; `README.txt` inside says the rest. Windows 10
 or 11, 64-bit, with a Direct3D 12 graphics card.
+
+Packages for Windows, macOS and Linux that update themselves (`oc4core --update`) are made by
+`.github/workflows/release.yml` with [Velopack](https://velopack.io): see
+[tools/package/README.md](tools/package/README.md).
 
 **Mods.** `Play Mod.bat` takes a mod's folder (drop it onto the file). Mods that change only
 XML, Python and art run on the vanilla game core. A mod with a game core of its own runs when
@@ -166,6 +173,12 @@ Files are found whatever case the game asks for them in. Saves and settings go t
 
 The Linux build plays the same games as the Windows x64 one: AI games from the same seed give
 the same sync checksums turn by turn, and saves load on either.
+
+Configure with `-DOC4_VULKAN_TEST=ON` to include the asset-free graphics smoke test. Run
+`ctest --test-dir build/linux -R vulkan_smoke --output-on-failure` with a display and a
+Vulkan driver. For a software-only run, use `xvfb-run -a` with Mesa lavapipe selected
+through `VK_ICD_FILENAMES`. Install the Khronos validation layer to check Vulkan API usage
+alongside the pixel checks.
 
 ## Command line
 

@@ -33,6 +33,7 @@ type allowed struct {
 	granted   []string // folders the player lets its mod write in
 	core      string   // where a mod's own game core is, if it has one
 	documents string
+	release   string
 }
 
 type starter struct {
@@ -50,6 +51,8 @@ type starter struct {
 	mod       string         // the mod's folder of the game running ("" none)
 	open      []string       // the folders that mod may write in, this run
 	port      string         // the port the player lets others in by ("" none yet)
+	release   string         // which release this is ("" a build from source)
+	newer     newer
 }
 
 func say(format string, a ...any) { fmt.Fprintf(os.Stderr, "oc4start: "+format+"\n", a...) }
@@ -61,9 +64,13 @@ func main() {
 	if len(os.Args) == 4 && os.Args[1] == "unpack" {
 		os.Exit(unpack(os.Args[2], os.Args[3]))
 	}
+	if len(os.Args) > 1 && strings.HasPrefix(os.Args[1], "--veloapp-") {
+		os.Exit(installerAsks(os.Args[1:]))
+	}
 	s := &starter{asked: map[string]bool{}}
 	if err := s.options(os.Args[1:]); err != nil {
 		say("%v", err)
+		tell("OpenCiv4 did not start.\n\n" + err.Error())
 		os.Exit(2)
 	}
 	code, err := s.run()
@@ -75,18 +82,10 @@ func main() {
 }
 
 func (s *starter) options(args []string) error {
-	me, err := os.Executable()
-	if err != nil {
+	var err error
+	if s.game, err = besideMe(); err != nil {
 		return err
 	}
-	if me, err = filepath.EvalSymlinks(me); err != nil {
-		return err
-	}
-	name := "oc4core"
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	s.game = filepath.Join(filepath.Dir(me), name)
 	for i := 0; i < len(args); i++ {
 		value := func() string {
 			if i+1 < len(args) {
@@ -118,16 +117,38 @@ func (s *starter) options(args []string) error {
 	if err != nil {
 		return err
 	}
+	if where["civ4"] == "" {
+		if where, err = s.findCiv4(where["hint"]); err != nil {
+			return err
+		}
+	}
 	s.civ4, s.python, s.documents = real(where["civ4"]), real(where["python"]), real(where["documents"])
 	if s.civ4 == "" || s.documents == "" {
 		return errors.New("the game did not say where its files are")
 	}
+	s.release = where["release"]
 	// Given to the game at each start: it cannot look for them itself.
 	s.first = without(s.first, "--civ4", "--python-home")
 	if len(s.first) == 0 {
 		s.first = s.plainStart()
 	}
 	return nil
+}
+
+// The game's program, in the folder of this one.
+func besideMe() (string, error) {
+	me, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	if me, err = filepath.EvalSymlinks(me); err != nil {
+		return "", err
+	}
+	name := "oc4core"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	return filepath.Join(filepath.Dir(me), name), nil
 }
 
 // A path as the system has it (links followed), or as given when it is not there yet.
@@ -191,7 +212,7 @@ func (s *starter) original() string {
 
 // What the game may reach when it is started with these options.
 func (s *starter) allow(args []string) (allowed, error) {
-	a := allowed{program: s.game, documents: s.documents}
+	a := allowed{program: s.game, documents: s.documents, release: s.release}
 	own, original := s.own(), s.original()
 	for _, d := range []string{filepath.Join(own, "Saves"), filepath.Join(own, "Mods"), filepath.Join(original, "Saves"), filepath.Join(original, "Replays")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
@@ -277,6 +298,7 @@ func (s *starter) run() (int, error) {
 	if at := valueOf(s.first, "--join"); at != "" {
 		s.asked["join "+at] = true
 	}
+	s.lookForNewer()
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	args := s.first

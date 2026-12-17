@@ -24,6 +24,7 @@ _state = {
 	'known': None, # what the starter says of the mods there are (_knownMods), None: not yet
 	'installable': [], # (section, label, from, state, the folder it saves in) of those it can install; state 'installed', 'update' or 'ready'
 	'modRow': 0,   # the mods page's row
+	'updating': u'', # what the notice of a newer release says in its place, once it was chosen
 	'asking': None, # what to do with the starter's answer, while it is awaited
 	'choice': None,
 	'message': u'', # why the last choice could not be played (shown on the page it came from)
@@ -78,6 +79,7 @@ def show(title, maps, folders, message='', page='', mods=()):
 	_state['warned'] = None
 	_state['known'] = None
 	_state['modRow'] = 0
+	_state['updating'] = u''
 	_state['choice'] = None
 	_state['lists'] = {}
 	_state['message'] = _u(message)
@@ -136,7 +138,7 @@ def _hearStarter():
 		then = _state['asking']
 		_state['asking'] = None
 		then(_u(answer))
-		if _state['up'] and _state['page'] in ('mods', 'install'):
+		if _state['up'] and _state['page'] in ('main', 'mods', 'install'):
 			_draw()
 
 
@@ -206,7 +208,7 @@ def _draw():
 	screen.addOwnPanel('MenuTitleBar', u'', u'', True, False, 0, 0, W, 56, _cpe.PanelStyles.PANEL_STYLE_TOPBAR)
 	screen.setLabel('MenuTitle', 'Background', u'<font=4b>' + _state['title'] + u'</font>', 1 << 2, W / 2, 14, 0,
 		_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
-	screen.setLabel('MenuVersion', 'Background', u'<font=1>openciv4 - temporary menu</font>', 1 << 1, W - 12, H - 24, 0,
+	screen.setLabel('MenuVersion', 'Background', u'<font=1>' + _versionText() + u'</font>', 1 << 1, W - 12, H - 24, 0,
 		_cpe.FontTypes.SMALL_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 	{'main': _mainPage, 'new': _newPage, 'custom': _customPage, 'load': _loadPage, 'multi': _multiPage, 'mods': _modsPage, 'install': _installPage,
 		'wait': _waitPage}[_state['page']](screen, W, H)
@@ -269,6 +271,54 @@ def _mainPage(screen, W, H):
 	_button(screen, 'MenuMulti', _t('TXT_KEY_MAIN_MENU_MULTIPLAYER', u'Multiplayer'), x + 30, y + 216, w - 60)
 	_button(screen, 'MenuMods', _t('TXT_KEY_MAIN_MENU_LOAD_MOD', u'Load a Mod'), x + 30, y + 268, w - 60)
 	_button(screen, 'MenuExit', _t('TXT_KEY_MAIN_MENU_EXIT_GAME', u'Exit Game'), x + 30, y + 336, w - 60)
+	_updateNotice(screen, W, y + h)
+
+
+def _updateAvailable():
+	"""A newer release of an installed OpenCiv4, as the host found it in the background ('' none)."""
+	try:
+		import oc4host
+		return _u(oc4host.update_available())
+	except Exception:
+		return u''
+
+
+def _versionText():
+	"""The main menu's corner: the release this copy is, or the plain name for a build from source."""
+	try:
+		import oc4host
+		version = _u(oc4host.installed_version())
+	except Exception:
+		version = u''
+	if version:
+		return u'OpenCiv4 ' + version
+	return u'openciv4 - temporary menu'
+
+
+def _updated(answer):
+	"""(a yes is never heard: the starter ends the game and installs the new one)"""
+	_state['updating'] = answer != u'no' and answer.split(u' ', 1)[-1] or u''
+
+
+def _updateNotice(screen, W, below):
+	"""Under the main page's panel, once the host has found a newer release: a line saying so and
+	a button that installs it and starts the game again (OpenCiv4's own: the original has none)."""
+	version = _updateAvailable()
+	_state['update'] = version
+	if not version:
+		return
+	w = 360
+	x = (W - w) / 2
+	screen.addOwnPanel('MenuUpdatePanel', u'', u'', True, False, x, below + 14, w, 100, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	screen.setLabel('MenuUpdateNote', 'Background', u'<font=2>' + (_state['updating'] or u'OpenCiv4 %s is available.' % version) + u'</font>', 1 << 2,
+		W / 2, below + 30, 0, _cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+	_button(screen, 'MenuUpdate', u'Update and Restart', x + 30, below + 60, w - 60)
+
+
+def updateChanged():
+	"""The host found a newer release after the menu was drawn: the main page again, with its notice."""
+	if _state.get('page') == 'main' and _state.get('update', u'') != _updateAvailable():
+		_draw()
 
 
 def _modName(folder):
@@ -1399,6 +1449,9 @@ def handleInput(args):
 	elif function == 'MenuExit':
 		_state['choice'] = ('exit',)
 		return 1
+	elif function == 'MenuUpdate':
+		_state['updating'] = u'Asking, then downloading...'
+		_ask(_updated, u'updatenow')
 	elif function == 'MenuMulti':
 		_state['page'] = 'multi'
 	elif function in ('MenuMods', 'MenuTabLoad', 'MenuTabInstall'):

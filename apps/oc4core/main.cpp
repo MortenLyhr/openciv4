@@ -72,6 +72,7 @@
 #include "Screens.h"
 #include "TurnWorker.h"
 #include "Unimplemented.h"
+#include "Updates.h"
 #include "Utility.h"
 #include "Xml.h"
 
@@ -172,6 +173,9 @@ namespace
 		fs::path profileOut;  // also write folded stacks for flame graphs
 		bool where = false;   // say where the game's files are (for oc4start) and end
 		bool menu = false;    // the main menu first, then the game chosen there is played
+		bool update = false;  // --update: install a newer release (an installed release build), then stop
+		int updateFor = 0;    // --update-for: ... once the program of this process id has ended (oc4start's)
+		bool updateCheck = false; // --update-check: say whether there is a newer release (for oc4start), then stop
 		std::string menuPage; // ... opened on that page ("load")
 		std::vector<std::wstring> kept; // the options a relaunch keeps: the install's, the mod's, Python's, the logs', the window's
 		bool view = false;    // the map in a window
@@ -207,6 +211,46 @@ namespace
 		wchar_t path[MAX_PATH]{};
 		GetModuleFileNameW(nullptr, path, MAX_PATH);
 		return fs::path(path).parent_path();
+	}
+
+	// A game in a window is played locked in: started by itself, this program starts the starter beside it with
+	// the same options, and that starts this one again. (Tests without the lock: OC4_UNLOCKED=1. A picture
+	// without a window, --screenshot, and turns without one need no starter.)
+	[[noreturn]] void handToStarter(int argc, wchar_t** argv)
+	{
+#ifdef _WIN32
+		const fs::path starter = exeFolder() / L"oc4start.exe";
+#else
+		wchar_t path[MAX_PATH]{};
+		GetModuleFileNameW(nullptr, path, MAX_PATH);
+		std::error_code ec;
+		const fs::path here = fs::canonical(path, ec).parent_path(), starter = (ec ? exeFolder() : here) / "oc4start"; // (not a link's folder)
+#endif
+		if (!fs::exists(starter))
+			throw std::runtime_error("OpenCiv4's starter is missing: " + utf8Path(starter) + ". It starts the game so that mods, saves and other players cannot reach the rest of the computer");
+#ifdef _WIN32
+		// (the rest of the command line as it came: its quotes stay right)
+		const wchar_t* rest = GetCommandLineW();
+		for (bool quoted = false; *rest && (quoted || (*rest != L' ' && *rest != L'\t')); ++rest)
+			if (*rest == L'"')
+				quoted = !quoted;
+		(void)argc, (void)argv;
+		std::wstring line = L"\"" + starter.wstring() + L"\"" + rest;
+		STARTUPINFOW si{ sizeof(si) };
+		PROCESS_INFORMATION pi{};
+		if (CreateProcessW(starter.c_str(), line.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &si, &pi))
+			std::exit(0);
+#else
+		std::vector<std::string> strings{ starter.string() };
+		for (int i = 1; i < argc; ++i)
+			strings.push_back(fs::path(argv[i]).string());
+		std::vector<char*> args;
+		for (std::string& a : strings)
+			args.push_back(a.data());
+		args.push_back(nullptr);
+		execv(args[0], args.data());
+#endif
+		throw std::runtime_error("OpenCiv4's starter does not start: " + utf8Path(starter));
 	}
 
 	// Where Beyond the Sword is installed, when nothing says: the folder the game's installer
@@ -332,9 +376,14 @@ namespace
 		Options o;
 		if (wchar_t env[MAX_PATH]; GetEnvironmentVariableW(L"OC4_CIV4_DIR", env, MAX_PATH) > 0)
 			o.civ4Root = env;
-		// (a copy shipped with its Python: the standard library in "python" beside it)
-		if (std::error_code ec; fs::exists(exeFolder() / "python" / "Lib" / "os.py", ec))
-			o.pythonHome = exeFolder() / "python";
+		// (a copy shipped with its Python: the standard library in "python" beside it, Lib/ on
+		// Windows, lib/python2.7/ elsewhere; in a macOS app, Contents/Resources/python)
+		for (const fs::path& home : { exeFolder() / "python", exeFolder().parent_path() / "Resources" / "python" })
+			if (std::error_code ec; fs::exists(home / "Lib" / "os.py", ec) || fs::exists(home / "lib" / "python2.7" / "os.py", ec))
+			{
+				o.pythonHome = home;
+				break;
+			}
 		for (int i = 1; i < argc; ++i)
 		{
 			const std::wstring a = argv[i];
@@ -435,6 +484,15 @@ namespace
 				o.where = true;
 			else if (a == L"--menu")
 				o.menu = true;
+			else if (a == L"--update")
+				o.update = true;
+			else if (a == L"--update-for")
+			{
+				o.update = true;
+				o.updateFor = std::stoi(next().wstring());
+			}
+			else if (a == L"--update-check")
+				o.updateCheck = true;
 			else if (a == L"--play")
 				o.view = o.play = true;
 			else if (a == L"--own-interface")
@@ -478,10 +536,22 @@ namespace
 		}
 		if (argc <= 1)
 			o.menu = true; // (started as a game is: its menu)
+#ifndef _WIN32
+		if (o.mod)
+		{
+			std::string native = utf8Path(*o.mod);
+			std::replace(native.begin(), native.end(), '\\', '/');
+			o.mod = fs::u8path(native);
+		}
+#endif
+		if ((o.view || o.menu) && o.screenshot.empty() && !o.where && !o.update && !o.updateCheck && !host::Starter::get() && !std::getenv("OC4_UNLOCKED"))
+			handToStarter(argc, argv);
 		std::string hint;
-		if (o.civ4Root.empty())
+		if (o.civ4Root.empty() && !o.update && !o.updateCheck)
 			o.civ4Root = findCiv4(hint);
-		if (o.civ4Root.empty())
+		if (o.civ4Root.empty() && o.where)
+			std::printf("hint\t%s\n", hint.c_str()); // (the starter asks the player for its folder)
+		else if (o.civ4Root.empty() && !o.update && !o.updateCheck)
 			throw std::runtime_error("Beyond the Sword not found: pass --civ4 <folder with Assets, Warlords, Beyond the Sword> or set OC4_CIV4_DIR" + (hint.empty() ? std::string() : ". " + hint));
 		// The engine works in the Beyond the Sword folder: resolve command line paths first.
 		for (fs::path* p : { &o.civ4Root, &o.pythonHome, &o.logDir, &o.probeSave, &o.load, &o.save, &o.exec, &o.execFirst, &o.profileOut, &o.screenshot })
@@ -3157,13 +3227,14 @@ namespace
 
 int wmain(int argc, wchar_t** argv)
 {
+	host::answerInstaller(argc, argv);
 	std::setvbuf(stdout, nullptr, _IONBF, 0); // keep progress visible if the DLL crashes
 	host::installCrashHandler();
 	try
 	{
 		const Options opt = [&] {
 			Options o = parseArgs(argc, argv);
-			if (o.where)
+			if (o.where || o.update || o.updateCheck)
 				return o;
 			// Started as a game is (no options) by a program that has only played mods: the last of them
 			// (its game core reads no other).
@@ -3197,9 +3268,14 @@ int wmain(int argc, wchar_t** argv)
 			}
 			return o;
 		}();
+		if (opt.updateCheck)
+			return host::updateCheck();
+		if (opt.update)
+			return host::updateNow(opt.updateFor);
 		if (opt.where)
 		{
 			std::printf("civ4\t%s\npython\t%s\ndocuments\t%s\n", utf8Path(opt.civ4Root).c_str(), utf8Path(opt.pythonHome).c_str(), utf8Path(documentsFolder()).c_str());
+			std::printf("release\t%s\n", host::installedVersion().c_str());
 			printListedMods();
 			return 0;
 		}
@@ -3217,6 +3293,7 @@ int wmain(int argc, wchar_t** argv)
 				modDir = modDir->parent_path();
 			const bool installed = opt.mod->is_relative();
 			modFolder = installed ? opt.mod->lexically_normal().make_preferred().string() : "Mods\\" + modDir->filename().string();
+			std::replace(modFolder.begin(), modFolder.end(), '/', '\\'); // original saves use Windows separators
 			if (!modFolder.ends_with('\\'))
 				modFolder += '\\';
 			dllModFolder = installed ? modFolder : modDir->string() + '\\';
@@ -3437,6 +3514,8 @@ int wmain(int argc, wchar_t** argv)
 			std::optional<render::MapWindow> menuWindow;
 			const auto openWindow = [&] { giveFontLayout(menuWindow.emplace(assets, opt.viewWidth, opt.viewHeight, !opt.screenshot.empty())); };
 			std::string message; // (a save that cannot be played here: the menu again, saying why)
+			if (played.menu)
+				host::checkForUpdateLater(); // (the menu's notice of a newer release, asked in the background)
 			for (bool first = true;; first = false)
 			{
 				host::Net::Welcome joined; // (a multiplayer game joined: the host's welcome)

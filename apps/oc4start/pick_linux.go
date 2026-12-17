@@ -11,7 +11,20 @@ func pickZip() string {
 	if p, ok := os.LookupEnv("OC4_START_PICK"); ok {
 		return p
 	}
-	for _, line := range [][]string{{"zenity", "--file-selection", "--title=Choose a mod's zip file", "--file-filter=*.zip"}, {"kdialog", "--getopenfilename", ".", "*.zip"}} {
+	return dialog([]string{"zenity", "--file-selection", "--title=Choose a mod's zip file", "--file-filter=*.zip"}, []string{"kdialog", "--getopenfilename", ".", "*.zip"})
+}
+
+// The folder of Beyond the Sword, "" none. (OC4_START_PICK_FOLDER: this one, for tests)
+func pickFolder() string {
+	if p, ok := os.LookupEnv("OC4_START_PICK_FOLDER"); ok {
+		return p
+	}
+	return dialog([]string{"zenity", "--file-selection", "--directory", "--title=Choose the folder of Civilization IV: Beyond the Sword"}, []string{"kdialog", "--getexistingdirectory", "."})
+}
+
+// What the first of these programs there is says.
+func dialog(lines ...[]string) string {
+	for _, line := range lines {
 		if p, err := exec.LookPath(line[0]); err == nil {
 			out, err := exec.Command(p, line[1:]...).Output()
 			if err != nil {
