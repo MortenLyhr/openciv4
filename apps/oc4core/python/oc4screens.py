@@ -851,15 +851,21 @@ class CyGInterfaceScreen(object):
 		w.text = u'%g %g %g %d %d %s|%s' % (float(fXRot), float(fZRot), float(fScale), 1 if bAnimate else 0, _int(iOwner, -1), scene, _str(button))
 		return w
 
-	def _unitArt(self, iUnit, pUnit=None):
+	def _unitArt(self, iUnit, pUnit=None, iPlayer=-1):
+		# A unit's art is its owner's era and art style; a unit type with no unit (the
+		# Civilopedia) takes the active player's: seen on Windows, the Civilopedia's workboat is
+		# the modern boat for a player in the Industrial era (CvUnitInfo::getArtInfo: late art past
+		# half the eras) and the warrior Rome's Greco-Roman one.
 		gc = _cpe.CyGlobalContext()
 		info = gc.getUnitInfo(iUnit)
 		era, style = -1, -1
 		try:
 			if pUnit is not None:
-				owner = gc.getPlayer(pUnit.getOwner())
+				iPlayer = pUnit.getOwner()
+			if _int(iPlayer, -1) >= 0:
+				owner = gc.getPlayer(_int(iPlayer))
 				era = owner.getCurrentEra()
-				style = gc.getCivilizationInfo(owner.getCivilizationType()).getUnitArtStyleType()
+				style = oc4host.unit_art_style(owner.getCivilizationType())
 		except Exception:
 			pass
 		try:
@@ -879,7 +885,7 @@ class CyGInterfaceScreen(object):
 			pass
 		domain = _int(_cpe.CyGlobalContext().getUnitInfo(_int(iUnit)).getDomainType())
 		place = {int(_cpe.DomainTypes.DOMAIN_SEA): 's', int(_cpe.DomainTypes.DOMAIN_AIR): 'a'}.get(domain, 'l')
-		self._model(szName, self._unitArt(_int(iUnit)), button, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, owner,
+		self._model(szName, self._unitArt(_int(iUnit), None, owner), button, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, owner,
 			'u ' + place)
 
 	def addSpecificUnitGraphicGFC(self, szName, pUnit, iX, iY, iWidth, iHeight, eWidgetType=-1, iData1=-1, iData2=-1, fXRot=0, fZRot=0, fScale=1, bAnimate=True):
