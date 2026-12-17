@@ -1757,22 +1757,28 @@ if _walls:
 		{
 			const Item& it = m_items[size_t(hovered)];
 			if (it.screen != kDiplomacyScreen && it.screen != kOptionsScreen && it.screen != kTurnLogScreen && !it.name.empty() &&
-				!it.name.starts_with("OC4") && it.kind != "option" && it.kind != "header" && it.kind != "scrollbar")
+				!it.name.starts_with("OC4") && it.kind != "option" && it.kind != "header" && it.kind != "scrollbar" && it.kind != "cell" && it.kind != "row")
 				now = it;
 		}
 		const auto same = [](const Item& a, const Item& b) { return a.screen == b.screen && a.name == b.name && a.part == b.part; };
 		if (now ? m_movedOn && same(*m_movedOn, *now) : !m_movedOn)
 			return;
 		const std::optional<Item> before = std::exchange(m_movedOn, now);
-		// (getMouseX is the mouse's x in pixels then, as in the original, not a table's column: BUG's
-		// religion and domestic advisors zoom to a row's city when it is 0, whatever the notify)
-		const int mouseX = window.mousePosition().first;
+		// (what the original's say: the widget's name and number and nothing else, its type, data and
+		// the mouse's place 0; a table's rows say nothing. Logged in Wine, testgames/shots/adv-select/
+		// notify.py. With the widget's data the espionage advisor's + counted the mouse coming over it
+		// as a click)
+		const auto tell = [this](Item it, int notify) {
+			it.widget = it.data1 = it.data2 = 0;
+			it.option = false;
+			scriptInput(it, notify, 0, 0, false, false, false, false);
+		};
 		if (before)
-			// (to the widget as it is now, if it is still there)
+			// (if it is still there)
 			if (const auto it = std::ranges::find_if(m_items, [&](const Item& i) { return same(i, *before); }); it != m_items.end())
-				scriptInput(Item(*it), kMoveOff, it->part < 0 ? 0 : (it->part & 0xFFFF), mouseX, false, false, false, false);
+				tell(*it, kMoveOff);
 		if (now)
-			scriptInput(*now, kMoveOn, now->part < 0 ? 0 : (now->part & 0xFFFF), mouseX, false, false, false, false);
+			tell(*now, kMoveOn);
 	}
 
 	bool Screens::click(const std::string& name, int part, bool shift, bool ctrl, bool alt)
@@ -1954,7 +1960,8 @@ if _walls:
 			const py::object flags = button ? py::object(py::module_::import("CvPythonExtensions").attr("MouseFlags").attr(right ? "MOUSE_RBUTTONUP" : "MOUSE_LBUTTONUP")) : py::object(py::int_(0));
 			py::list args;
 			for (const py::object& o : { py::cast(notify), py::cast(data), flags, py::cast(id),
-					 py::cast(it.screen), py::cast(function), py::cast(shift), py::cast(ctrl), py::cast(alt), py::cast(column), py::cast(0),
+					 py::cast(it.screen), py::cast(function), py::cast(shift), py::cast(ctrl), py::cast(alt), py::cast(column), py::cast(notify == 11 ? data : 0), // (a row chosen: its column and row)
+				
 					 py::cast(it.widget), py::cast(it.data1), py::cast(it.data2), py::cast(it.option) })
 				args.append(o);
 			// (the host's own screens: the menu's, the turn log's)

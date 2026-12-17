@@ -1810,6 +1810,11 @@ def _size(s, w):
 		width = _textWidth(w.text, 3 if w.kind == 'text' else w.font)
 		if not width and w.text and not w.text.strip():
 			width = len(w.text) * _SPACE
+		if w.mode == 'flow':
+			# (its line, as high as its own letters: each size on one middle line in a row, Wine,
+			# testgames/shots/adv-select/at.py)
+			# (a symbol alone in a line as high as a letter's)
+			return max(w.w, width), _textHeight(w.text if len(w.text) > 1 else w.text + u'X', 4096, 3 if w.kind == 'text' else 1)
 		return max(w.w, width), _TEXT_HEIGHT.get(w.font, 18)
 	if w.kind == 'multiline':
 		# (one placed with a height, addMultilineText, is that high: a longer text scrolls in it)
@@ -1966,9 +1971,11 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 			width, height = room, _cell(w, width, height)[1]
 		if w.kind == 'label' and not flow[2] and flow[-1] == 'label':
 			x -= 4 # (two labels side by side have nothing between: Wine, testgames/shots/adv-select)
-		elif w.kind == 'imagebutton' and flow[2] and flow[3] > room:
+		elif w.kind in ('imagebutton', 'text') and flow[2] and flow[3] > room:
 			x += (flow[3] - room) / 2 # (in the middle of a vertical panel: the same)
-		x, y = x + (room - width) / 2, y + (high - height + (6 if w.kind == 'text' and not flow[2] else 2 if w.kind == 'label' and not flow[2] else 0)) / 2
+		if w.kind == 'text':
+			x += (room - width) & 1
+		x, y = x + (room - width) / 2, y + (high - height - (2 if w.kind in ('text', 'label') else 0)) / 2
 		if flow[2]:
 			flow[1] += high
 		else:
@@ -3917,6 +3924,8 @@ def diploShow():
 	ay0, ay1 = fy(_FRAME_ANSWERS[0]) + 8, fy(_FRAME_ANSWERS[1])
 	# (as wide as the frame: inside its 8 px margins 464 px, where Wine has some 460 for an answer)
 	screen.addScrollPanel('DiploAnswers', u'', cx, ay0, CW, ay1 - ay0, PanelStyles.PANEL_STYLE_EMPTY)
+	if screen._s.get('DiploAnswers') is not None:
+		screen._s.get('DiploAnswers').view = False # (its own measures, below)
 	answers = []
 	# (an answer wider than the panel wraps, its lines from x 583, 23 px into the frame, each
 	# further line 21 px lower, as Wine draws "I agree. We will convert to Confucianism immediately. (Convert
