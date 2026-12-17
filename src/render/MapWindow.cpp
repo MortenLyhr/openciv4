@@ -2369,25 +2369,34 @@ namespace oc4::render
 			}
 		}
 
-		// The messages as the original's: a see-through black box under the top bar, 606 wide in
-		// the middle, a line of 18 for each, newest at the top, each line a bullet and its text in
-		// its colour with a shadow (measured in Wine at 1600 x 900: box 500-1106 x 49-158 for six
-		// lines, black at a quarter, bullets at 507, text at 514).
+		// The messages as the original's on Windows: a see-through black box under the top bar, 546 wide
+		// in the middle, the newest at the top, each in lines of 18: a grey bullet between two spaces and
+		// the text in its colour with a shadow, broken at 540 and going on under the bullet (seen on
+		// Windows 11 at 1600 x 900: box 530-1076 from 49, black at a quarter, bullets at 537, text at 545,
+		// the second line at 533. In Wine the box is 500-1106.)
 		void drawMessages()
 		{
 			if (messages.empty())
 				return;
-			constexpr float kWidth = 606, kTop = 49, kLine = 18, kBullet = 7, kText = 14;
-			const float size = ui.textSize(2), x0 = std::round(overlay->screenWidth() / 2 - 300); // (3 right of the middle)
-			const float y1 = kTop + kLine * float(messages.size()) + 1;
-			overlay->rect(x0, kTop, x0 + kWidth, y1, { 0, 0, 0 }, 0.25f, 0);
-			float y = kTop;
-			for (const auto& [text, colour] : messages)
+			constexpr float kWidth = 546, kTop = 49, kLine = 18, kInner = 540;
+			const float size = ui.textSize(2), x0 = std::round(overlay->screenWidth() / 2 - 270); // (3 right of the middle)
+			std::vector<std::pair<std::wstring, float>> lines; // (the markup, its height in whole lines)
+			float height = 0;
+			for (const auto& message : messages)
 			{
-				const float h = overlay->richHeight(text, 4096, size, false), ty = std::round(y + 1 + (kLine - h) / 2);
-				overlay->richText(L"\x2022", x0 + kBullet - 1.5f, ty - 1, size, false, { 0.85f, 0.85f, 0.85f }, 1, Overlay::Align::Left);
-				overlay->richText(text, x0 + kText, ty, size, false, colour, 1, Overlay::Align::Left);
-				y += kLine;
+				std::wstring text = L" <color=217,217,217>\x2022</color> " + message.first;
+				const float h = kLine * std::max(1.0f, std::round(overlay->richHeight(text, kInner, size, false) / kLine));
+				lines.emplace_back(std::move(text), h);
+				height += h;
+			}
+			overlay->rect(x0, kTop, x0 + kWidth, kTop + height + 1, { 0, 0, 0 }, 0.25f, 0);
+			float y = kTop;
+			for (size_t i = 0; i < lines.size(); ++i)
+			{
+				const auto& [text, h] = lines[i];
+				const float ty = std::round(y + 1 + (h - overlay->richHeight(text, kInner, size, false)) / 2);
+				overlay->richBlock(text, x0 + 3, ty, kInner, size, false, messages[i].second);
+				y += h;
 			}
 		}
 
