@@ -174,7 +174,9 @@ namespace oc4::render
 				if (ideograph(it.c) && j > from)
 					breakAt = j;
 				const float advance = advanceAt(it, x);
-				if (!space(it.c) && j > from && x + advance > maxWidth + 0.01f)
+				// (DirectWrite allows nothing over the width, as tried on Windows; the 0.001 is only for the
+				// rounding of a width the caller has worked out from the text's own)
+				if (!space(it.c) && j > from && x + advance > maxWidth + 0.001f)
 				{
 					next = breakAt > from ? breakAt : j;
 					break;
