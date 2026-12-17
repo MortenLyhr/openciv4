@@ -74,6 +74,15 @@ func (s *starter) downloads(e listed) []listed {
 	return out
 }
 
+// What tells one release of it from another: the checksums of its downloads (its version may stay the same).
+func (s *starter) sums(e listed) string {
+	var out []string
+	for _, d := range s.downloads(e) {
+		out = append(out, d.sha256)
+	}
+	return strings.Join(out, " ")
+}
+
 func (s *starter) sites(e listed) string {
 	var out []string
 	for _, d := range s.downloads(e) {
@@ -221,7 +230,7 @@ func (s *starter) installListed(e listed, zip string) string {
 			f.Close()
 		}
 	}
-	r := record{Name: e.name, Version: e.version, From: from, Listed: true, Since: today(), May: map[string]bool{}}
+	r := record{Name: e.name, Version: e.version, Zips: s.sums(e), From: from, Listed: true, Since: today(), May: map[string]bool{}}
 	if e.writes != "" {
 		if _, ok := grantableIn(files, filepath.Join(files, e.writes)); ok {
 			r.May[e.writes] = true

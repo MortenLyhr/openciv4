@@ -73,14 +73,14 @@ func (s *starter) modsPage() string {
 		}
 		sort.Strings(may)
 		if r.Listed && m.path == filepath.Join(real(filepath.Join(s.own(), "Mods")), filepath.Base(m.path)) {
-			state[strings.ToLower(filepath.Base(m.path))] = how + " " + r.Version
+			state[strings.ToLower(filepath.Base(m.path))] = how + " " + r.Zips
 		}
 		parts = append(parts, join(append(fields, may...)))
 	}
 	for _, e := range s.list {
 		now := "ready"
 		if was, ok := state[strings.ToLower(e.target)]; ok {
-			if now = "update"; was == modUnchanged+" "+e.version {
+			if now = "update"; was == modUnchanged+" "+s.sums(e) {
 				now = "installed"
 			} else if strings.HasPrefix(was, modChanged) {
 				now = "ready"

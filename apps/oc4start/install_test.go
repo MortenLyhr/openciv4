@@ -76,7 +76,7 @@ func TestInstall(t *testing.T) {
 	was := web.Transport
 	web.Transport = site.Client().Transport
 	defer func() { web.Transport = was }()
-	one := makeZip(t, filepath.Join(serve, "one.zip"), "Assets/Python/a.py", "one", "UserSettings/o.ini", "default", "UserSettings/new.ini", "default", "Readme.txt", "one")
+	one := makeZip(t, filepath.Join(serve, "one.zip"), "Assets/Python/a.py", "one", "UserSettings/o.ini", "default", "UserSettings/new.ini", "default", "UserSettings/Sub/c.txt", "default", "Readme.txt", "one")
 	two := makeZip(t, filepath.Join(serve, "two.zip"), "Two-1.0/Assets/b.xml", "two", "Two-1.0/Readme.txt", "two", "Two-1.0/Assets/"+testCore, "a core")
 	s.list = []listed{
 		{section: "One 1", id: "one", name: "One", version: "1", url: site.URL + "/one.zip", sha256: one, target: "One", writes: "UserSettings", ini: []string{"NoCustomAssets = 1"}},
@@ -123,6 +123,27 @@ func TestInstall(t *testing.T) {
 	if read("One", "UserSettings", "o.ini") != "mine" || read("One", "UserSettings", "new.ini") != "default" || read("One", "Assets", "evil.py") != "" || read(".replaced", "One", "Assets", "evil.py") != "x" {
 		t.Error("not replaced as it should be")
 	}
+	// The same of one made of two, from its own folder and never from the other's; also where nothing is known of
+	// the one there (put there by an OpenCiv4 from before this program).
+	for _, known := range []bool{true, false} {
+		s.again, s.questions = nil, 0
+		os.WriteFile(filepath.Join(mods, "One + Two", "UserSettings", "o.ini"), []byte("both's"), 0o644)
+		os.WriteFile(filepath.Join(mods, "One + Two", "UserSettings", "Sub", "c.txt"), []byte("columns"), 0o644)
+		os.Remove(filepath.Join(mods, "One + Two", "UserSettings", "new.ini"))
+		if !known {
+			os.Remove(notesFile())
+		}
+		got("install\tBoth", "yes ")
+		if read("One + Two", "UserSettings", "o.ini") != "both's" || read("One + Two", "UserSettings", "Sub", "c.txt") != "columns" || read("One + Two", "UserSettings", "new.ini") != "default" {
+			t.Errorf("the settings of the two together are not kept (known: %v)", known)
+		}
+	}
+	// Another zip of one part under the same version: the two together are there to be updated.
+	s.list[1].sha256 = strings.Repeat("0", 64)
+	if page := s.modsPage(); !strings.Contains(page, "i\x1fBoth\x1fBoth 1 + 1\x1f127.0.0.1, 127.0.0.1\x1fupdate") {
+		t.Errorf("%q", page)
+	}
+	s.list[1].sha256 = two
 	s.again = nil
 	s.questions = 0
 	for _, name := range []string{"Swapped", "Gone", "Open", "Nothing", "../x"} {

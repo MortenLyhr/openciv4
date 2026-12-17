@@ -23,6 +23,7 @@ type record struct {
 	Files   string          `json:"files"`             // the fingerprint
 	Name    string          `json:"name"`              // as shown
 	Version string          `json:"version,omitempty"` // (a listed mod's)
+	Zips    string          `json:"zips,omitempty"`    // ... and the checksums of its downloads
 	From    string          `json:"from,omitempty"`    // where it was installed from
 	Listed  bool            `json:"listed,omitempty"`  // installed by this program from OpenCiv4's list
 	Since   string          `json:"since"`             // the day of the yes
