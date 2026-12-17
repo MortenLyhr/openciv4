@@ -1959,6 +1959,7 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 		return
 	if w.clipRect is not None:
 		clip = _clipTo(clip, w.clipRect)
+	whole = False
 	if cell is not None:
 		x, y = cell
 	elif w.mode == 'abs':
@@ -1967,6 +1968,17 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 		x, y = w.x + sx, w.y + sy
 	elif w.mode == 'rel':
 		x, y = ox + w.x, oy + w.y
+		# (2 down in an empty panel of its own place, and cut where the panel ends: the main
+		# interface's unit buttons, whose health bars show 3 of their 11; seen on Windows)
+		owner = s.widgets.get(w.parent)
+		if owner is not None and owner.kind == 'panel' and owner.mode == 'abs' and owner.pstyle == 'PANEL_STYLE_EMPTY' and not owner.scroll:
+			clip = _clipTo(clip, (ox, oy, ox + owner.w, oy + owner.h))
+			y += 2
+			# (and its pictures at their full size, their outer 2 left out, 1 with the selection's frame)
+			whole = True
+			if w.kind == 'checkbox':
+				edge = 1 if w.state else 2
+				clip = _clipTo(clip, (x + edge, y + edge, x + w.w - edge, y + w.h - edge))
 	elif w.mode == 'full':
 		x, y = 0, 0
 	else:
@@ -2027,7 +2039,7 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 		# own place, the religion and corporation advisors' tables: both seen in Wine)
 		owner = s.widgets.get(w.parent)
 		y += -1 if owner is not None and owner.mode == 'flow' else 1
-	if w.mode == 'rel' and w.kind in ('imagebutton', 'checkbox') and w.tex and width > 4 and height > 4:
+	if w.mode == 'rel' and w.kind in ('imagebutton', 'checkbox') and w.tex and width > 4 and height > 4 and not whole:
 		# (its picture a pixel in from its sides: the espionage advisor's leaders and its + and -)
 		x, y, width, height = x + 1, y + 1, width - 2, height - 2
 	if w.mode == 'abs' and w.kind in ('label', 'text'):
@@ -2427,7 +2439,8 @@ def _dropList(out):
 	for item in w.items:
 		width = max(width, _textWidth(item[0], 3) + _DROP_ROOM + 2 * _DROP_EDGE + bar)
 	height = rows * _DROP_ROW + 2 * _DROP_EDGE
-	y0 = r[3] + 1 if below >= rows * _DROP_ROW or below >= above else r[1] - 1 - height
+	# (right under the pull down, measured in Wine on the World Builder's brush)
+	y0 = r[3] if below >= rows * _DROP_ROW or below >= above else r[1] - 1 - height
 	x0 = max(0, min(r[0], _resolution[0] - width))
 	top = y0 + _DROP_EDGE
 	box = (x0 + _DROP_EDGE, top, x0 + width - _DROP_EDGE, top + rows * _DROP_ROW)
