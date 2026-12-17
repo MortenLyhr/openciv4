@@ -42,9 +42,15 @@ copy() { # host|join seed break, then the game's options
 	OC4_DOCUMENTS="$out/$side/docs" OC4_MP_LOG="$out/$side/mp.log" OC4_PLAY_LOG2="$out/$side/orders.txt" OC4_PLAY_FACTS="$out/$side/facts.txt" OC4_PLAY_SEED=$s OC4_PLAY_BREAK=$b \
 		exec "$exe" --civ4 "$civ4" --play --view-size 640x400 --view-seconds "$seconds" --screenshot "$out/$side/shot.png" "$@" >"$out/$side/game.log" 2>&1
 }
-copy host $((seed * 2)) -1 --load "$out/start.CivBeyondSwordSave" --host "$port" --humans 2 & host=$!
-copy join $((seed * 2 + 1)) "$brk" --join "127.0.0.1:$port" & join=$!
-trap 'kill -KILL $host $join 2>/dev/null' EXIT
+# (each copy in a process group of its own (set -m), and the whole group ended: when the games part, the
+# game starts itself again as a new program, which the first one's number does not reach)
+host= join=
+endCopies() { local p; for p in $host $join; do kill -KILL -- "-$p" 2>/dev/null; done; }
+trap endCopies EXIT
+set -m
+copy host $((seed * 2)) -1 --load "$out/start.CivBeyondSwordSave" --host "$port" --humans 2 </dev/null & host=$!
+copy join $((seed * 2 + 1)) "$brk" --join "127.0.0.1:$port" </dev/null & join=$!
+set +m
 
 turnOf() { tail -1 "$out/$1/mp.log" 2>/dev/null | sed -n 's/.* turn \([0-9]*\) .*/\1/p' | tail -1; } # (tail may give two lines of a file that grows)
 while kill -0 $host 2>/dev/null && kill -0 $join 2>/dev/null; do
@@ -53,5 +59,5 @@ while kill -0 $host 2>/dev/null && kill -0 $join 2>/dev/null; do
 	sleep 2
 done
 # (a plain TERM is not heard offscreen)
-kill -KILL $host $join 2>/dev/null; wait $host $join 2>/dev/null; trap - EXIT
+endCopies; wait $host $join 2>/dev/null; trap - EXIT
 python3 "$root/tools/mp/compare.py" "$out" "$turns"
