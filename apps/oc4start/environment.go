@@ -10,7 +10,7 @@ import (
 // What the game sees of this program's surroundings: the player's other programs may keep passwords and
 // keys in theirs.
 func environment(more ...string) []string {
-	keep := map[string]bool{"HOME": true, "USER": true, "LOGNAME": true, "LANG": true, "TMPDIR": true, "PATH": true, "DISPLAY": true, "WAYLAND_DISPLAY": true,
+	keep := map[string]bool{"HOME": true, "USER": true, "LOGNAME": true, "LANG": true, "TMPDIR": true, "PATH": true, "DISPLAY": true, "SDL_MAC_BACKGROUND_APP": true, "WAYLAND_DISPLAY": true,
 		"XDG_RUNTIME_DIR": true, "XDG_SESSION_TYPE": true, "__CF_USER_TEXT_ENCODING": true,
 		"SYSTEMROOT": true, "SYSTEMDRIVE": true, "WINDIR": true, "TEMP": true, "TMP": true, "USERPROFILE": true, "LOCALAPPDATA": true, "APPDATA": true,
 		"PROGRAMFILES": true, "PROGRAMFILES(X86)": true, "PROGRAMW6432": true, "PROGRAMDATA": true, "COMMONPROGRAMFILES": true, "NUMBER_OF_PROCESSORS": true,
