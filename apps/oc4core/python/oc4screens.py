@@ -1316,13 +1316,13 @@ class CyGInterfaceScreen(object):
 	def prependListBoxString(self, szAttachTo, item, eType=-1, iData1=-1, iData2=-1, iJustify=_FONT_LEFT):
 		w = self._s.get(szAttachTo)
 		if w is not None and w.items is not None:
-			w.items.insert(0, (_text(item), _int(eType), _int(iData1), _int(iData2), _int(iJustify, _FONT_LEFT)))
+			w.items.insert(0, (_links.sub(u'', _text(item)), _int(eType), _int(iData1), _int(iData2), _int(iJustify, _FONT_LEFT)))
 			_changed()
 
 	def setListBoxStringGFC(self, szName, iIndex, item, eType=-1, iData1=-1, iData2=-1, iJustify=_FONT_LEFT):
 		w = self._s.get(szName)
 		if w is not None and w.items is not None and 0 <= int(iIndex) < len(w.items):
-			w.items[int(iIndex)] = (_text(item), _int(eType), _int(iData1), _int(iData2), _int(iJustify, _FONT_LEFT))
+			w.items[int(iIndex)] = (_links.sub(u'', _text(item)), _int(eType), _int(iData1), _int(iData2), _int(iJustify, _FONT_LEFT))
 			_changed()
 
 	def setSelectedListBoxStringGFC(self, szName, iIndex):
