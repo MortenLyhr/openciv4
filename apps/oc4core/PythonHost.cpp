@@ -1,4 +1,5 @@
 ﻿#include "PythonHost.h"
+#include "Net.h"
 #include "Updates.h"
 
 #include "core/FileUtil.h"
@@ -358,6 +359,20 @@ del _oc4_text_open
 
 	bool PythonHost::callFunction(const char* moduleName, const char* fxnName, void* fxnArg, long* result)
 	{
+		// (a multiplayer game: the host's answer for the options that bear on the game, Net::setOptions)
+		if (result && fxnArg && Net::get().active() && fxnName && std::string_view(fxnName) == "getOptionBOOL")
+		{
+			PyObject* args = static_cast<PyObject*>(fxnArg);
+			PyObject* list = PyTuple_Check(args) && PyTuple_Size(args) > 0 ? PyTuple_GetItem(args, 0) : nullptr;
+			PyObject* id = list && PyTuple_Check(list) && PyTuple_Size(list) > 0 ? PyTuple_GetItem(list, 0) : nullptr;
+			if (id && PyString_Check(id))
+				if (const std::optional<bool> all = Net::get().option(PyString_AsString(id)))
+				{
+					*result = *all;
+					Py_DECREF(args);
+					return true;
+				}
+		}
 		bool found = false;
 		PyObject* r = call(moduleName, fxnName, fxnArg, found);
 		if (!r)

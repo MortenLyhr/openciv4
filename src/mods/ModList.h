@@ -18,6 +18,8 @@
 //   target = BUG Mod               the folder under Mods it goes to
 //   writes = UserSettings          the folder of its own it saves its settings in, if it does
 //   modini = NoCustomAssets = 1    a line for "<target>/<target>.ini" ([CONFIG])
+//   core = <16 hex digits> 1.2  the mark of its game core's sources and a version to show (ModMark.h), for a
+//                              download that has no Assets/CvGameCoreDLL.mark of its own
 //   home = https://...             where it comes from, for the player
 //   licence = GPL-2.0
 
@@ -30,7 +32,7 @@ namespace oc4::mods
 {
 	struct ModEntry
 	{
-		std::string section, id, name, version, platform = "any", url, sha256, unpack = "zip", target, writes, home, licence;
+		std::string section, id, name, version, platform = "any", url, sha256, unpack = "zip", target, writes, core, home, licence;
 		std::vector<std::string> parts, modIni;
 		int strip = 0;
 	};

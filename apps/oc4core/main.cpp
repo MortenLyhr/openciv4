@@ -79,6 +79,7 @@
 #include "core/AssetResolver.h"
 #include "core/FileUtil.h"
 #include "mods/ModList.h"
+#include "mods/ModMark.h"
 #include "mods_ini.h"
 #include "render/Input.h"
 #include "render/KeyMap.h"
@@ -91,6 +92,7 @@
 #include "CvPopupInfo.h"
 #include "CvGameTextMgr.h"
 #include "CvGlobals.h"
+#include "CyArgsList.h"
 #include "CvInitCore.h"
 #include "CvMap.h"
 #include "CvSelectionGroup.h"
@@ -128,6 +130,7 @@ extern char** environ;
 #include <optional>
 #include <random>
 #include <set>
+#include <sstream>
 #include <tuple>
 #include <unordered_map>
 #include <string>
@@ -2616,7 +2619,7 @@ namespace
 
 	// The mods of the list for this system, a line each for the starter, which installs them (--where;
 	// apps/oc4start/install.go reads it): section, id, name, version, url, sha256, strip, target, writes,
-	// parts and the lines of its ini (these apart by 0x1f).
+	// parts and the lines of its ini (these apart by 0x1f), its core's mark.
 	void printListedMods()
 	{
 		const auto together = [](const std::vector<std::string>& list) {
@@ -2626,8 +2629,8 @@ namespace
 			return out;
 		};
 		for (const mods::ModEntry& e : mods::forThisPlatform(modList()))
-			std::printf("listed\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\n", e.section.c_str(), e.id.c_str(), e.name.c_str(), e.version.c_str(),
-				e.url.c_str(), e.sha256.c_str(), e.strip, e.target.c_str(), e.writes.c_str(), together(e.parts).c_str(), together(e.modIni).c_str());
+			std::printf("listed\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\t%s\n", e.section.c_str(), e.id.c_str(), e.name.c_str(), e.version.c_str(),
+				e.url.c_str(), e.sha256.c_str(), e.strip, e.target.c_str(), e.writes.c_str(), together(e.parts).c_str(), together(e.modIni).c_str(), e.core.c_str());
 	}
 
 	struct KnownMod;
@@ -3030,6 +3033,81 @@ namespace
 		}
 	}
 
+	// BULL's options that its game core asks BUG for while a turn runs, in every player's game (its sources,
+	// BULL-x64: CvSelectionGroup.cpp doTurn and groupBuild, CvUnit.cpp convert): as this player has them.
+	std::map<std::string, bool> sharedOptions(host::PythonHost& python)
+	{
+		std::map<std::string, bool> out;
+		if (!python.moduleExists("BugOptions", false))
+			return out;
+		for (const char* id : { "Actions__SentryHealing", "Actions__SentryHealingOnlyNeutral", "Actions__PreChopForests", "Actions__PreChopImprovements", "MiscHover__UpdateUnitNameOnUpgrade" })
+		{
+			CyArgsList args;
+			args.add(id);
+			args.add(true);
+			if (long value = 0; python.callFunction("CvAppInterface", "getOptionBOOL", args.makeFunctionArgs(), &value))
+				out[id] = value != 0;
+		}
+		return out;
+	}
+
+	// Why the host does not let this game in (Net::refusal), for the player to read; empty: it did not say no.
+	std::string whyRefused(const std::string& error, bool french)
+	{
+		const size_t at = error.find("refused: ");
+		if (at == std::string::npos)
+			return {};
+		std::vector<std::string> lines;
+		std::stringstream in(error.substr(at + 9));
+		for (std::string line; std::getline(in, line);)
+			lines.push_back(line.substr(0, 200));
+		lines.resize(3);
+		const size_t space = lines[0].find(' ');
+		const std::string kind = lines[0].substr(0, space);
+		std::string mod = space == std::string::npos ? "" : lines[0].substr(space + 1); // ("Mods\\Name\\")
+		if (mod.ends_with('\\'))
+			mod.pop_back();
+		mod.erase(0, mod.rfind('\\') + 1);
+		if (kind == "copy")
+		{
+			const std::string mine = host::Net::get().modFiles().coreVersion, theirs = lines[2];
+			std::string what;
+			bool unknown = false;
+			std::stringstream parts(lines[1]);
+			for (std::string part; std::getline(parts, part, ',');)
+			{
+				std::string name;
+				if (part == "core" || part == "core unknown")
+				{
+					name = french ? "le cœur du jeu" : "the game core";
+					if (!mine.empty() || !theirs.empty())
+						name += french ? " (hôte : " + (theirs.empty() ? "inconnu" : theirs) + ", toi : " + (mine.empty() ? "inconnu" : mine) + ")"
+									   : " (host: " + (theirs.empty() ? "unknown" : theirs) + ", you: " + (mine.empty() ? "unknown" : mine) + ")";
+					unknown = unknown || part == "core unknown";
+				}
+				else if (part == "scripts")
+					name = french ? "les scripts" : "the scripts";
+				else if (part == "data")
+					name = french ? "les données (XML)" : "the data (XML)";
+				else
+					continue;
+				what += (what.empty() ? "" : ", ") + name;
+			}
+			if (unknown)
+				return french ? "Impossible de savoir si vos deux copies du mod " + mod + " sont les mêmes.\nÀ vérifier : " + what + ".\nInstallez-le tous les deux depuis « Installer un mod », puis rejoins sa partie."
+							  : "Your copy of the mod " + mod + " may not be the host's.\nCannot be compared: " + what + ".\nBoth of you: install it with Install a Mod, then join again.";
+			return french ? "Ta copie du mod " + mod + " n'est pas celle de la partie.\nDifférent : " + what + ".\nInstallez la même version tous les deux, puis rejoins sa partie."
+						  : "Your copy of the mod " + mod + " is not the same as the host's.\nDifferent: " + what + ".\nInstall the same version on both computers, then join again.";
+		}
+		if (kind == "mod" && mod.empty())
+			return french ? "Celui qui héberge joue sans mod.\nPasse au jeu sans mod, puis rejoins sa partie." : "The host plays without a mod.\nSwitch to the game without one, then join again.";
+		if (kind == "mod")
+			return french ? "Celui qui héberge joue avec le mod " + mod + ".\nPasse à ce mod, puis rejoins sa partie."
+						  : "The host plays the mod " + mod + ".\nSwitch to that mod, then join again.";
+		return french ? "Celui qui héberge a une autre version du jeu.\nIl faut la même version d'OpenCiv4 des deux côtés."
+					  : "The host has another version of the game.\nBoth of you need the same version of OpenCiv4.";
+	}
+
 	// Joins the multiplayer game at an address, from the waiting room (asking for the seat this
 	// player had in it before, if any): true with the host's welcome; false when it cannot (why, for the player to read) or the player cancels (no why).
 	bool joinFromRoom(const Options& opt, render::MapWindow& window, host::Utility& utility, const std::string& title, const std::string& address,
@@ -3096,21 +3174,8 @@ namespace
 		if (cancelled)
 			return false;
 		std::printf("  %s\n", error.c_str());
-		if (const size_t mod = error.find("refused: mod "); mod != std::string::npos)
-		{
-			std::string theirs = error.substr(mod + 13);
-			if (theirs.ends_with('\\'))
-				theirs.pop_back();
-			theirs.erase(0, theirs.rfind('\\') + 1);
-			if (theirs.empty())
-				why = french ? "Celui qui héberge joue sans mod.\nPasse au jeu sans mod, puis rejoins sa partie." : "The host plays without a mod.\nSwitch to the game without one, then join again.";
-			else
-				why = french ? "Celui qui héberge joue avec le mod " + theirs + ".\nPasse à ce mod, puis rejoins sa partie."
-							 : "The host plays the mod " + theirs + ".\nSwitch to that mod, then join again.";
-		}
-		else if (error.find("refused: ") != std::string::npos)
-			why = french ? "Celui qui héberge a une autre version du jeu.\nIl faut la même version d'OpenCiv4 des deux côtés."
-						 : "The host has another version of the game.\nBoth of you need the same version of OpenCiv4.";
+		if (const std::string no = whyRefused(error, french); !no.empty())
+			why = no;
 		else if (error.find("closed the link") != std::string::npos)
 			why = french ? "Celui qui héberge a fermé sa partie." : "The host closed its game.";
 		else
@@ -3385,6 +3450,9 @@ int wmain(int argc, wchar_t** argv)
 		// Assets folder of its mod.
 		if (!SetCurrentDirectoryW(btsDir.wstring().c_str()))
 			throw std::runtime_error("cannot enter " + btsDir.string());
+		std::shared_future<mods::ModMark> modFiles; // (for multiplayer: what is played, though it be replaced later)
+		if (modDir)
+			modFiles = std::async(std::launch::async, [folder = *modDir] { return mods::markMod(folder, modCoreFile()); }).share();
 		const fs::path gameCore = host::loadGameCore(modDir ? std::optional(*modDir / "Assets") : std::nullopt);
 		host::setGameCoreModulePaths(exePath, modDir.value_or(btsDir) / "Assets" / "CvGameCoreDLL.dll");
 
@@ -3500,7 +3568,7 @@ int wmain(int argc, wchar_t** argv)
 		{
 			host::GameSession session(utility, python);
 			session.setModFolder(modFolder);
-			host::Net::get().setIdentity(OC4_RULES_MARK, modFolder);
+			host::Net::get().setIdentity(OC4_RULES_MARK, modFolder, modFiles);
 			session.setModGameCore(modDir && gameCore.parent_path() == *modDir / "Assets");
 			if (opt.randLog)
 				GC.getLogging() = GC.getRandLogging() = true;
@@ -3664,6 +3732,8 @@ int wmain(int argc, wchar_t** argv)
 							catch (const std::runtime_error& e)
 							{
 								host::Net::get().stop();
+								if (const std::string no = whyRefused(e.what(), false); !no.empty())
+									throw std::runtime_error("multiplayer: refused\n" + no);
 								if (std::string_view(e.what()).find("rehost") == std::string_view::npos)
 									throw;
 								std::this_thread::sleep_for(std::chrono::seconds(2));
@@ -3826,6 +3896,8 @@ int wmain(int argc, wchar_t** argv)
 					}
 					else
 					{
+						if (gameCore.parent_path() == modDir.value_or("") / "Assets")
+							net.setOptions(sharedOptions(python));
 						net.welcome(std::vector<int>(humans.begin() + 1, humans.end()), humans, readWholeFile(played.load));
 						forgetMultiplayerFile(played.load);
 						session.setupMultiplayer(humans, int(mine));

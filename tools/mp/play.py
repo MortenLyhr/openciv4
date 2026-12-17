@@ -20,6 +20,10 @@
 # OC4_PLAY_RANKS  1: the player who joins asks for the cities' rankings at each check, which the
 #                 game core then remembers in this copy alone (the interface does so too), and logs
 #                 one that is no longer true as an ERROR
+# OC4_PLAY_CHOP   1: every copy first gives each human a worker on a forest, and each player has its own
+#                 clear it, once. With BULL the option Pre Chop Forests stops the worker a turn before the
+#                 end, so players who have it set otherwise part here unless one setting counts for all
+#                 ("chop ... forest" in OC4_PLAY_LOG2 each turn)
 import os, sys
 import random as _random
 from CvPythonExtensions import *
@@ -212,6 +216,21 @@ def _target(gc, player, humans, unit):
 			(c, it) = other.nextCity(it, False)
 	return best
 
+# (in every copy, at the same check) A worker on a forest near each human's start.
+def _foresters(gc, humans):
+	workers, map, forest = {}, CyMap(), gc.getInfoTypeForString("FEATURE_FOREST")
+	for p in humans:
+		player = gc.getPlayer(p)
+		home = player.getStartingPlot()
+		gc.getTeam(player.getTeam()).setHasTech(gc.getInfoTypeForString("TECH_BRONZE_WORKING"), True, p, False, False)
+		plots = [map.plotByIndex(i) for i in range(map.numPlots())]
+		plots = [(plotDistance(home.getX(), home.getY(), t.getX(), t.getY()), t.getX(), t.getY()) for t in plots
+			if t.getFeatureType() == forest and t.getArea() == home.getArea() and not t.isUnit() and not t.isCity()]
+		if plots:
+			(d, x, y) = min(plots)
+			workers[p] = (player.initUnit(gc.getInfoTypeForString("UNIT_WORKER"), x, y, UnitAITypes.UNITAI_WORKER, DirectionTypes.NO_DIRECTION).getID(), x, y)
+	return workers
+
 def _play():
 	st = sys.__dict__.setdefault("_mpplay", {"turn": -1, "rng": _random.Random(int(os.environ.get("OC4_PLAY_SEED", "1")))})
 	gc, game, ui, net = CyGlobalContext(), CyGame(), CyInterface(), CyMessageControl()
@@ -236,6 +255,8 @@ def _play():
 			f = open(os.environ["OC4_PLAY_LOG2"], "a")
 			f.write("".join(["%s (turn %d)\n" % (x, turn) for x in stale]))
 			f.close()
+	if os.environ.get("OC4_PLAY_CHOP") == "1" and "chop" not in st:
+		st["chop"] = _foresters(gc, humans)
 	if not player.isAlive() or not player.isTurnActive():
 		return
 	def log():
@@ -256,10 +277,19 @@ def _play():
 	def selected(message, a, b, c):
 		game.selectionListGameNetMessage(message, a, b, c, 0, False, False)
 
+	mine = st.get("chop", {}).get(me)
+	if mine:
+		plot = CyMap().plot(mine[1], mine[2])
+		done.append("chop %s" % (plot.getFeatureType() == gc.getInfoTypeForString("FEATURE_FOREST") and "forest" or "cleared"))
+		if not st.get("told to"):
+			st["told to"] = True
+			ui.selectUnit(player.getUnit(mine[0]), True, False, False)
+			selected(GameMessageTypes.GAMEMESSAGE_PUSH_MISSION, MissionTypes.MISSION_BUILD, gc.getInfoTypeForString("BUILD_REMOVE_FOREST"), -1)
 	(unit, it) = player.firstUnit(False)
 	units = []
 	while unit:
-		units.append(unit.getID())
+		if not mine or unit.getID() != mine[0]:
+			units.append(unit.getID())
 		(unit, it) = player.nextUnit(it, False)
 	for i in units:
 		unit = player.getUnit(i)

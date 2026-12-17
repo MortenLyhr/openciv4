@@ -2,6 +2,8 @@
 // carries. (Installing them is the starter's: apps/oc4start/install_test.go.)
 
 #include "mods/ModList.h"
+#include "mods/ModMark.h"
+#include "mods/Sha256.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -97,6 +99,7 @@ target = Base Mod
 	check(throws([] { parseManifest("[a]\nid = a\nurl = https://x/a.zip\ntarget = A\ncolour = red\n"); }), "an unknown key refused");
 	check(throws([] { parseManifest("id = a\n"); }), "a key before any section refused");
 
+	check(throws([] { parseManifest("[a]\nid = a\nurl = https://x/a.zip\ntarget = A\ncore = 12 1.0\n"); }), "a short core mark refused");
 	check(throws([] { parseManifest("[a]\nid = a\nunpack = combine\ntarget = A\n"); }), "combine without parts refused");
 	check(throws([] { parseManifest("[a]\nid = a\nurl = https://x/a.zip\ntarget = A\nwrites = ../x\n"); }), "a settings folder elsewhere refused");
 	{
@@ -119,6 +122,58 @@ target = Base Mod
 		check(needs64BitCore(mods / "Bull", "other.so"), "a mod with only the 32-bit core");
 		check(!needs64BitCore(mods / "Bug", "libcore.dylib"), "a mod with no core");
 		fs::remove_all(mods, ec);
+	}
+
+	// The marks two players' copies of a mod are compared by
+	{
+		const fs::path top = fs::temp_directory_path() / ("oc4-marks-test-" + std::to_string(std::rand()));
+		const auto make = [&](const char* name, const char* core, const char* mark, const char* of) {
+			const fs::path assets = top / name / "Assets";
+			writeFile(assets / "Python" / "a.py", "one\ntwo\n");
+			writeFile(assets / "XML" / "b.xml", "<b/>\n");
+			writeFile(assets / (std::string(name) + ".lib"), core);
+			if (mark)
+				writeFile(assets / "CvGameCoreDLL.mark", "core = " + std::string(mark) + "\r\nversion = v " + mark[0] + "\r\nfile = " + Sha256::hex(of, std::strlen(of)) + "\r\n");
+		};
+		const auto marked = [&](const char* name) { return markMod(top / name, std::string(name) + ".lib"); };
+		const auto differ = [&](const char* a, const char* b) {
+			std::string out;
+			for (const std::string& what : differences(marked(a), marked(b)))
+				out += what + ";";
+			check(differences(marked(b), marked(a)) == differences(marked(a), marked(b)), "the comparison is the same from both sides");
+			return out;
+		};
+		const char *one = "1111111111111111", *two = "2222222222222222";
+		make("mac", "mac core", one, "mac core");
+		make("win", "win core", one, "win core");
+		make("newer", "newer core", two, "newer core");
+		make("swapped", "swapped core", one, "mac core");
+		make("bare", "bare core", nullptr, "");
+		make("bare2", "bare core", nullptr, "");
+		check(marked("mac").core == one && marked("mac").coreVersion == "v 1", "a core's mark is read");
+		check(differ("mac", "win").empty(), "one version on two systems is alike");
+		check(differ("mac", "newer") == "core;", "two versions of a core differ");
+		check(differ("mac", "swapped") == "core unknown;", "a mark does not count for a core put in later");
+		check(differ("mac", "bare") == "core unknown;", "a core without a mark cannot be compared");
+		check(differ("bare", "bare2").empty(), "one and the same core needs no mark");
+		std::error_code ec;
+		fs::remove(top / "bare2" / "Assets" / "bare2.lib", ec);
+		check(differ("bare", "bare2") == "core;", "a core and none differ");
+		// What installs of one version may differ in
+		const fs::path win = top / "win" / "Assets";
+		writeFile(win / "Python" / "a.py", "one\r\ntwo\r\n");
+		writeFile(win / "Python" / "a.pyc", "x");
+		writeFile(win / "Python" / ".DS_Store", "x");
+		writeFile(win / "Art" / "c.dds", "x");
+		writeFile(top / "win" / "UserSettings" / "o.ini", "mine");
+		fs::rename(win / "XML", win / "xm", ec);
+		fs::rename(win / "xm", win / "xml", ec);
+		check(differ("mac", "win").empty(), "line ends, caches, art, settings and the case of names do not count");
+		writeFile(win / "Python" / "a.py", "one\ntwo!\n");
+		check(differ("mac", "win") == "scripts;", "another script");
+		writeFile(win / "xml" / "new.xml", "<n/>");
+		check(differ("mac", "win") == "scripts;data;", "another script and a file more");
+		fs::remove_all(top, ec);
 	}
 
 	// The manifest the engine carries parses, and BUG's entry is complete

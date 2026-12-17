@@ -578,7 +578,8 @@ def _multiPage(screen, W, H):
 		_state['address'] = _u(_kept('address', u''))
 		_state['tailscale'] = bool(_kept('tailscale', False))
 	link = _hasTailscale()
-	w, h = 560, 400
+	why = _state['message'] and _state['message'].split(u'\n')[:3] or []
+	w, h = 560, 400 + 24 * (len(why) > 2)
 	if link:
 		h += 62
 	x, y = (W - w) / 2, (H - h) / 2
@@ -603,8 +604,8 @@ def _multiPage(screen, W, H):
 	screen.setLabel('MenuAddressHint', 'Background', u'<font=1>' + _own(u'Click in the box: Ctrl+V pastes the address the host gave you.',
 		u"Clique dans la case : Ctrl+V colle l'adresse re\xe7ue de celui qui h\xe9berge.") + u'</font>', 1 << 0,
 		x + 30, y + 270, 0, _cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
-	# (why the game could not be joined, a line or two)
-	for i, line in enumerate(_state['message'].split(u'\n')[:2] if _state['message'] else []):
+	# (why the game could not be joined, up to three lines)
+	for i, line in enumerate(why):
 		screen.setLabel('MenuMultiMessage%d' % i, 'Background', u'<font=2><color=255,96,96>' + line + u'</color></font>', 1 << 2, W / 2,
 			y + 294 + 20 * i, 0, _cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 	_button(screen, 'MenuJoin', _own(u'Join', u'Rejoindre'), x + w - 230, y + h - 64, 200)

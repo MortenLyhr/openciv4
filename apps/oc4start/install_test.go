@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -63,6 +64,8 @@ func TestNames(t *testing.T) {
 	}
 }
 
+var testCore = map[string]string{"windows": "CvGameCoreDLL-x64.dll", "darwin": "libCvGameCoreDLL-arm64.dylib", "linux": "libCvGameCoreDLL-x64.so"}[runtime.GOOS]
+
 func TestInstall(t *testing.T) {
 	s, top := set(t)
 	s.mod = ""
@@ -74,10 +77,10 @@ func TestInstall(t *testing.T) {
 	web.Transport = site.Client().Transport
 	defer func() { web.Transport = was }()
 	one := makeZip(t, filepath.Join(serve, "one.zip"), "Assets/Python/a.py", "one", "UserSettings/o.ini", "default", "UserSettings/new.ini", "default", "Readme.txt", "one")
-	two := makeZip(t, filepath.Join(serve, "two.zip"), "Two-1.0/Assets/b.xml", "two", "Two-1.0/Readme.txt", "two")
+	two := makeZip(t, filepath.Join(serve, "two.zip"), "Two-1.0/Assets/b.xml", "two", "Two-1.0/Readme.txt", "two", "Two-1.0/Assets/"+testCore, "a core")
 	s.list = []listed{
 		{section: "One 1", id: "one", name: "One", version: "1", url: site.URL + "/one.zip", sha256: one, target: "One", writes: "UserSettings", ini: []string{"NoCustomAssets = 1"}},
-		{section: "Two 1", id: "two", name: "Two", version: "1", url: site.URL + "/two.zip", sha256: two, strip: 1, target: "Two"},
+		{section: "Two 1", id: "two", name: "Two", version: "1", url: site.URL + "/two.zip", sha256: two, strip: 1, target: "Two", core: "0123456789abcdef 1.2"},
 		{section: "Both", id: "both", name: "Both", version: "1 + 1", target: "One + Two", writes: "UserSettings", parts: []string{"one", "two"}},
 		{section: "Swapped", id: "swapped", name: "Swapped", version: "1", url: site.URL + "/two.zip", sha256: one, target: "Swapped"},
 		{section: "Gone", id: "gone", name: "Gone", version: "1", url: site.URL + "/gone.zip", sha256: one, target: "Gone"},
@@ -105,6 +108,10 @@ func TestInstall(t *testing.T) {
 	got("install\tBoth", "yes ")
 	if read("One + Two", "Readme.txt") != "two" || read("One + Two", "Assets", "b.xml") != "two" || read("One + Two", "UserSettings", "o.ini") != "default" {
 		t.Error("the two are not together")
+	}
+	sum, _ := fileSum(filepath.Join(mods, "One + Two", "Assets", testCore))
+	if got := read("One + Two", "Assets", "CvGameCoreDLL.mark"); got != "core = 0123456789abcdef\nversion = 1.2\nfile = "+sum+"\n" {
+		t.Errorf("the core's mark: %q", got)
 	}
 	// Again, over one that was played with: its settings stay, its other files do not.
 	os.WriteFile(filepath.Join(mods, "One", "UserSettings", "o.ini"), []byte("mine"), 0o644)

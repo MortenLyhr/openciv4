@@ -15,6 +15,8 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <future>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -22,6 +24,8 @@
 #include <string_view>
 #include <thread>
 #include <vector>
+
+#include "mods/ModMark.h"
 
 namespace oc4::host
 {
@@ -42,6 +46,7 @@ namespace oc4::host
 			int seat = -1;
 			std::vector<int> humans;
 			Bytes save;
+			std::map<std::string, bool> options; // the host's mod options that bear on the game (setOptions)
 		};
 
 		// What the host tells the players of the game itself, outside the frames.
@@ -62,13 +67,22 @@ namespace oc4::host
 
 		static Net& get();
 
-		// What both sides must have alike: the rules (tools/rules-mark.cmake) and the mod. A player
-		// with others is refused, and told which.
-		void setIdentity(std::string rules, std::string mod)
+		// What both sides must have alike: the rules (tools/rules-mark.cmake) and the mod, whole
+		// (mods/ModMark.h: read as the game starts, for the files may be replaced while it runs). A
+		// player with others is refused, and told which.
+		void setIdentity(std::string rules, std::string mod, std::shared_future<oc4::mods::ModMark> files = {})
 		{
 			m_rules = std::move(rules);
 			m_mod = std::move(mod);
+			m_modFiles = std::move(files);
 		}
+		// This game's own copy of the mod (nothing in it when it plays none).
+		oc4::mods::ModMark modFiles() const { return m_modFiles.valid() ? m_modFiles.get() : oc4::mods::ModMark{}; }
+
+		// Options of a mod that the game core asks for while a turn runs: every game then has to get the
+		// same answer, whatever its player has chosen. The host's, set before welcome(), count for all.
+		void setOptions(std::map<std::string, bool> options) { m_options = std::move(options); }
+		std::optional<bool> option(const std::string& id) const;
 
 		bool active() const { return m_active; }
 		bool isHost() const { return m_host; }
@@ -153,6 +167,8 @@ namespace oc4::host
 		};
 		std::vector<Knock> m_knocks;             // the host's: links that have not said who they are yet
 		std::string m_rules, m_mod;
+		std::shared_future<oc4::mods::ModMark> m_modFiles;
+		std::map<std::string, bool> m_options;
 		std::string m_refused;                   // a player's: why the host refused it
 		std::atomic<bool> m_apart = false;
 		std::vector<std::unique_ptr<Link>> m_gone;  // the host's: players who left before the game began

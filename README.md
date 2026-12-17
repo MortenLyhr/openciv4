@@ -46,6 +46,11 @@ port a mod's game core: [openciv4-dll/docs/PORTING.md](https://github.com/bssth/
 On macOS and Linux the same rule holds for `libCvGameCoreDLL-arm64.dylib` / `libCvGameCoreDLL-x64.so`:
 the engine starts again with the mod's `Assets` first in the library path.
 
+In multiplayer everyone needs the same version of the mod: its game core, scripts and XML are compared as a
+player joins, and one with another copy is told what differs. A game core differs from system to system, so a
+mod says which version it is in `Assets/CvGameCoreDLL.mark`; `tools/core-mark.cmake` writes it as a core is
+packed, and mods from the list get it as they are installed.
+
 Mods live in OpenCiv4's own folder, `Documents/My Games/openciv4/Mods`, next to its saves; it never
 writes into the game's own `Mods` folder. The menu's **Load a Mod** page lists every mod folder
 there and in the game's `Mods` folder (a folder put there is listed at once), and starts the one

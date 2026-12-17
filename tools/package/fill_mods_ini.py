@@ -25,6 +25,8 @@ for start, end in sections:
     if get('id') == mod_id and get('platform') == platform:
         lines[keys['url']] = 'url = ' + url
         lines[keys['sha256']] = 'sha256 = ' + sha
+        if 'core' in keys:  # (the mark of another build's core: this one's zip brings its own, or has none)
+            lines[keys['core']] = ''
         filled += 1
 if filled != 1:
     sys.exit('%s: %d entries with id %s for %s' % (src, filled, mod_id, platform))

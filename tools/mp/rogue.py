@@ -44,7 +44,7 @@ def text(t):
 
 # (what an honest program says of itself: the host's own rules' mark, RulesMark.h of its build)
 if len(sys.argv) > 3:
-    hello = i32(-1, 0x4F433402) + text(sys.argv[3]) + text(sys.argv[4] if len(sys.argv) > 4 else '')
+    hello = i32(-1, 0x4F433403) + text(sys.argv[3]) + text(sys.argv[4] if len(sys.argv) > 4 else '') + text('') * 5  # (no mod's files)
 else:
     hello = i32(-1)
 send(1, hello)

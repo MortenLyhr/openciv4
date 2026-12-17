@@ -195,7 +195,9 @@ func clean(s string) string {
 
 // Whether a mod brings a game core for this system: a program, not a script. (CvGameCoreDLL.dll by that
 // name alone is the original game's, of 32 bits, which is not loaded here)
-func hasCore(mod string) bool {
+func hasCore(mod string) bool { return coreIn(mod) != "" }
+
+func coreIn(mod string) string {
 	kind := map[string]string{"windows": ".dll", "darwin": ".dylib"}[runtime.GOOS]
 	if kind == "" {
 		kind = ".so"
@@ -203,10 +205,10 @@ func hasCore(mod string) bool {
 	list, _ := os.ReadDir(filepath.Join(mod, "Assets"))
 	for _, e := range list {
 		if name := strings.ToLower(e.Name()); strings.HasSuffix(name, kind) && name != "cvgamecoredll.dll" {
-			return true
+			return e.Name()
 		}
 	}
-	return false
+	return ""
 }
 
 func allowedFolders(r record) []string {

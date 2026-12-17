@@ -95,6 +95,7 @@ namespace oc4::mods
 			else if (key == "target") e.target = value;
 			else if (key == "parts") e.parts = list(value);
 			else if (key == "modini") e.modIni.push_back(value);
+			else if (key == "core") e.core = value;
 			else if (key == "home") e.home = value;
 			else if (key == "licence" || key == "license") e.licence = value;
 			else
@@ -117,6 +118,8 @@ namespace oc4::mods
 				throw std::runtime_error(where + "writes must be one folder name");
 			if (!e.sha256.empty() && !isHex64(e.sha256))
 				throw std::runtime_error(where + "sha256 must be 64 hex digits");
+			if (const size_t space = e.core.find(' '); !e.core.empty() && (space != 16 || e.core.find_first_not_of("0123456789abcdef") != 16 || e.core.find('\t') != std::string::npos))
+				throw std::runtime_error(where + "core must be 16 hex digits and a version");
 		}
 		return entries;
 	}

@@ -340,7 +340,7 @@ namespace oc4::host
 	namespace
 	{
 		// (what a hello of this protocol has after the seat; changed when the messages change)
-		constexpr uint32_t kProtocol = 0x4F433402;
+		constexpr uint32_t kProtocol = 0x4F433403;
 		constexpr auto kHelloTime = std::chrono::seconds(5);
 		constexpr uint32_t kHelloMax = 1024;
 		constexpr size_t kKnocksMax = 16;
@@ -372,6 +372,12 @@ namespace oc4::host
 			return ::select(int(s) + 1, &ready, nullptr, nullptr, &now) > 0;
 		}
 
+		std::string spaced(std::string text) // (for the log)
+		{
+			std::replace(text.begin(), text.end(), '\n', ' ');
+			return text;
+		}
+
 		std::string lowered(std::string text)
 		{
 			for (char& c : text)
@@ -381,7 +387,8 @@ namespace oc4::host
 		}
 	}
 
-	// Why a player cannot play in this game ("" they can): "version", or "mod" and the host's.
+	// Why a player cannot play in this game ("" they can): "version"; "mod" and the host's; or "copy", the mod,
+	// what differs between the two copies of it (mods::differences) and the host's core's version, a line each.
 	std::string Net::refusal(const Bytes& hello) const
 	{
 		Cursor c{ hello };
@@ -391,7 +398,18 @@ namespace oc4::host
 		const std::string rules = text(c), mod = text(c);
 		if (!c.ok || (lowered(mod) == lowered(m_mod) && rules != m_rules))
 			return "version";
-		return lowered(mod) == lowered(m_mod) ? std::string() : "mod " + m_mod;
+		if (lowered(mod) != lowered(m_mod))
+			return "mod " + m_mod;
+		mods::ModMark theirs;
+		for (std::string* part : { &theirs.coreFile, &theirs.core, &theirs.coreVersion, &theirs.scripts, &theirs.data })
+			*part = text(c);
+		if (!c.ok)
+			return "version";
+		const mods::ModMark ours = modFiles();
+		std::string differ;
+		for (const std::string& what : mods::differences(ours, theirs))
+			differ += (differ.empty() ? "" : ",") + what;
+		return differ.empty() ? std::string() : "copy " + m_mod + '\n' + differ + '\n' + ours.coreVersion;
 	}
 
 	// Nobody who comes holds up the host: a link has a few seconds to say who it is, and is only
@@ -451,7 +469,7 @@ namespace oc4::host
 			}
 			if (const std::string why = refusal(hello); !why.empty())
 			{
-				std::printf("  multiplayer: a player refused: not the same %s\n", why.c_str());
+				std::printf("  multiplayer: a player refused: not the same %s\n", spaced(why).c_str());
 				std::fflush(stdout);
 				Bytes b;
 				putText(b, why);
@@ -535,6 +553,12 @@ namespace oc4::host
 				put32(b, uint32_t(h));
 			put32(b, uint32_t(save.size()));
 			b.insert(b.end(), save.begin(), save.end());
+			put32(b, uint32_t(m_options.size()));
+			for (const auto& [id, on] : m_options)
+			{
+				putText(b, id);
+				put32(b, on);
+			}
 			// (a player who has just left: the game begins all the same, and waits for them as for one
 			// lost later on)
 			if (!link.send(kWelcome, b))
@@ -628,6 +652,9 @@ namespace oc4::host
 		put32(hello, kProtocol);
 		putText(hello, m_rules);
 		putText(hello, m_mod);
+		const mods::ModMark mine = modFiles();
+		for (const std::string* part : { &mine.coreFile, &mine.core, &mine.coreVersion, &mine.scripts, &mine.data })
+			putText(hello, *part);
 		link->send(kHello, hello);
 		{
 			std::lock_guard lock(m_mutex);
@@ -667,7 +694,14 @@ namespace oc4::host
 			throw std::runtime_error("multiplayer: the host closed the link");
 		Welcome w = std::move(m_welcomes.front());
 		m_welcomes.pop_front();
+		m_options = w.options;
 		return w;
+	}
+
+	std::optional<bool> Net::option(const std::string& id) const
+	{
+		const auto it = m_options.find(id);
+		return m_active && it != m_options.end() ? std::optional(it->second) : std::nullopt;
 	}
 
 	void Net::start()
@@ -735,6 +769,12 @@ namespace oc4::host
 				for (uint32_t i = 0; i < n && c.ok; ++i)
 					w.humans.push_back(int(c.u32()));
 				w.save = c.bytes(c.u32());
+				const uint32_t options = c.u32();
+				for (uint32_t i = 0; i < options && i < 100 && c.ok; ++i)
+				{
+					const std::string id = text(c);
+					w.options[id] = c.u32() != 0;
+				}
 				if (!c.ok)
 					break;
 				std::lock_guard lock(m_mutex);

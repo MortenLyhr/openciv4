@@ -28,13 +28,14 @@ type listed struct {
 	strip                                   int
 	target, writes                          string // (writes: the folder it saves its settings in)
 	parts, ini                              []string
+	core                                    string // (its game core's mark and version: src/mods/ModMark.h)
 }
 
 var sum64 = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func parseListed(line string) (listed, bool) {
 	f := strings.Split(line, "\t")
-	if len(f) != 11 {
+	if len(f) != 12 {
 		return listed{}, false
 	}
 	several := func(s string) []string {
@@ -43,7 +44,7 @@ func parseListed(line string) (listed, bool) {
 		}
 		return strings.Split(s, "\x1f")
 	}
-	e := listed{section: f[0], id: f[1], name: f[2], version: f[3], url: f[4], sha256: f[5], target: f[7], writes: f[8], parts: several(f[9]), ini: several(f[10])}
+	e := listed{section: f[0], id: f[1], name: f[2], version: f[3], url: f[4], sha256: f[5], target: f[7], writes: f[8], parts: several(f[9]), ini: several(f[10]), core: f[11]}
 	e.strip, _ = strconv.Atoi(f[6])
 	if e.name == "" {
 		e.name = e.section
@@ -210,6 +211,9 @@ func (s *starter) installListed(e listed, zip string) string {
 		if _, err := unzip(archive, files, strconv.Itoa(p.strip), p.sha256); err != nil {
 			return "no " + p.label() + ": " + clean(err.Error()) + "."
 		}
+		if err := markCore(files, p.core); err != nil {
+			return "no " + p.label() + ": " + clean(err.Error()) + "."
+		}
 	}
 	if len(e.ini) > 0 {
 		if f, err := os.OpenFile(filepath.Join(files, e.target+".ini"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644); err == nil {
@@ -227,6 +231,32 @@ func (s *starter) installListed(e listed, zip string) string {
 		return "no " + e.label() + ": " + clean(err.Error()) + "."
 	}
 	return "yes " + e.label() + " is installed."
+}
+
+// The mark of a mod's game core beside it, for multiplayer (src/mods/ModMark.h), from the list: the zip had the
+// checksum the list names, so its core is the one the list speaks of. Not over a mark the mod brings itself.
+func markCore(files, core string) error {
+	mark, version, ok := strings.Cut(core, " ")
+	library := coreIn(files)
+	if !ok || library == "" {
+		return nil
+	}
+	sum, err := fileSum(filepath.Join(files, "Assets", library))
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(filepath.Join(files, "Assets", "CvGameCoreDLL.mark"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if errors.Is(err, os.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(f, "core = %s\nversion = %s\nfile = %s\n", mark, version, sum)
+	if e := f.Close(); err == nil {
+		err = e
+	}
+	return err
 }
 
 func replaces(target string) string {
