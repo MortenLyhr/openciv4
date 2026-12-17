@@ -2,8 +2,8 @@
 
 #include "Screens.h"
 #include "Unimplemented.h"
-#include "Starter.h"
 #include "Utility.h"
+#include "Starter.h" // (after Utility.h: Windows' headers bring a macro named max)
 
 #include "CvGameCoreDLL.h"
 #include "CvEventReporter.h"
