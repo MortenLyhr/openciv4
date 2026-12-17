@@ -3049,6 +3049,16 @@ namespace
 		return false;
 	}
 
+	// The game font's icons, from the game core's groups: before anything in the window measures a text
+	// with one (BUG's scoreboard does as a game loads, for the widths of its columns).
+	void giveFontLayout(render::MapWindow& window)
+	{
+		std::vector<render::ButtonArt::FontGroup> groups;
+		for (const auto& [codes, rows] : host::fontSymbolGroups())
+			groups.push_back({ codes, rows });
+		window.setGameFontLayout(std::move(groups));
+	}
+
 	// The map in a window while the AI plays, or rendered into a file.
 	void runMapView(Options& opt, const AssetResolver& assets, host::GameSession& session, host::Utility& utility, render::MapWindow* menuWindow = nullptr)
 	{
@@ -3061,12 +3071,7 @@ namespace
 		// (the menu's window goes on with the game chosen there)
 		std::optional<render::MapWindow> ownWindow;
 		render::MapWindow& window = menuWindow ? *menuWindow : ownWindow.emplace(assets, opt.viewWidth, opt.viewHeight, offscreen);
-		{
-			std::vector<render::ButtonArt::FontGroup> groups;
-			for (const auto& [codes, rows] : host::fontSymbolGroups())
-				groups.push_back({ codes, rows });
-			window.setGameFontLayout(std::move(groups));
-		}
+		giveFontLayout(window);
 		host::MapCapture capture(assets);
 		const auto t0 = Clock::now();
 		const render::MapSnapshot& first = capture.capture();
@@ -3430,6 +3435,7 @@ int wmain(int argc, wchar_t** argv)
 			// for the main menu or another save goes on in the same window, as the original's.
 			Options played = opt;
 			std::optional<render::MapWindow> menuWindow;
+			const auto openWindow = [&] { giveFontLayout(menuWindow.emplace(assets, opt.viewWidth, opt.viewHeight, !opt.screenshot.empty())); };
 			std::string message; // (a save that cannot be played here: the menu again, saying why)
 			for (bool first = true;; first = false)
 			{
@@ -3438,7 +3444,7 @@ int wmain(int argc, wchar_t** argv)
 				if (played.menu)
 				{
 					if (!menuWindow)
-						menuWindow.emplace(assets, opt.viewWidth, opt.viewHeight, !opt.screenshot.empty());
+						openWindow();
 					std::vector<std::string> maps;
 					std::set<std::string> seen;
 					for (const fs::path& dir : mapDirs)
@@ -3665,7 +3671,7 @@ int wmain(int argc, wchar_t** argv)
 					// (the window up and live meanwhile, as the game's waiting room; cancelling it, or
 					// closing it, gives up: the menu again)
 					if (!menuWindow && played.view)
-						menuWindow.emplace(assets, opt.viewWidth, opt.viewHeight, !opt.screenshot.empty());
+						openWindow();
 					const bool french = utility.getCurrentLanguage() == 1;
 					std::optional<WaitingRoom> room;
 					if (menuWindow)
@@ -3780,7 +3786,7 @@ int wmain(int argc, wchar_t** argv)
 				{
 					// (the window stays for the games after this one)
 					if (!menuWindow)
-						menuWindow.emplace(assets, opt.viewWidth, opt.viewHeight, !opt.screenshot.empty());
+						openWindow();
 					runMapView(played, assets, session, utility, &*menuWindow);
 				}
 				if (!g_next)
