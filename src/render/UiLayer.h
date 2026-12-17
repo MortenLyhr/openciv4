@@ -175,8 +175,9 @@ namespace oc4::render
 		// A help in the help area: its box, then its text.
 		void drawHelp(Overlay& o, const std::wstring& text);
 		// How wide a help beside a widget is: its widest line.
-		float besideWidth(Overlay& o, const std::wstring& text);
-		std::wstring m_besideFor; // (the help m_besideWidth was measured for)
+		float besideWidth(Overlay& o, const std::wstring& text, float size, float wrap = 240);
+		std::wstring m_besideFor; // (the help m_besideWidth was measured for, its letters and where it wraps)
+		float m_besideSize = 0, m_besideWrap = 0;
 		float m_besideWidth = 0;
 	};
 }

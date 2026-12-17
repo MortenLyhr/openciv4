@@ -2815,6 +2815,10 @@ def tooltipPlace(fileId, name, x0, y0, x1, y1, mx, my, width):
 	name = _str(name)
 	if name in ('DiploTheirItems', 'DiploOurItems') or name.startswith('OC4WB') or (w is not None and w.help and w.kind in ('table', 'listbox', 'panel')):
 		return (mx - 1, my + 47, 1600, True, True, True)
+	if name.startswith('OptW'):
+		# (an options window's box: the same, wrapped at Civ4Theme_ToolTip.thm's MaxWidth of 500;
+		# seen on Windows 11, testgames/shots/pn50-tips)
+		return (mx - 1, my + 47, 500, True, True, True)
 	try:
 		if not oc4host.ui_world_builder():
 			return None
