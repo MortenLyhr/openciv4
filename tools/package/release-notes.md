@@ -3,7 +3,19 @@ release workflow from commit {COMMIT}. It is temporary: it comes down once the o
 publishes builds for these systems. Report problems with it at https://github.com/{REPO}/issues,
 not upstream.
 
-**New since beta.6.** Mostly the screens and windows, compared with the original game:
+**New since beta.7.**
+
+- The game no longer crashes when its window closes (seen on macOS). beta.7 did so after every game; with BUG's Info
+  screen open on Top 5 cities, the betas before it did too.
+- The Civilopedia's units, buildings and improvements stand in their landscapes, as in the original.
+- Texts, the message box and edit boxes are as wide as in the original on a real Windows PC (earlier
+  betas followed it under Wine). At an interface scale of 1, letters are drawn as sharp as there.
+- Help boxes, tables and lists sit where the original has them; help for a trade item or in the World
+  Builder opens a little further below the mouse.
+
+The rules and saves are as in beta.7. In a network game everyone needs the same beta.
+
+**New in beta.7.** Mostly the screens and windows, compared with the original game:
 
 - Choosing several cities in BUG's domestic advisor: a plain click chooses one, Ctrl adds or removes
   one, Shift takes the range. Shift used to empty the choice.
@@ -17,8 +29,6 @@ not upstream.
   as wide as the original's.
 - The minimap shows the land itself from above.
 - A leader you meet while an advisor is open waits until you close it.
-
-The rules and saves are as in beta.6. In a network game everyone needs the same beta.
 
 **New in beta.6.** A unit's shown route no longer goes round the plot the mouse was on just before.
 The World Builder's edit window frames what a city or unit has. A burning city's embers drift. macOS:
