@@ -1960,6 +1960,11 @@ namespace
 
 	fs::path documentsFolder()
 	{
+#ifdef _WIN32
+		// (locked in, Windows does not say where Documents is: who started the game does)
+		if (const wchar_t* given = _wgetenv(L"OC4_DOCUMENTS"); given && std::getenv("OC4_DOOR"))
+			return given;
+#endif
 		PWSTR documents = nullptr;
 		if (FAILED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &documents)))
 			return {};
