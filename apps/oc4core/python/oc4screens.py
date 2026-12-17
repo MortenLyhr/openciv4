@@ -125,7 +125,7 @@ class _Widget(object):
 		'bars', 'lists', 'columns', 'rows', 'headers', 'iconw', 'iconh', 'items', 'selected', 'color', 'size', 'defw', 'defh', 'points',
 		'offset', 'extent', 'picked', 'hoffset', 'hextent', 'cells', 'sort', 'inset', 'maxChars',
 		'allowed', 'minimum', 'maximum', 'value', 'upright', 'fill', 'grow', 'grid', 'helpWidget',
-		'selectable', 'hoverLight', 'wrap', 'below', 'bar', 'own', 'view')
+		'selectable', 'hoverLight', 'wrap', 'below', 'bar', 'own', 'view', 'tree')
 
 	def __init__(self, name, kind):
 		self.name = name
@@ -135,6 +135,7 @@ class _Widget(object):
 		self.own = False        # (one of the host's own windows' panels: drawn exactly where it is put)
 		self.parent = None
 		self.mode = 'abs'      # abs / rel (to the parent) / flow (in the parent's layout)
+		self.tree = None       # a table's rows' own (height, indent, a group's box open or not), the trade table's
 		self.wrap = False      # a list box's long lines wrapped, each row as tall as its text (the host's own: oc4turnlog)
 		self.x = self.y = self.w = self.h = 0
 		self.z = 0.0
@@ -2038,11 +2039,14 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 				out.append((base + (-99,), 'header', cx, top, x + width, top + headerHeight, box, style, u'', '', '', 2, _FONT_LEFT, False, True, 0, None, -1, -1, -1, False, w.z, w.seq))
 			top += headerHeight
 		body = _clipTo(box, (x, top, x + width, y + height)) if height else box
-		w.extent = len(w.rows) * rowHeight
+		w.extent = sum([t[0] for t in w.tree]) if w.tree else len(w.rows) * rowHeight
 		_scrolls(w, x, top, x + width, y + height if height else top + w.extent, s.id, rowHeight, out)
 		body = _besideBar(w, body, x + width, y + height - top if height else 0)
 		cy = top - w.offset
 		for ri, r in enumerate(w.rows):
+			indent = 0
+			if w.tree:
+				rowHeight, indent, opened = w.tree[ri]
 			if height and (cy + rowHeight <= top or cy >= y + height):
 				cy += rowHeight
 				continue
@@ -2060,7 +2064,7 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 				cell = r.get(ci)
 				if cell is not None:
 					flags = _FONT_RIGHT if c[2] else cell[5]
-					out.append((base + ((ri << 8) | ci,), 'cell', cx, cy, cx + c[1], cy + rowHeight, body, style, cell[0], cell[1], '', 2, flags | (w.iconw or 24) << 8 | (w.iconh or 24) << 16,
+					out.append((base + ((ri << 8) | ci,), 'cell', cx + indent, cy, cx + c[1], cy + rowHeight, body, style, cell[0], cell[1], '', 2, flags | (64 if w.tree else 0) | (w.iconw or 24) << 8 | (w.iconh or 24) << 16,
 						ri in w.picked, True, 0, None, cell[2], cell[3], cell[4], len(cell) > 6 and cell[6], w.z, w.seq))
 				# (a control attached to the cell: there, scrolling with its row)
 				control = s.widgets.get(w.cells.get((ri, ci))) if w.cells else None
@@ -2071,6 +2075,11 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 						control.w, control.h = c[1], rowHeight
 					_display_widget(s, control, cx, cy, body, [cx, cy, True, c[1], cx], out, (cx, cy))
 				cx += c[1]
+			if w.tree and opened is not None:
+				# (a group's box, 10 x 10, its part's column 128)
+				top10 = cy + (rowHeight - 10) / 2
+				out.append((base + ((ri << 8) | 128,), 'cell', x + 7, top10, x + 17, top10 + 10, body, '__treebox', u'', '', '', 2, 0,
+					opened, True, 0, None, -1, -1, -1, False, w.z, w.seq))
 			if w.grid:
 				_gridLines(base, ri, x, cy, columns, rowHeight, body, w, out)
 			cy += rowHeight
@@ -3698,13 +3707,14 @@ def _art(name):
 
 
 _diploOpen = set()  # the item lists the player opened in this talk ('their', 'our')
+_diploFolded = set()  # the groups the player folded in them: (whether the leader's, the heading)
 _diploSel = [-1, None]  # the highlighted answer and the menu it is of
-# The original's frame (DIPLOMACY_NEW_BACKGROUND, 512 x 1024): what of it shows, its title bar,
-# the leader's window between its posts, the box of what the leader says, the answers' box.
-_FRAME_LEFT, _FRAME_TOP, _FRAME_RIGHT, _FRAME_BOTTOM, _FRAME_W, _FRAME_H = 12, 15, 500, 1010, 512, 1024
-_FRAME_WINDOW = (76, 70, 436, 680)
-_FRAME_SPEECH, _FRAME_ANSWERS = (695, 825), (830, 1005)
-_FRAME_SHOWN_H = 734   # its height on screen, in pixels (Wine, 1600 x 900)
+# The middle column's parts, down from its top at 1600 x 900 (measured in Wine): the title bar, the
+# leader between the posts, the panel of what the leader says and the answers.
+_TALK_W = 481
+_TALK_BAR, _TALK_POSTS, _TALK_LEADER, _TALK_FOOT = (0, 43), (43, 505), (48, 501), 505
+_TALK_SPEECH, _TALK_ANSWERS = (513, 595), (597, 726)
+_TALK_H = 736   # (its height, kept whole on the display)
 
 
 def _diploList(screen, name, header, items, theirs, offered, x, y, w, h, root=None, opened=True):
@@ -3712,35 +3722,47 @@ def _diploList(screen, name, header, items, theirs, offered, x, y, w, h, root=No
 	header strips): a player's items, a tree under "Tradeable Items" (open or closed), or an
 	offer. An item its owner will not give is red (its help says why)."""
 	WidgetTypes = _cpe.WidgetTypes
-	screen.addOwnPanel(name + 'Panel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	# (measured in Wine at 1600 x 900: the heading's strip 28 high, its words dark on the stone, the
+	# rows 2 in, 25 high and those with a picture 32, every other one lit as the city screen's tables:
+	# Civ4Theme_Custom.thm's "Diplomacy table")
+	screen.addOwnPanel(name + 'Panel', u'', u'', True, False, x, y + 28, w, h - 28, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 	screen.setStyle(name + 'Panel', 'Panel_Dip_Bottom_Style' if offered else 'Panel_Dip_Top_Style')
-	screen.addOwnPanel(name + 'Header', u'', u'', True, False, x, y, w, 24, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	screen.addOwnPanel(name + 'Header', u'', u'', True, False, x, y, w, 28, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 	screen.setStyle(name + 'Header', 'Panel_Dip_SidesHeaderBottom_Style' if offered else 'Panel_Dip_SidesHeaderTop_Style')
-	screen.setLabel(name + 'Title', 'Background', u'<font=2b>' + _text(header) + u'</font>', _FONT_CENTER, x + w / 2, y + 4, -0.1,
+	screen.setLabel(name + 'Title', 'Background', u'<font=3>' + _text(header) + u'</font>', _FONT_CENTER, x + w / 2, y + 3, -0.1,
 		_cpe.FontTypes.GAME_FONT, WidgetTypes.WIDGET_GENERAL, -1, -1)
-	screen.addTableControlGFC(name, 1, x + 4, y + 28, w - 8, h - 32, False, False, 24, 24, _cpe.TableStyles.TABLE_STYLE_EMPTY)
-	screen.setTableColumnHeader(name, 0, u'', w - 8)
+	screen.setStyle(name + 'Title', '__stone')
+	screen.addTableControlGFC(name, 1, x + 2, y + 28, w - 4, h - 30, False, False, 32, 32, _cpe.TableStyles.TABLE_STYLE_CITY)
+	screen.setTableColumnHeader(name, 0, u'', w - 4)
 	table = screen._s.get(name)
 	rows = []
+	tree = table.tree = []
 	if root is not None:
 		row = screen.appendTableRow(name)
-		screen.setTableText(name, 0, row, _text(root), '', WidgetTypes.WIDGET_GENERAL, -1, -1, _FONT_LEFT)
+		screen.setTableText(name, 0, row, u'<font=3>' + _text(root) + u'</font>', '', WidgetTypes.WIDGET_GENERAL, -1, -1, _FONT_LEFT)
+		tree.append((25, -2, None))
 		rows.append(('root', theirs))
 	if opened:
-		under = False
+		under, group = False, None
 		for (itemType, data, text, icon, heading, denied) in items:
+			if heading:
+				group = (bool(theirs), text)
+			elif group in _diploFolded and root is not None:
+				continue
 			row = screen.appendTableRow(name)
 			# (in the tree: headings under its root, their items under them)
-			indent = u'' if root is None else (u'   ' if heading or not under else u'      ')
 			if heading:
 				under = True
-				cell = indent + u'<font=2b>' + text + u'</font>'
+				cell = u'<font=3>' + text + u'</font>'
 			elif denied:
-				cell = indent + u'<color=255,96,96,255>' + text + u'</color>'
+				cell = u'<font=3><color=255,0,0,255>' + text + u'</color></font>'
 			else:
-				cell = indent + text
+				cell = u'<font=3>' + text + u'</font>'
 			widget = WidgetTypes.WIDGET_GENERAL if heading else WidgetTypes.WIDGET_TRADE_ITEM
 			screen.setTableText(name, 0, row, cell, icon, widget, itemType, data, _FONT_LEFT)
+			# (24 a level, Civ4Theme_Tree.thm's IndentWidth; a picture's 2 further left)
+			tree.append((32 if icon else 25, (0 if root is None else 24 if heading or not under else 48) - (4 if icon else 2),
+				group not in _diploFolded if heading and root is not None else None))
 			if theirs and not heading:
 				# (the leader's item: the help says what it is to the player, bOption)
 				table.rows[row][0] = table.rows[row][0] + (True,)
@@ -3762,6 +3784,7 @@ def diploShow():
 	who = oc4host.diplo_who()
 	if who < 0:
 		_diploOpen.clear()
+		_diploFolded.clear()
 		_heads.pop('DiploLeader', None)
 		hide(_DIPLO)
 		oc4host.audio_talk_music(-1, -1)
@@ -3787,25 +3810,28 @@ def diploShow():
 	# (the talk takes every click; the map and the interface show through)
 	screen.addOwnPanel('DiploCover', u'', u'', True, False, 0, 0, W, H, PanelStyles.PANEL_STYLE_EMPTY)
 
-	# The middle column, the original's frame stretched over it: 480 x 734 in the middle of the
-	# screen, as the original draws it (measured in Wine at 1600 x 900: 478 x 734 from y 84), the
-	# map and the interface round it.
-	CW, CH = 480, min(_FRAME_SHOWN_H, H)
-	cx, cy = W / 2 - CW / 2, (H - CH) / 2
-	sx = float(CW) / (_FRAME_RIGHT - _FRAME_LEFT)
-	sy = float(CH) / (_FRAME_BOTTOM - _FRAME_TOP)
-	fx = lambda u: int(cx + (u - _FRAME_LEFT) * sx)
-	fy = lambda v: int(cy + (v - _FRAME_TOP) * sy)
+	# The middle column: the theme's own panels for it (Civ4Theme_Custom.thm's "Diplomacy panel center
+	# middle", "bottom", "sides top"), 478 x 736 of them seen in the middle of the screen (Wine, 1600 x 900,
+	# from 561, 84), the map and the interface round it.
+	CW, CH = _TALK_W, min(_TALK_H, H)
+	cx, cy = (W - CW) / 2, (H - CH) / 2 + 2
+	fy = lambda v: cy + v * CH / _TALK_H
 
-	# the leader, under the frame's posts
-	wx0, wy0, wx1, wy1 = fx(_FRAME_WINDOW[0]), fy(_FRAME_WINDOW[1]), fx(_FRAME_WINDOW[2]), fy(_FRAME_WINDOW[3])
+	def part(name, style, x, y0, y1, w):
+		screen.addOwnPanel(name, u'', u'', True, False, x, fy(y0), w, fy(y1) - fy(y0), PanelStyles.PANEL_STYLE_MAIN)
+		screen.setStyle(name, style)
+
+	# the leader, between the posts (over their panel, whose middle is not quite clear)
+	part('DiploPosts', 'Panel_Dip_CenterMiddle_Style', cx, _TALK_POSTS[0], _TALK_POSTS[1], CW)
 	try:
 		mood = int(them.AI_getAttitude(me))
 	except Exception:
 		mood = -1
-	screen.addLeaderheadGFC('DiploLeader', them.getLeaderType(), mood, wx0, wy0, wx1 - wx0, wy1 - wy0, WidgetTypes.WIDGET_LEADERHEAD, who, me)
-	screen.addDDSGFC('DiploFrame', _art('DIPLOMACY_NEW_BACKGROUND'), fx(0), fy(0), int(_FRAME_W * sx), int(_FRAME_H * sy),
-		WidgetTypes.WIDGET_GENERAL, -1, -1)
+	screen.addLeaderheadGFC('DiploLeader', them.getLeaderType(), mood, cx + 64, fy(_TALK_LEADER[0]), CW - 127, fy(_TALK_LEADER[1]) - fy(_TALK_LEADER[0]),
+		WidgetTypes.WIDGET_LEADERHEAD, who, me)
+	part('DiploFoot', 'Panel_Dip_Bottom_Style', cx, _TALK_FOOT, _TALK_H, CW)
+	part('DiploBar', 'Panel_Dip_Top_Style', cx, _TALK_BAR[0], _TALK_BAR[1], CW)
+	part('DiploSpeech', 'Panel_Tan15_Style', cx + 8, _TALK_SPEECH[0], _TALK_SPEECH[1], CW - 16)
 
 	# its title bar: the leader, the civilization, its attitude
 	try:
@@ -3815,16 +3841,26 @@ def diploShow():
 	title = u'%s - %s' % (them.getName(), them.getCivilizationDescription(0))
 	if attitude:
 		title += u' (%s)' % attitude
-	screen.setText('DiploTitle', 'Background', u'<font=3b>' + title + u'</font>', _FONT_LEFT, cx + 8, fy(_FRAME_TOP) + (fy(_FRAME_WINDOW[1]) - fy(_FRAME_TOP) - 22) / 2,
+	# (its state religion's symbol before it, its civics at the bar's right, each one's name under the
+	# mouse and nothing on a click: seen in Wine)
+	if them.getStateReligion() >= 0:
+		title = u'%c ' % gc.getReligionInfo(them.getStateReligion()).getChar() + title
+	for i in range(gc.getNumCivicOptionInfos()):
+		civic = gc.getCivicInfo(them.getCivics(i))
+		name = 'DiploCivic%d' % i
+		screen.addDDSGFC(name, civic.getButton(), cx + CW - 6 - 27 * (gc.getNumCivicOptionInfos() - i), fy(_TALK_BAR[0]) + 10, 20, 20,
+			WidgetTypes.WIDGET_GENERAL, -1, -1)
+		screen._s.get(name).help = civic.getDescription()
+	screen.setText('DiploTitle', 'Background', u'<font=3b>' + title + u'</font>', _FONT_LEFT, cx + 6, fy(_TALK_BAR[0]) + 8,
 		-0.1, FontTypes.TITLE_FONT, WidgetTypes.WIDGET_LEADERHEAD, who, me)
 
 	# what the leader says
-	sy0, sy1 = fy(_FRAME_SPEECH[0]), fy(_FRAME_SPEECH[1])
-	screen.addMultilineText('DiploAIText', u'<font=3>' + oc4host.diplo_ai_text() + u'</font>', cx + 16, sy0 + 14, CW - 32, sy1 - sy0 - 20,
+	sy0, sy1 = fy(_TALK_SPEECH[0]), fy(_TALK_SPEECH[1])
+	screen.addMultilineText('DiploAIText', u'<font=3>' + oc4host.diplo_ai_text() + u'</font>', cx + 13, sy0 + 6, CW - 26, sy1 - sy0 - 13,
 		WidgetTypes.WIDGET_GENERAL, -1, -1, _FONT_LEFT)
 
 	# the answers, one under the other in the middle (gold under the mouse); they scroll when many
-	ay0, ay1 = fy(_FRAME_ANSWERS[0]) + 8, fy(_FRAME_ANSWERS[1])
+	ay0, ay1 = fy(_TALK_ANSWERS[0]), fy(_TALK_ANSWERS[1])
 	# (as wide as the frame: inside its 8 px margins 464 px, where Wine has some 460 for an answer)
 	screen.addScrollPanel('DiploAnswers', u'', cx, ay0, CW, ay1 - ay0, PanelStyles.PANEL_STYLE_EMPTY)
 	if screen._s.get('DiploAnswers') is not None:
@@ -3862,9 +3898,9 @@ def diploShow():
 	# endTrade): a greeting, a first contact, the talk's menu show the leader alone, as in the
 	# original.
 	if trading:
-		SW = 254
-		lx, rx = cx - 9 - SW, cx + CW + 8
-		top, bottom, split = fy(_FRAME_TOP), fy(_FRAME_BOTTOM), fy(_FRAME_SPEECH[0])
+		SW = 258
+		lx, rx = cx - 264, cx + CW + 6
+		top, bottom, split = fy(0), fy(_TALK_H), fy(_TALK_FOOT)
 		theirName, root = them.getName().upper(), translator.getText('TXT_KEY_TRADEABLE_ITEMS', ())
 		listsOpen = showAll and not current
 		_diploList(screen, 'DiploTheirItems', translator.getText('TXT_KEY_TRADE_PLAYER_HAS', (theirName,)).upper(), oc4host.diplo_items(True, False),
@@ -3872,9 +3908,9 @@ def diploShow():
 		_diploList(screen, 'DiploOurItems', translator.getText('TXT_KEY_TRADE_YOU_HAVE', ()).upper(), oc4host.diplo_items(False, False),
 			False, False, rx, top, SW, split - top, root, listsOpen or 'our' in _diploOpen)
 		_diploList(screen, 'DiploTheirOffer', translator.getText('TXT_KEY_TRADE_PLAYER_OFFERS', (theirName,)).upper(), oc4host.diplo_items(True, True),
-			True, True, lx, split + 8, SW, bottom - split - 8)
+			True, True, lx, split, SW, bottom - split)
 		_diploList(screen, 'DiploOurOffer', translator.getText('TXT_KEY_TRADE_YOU_OFFER', ()).upper(), oc4host.diplo_items(False, True),
-			False, True, rx, split + 8, SW, bottom - split - 8)
+			False, True, rx, split, SW, bottom - split)
 		# (under each offer with something on it, once the player changed the table, a CLEAR TABLE
 		# button that takes it all off: seen in Wine, TXT_KEY_TRADE_CLEAR_TABLE, 117 x 26 at the
 		# offer's foot; none on an AI's offer, renegotiated or not, until an item is clicked)
@@ -4030,6 +4066,11 @@ def diploClick(name, part, right=False, shift=False):
 		diploShow()
 		return
 	kind, theirs, offered, itemType, data, heading, denied, text = rows[row]
+	if heading and int(part) & 255 == 128:
+		# (a group's box folds it and opens it)
+		_diploFolded.symmetric_difference_update([(bool(theirs), text)])
+		diploShow()
+		return
 	if heading or (denied and not offered):
 		return
 	# (the current deals shown: a click on an item of one asks whether to cancel its deal)
