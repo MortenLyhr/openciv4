@@ -122,6 +122,15 @@ func noWindow() uint32 {
 	return 0
 }
 
+// (for a locked in program: CREATE_NO_WINDOW would still give it a console, and Windows starts a program for
+// that, which the lock forbids: it ended with 0xC0000142, seen 2026-12-17)
+func noConsole() uint32 {
+	if noWindow() != 0 {
+		return 0x00000008 // DETACHED_PROCESS
+	}
+	return 0
+}
+
 func icacls(args ...string) error {
 	cmd := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "icacls.exe"), args...)
 	quiet(cmd)
@@ -385,7 +394,7 @@ func locked(sid *syscall.SID, keys []*syscall.SID, env []string, files []*os.Fil
 	block = append(block, 0)
 	dir, _ := syscall.UTF16PtrFromString(folder)
 	var pi syscall.ProcessInformation
-	r, _, err := createProcess.Call(0, uintptr(unsafe.Pointer(&command[0])), 0, 0, 1, uintptr(extended|unicode|suspended|noWindow()), uintptr(unsafe.Pointer(&block[0])),
+	r, _, err := createProcess.Call(0, uintptr(unsafe.Pointer(&command[0])), 0, 0, 1, uintptr(extended|unicode|suspended|noConsole()), uintptr(unsafe.Pointer(&block[0])),
 		uintptr(unsafe.Pointer(dir)), uintptr(unsafe.Pointer(&si)), uintptr(unsafe.Pointer(&pi)))
 	for _, h := range can {
 		syscall.SetHandleInformation(h, syscall.HANDLE_FLAG_INHERIT, 0)
