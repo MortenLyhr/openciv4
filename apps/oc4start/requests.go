@@ -78,7 +78,7 @@ func (s *starter) grant(folder string, now bool) bool {
 	name, _ := filepath.Rel(filepath.Dir(s.mod), folder)
 	text := "The mod " + filepath.Base(s.mod) + " wants to save files in this folder of its own:\n\n" + name + "\n\nAllow it until you close OpenCiv4?"
 	if !now {
-		text += "\n\nIt helps from the next game you load or start on. The next time you start OpenCiv4 you are asked before the game."
+		text += "\n\nThis game has started already, so a yes counts from the next one you load or start. Next time you are asked before the game starts."
 	}
 	if !s.ask("folder "+folder, text) {
 		return false

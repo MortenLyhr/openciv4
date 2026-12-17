@@ -23,7 +23,7 @@ const gameRules = `(version 1)
 (allow iokit-get-properties)
 (allow user-preference-read)
 (allow mach-lookup
-  (global-name "com.apple.windowserver.active" "com.apple.window_proxies" "com.apple.CARenderServer"
+  (global-name "com.apple.windowserver.active" "com.apple.windowmanager.server" "com.apple.window_proxies" "com.apple.CARenderServer"
     "com.apple.dock.server" "com.apple.dock.fullscreen" "com.apple.fonts" "com.apple.iohideventsystem"
     "com.apple.coreservices.launchservicesd" "com.apple.lsd.mapdb" "com.apple.PowerManagement.control"
     "com.apple.MTLCompilerService" "com.apple.tsm.uiserver"
