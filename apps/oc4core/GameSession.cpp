@@ -627,6 +627,45 @@ namespace oc4::host
 		m_utility.setProfileOptionsFromPlayer(static_cast<PlayerTypes>(seat));
 		// (the mods' scripts draw from Python's random module too: the same numbers in every game)
 		m_python.run(std::format("import random\nrandom.seed({})\n", ic.getSyncRandSeed() ^ unsigned(GC.getGame().getGameTurn())));
+		// What the others' orders are checked with, the same in every game.
+		OrderLimits limits;
+		limits.players = GC.getMAX_PLAYERS();
+		limits.teams = GC.getMAX_TEAMS();
+		limits.width = GC.getMap().getGridWidth();
+		limits.height = GC.getMap().getGridHeight();
+		limits.knownMessages = !m_modGameCore;
+		{
+			const py::object gc = py::module_::import("CvPythonExtensions").attr("CyGlobalContext")();
+			const auto count = [&](const char* name) { return py::hasattr(gc, name) ? gc.attr(name)().cast<int>() : -1; };
+			limits.techs = count("getNumTechInfos");
+			limits.units = count("getNumUnitInfos");
+			limits.buildings = count("getNumBuildingInfos");
+			limits.projects = count("getNumProjectInfos");
+			limits.processes = count("getNumProcessInfos");
+			limits.religions = count("getNumReligionInfos");
+			limits.corporations = count("getNumCorporationInfos");
+			limits.victories = count("getNumVictoryInfos");
+			limits.events = count("getNumEventInfos");
+			limits.specialists = count("getNumSpecialistInfos");
+			limits.hurries = count("getNumHurryInfos");
+			limits.emphasizes = count("getNumEmphasizeInfos");
+			limits.promotions = count("getNumPromotionInfos");
+			limits.automates = count("getNumAutomateInfos");
+			limits.builds = count("getNumBuildInfos");
+			limits.espionageMissions = count("getNumEspionageMissionInfos");
+			limits.civics = count("getNumCivicInfos");
+			limits.civicOptions = count("getNumCivicOptionInfos");
+			limits.bonuses = count("getNumBonusInfos");
+			limits.options = count("getNumPlayerOptionInfos");
+			limits.improvements = count("getNumImprovementInfos");
+			limits.routes = count("getNumRouteInfos");
+		}
+		m_utility.setOrderLimits(limits);
+		Net::get().setOrderCheck([limits](int from, const Net::Bytes& order) -> std::string_view {
+			if (!order.empty() && Command(uint8_t(order[0])) == Command::MakeAI)
+				return "only the host's to give";
+			return OrderCheck::problem(order, from, limits);
+		});
 		setInterfaceTime(true); // (from now on, between frames)
 	}
 
