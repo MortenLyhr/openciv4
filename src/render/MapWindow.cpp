@@ -119,21 +119,25 @@ namespace oc4::render
 
 		~Impl()
 		{
-			if (!window)
-				return;
 			for (auto& [file, c] : cursors)
 				SDL_DestroyCursor(c);
-			// (what draws on the window goes before it)
-			heads.clear();
-			models.clear();
-			view.reset();
-			overlay.reset();
-			renderer.reset();
-			SDL_DestroyWindow(window);
-			SDL_QuitSubSystem(SDL_INIT_VIDEO);
 		}
 
+		// Members go in the reverse of their order here: all that holds pictures on the GPU, then
+		// the renderer that made them, then the window it draws on. So the window stays first, the
+		// renderer second, and nothing is released by hand.
 		SDL_Window* window = nullptr;
+		struct CloseWindow
+		{
+			SDL_Window*& window;
+			~CloseWindow()
+			{
+				if (!window)
+					return;
+				SDL_DestroyWindow(window);
+				SDL_QuitSubSystem(SDL_INIT_VIDEO);
+			}
+		} closeWindow{ window };
 		std::unique_ptr<Renderer> renderer;
 		std::unique_ptr<MapView> view;
 		std::unique_ptr<Overlay> overlay;
