@@ -97,6 +97,8 @@ namespace
 		std::ofstream(p, std::ios::binary) << data;
 	}
 
+	bool isInstalled(const ModEntry& e, const std::vector<ModEntry>& all, const fs::path& modsRoot) { return installState(e, all, modsRoot) == InstallState::Current; }
+
 	std::string readFile(const fs::path& p)
 	{
 		std::ifstream in(p, std::ios::binary);
@@ -228,7 +230,7 @@ target = Base Mod
 		const auto all = parseManifest(text);
 		const auto here = forThisPlatform(all);
 		const fs::path mods = root / "Mods";
-		check(!isInstalled(here[1], mods), "not installed at first");
+		check(!isInstalled(here[1], all, mods), "not installed at first");
 		const InstallResult r = install(here[1], all, mods, fetch);
 		check(r.ok, "installed");
 		if (!r.ok)
@@ -237,7 +239,7 @@ target = Base Mod
 		check(readFile(mods / "Base Mod" / "Assets" / "core.lib") == "core", "the core's file, folder stripped");
 		check(readFile(mods / "Base Mod" / "Assets" / "base.py") == "core's base", "the later mod's file wins");
 		check(readText(mods / "Base Mod" / "Base Mod.ini") == "[CONFIG]\nNoCustomAssets = 1\n", "the mod's ini");
-		check(isInstalled(here[0], mods) && isInstalled(here[1], mods), "both installed");
+		check(isInstalled(here[0], all, mods) && isInstalled(here[1], all, mods), "both installed");
 		check(!fs::exists(mods / ".downloads" / "base-any.zip") && !fs::exists(mods / ".unpacking-core"), "no leftovers");
 
 		fetched.clear();
@@ -278,18 +280,18 @@ target = Base Mod
 
 		const InstallResult notYet = install(all[2], all, mods, fetch);
 		check(!notYet.ok && notYet.message.find("Choose a Zip File") != std::string::npos, "Bull has no download yet: say how");
-		check(isInstalled(all[0], mods), "but Bug, which it could download, is in");
+		check(isInstalled(all[0], all, mods), "but Bug, which it could download, is in");
 
 		writeFile(root / "bull.zip", bullZip);
 		check(install(all[1], all, mods, fetch, root / "bull.zip").ok, "Bull from the zip given, without a checksum in the list");
-		check(isInstalled(all[1], mods) && readFile(mods / "Bull" / "Assets" / "libcore.dylib") == "core", "Bull installed alone");
+		check(isInstalled(all[1], all, mods) && readFile(mods / "Bull" / "Assets" / "libcore.dylib") == "core", "Bull installed alone");
 
 		const InstallResult both = install(all[2], all, mods, fetch);
 		check(both.ok, "Bug + Bull from the two installed folders");
 		check(readFile(mods / "Bug + Bull" / "Assets" / "bug.py") == "bug" && readFile(mods / "Bug + Bull" / "Assets" / "libcore.dylib") == "core", "both halves");
 		check(readFile(mods / "Bug + Bull" / "Assets" / "shared.xml") == "bull's", "the later part wins");
 		check(!fs::exists(mods / "Bug + Bull" / "Bug.ini") && fs::exists(mods / "Bug + Bull" / "Bug + Bull.ini"), "its own ini, not Bug's");
-		check(isInstalled(all[2], mods), "Bug + Bull installed"); check(fs::exists(mods / "Bug" / "Assets" / "bug.py"), "and the separate folders stay");
+		check(isInstalled(all[2], all, mods), "Bug + Bull installed"); check(fs::exists(mods / "Bug" / "Assets" / "bug.py"), "and the separate folders stay");
 
 		// installed again (a newer core, or over a broken copy): the player's settings stay, the rest is put back
 		check(readFile(mods / "Bug + Bull" / "UserSettings" / "a.ini") == "a", "the settings it comes with, at first");
@@ -330,6 +332,29 @@ target = Base Mod
 			check(install(all[mod == std::string("Bug") ? 0 : 2], all, mods, fetch).ok && mine(mod), "and the next try works");
 		}
 
+		// a release with a newer Bull: what has the old one says so until it is installed again
+		{
+			const std::string newer = makeZip({ { "Assets/libcore.dylib", "new core" } });
+			std::string listed = text;
+			const size_t at = listed.find("file = bull-test.zip\n");
+			listed.insert(at, "sha256 = " + Sha256::hex(newer.data(), newer.size()) + "\n");
+			const std::string releases = "https://example.org/releases";
+			listed.replace(listed.find(releases + "\n"), releases.size(), "https://example.org/bull.zip");
+			server["https://example.org/bull.zip"] = newer;
+			const auto now = parseManifest(listed);
+			check(installState(now[0], now, mods) == InstallState::Current, "Bug is as it was");
+			check(installState(now[1], now, mods) == InstallState::Old, "Bull is an old one");
+			check(installState(now[2], now, mods) == InstallState::Old, "and so is the one in Bug + Bull");
+			check(installState(now[2], now, root / "Nothing here") == InstallState::None, "not installed is not old");
+			check(install(now[1], now, mods, fetch).ok && installState(now[1], now, mods) == InstallState::Current, "the new Bull alone");
+			check(installState(now[2], now, mods) == InstallState::Old, "does not change Bug + Bull");
+			check(install(now[2], now, mods, fetch).ok && installState(now[2], now, mods) == InstallState::Current, "installed again: up to date");
+			check(readFile(mods / "Bug + Bull" / "Assets" / "libcore.dylib") == "new core" && mine("Bug + Bull"), "with the new core, the settings kept");
+			// (as beta.9 and older wrote it, without checksums: it may have any Bull)
+			writeFile(mods / "Bug + Bull" / kReceipt, "both\t1 + 2\t\n");
+			check(installState(now[2], now, mods) == InstallState::Old, "an old receipt: install it once more");
+		}
+
 		ModEntry summed = all[0];
 		check(!install(summed, all, root / "Other", fetch, root / "bull.zip").ok, "a zip that is not the listed file refused");
 
@@ -346,7 +371,7 @@ target = Base Mod
 		writeFile(root / "picked" / "bull-test.zip", bullZip);
 		const InstallResult byName = installZip(root / "picked" / "bull-test.zip", all, root / "Picked");
 		check(byName.ok && byName.folder.filename() == "Bull", "a known mod without a checksum, by its file name");
-		check(isInstalled(all[1], root / "Picked"), "and installed as that mod");
+		check(isInstalled(all[1], all, root / "Picked"), "and installed as that mod");
 		writeFile(root / "picked" / "notamod.zip", makeZip({ { "readme.txt", "r" } }));
 		check(!installZip(root / "picked" / "notamod.zip", all, root / "Picked").ok, "no Assets: not a mod");
 
