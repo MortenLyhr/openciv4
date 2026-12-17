@@ -252,6 +252,14 @@ namespace oc4::render
 				{
 					if (FT_New_Face(library, it->path().string().c_str(), i, &f) != 0)
 						continue;
+					// (Sylfaen in its regular style only, as Windows has it: the game's folder holds a bold and an
+					// italic of its own too, sylfaenb.ttf and sylfaeni.ttf, and the original does not draw with
+					// them: its bold text has the regular's widths and 1 px, CyInterface.determineWidth in Wine)
+					if (f->family_name && (f->style_flags & (FT_STYLE_FLAG_BOLD | FT_STYLE_FLAG_ITALIC)) && lower(widenAscii(f->family_name)) == L"sylfaen")
+					{
+						FT_Done_Face(f);
+						continue;
+					}
 					if (f->family_name)
 						files.emplace(lower(widenAscii(f->family_name)),
 							File{ it->path(), i, (f->style_flags & FT_STYLE_FLAG_BOLD) != 0, (f->style_flags & FT_STYLE_FLAG_ITALIC) != 0 });
@@ -332,17 +340,15 @@ namespace oc4::render
 			const FT_UInt index = FT_Get_Char_Index(f.face, FT_ULong(c));
 			if (index == 0)
 				return false;
-			g = { face, uint16_t(index), advance(f, index, c) };
+			g = { face, uint16_t(index), advance(f, index), f.emboldened };
 			return true;
 		}
 
-		float advance(const Face& f, FT_UInt index, char32_t c)
+		float advance(const Face& f, FT_UInt index)
 		{
 			FT_Fixed a = 0;
 			FT_Get_Advance(f.face, index, FT_LOAD_NO_SCALE, &a);
-			// (as DirectWrite simulates bold: each glyph but the blank ones an em / 50 wider)
-			const bool blank = c == U' ' || c == 0xA0 || c == 0x3000 || c == U'\t';
-			return float(a) / f.unitsPerEm + (f.emboldened && !blank ? 0.02f : 0.0f);
+			return float(a) / f.unitsPerEm;
 		}
 	};
 
@@ -402,7 +408,7 @@ namespace oc4::render
 				if ((found = m->find(f, c, g)))
 					break;
 			if (!found)
-				g = { face, 0, m->advance(m->faces[size_t(face)], 0, c) };
+				g = { face, 0, m->advance(m->faces[size_t(face)], 0), m->faces[size_t(face)].emboldened };
 		}
 		return m->faces[size_t(face)].glyphs[c] = g;
 	}

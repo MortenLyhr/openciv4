@@ -2243,21 +2243,20 @@ float4 PSWater(WaterOut i) : SV_Target
 		void updateMinimap()
 		{
 			seen = computeSeen();
-			paintMinimap(minimapPixels, 0.45f, 0.25f, true);
+			paintMinimap(minimapPixels, kMinimapAlpha, true);
 			++minimapVersion;
 		}
 
-		// The map at a pixel per plot, north up (BGRA8): the terrain, the owners' colours over
-		// it (that much on land, on water), the cities white; black what the active team has
-		// not seen, with the fog of war on.
-		void paintMinimap(std::vector<uint8_t>& pixels, float ownedLand, float ownedWater, bool cities, bool wholeMap = false) const
+		// What lies over the minimap's ground, at a pixel per plot, north up (BGRA8, the colours times
+		// their alpha): the owners' colours, the cities white; black what the active team has not
+		// seen, with the fog of war on. The ground under it is drawn (drawMinimapGround).
+		void paintMinimap(std::vector<uint8_t>& pixels, float owned, bool cities, bool wholeMap = false) const
 		{
 			const bool fog = this->fog && !wholeMap;
 			const int W = map.width, H = map.height;
-			std::vector<uint8_t>& minimapPixels = pixels;
-			minimapPixels.assign(size_t(W) * H * 4, 0);
-			for (size_t i = 3; i < minimapPixels.size(); i += 4)
-				minimapPixels[i] = 255; // (black where it was moved off the map)
+			pixels.assign(size_t(W) * H * 4, 0);
+			for (size_t i = 3; i < pixels.size(); i += 4)
+				pixels[i] = 255; // (black where it was moved off the map)
 			// (turned so that the start is in the middle, until the map is centred; not the whole map's)
 			const auto [sx, sy] = wholeMap ? std::pair{ 0, 0 } : shift();
 			// A plot the active team sees with a unit on it takes the colour of whose the unit looks to
@@ -2273,45 +2272,35 @@ float4 PSWater(WaterOut i) : SV_Target
 					if (u.x >= 0 && u.x < W && u.y >= 0 && u.y < H && (!fog || map.plots[size_t(u.x) + size_t(u.y) * W].visible))
 						unitOwner[size_t(u.x) + size_t(u.y) * W] = u.shownOwner >= 0 ? u.shownOwner : u.owner;
 			}
+			const auto put = [&](int x, int y, Color c, float alpha) {
+				const int ox = map.wrapX ? ((x - sx) % W + W) % W : x - sx, oy = map.wrapY ? ((y - sy) % H + H) % H : y - sy;
+				if (ox < 0 || ox >= W || oy < 0 || oy >= H)
+					return;
+				uint8_t* px = &pixels[(size_t(H - 1 - oy) * W + ox) * 4];
+				px[0] = uint8_t(std::clamp(c.b * alpha, 0.0f, 1.0f) * 255);
+				px[1] = uint8_t(std::clamp(c.g * alpha, 0.0f, 1.0f) * 255);
+				px[2] = uint8_t(std::clamp(c.r * alpha, 0.0f, 1.0f) * 255);
+				px[3] = uint8_t(std::clamp(alpha, 0.0f, 1.0f) * 255);
+			};
 			for (int y = 0; y < H; ++y)
 				for (int x = 0; x < W; ++x)
 				{
 					const PlotView& p = map.plots[size_t(x) + size_t(y) * W];
-					const int ox = map.wrapX ? ((x - sx) % W + W) % W : x - sx, oy = map.wrapY ? ((y - sy) % H + H) % H : y - sy;
-					if (ox < 0 || ox >= W || oy < 0 || oy >= H)
-						continue;
-					uint8_t* px = &minimapPixels[(size_t(H - 1 - oy) * W + ox) * 4];
-					uint32_t c = p.terrain >= 0 && size_t(p.terrain) < terrainColors.size() ? terrainColors[size_t(p.terrain)] : 0xFF808080;
-					float b = float(c & 255) / 255, g = float((c >> 8) & 255) / 255, r = float((c >> 16) & 255) / 255;
-					if (p.peak)
-						r = g = b = 0.75f;
-					else if (p.hills)
-						r *= 0.8f, g *= 0.8f, b *= 0.8f;
 					const int owner = !unitOwner.empty() && unitOwner[size_t(x) + size_t(y) * W] >= 0 ? unitOwner[size_t(x) + size_t(y) * W] : p.owner;
-					if (owner >= 0 && size_t(owner) < map.players.size())
-					{
-						const Color& o = map.players[size_t(owner)].primary;
-						const float k = p.water ? ownedWater : ownedLand;
-						r += (o.r - r) * k, g += (o.g - g) * k, b += (o.b - b) * k;
-					}
 					if (fog && !p.revealed)
-						r = g = b = 0;
-					px[0] = uint8_t(std::clamp(b, 0.0f, 1.0f) * 255);
-					px[1] = uint8_t(std::clamp(g, 0.0f, 1.0f) * 255);
-					px[2] = uint8_t(std::clamp(r, 0.0f, 1.0f) * 255);
-					px[3] = 255;
+						put(x, y, { 0, 0, 0 }, 1);
+					else if (owner >= 0 && size_t(owner) < map.players.size())
+						put(x, y, map.players[size_t(owner)].primary, owned);
+					else
+						put(x, y, { 0, 0, 0 }, 0);
 				}
 			for (const CityView& c : map.cities)
-			{
-				if (!cities || (fog && !map.plots[size_t(c.x) + size_t(c.y) * W].revealed))
-					continue;
-				const int ox = map.wrapX ? ((c.x - sx) % W + W) % W : c.x - sx, oy = map.wrapY ? ((c.y - sy) % H + H) % H : c.y - sy;
-				if (ox < 0 || ox >= W || oy < 0 || oy >= H)
-					continue;
-				uint8_t* px = &minimapPixels[(size_t(H - 1 - oy) * W + ox) * 4];
-				px[0] = px[1] = px[2] = 255;
-			}
+				if (cities && (!fog || map.plots[size_t(c.x) + size_t(c.y) * W].revealed))
+					put(c.x, c.y, { 1, 1, 1 }, owned);
 		}
+
+		// (CvPlot::updateMinimapColor's, CvPlot.cpp: STANDARD_MINIMAP_ALPHA, the cities' white too)
+		static constexpr float kMinimapAlpha = 0.6f;
 
 		void updatePlots()
 		{
@@ -5930,6 +5919,47 @@ float4 PSWater(WaterOut i) : SV_Target
 		m->showEffects = effects;
 	}
 
+	void MapView::drawMinimapGround()
+	{
+		if (!m->hasMap)
+			return;
+		const Options kept = options;
+		const bool fog = m->fog;
+		options = {};
+		options.borders = options.improvements = options.cities = options.units = options.banners = options.flags = options.healthBars = options.effects = false;
+		options.frozen = true;
+		m->fog = false;
+		drawScene(true);
+		options = kept;
+		m->fog = fog;
+	}
+
+	Camera MapView::minimapCamera(bool whole) const
+	{
+		const auto [sx, sy] = whole ? std::pair{ 0, 0 } : m->shift();
+		const float w = m->worldW(), h = m->worldH();
+		Camera c;
+		c.target = { w / 2 + float(sx) * m->S(), h / 2 + float(sy) * m->S(), 0 };
+		c.yaw = -std::numbers::pi_v<float> / 2;
+		c.pitch = std::numbers::pi_v<float> / 2;
+		// (from so high that the hills stand straight)
+		c.distance = 8 * h;
+		c.fovY = 2 * std::atan(0.5f * h / c.distance);
+		return c;
+	}
+
+	uint64_t MapView::minimapGroundKey(bool whole) const
+	{
+		const auto [sx, sy] = whole ? std::pair{ 0, 0 } : m->shift();
+		uint64_t k = 1469598103934665603ull;
+		const auto add = [&](uint64_t v) { k = (k ^ v) * 1099511628211ull; };
+		add(uint64_t(m->map.width)), add(uint64_t(m->map.height)), add(uint64_t(uint32_t(sx))), add(uint64_t(uint32_t(sy)));
+		for (const PlotView& p : m->map.plots)
+			add(uint64_t(uint32_t(p.terrain)) << 32 ^ uint64_t(uint32_t(p.feature)) << 8 ^ uint64_t((p.water ? 1 : 0) | (p.hills ? 2 : 0) | (p.peak ? 4 : 0) |
+				(p.riverSouth ? 8 : 0) | (p.riverEast ? 16 : 0)));
+		return k;
+	}
+
 	void MapView::drawScene(bool inset)
 	{
 		if (!m->hasMap)
@@ -6041,7 +6071,7 @@ float4 PSWater(WaterOut i) : SV_Target
 	{
 		std::vector<uint8_t> pixels;
 		if (m->hasMap)
-			m->paintMinimap(pixels, alpha, alpha * 0.55f, false, wholeMap);
+			m->paintMinimap(pixels, alpha, false, wholeMap);
 		return pixels;
 	}
 

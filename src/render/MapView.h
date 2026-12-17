@@ -73,8 +73,16 @@ namespace oc4::render
 		// The cities' banners and the units' flags, after endFrame.
 		void drawOverlay(Overlay& overlay);
 
-		// The map at one pixel per plot, north up (BGRA8): terrain, owners, cities; `version`
-		// changes with it.
+		// The minimap's ground, between Renderer::beginInset (with that camera) and endInset: the
+		// whole map from straight above, the land, the sea and its features, nothing hidden (the
+		// owners' colours, the cities and what is not seen yet lie over it, minimap()). It changes
+		// with its key. whole: not turned as the main interface's minimap is.
+		void drawMinimapGround();
+		Camera minimapCamera(bool whole) const;
+		uint64_t minimapGroundKey(bool whole) const;
+
+		// What lies over the minimap's ground at one pixel per plot, north up (BGRA8, the colours
+		// times their alpha): owners, cities, black where not seen; `version` changes with it.
 		const std::vector<uint8_t>& minimap(uint64_t& version) const;
 		// The plots the minimap is moved by until the team's map is centred (MapSnapshot::minimapCentered):
 		// its column x shows plot column x + first, its row y plot row y + second (around the map where it wraps).

@@ -11,6 +11,23 @@ namespace oc4::render
 	{
 		bool hardBreak(char32_t c) { return c == U'\n' || c == U'\r' || c == 0x2028 || c == 0x2029 || c == 0x85; }
 		bool space(char32_t c) { return c == U' ' || c == U'\t' || c == 0x3000; }
+		// A glyph's width at a size. At a whole size in whole pixels, as the original's text has it: the
+		// font's width rounded, and 1 px more for a bold made from a regular face, a space too. (Its
+		// CyInterface.determineWidth in Wine gives exactly that for 51 texts of 51, at 12, 14, 16 and
+		// 22 px, bold and not: tests/game_fonts_test.cpp.) At another size unrounded, a bold an em / 50
+		// wider, as DirectWrite simulates it.
+		float widthAt(const Fonts::Glyph& g, char32_t c, float size)
+		{
+			const float pixels = std::round(size);
+			if (std::abs(size - pixels) < 0.01f)
+			{
+				// (through 64ths of a pixel, as FreeType scales)
+				const int parts = int(std::floor(g.advance * pixels * 64 + 0.5f));
+				return float((parts + 32) >> 6) + (g.widened ? 1.0f : 0.0f);
+			}
+			const bool blank = c == U' ' || c == 0xA0 || c == 0x3000 || c == U'\t';
+			return (g.advance + (g.widened && !blank ? 0.02f : 0.0f)) * size;
+		}
 		bool ideograph(char32_t c) { return (c >= 0x2E80 && c <= 0x9FFF) || (c >= 0xAC00 && c <= 0xD7AF) || (c >= 0xF900 && c <= 0xFAFF); }
 
 		struct Item
@@ -72,7 +89,7 @@ namespace oc4::render
 			{
 				it.picture = int(picture - inlines.begin());
 				it.advance = picture->width;
-				it.ascent = picture->height * 0.82f, it.descent = picture->height * 0.18f;
+				it.ascent = picture->height * picture->rise, it.descent = picture->height * (1 - picture->rise);
 			}
 			else
 			{
@@ -80,7 +97,7 @@ namespace oc4::render
 				if (!hardBreak(it.c) && it.c != U'\t')
 				{
 					it.glyph = fonts.glyph(face, it.c);
-					it.advance = it.glyph.advance * it.style->size;
+					it.advance = widthAt(it.glyph, it.c, it.style->size);
 					if (it.glyph.face != face)
 					{
 						const float underline = it.underlinePosition, thickness = it.underlineThickness;
@@ -100,7 +117,9 @@ namespace oc4::render
 		const auto advanceAt = [](const Item& it, float x) {
 			if (it.c != U'\t' || it.picture >= 0)
 				return it.advance;
-			const float stop = 4 * it.style->size;
+			// (the theme's TabSize, 8, in spaces, a quarter of the size each: 32 at 16 px, as the
+			// Civilopedia's paragraphs start in Wine)
+			const float stop = 8 * std::round(it.style->size / 4);
 			return (std::floor(x / stop + 1e-4f) + 1) * stop - x;
 		};
 		float top = 0;
@@ -124,7 +143,7 @@ namespace oc4::render
 					continue;
 				const float advance = advanceAt(it, x);
 				if (it.picture >= 0)
-					out.pictures.push_back({ size_t(it.picture), x, baseline - inlines[size_t(it.picture)].height * 0.82f });
+					out.pictures.push_back({ size_t(it.picture), x, baseline - inlines[size_t(it.picture)].height * inlines[size_t(it.picture)].rise });
 				else if (!space(it.c))
 					out.glyphs.push_back({ it.glyph.face, it.glyph.index, x, baseline, it.style->size, it.style->rgba });
 				if (it.style->underline)
@@ -157,7 +176,9 @@ namespace oc4::render
 				if (ideograph(it.c) && j > from)
 					breakAt = j;
 				const float advance = advanceAt(it, x);
-				if (!space(it.c) && j > from && x + advance > maxWidth + 0.01f)
+				// (DirectWrite allows nothing over the width, as tried on Windows; the 0.001 is only for the
+				// rounding of a width the caller has worked out from the text's own)
+				if (!space(it.c) && j > from && x + advance > maxWidth + 0.001f)
 				{
 					next = breakAt > from ? breakAt : j;
 					break;

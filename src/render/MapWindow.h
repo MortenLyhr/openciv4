@@ -174,6 +174,11 @@ namespace oc4::render
 				std::string text; // UTF-8, lines (an edit box: what it starts with)
 				std::string icon; // a DDS, or ",<file>,<atlas>,<column>,<row>" (64 pixel cells)
 				int group = 0;    // radio buttons and checkboxes
+				enum class Control : uint8_t
+				{
+					Radio, PullDown, ListBox
+				};
+				Control control = Control::Radio; // what a radio item is one of: a pull down's or list box's entry
 				bool checked = false;
 				float width = 0, height = 0; // a picture: the size it is asked at (0: its own)
 				bool centred = false;        // a button: its text centred on it
@@ -403,6 +408,7 @@ namespace oc4::render
 			int item = -1; // -1: on the screens but on none of their widgets
 			bool right = false, shift = false, ctrl = false, alt = false;
 			int x = -1, y = -1; // where the mouse was (a slider's: where it is set to)
+			bool held = false;  // (the mouse moved with the button held since it was pressed: a slider's)
 			// A scroll bar held: its grip dragged to barTo (how far along what it scrolls, as a part
 			// of all that it holds; -1 not dragged), or a step of a line (barStep +-1, its arrows) or
 			// a page (+-2, its shaft).
@@ -423,7 +429,9 @@ namespace oc4::render
 		int textHeight(const std::string& markup, int width, int font) const;
 		// A table style's row (the theme's): its least height, and the room above and below a
 		// cell's content.
-		std::array<float, 4> tableRow(const std::string& style) const;
+		std::array<float, 8> tableRow(const std::string& style) const;
+		// How much lower than its place a panel without a title is drawn, as the theme has it.
+		std::array<float, 6> panelLayout(const std::string& style) const; // (how much lower without a title; its margins; its title dark)
 		// The interactive item under the mouse, -1 none.
 		int uiHovered() const;
 		// As if the mouse rested on that item (a scripted game's look at its help).

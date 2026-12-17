@@ -1,5 +1,6 @@
-// The text layout against DirectWrite's own (the layout the overlay drew with before): widths,
-// and, from its GDI-compatible layout (whole pixels, as Windows gives them), heights and the
+// The text layout against DirectWrite's own (the layout the overlay drew with before): widths and
+// lines, a quarter pixel off the game's sizes (at whole ones a glyph is whole pixels wide, as in the
+// original: game_fonts_test.cpp has those), and, from its GDI-compatible layout (whole pixels, as Windows gives them), heights and the
 // lines' baselines of the game's kinds of text.
 
 #include "render/TextLayout.h"
@@ -33,8 +34,7 @@ namespace
 	{
 		float width = 0, height = 0;
 		std::vector<float> baselines;
-		size_t lines = 0;      // (as DirectWrite's own layout breaks them)
-		bool sameLines = true; // (the GDI-compatible layout, with its rounded widths, breaks them the same)
+		size_t lines = 0; // (as DirectWrite's own layout breaks them)
 	};
 
 	Reference reference(IDWriteFactory* factory, const Case& c)
@@ -42,6 +42,8 @@ namespace
 		ComPtr<IDWriteTextFormat> format;
 		factory->CreateTextFormat(c.family.c_str(), nullptr, c.bold ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
 			DWRITE_FONT_STRETCH_NORMAL, c.size, L"", &format);
+		// (a tab as wide as the game's: the theme's TabSize, 8 spaces of a quarter of the size, TextLayout.cpp)
+		format->SetIncrementalTabStop(8 * std::round(c.size / 4));
 		// (the widths from DirectWrite's own layout; the lines' heights and baselines from its
 		// GDI-compatible one, in whole pixels as Windows' text metrics give them to the original's
 		// interface: Sylfaen 16 px is 17 + 5 = 22 a line, as measured in the original)
@@ -66,7 +68,6 @@ namespace
 		layout->GetMetrics(&lined);
 		Reference r{ metrics.widthIncludingTrailingWhitespace, lined.height };
 		r.lines = metrics.lineCount;
-		r.sameLines = lined.lineCount == metrics.lineCount;
 		UINT32 count = 0;
 		layout->GetLineMetrics(nullptr, 0, &count);
 		std::vector<DWRITE_LINE_METRICS> lines(count);
@@ -112,33 +113,44 @@ int main()
 	int failures = 0;
 	for (const Case& c : cases)
 	{
-		const Reference want = reference(factory.Get(), c);
-		std::vector<TextSpan> spans{ { 0, c.text.size(), TextStyle{ c.size, c.bold } } };
-		if (c.length)
-		{
-			const TextStyle base{ c.size, c.bold }, other{ c.otherSize, c.otherBold, c.otherItalic };
-			spans = { { 0, c.start, base }, { c.start, c.length, other }, { c.start + c.length, c.text.size() - c.start - c.length, base } };
-			if (c.start == 0)
-				spans.erase(spans.begin());
-		}
-		const LaidText got = layOut(fonts, c.family, c.text, spans, {}, c.maxWidth);
-		std::vector<float> baselines;
-		for (const auto& g : got.glyphs)
-			if (baselines.empty() || g.baseline != baselines.back())
-				baselines.push_back(g.baseline);
+		const auto laid = [&](const Case& c) {
+			std::vector<TextSpan> spans{ { 0, c.text.size(), TextStyle{ c.size, c.bold } } };
+			if (c.length)
+			{
+				const TextStyle base{ c.size, c.bold }, other{ c.otherSize, c.otherBold, c.otherItalic };
+				spans = { { 0, c.start, base }, { c.start, c.length, other }, { c.start + c.length, c.text.size() - c.start - c.length, base } };
+				if (c.start == 0)
+					spans.erase(spans.begin());
+			}
+			return layOut(fonts, c.family, c.text, spans, {}, c.maxWidth);
+		};
+		const auto linesOf = [](const LaidText& t) {
+			std::vector<float> baselines;
+			for (const auto& g : t.glyphs)
+				if (baselines.empty() || g.baseline != baselines.back())
+					baselines.push_back(g.baseline);
+			return baselines;
+		};
+		Case between = c;
+		between.size += 0.25f;
+		between.otherSize += 0.25f;
+		const Reference wantBetween = reference(factory.Get(), between), want = reference(factory.Get(), c);
+		const LaidText gotBetween = laid(between), got = laid(c);
+		const std::vector<float> baselines = linesOf(got);
+		const size_t lines = linesOf(gotBetween).size();
+		const size_t visibleLines = wantBetween.lines - (c.text.ends_with(L"\n") ? 1 : 0);
+		const bool widthOk = std::abs(gotBetween.width - wantBetween.width) < 0.6f && (lines == visibleLines || lines == 0);
 		// (the height and every line's baseline where the GDI-compatible layout has the same lines; else the first)
-		const bool ok = std::abs(got.width - want.width) < 0.6f && (!want.sameLines || std::abs(got.height - want.height) < 0.6f) &&
-			(baselines.empty() || std::abs(baselines[0] - want.baselines[0]) < 0.6f);
-		bool linesOk = true;
-		for (size_t k = 0; want.sameLines && k < baselines.size() && k < want.baselines.size(); ++k)
+		const size_t lineBreaks = want.baselines.size() - (c.text.ends_with(L"\n") ? 1 : 0);
+		const bool sameLines = baselines.size() == lineBreaks;
+		bool linesOk = (!sameLines || std::abs(got.height - want.height) < 0.6f) && (baselines.empty() || std::abs(baselines[0] - want.baselines[0]) < 0.6f);
+		for (size_t k = 0; sameLines && k < baselines.size(); ++k)
 			linesOk &= std::abs(baselines[k] - want.baselines[k]) < 0.6f;
-		const size_t visibleLines = want.lines - (c.text.ends_with(L"\n") ? 1 : 0);
-		linesOk &= baselines.size() == visibleLines || baselines.empty();
-		if (!ok || !linesOk)
+		if (!widthOk || !linesOk)
 		{
 			++failures;
 			std::printf("FAIL %ls %g%s w%g: width %.2f (want %.2f), height %.2f (want %.2f), %zu lines (want %zu), first baseline %.2f (want %.2f)\n",
-				c.family.c_str(), c.size, c.bold ? " bold" : "", c.maxWidth, got.width, want.width, got.height, want.height, baselines.size(), visibleLines,
+				c.family.c_str(), c.size, c.bold ? " bold" : "", c.maxWidth, gotBetween.width, wantBetween.width, got.height, want.height, lines, visibleLines,
 				baselines.empty() ? 0.0f : baselines[0], want.baselines[0]);
 		}
 	}

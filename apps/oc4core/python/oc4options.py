@@ -1038,14 +1038,14 @@ _volumeAccessors()
 # ---------------------------------------------------------------- the tab control
 
 class _Node(object):
-	__slots__ = ('id', 'kind', 'name', 'children', 'text', 'value', 'items', 'callback', 'flags', 'style', 'minimum', 'maximum', 'tip', 'disabled', 'offset', 'inside', 'width')
+	__slots__ = ('id', 'kind', 'name', 'children', 'text', 'value', 'items', 'callback', 'flags', 'style', 'minimum', 'maximum', 'tip', 'disabled', 'offset', 'inside', 'width', 'tight', 'over')
 
 	def __init__(self, id, kind, name):
 		self.id, self.kind, self.name = id, kind, name
 		self.children, self.text, self.value, self.items, self.callback = [], u'', 0, (), None
 		self.flags, self.style, self.minimum, self.maximum, self.tip = set(), '', 0, 0, u''
-		self.disabled = False
-		self.offset, self.inside, self.width = 0, False, None # (a scroll panel: how far it is scrolled; being laid out inside)
+		self.disabled = self.tight = False
+		self.offset, self.inside, self.width, self.over = 0, False, None, 0 # (a scroll panel: how far it is scrolled; being laid out inside)
 
 
 _state = {'ctrl': None, 'dirty': False, 'scrolling': 0}
@@ -1081,7 +1081,10 @@ class CyGTabCtrl(object):
 		self._tab = 0
 		self._next = 1
 		self._shown = True
+		self._modal = False
 		self._size = (W, H)
+		self._rect = None  # (where it was dragged to, else in the middle)
+		self._first = 0    # (the first tab shown, when they do not all fit)
 		self._close = None # (the node its title bar's x button stands for, if it has one)
 		_state['ctrl'] = self
 		_schedule()
@@ -1092,15 +1095,16 @@ class CyGTabCtrl(object):
 		return lambda *args, **kwargs: None
 
 	# the window
-	def setModal(self, i): pass
+	def setModal(self, i):
+		self._modal = bool(i)
+		_schedule()
 	def setSize(self, w, h):
 		# (the window's size: the game's options 800 x 600, BUG's 950 x 715 for its 14 tabs)
 		self._size = (max(400, int(w)), max(300, int(h)))
+		self._rect = None
 		_schedule()
 	def setControlsExpanding(self, b):
-		# (off: a pull down or a button as wide as it needs, not its box's width; the World
-		# Builder's diplomacy window, seen so in Wine)
-		self._narrow = not b
+		pass
 	def setColumnLength(self, i): pass
 	def destroy(self):
 		self._shown = False
@@ -1406,6 +1410,11 @@ _NETWORK = ('BroadbandSelection', 'ModemSelection')
 _NETWORK_TIP = (u'OpenCiv4 has no multiplayer games, so there is no connection to set the speed of: '
 	u'this choice (the original\'s CivilizationIV.ini Bandwidth) does nothing here.')
 _GREY = u'<color=150,150,150>'
+_SEPARATOR = '@GFC_Control_StandardSeparator_Style|GFC_CtrlTheme_Bitmap_Control_Separator_Skin_%s_Default'
+# (a panel of no style of its own is only its border, GFC_Control_DefaultPanel_Style's)
+_PANEL = '@GFC_Control_StandardBorder_Style|GFC_CtrlTheme_Bitmap_Control_Border_Skin_Full_Default'
+# (the page under the tabs, as oc4wb's: the theme's FrameMargin 8 and FrameExtent 1 over it)
+_TAB_FRAME = '@GFC_CtrlTheme_Bitmap_Control_Tab_SkinStyle_Top_Begin_BaseLevel_Single|GFC_CtrlTheme_Bitmap_Control_Tab_Skin_Frame_Default'
 
 
 def _schedule():
@@ -1419,19 +1428,24 @@ def _screen():
 
 # ---------------------------------------------------------------- laying it out
 
-# The boxes laid out as the original's GFC does it, measured on its options screen: a control's
-# default height is 31 (the theme's GFC_Control_Size Default, GSize(64, 31)), so a check box's row is
-# 28 and the gap 3; a box's children are as wide as they need, and what is left goes to those that
-# expand (LAYOUT_SIZE_HEXPANDING) or, in a column, to its spacers (the Language row at the panel's
-# foot); a row with LAYOUT_HCENTER is centred (Restore Defaults and Exit).
-_ROW = {'label': 28, 'checkbox': 28, 'radio': 28, 'dropdown': 28, 'button': 31, 'edit': 26, 'hslider': 28, 'hsep': 10,
-	'spacer': 8, 'image': 4, 'vsep': 0}
-_GAP = 3
-_PAD = 8
-_SCROLL_PAD = 4 # (a scroll panel's inside, left and right)
+# The boxes laid out as the original's GFC does it, measured in Wine on test windows of one control to a
+# framed panel (docs/NEXT.md, 2026-12-17): a control is the theme's default 31 high (GSize(64, 31)), a label
+# without CF_LABEL_DEFAULTSIZE as high as its text, a separator 2 (HThickness, VThickness). Between a box's
+# children the theme's 8 (Layout Size_VSpacing, Size_HSpacing), nothing with LAYOUT_SPACING_NONE or in a box
+# that stands in a scroll panel with no panel between. A framed panel's inside is 10 in (its line 2, its
+# margin 8), the tan one's 8. A box's children are as wide as they need, and what is left goes to those that
+# expand (LAYOUT_SIZE_HEXPANDING); a row with LAYOUT_HCENTER is centred (Restore Defaults and Exit).
+_ROW, _LABEL, _LINE = 31, 22, 2
+_GAP = 8
+_PAD, _FRAMED = 8, 10
+_SLIDER = (143, 28)
+_SLIDER_LEAST = 60 # (one that takes the height left over: the volumes', 94 high in Wine as they share the page)
+_IMAGE = {'SoundBlasterLogo': (256, 128)} # (an attached picture is as large as its file)
+_EDIT_WIDTH = 185
 _FONT = u'<font=3>' # (the controls' text: the theme's SF_CtrlTheme_Civ4_Control_Font_Size3_Normal, 16 px)
 _BOX = 20 # (a check box's picture; its mark is 14 across inside it)
-_BOX_TEXT = 24 # (from the box's left to its text's)
+_OVER = 16 # (a scrolled panel's bar over its right edge)
+_BOX_TEXT = 30 # (from the control's left to its text's, and 4 after it)
 
 
 def _width(text):
@@ -1442,109 +1456,122 @@ def _width(text):
 
 
 def _pad(n):
-	"""A box's inside: a panel's 8 all round, a scroll panel's 4 at the sides."""
+	"""How far in a box's inside is."""
 	if n.kind == 'panel':
-		return _PAD, _PAD
-	if n.kind == 'scroll':
-		return _SCROLL_PAD, 0
-	return 0, 0
+		return _PAD if n.style else _FRAMED
+	return 0
+
+
+def _gap(n):
+	return 0 if n.tight or 'LAYOUT_SPACING_NONE' in n.flags else _GAP
 
 
 def _hgrow(n):
-	return 'LAYOUT_SIZE_HEXPANDING' in n.flags or 'LAYOUT_SIZE_HPREFERREDEXPANDING' in n.flags or 'LAYOUT_SIZE_HFIXEDEXPANDING' in n.flags
+	"""(it takes of what is left over, or something in it does: BUG's tabs, whose columns are of
+	LAYOUT_SIZE_HMIN and still fill the page where they hold an edit box, seen in Wine)"""
+	return 'LAYOUT_SIZE_HEXPANDING' in n.flags or 'LAYOUT_SIZE_HPREFERREDEXPANDING' in n.flags or 'LAYOUT_SIZE_HFIXEDEXPANDING' in n.flags or \
+		any(_hgrow(c) for c in n.children)
 
 
 def _vgrow(n):
 	return 'LAYOUT_SIZE_VEXPANDING' in n.flags or 'LAYOUT_SIZE_VPREFERREDEXPANDING' in n.flags
 
 
+def _tighten(n):
+	"""Marks the boxes that stand in a scroll panel, and the boxes in them, until a panel."""
+	for c in n.children:
+		# (a box that asks for its own spacing, the Other tab's columns, has it: seen in Wine)
+		c.tight = c.kind in ('vbox', 'hbox') and (n.kind == 'scroll' or n.tight) and 'LAYOUT_SPACING_INNERFORM' not in c.flags
+		_tighten(c)
+
+
+def _shown(n):
+	"""(a spacer takes room only in a row)"""
+	return [c for c in n.children if c.kind != 'spacer' or n.kind == 'hbox']
+
+
 def _natural(n):
-	"""How wide a control is of itself (None: as wide as it is given)."""
+	"""How wide a control is of itself."""
 	k = n.kind
 	if k == 'label':
-		return _width(n.text) + 8
+		return _width(n.text)
 	if k in ('checkbox', 'radio'):
-		return _BOX_TEXT + _width(n.text) + 8
+		return _BOX_TEXT + _width(n.text) + 4
 	if k == 'button':
-		return max(59, _width(n.text) + 20)
+		return max(64, _width(n.text) + 20)
 	if k == 'dropdown':
-		return max([_width(i) for i in n.items] or [40]) + 36
-	if k in ('spacer', 'vsep'):
-		return 12
-	if k == 'edit' and 'OC4_DIGITS' in n.flags:
-		return 64
+		return max([_width(i) for i in n.items] or [40]) + 45
+	if k == 'spacer':
+		return 8
+	if k == 'vsep':
+		return _LINE
+	if k == 'edit':
+		return 64 if 'OC4_DIGITS' in n.flags else _EDIT_WIDTH
 	if k == 'hslider':
-		return getattr(n, 'width', None) or 210 # (the original's voice volume sliders)
-	if k in ('vbox', 'scroll', 'panel'):
-		widths = [_natural(c) for c in n.children]
-		if None in widths:
-			return None
-		return max(widths or [0]) + 2 * _pad(n)[0]
+		return getattr(n, 'width', None) or _SLIDER[0]
+	if k == 'vslider':
+		return _SLIDER[1]
+	if k == 'image':
+		return _IMAGE.get(n.name, (0, 0))[0]
+	if k == 'hsep':
+		return 0
+	widths = [_natural(c) for c in _shown(n)]
+	if k == 'panel' and not widths:
+		return 2 * _LINE
 	if k == 'hbox':
-		widths = [_natural(c) for c in n.children]
-		if None in widths:
-			return None
-		return sum(widths) + _GAP * max(0, len(widths) - 1)
-	return None
+		return sum(widths) + _gap(n) * max(0, len(widths) - 1)
+	return max(widths or [0]) + 2 * _pad(n)
 
 
 def _height(n, w):
 	k = n.kind
-	if k in _ROW:
-		return _ROW[k]
+	if k == 'label':
+		return _ROW if 'CF_LABEL_DEFAULTSIZE' in n.flags else _LABEL
+	if k == 'hsep':
+		return _LINE
+	if k == 'image':
+		return _IMAGE.get(n.name, (0, 0))[1]
+	if k in ('spacer', 'vsep'):
+		return 0
 	if k == 'vslider':
-		return 92 # (the original's volume sliders' height)
+		return _SLIDER_LEAST if _vgrow(n) else _SLIDER[0]
+	if k == 'hslider':
+		return _SLIDER[1]
+	if k in ('checkbox', 'radio', 'dropdown', 'button', 'edit'):
+		return _ROW
 	if k == 'hbox':
 		start, widths = _shares(n, w)
-		return max([_height(c, cw) for c, cw in zip(n.children, widths)] or [0])
+		return max([_height(c, cw) for c, cw in zip(_shown(n), widths)] or [0])
 	if k == 'panel' and not n.children:
 		return 0 # (an empty one: the resolution's screen picture, none here)
 	if k == 'scroll' and not n.inside and not _state['scrolling']:
 		# (a scroll panel: as high as its box is given, what it holds scrolls in it; one inside
 		# another, the Audio tab's volume sliders in its panel, as high as what it holds)
 		return 0
-	px, py = _pad(n)
-	inner = w - 2 * px
-	h = sum(_height(c, inner) for c in n.children) + _GAP * max(0, len(n.children) - 1)
-	return h + 2 * py
+	inner = w - 2 * _pad(n)
+	shown = _shown(n)
+	return sum(_height(c, inner) for c in shown) + _gap(n) * max(0, len(shown) - 1) + 2 * _pad(n)
 
 
 def _shares(n, w):
 	"""Where an horizontal box's children start (from its left) and their widths: each as wide
 	as it needs, the rest shared by those that expand, else the row centred (LAYOUT_HCENTER) or
-	left as it is; when one has no width of its own, separators and spacers narrow, labels of their
-	default size (CF_LABEL_DEFAULTSIZE) as wide as their text (up to half the box), the rest alike."""
-	gaps = _GAP * max(0, len(n.children) - 1)
-	natural = [_natural(c) for c in n.children]
-	if n.children and None not in natural:
-		extra = max(0, w - sum(natural) - gaps)
-		grow = [i for i, c in enumerate(n.children) if _hgrow(c)]
-		if grow:
-			for i in grow:
-				natural[i] += extra / len(grow)
-			return 0, natural
-		return (extra / 2 if 'LAYOUT_HCENTER' in n.flags else 0), natural
-	fixed = dict((c.id, 12) for c in n.children if c.kind in ('vsep', 'spacer'))
-	if 'LAYOUT_SIZE_HPREFERREDEXPANDING' in n.flags:
-		# (a row at its preferred size: who knows their width keep it, the rest share what is left;
-		# the Audio tab's voice column, the speakers and music the rest)
-		for c, nat in zip(n.children, natural):
-			if nat is not None and c.kind not in ('vsep', 'spacer'):
-				fixed[c.id] = nat
-	if any(_hgrow(c) for c in n.children) or 'LAYOUT_SIZE_HFIXEDEXPANDING' in n.flags:
-		# (beside one that expands, a check box or a button is as wide as it needs: the Custom Music
-		# Folder row, its path box the rest)
-		for c, nat in zip(n.children, natural):
-			if c.kind in ('checkbox', 'button') and nat is not None:
-				fixed[c.id] = nat
-	if len(n.children) > 1:
-		for c in n.children:
-			if c.kind == 'label' and 'CF_LABEL_DEFAULTSIZE' in c.flags:
-				fixed[c.id] = min(_width(c.text) + 8, w / 2)
-	others = [c for c in n.children if c.id not in fixed]
-	rest = max(0, w - sum(fixed.values()) - gaps)
-	each = rest / max(1, len(others))
-	return 0, [fixed.get(c.id, each) for c in n.children]
+	left as it is; the row stretched evenly (LAYOUT_HEVENSTRETCH): all alike."""
+	shown = _shown(n)
+	gaps = _gap(n) * max(0, len(shown) - 1)
+	natural = [_natural(c) for c in shown]
+	extra = max(0, w - sum(natural) - gaps)
+	if 'LAYOUT_HEVENSTRETCH' in n.flags and shown:
+		# (each as wide as the widest of them, at the left of its even share: the Audio tab's six volumes
+		# stand 9 left of their shares' middles in Wine)
+		return 0, [min((w - gaps) / len(shown), max(natural))] * len(shown)
+	grow = [i for i, c in enumerate(shown) if _hgrow(c)]
+	if not grow and 'LAYOUT_SIZE_HFIXEDEXPANDING' in n.flags:
+		# (its box to type in takes the rest: the music folder's, seen in Wine)
+		grow = [i for i, c in enumerate(shown) if c.kind == 'edit']
+	for i in grow:
+		natural[i] += extra / len(grow)
+	return ((extra + 1) / 2 if 'LAYOUT_HCENTER' in n.flags and not grow else 0), natural
 
 
 def _place(screen, n, x, y, w, h):
@@ -1554,61 +1581,59 @@ def _place(screen, n, x, y, w, h):
 	font = _cpe.FontTypes.GAME_FONT
 	if k == 'hbox':
 		start, widths = _shares(n, w)
-		cx = x + start
-		for c, cw in zip(n.children, widths):
-			_place(screen, c, cx, y, cw, h if _vgrow(c) else _height(c, cw))
-			cx += cw + _GAP
+		shown = _shown(n)
+		even = 'LAYOUT_HEVENSTRETCH' in n.flags
+		for i, (c, cw) in enumerate(zip(shown, widths)):
+			cx = x + i * w / len(shown) if even else x + start + sum(widths[:i]) + i * _gap(n)
+			_place(screen, c, cx, y, cw, h)
 		return
 	if k == 'scroll' and not n.inside:
 		_scrollPanel(screen, n, name, x, y, w, h)
 		return
 	if k in ('vbox', 'form', 'panel', 'scroll'):
-		px, py = _pad(n)
+		pad = _pad(n)
 		if k == 'panel' and h > 0:
-			screen.addPanel(name, u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_IN)
-			if n.style:
-				screen.setStyle(name, n.style)
-		inner = w - 2 * px
-		heights = [_height(c, inner) for c in n.children]
-		# (the height left over: to the children that expand downwards, else to the spacers; a
-		# tab's form fills the window)
-		left = h - 2 * py - sum(heights) - _GAP * max(0, len(heights) - 1)
-		if left > 0 and n.children:
-			grow = [i for i, c in enumerate(n.children) if _vgrow(c)] or \
-				[i for i, c in enumerate(n.children) if c.kind == 'spacer'] or ([0] if k == 'form' else [])
+			screen.addOwnPanel(name, u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_IN)
+			screen.setStyle(name, n.style or _PANEL)
+		inner = w - 2 * pad - n.over
+		shown = _shown(n)
+		heights = [_height(c, inner) for c in shown]
+		# (the height left over: to the children that expand downwards; a tab's form fills the window)
+		left = h - 2 * pad - sum(heights) - _gap(n) * max(0, len(heights) - 1)
+		if left > 0 and shown:
+			grow = [i for i, c in enumerate(shown) if _vgrow(c)] or ([0] if k in ('form', 'scroll') else [])
 			for i in grow:
 				heights[i] += left / len(grow)
-		cy = y + py
-		for c, ch in zip(n.children, heights):
-			cx, cw = x + px, inner
-			# (in a column that centres (LAYOUT_HCENTER), a control that does not expand as wide as
-			# it needs, in the middle: the diplomacy window's Restore Defaults and Exit, one under
-			# the other, seen in Wine)
-			if 'LAYOUT_HCENTER' in n.flags and c.kind in ('button', 'dropdown', 'label') and not _hgrow(c):
+		cy = y + pad
+		for c, ch in zip(shown, heights):
+			cx, cw = x + pad, inner
+			# (one that is centred (LAYOUT_HCENTER) and does not expand is as wide as it needs, in the
+			# middle, a label also when it expands; a column so centred is as wide as its widest, and the
+			# others in it as that one: the diplomacy window's Restore Defaults and Exit, one under
+			# the other and alike, its leaders' names, seen in Wine)
+			if 'LAYOUT_HCENTER' in c.flags and (c.kind == 'label' or c.kind in ('button', 'dropdown', 'checkbox', 'vslider', 'vbox') and not _hgrow(c)):
 				nat = _natural(c)
-				if nat is not None and nat < inner:
-					cx, cw = x + px + (inner - nat) / 2, nat
+				if nat < inner:
+					cx, cw = x + pad + (inner - nat) / 2, nat
 			_place(screen, c, cx, cy, cw, ch)
-			cy += ch + _GAP
+			cy += ch + _gap(n)
 		return
 	# (a control OpenCiv4 does not do: greyed, takes no clicks, its tool tip says why)
 	grey, ungrey = (_GREY, u'</color>') if n.disabled else (u'', u'')
 	if k == 'label':
-		if 'LAYOUT_HCENTER' in n.flags:
-			# (centred in its width: the diplomacy window's other player's name and attitude, in Wine)
-			x += max(0, (w - _width(n.text)) / 2)
-		screen.setLabel(name, 'Background', _FONT + grey + n.text + ungrey + u'</font>', 1 << 0, x, y + 4, 0, font, general, -1, -1)
+		screen.setLabel(name, 'Background', _FONT + grey + n.text + ungrey + u'</font>', 1 << 0, x, y + (h - _LABEL + 1) / 2, 0, font, general, -1, -1)
 		if n.tip:
 			_tip(screen, name, n.tip)
 	elif k in ('checkbox', 'radio'):
 		# (the theme's check box, as the custom game screen's: GFC_Control_StandardCheckBox_Style)
-		screen.addCheckBoxGFC(name, '', '', x, y + 4, _BOX, _BOX, general, -1, -1, _cpe.ButtonStyles.BUTTON_STYLE_STANDARD)
-		screen.setStyle(name, 'GFC_Control_StandardCheckBox_Style')
+		y += (h - _ROW) / 2
+		screen.addCheckBoxGFC(name, '', '', x + 6, y + 6, _BOX, _BOX, general, -1, -1, _cpe.ButtonStyles.BUTTON_STYLE_STANDARD)
+		screen.setStyle(name, 'GFC_Control_StandardCheckBox_Style' if k == 'checkbox' else 'GFC_Control_StandardRadioButton_Style')
 		w_ = screen._s.get(name)
 		if w_ is not None:
 			w_.state = bool(n.value)
 		text = n.text if not n.disabled else _GREY + n.text + u'</color>'
-		screen.setText(name + 'L', 'Background', _FONT + text + u'</font>', 1 << 0, x + _BOX_TEXT, y + 4, 0, font, general, -1, -1)
+		screen.setText(name + 'L', 'Background', _FONT + text + u'</font>', 1 << 0, x + _BOX_TEXT - 2, y + 2, 0, font, general, -1, -1)
 		for part in (name, name + 'L'):
 			w_ = screen._s.get(part)
 			if w_ is not None:
@@ -1617,23 +1642,18 @@ def _place(screen, n, x, y, w, h):
 				if n.disabled and part == name:
 					w_.enabled = False
 	elif k == 'button':
-		screen.setButtonGFC(name, n.text, '', x, y + 4, w, 25, general, -1, -1, _cpe.ButtonStyles.BUTTON_STYLE_STANDARD)
+		screen.setButtonGFC(name, n.text, '', x, y + (h - _ROW) / 2, w, _ROW, general, -1, -1, _cpe.ButtonStyles.BUTTON_STYLE_STANDARD)
 	elif k == 'edit':
-		screen.addEditBoxGFC(name, x, y, min(w, 260), 24, general, -1, -1, font)
+		screen.addEditBoxGFC(name, x + 3, y + (h - _ROW) / 2 + 3, w - 6, 25, general, -1, -1, font)
 		screen.setEditBoxString(name, n.text)
 		if 'OC4_DIGITS' in n.flags: # (a number box: digits only)
 			screen.setEditBoxCharacters(name, u'0123456789')
 			screen.setEditBoxMaxCharCount(name, 4)
 	elif k == 'dropdown':
-		dw = min(w, 260)
-		ctrl = _state.get('ctrl')
-		if ctrl is not None and getattr(ctrl, '_narrow', False):
-			dw = min(dw, _natural(n))
-			if 'LAYOUT_HCENTER' in n.flags:
-				x += (w - dw) / 2
-		if 'LAYOUT_RIGHT' in n.flags:
-			x += w - dw
-		screen.addDropDownBoxGFC(name, x, y + 1, dw, general, -1, -1, font)
+		# (one that is not stretched, LAYOUT_LEFT, LAYOUT_RIGHT, LAYOUT_HCENTER, is as wide as it needs)
+		dw = w if not n.flags & set(('LAYOUT_LEFT', 'LAYOUT_RIGHT', 'LAYOUT_HCENTER')) else min(w, _natural(n))
+		x += (w - dw) / 2 if 'LAYOUT_HCENTER' in n.flags else w - dw if 'LAYOUT_RIGHT' in n.flags else 0
+		screen.addDropDownBoxGFC(name, x, y + (h - _ROW) / 2, dw, general, -1, -1, font)
 		for i, item in enumerate(n.items):
 			screen.addPullDownString(name, item, i, i, i == int(n.value))
 		if n.tip:
@@ -1644,10 +1664,23 @@ def _place(screen, n, x, y, w, h):
 		# (the theme's slider: its fill on the side its control flag names, CF_SLIDER_FILL_UP / _DOWN)
 		if getattr(n, 'width', None):
 			w = min(w, n.width)
+		if k == 'vslider':
+			y, h = y + 5, max(20, h - 9) # (its track between the label and the box under it, as in Wine)
+		else:
+			x, w = x + 1, w - 1
 		screen.addSlider(name, x, y, w, h, int(n.value), n.minimum, n.maximum, general, -1, -1, k == 'vslider')
 		screen.setSliderFill(name, 'down' if 'CF_SLIDER_FILL_DOWN' in n.flags else 'up' if 'CF_SLIDER_FILL_UP' in n.flags else '')
-	elif k == 'hsep':
-		screen.addPanel(name, u'', u'', True, False, x, y + 4, w, 2, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	elif k == 'image':
+		if n.name in _IMAGE:
+			screen.addDDSGFC(name, n.text, x, y, _IMAGE[n.name][0], _IMAGE[n.name][1], general, -1, -1)
+	elif k in ('hsep', 'vsep'):
+		# (its line one pixel thick, the second of its two, in Wine)
+		if k == 'hsep':
+			y, h = y + 1, 1
+		else:
+			x, w = x + 1, 1
+		screen.addOwnPanel(name, u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+		screen.setStyle(name, _SEPARATOR % ('HBar' if k == 'hsep' else 'VBar'))
 	if n.name in _VOICE_CONTROLS:
 		# (voice chat: shown as the original's, not to be used)
 		for part in (name, name + 'L'):
@@ -1665,13 +1698,18 @@ def _scrollPanel(screen, n, name, x, y, w, h):
 	panel = screen._s.get(name)
 	if panel is None:
 		return
-	panel.inset = 0
+	panel.inset, panel.view = 0, False
 	# (where it was scrolled to: the screen is laid out again after every click)
 	panel.offset = n.offset
 	first = len(screen._s.order)
 	n.inside = True
 	_state['scrolling'] += 1
 	try:
+		# (longer than its box: the bar over the panel's right edge, what the panel holds 16 narrower, its
+		# edit boxes and lines in Wine)
+		high = _height(n, w) > h
+		for c in n.children:
+			c.over = _OVER if high and c.kind == 'panel' else 0
 		_place(screen, n, x, y, w, h)
 	finally:
 		n.inside = False
@@ -1727,23 +1765,40 @@ def relayout():
 	screen.setCloseOnEscape(True)
 	# (the size the script asked for, setSize, kept on the display)
 	w, h = min(ctrl._size[0], RW), min(ctrl._size[1], RH)
-	x0, y0 = (RW - w) / 2, max(0, (RH - h) / 2)
+	x0, y0 = (RW - w) / 2, max(0, (RH - h + 1) / 2) # (a half pixel is rounded up: BUG's window, 715 high)
+	if ctrl._rect is not None:
+		x0, y0, w, h = ctrl._rect
 	# (the window as the original's: the theme's standard window under its title bar, the title on
 	# the bar at the left, the tabs under it as wide as their words, then the tab's form)
-	for name, top, height, style in (('OptBack', _TITLE_H, h - _TITLE_H, _WINDOW_INNER), ('OptFrame', _TITLE_H, h - _TITLE_H, _WINDOW_FRAME),
-			('OptTitleBar', 0, _TITLE_H, _WINDOW_TITLE)):
-		screen.addPanel(name, u'', u'', True, False, x0, y0 + top, w, height, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	# (the glass inside the border's margin, 12, 8, 12 and 15: GFC_Control_Border_Size_Margin of its style)
+	if ctrl._modal:
+		# (everything behind a modal window is darkened: the theme's Modal colour, black at 89 of 255, and
+		# so measured in Wine)
+		screen.addOwnPanel('OptModal', u'', u'', True, False, 0, 0, RW, RH, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+		screen.setStyle('OptModal', '@SF_CtrlTheme_Civ4_Control_Panel_Modal_Style|GFC_CtrlTheme_Bitmap_Control_Panel_Skin_Inner_Default')
+	for name, side, top, height, style in (('OptBack', 12, _TITLE_H + 8, h - _TITLE_H - 23, _WINDOW_INNER),
+			('OptFrame', 0, _TITLE_H, h - _TITLE_H, _WINDOW_FRAME), ('OptTitleBar', 0, 0, _TITLE_H, _WINDOW_TITLE)):
+		screen.addOwnPanel(name, u'', u'', True, False, x0 + side, y0 + top, w - 2 * side, height, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 		screen.setStyle(name, style)
-	screen.setLabel('OptTitle', 'Background', u'<font=3b>' + _DARK + ctrl._title + u'</color></font>', 1 << 0, x0 + 12, y0 + 3, 0,
+	screen._s.get('OptFrame').clipRect = (x0, y0, x0 + w, y0 + h - 1) # (its last row does not show in Wine)
+	screen.setLabel('OptTitle', 'Background', u'<font=3b>' + ctrl._title + u'</font>', 1 << 0, x0 + 12, y0 + 2, 0,
 		_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+	screen.setStyle('OptTitle', '__stone')
+	oc4screens.windowDrags(screen, 'Opt', x0, y0, w, h, _TITLE_H, _SMALLEST, lambda rect: _moved(ctrl, rect))
 	if ctrl._close is not None:
 		# (the title bar's x, as Wine shows it on the World Builder's diplomacy window)
-		screen.setButtonGFC('OptClose', u'', '', x0 + w - 15 - 9, y0 + 5, 15, 16, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1,
+		screen.setButtonGFC('OptClose', u'', '', x0 + w - 15 - 12, y0 + 5, 15, 16, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1,
 			_cpe.ButtonStyles.BUTTON_STYLE_STANDARD)
 		screen.setStyle('OptClose', _CLOSE_STYLE)
-	y = _tabRows(screen, ctrl, x0 + 14, y0 + _TAB_Y, w - 28)
+	top = _TAB_Y + _TAB_HEIGHT
+	if h > top + 14:
+		screen.addOwnPanel('OptPage', u'', u'', True, False, x0 + 12, y0 + top, w - 24, h - top - 14, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+		screen.setStyle('OptPage', _TAB_FRAME)
+	y = _tabRows(screen, ctrl, x0 + 12, y0 + _TAB_Y, w - 24)
 	form = ctrl._tabs[min(ctrl._tab, len(ctrl._tabs) - 1)][0]
-	_place(screen, form, x0 + 30, y + 17, w - 60, h - (y + 17 - y0) - 30)
+	if w > 60 and h > y + 17 - y0 + 30:
+		_tighten(form)
+		_place(screen, form, x0 + 28, y + 17, w - 56, h - (y + 17 - y0) - 31)
 
 
 # The theme's window, title bar and tabs (as oc4wb draws the WorldBuilder's tool window).
@@ -1751,46 +1806,85 @@ _WINDOW_INNER = '@GFC_Control_DefaultWindow_Style|GFC_CtrlTheme_Bitmap_Control_W
 _WINDOW_TITLE = '@|SF_CtrlTheme_Civ4_Control_Window_Skin_Standard_TitleBar_Full_Default'
 # (the resizable one, its grip's dots at the bottom right: seen so in Wine on the options window
 # and the World Builder's diplomacy window)
-_WINDOW_FRAME = '@SF_CtrlTheme_Civ4_Control_Window_NoTitleBarResize_InFrameBorder_Normal_Style|GFC_CtrlTheme_Bitmap_Control_Border_Skin_Full_Default'
+_WINDOW_FRAME = '@SF_CtrlTheme_Civ4_Control_Window_StandardResize_InFrameBorder_Normal_Style|GFC_CtrlTheme_Bitmap_Control_Border_Skin_Full_Default'
 _CLOSE_STYLE = 'SF_CtrlTheme_Civ4_Control_TitleBar_Standard_CloseButton_Normal_Style' # (15 x 16, win_glyphs.tga's x)
 _TAB_SKIN = '@GFC_CtrlTheme_Bitmap_Control_Tab_SkinStyle_Top_Begin_BaseLevel_Single|GFC_CtrlTheme_Bitmap_Control_Tab_Skin_Full_'
 _TAB_BASELINE = '@GFC_CtrlTheme_Bitmap_Control_Tab_SkinStyle_Top_Begin_BaseLevel_Single|GFC_CtrlTheme_Bitmap_Control_Tab_Skin_Baseline_Default'
-_DARK = u'<color=40,28,16>' # (the title's and the tabs' words: the theme's dark brown)
-_TITLE_H = 26
-_TAB_Y = 39
-_TAB_HEIGHT = 28
+# (measured in Wine on BUG's options window, testgames/shots/wine-bugopts/opt-bug-popup.png: the bar, the
+# tabs, a dark line apart, and their words, dark on the stone with its light shadow, as oc4wb's)
+_TITLE_H = 28
+_TAB_Y = 36
+_TAB_HEIGHT = 31
+_TAB_ROOM, _TAB_OVER, _TAB_WORD = 23, 3, 5
+# (the tabs that do not fit: the theme's two arrows at the end in the 30 kept for them, the tab there
+# torn, Civ4Theme_Tab.thm's End_Arrow_Indent and EndCut skin, as oc4wb's palettes; seen so in Wine)
+_TAB_CUT = '@GFC_CtrlTheme_Bitmap_Control_Tab_SkinStyle_Top_Begin_BaseLevel_Single|GFC_CtrlTheme_Bitmap_Control_Tab_Skin_EndCut_'
+_TAB_ARROWS = ('SF_CtrlTheme_Civ4_Control_Tab_Arrow_LeftButton_Style', 'SF_CtrlTheme_Civ4_Control_Tab_Arrow_RightButton_Style')
+_ARROW_INDENT = 30
+_TAB_LEAST = 12 # (SkinMinCutSize: less of a tab than this is not shown)
+_SMALLEST = (166, 110) # (the window dragged as small as it goes, measured in Wine)
+
+
+def _moved(ctrl, rect):
+	ctrl._rect = rect
+	_schedule()
 
 
 def _tabWidth(label):
-	return _width(label) + 20
+	return _width(label) + _TAB_ROOM
 
 
 def _tabRows(screen, ctrl, x, y, width):
-	"""Lays the tabs out in rows, each as wide as its word, from the left (BUG's 14 need more than
-	one row); returns where the row under the last one would start."""
-	rows, row, used = [], [], 0
-	for i, (form, label) in enumerate(ctrl._tabs):
-		tw = _tabWidth(label)
-		if row and used + tw > width:
-			rows.append(row)
-			row, used = [], 0
-		row.append((i, label, tw))
-		used += tw + 2
-	if row:
-		rows.append(row)
-	for r in rows:
-		cx = x
-		for i, label, tw in r:
-			back = 'OptTabBack%d' % i
-			screen.addPanel(back, u'', u'', True, False, cx, y, tw, _TAB_HEIGHT, _cpe.PanelStyles.PANEL_STYLE_MAIN)
-			screen.setStyle(back, _TAB_SKIN + ('Select' if i == ctrl._tab else 'Default'))
-			screen.setText('OptTab%d' % i, 'Background', _FONT + _DARK + label + u'</color></font>', 1 << 2, cx + tw / 2, y + 5, 0,
-				_cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
-			cx += tw + 2
-		y += _TAB_HEIGHT
-	screen.addPanel('OptTabBaseline', u'', u'', True, False, x, y - 2, width, 7, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	"""The tabs in one row, each as wide as its word, from the left; when they do not all fit (BUG's
+	14), from the first one scrolled to, with an arrow to each side at the end: a click moves the row
+	by one tab, until the last fits (seen in Wine). Returns where what is under them starts."""
+	tabs = [(i, label, _tabWidth(label)) for i, (form, label) in enumerate(ctrl._tabs)]
+	end = x + width
+	whole = lambda first: sum(tw - _TAB_OVER for i, label, tw in tabs[first:]) + _TAB_OVER
+	scrolls = whole(0) > width
+	if scrolls:
+		end -= _ARROW_INDENT
+		last = 0
+		while last < len(tabs) - 1 and whole(last) > end - x:
+			last += 1
+		ctrl._first = max(0, min(ctrl._first, last))
+	else:
+		ctrl._first = last = 0
+	places, cx = [], x
+	for i, label, tw in tabs[ctrl._first:]:
+		if cx >= end - _TAB_LEAST:
+			break
+		places.append((i == ctrl._tab, i, label, tw, cx))
+		cx += tw - _TAB_OVER
+	for on, i, label, tw, cx in sorted(places): # (the one open over its neighbours)
+		cut = cx + tw > end
+		back, skin = 'OptTabBack%d' % i, _TAB_CUT if cut else _TAB_SKIN
+		screen.addOwnPanel(back, u'', u'', True, False, cx, y + on, end - cx if cut else tw, _TAB_HEIGHT, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+		screen.setStyle(back, skin + ('Select' if on else 'Default'))
+		screen.setText('OptTab%d' % i, 'Background', _FONT + label + u'</font>', 1 << 0, cx + _TAB_ROOM / 2 - 1, y + _TAB_WORD, 0,
+			_cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+		screen.setStyle('OptTab%d' % i, '__stone')
+		if cut:
+			screen._s.get('OptTab%d' % i).clipRect = (cx, y, end - 6, y + _TAB_HEIGHT) # (EndCut_ClipMargin)
+	y += _TAB_HEIGHT
+	screen.addOwnPanel('OptTabBaseline', u'', u'', True, False, x, y, width, 7, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 	screen.setStyle('OptTabBaseline', _TAB_BASELINE)
+	if scrolls:
+		for k, more in enumerate((ctrl._first > 0, ctrl._first < last)):
+			name = 'OptTabScroll%d' % k
+			screen.setButtonGFC(name, u'', '', end + 3 + 12 * k, y - _TAB_HEIGHT + 6, 14, 25, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1,
+				_cpe.ButtonStyles.BUTTON_STYLE_STANDARD)
+			screen.setStyle(name, _TAB_ARROWS[k])
+			screen.enable(name, more)
 	return y
+
+
+def _reveal(ctrl, i, width):
+	"""(a tab cut at the end moves the row until it shows whole when it is clicked, as in Wine)"""
+	used = lambda: sum(_tabWidth(label) - _TAB_OVER for form, label in ctrl._tabs[ctrl._first:i + 1]) + _TAB_OVER
+	if sum(_tabWidth(label) - _TAB_OVER for form, label in ctrl._tabs) + _TAB_OVER > width:
+		while ctrl._first < i and used() > width - _ARROW_INDENT:
+			ctrl._first += 1
 
 
 def handleInput(args):
@@ -1800,6 +1894,11 @@ def handleInput(args):
 		return 0
 	if function == 'OptTab' and notify == 0:
 		ctrl._tab = ident
+		_reveal(ctrl, ident, (ctrl._rect[2] if ctrl._rect else min(ctrl._size[0], _screen().getXResolution())) - 24)
+		_schedule()
+		return 1
+	if function == 'OptTabScroll' and notify == 0:
+		ctrl._first += 1 if ident else -1
 		_schedule()
 		return 1
 	if function == 'OptClose' and notify == 0 and ctrl._close is not None:
@@ -1825,7 +1924,7 @@ def handleInput(args):
 	elif n.kind == 'button' and notify == 0:
 		_call(n, n.callback[2] if n.callback else n.name)
 		_schedule()
-	elif n.kind in ('hslider', 'vslider') and notify == 17: # NOTIFY_SLIDER_NEWSTOP (#181)
+	elif n.kind in ('hslider', 'vslider') and notify == 20: # NOTIFY_SLIDER_NEWSTOP
 		# (NOTIFY_SLIDER_NEWSTOP: the slider pressed or dragged to another stop; it shows it already)
 		n.value = int(data)
 		_call(n, (int(data), n.callback[2] if n.callback else n.name))

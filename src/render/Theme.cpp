@@ -155,7 +155,7 @@ namespace oc4::render
 		// ---------------------------------------------------------------- TGA pictures
 
 		// Uncompressed or RLE true colour TGA, 24 or 32 bits, into premultiplied BGRA top-down.
-		bool readTga(const std::vector<char>& data, std::vector<uint8_t>& bgra, uint32_t& width, uint32_t& height)
+		bool readTga(const std::vector<char>& data, std::vector<uint8_t>& bgra, uint32_t& width, uint32_t& height, bool plain = false)
 		{
 			if (data.size() < 18)
 				return false;
@@ -212,11 +212,11 @@ namespace oc4::render
 				uint8_t* dst = &bgra[size_t(y) * width * 4];
 				for (uint32_t x = 0; x < width; ++x, src += 4, dst += 4)
 				{
-					const uint32_t a = src[3];
+					const uint32_t a = plain ? 255 : src[3]; // (plain: its colours as they are, not by the alpha)
 					dst[0] = uint8_t(src[0] * a / 255);
 					dst[1] = uint8_t(src[1] * a / 255);
 					dst[2] = uint8_t(src[2] * a / 255);
-					dst[3] = uint8_t(a);
+					dst[3] = src[3];
 				}
 			}
 			return true;
@@ -261,7 +261,7 @@ namespace oc4::render
 				{ "BUTTON_STYLE_CITY_B03TR", "Button_CityBtn08_Style" }, { "BUTTON_STYLE_CITY_B03BL", "Button_CityBtn09_Style" },
 				{ "BUTTON_STYLE_CITY_B03BC", "Button_CityBtn10_Style" }, { "BUTTON_STYLE_CITY_B03BR", "Button_CityBtn11_Style" },
 				{ "BUTTON_STYLE_CITY_PLUS", "Button_Plus_Style" }, { "BUTTON_STYLE_CITY_MINUS", "Button_Minus_Style" },
-				{ "BUTTON_STYLE_ARROW_LEFT", "Button_CityArrowL_Style" }, { "BUTTON_STYLE_ARROW_RIGHT", "Button_CityArrowR_Style" },
+				{ "BUTTON_STYLE_ARROW_LEFT", "Button_Main_ArrowL_Style" }, { "BUTTON_STYLE_ARROW_RIGHT", "Button_Main_ArrowR_Style" },
 				// (TableStyles, by their names: Civ4Theme_Custom.thm's custom tables)
 				{ "TABLE_STYLE_STANDARD", "GFC_Control_StandardTable_Style" }, { "TABLE_STYLE_EMPTY", "Table_Empty_Style" },
 				{ "TABLE_STYLE_ALTEMPTY", "Table_AltEmpty_Style" }, { "TABLE_STYLE_CITY", "Table_City_Style" },
@@ -611,9 +611,9 @@ namespace oc4::render
 					out[i] = float(number(*v, i));
 		}
 
-		const Picture* picture(const std::string& path, const Color* tint, float tintAlpha)
+		const Picture* picture(const std::string& path, const Color* tint, float tintAlpha, bool plainColours = false)
 		{
-			std::string key = lower(path);
+			std::string key = lower(path) + (plainColours ? "|plain" : "");
 			if (tint)
 				key += "|" + std::to_string(int(tint->r * 255)) + "," + std::to_string(int(tint->g * 255)) + "," + std::to_string(int(tint->b * 255)) +
 					"," + std::to_string(int(tintAlpha * 255));
@@ -622,7 +622,7 @@ namespace oc4::render
 			std::unique_ptr<Picture> p;
 			if (tint)
 			{
-				if (const Picture* plain = picture(path, nullptr, 1))
+				if (const Picture* plain = picture(path, nullptr, 1, plainColours))
 				{
 					p = std::make_unique<Picture>(*plain);
 					for (size_t i = 0; i + 3 < p->bgra.size(); i += 4)
@@ -648,7 +648,7 @@ namespace oc4::render
 						continue;
 					const std::vector<char> data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 					auto pic = std::make_unique<Picture>();
-					if (readTga(data, pic->bgra, pic->width, pic->height))
+					if (readTga(data, pic->bgra, pic->width, pic->height, plainColours))
 						p = std::move(pic);
 					else
 						problem("theme picture " + path + " not readable");
@@ -685,12 +685,12 @@ namespace oc4::render
 			return out;
 		}
 
-		Bitmap bitmap(const Style* s, const Value* v, const Color* tint = nullptr, float tintAlpha = 1)
+		Bitmap bitmap(const Style* s, const Value* v, const Color* tint = nullptr, float tintAlpha = 1, bool plainColours = false)
 		{
 			v = resolve(s, v);
 			if (!v || v->kind != Value::Kind::Call || v->text != "GBitmap" || v->args.empty() || v->args[0].kind != Value::Kind::String)
 				return {};
-			const Picture* p = picture(v->args[0].text, tint, tintAlpha);
+			const Picture* p = picture(v->args[0].text, tint, tintAlpha, plainColours);
 			if (!p)
 				return {};
 			int cols = 1, rows = 1, col = 0, row = 0;
@@ -741,12 +741,17 @@ namespace oc4::render
 			if (const Value* combine = resolve(s, has("FactorCombine"));
 				tinted && combine && combine->args.size() > 1 && combine->args[1].text == "Source")
 				tintAlpha = l.tintAlpha = 1;
+			// (Add, Disable: the picture's colours as they are, its alpha out of it: PANEL_STYLE_MAIN's light
+			// top left, main_menu01.tga's second cell, whose colours fall off slower than by their alpha
+			// too, as down the Religion Advisor's panel in Wine)
+			const Value* combine = resolve(s, has("DestCombine"));
+			const bool add = combine && combine->kind == Value::Kind::Call && !combine->args.empty() && combine->args[0].text == "Add";
+			const bool plain = add && combine->args.size() > 1 && combine->args[1].text == "Disable";
 			if (const Value* v = has("Image"))
-				l.image = bitmap(s, v, tinted ? &tint : nullptr, tintAlpha);
+				l.image = bitmap(s, v, tinted ? &tint : nullptr, tintAlpha, plain);
 			if (const Value* v = has("Center"))
-				l.center = bitmap(s, v, tinted ? &tint : nullptr, tintAlpha);
-			if (const Value* combine = resolve(s, has("DestCombine"));
-				combine && combine->kind == Value::Kind::Call && !combine->args.empty() && combine->args[0].text == "Add")
+				l.center = bitmap(s, v, tinted ? &tint : nullptr, tintAlpha, plain);
+			if (add)
 			{
 				l.image = additive(l.image);
 				l.center = additive(l.center);
@@ -761,17 +766,28 @@ namespace oc4::render
 			for (int i = 0; i < 4; ++i)
 				if (const Value* v = resolve(s, has(kSections[i])); v && v->kind == Value::Kind::Call)
 					for (const Value& f : v->args)
+					{
 						if (f.text == "GFC_BITMAPSKIN_SECTION_EMPTY")
 							l.section[i] = false;
+						else if (f.text == "GFC_BITMAPSKIN_SECTION_VFIXED_CENTER")
+							l.atHeight = true;
+					}
 			if (const Value* v = resolve(s, has("LayerFlags")); v && v->kind == Value::Kind::Call)
 				for (const Value& f : v->args)
 				{
 					if (f.text == "GFC_BITMAPSKIN_CENTER_FIXED")
 						l.middle = Layer::Middle::Fixed;
+					else if (f.text == "GFC_BITMAPSKIN_CENTER_TILE")
+						l.middle = Layer::Middle::Tile;
 					else if (f.text == "GFC_BITMAPSKIN_CENTER_EMPTY")
 						l.middle = Layer::Middle::Empty;
 					else if (f.text == "GFC_BITMAPSKIN_CENTER_FILL")
+					{
 						l.middle = Layer::Middle::Fill;
+						// (no CenterColor of its own: filled with its factor, the Modal panel's black)
+						if (tinted && !has("CenterColor"))
+							l.fill = tint, l.fillAlpha = tintAlpha;
+					}
 					else if (f.text == "GFC_BITMAPSKIN_BACKCAPS_REGION")
 						l.backcaps = true;
 					else if (f.text == "GFC_BITMAPSKIN_SIDES_NOTVISIBLE")
@@ -912,10 +928,41 @@ namespace oc4::render
 		{
 			p = std::make_unique<Panel>();
 			p->inner = m->skin(s, m->property(s, "GFC_CtrlTheme_Bitmap_Control_Panel_Skin_Inner_Default"));
+			// (a style with Flag_NoBorder has none, whatever its parent names: the tech advisor's techs)
+			const Value* none = m->resolve(s, m->property(s, "GFC_Control_Panel_Flag_NoBorder"));
 			if (const Value* b = m->resolve(s, m->property(s, "GFC_Control_Panel_StyleId_Border"));
-				b && b->kind == Value::Kind::Call && b->text == "GPropertyId" && !b->args.empty())
+				b && b->kind == Value::Kind::Call && b->text == "GPropertyId" && !b->args.empty() && !(none && none->kind == Value::Kind::Call))
 				if (const Style* border = m->findStyle(b->args[0].text))
+				{
+					// (the inner lies inside the border's margin: the foreign advisor's legend, a ring
+					// and a middle of the same shade)
 					p->border = m->skin(border, m->property(border, "GFC_CtrlTheme_Bitmap_Control_Border_Skin_Full_Default"));
+					float margin[4]{}, title[4]{};
+					m->margins(border, m->property(border, "GFC_Control_Border_Size_Margin"), margin);
+					if (!p->border.empty())
+						std::ranges::copy(margin, p->inset);
+					std::ranges::copy(margin, p->margin);
+					const Value* pos = m->resolve(s, m->property(s, "GFC_Control_Panel_Flag_Title_Pos"));
+					const auto at = [&](const char* where) {
+						return pos && pos->kind == Value::Kind::Call && std::ranges::any_of(pos->args, [&](const Value& a) { return a.text.ends_with(where); });
+					};
+					if (at("_OUTSIDE"))
+					{
+						// (the victory screen's BLUE50 panel, 6 lower in Wine: 2 over and 4 under)
+						m->margins(border, m->property(border, "GFC_Control_Border_Size_TitleInsetMargin_Outside"), title);
+						p->emptyTitle = title[1] + title[3];
+						const Value* label = m->resolve(border, m->property(border, "GFC_Control_Border_StyleId_Title_Outside"));
+						p->stoneTitle = label && label->kind == Value::Kind::Call && !label->args.empty() && label->args[0].text.ends_with("_Label_Stone_Style");
+					}
+					else if (!at("_INSIDE"))
+					{
+						// (through the middle of the border too: one 6 thick has room for it, the
+						// foreign advisor's legend, where it is set; the borderless ones and those 2 thick,
+						// the espionage advisor's rows, 2 lower)
+						m->margins(border, m->property(border, "GFC_Control_Border_Size_TitleInsetMargin_Center"), title);
+						p->emptyTitle = std::max(0.0f, std::round((title[1] + title[3] - std::max(0.0f, margin[1] - 2)) / 2));
+					}
+				}
 		}
 		return (m->panels[std::string(style)] = std::move(p)).get();
 	}
@@ -972,6 +1019,9 @@ namespace oc4::render
 			const Skin fill = m->skin(s, m->property(s, "GFC_CtrlTheme_Bitmap_Control_Progress_Skin_HFillLeft_Default"));
 			if (!fill.empty())
 				p->fill = fill.back(); // (the layer over the track)
+			// (seen in Wine over every stacked bar, whatever parts and colours it has)
+			if (Skin inner = skin("", "SF_CtrlTheme_Civ4_Control_Progress_HInner_Default"); inner.size() > 1)
+				p->shade = { inner.back() };
 			if (p->track.empty() && !p->fill.image)
 				p.reset();
 		}
@@ -992,10 +1042,18 @@ namespace oc4::render
 			// selection.tga in AltCell, a selected one in Select; Table_StandardCiv_Style adds the
 			// Rollover gold; GFC_Control_Size_ListItem, 24, is the cell's height)
 			t = std::make_unique<Table>();
-			static const char* const kRow[] = { "Default", "Rollover", "Select", "SelectRollover" };
+			// (without the keyboard's focus, as the screens' are all the time, the Inactive ones: a list's
+			// chosen row is grey in the standard style and blue in StandardCiv's: seen in Wine,
+			// testgames/shots/adv-select; a chosen row under the mouse stays as it is)
+			static const char* const kRow[] = { "Default", "Rollover", "Select", "SelectRollover", "Multiselect", "MultiselectRollover" };
+			static const char* const kUnfocused[] = { "Inactive", "InactiveRollover", "InactiveSelect", "InactiveSelect", "InactiveMultiselect", "InactiveMultiselectRollover" };
 			for (size_t alt = 0; alt < 2; ++alt)
 				for (size_t i = 0; i < Table::RowCount; ++i)
-					t->row[alt][i] = m->skin(s, m->property(s, std::string("GFC_CtrlTheme_Bitmap_Control_Table_Skin_Row_") + (alt ? "Alt_" : "") + kRow[i]));
+				{
+					const std::string row = std::string("GFC_CtrlTheme_Bitmap_Control_Table_Skin_Row_") + (alt ? "Alt_" : "");
+					t->row[alt][i] = m->skin(s, m->property(s, row + kRow[i]));
+					t->unfocused[alt][i] = m->skin(s, m->property(s, row + kUnfocused[i]));
+				}
 			if (const Value* v = m->resolve(s, m->property(s, "GFC_Control_Table_Size_CellHeight")); v && v->kind == Value::Kind::Number && v->number > 0)
 				t->cellHeight = float(v->number);
 			if (const Value* v = m->resolve(s, m->property(s, "GFC_Control_Table_Size_Header"));
@@ -1007,7 +1065,17 @@ namespace oc4::render
 				{
 					if (const Value* b = m->resolve(hs, m->property(hs, "GFC_Control_Header_StyleId_HButton"));
 						b && b->kind == Value::Kind::Call && b->text == "GPropertyId" && !b->args.empty())
+					{
 						t->header = button(b->args[0].text);
+						if (const Style* ks = m->findStyle(b->args[0].text))
+						{
+							float edge[4]{ 2, 3, 2, 1 }, extra[4]{ 4, 0, 0, 0 };
+							m->margins(ks, m->property(ks, "GFC_Control_Button_Size_BorderMargin"), edge);
+							m->margins(ks, m->property(ks, "GFC_Control_Button_Size_ExtraMargin"), extra);
+							for (size_t i = 0; i < 4; ++i)
+								t->headerRoom[i] = edge[i] + extra[i];
+						}
+					}
 					static const char* const kSort[] = { "GFC_Control_Header_StyleId_HSortAscendButton", "GFC_Control_Header_StyleId_HSortDescendButton" };
 					for (size_t d = 0; d < 2; ++d)
 						if (const Value* b = m->resolve(hs, m->property(hs, kSort[d]));
@@ -1016,6 +1084,21 @@ namespace oc4::render
 								t->sortArrow[d] = arrow->image[size_t(State::Default)];
 				}
 			m->margins(s, m->property(s, "GFC_Control_Table_Size_CellContentMargin"), t->content);
+			m->margins(s, m->property(s, "GFC_Control_Table_Size_CellTextMargin"), t->text);
+			const auto borderOf = [&](const char* flag, const char* id, Skin& skin, float* room) {
+				const Value* none = m->resolve(s, m->property(s, flag));
+				const Value* b = m->resolve(s, m->property(s, id));
+				if ((none && none->kind == Value::Kind::Call) || !b || b->kind != Value::Kind::Call || b->text != "GPropertyId" || b->args.empty())
+					return;
+				if (const Style* bs = m->findStyle(b->args[0].text))
+				{
+					skin = m->skin(bs, m->property(bs, "GFC_CtrlTheme_Bitmap_Control_Border_Skin_Full_Default"));
+					if (room)
+						m->margins(bs, m->property(bs, "GFC_Control_Border_Size_Margin"), room);
+				}
+			};
+			borderOf("GFC_Control_Table_Flag_NoBorder", "GFC_Control_Table_StyleId_OuterBorder", t->outerBorder, t->border);
+			borderOf("GFC_Control_Table_Flag_NoInnerBorder", "GFC_Control_Table_StyleId_InnerBorder", t->innerBorder, nullptr);
 			// (the standard table's: table_innerTB.tga in the theme's BG; a GFlags(...) NoInnerFill none)
 			const Value* noFill = m->resolve(s, m->property(s, "GFC_Control_Table_Flag_NoInnerFill"));
 			if (!noFill || noFill->kind != Value::Kind::Call)
@@ -1176,25 +1259,27 @@ namespace oc4::render
 			const Layer* over = i + 1 < skin.size() ? &skin[i + 1] : nullptr;
 			if (l.middle == Layer::Middle::Fill && l.fillAlpha > 0 && l.backcaps && over && over->image && over->middle == Layer::Middle::Stretch)
 			{
-				// (GFC_BITMAPSKIN_BACKCAPS_REGION: the fill behind the next layer's caps only, its
-				// middle that layer's alone: a window's glass (Civ4Theme_Window.thm, win_bg_inner.tga
-				// at the colour BG's alpha 217) lets 13 to 21% of the map through in Wine, measured on
-				// the World Builder's diplomacy window against the same view without it; filled under
-				// it too, 4%. A panel's image is opaque (FactorCombine Modulate,Source), its margin 0:
-				// as before.)
-				const float ox0 = rx0 + over->indent[0], oy0 = ry0 + over->indent[1], ox1 = rx1 - over->indent[2], oy1 = ry1 - over->indent[3];
-				const float ml = std::min(over->margin[0], (ox1 - ox0) / 2), mr = std::min(over->margin[2], (ox1 - ox0) / 2);
-				const float mt = std::min(over->margin[1], (oy1 - oy0) / 2), mb = std::min(over->margin[3], (oy1 - oy0) / 2);
+				// (GFC_BITMAPSKIN_BACKCAPS_REGION: the fill only where the next layer's picture is not: a
+				// window's glass (Civ4Theme_Window.thm, win_bg_inner.tga at the colour BG's alpha 217) lets
+				// the map through in Wine, its light top and bottom, the picture's caps, as much as its
+				// middle: 10 to 17% everywhere, measured on the World Builder's palette; filled under the
+				// caps too, 2%. A panel's image is opaque (FactorCombine Modulate,Source): as before.)
 				const float a = l.fillAlpha * alpha;
-				const float cx0 = std::max(x0, ox0 + ml), cy0 = std::max(y0, oy0 + mt), cx1 = std::min(x1, ox1 - mr), cy1 = std::min(y1, oy1 - mb);
+				const float cx0 = std::max(x0, rx0 + over->indent[0]), cy0 = std::max(y0, ry0 + over->indent[1]);
+				const float cx1 = std::min(x1, rx1 - over->indent[2]), cy1 = std::min(y1, ry1 - over->indent[3]);
 				if (cx1 <= cx0 || cy1 <= cy0)
 					o.rect(x0, y0, x1, y1, l.fill, a);
 				else
 				{
-					o.rect(x0, y0, x1, cy0, l.fill, a);
-					o.rect(x0, cy1, x1, y1, l.fill, a);
-					o.rect(x0, cy0, cx0, cy1, l.fill, a);
-					o.rect(cx1, cy0, x1, cy1, l.fill, a);
+					const auto part = [&](float px0, float py0, float px1, float py1)
+					{
+						if (px1 > px0 && py1 > py0)
+							o.rect(px0, py0, px1, py1, l.fill, a);
+					};
+					part(x0, y0, x1, cy0);
+					part(x0, cy1, x1, y1);
+					part(x0, cy0, cx0, cy1);
+					part(cx1, cy0, x1, cy1);
 				}
 			}
 			else if (l.middle == Layer::Middle::Fill && l.fillAlpha > 0)
@@ -1205,20 +1290,43 @@ namespace oc4::render
 				const float ml = std::min(l.margin[0], (x1 - x0) / 2), mr = std::min(l.margin[2], (x1 - x0) / 2);
 				const float mt = std::min(l.margin[1], (y1 - y0) / 2), mb = std::min(l.margin[3], (y1 - y0) / 2);
 				const float a = l.fillAlpha * alpha;
-				o.rect(x0, y0, x1, y0 + mt, l.fill, a);
-				o.rect(x0, y1 - mb, x1, y1, l.fill, a);
-				o.rect(x0, y0 + mt, x0 + ml, y1 - mb, l.fill, a);
-				o.rect(x1 - mr, y0 + mt, x1, y1 - mb, l.fill, a);
+				if (l.backcaps && over && over->image && !over->section[0] && !over->section[2])
+				{
+					// (GFC_BITMAPSKIN_BACKCAPS_REGION, as above: a window's border has its pictures over the
+					// top and the bottom, win_bg_TBsides.tga without its left and right, and down the sides,
+					// win_bg_LRsides.tga: only the corners are left to the fill)
+					o.rect(x0, y0, x0 + ml, y0 + mt, l.fill, a);
+					o.rect(x1 - mr, y0, x1, y0 + mt, l.fill, a);
+					o.rect(x0, y1 - mb, x0 + ml, y1, l.fill, a);
+					o.rect(x1 - mr, y1 - mb, x1, y1, l.fill, a);
+				}
+				else
+				{
+					o.rect(x0, y0, x1, y0 + mt, l.fill, a);
+					o.rect(x0, y1 - mb, x1, y1, l.fill, a);
+					o.rect(x0, y0 + mt, x0 + ml, y1 - mb, l.fill, a);
+					o.rect(x1 - mr, y0 + mt, x1, y1 - mb, l.fill, a);
+				}
 			}
 			if (const Bitmap& b = l.image)
 			{
-				if (l.middle == Layer::Middle::Fixed)
+				if (l.atHeight)
+				{
+					// Its height its own, in the middle; as wide as it is too, at the side its larger cap
+					// is (the city screen's arrows, 25 by 28 in 32 by 32, and the info screen's, in 20 by
+					// 20, over its edges: seen in Wine).
+					const float left = l.margin[2] > l.margin[0] ? x1 - b.width() : x0;
+					const float top = std::round((y0 + y1 - b.height()) / 2);
+					draw(o, b, left, top, left + b.width(), top + b.height(), alpha);
+				}
+				else if (l.middle == Layer::Middle::Fixed)
 				{
 					// At its size, in the middle (with a margin too: the combo box's arrow,
 					// combobox_glyph.tga, is a small mark in its button, as in Wine).
 					const float cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-					draw(o, b, std::round(cx - b.width() / 2), std::round(cy - b.height() / 2), std::round(cx - b.width() / 2) + b.width(),
-						std::round(cy - b.height() / 2) + b.height(), alpha);
+					// (half a pixel goes to the left, the same)
+					const float left = std::ceil(cx - b.width() / 2 - 0.5f), top = std::round(cy - b.height() / 2);
+					draw(o, b, left, top, left + b.width(), top + b.height(), alpha);
 				}
 				else
 				{
@@ -1241,6 +1349,19 @@ namespace oc4::render
 								continue;
 							if ((i == 0 && !l.section[0]) || (j == 0 && !l.section[1]) || (i == 2 && !l.section[2]) || (j == 2 && !l.section[3]))
 								continue;
+							if (middle && l.middle == Layer::Middle::Tile)
+							{
+								// (GFC_BITMAPSKIN_CENTER_TILE: the stone, bg.tga 256 x 76, at its size)
+								const float tw = sx[2] - sx[1], th = sy[2] - sy[1];
+								for (float ty = dy[1]; th >= 1 && ty < dy[2]; ty += th)
+									for (float tx = dx[1]; tw >= 1 && tx < dx[2]; tx += tw)
+									{
+										const float pw = std::min(tw, dx[2] - tx), ph = std::min(th, dy[2] - ty);
+										o.imagePart(b.picture->key, b.picture->bgra, b.picture->width, b.picture->height, 1, tx, ty, tx + pw, ty + ph, sx[1],
+											sy[1], sx[1] + pw, sy[1] + ph, alpha);
+									}
+								continue;
+							}
 							if (dx[i + 1] > dx[i] && dy[j + 1] > dy[j] && sx[i + 1] > sx[i] && sy[j + 1] > sy[j])
 								o.imagePart(b.picture->key, b.picture->bgra, b.picture->width, b.picture->height, 1, dx[i], dy[j], dx[i + 1], dy[j + 1], sx[i],
 									sy[j], sx[i + 1], sy[j + 1], alpha);

@@ -1340,6 +1340,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		for (const auto& p : model.particles)
 		{
 			gpu->m_particleTextures.push_back(p.material.baseTexture.empty() ? nullptr : texture(assets, modelLocation, p.material.baseTexture, &stats));
+			gpu->m_glowsOnly &= !p.material.zTest && !p.material.zWrite;
 			gpu->m_particleGlows.push_back(p.material.glowTexture.empty() ? nullptr : texture(assets, modelLocation, p.material.glowTexture, &stats));
 		}
 		return gpu;
@@ -1684,6 +1685,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		d.texture = system < model.m_particleTextures.size() ? model.m_particleTextures[system] : nullptr;
 		d.glow = system < model.m_particleGlows.size() ? model.m_particleGlows[system] : nullptr;
 		d.material = material;
+		d.under = model.m_glowsOnly;
 		d.vertices = std::move(vertices);
 		m_particleDraws.push_back(std::move(d));
 	}
@@ -1802,11 +1804,14 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 			SDL_BindGPUVertexBuffers(m_pass, 0, &vb, 1);
 			SDL_DrawGPUPrimitives(m_pass, uint32_t(p.vertices.size()), 1, first, 0);
 		};
-		// Particles that neither test nor write depth (their NiZBufferProperty off: a great
-		// person's highlight, fx_GreatPeople_*_Highlight.nif) go under the blended models: in Wine
-		// the Great General stands in front of his glow, olive; drawn last, it tinted him brown.
+		// An effect whose particles all neither test nor write depth (their NiZBufferProperty off: a
+		// great person's highlight, fx_GreatPeople_*_Highlight.nif) goes under the blended models: in
+		// Wine the Great General stands in front of his glow, olive; drawn last, it tinted him brown.
+		// Beside particles that do test it, such a glow takes its turn by its distance: in Wine the
+		// omen horseman's orange glow (OMEN_HORSEMAN_EFFECT.nif) lies over his fire, whose white core
+		// it makes creamy.
 		for (size_t k = 0; k < m_particleDraws.size(); ++k)
-			if (!m_particleDraws[k].material.zTest && !m_particleDraws[k].material.zWrite)
+			if (m_particleDraws[k].under)
 				drawParticle(m_particleDraws[k], firsts[k]);
 		// The other particles (unlit, their texture by their colour, without writing depth) and the
 		// blended models, far to near together: in Wine the nuclear explosion's stalk (a model) stands
@@ -1814,7 +1819,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		size_t k = 0;
 		const auto drawParticlesTo = [&](float distance) {
 			for (; k < m_particleDraws.size() && m_particleDraws[k].distance >= distance; ++k)
-				if (m_particleDraws[k].material.zTest || m_particleDraws[k].material.zWrite)
+				if (!m_particleDraws[k].under)
 					drawParticle(m_particleDraws[k], firsts[k]);
 		};
 		if (blended)
