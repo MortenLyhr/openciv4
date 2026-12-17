@@ -32,6 +32,12 @@ Packages for Windows, macOS and Linux that update themselves (`oc4core --update`
 `.github/workflows/release.yml` with [Velopack](https://velopack.io): see
 [tools/package/README.md](tools/package/README.md).
 
+**Every game is locked in.** A game in a window is started by `oc4start` (`apps/oc4start`), beside the
+engine: the game reads its own files and Beyond the Sword's, writes its saves and settings, and has no
+network and no way to start programs, so that a harmful mod, save or player cannot reach the rest of the
+computer. What it needs beyond that, `oc4start` asks the player for. `oc4core` started by itself hands
+over to it. On Linux there is no lock yet, and `oc4start` says so.
+
 **Mods.** `Play Mod.bat` takes a mod's folder (drop it onto the file). Mods that change only
 XML, Python and art run on the vanilla game core. A mod with a game core of its own runs when
 its `Assets` folder has the 64-bit build, `CvGameCoreDLL-x64.dll`, next to the 32-bit
@@ -119,7 +125,7 @@ Profile-guided optimisation of the game core (optional, about 20 minutes, needs 
 
 A native arm64 build (no Rosetta or Wine): the same engine and game core, built by Apple clang,
 rendering through SDL3's Metal backend. Xcode or the Command Line Tools, and from Homebrew
-`cmake ninja pyenv`, plus `ffmpeg` for movies (optional).
+`cmake ninja pyenv go`, plus `ffmpeg` for movies (optional).
 
 * Python 2.7.18 as a shared library (there is no Homebrew formula):
   `PYTHON_CONFIGURE_OPTS=--enable-shared pyenv install 2.7.18`.
@@ -149,7 +155,7 @@ give the same sync checksums turn by turn.
 
 A native build with clang, rendering through SDL3's Vulkan backend (the SPIR-V shaders, so
 `-DOC4_SPIRV_SHADERS=ON`). Built and played on Arch Linux with Mesa's Intel driver.
-`cmake ninja clang`, a Vulkan driver, the X11 or Wayland development files SDL3 builds against,
+`cmake ninja clang go`, a Vulkan driver, the X11 or Wayland development files SDL3 builds against,
 and OpenSSL (libcrypto: the saves' MD5). The game core's flags are clang's, so use clang.
 
 * Python 2.7.18 as a shared library (distributions no longer ship it): from python.org's
@@ -181,6 +187,9 @@ through `VK_ICD_FILENAMES`. Install the Khronos validation layer to check Vulkan
 alongside the pixel checks.
 
 ## Command line
+
+`oc4core` hands a game in a window over to `oc4start`, which takes the same options. Building it needs Go
+(`-DOC4_GO=<go>` when it is not in the path). `OC4_UNLOCKED=1` opens the window without it, for tests.
 
 `<Civ4>` is the install folder with `Assets`, `Warlords` and `Beyond the Sword`; without
 `--civ4` the engine finds it from the registry or Steam.

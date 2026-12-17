@@ -25,6 +25,10 @@ into the package's `mods.ini` for the menu's installer.
 
 ## Updates
 
+The packages start `oc4start`, which locks the game in, looks for updates for it (it runs
+`oc4core --update-check` and `--update-for`) and answers the installer. A build needs Go for it, and vpk
+`oc4start` as its main program. **`release.yml` is not changed for this yet.**
+
 A build made with `-DOC4_VELOPACK_DIR=<velopack_libc>` updates itself: `oc4core --update` asks
 the GitHub releases of `OC4_UPDATE_REPO` (pre-releases too) for a newer version of its channel,
 downloads it and restarts into it. The workflow sets `OC4_UPDATE_REPO` to the repository it runs in,
@@ -36,7 +40,6 @@ What Velopack does not do here, or not yet:
   Updates into `/Applications` may ask for an administrator's password.
 - Linux: an AppImage only (no .deb or .rpm). It needs FUSE 2 to run, or `--appimage-extract`.
 - Windows: not signed (SmartScreen warns).
-- There is no update check in the menu yet: only `--update`.
 
 ## Moving the feed to another repository
 
