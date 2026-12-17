@@ -12,8 +12,13 @@ not upstream.
   shadows are closer to the original.
 - Smaller things as in the original: the minimap's camera box, unit buttons, windows' edges, open
   pull-down lists, and the help under the mouse in the options windows.
+- BULL: a leader no longer demands your world map before maps can be traded (Paper). BULL 1.2 and the
+  original game do. (A demand already waiting in a save still comes.) Updating OpenCiv4 does not update an installed BULL: choose BULL, or BUG + BULL,
+  in the menu's mod list and press Download and Install again, also where it says "installed". That
+  can put BUG's settings back to the ones it came with, so copy the mod's `UserSettings` folder first.
 
-The rules and saves are as in beta.8. In a network game everyone needs the same beta.
+The game's own rules and saves are as in beta.8; only BULL has the changed rule. In a network game
+everyone needs the same beta, and the same BULL.
 
 **New in beta.8.**
 
