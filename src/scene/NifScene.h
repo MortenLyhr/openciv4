@@ -106,6 +106,16 @@ namespace oc4::scene
 		std::string decalTexture;
 		UvTransform decalUv;
 		TexClamp decalClamp = TexClamp::WrapWrap;
+		size_t decalSlot = nif::kTexDecal0; // TexSlot the decal came from (its animated coordinates')
+		bool decalMultiplies = false;       // ... the dark map, the base's colour times its, not laid over it
+		// The decal's coordinates where it has a set of its own that is the base set moved, turned or
+		// stretched: 2x3 rows from the base set's. Used where decalUvOwn says so (a model's landscape).
+		bool decalUvFits = false, decalUvOwn = false;
+		float decalOwnUv[2][3] = { { 1, 0, 0 }, { 0, 1, 0 } };
+		// The dark map (slot 1), kept for a model's landscape: the cloud shadows on its grass.
+		std::string darkTexture;
+		UvTransform darkUv;
+		TexClamp darkClamp = TexClamp::WrapWrap;
 		// The leaders' shader's maps (TLeaderheadShader*: the texturing property's shader maps,
 		// Civ4LeaderheadShader.fx's order): the sphere map reflected, the tangent space normals,
 		// the specular intensity (its red: the shininess too), the reflection's mask.

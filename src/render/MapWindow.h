@@ -31,6 +31,9 @@
 
 namespace oc4::render
 {
+	// Where a model's landscape is seen from (ModelView.cpp's kSceneCameras, in this order).
+	enum class SceneView { Land, LandUnit, Sea, SeaUnit, Coast, Sky };
+
 	class MapWindow
 	{
 	public:
@@ -281,6 +284,8 @@ namespace oc4::render
 			// ... or its KFM's clips as layers ("camera=<node>;<event code>:<e|l|o>;...", see
 			// ModelView): the spaceship screen's launch pad.
 			std::string modelLayers;
+			std::string modelScene;   // the landscape it stands in (a NIF), "": on nothing
+			int modelSceneView = 0;   // ... and where that is seen from (a SceneView)
 			// A player's flag (Flag): its era's flag model and KFM, waving, its cloth the decal
 			// (texture; "opaque:" a white flag's) in the item's colour and this one.
 			std::string flagNif, flagKfm;
@@ -442,7 +447,7 @@ namespace oc4::render
 		std::pair<int, int> mousePosition() const;
 		// The help for what is under the mouse, in the screens' help area.
 		// fit: a tooltip as wide as its text (up to width), not the help area's width.
-		void setUiHelp(const std::string& text, float x, float y, float width, bool expandRight, bool expandDown, bool framed = false, bool fit = false, bool floating = false);
+		void setUiHelp(const std::string& text, float x, float y, float width, bool expandRight, bool expandDown, bool framed = false, int fit = 0, bool floating = false);
 
 		// The text shown when the mouse rests on a plot (lines; the game's plot help).
 		void setPlotHelp(std::function<std::string(int x, int y)> help);

@@ -571,7 +571,7 @@ namespace oc4::render
 		const auto key = std::tuple{ face, index, int(std::lround(size * 4)), quarter };
 		if (const auto it = m_glyphs.find(key); it != m_glyphs.end())
 			return &it->second;
-		Fonts::Bitmap b = m_fonts.rasterize(face, index, size, float(quarter) / 4);
+		Fonts::Bitmap b = m_fonts.rasterize(face, index, size, float(std::max(quarter, 0)) / 4, quarter < 0);
 		GlyphSlot slot{ b.left, b.top, b.width, b.height };
 		if (b.width > 0 && b.width < kAtlasSize && b.height < kAtlasSize)
 		{
@@ -592,11 +592,12 @@ namespace oc4::render
 				m_glyphs.clear();
 				m_shelfX = m_shelfY = m_shelfHeight = 0;
 			}
-			for (uint8_t& a : b.alpha)
-			{
-				const float v = float(a) / 255;
-				a = uint8_t(v * (kTextContrast + 1) / (v * kTextContrast + 1) * 255 + 0.5f);
-			}
+			if (!b.final)
+				for (uint8_t& a : b.alpha)
+				{
+					const float v = float(a) / 255;
+					a = uint8_t(v * (kTextContrast + 1) / (v * kTextContrast + 1) * 255 + 0.5f);
+				}
 			if (m_atlas)
 				m_renderer.updateImage(*m_atlas, uint32_t(m_shelfX), uint32_t(m_shelfY), uint32_t(b.width), uint32_t(b.height), b.alpha.data());
 			slot.x = m_shelfX, slot.y = m_shelfY;
@@ -647,6 +648,10 @@ namespace oc4::render
 			int quarter = int((gx - ix) * 4 + 0.5f);
 			if (quarter == 4)
 				quarter = 0, ix += 1;
+			// (a pixel for each of the interface's units, as the original has it: its own letters, on whole
+			// pixels. On a denser screen they would only be thinner and less evenly spaced)
+			if (m_scale == 1 && std::abs(g.size - std::round(g.size)) < 0.01f)
+				ix = std::floor(gx + 0.5f), quarter = -1;
 			const GlyphSlot* s = glyph(g.face, g.index, g.size * m_scale, quarter);
 			if (!s->width)
 				continue;
@@ -724,6 +729,22 @@ namespace oc4::render
 		const Layout* l = layout(markup, size, bold, std::max(maxWidth, 1.0f), true);
 		drawLayout(*l, x, y, color, alpha, true);
 		return l->laid.height;
+	}
+
+	std::wstring helpText(std::wstring text)
+	{
+		for (size_t i = text.find(L'<'); i != std::wstring::npos; i = text.find(L'<', i))
+		{
+			std::wstring tag = text.substr(i + 1, 5);
+			for (wchar_t& c : tag)
+				c = wchar_t(std::towlower(c));
+			const size_t close = text.find(L'>', i);
+			if (close != std::wstring::npos && (tag.starts_with(L"link=") || tag == L"/link"))
+				text.erase(i, close - i + 1);
+			else
+				++i;
+		}
+		return text;
 	}
 
 	float Overlay::richHeight(std::wstring_view markup, float maxWidth, float size, bool bold)

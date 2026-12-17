@@ -1377,6 +1377,10 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		ObjectConstants oc{};
 		writeUvRows(m.baseUv, oc.baseUv);
 		writeUvRows(m.decalUv, oc.decalUv);
+		if (m.decalUvOwn)
+			for (XMFLOAT4& row : oc.decalUv)
+				row = { row.x * m.decalOwnUv[0][0] + row.y * m.decalOwnUv[1][0], row.x * m.decalOwnUv[0][1] + row.y * m.decalOwnUv[1][1],
+					row.x * m.decalOwnUv[0][2] + row.y * m.decalOwnUv[1][2] + row.z, 0 };
 		if (mesh.envSphere && !mesh.decal)
 		{
 			// (no decal: its rows carry the gloss map's coordinates, the base map's unless it has its own)
@@ -1403,8 +1407,8 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		const bool animalLight = m.shaderName == "TCiv4SkinningNoTColorFOW" || (m_inView && (m.shaderName.starts_with("TCiv4Skinning") || m.shaderName.starts_with("TCiv4MechShader")));
 		oc.flags = (mesh.texture ? 1u : 0u) | (m.alphaTest ? 2u : 0u) | (clothFlag ? 0u : (m.vertexColorMode & 3u) << 2) | (m.lightingMode && !clothFlag ? 16u : 0u) |
 			(mesh.decal ? 32u : 0u) | (m.baseIsTeamColor ? 64u : 0u) | (mesh.skinned ? 128u : 0u) | (onGround ? 256u : 0u) |
-			(m_inView && m_viewOnNothing && !m.alphaBlend ? 1024u : 0u) | (leaderShaded ? 2048u : 0u) | (unitLight || animalLight ? 16384u : 0u) | (clothFlag ? 4096u : 0u) | (alphaTwice ? 8192u : 0u) |
-			(m_fixedLit && !leaderShaded ? 32768u : 0u) | (mesh.envGloss ? 262144u : 0u) | (mesh.envSphere ? 1048576u : 0u) |
+			(m_inView && m_viewOnNothing && !m.alphaBlend ? 1024u : 0u) | (leaderShaded ? 2048u : 0u) | (unitLight || animalLight ? 16384u : 0u) | (clothFlag || m.decalMultiplies ? 4096u : 0u) | (alphaTwice ? 8192u : 0u) |
+			(m_fixedLit && !leaderShaded && !animalLight ? 32768u : 0u) | (mesh.envGloss ? 262144u : 0u) | (mesh.envSphere ? 1048576u : 0u) |
 			((unitLight || m_inView) && (m.shaderName.starts_with("TCiv4MechShader") || (unitLight == 2 && m.shaderName.empty())) ? 524288u : 0u) | (m.mechTeamColor && mesh.texture ? 65536u : 0u) | (m.mechUnlit && mesh.texture ? 131072u : 0u) |
 			(mesh.decal && mesh.decal == mesh.texture && m.alphaBlend ? 16777216u : 0u);
 		oc.alphaFunc = static_cast<uint32_t>(m.alphaFunc);

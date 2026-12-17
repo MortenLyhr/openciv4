@@ -826,10 +826,12 @@ class CyGInterfaceScreen(object):
 			parts = w.text.split()
 			_set(w, 'text', u'%d %s %s' % (_int(eAttitude, -1), parts[1], parts[2]))
 
-	def _model(self, szName, art, button, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, iOwner=-1):
+	def _model(self, szName, art, button, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, iOwner=-1, scene=''):
 		"""A model on its own (the host draws the art's NIF, in its KFM's idle, turned so):
 		text "xrot zrot scale animate owner|button" (the button where the model cannot be drawn;
-		owner: the player whose colour it wears, -1 none)."""
+		owner: the player whose colour it wears, -1 none). scene: "kind place", the landscape it
+		stands in (u b i r: a unit, building, improvement, resource; l s a c: on land, at sea, in the
+		air, on the coast): the Civilopedia's and the info screen's, not the main interface's portrait."""
 		nif = kfm = ''
 		try:
 			nif = _str(art.getNIF())
@@ -840,7 +842,14 @@ class CyGInterfaceScreen(object):
 			return self._graphic(szName, None, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, button)
 		w = self._image('model', szName, None, nif, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, 'abs')
 		w.tex2 = kfm
-		w.text = u'%g %g %g %d %d|%s' % (float(fXRot), float(fZRot), float(fScale), 1 if bAnimate else 0, _int(iOwner, -1), _str(button))
+		if self._s.main or self._s.name == 'MainInterface':
+			scene = '' # (the portrait by the minimap: on nothing, seen in Wine)
+		elif scene:
+			try:
+				scene = scene + ' ' + _str(art.getTag())
+			except Exception:
+				scene = ''
+		w.text = u'%g %g %g %d %d %s|%s' % (float(fXRot), float(fZRot), float(fScale), 1 if bAnimate else 0, _int(iOwner, -1), scene, _str(button))
 		return w
 
 	def _unitArt(self, iUnit, pUnit=None):
@@ -869,7 +878,10 @@ class CyGInterfaceScreen(object):
 			owner = _cpe.CyGame().getActivePlayer()
 		except Exception:
 			pass
-		self._model(szName, self._unitArt(_int(iUnit)), button, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, owner)
+		domain = _int(_cpe.CyGlobalContext().getUnitInfo(_int(iUnit)).getDomainType())
+		place = {int(_cpe.DomainTypes.DOMAIN_SEA): 's', int(_cpe.DomainTypes.DOMAIN_AIR): 'a'}.get(domain, 'l')
+		self._model(szName, self._unitArt(_int(iUnit)), button, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, owner,
+			'u ' + place)
 
 	def addSpecificUnitGraphicGFC(self, szName, pUnit, iX, iY, iWidth, iHeight, eWidgetType=-1, iData1=-1, iData2=-1, fXRot=0, fZRot=0, fScale=1, bAnimate=True):
 		button, art = '', None
@@ -895,7 +907,8 @@ class CyGInterfaceScreen(object):
 			art = info.getArtInfo()
 		except Exception:
 			pass
-		self._model(szName, art, info.getButton(), iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate)
+		self._model(szName, art, info.getButton(), iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, -1,
+			info.isWater() and 'b c' or 'b l')
 
 	def addReligionMovieWidgetGFC(self, szName, szFile, iX, iY, iWidth, iHeight, eWidgetType=-1, iData1=-1, iData2=-1):
 		"""A religion's founding "movie": a NIF scene with its own camera, played."""
@@ -928,7 +941,8 @@ class CyGInterfaceScreen(object):
 			art = _cpe.CyArtFileMgr().getImprovementArtInfo(info.getArtDefineTag())
 		except Exception:
 			pass
-		self._model(szName, art, info.getButton(), iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate)
+		self._model(szName, art, info.getButton(), iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, -1,
+			info.isWater() and 'i s' or 'i l')
 
 	def addBonusGraphicGFC(self, szName, iBonus, iX, iY, iWidth, iHeight, eWidgetType=-1, iData1=-1, iData2=-1, fXRot=0, fZRot=0, fScale=1,
 			bAnimate=True):
@@ -940,7 +954,11 @@ class CyGInterfaceScreen(object):
 			art = info.getArtInfo()
 		except Exception:
 			pass
-		self._model(szName, art, info.getButton(), iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate)
+		# (one that can lie in any water is shown there: oil too, seen in Wine)
+		gc = _cpe.CyGlobalContext()
+		water = [t for t in range(gc.getNumTerrainInfos()) if info.isTerrain(t) and gc.getTerrainInfo(t).isWater()]
+		self._model(szName, art, info.getButton(), iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, -1,
+			water and 'r s' or 'r l')
 	def addFlagWidgetGFC(self, szName, iX, iY, iWidth, iHeight, iOwner, eWidgetType=-1, iData1=-1, iData2=-1):
 		"""A player's flag (the main interface's by the minimap): the host draws the flag model of
 		the player's era waving, in the player's colours with the civilization's emblem (text:
@@ -1024,6 +1042,11 @@ class CyGInterfaceScreen(object):
 		self._label('text', szName, szAttachTo, szText, uiFlags, fX, fY, fZ, eFont, eType, iData1, iData2, 'abs')
 
 	def setTextAt(self, szName, szAttachTo, szText, uiFlags, fX, fY, fZ, eFont=1, eType=-1, iData1=-1, iData2=-1):
+		# (in the theme's size 2 where its text names none, whatever font the call names: the foreign
+		# advisor's GLANCE, its "None", seen in Wine)
+		szText = _text(szText)
+		if not szText.lstrip().lower().startswith(u'<font='):
+			szText = u'<font=2>' + szText + u'</font>'
 		self._label('text', szName, szAttachTo, szText, uiFlags, fX, fY, fZ, eFont, eType, iData1, iData2, 'rel')
 
 	def setHelpLabel(self, szName, szAttachTo, szText, uiFlags, fX, fY, fZ, eFont, szHelpText):
@@ -1356,13 +1379,13 @@ class CyGInterfaceScreen(object):
 	def prependListBoxString(self, szAttachTo, item, eType=-1, iData1=-1, iData2=-1, iJustify=_FONT_LEFT):
 		w = self._s.get(szAttachTo)
 		if w is not None and w.items is not None:
-			w.items.insert(0, (_text(item), _int(eType), _int(iData1), _int(iData2), _int(iJustify, _FONT_LEFT)))
+			w.items.insert(0, (_links.sub(u'', _text(item)), _int(eType), _int(iData1), _int(iData2), _int(iJustify, _FONT_LEFT)))
 			_changed()
 
 	def setListBoxStringGFC(self, szName, iIndex, item, eType=-1, iData1=-1, iData2=-1, iJustify=_FONT_LEFT):
 		w = self._s.get(szName)
 		if w is not None and w.items is not None and 0 <= int(iIndex) < len(w.items):
-			w.items[int(iIndex)] = (_text(item), _int(eType), _int(iData1), _int(iData2), _int(iJustify, _FONT_LEFT))
+			w.items[int(iIndex)] = (_links.sub(u'', _text(item)), _int(eType), _int(iData1), _int(iData2), _int(iJustify, _FONT_LEFT))
 			_changed()
 
 	def setSelectedListBoxStringGFC(self, szName, iIndex):
@@ -1983,6 +2006,8 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 		if w.kind == 'text':
 			x += (room - width) & 1
 		x, y = x + (room - width) / 2, y + (high - height - (2 if w.kind in ('text', 'label') else 0)) / 2
+		if w.kind == 'checkbox' and not w.tex and int(high - height) & 1:
+			y = int(y) + 1 # (the odd pixel over it: GLANCE's + in Wine)
 		if flow[2]:
 			flow[1] += high
 		else:
@@ -1999,10 +2024,15 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 		elif w.flags & _FONT_CENTER:
 			x -= width / 2
 	if w.mode == 'rel' and w.kind == 'text':
-		# (its 2 round it, as below: the tech advisor's names, seen in Wine)
-		x, y = x + _TEXT_ROOM, y + _TEXT_ROOM
+		# (its 2 round it, as below: the tech advisor's names, seen in Wine; a pixel up in a list's
+		# row: the foreign advisor's GLANCE)
+		owner = s.widgets.get(w.parent)
+		x, y = x + _TEXT_ROOM, y + _TEXT_ROOM - (1 if owner is not None and owner.mode == 'flow' else 0)
 	if w.mode == 'rel' and w.kind == 'label':
-		y -= 1
+		# (a pixel up in a list's row, the espionage advisor's leaders; a pixel down on a panel of its
+		# own place, the religion and corporation advisors' tables: both seen in Wine)
+		owner = s.widgets.get(w.parent)
+		y += -1 if owner is not None and owner.mode == 'flow' else 1
 	if w.mode == 'rel' and w.kind in ('imagebutton', 'checkbox') and w.tex and width > 4 and height > 4:
 		# (its picture a pixel in from its sides: the espionage advisor's leaders and its + and -)
 		x, y, width, height = x + 1, y + 1, width - 2, height - 2
@@ -2761,28 +2791,31 @@ def helpArea():
 
 
 def tooltipPlace(fileId, name, x0, y0, x1, y1, mx, my, width):
-	"""Where a widget's help goes when it is a tooltip, as the original's, or None (the help area):
-	(x, y, max width, expand right, expand down). In the World Builder the main interface and its
-	help area are hidden and the help is a small box at the widget: under the mouse in its tool
-	window (oc4wb's OC4WB... widgets: 12 px left of the mouse, 31 under it), else beside the
-	widget, on the side away from the screen's edge (the top right buttons': 3 px left of it,
-	3 down). Measured in Wine (BtS 3.19, BUG + BULL, 1600x900).
-	In a talk the trade lists' items have theirs under the mouse (what the item does, and the
-	leader's reason when it is red), its corner 1 px left of the mouse, 33 under it (seen in Wine,
-	2026-11-27, testgames/shots/wine-diplo-trade/w03-w05, x04)."""
-	if _str(name) in ('DiploTheirItems', 'DiploOurItems'):
-		return (mx - 1, my + 33, 400, True, True)
+	"""Where a widget's help goes when it is a tooltip, as the original's, or None (the help area, or
+	beside a screen's widget): (x, y, max width, expand right, expand down, larger letters).
+	A help text the script gave the control (addTableControlGFCWithHelp: BUG's espionage missions),
+	a talk's trade lists and the World Builder's tool windows (oc4wb's OC4WB... widgets) come up
+	under the mouse, its edge 49 px straight
+	below where the mouse came to the widget (the tooltip's skin begins 1 px left and 2 over it), in the theme's normal letters (size 3) and not
+	wrapped. The World Builder's buttons (the main interface and its help area are hidden there)
+	have a small box beside them, on the side away from the screen's edge (the top right ones': 3 px
+	left, 1 down, as drawn). Measured in Wine (BtS 3.19, BUG + BULL, 1600x900: testgames/shots/wine-adv-select/hv2,
+	wine-diplo-trade/w03-w05, x04, wine-wb/hv-*; the mouse tool comes to a point from 6 px left
+	and 3 above it, where the box then stays). The 49 px are from the game on Windows 11
+	(testgames/shots/pn50-text2: two palettes, two trade items); Wine has 33."""
+	s = _screens.get(fileId)
+	w = s.get(name) if s is not None else None
+	name = _str(name)
+	if name in ('DiploTheirItems', 'DiploOurItems') or name.startswith('OC4WB') or (w is not None and w.help and w.kind in ('table', 'listbox', 'panel')):
+		return (mx - 1, my + 47, 1600, True, True, True)
 	try:
 		if not oc4host.ui_world_builder():
 			return None
 	except Exception:
 		return None
-	name = _str(name)
-	if name.startswith('OC4WB'):
-		return (mx - 12, my + 31, 400, True, True)
 	if (x0 + x1) / 2.0 > width / 2.0:
-		return (x0 - 3, y0 + 3, 400, False, True)
-	return (x1 + 3, y0 + 3, 400, True, True)
+		return (x0 - 2, y0, 400, False, True, False)
+	return (x1 + 2, y0, 400, True, True, False)
 
 
 def widgetText(fileId, name, widget=-1, data1=-1, data2=-1, option=False):

@@ -113,6 +113,38 @@ namespace oc4::host
 			return nif;
 		}
 
+		// The landscape the Civilopedia shows a model in, and its size there: the art defines'
+		// CIVILOPEDIA_... scenes (CIV4ArtDefines_Interface.xml), the script's scale times the art's
+		// fScale and fInterfaceScale (measured in Wine on a library, a pyramid, a windmill and marble). Which one, as seen in Wine (testgames/shots/wine-pedia3d): ships, and
+		// improvements and resources of the water, at sea; buildings of the water on the coast; air
+		// units in the sky, but for one that acts as a land unit (bActAsLand: the tactical nuke).
+		void modelScene(render::MapWindow::UiItem& item, char kind, char place, const char* tag)
+		{
+			const CvScalableInfo* scales = nullptr;
+			if (kind == 'u')
+			{
+				const CvArtInfoUnit* art = ARTFILEMGR.getUnitArtInfo(tag);
+				if (art && place == 'a' && art->getActAsLand())
+					place = 'l';
+				scales = art;
+			}
+			else if (kind == 'b')
+				scales = ARTFILEMGR.getBuildingArtInfo(tag);
+			else if (kind == 'i')
+				scales = ARTFILEMGR.getImprovementArtInfo(tag);
+			else if (kind == 'r')
+				scales = ARTFILEMGR.getBonusArtInfo(tag);
+			const CvArtInfoInterface* scene = ARTFILEMGR.getInterfaceArtInfo(place == 's' ? "CIVILOPEDIA_WATER_ENVIRONMENT" : place == 'a' ? "CIVILOPEDIA_SKY_ENVIRONMENT" :
+				place == 'c' ? "CIVILOPEDIA_AMPHIB_ENVIRONMENT" : "CIVILOPEDIA_ANCIENT_BATTLEGROUND");
+			if (!scales || !scene || !scene->getPath() || !*scene->getPath())
+				return;
+			item.modelScene = scene->getPath();
+			const bool unit = kind == 'u';
+			item.modelSceneView = int(place == 's' ? (unit ? render::SceneView::SeaUnit : render::SceneView::Sea) : place == 'a' ? render::SceneView::Sky :
+				place == 'c' ? render::SceneView::Coast : unit ? render::SceneView::LandUnit : render::SceneView::Land);
+			item.modelScale *= scales->getScale() * scales->getInterfaceScale();
+		}
+
 		std::wstring toWide(py::handle o)
 		{
 			PyObject* p = o.ptr();
@@ -1448,7 +1480,8 @@ if _walls:
 				}
 			const std::string text = hovered >= 0 && size_t(hovered) < m_items.size() ? help(m_items[size_t(hovered)]) : std::string();
 			float x = 7, y = float(height) - 172, w = 300;
-			bool right = true, down = false, framed = false, fit = false, floating = false;
+			bool right = true, down = false, framed = false, floating = false;
+			int fit = 0;
 			try
 			{
 				// (a tooltip at the widget where the original shows one: the World Builder's)
@@ -1464,7 +1497,8 @@ if _walls:
 					right = t[3].cast<bool>();
 					down = t[4].cast<bool>();
 					// (in the theme's tooltip, as Wine's: the map under it at 15 %)
-					fit = framed = true;
+					framed = true;
+					fit = t[5].cast<bool>() ? 2 : 1;
 				}
 				else if (py::object area = py::module_::import("oc4screens").attr("helpArea")(); !area.is_none())
 				{
@@ -1641,7 +1675,10 @@ if _walls:
 				// ("tilt turn scale animated|button", "...|button|layers")
 				int animated = 1;
 				int owner = -1;
-				std::sscanf(item.text.c_str(), "%f %f %f %d %d", &item.modelTilt, &item.modelTurn, &item.modelScale, &animated, &owner);
+				char kind = 0, place = 0, tag[128] = "";
+				std::sscanf(item.text.c_str(), "%f %f %f %d %d %c %c %127[^| ]", &item.modelTilt, &item.modelTurn, &item.modelScale, &animated, &owner, &kind, &place, tag);
+				if (*tag)
+					modelScene(item, kind, place, tag);
 				// (the player whose colour the model wears: the primary colour, as on the map)
 				if (owner >= 0 && owner < MAX_PLAYERS)
 					if (const int pc = CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(owner)).getPlayerColor(); pc >= 0 && pc < GC.getNumPlayerColorInfos())

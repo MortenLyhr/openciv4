@@ -3,6 +3,8 @@
 #include <dwrite_2.h>
 #include <wrl/client.h>
 
+#include <algorithm>
+#include <cmath>
 #include <map>
 #include <stdexcept>
 #include <tuple>
@@ -38,9 +40,45 @@ namespace oc4::render
 			bool fallbacksMade = false;
 			ComPtr<IDWriteFontFace1> kerned; // (null: no kerning pairs)
 			std::unordered_map<uint32_t, float> pairs;
+			std::unordered_map<uint32_t, int> pixelAdvances; // (by size and glyph)
+			std::map<int, HFONT> gdi; // (the plain face as GDI has it, by size; null: it has none)
 		};
 		std::vector<Face> faces;
 		std::map<std::tuple<std::wstring, bool, bool>, int> byName;
+		HDC dc = CreateCompatibleDC(nullptr);
+
+		~Impl()
+		{
+			if (dc)
+				DeleteDC(dc);
+			for (Face& f : faces)
+				for (const auto& [size, font] : f.gdi)
+					if (font)
+						DeleteObject(font);
+		}
+
+		// A device context with the face in it at a size, without simulated styles; null when GDI has no such font.
+		HDC gdiFont(Face& f, int size)
+		{
+			auto [it, added] = f.gdi.try_emplace(size, nullptr);
+			if (added)
+			{
+				ComPtr<IDWriteGdiInterop> interop;
+				LOGFONTW lf{};
+				BOOL inSystem = FALSE;
+				if (SUCCEEDED(factory->GetGdiInterop(&interop)) && SUCCEEDED(interop->ConvertFontToLOGFONT(f.font.Get(), &lf, &inSystem)) && inSystem)
+				{
+					lf.lfHeight = -size, lf.lfWidth = 0, lf.lfQuality = ANTIALIASED_QUALITY;
+					if (f.simulatedBold)
+						lf.lfWeight = FW_NORMAL;
+					it->second = CreateFontIndirectW(&lf);
+				}
+			}
+			if (!it->second || !dc)
+				return nullptr;
+			SelectObject(dc, it->second);
+			return dc;
+		}
 
 		int make(const std::wstring& family, bool bold, bool italic, bool orDefault)
 		{
@@ -166,6 +204,19 @@ namespace oc4::render
 		return m->faces[size_t(face)].glyphs[c] = g;
 	}
 
+	int Fonts::pixelAdvance(int face, uint16_t glyph, int pixels)
+	{
+		Impl::Face& f = m->faces[size_t(face)];
+		const uint32_t key = uint32_t(pixels) << 16 | glyph;
+		if (const auto it = f.pixelAdvances.find(key); it != f.pixelAdvances.end())
+			return it->second;
+		const UINT16 index = glyph;
+		DWRITE_GLYPH_METRICS gm{};
+		if (FAILED(f.plain->GetGdiCompatibleGlyphMetrics(float(pixels), 1.0f, nullptr, FALSE, &index, 1, &gm, FALSE)))
+			f.plain->GetDesignGlyphMetrics(&index, 1, &gm, FALSE);
+		return f.pixelAdvances[key] = int(std::lround(float(gm.advanceWidth) / f.unitsPerEm * float(pixels)));
+	}
+
 	float Fonts::kerning(int face, uint16_t left, uint16_t right)
 	{
 		Impl::Face& f = m->faces[size_t(face)];
@@ -180,9 +231,33 @@ namespace oc4::render
 		return f.pairs[key] = float(adjustments[0]) / f.unitsPerEm;
 	}
 
-	Fonts::Bitmap Fonts::rasterize(int face, uint16_t glyph, float size, float subpixelX)
+	Fonts::Bitmap Fonts::rasterize(int face, uint16_t glyph, float size, float subpixelX, bool asOriginal)
 	{
 		Impl::Face& f = m->faces[size_t(face)];
+		if (asOriginal && (f.face->GetSimulations() & DWRITE_FONT_SIMULATIONS_OBLIQUE) == 0)
+			if (const HDC dc = m->gdiFont(f, int(std::lround(size))))
+			{
+				// (GDI's own outline of the plain letter, smoothed in 17 steps: 4 x 4 samples a pixel)
+				GLYPHMETRICS gm{};
+				const MAT2 same{ { 0, 1 }, { 0, 0 }, { 0, 0 }, { 0, 1 } };
+				constexpr UINT kFormat = GGO_GRAY4_BITMAP | GGO_GLYPH_INDEX;
+				const DWORD bytes = GetGlyphOutlineW(dc, glyph, kFormat, &gm, 0, nullptr, &same);
+				if (bytes != GDI_ERROR)
+				{
+					if (bytes == 0) // (a blank)
+						return {};
+					std::vector<uint8_t> steps(bytes);
+					if (GetGlyphOutlineW(dc, glyph, kFormat, &gm, bytes, steps.data(), &same) != GDI_ERROR)
+					{
+						Samples s{ int(gm.gmptGlyphOrigin.x), int(-gm.gmptGlyphOrigin.y), int(gm.gmBlackBoxX), int(gm.gmBlackBoxY), {} };
+						const size_t pitch = (size_t(s.width) + 3) & ~size_t(3);
+						s.counts.resize(size_t(s.width) * size_t(s.height));
+						for (int y = 0; y < s.height; ++y)
+							std::copy_n(steps.begin() + ptrdiff_t(size_t(y) * pitch), s.width, s.counts.begin() + ptrdiff_t(y) * s.width);
+						return smoothed(s, f.simulatedBold);
+					}
+				}
+			}
 		const UINT16 index = glyph;
 		const FLOAT advance = 0;
 		const DWRITE_GLYPH_RUN run{ f.face.Get(), size, 1, &index, &advance, nullptr, FALSE, 0 };

@@ -24,8 +24,8 @@ namespace oc4::render
 	}
 
 	ModelView::ModelView(Renderer& renderer, const AssetResolver& assets, const std::string& nif, const std::string& kfm, float xRotation,
-		float zRotation, float scale, bool animate, const std::string& layers, const GpuImage* decal)
-		: m_renderer(renderer), m_xRotation(xRotation), m_zRotation(zRotation), m_scale(scale > 0 ? scale : 1), m_animate(animate)
+		float zRotation, float scale, bool animate, const std::string& layers, const GpuImage* decal, const std::string& backdrop, bool loops, int view)
+		: m_renderer(renderer), m_xRotation(xRotation), m_zRotation(zRotation), m_scale(scale > 0 ? scale : 1), m_animate(animate), m_view(view)
 	{
 		try
 		{
@@ -107,7 +107,7 @@ namespace oc4::render
 				// Wine, wine-films/fm-rl01-confucianism-hold36: the camera comes close and stays)
 				bool movie = false;
 				for (const auto& b : m_file->blocks)
-					movie = movie || dynamic_cast<const nif::NiCamera*>(b.get()) != nullptr;
+					movie = !loops && (movie || dynamic_cast<const nif::NiCamera*>(b.get()) != nullptr);
 				if (anim::Sequence own = anim::Sequence::embedded(m_file, m_model, movie); own.channelCount() > 0)
 					clips.push_back({ "embedded", 0, std::move(own) });
 			}
@@ -153,11 +153,12 @@ namespace oc4::render
 					if (!light || !light->switchState || light->name.starts_with("Bloom"))
 						continue;
 					m_lightsAmbient = m_lightsAmbient + Vec3{ light->ambient.r * light->dimmer, light->ambient.g * light->dimmer, light->ambient.b * light->dimmer };
-					if (m_file->typeOf(r) != "NiPointLight")
+					const bool sun = m_file->typeOf(r) == "NiDirectionalLight";
+					if (m_file->typeOf(r) != "NiPointLight" && !(loops && sun))
 						continue;
 					for (size_t i = 0; i < m_model.nodes.size(); ++i)
 						if (m_model.nodes[i].block == r)
-							m_lights.push_back({ int(i), { light->diffuse.r * light->dimmer, light->diffuse.g * light->dimmer, light->diffuse.b * light->dimmer } });
+							m_lights.push_back({ int(i), { light->diffuse.r * light->dimmer, light->diffuse.g * light->dimmer, light->diffuse.b * light->dimmer }, sun });
 				}
 			}
 			if (m_cameraNode >= 0)
@@ -195,6 +196,22 @@ namespace oc4::render
 							m_bloom = true, m_bloomMix = value;
 					}
 			m_particles = Particles(m_model, 7);
+			if (!backdrop.empty())
+				if (m_backdrop = std::make_unique<ModelView>(renderer, assets, backdrop, "", 0.0f, 0.0f, 1.0f, true, "", nullptr, "", true); !m_backdrop->loaded())
+					m_backdrop.reset();
+			if (loops) // (a landscape: its cloud shadows, and its second pictures by their own coordinates)
+				for (auto& item : m_model.items)
+				{
+					scene::Material& mat = item.material;
+					mat.decalUvOwn = mat.decalUvFits;
+					// (the sea's lower sheet: opaque by the file, but the original's sea is lighter, as if
+					// it let the background through; by how much is fitted to its colour in Wine)
+					if (item.node >= 0 && m_model.nodes[size_t(item.node)].name == "geometry_water surface01" && mat.baseTexture != mat.decalTexture)
+						mat.alpha = 0.3f;
+					mat.blendWritesDepth = mat.zWrite; // (the ground hides what of a model is under it)
+					if (mat.decalTexture.empty() && !mat.darkTexture.empty())
+						mat.decalTexture = mat.darkTexture, mat.decalUv = mat.darkUv, mat.decalClamp = mat.darkClamp, mat.decalSlot = nif::kTexDark, mat.decalMultiplies = true;
+				}
 			m_gpu = renderer.upload(m_model, assets, *at, decal);
 		}
 		catch (const std::exception&)
@@ -223,6 +240,8 @@ namespace oc4::render
 		if (!loaded() || !m_animate)
 			return;
 		m_time += dt;
+		if (m_backdrop)
+			m_backdrop->update(dt);
 		m_player.update(dt);
 		if (m_particles.any())
 		{
@@ -231,12 +250,102 @@ namespace oc4::render
 		}
 	}
 
+	// Where the scenes are seen from, the model at their middle (its own size there). The scenes' files have cameras, but the original does not use those. These and the lens
+	// are fitted: our picture of each scene against the original's (seen in Wine, 303x200), with two to
+	// four models in it, until they lay on each other.
+	struct SceneCamera
+	{
+		Vec3 eye;
+		float yaw, pitch;     // degrees: from +x to +y, up
+		bool modelFirst = false; // drawn before its scene
+		float turn = 0;          // the model's, degrees
+	};
+	constexpr float kSceneLens = 26; // degrees, up and down
+	const SceneCamera kSceneCameras[] = {
+		{ { -51.5f, -141.3f, 41.5f }, 70.1f, -7.02f },        // SceneView::Land
+		{ { -75.5f, -131.3f, 27.9f }, 60.22f, 0.05f },        // LandUnit
+		{ { -51.5f, -141.3f, 41.5f }, 70.1f, -7.02f, true },  // Sea (as on land)
+		{ { 51.4f, -138.4f, 50.6f }, 110.5f, -15.35f, true }, // SeaUnit
+		{ { 105.3f, 280.5f, 60.0f }, -110.4f, -7.0f, false, 225 }, // Coast (its models stand turned: the Moai, the harbour, the drydock)
+		{ { 68.0f, -114.5f, 76.5f }, 120.95f, -29.86f },      // Sky
+	};
+
+	// The model in its scene, lit by the scene's lights. Its turn and tilt are passed over (the
+	// original does: the same picture for every angle, seen in Wine).
+	const GpuImage* ModelView::renderInScene(uint32_t width, uint32_t height, const anim::Pose& pose, const std::vector<Affine>& world)
+	{
+		ModelView& scene = *m_backdrop;
+		const anim::Pose scenePose = scene.pose();
+		const auto sceneWorld = scene.m_model.worldTransforms(scenePose.locals);
+		const SceneCamera& camera = kSceneCameras[std::clamp(m_view, 0, int(std::size(kSceneCameras)) - 1)];
+		const Vec3 eye = camera.eye, up{ 0, 0, 1 };
+		const float yaw = camera.yaw * std::numbers::pi_v<float> / 180, pitch = camera.pitch * std::numbers::pi_v<float> / 180;
+		const Vec3 forward{ std::cos(yaw) * std::cos(pitch), std::sin(yaw) * std::cos(pitch), std::sin(pitch) };
+		const XMMATRIX view = XMMatrixLookToRH(XMVectorSet(eye.x, eye.y, eye.z, 1), XMVectorSet(forward.x, forward.y, forward.z, 0), XMVectorSet(up.x, up.y, up.z, 0));
+		const XMMATRIX proj = XMMatrixPerspectiveFovRH(kSceneLens * std::numbers::pi_v<float> / 180, float(width) / float(height), scene.m_frustumNear, scene.m_frustumFar);
+		XMFLOAT4X4 m;
+		XMStoreFloat4x4(&m, view * proj);
+		std::vector<PointLight> lights;
+		ViewLight light;
+		light.ambient = scene.m_lightsAmbient;
+		for (const SceneLight& l : scene.m_lights)
+		{
+			const Affine& at = sceneWorld[size_t(l.node)];
+			const Vec3 direction = normalize(at.vector({ 1, 0, 0 }));
+			lights.push_back({ l.sun ? direction * -1e6f : at.translation, l.color });
+			if (l.sun)
+				light.direction = direction, light.color = l.color;
+			else
+				light.ambient = light.ambient + l.color * 0.25f;
+		}
+		m_renderer.beginView(m_target, width, height, std::span<const float, 16>(&m._11, 16), eye, light, { 154 / 255.0f, 200 / 255.0f, 254 / 255.0f });
+		m_renderer.setFixedLights(lights, scene.m_lightsAmbient);
+		const auto drawPart = [&](const ModelView& v, const anim::Pose& p, const std::vector<Affine>& w) {
+			std::vector<scene::Material> materials;
+			materials.reserve(v.m_model.items.size());
+			for (const auto& item : v.m_model.items)
+				if (materials.push_back(anim::animatedMaterial(item, p)); &v != this && materials.back().alphaNoSorter)
+					materials.back().blendUnsorted = true; // (its sky and shore in the file's order, behind what is sorted)
+				else if (&v == this && camera.modelFirst)
+					materials.back().blendWritesDepth = materials.back().zWrite; // (the water stays away from it)
+			m_renderer.draw(*v.m_gpu, w, v.m_model.visibility(p.hidden), materials, m_teamColor);
+		};
+		const float turn = camera.turn * std::numbers::pi_v<float> / 180;
+		Affine scaled{ Mat33{}, Vec3{}, m_scale };
+		scaled.rotation.m[0][0] = scaled.rotation.m[1][1] = std::cos(turn);
+		scaled.rotation.m[1][0] = std::sin(turn), scaled.rotation.m[0][1] = -std::sin(turn);
+		std::vector<Affine> placed = world;
+		for (Affine& a : placed)
+			a = scaled * a;
+		// On land and on the coast the scene first, so that its ground hides what of a model is under
+		// it; at sea the model first, so that the water lies over a submarine's hull and stays away
+		// from what a model has on it (the pale rim round an oil slick, the nets' foam).
+		if (camera.modelFirst)
+			drawPart(*this, pose, placed), m_renderer.drawBlendedNow();
+		drawPart(scene, scenePose, sceneWorld);
+		m_renderer.drawBlendedNow();
+		if (!camera.modelFirst)
+			drawPart(*this, pose, placed);
+		const Vec3 right = normalize(cross(forward, up));
+		for (size_t i = 0; i < m_particles.systems(); ++i)
+		{
+			std::vector<scene::Vertex> quads;
+			m_particles.quads(i, placed, right, up, quads);
+			if (!quads.empty())
+				m_renderer.drawParticles(*m_gpu, i, m_particles.material(i), std::move(quads));
+		}
+		m_renderer.endView();
+		return m_renderer.targetImage(m_target);
+	}
+
 	const GpuImage* ModelView::render(uint32_t width, uint32_t height)
 	{
 		if (!loaded() || width == 0 || height == 0)
 			return nullptr;
 		const anim::Pose pose = this->pose();
 		const auto world = m_model.worldTransforms(pose.locals);
+		if (m_backdrop)
+			return renderInScene(width, height, pose, world);
 		// Framed by its box as it first stands (not its bind pose's: a figure's arms out),
 		// filling the picture, times the scale; seen from its front (Gamebryo's models face
 		// -Y), turned and tilted as asked.
