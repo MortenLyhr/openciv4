@@ -205,36 +205,56 @@ def _multiFile():
 	return os.path.join(os.path.dirname(path), 'multiplayer.json') if path else ''
 
 
-def _lastAddress():
-	"""The address last joined (multiplayer.json beside openciv4's profile), u'' before any."""
+def _kept(name, default):
+	"""What multiplayer.json, beside openciv4's profile, has: the address last joined, Tailscale on or off."""
 	try:
 		import json
 		f = open(_multiFile(), 'rb')
 		try:
-			return _u(json.loads(f.read()).get('address', u''))
+			return json.loads(f.read()).get(name, default)
 		finally:
 			f.close()
 	except Exception:
-		return u''
+		return default
 
 
-def _keepAddress(address):
+def _keep():
 	try:
 		import json
+		kept = json.dumps({'address': _state.get('address', u''), 'tailscale': bool(_state.get('tailscale'))})
 		f = open(_multiFile(), 'wb')
 		try:
-			f.write(json.dumps({'address': address}))
+			f.write(kept)
 		finally:
 			f.close()
 	except Exception:
 		pass
 
 
+def _hasTailscale():
+	try:
+		import oc4host
+		return bool(oc4host.has_tailscale())
+	except Exception:
+		return False
+
+
+def overTailscale():
+	"""The game is hosted for friends on Tailscale (the multiplayer page's switch)."""
+	return bool(_state.get('tailscale')) and _hasTailscale()
+
+
 def _multiPage(screen, W, H):
 	"""Multiplayer: host a new game or a saved one for a number of humans (the others join it,
 	port 2056; the host is told the address to give them), or join one at an address: the one
 	last joined, until another is typed or pasted."""
+	if 'address' not in _state:
+		_state['address'] = _u(_kept('address', u''))
+		_state['tailscale'] = bool(_kept('tailscale', False))
+	link = _hasTailscale()
 	w, h = 560, 400
+	if link:
+		h += 62
 	x, y = (W - w) / 2, (H - h) / 2
 	screen.addPanel('MenuMultiPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 	screen.setLabel('MenuMultiHeader', 'Background', u'<font=3b>' + _t('TXT_KEY_MAIN_MENU_MULTIPLAYER', u'Multiplayer') + u'</font>',
@@ -244,13 +264,15 @@ def _multiPage(screen, W, H):
 	screen.addDropDownBoxGFC('MenuHumans', x + w - 190, y + 64, 160, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, _cpe.FontTypes.GAME_FONT)
 	for n in range(2, 9):
 		screen.addPullDownString('MenuHumans', u'%d' % n, n - 2, n, n == _state.get('humans', 2))
+	if link:
+		_button(screen, 'MenuTailscale', _own(u'Friends over the Internet (Tailscale): %s', u'Amis par Internet (Tailscale) : %s')
+			% (_state['tailscale'] and _own(u'on', u'oui') or _own(u'off', u'non')), x + 30, y + 106, w - 60)
+		y, h = y + 62, h - 62
 	_button(screen, 'MenuHostNew', _own(u'Host a new game', u'H\xe9berger une nouvelle partie'), x + 30, y + 110, w - 60)
 	_button(screen, 'MenuHostLoad', _own(u'Host a saved game', u'H\xe9berger une partie sauvegard\xe9e'), x + 30, y + 162, w - 60)
 	screen.setLabel('MenuAddressLabel', 'Background', u'<font=2>' + _own(u'Join the game at', u"Rejoindre la partie \xe0 l'adresse") + u'</font>', 1 << 0,
 		x + 30, y + 232, 0, _cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 	screen.addEditBoxGFC('MenuAddress', x + w - 290, y + 226, 260, 30, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, _cpe.FontTypes.GAME_FONT)
-	if 'address' not in _state:
-		_state['address'] = _lastAddress()
 	screen.setEditBoxString('MenuAddress', _state['address'])
 	screen.setLabel('MenuAddressHint', 'Background', u'<font=1>' + _own(u'Click in the box: Ctrl+V pastes the address the host gave you.',
 		u"Clique dans la case : Ctrl+V colle l'adresse re\xe7ue de celui qui h\xe9berge.") + u'</font>', 1 << 0,
@@ -298,11 +320,14 @@ def _waitPage(screen, W, H):
 			_cpe.FontTypes.GAME_FONT, general, -1, -1)
 		at += 38
 	if room['address']:
-		screen.setLabel('MenuWaitAddress', 'Background', u'<font=4b><color=255,230,140>' + room['address'] + u'</color></font>', 1 << 2, W / 2, at, 0,
+		screen.setLabel('MenuWaitAddress', 'Background', u'<font=%s><color=255,230,140>' % (len(room['address']) > 36 and u'3' or u'4b') + room['address'] + u'</color></font>', 1 << 2, W / 2, at, 0,
 			_cpe.FontTypes.TITLE_FONT, general, -1, -1)
 		at += 48
-		_button(screen, 'MenuWaitCopy', _own(u'Copied!', u'Copi\xe9e !') if room['copied'] else _own(u'Copy the address', u"Copier l'adresse"),
-			W / 2 - 150, at, 300)
+		if room['role'] == u'signin':
+			_button(screen, 'MenuWaitSignIn', _own(u'Open the sign-in page', u'Ouvrir la page de connexion'), W / 2 - 150, at, 300)
+		else:
+			_button(screen, 'MenuWaitCopy', _own(u'Copied!', u'Copi\xe9e !') if room['copied'] else _own(u'Copy the address', u"Copier l'adresse"),
+				W / 2 - 150, at, 300)
 		at += 62
 	for i, line in enumerate(room['lines']):
 		screen.setLabel('MenuWaitLine%d' % i, 'Background', u'<font=2>' + line + u'</font>', 1 << 2, W / 2, at, 0, _cpe.FontTypes.GAME_FONT, general, -1, -1)
@@ -1111,12 +1136,22 @@ def handleInput(args):
 			room['copied'] = True
 		except Exception:
 			pass
+	elif function == 'MenuWaitSignIn':
+		try:
+			import oc4host
+			oc4host.open_page((_state.get('room') or {}).get('address', u'').encode('utf-8'))
+		except Exception:
+			pass
+	elif function == 'MenuTailscale':
+		_state['address'] = _u(screen.getEditBoxString('MenuAddress')).strip()
+		_state['tailscale'] = not _state['tailscale']
+		_keep()
 	elif function == 'MenuWaitCancel':
 		_state['choice'] = ('exit',)
 	elif function == 'MenuJoin':
 		_state['address'] = _u(screen.getEditBoxString('MenuAddress')).strip()
 		if _state['address']:
-			_keepAddress(_state['address'])
+			_keep()
 			_state['choice'] = ('join', _state['address'].encode('utf-8'))
 		return 1
 	elif function == 'MenuBack':

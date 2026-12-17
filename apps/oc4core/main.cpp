@@ -8,7 +8,7 @@
 //           [--profile] [--profile-out <stacks.folded>] [--rand-log] [--exec <script.py>] [--exec-first <script.py>]
 //           [--menu | --view | --play [--screenshot <file.png>] [--view-size WxH] [--ui-scale PERCENT] [--show-fps] [--wasd-pan] [--auto-end-turn] [--no-edge-scroll] [--look X,Y[,distance in plots]] [--keys <window keys>]
 //            [--view-seconds S]]
-//           [--host PORT [--humans N] [--free-port] [--open-router] | --join HOST:PORT]
+//           [--host PORT [--humans N] [--free-port] [--tailscale | --open-router] | --join HOST:PORT]
 //
 // A new game's setup beyond the world: --option turns a game option on (=0: off; else the
 // XML's default), --victories the only victory conditions (else all), --map-option sets the
@@ -57,6 +57,7 @@
 #include "GameSession.h"
 #include "Net.h"
 #include "PortMap.h"
+#include "TailLink.h"
 #include "MapCapture.h"
 #include "Profiler.h"
 #include "PythonHost.h"
@@ -168,6 +169,7 @@ namespace
 		// Multiplayer: host on this port, for this many humans in all; or join a host ("name:port").
 		int hostPort = 0;
 		bool freePort = false; // hosting: the next free port when this one is taken (another game hosted here)
+		bool tailscale = false; // hosting: for friends on Tailscale (TailLink.h), nobody else
 		bool openRouter = false; // hosting: the home router asked (UPnP) to let the Internet in
 		int humans = 2;
 		std::string join;
@@ -296,6 +298,8 @@ namespace
 				o.hostPort = std::stoi(next().wstring());
 			else if (a == L"--free-port")
 				o.freePort = true;
+			else if (a == L"--tailscale")
+				o.tailscale = true;
 			else if (a == L"--open-router")
 				o.openRouter = true;
 			else if (a == L"--humans")
@@ -1082,6 +1086,8 @@ namespace
 							screens.showNetDialog("rehost");
 							g_relaunch = std::vector<std::wstring>{ L"--play", L"--host", std::to_wstring(opt.hostPort), L"--humans", std::to_wstring(opt.humans),
 								L"--load", file.wstring() };
+							if (opt.tailscale)
+								g_relaunch->push_back(L"--tailscale");
 							leave = true;
 						}
 						else if (choice == "continue")
@@ -2229,6 +2235,57 @@ namespace
 		std::chrono::steady_clock::time_point m_last = m_start;
 	};
 
+	// Signed in to Tailscale, through the helper: the first time the player signs in in a browser,
+	// at the address shown meanwhile. False when it cannot (why) or the player gives up (no why).
+	host::TailLink& tailLink()
+	{
+		static host::TailLink link;
+		return link;
+	}
+
+	bool tailscaleReady(WaitingRoom* room, bool french, std::string& why)
+	{
+		std::string told;
+		for (;;)
+		{
+			auto asked = std::async(std::launch::async, [] { return tailLink().status(); });
+			do
+				if (room && !room->frame())
+					return false;
+			while (asked.wait_for(std::chrono::milliseconds(16)) != std::future_status::ready);
+			const host::TailLink::Status s = asked.get();
+			if (s.state == "running")
+				return true;
+			if (s.state == "error")
+			{
+				std::printf("  multiplayer: Tailscale: %s\n", s.error.c_str());
+				why = french ? "Tailscale ne démarre pas :\n" + s.error : "Tailscale does not start:\n" + s.error;
+				return false;
+			}
+			if (s.state == "login" && !s.login.empty())
+			{
+				if (room)
+					room->set("signin", french ? "Connecte-toi à Tailscale, une seule fois" : "Sign in to Tailscale, this once",
+						french ? std::vector<std::string>{ "La page s'ouvre dans ton navigateur. Reviens ici ensuite : la partie continue toute seule." }
+							   : std::vector<std::string>{ "The page opens in your browser. Come back here after it: the game goes on by itself." }, s.login);
+				if (told != s.login)
+					std::printf("  multiplayer: sign in to Tailscale at %s\n", s.login.c_str());
+				told = s.login;
+			}
+			else if (room)
+				room->set("link", s.state == "approval" ? (french ? "Ton réseau Tailscale doit accepter cet ordinateur…" : "Your Tailscale network has to approve this computer…")
+														: (french ? "Démarrage de Tailscale…" : "Starting Tailscale…"));
+			std::fflush(stdout);
+			const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(700);
+			while (std::chrono::steady_clock::now() < until)
+			{
+				if (room && !room->frame())
+					return false;
+				std::this_thread::sleep_for(std::chrono::milliseconds(16));
+			}
+		}
+	}
+
 	// Joins the multiplayer game at an address, from the waiting room (asking for the seat this
 	// player had in it before, if any): true with the host's welcome; false when it cannot (why, for the player to read) or the player cancels (no why).
 	bool joinFromRoom(const Options& opt, render::MapWindow& window, host::Utility& utility, const std::string& title, const std::string& address,
@@ -2237,6 +2294,9 @@ namespace
 		const bool french = utility.getCurrentLanguage() == 1;
 		WaitingRoom room(opt, window, utility, title);
 		host::Net& net = host::Net::get();
+		const bool friends = host::TailLink::isName(address) && host::TailLink::present();
+		if (friends && !tailscaleReady(&room, french, why))
+			return false;
 		std::atomic<int> stage = 0; // (1 linked, 2 welcomed, -1 failed)
 		std::string error;
 		std::thread joining([&] {
@@ -2246,7 +2306,10 @@ namespace
 				// so: it is joined again once it is up)
 				for (;;)
 				{
-					net.join(address, wantedSeat);
+					std::string at = address, no;
+					if (friends && (at = tailLink().join(address, no)).empty())
+						throw std::runtime_error("multiplayer: " + no);
+					net.join(at, wantedSeat);
 					stage = 1;
 					try
 					{
@@ -2453,17 +2516,19 @@ int wmain(int argc, wchar_t** argv)
 			const std::string folder = host::SaveFile::read(save).modFolder;
 			return _stricmp(folder.c_str(), modFolder.c_str()) == 0 ? std::nullopt : findMod(folder);
 		};
-		const auto loadElsewhere = [&](const fs::path& save, int hostPort, int humans) {
+		const auto loadElsewhere = [&](const fs::path& save, int hostPort, int humans, bool tailscale) {
 			const auto mod = otherMod(save);
 			if (!mod)
 				return false;
 			std::vector<std::wstring> then{ L"--play", L"--load", save.wstring() };
 			if (hostPort > 0)
 				then.insert(then.end(), { L"--host", std::to_wstring(hostPort), L"--humans", std::to_wstring(humans), L"--free-port" });
+			if (hostPort > 0 && tailscale)
+				then.push_back(L"--tailscale");
 			startAgain(opt, *mod, then);
 			return true;
 		};
-		if (!opt.load.empty() && opt.join.empty() && loadElsewhere(opt.load, opt.hostPort, opt.humans))
+		if (!opt.load.empty() && opt.join.empty() && loadElsewhere(opt.load, opt.hostPort, opt.humans, opt.tailscale))
 			return 0;
 		const AssetResolver assets = AssetResolver::forInstall(opt.civ4Root, modDir ? std::optional(*modDir / "Assets") : std::nullopt);
 
@@ -2646,6 +2711,7 @@ int wmain(int argc, wchar_t** argv)
 					// (multiplayer: hosting it on the usual port, or joining one)
 					played.hostPort = choice->host > 0 ? 2056 : 0;
 					played.freePort = true;
+					played.tailscale = choice->host > 0 && choice->tailscale;
 					played.humans = std::max(2, choice->host);
 					if (choice->kind == host::MenuChoice::Kind::Join)
 					{
@@ -2702,7 +2768,7 @@ int wmain(int argc, wchar_t** argv)
 					}
 					try
 					{
-						if (loadElsewhere(choice->save, played.hostPort, played.humans))
+						if (loadElsewhere(choice->save, played.hostPort, played.humans, played.tailscale))
 							return 0;
 						session.checkSave(choice->save);
 						played.load = choice->save;
@@ -2726,7 +2792,11 @@ int wmain(int argc, wchar_t** argv)
 					// back: it says so, and is joined again once it is up)
 					for (;;)
 					{
-						host::Net::get().join(played.join, played.seat);
+						std::string at = played.join, why;
+						if (host::TailLink::isName(at) && host::TailLink::present())
+							if (!tailscaleReady(nullptr, false, why) || (at = tailLink().join(played.join, why)).empty())
+								throw std::runtime_error("multiplayer: " + why);
+						host::Net::get().join(at, played.seat);
 						try
 						{
 							joined = host::Net::get().awaitWelcome();
@@ -2781,6 +2851,8 @@ int wmain(int argc, wchar_t** argv)
 					std::to_wstring(played.humans), L"--load", file.wstring() };
 				if (played.freePort)
 					g_relaunch->push_back(L"--free-port");
+				if (played.tailscale)
+					g_relaunch->push_back(L"--tailscale");
 				played.view = false;
 			}
 			else if (played.hostPort > 0)
@@ -2798,7 +2870,7 @@ int wmain(int argc, wchar_t** argv)
 				for (int tries = played.freePort ? 10 : 1;; ++played.hostPort)
 					try
 					{
-						net.listen(static_cast<uint16_t>(played.hostPort));
+						net.listen(static_cast<uint16_t>(played.hostPort), played.tailscale);
 						break;
 					}
 					catch (const std::exception&)
@@ -2824,6 +2896,17 @@ int wmain(int argc, wchar_t** argv)
 				// program ends), and the address to give the others said.
 				static host::PortMap wayIn;
 				host::PortMap::Result way;
+				std::string friendsName, noFriends;
+				if (played.tailscale)
+				{
+					if (tailscaleReady(room ? &*room : nullptr, french, noFriends))
+						friendsName = tailLink().host(played.hostPort, noFriends);
+					else
+						gaveUp = noFriends.empty();
+					if (friendsName.empty() && !gaveUp)
+						throw std::runtime_error("multiplayer: " + noFriends);
+				}
+				else
 				{
 					if (room && host::PortMap::asked(opt.openRouter))
 						room->set("host", french ? "Ouverture du passage dans ta box…" : "Asking your router to open the way in…");
@@ -2832,7 +2915,16 @@ int wmain(int argc, wchar_t** argv)
 						gaveUp = !room->frame();
 					way = asked.get();
 				}
-				const host::WayInText said = host::wayInText(way, played.hostPort, french);
+				host::WayInText said;
+				if (played.tailscale)
+				{
+					said.address = friendsName;
+					said.headline = french ? "Donne ce nom aux autres joueurs" : "Give this name to the other players";
+					said.lines = french ? std::vector<std::string>{ "Il est déjà copié : colle-le dans un message pour eux.", "Seuls tes amis sur Tailscale peuvent te rejoindre." }
+										: std::vector<std::string>{ "It is copied already: paste it in a message to them.", "Only your friends on Tailscale can join." };
+				}
+				else
+					said = host::wayInText(way, played.hostPort, french);
 				std::printf("  multiplayer: %s%s%s\n", said.headline.c_str(), said.address.empty() ? "" : ": ", said.address.c_str());
 				for (const std::string& line : said.lines)
 					std::printf("  multiplayer: %s\n", line.c_str());
@@ -2861,6 +2953,8 @@ int wmain(int argc, wchar_t** argv)
 					// (the menu again, on its multiplayer page)
 					std::printf("  multiplayer: the host gave up waiting for the others\n");
 					wayIn.close();
+					if (!friendsName.empty())
+						tailLink().unhost(played.hostPort);
 					net.stop();
 					forgetMultiplayerFile(played.load);
 					g_relaunch = std::vector<std::wstring>{ L"--menu", L"--menu-page", L"multi" };

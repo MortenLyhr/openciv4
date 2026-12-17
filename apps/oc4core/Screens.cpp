@@ -1,4 +1,5 @@
 #include "Screens.h"
+#include "TailLink.h"
 
 #include "GameFont.h"
 #include "Interface.h"
@@ -268,6 +269,9 @@ namespace oc4::host
 		});
 		// (a text on the clipboard, for the player to paste elsewhere: a multiplayer game's address)
 		host.def("copy_text", [](const std::string& text) { render::MapWindow::copyText(text); });
+		// (Tailscale's sign-in page, in the player's browser)
+		host.def("open_page", [](const std::string& address) { render::MapWindow::openPage(address); });
+		host.def("has_tailscale", [] { return TailLink::present(); });
 		// (the graphic options it has: the game core and the window ask the utility)
 		host.def("set_graphic_option", [&utility](int option, bool on) { utility.setGraphicOption(option, on); });
 		host.def("reset_graphic_options", [&utility] { utility.resetGraphicOptions(); });
@@ -845,6 +849,7 @@ if _walls:
 			const py::tuple t = c.cast<py::tuple>();
 			const std::string kind = t[0].cast<std::string>();
 			MenuChoice choice;
+			choice.tailscale = py::module_::import("oc4menu").attr("overTailscale")().cast<bool>();
 			if (kind == "load")
 			{
 				choice.kind = MenuChoice::Kind::Load;

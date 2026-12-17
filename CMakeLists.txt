@@ -268,6 +268,7 @@ add_executable(oc4core
 	apps/oc4core/Diplomacy.cpp
 	apps/oc4core/Net.cpp
 	apps/oc4core/PortMap.cpp
+	apps/oc4core/TailLink.cpp
 	apps/oc4core/EngineClasses.cpp
 	apps/oc4core/FAStar.cpp
 	apps/oc4core/GameCoreImports.cpp

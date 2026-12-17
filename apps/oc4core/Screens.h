@@ -63,6 +63,7 @@ namespace oc4::host
 		std::filesystem::path save;
 		int host = 0;     // a multiplayer game hosted for this many humans (port 2056), 0 none
 		std::string join; // ... or the one at this address joined
+		bool tailscale = false; // ... hosted for friends on Tailscale
 		std::string mod;  // ... or this mod played instead ("Mods\Name\" as saves have it; empty: none)
 	};
 

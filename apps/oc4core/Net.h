@@ -64,7 +64,9 @@ namespace oc4::host
 
 		// The host: the port, then the others as they come (meanwhile `waiting` now and then, with
 		// how many have come; it says false to give up), then their seats and the game.
-		void listen(uint16_t port);
+		// (onlyHere: players reach it through a program of this computer, the Tailscale helper, and
+		// nobody on the network around it does)
+		void listen(uint16_t port, bool onlyHere = false);
 		void acceptPlayers(int count, const std::function<bool(int)>& waiting = {});
 		void welcome(const std::vector<int>& seats, const std::vector<int>& humans, const Bytes& save);
 		// A player who joins: the host's address ("name:port") and the seat it had in this game

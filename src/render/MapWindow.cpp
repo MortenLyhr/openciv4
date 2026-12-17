@@ -25,6 +25,7 @@
 #include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_keyboard.h>
+#include <SDL3/SDL_misc.h>
 #include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_video.h>
 
@@ -2676,6 +2677,12 @@ namespace oc4::render
 	}
 	bool MapWindow::takeTurnRequest() { return std::exchange(m->turnRequest, false); }
 	void MapWindow::copyText(const std::string& text) { SDL_SetClipboardText(text.c_str()); }
+	void MapWindow::openPage(const std::string& address)
+	{
+		// (web pages only: the same call opens files and programs)
+		if (address.starts_with("https://") || address.starts_with("http://"))
+			SDL_OpenURL(address.c_str());
+	}
 	void MapWindow::setStatus(const std::string& text)
 	{
 		m->status = text;

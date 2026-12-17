@@ -259,7 +259,7 @@ namespace oc4::host
 		return net;
 	}
 
-	void Net::listen(uint16_t port)
+	void Net::listen(uint16_t port, bool onlyHere)
 	{
 		startWinsock();
 		const SOCKET s = ::socket(AF_INET6, SOCK_STREAM, IPPROTO_TCP);
@@ -279,6 +279,8 @@ namespace oc4::host
 		addr.sin6_family = AF_INET6;
 		addr.sin6_port = htons(port);
 		addr.sin6_addr = in6addr_any;
+		if (onlyHere)
+			inet_pton(AF_INET6, "::ffff:127.0.0.1", &addr.sin6_addr);
 		if (::bind(s, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0 || ::listen(s, 8) != 0)
 		{
 			closesocket(s);
