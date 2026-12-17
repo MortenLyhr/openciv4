@@ -87,9 +87,12 @@ namespace oc4::render
 
 	void ButtonArt::setFontLayout(std::vector<FontGroup> groups)
 	{
+		if (groups == m_fontLayout)
+			return;
 		m_fontLayout = std::move(groups);
 		for (FontSheet& sheet : m_sheets)
 			sheet = {};
+		std::erase_if(m_icons, [](const auto& icon) { return icon.first.starts_with("font:") || icon.first.starts_with("font75:"); });
 	}
 
 	// The game font: rows of cells split by magenta lines and columns (the letters' rows
