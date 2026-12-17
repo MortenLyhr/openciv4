@@ -13,6 +13,11 @@ import (
 //	host <port>            others may join by this port     yes, no, taken
 //	join <address>         this host is to be reached       yes, no
 //	folder <path> <fresh>  a mod wants to write there       now (it is started again), later, no
+//	mods                   the mods there are               a list (modsPage)
+//	allow <mod> <folder>   the Mods page: it may write      yes, no
+//	forbid <mod> <folder>  ... and may not any more         yes, no (nobody is asked)
+//	install <section>      a mod of OpenCiv4's list         yes or no, and why
+//	installzip             one the player picks             yes or no, and why
 //	restart <options...>   it ends, and is to be started so  yes, no
 //
 // The second answer: the options the game is to be started with again.
@@ -43,9 +48,8 @@ func (s *starter) request(line string, args []string, d *doorman) (string, []str
 			say("refused without a question: writing in %q", part[1])
 			return "no", nil
 		}
-		rememberWant(s.mod, folder)
 		// (refused though it is open already: another start would not help)
-		for _, g := range s.granted {
+		for _, g := range s.open {
 			if g == folder {
 				return "later", nil
 			}
@@ -58,8 +62,21 @@ func (s *starter) request(line string, args []string, d *doorman) (string, []str
 			return "now", args
 		}
 		return "later", nil
+	case part[0] == "mods" && len(part) == 1:
+		return s.modsPage(), nil
+	case part[0] == "allow" && len(part) == 3:
+		return s.allowFolder(part[1], part[2]), nil
+	case part[0] == "forbid" && len(part) == 3:
+		return s.forbidFolder(part[1], part[2]), nil
+	case part[0] == "install" && len(part) == 2:
+		return s.install(part[1]), nil
+	case part[0] == "installzip" && len(part) == 1:
+		return s.installZip(), nil
 	case part[0] == "restart":
 		if next, why := s.restart(part[1:]); why == "" {
+			if mod := valueOf(next, "--mod"); mod != "" && !s.admit(s.modFolder(mod)) {
+				return "no", nil // (the game stays as it is)
+			}
 			return "yes", next
 		} else {
 			say("not started again: %s", why)
@@ -68,23 +85,30 @@ func (s *starter) request(line string, args []string, d *doorman) (string, []str
 	return "no", nil
 }
 
-// The player lets a mod write in a folder, or has already.
+// The player lets the mod being played write in a folder, or has said so (or no) before.
 func (s *starter) grant(folder string, now bool) bool {
-	for _, g := range s.granted {
-		if g == folder {
-			return true
-		}
-	}
-	name, _ := filepath.Rel(filepath.Dir(s.mod), folder)
-	text := "The mod " + filepath.Base(s.mod) + " wants to save files in this folder of its own:\n\n" + name + "\n\nAllow it until you close OpenCiv4?"
-	if !now {
-		text += "\n\nThis game has started already, so a yes counts from the next one you load or start. Next time you are asked before the game starts."
-	}
-	if !s.ask("folder "+folder, text) {
+	rel, err := filepath.Rel(s.mod, folder)
+	if err != nil {
 		return false
 	}
-	s.granted = append(s.granted, folder)
-	return true
+	rel = filepath.ToSlash(rel)
+	_, r := look(s.mod)
+	if yes, ok := r.May[rel]; ok {
+		return yes
+	}
+	if len(r.May) >= mostFolders {
+		return false
+	}
+	text := "The mod " + modName(s.mod) + " wants to save files in this folder of its own:\n\n" + clean(rel) + "\n\nAllow it, as long as the mod stays the same? You can take it back on the Mods page."
+	if !now {
+		text += "\n\nThis game has started already, so a yes counts from the next one you load or start."
+	}
+	yes := s.ask("folder "+folder, text)
+	if err := rememberFolder(s.mod, rel, yes); err != nil {
+		say("%s: %v", s.mod, err)
+		return false
+	}
+	return yes
 }
 
 // (a name, an IPv4 or an IPv6 address in brackets, and a port)
@@ -96,13 +120,30 @@ func (s *starter) ask(key, text string) bool {
 	if yes, ok := s.asked[key]; ok {
 		return yes
 	}
-	if s.questions >= 8 {
+	if s.questions >= mostQuestions {
 		return false
 	}
 	s.questions++
 	yes := question(text)
 	say("asked (%s): %v", key, yes)
 	s.asked[key] = yes
+	return yes
+}
+
+const mostQuestions = 12
+
+// A question about a mod, which the player may want to answer otherwise the next time: up to three times.
+func (s *starter) askAnew(key, text string) bool {
+	if s.again[key] >= 3 {
+		return false
+	}
+	if s.again == nil {
+		s.again = map[string]int{}
+	}
+	s.again[key]++
+	delete(s.asked, key)
+	yes := s.ask(key, text)
+	delete(s.asked, key)
 	return yes
 }
 
@@ -113,12 +154,14 @@ func inside(path, folder string) bool {
 
 // A folder a mod may be given to write in: below its own, and with nothing in it that the game or the
 // system would run.
-func (s *starter) grantable(path string) (string, bool) {
-	if s.mod == "" || !filepath.IsAbs(path) {
+func (s *starter) grantable(path string) (string, bool) { return grantableIn(s.mod, path) }
+
+func grantableIn(mod, path string) (string, bool) {
+	if mod == "" || !filepath.IsAbs(path) {
 		return "", false
 	}
 	folder, err := filepath.EvalSymlinks(path)
-	if err != nil || folder == s.mod || !inside(folder, s.mod) {
+	if err != nil || folder == mod || !inside(folder, mod) {
 		return "", false
 	}
 	if info, err := os.Stat(folder); err != nil || !info.IsDir() {

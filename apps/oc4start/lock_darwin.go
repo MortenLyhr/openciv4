@@ -43,6 +43,15 @@ const doorRules = `(version 1)
 (allow process-exec (literal (param "SELF")))
 `
 
+const unpackRules = `(version 1)
+(deny default)
+(import "system.sb")
+(allow file-read-metadata)
+(allow file-read* (literal (param "SELF")))
+(allow process-exec (literal (param "SELF")))
+(allow file-read* file-write* (subpath (param "FOLDER")))
+`
+
 func startGame(may allowed, args []string, files []*os.File) (*child, error) {
 	rules := gameRules
 	line := []string{"/usr/bin/sandbox-exec"}
@@ -103,4 +112,14 @@ func startDoor(address string, files []*os.File) (*child, error) {
 	}
 	me = real(me)
 	return launch(environment(), files, "/", "/usr/bin/sandbox-exec", "-D", "SELF="+me, "-p", doorRules, me, "door")
+}
+
+// Opens a zip (unpack.go): it may write in this folder and nothing else.
+func startUnpack(folder, strip string, files []*os.File) (*child, error) {
+	me, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	me, folder = real(me), real(folder)
+	return launch(environment(), files, "/", "/usr/bin/sandbox-exec", "-D", "SELF="+me, "-D", "FOLDER="+folder, "-p", unpackRules, me, "unpack", folder, strip)
 }

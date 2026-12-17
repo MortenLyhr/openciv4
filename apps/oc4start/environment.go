@@ -26,7 +26,7 @@ func environment(more ...string) []string {
 	return append(out, more...)
 }
 
-// Where the game's files are, as the game itself finds them.
+// Where the game's files are, as the game itself finds them, and the mods on its list.
 func (s *starter) where() (map[string]string, error) {
 	args := []string{"--where"}
 	for _, name := range []string{"--civ4", "--python-home"} {
@@ -42,7 +42,16 @@ func (s *starter) where() (map[string]string, error) {
 		return nil, &whereError{strings.TrimSpace(said.String()), err}
 	}
 	where := map[string]string{}
+	s.list = nil
 	for _, line := range strings.Split(string(out), "\n") {
+		if text, ok := strings.CutPrefix(strings.TrimRight(line, "\r"), "listed\t"); ok {
+			if e, ok := parseListed(text); ok {
+				s.list = append(s.list, e)
+			} else {
+				say("not a mod of the list: %q", text)
+			}
+			continue
+		}
 		if name, value, ok := strings.Cut(strings.TrimRight(line, "\r"), "\t"); ok {
 			where[name] = value
 		}

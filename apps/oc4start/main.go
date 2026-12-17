@@ -30,7 +30,7 @@ type allowed struct {
 	read      []string // folders and files
 	write     []string
 	neverIn   []string // not to be written, though inside a folder of `write`
-	granted   []string // folders the player allowed for this game only
+	granted   []string // folders the player lets its mod write in
 	core      string   // where a mod's own game core is, if it has one
 	documents string
 }
@@ -45,9 +45,11 @@ type starter struct {
 	toolsW    []string
 	asked     map[string]bool // what the player was asked already, and the answer
 	questions int
-	mod       string // the mod's folder of the game running ("" none)
-	granted   []string
-	port      string // the port the player lets others in by ("" none yet)
+	again     map[string]int // how often it was asked about a mod
+	list      []listed       // the mods OpenCiv4 knows (mods.ini)
+	mod       string         // the mod's folder of the game running ("" none)
+	open      []string       // the folders that mod may write in, this run
+	port      string         // the port the player lets others in by ("" none yet)
 }
 
 func say(format string, a ...any) { fmt.Fprintf(os.Stderr, "oc4start: "+format+"\n", a...) }
@@ -55,6 +57,9 @@ func say(format string, a ...any) { fmt.Fprintf(os.Stderr, "oc4start: "+format+"
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "door" {
 		os.Exit(door())
+	}
+	if len(os.Args) == 4 && os.Args[1] == "unpack" {
+		os.Exit(unpack(os.Args[2], os.Args[3]))
 	}
 	s := &starter{asked: map[string]bool{}}
 	if err := s.options(os.Args[1:]); err != nil {
@@ -213,11 +218,6 @@ func (s *starter) allow(args []string) (allowed, error) {
 			s.rememberMod(args)
 		}
 	}
-	for _, folder := range wants(s.mod) {
-		if f, ok := s.grantable(folder); ok {
-			s.grant(f, true)
-		}
-	}
 	// (files named by who started this program, never by a game: the saves a game may name are in folders it
 	// reads anyway, and it could put a link to another file there)
 	for _, name := range []string{"--load", "--exec", "--exec-first", "--probe-save"} {
@@ -235,16 +235,26 @@ func (s *starter) allow(args []string) (allowed, error) {
 		a.write = append(a.write, real(d))
 	}
 	// (a game must not have put a link to somewhere else in the place of a folder it is let into)
-	for _, p := range append(append([]string{}, a.write...), s.granted...) {
+	for _, p := range a.write {
 		if real(p) != p {
 			return a, fmt.Errorf("a folder of the game is a link to another place: %s", p)
 		}
 	}
-	for _, g := range s.granted { // (another mod's are closed meanwhile)
-		if s.mod != "" && inside(g, s.mod) {
-			a.granted = append(a.granted, g)
+	s.open = nil
+	if s.mod != "" {
+		if state, r := look(s.mod); state != modUnchanged {
+			return a, fmt.Errorf("the mod %s changed as it was started", modName(s.mod))
+		} else {
+			for _, f := range allowedFolders(r) {
+				if path := filepath.Join(s.mod, filepath.FromSlash(f)); real(path) == path {
+					if _, err := os.Stat(path); err == nil {
+						s.open = append(s.open, path)
+					}
+				}
+			}
 		}
 	}
+	a.granted = s.open
 	return a, nil
 }
 
@@ -271,6 +281,10 @@ func (s *starter) run() (int, error) {
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	args := s.first
 	for {
+		if mod := valueOf(args, "--mod"); mod != "" && !s.admit(s.modFolder(mod)) {
+			say("started without the mod %s", mod)
+			args = s.withoutMod(args)
+		}
 		next, code, err := s.once(args, stop)
 		if err == nil && crashed(code) {
 			say("the game crashed (%d)", code)
@@ -284,6 +298,17 @@ func (s *starter) run() (int, error) {
 		say("the game starts again: %s", strings.Join(next, " "))
 		args = next
 	}
+}
+
+// The menu without a mod, in place of what the options asked for.
+func (s *starter) withoutMod(args []string) []string {
+	out := []string{"--menu"}
+	for _, name := range []string{"--log-dir", "--view-size", "--ui-scale", "--view-seconds", "--screenshot", "--keys"} {
+		if v := valueOf(args, name); v != "" {
+			out = append(out, name, v)
+		}
+	}
+	return out
 }
 
 // One run of the game. The options it is to be started with again, or nil.

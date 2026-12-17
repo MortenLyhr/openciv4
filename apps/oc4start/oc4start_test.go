@@ -22,6 +22,10 @@ func set(t *testing.T) (*starter, string) {
 		os.WriteFile(filepath.Join(top, f), []byte("x"), 0o644)
 	}
 	s.mod = s.modFolder(`Mods/Good`)
+	if !s.admit(s.mod) {
+		t.Fatal("the mod is not let in")
+	}
+	s.questions = 0
 	return s, top
 }
 
@@ -60,6 +64,8 @@ func TestRestart(t *testing.T) {
 func TestGrant(t *testing.T) {
 	s, top := set(t)
 	os.Symlink(filepath.Join(top, "home"), filepath.Join(s.mod, "way-out"))
+	s.admit(s.mod) // (with that link in it)
+	s.questions = 0
 	for path, ok := range map[string]bool{
 		filepath.Join(s.mod, "UserSettings"):       true,
 		s.mod:                                      false,
@@ -77,8 +83,12 @@ func TestGrant(t *testing.T) {
 			t.Errorf("%q: %v %q", path, got, folder)
 		}
 	}
-	if answer, next := s.request("folder\t"+filepath.Join(s.mod, "UserSettings")+"\t1", []string{"--menu"}, nil); answer != "now" || len(next) != 1 || len(s.granted) != 1 {
-		t.Error(answer, next, s.granted)
+	if answer, next := s.request("folder\t"+filepath.Join(s.mod, "UserSettings")+"\t1", []string{"--menu"}, nil); answer != "now" || len(next) != 1 {
+		t.Error(answer, next)
+	}
+	s.game = filepath.Join(top, "bin", "oc4core")
+	if may, err := s.allow([]string{"--mod", "Mods/Good"}); err != nil || len(may.granted) != 1 {
+		t.Error(may.granted, err)
 	}
 	if answer, next := s.request("folder\t"+filepath.Join(s.mod, "UserSettings")+"\t1", []string{"--menu"}, nil); answer != "later" || next != nil {
 		t.Error("started again for ever:", answer)
@@ -91,7 +101,7 @@ func TestQuestions(t *testing.T) {
 	for i := 0; i < 50; i++ {
 		s.ask("join host"+string(rune('a'+i%26)), "x")
 	}
-	if s.questions != 8 {
+	if s.questions != mostQuestions {
 		t.Error("questions shown:", s.questions)
 	}
 	for _, line := range []string{"", "host", "host\t80", "host\t99999", "host\tx", "join\t", "join\ta b", "join\thost:2056\textra", "shell\tls", "folder\t/\t1"} {
@@ -150,61 +160,110 @@ func TestSwapped(t *testing.T) {
 			t.Error("let into", p)
 		}
 	}
-	s.granted = []string{filepath.Join(s.modFolder("Mods/Good"), "UserSettings")}
+	s.mod = s.modFolder("Mods/Good")
+	settings := filepath.Join(s.mod, "UserSettings")
+	s.request("folder\t"+settings+"\t1", nil, nil)
 	if may, err := s.allow([]string{"--mod", "Mods/Good"}); err != nil || len(may.granted) != 1 {
 		t.Error(may.granted, err)
 	}
 	if may, err := s.allow([]string{"--menu"}); err != nil || len(may.granted) != 0 {
 		t.Error("another mod's folder stays open:", may.granted, err)
 	}
-	os.RemoveAll(s.granted[0])
-	os.Symlink(filepath.Join(top, "home"), s.granted[0])
+	os.RemoveAll(settings)
+	os.Symlink(filepath.Join(top, "home"), settings)
 	if _, err := s.allow([]string{"--mod", "Mods/Good"}); err == nil {
 		t.Error("a link in the place of an allowed folder")
 	}
 }
 
-func TestWants(t *testing.T) {
+// What the player said is kept, and holds while the mod's files are the same.
+func TestKept(t *testing.T) {
 	s, top := set(t)
-	s.game = filepath.Join(top, "bin", "oc4core")
 	folder := filepath.Join(s.mod, "UserSettings")
-	if answer, _ := s.request("folder\t"+folder+"\t0", nil, nil); answer != "later" {
+	later := func(answer string) *starter {
+		t.Setenv("OC4_START_ANSWER", answer)
+		return &starter{asked: map[string]bool{}, civ4: s.civ4, documents: s.documents, game: filepath.Join(top, "bin", "oc4core"), mod: s.mod}
+	}
+	opened := func(s *starter) int {
+		may, err := s.allow([]string{"--mod", "Mods/Good"})
+		if err != nil {
+			return -1
+		}
+		return len(may.granted)
+	}
+	// (a no is kept as well, and taken back on the Mods page alone)
+	if answer, _ := later("no").request("folder\t"+folder+"\t0", nil, nil); answer != "no" {
 		t.Error(answer)
 	}
+	n := later("yes")
+	if answer, _ := n.request("folder\t"+folder+"\t0", nil, nil); answer != "no" || n.questions != 0 || opened(n) != 0 {
+		t.Error("asked again after a no:", answer, n.questions)
+	}
+	if a := n.allowFolder(`Mods\Good\`, "UserSettings"); a != "yes" || n.questions != 1 || opened(n) != 1 {
+		t.Error("the page's yes:", a, n.questions)
+	}
+	for _, f := range []string{"Assets", "../Good", ""} {
+		if n.allowFolder(`Mods\Good\`, f) != "no" || n.forbidFolder(`Mods\Good\`, f) != "no" {
+			t.Error("the page may open", f)
+		}
+	}
+	// Settings saved, and what file windows leave, change nothing.
+	os.WriteFile(filepath.Join(folder, "b.ini"), []byte("new"), 0o644)
+	os.WriteFile(filepath.Join(s.mod, ".DS_Store"), []byte("new"), 0o644)
+	n = later("no")
+	if !n.admit(s.mod) || n.questions != 0 || opened(n) != 1 {
+		t.Error("asked again for the same files")
+	}
+	// Taking away asks nobody.
+	if a := n.forbidFolder(`Mods\Good\`, "UserSettings"); a != "yes" || n.questions != 0 || opened(n) != 0 {
+		t.Error("taken away:", a)
+	}
+	later("yes").allowFolder(`Mods\Good\`, "UserSettings")
+	// Any change of its files, a script among its settings, a link in their place: asked again.
+	script := filepath.Join(s.mod, "Assets", "Python", "a.py")
+	for _, c := range []struct {
+		name   string
+		change func()
+	}{
+		{"a new file", func() { os.WriteFile(script, []byte("a"), 0o644) }},
+		{"other words", func() { os.WriteFile(script, []byte("b"), 0o644) }},
+		{"one fewer", func() { os.WriteFile(script+"x", nil, 0o644); later("yes").admit(s.mod); os.Remove(script + "x") }},
+		{"a script", func() { os.WriteFile(filepath.Join(folder, "x.py"), nil, 0o644) }},
+		{"a link", func() { os.RemoveAll(folder); os.Symlink(filepath.Join(top, "home"), folder) }},
+	} {
+		c.change()
+		n := later("no")
+		if n.admit(s.mod) || n.questions != 1 || opened(n) != -1 {
+			t.Error("not noticed:", c.name)
+		}
+		if !later("yes").admit(s.mod) {
+			t.Error("not let in after a yes:", c.name)
+		}
+	}
+	if n := opened(later("yes")); n != 0 {
+		t.Error("the link is open")
+	}
+	// No more than a few folders, and a question shown three times at most.
 	for i := 0; i < 9; i++ {
 		d := filepath.Join(s.mod, "More"+string(rune('a'+i)))
 		os.Mkdir(d, 0o755)
 		s.request("folder\t"+d+"\t0", nil, nil)
 	}
-	if n := len(wants(s.mod)); n != 3 {
-		t.Error("wishes kept:", n)
+	if n := len(records()[s.mod].May); n != mostFolders {
+		t.Error("folders:", n)
 	}
-	// The next time: asked before the game, and only for this mod.
-	for answer, n := range map[string]int{"yes": 3, "no": 0} {
-		t.Setenv("OC4_START_ANSWER", answer)
-		later := &starter{asked: map[string]bool{}, civ4: s.civ4, documents: s.documents, game: s.game}
-		if may, err := later.allow([]string{"--menu"}); err != nil || len(may.granted) != 0 || later.questions != 0 {
-			t.Error("without the mod:", may.granted, err)
-		}
-		if may, err := later.allow([]string{"--mod", "Mods/Good"}); err != nil || len(may.granted) != n || later.questions != 3 {
-			t.Error(answer, may.granted, later.questions, err)
+	os.WriteFile(script, []byte("c"), 0o644)
+	n = later("no")
+	for i := 0; i < 9; i++ {
+		if answer, next := n.request("restart\t--mod\tMods/Good\t--menu", nil, nil); answer != "no" || next != nil {
+			t.Error(answer, next)
 		}
 	}
-}
-
-func TestMods(t *testing.T) {
-	s, top := set(t)
-	s.game = filepath.Join(top, "bin", "oc4core")
-	if got := strings.Join(s.plainStart(), " "); got != "--menu" {
-		t.Error(got)
+	if n.questions != 3 {
+		t.Error("shown", n.questions, "times")
 	}
-	s.rememberMod([]string{"--menu", "--mod", "Mods/Good"})
-	s.rememberMod([]string{"--menu", "--mod", "Mods/Good"})
-	if got := strings.Join(s.plainStart(), " "); got != "--menu --mod Mods/Good" || len(s.knownMods()) != 1 || s.knownMods()[0].folder != `Mods\Good\` {
-		t.Error(got, s.knownMods())
-	}
-	s.rememberMod([]string{"--menu"})
-	if got := strings.Join(s.plainStart(), " "); got != "--menu" || len(s.knownMods()) != 2 {
-		t.Error(got, s.knownMods())
+	os.WriteFile(notesFile(), []byte("{ broken"), 0o600)
+	if state, _ := look(s.mod); state != modNew {
+		t.Error("a broken file:", state)
 	}
 }

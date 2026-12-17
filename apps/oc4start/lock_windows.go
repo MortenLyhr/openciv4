@@ -221,6 +221,23 @@ func startGame(may allowed, args []string, files []*os.File) (*child, error) {
 
 func gameLibraries(program string) []string { return nil }
 
+// The numbers of the files a program is handed (handed).
+func handedOver(files []*os.File) string {
+	var numbers []string
+	for _, f := range files {
+		numbers = append(numbers, strconv.Itoa(int(f.Fd())))
+	}
+	return "OC4_HANDED=" + strings.Join(numbers, ",")
+}
+
+// This program may be read by a container of its own.
+func letRun(me, sid string) error {
+	if r := rights(me); strings.Contains(r, ";;;AC)") || strings.Contains(r, ";;;"+sid+")") {
+		return nil
+	}
+	return icacls(me, "/grant", "*"+sid+":(RX)", "/q")
+}
+
 // The door: its container has the network and nothing else. (Windows lets no container reach its own
 // computer, so for an address there, as tests use, it is not locked in.)
 func startDoor(address string, files []*os.File) (*child, error) {
@@ -228,11 +245,7 @@ func startDoor(address string, files []*os.File) (*child, error) {
 	if err != nil {
 		return nil, err
 	}
-	var numbers []string
-	for _, f := range files {
-		numbers = append(numbers, strconv.Itoa(int(f.Fd())))
-	}
-	env := environment("OC4_HANDED=" + strings.Join(numbers, ","))
+	env := environment(handedOver(files))
 	line := []string{me, "door"}
 	host, _, _ := net.SplitHostPort(address)
 	if ip := net.ParseIP(host); host == "localhost" || ip != nil && ip.IsLoopback() {
@@ -243,10 +256,8 @@ func startDoor(address string, files []*os.File) (*child, error) {
 		return nil, err
 	}
 	text, _ := sid.String()
-	if r := rights(me); !strings.Contains(r, ";;;AC)") && !strings.Contains(r, ";;;"+text+")") {
-		if err := icacls(me, "/grant", "*"+text+":(RX)", "/q"); err != nil {
-			return nil, err
-		}
+	if err := letRun(me, text); err != nil {
+		return nil, err
 	}
 	var keys []*syscall.SID
 	for _, name := range []string{"internetClient", "internetClientServer", "privateNetworkClientServer"} {
