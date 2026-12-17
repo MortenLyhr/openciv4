@@ -934,7 +934,7 @@ namespace oc4::render
 		if (m_hover != m_helpItem)
 		{
 			m_helpItem = m_hover;
-			m_help = m_hover >= 0 && help ? widen(help(m_hover)) : std::wstring();
+			m_help = m_hover >= 0 && help ? helpText(widen(help(m_hover))) : std::wstring();
 		}
 		if (!m_help.empty() && m_hover >= 0 && size_t(m_hover) < m_items.size())
 		{

@@ -78,8 +78,9 @@ namespace oc4::render
 
 		// framed: the help area has art of its own (the city screen's), in the theme's tooltip;
 		// else the main interface's see-through box (PANEL_STYLE_HUD_HELP).
-		// fit: as wide as its text, up to width (a tooltip at the widget, the World Builder's).
-		void setHelp(const std::string& text, float x, float y, float width, bool expandRight, bool expandDown, bool framed = false, bool fit = false, bool floating = false);
+		// fit: as wide as its text, up to width: 1 a tooltip at the widget (the World Builder's
+		// buttons), 2 one under the mouse, in the theme's normal letters; it stays where it came up.
+		void setHelp(const std::string& text, float x, float y, float width, bool expandRight, bool expandDown, bool framed = false, int fit = 0, bool floating = false);
 		// The size of a widget's font (FontTypes) as the screens draw it.
 		float textSize(int font) const { return fontSize(font); }
 		// The plot's help where the screens show theirs, in the same box (the game's look).
@@ -168,10 +169,13 @@ namespace oc4::render
 		bool m_pressedRight = false;
 		std::wstring m_help;
 		float m_helpX = 0, m_helpY = 0, m_helpWidth = 350;
-		bool m_helpRight = true, m_helpDown = false, m_helpFramed = false, m_helpFit = false;
+		bool m_helpRight = true, m_helpDown = false, m_helpFramed = false;
+		int m_helpFit = 0;
 		bool m_helpFloating = false; // (the help area floats: the help goes beside the widget under the mouse)
 		// A help in the help area: its box, then its text.
 		void drawHelp(Overlay& o, const std::wstring& text);
+		// How wide a help beside a widget is: its widest line.
+		float besideWidth(Overlay& o, const std::wstring& text);
 		std::wstring m_besideFor; // (the help m_besideWidth was measured for)
 		float m_besideWidth = 0;
 	};

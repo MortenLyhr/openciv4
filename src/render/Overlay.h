@@ -22,6 +22,10 @@
 
 namespace oc4::render
 {
+	// A help text as the original's boxes show it: its links are plain text, in the colour round them
+	// and with no line (seen in Wine: the city screen's, the tech tree's and the World Builder's).
+	std::wstring helpText(std::wstring text);
+
 	class Overlay
 	{
 	public:

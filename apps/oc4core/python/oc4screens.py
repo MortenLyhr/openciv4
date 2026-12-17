@@ -2755,28 +2755,30 @@ def helpArea():
 
 
 def tooltipPlace(fileId, name, x0, y0, x1, y1, mx, my, width):
-	"""Where a widget's help goes when it is a tooltip, as the original's, or None (the help area):
-	(x, y, max width, expand right, expand down). In the World Builder the main interface and its
-	help area are hidden and the help is a small box at the widget: under the mouse in its tool
-	window (oc4wb's OC4WB... widgets: 12 px left of the mouse, 31 under it), else beside the
-	widget, on the side away from the screen's edge (the top right buttons': 3 px left of it,
-	3 down). Measured in Wine (BtS 3.19, BUG + BULL, 1600x900).
-	In a talk the trade lists' items have theirs under the mouse (what the item does, and the
-	leader's reason when it is red), its corner 1 px left of the mouse, 33 under it (seen in Wine,
-	2026-11-27, testgames/shots/wine-diplo-trade/w03-w05, x04)."""
-	if _str(name) in ('DiploTheirItems', 'DiploOurItems'):
-		return (mx - 1, my + 33, 400, True, True)
+	"""Where a widget's help goes when it is a tooltip, as the original's, or None (the help area, or
+	beside a screen's widget): (x, y, max width, expand right, expand down, larger letters).
+	A help text the script gave the control (addTableControlGFCWithHelp: BUG's espionage missions),
+	a talk's trade lists and the World Builder's tool windows (oc4wb's OC4WB... widgets) come up
+	under the mouse, its edge 33 px straight
+	below where the mouse came to the widget (the tooltip's skin begins 1 px left and 2 over it), in the theme's normal letters (size 3) and not
+	wrapped. The World Builder's buttons (the main interface and its help area are hidden there)
+	have a small box beside them, on the side away from the screen's edge (the top right ones': 3 px
+	left, 1 down, as drawn). Measured in Wine (BtS 3.19, BUG + BULL, 1600x900: testgames/shots/wine-adv-select/hv2,
+	wine-diplo-trade/w03-w05, x04, wine-wb/hv-*; the mouse tool comes to a point from 6 px left
+	and 3 above it, where the box then stays)."""
+	s = _screens.get(fileId)
+	w = s.get(name) if s is not None else None
+	name = _str(name)
+	if name in ('DiploTheirItems', 'DiploOurItems') or name.startswith('OC4WB') or (w is not None and w.help and w.kind in ('table', 'listbox', 'panel')):
+		return (mx - 1, my + 31, 1600, True, True, True)
 	try:
 		if not oc4host.ui_world_builder():
 			return None
 	except Exception:
 		return None
-	name = _str(name)
-	if name.startswith('OC4WB'):
-		return (mx - 12, my + 31, 400, True, True)
 	if (x0 + x1) / 2.0 > width / 2.0:
-		return (x0 - 3, y0 + 3, 400, False, True)
-	return (x1 + 3, y0 + 3, 400, True, True)
+		return (x0 - 2, y0, 400, False, True, False)
+	return (x1 + 2, y0, 400, True, True, False)
 
 
 def widgetText(fileId, name, widget=-1, data1=-1, data2=-1, option=False):
