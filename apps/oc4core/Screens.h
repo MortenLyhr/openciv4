@@ -192,6 +192,7 @@ namespace oc4::host
 		std::array<bool, 3> m_modifiers{}; // Shift, Ctrl and Alt as the screens last heard them
 		std::optional<Item> m_movedOn; // the widget the scripts were told the mouse is on
 		std::pair<int, int> m_mouse{ -1, -1 }; // where the mouse was at the clicks taken
+		bool m_held = false;                   // (and whether it was moved there with the button held)
 		unsigned m_diploVersion = 0;           // the talk the diplomacy screen shows
 		std::vector<std::pair<int, std::wstring>> m_talkAnswers; // the player's answers in it, last frame
 		long long m_minimapVersion = 0;        // the screen minimap the window has

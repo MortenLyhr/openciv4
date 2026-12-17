@@ -743,6 +743,8 @@ namespace oc4::host
 
 		// the plot list (the main interface's row size for the DLL's clicks on it)
 		host.def("ui_plot_list_offset", [&ui] { return ui.getPlotListOffset(); });
+		host.def("ui_city_tab", [&ui] { return ui.cityTab(); });
+		host.def("ui_set_city_tab", [&ui](int tab) { ui.setCityTabSelectionRow(static_cast<CityTabTypes>(tab)); });
 		host.def("ui_plot_list_column", [&ui] { return ui.getPlotListColumn(); });
 		ui.plotListButtonsPerRow = [] {
 			try
@@ -775,6 +777,8 @@ namespace oc4::host
 				it.group = t[5].cast<int>();
 				it.checked = t[6].cast<bool>();
 				it.control = static_cast<Interface::Popup::Item::Control>(t[7].cast<int>());
+				if (it.kind == Interface::Popup::Item::Kind::Button && it.icon.empty())
+					it.flags = DLL_FONT_CENTER_JUSTIFY; // (a script's plain button has its text in the middle, seen in Wine)
 				if (t.size() > 10) // (a spin box: its step and bounds)
 				{
 					it.spinStep = t[8].cast<int>();
@@ -1333,7 +1337,9 @@ if _walls:
 			// leader says and what the player can answer), and its screen again when it changed.
 			// (before the popups still queued, which wait for it, as the original's: seen in Wine)
 			Diplomacy& diplomacy = m_utility.diplomacy();
-			if (diplomacy.next(ui.isPopupUp()))
+			// (nor while an advisor or another screen is up: a first meeting waits until it is closed, seen
+			// in Wine, testgames/shots/adv-select)
+			if (diplomacy.next(ui.isPopupUp() || (ui.screenUp && ui.screenUp())))
 			{
 				py::list args;
 				args.append(diplomacy.comment());
@@ -1730,6 +1736,7 @@ if _walls:
 			{
 				if (click.x >= 0)
 					m_mouse = { click.x, click.y }; // (a slider's: where the mouse was then)
+				m_held = click.held;
 				if (std::getenv("OC4_PLAY_LOG"))
 					std::printf("  mouse on %d/%s/%d\n", m_items[size_t(click.item)].screen, m_items[size_t(click.item)].name.c_str(), m_items[size_t(click.item)].part);
 				this->click(m_items[size_t(click.item)], click.right, click.shift, click.ctrl, click.alt);
@@ -1829,6 +1836,13 @@ if _walls:
 				// NOTIFY_SLIDER_NEWSTOP with the stop when it changes. No sound: the original's sliders
 				// make none.
 				constexpr int kSliderNewStop = 20; // NotifyCode in oc4engine.py
+				if (it.name.starts_with("OC4Drag"))
+				{
+					// A window's title bar or edge (oc4screens.windowDrags): the window follows the mouse.
+					if (!right)
+						screens.attr("windowDrag")(it.screen, it.name, m_mouse.first, m_mouse.second, m_held);
+					return;
+				}
 				screens.attr("closeDropdown")();
 				if (right)
 					return;
@@ -1896,6 +1910,10 @@ if _walls:
 				py::module_::import("CvScreensInterface").attr("onClose")(py::make_tuple(it.screen));
 				return;
 			}
+			// (one's own leader, with no one it is shown for (data2 -1): takes no click, as the foreign
+			// advisor's in Wine; its help is there. With a data2 of a player it does)
+			if (it.widget == WIDGET_LEADERHEAD && it.data2 < 0 && !right && it.data1 == int(GC.getGameINLINE().getActivePlayer()))
+				return;
 			// (a check box turns first: what its action's script then sets it to holds, the military
 			// advisor's leaders)
 			if (it.checkbox && !right)

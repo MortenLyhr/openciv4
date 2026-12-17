@@ -6,6 +6,7 @@
 // the game's theme has their styles; one it does not know has a plain look of its own.
 
 #include "render/ButtonArt.h"
+#include "render/Controls.h"
 #include "render/KeyNav.h"
 #include "render/MapWindow.h"
 #include "render/Overlay.h"
@@ -131,8 +132,8 @@ namespace oc4::render
 		void drawListButton(Overlay& o, const Item& it, bool hot, bool pressed, double clock);
 		// The theme's pull down (GFC_Control_StandardComboBox_Style): its box and its button, plain
 		// and under the mouse; its open list's box, frame and chosen item.
-		std::array<Theme::Skin, 2> m_comboBox, m_comboButton;
-		Theme::Skin m_dropInner, m_dropBorder, m_dropSelect;
+		ComboLook m_combo;
+		EditLook m_edit;
 		// The theme's scroll bars (GFC_Control_StandardScroll_Style): the shaft, up and down and
 		// across, and the grip, plain and under the mouse.
 		// The theme's sliders (GFC_Control_StandardSlider_Style), up and down [0] and across [1]:

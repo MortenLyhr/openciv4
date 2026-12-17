@@ -135,6 +135,7 @@ namespace oc4::render
 		{
 			Skin outer, track; // (HTrack, HInner)
 			Layer fill;        // (HFillLeft's)
+			Skin shade;        // a stacked bar's: black, a quarter, over all its parts (the theme's own HInner's second layer)
 			Skin rim;          // over it all (HBorder)
 		};
 		const Progress* progress(std::string_view style);
@@ -149,6 +150,7 @@ namespace oc4::render
 				Default, Rollover, Select, SelectRollover, Multiselect, MultiselectRollover, RowCount
 			};
 			std::array<std::array<Skin, RowCount>, 2> row; // [alt][state]
+			std::array<std::array<Skin, RowCount>, 2> unfocused; // (the same without the keyboard's focus: the screens')
 			Skin inner; // its background (none with Flag_NoInnerFill: the Empty styles)
 			// Its headers: the header table's (StyleId_HHeader) button (StyleId_HButton): the
 			// standard one's bg_header.tga and header_h.tga, a light band with dark text; and
