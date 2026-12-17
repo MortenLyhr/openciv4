@@ -125,7 +125,7 @@ def refresh():
 	# (and the glass inside the border's margin, 12, 13, 12 and 15: GFC_Control_Border_Size_Margin of its style)
 	for name, side, top, height, style in (('TurnLogBack', 12, _TITLE_H, h - _TITLE_H - 15, _WINDOW_INNER), ('TurnLogFrame', 0, 0, h, _WINDOW_FRAME),
 			('TurnLogTitleBar', 0, 0, _TITLE_H, _WINDOW_TITLE)):
-		screen.addPanel(name, u'', u'', True, False, x0 + side, y0 + top, w - 2 * side, height, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+		screen.addOwnPanel(name, u'', u'', True, False, x0 + side, y0 + top, w - 2 * side, height, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 		screen.setStyle(name, style)
 	screen.setButtonGFC('TurnLogClose', u'', '', x0 + w - 15 - 9, y0 + 5, 15, 16, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1,
 		_cpe.ButtonStyles.BUTTON_STYLE_STANDARD)
@@ -137,15 +137,15 @@ def refresh():
 		label = tr.getText(key, ())
 		tw = _width(label) + _TAB_PAD
 		back = 'TurnLogTabBack%d' % i
-		screen.addPanel(back, u'', u'', True, False, cx, ty, tw, _TAB_HEIGHT, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+		screen.addOwnPanel(back, u'', u'', True, False, cx, ty, tw, _TAB_HEIGHT, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 		screen.setStyle(back, _TAB_SKIN + ('Select' if i == tab else 'Default'))
 		screen.setText('TurnLogTab%d' % i, 'Background', _FONT + label + u'</font>', 1 << 2, cx + tw / 2, ty + 5, 0,
 			_cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 		screen.setStyle('TurnLogTab%d' % i, '__stone')
 		cx += tw - 2
-	screen.addPanel('TurnLogTabBaseline', u'', u'', True, False, _BASELINE[0], _BASELINE[1], _BASELINE[2], _BASELINE[3], _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	screen.addOwnPanel('TurnLogTabBaseline', u'', u'', True, False, _BASELINE[0], _BASELINE[1], _BASELINE[2], _BASELINE[3], _cpe.PanelStyles.PANEL_STYLE_MAIN)
 	screen.setStyle('TurnLogTabBaseline', _TAB_BASELINE)
-	screen.addPanel('TurnLogBox', u'', u'', True, False, _BOX[0], _BOX[1], _BOX[2], _BOX[3], _cpe.PanelStyles.PANEL_STYLE_IN)
+	screen.addOwnPanel('TurnLogBox', u'', u'', True, False, _BOX[0], _BOX[1], _BOX[2], _BOX[3], _cpe.PanelStyles.PANEL_STYLE_IN)
 	screen.addListBoxGFC('TurnLogList', u'', _LIST[0], _LIST[1], _LIST[2], _CHAT_LIST_H if tab == 1 else _LIST[3], _cpe.TableStyles.TABLE_STYLE_STANDARD)
 	if tab == 1:
 		_chatControls(screen, tr)
@@ -207,7 +207,7 @@ def _chatControls(screen, tr):
 	x, y, w, h = _CHAT_EDIT
 	# (the theme's standard edit box, Civ4Theme_Edit.thm: its inner skin and its border's)
 	for name, style in (('TurnLogChatEditBack', _EDIT_INNER), ('TurnLogChatEditBorder', _EDIT_BORDER)):
-		screen.addPanel(name, u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+		screen.addOwnPanel(name, u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 		screen.setStyle(name, style)
 	screen.addEditBoxGFC('TurnLogChatEdit', x, y, w, h, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, _cpe.FontTypes.GAME_FONT)
 	screen.setStyle('TurnLogChatEdit', '__bare')

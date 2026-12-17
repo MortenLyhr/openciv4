@@ -68,6 +68,7 @@ namespace oc4::render
 			// open techs); its alpha the theme's.
 			bool panelColour = false;
 			float tintAlpha = 1;
+			bool atHeight = false;  // its left and right at their own height, in the middle (GFC_BITMAPSKIN_SECTION_VFIXED_CENTER)
 			bool backcaps = false;  // its fill only behind the next layer's caps, the ring inside that one's margin (GFC_BITMAPSKIN_BACKCAPS_REGION)
 			bool sidesFill = false; // the ring inside its margin filled with its FactorColor (GFC_BITMAPSKIN_SIDES_FILL: a window's border round its glass)
 		};
@@ -75,6 +76,13 @@ namespace oc4::render
 		struct Panel
 		{
 			Skin inner, border;
+			float inset[4]{}; // its inner's place inside its border (that one's Size_Margin)
+			// How much lower than its place it is drawn when it has no title: the empty title is as
+			// high as its inset, and its box starts under it, at its middle or at its top
+			// (Flag_Title_Pos and Size_TitleInsetMargin_*, Civ4Theme_Border.thm).
+			float emptyTitle = 0;
+			float margin[4]{};       // what is attached to it starts this far in (its border's Size_Margin)
+			bool stoneTitle = false; // its title is the dark bold one on stone (the Civilopedia's BLUE50 panels)
 		};
 		enum class State : uint8_t
 		{
@@ -152,6 +160,12 @@ namespace oc4::render
 			float headerHeight = 22;
 			float cellHeight = 24;
 			float content[4]{ 4, 2, 4, 2 }; // left, top, right, bottom
+			float text[4]{ 4, 0, 4, 0 };    // the room round a cell's text in its content (Size_CellTextMargin)
+			float headerRoom[4]{ 6, 3, 2, 1 }; // round a header's (its button's Size_BorderMargin and Size_ExtraMargin)
+			// The line round it and the room it takes (StyleId_OuterBorder; none with Flag_NoBorder),
+			// and what is over its rows' edges (StyleId_InnerBorder: the shade under its headers).
+			Skin outerBorder, innerBorder;
+			float border[4]{};
 		};
 		const Table* table(std::string_view style);
 

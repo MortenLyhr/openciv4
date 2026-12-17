@@ -1565,7 +1565,7 @@ def _place(screen, n, x, y, w, h):
 	if k in ('vbox', 'form', 'panel', 'scroll'):
 		px, py = _pad(n)
 		if k == 'panel' and h > 0:
-			screen.addPanel(name, u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_IN)
+			screen.addOwnPanel(name, u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_IN)
 			if n.style:
 				screen.setStyle(name, n.style)
 		inner = w - 2 * px
@@ -1647,7 +1647,7 @@ def _place(screen, n, x, y, w, h):
 		screen.addSlider(name, x, y, w, h, int(n.value), n.minimum, n.maximum, general, -1, -1, k == 'vslider')
 		screen.setSliderFill(name, 'down' if 'CF_SLIDER_FILL_DOWN' in n.flags else 'up' if 'CF_SLIDER_FILL_UP' in n.flags else '')
 	elif k == 'hsep':
-		screen.addPanel(name, u'', u'', True, False, x, y + 4, w, 2, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+		screen.addOwnPanel(name, u'', u'', True, False, x, y + 4, w, 2, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 	if n.name in _VOICE_CONTROLS:
 		# (voice chat: shown as the original's, not to be used)
 		for part in (name, name + 'L'):
@@ -1733,7 +1733,7 @@ def relayout():
 	# (the glass inside the border's margin, 12, 8, 12 and 15: GFC_Control_Border_Size_Margin of its style)
 	for name, side, top, height, style in (('OptBack', 12, _TITLE_H + 8, h - _TITLE_H - 23, _WINDOW_INNER),
 			('OptFrame', 0, _TITLE_H, h - _TITLE_H, _WINDOW_FRAME), ('OptTitleBar', 0, 0, _TITLE_H, _WINDOW_TITLE)):
-		screen.addPanel(name, u'', u'', True, False, x0 + side, y0 + top, w - 2 * side, height, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+		screen.addOwnPanel(name, u'', u'', True, False, x0 + side, y0 + top, w - 2 * side, height, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 		screen.setStyle(name, style)
 	screen.setLabel('OptTitle', 'Background', u'<font=3b>' + ctrl._title + u'</font>', 1 << 0, x0 + 12, y0, 0,
 		_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
@@ -1789,13 +1789,13 @@ def _tabRows(screen, ctrl, x, y, width):
 			cx += tw - _TAB_OVER
 		for on, i, label, tw, cx in sorted(places): # (the one open over its neighbours)
 			back = 'OptTabBack%d' % i
-			screen.addPanel(back, u'', u'', True, False, cx, y, tw, _TAB_HEIGHT, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+			screen.addOwnPanel(back, u'', u'', True, False, cx, y, tw, _TAB_HEIGHT, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 			screen.setStyle(back, _TAB_SKIN + ('Select' if on else 'Default'))
 			screen.setText('OptTab%d' % i, 'Background', _FONT + label + u'</font>', 1 << 0, cx + (_TAB_ROOM + 1) / 2, y + _TAB_WORD, 0,
 				_cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 			screen.setStyle('OptTab%d' % i, '__stone')
 		y += _TAB_HEIGHT
-	screen.addPanel('OptTabBaseline', u'', u'', True, False, x, y, width, 7, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	screen.addOwnPanel('OptTabBaseline', u'', u'', True, False, x, y, width, 7, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 	screen.setStyle('OptTabBaseline', _TAB_BASELINE)
 	return y
 
@@ -1832,7 +1832,7 @@ def handleInput(args):
 	elif n.kind == 'button' and notify == 0:
 		_call(n, n.callback[2] if n.callback else n.name)
 		_schedule()
-	elif n.kind in ('hslider', 'vslider') and notify == 17: # NOTIFY_SLIDER_NEWSTOP (#181)
+	elif n.kind in ('hslider', 'vslider') and notify == 20: # NOTIFY_SLIDER_NEWSTOP
 		# (NOTIFY_SLIDER_NEWSTOP: the slider pressed or dragged to another stop; it shows it already)
 		n.value = int(data)
 		_call(n, (int(data), n.callback[2] if n.callback else n.name))

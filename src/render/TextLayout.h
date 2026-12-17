@@ -31,6 +31,7 @@ namespace oc4::render
 	{
 		size_t at = 0;
 		float width = 0, height = 0;
+		float rise = 0.82f; // how much of its height stands over the baseline
 	};
 
 	struct LaidText

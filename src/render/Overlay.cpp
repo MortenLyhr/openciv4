@@ -60,25 +60,39 @@ namespace oc4::render
 
 		// The characters of marked up text and the runs of their styles.
 		std::wstring parseMarkup(std::wstring_view s, float size, bool bold, const std::array<float, 5>& sizes, std::vector<TextSpan>& spans,
-			std::vector<TextInline>& inlines, std::vector<std::string>& art)
+			std::vector<TextInline>& inlines, std::vector<std::string>& art, ButtonArt* pictures)
 		{
+			// The styles as the original's markup has them, tried in Wine on labels, texts, tables, list
+			// boxes and multiline texts: they do not nest. </font> goes back to the interface's normal
+			// font (size 3, plain) whatever was before it, the widget's own size too, which is as if it
+			// was written in a <font> of its own; <b> shows only outside a <font>, not in an <i>, which
+			// shows nothing itself; </color> goes back to the text's own colour; a link keeps its colour
+			// and line whatever is in it, and the colour round it goes on after it.
 			struct Look
 			{
 				float size;
 				bool bold, italic, underline;
 			};
-			std::vector<Look> looks{ { size, bold, false, false } };
-			std::vector<uint32_t> colours{ 0 }; // 0: the text's own
+			std::optional<Look> font;
+			if (bold || size != sizes[3])
+				font = Look{ size, bold, false, false };
+			bool b = false, i_ = false, u = false, link = false;
+			uint32_t colour = 0; // 0: the text's own
+			const auto look = [&] {
+				Look l = font ? *font : Look{ sizes[3], b && !i_, false, false };
+				l.underline = u || link;
+				return l;
+			};
+			// (the translator's [TAB] and [PARAGRAPH:n])
+			std::wstring tabbed;
+			if (s.find(L"<tab>") != std::wstring_view::npos)
+			{
+				tabbed = s;
+				for (size_t t = tabbed.find(L"<tab>"); t != std::wstring::npos; t = tabbed.find(L"<tab>", t + 1))
+					tabbed.replace(t, 5, L"\t");
+				s = tabbed;
+			}
 			std::wstring out;
-			const auto push = [&](auto change) {
-				Look l = looks.back();
-				change(l);
-				looks.push_back(l);
-			};
-			const auto pop = [&](auto& stack) {
-				if (stack.size() > 1)
-					stack.pop_back();
-			};
 			for (size_t i = 0; i < s.size(); ++i)
 			{
 				if (s[i] == L'<')
@@ -93,22 +107,17 @@ namespace oc4::render
 						if (tag.starts_with(L"font=") && tag.size() > 5 && tag[5] >= L'0' && tag[5] <= L'4')
 						{
 							const float px = sizes[size_t(tag[5] - L'0')];
-							const bool b = tag.find(L'b', 6) != std::wstring_view::npos, it = tag.find(L'i', 6) != std::wstring_view::npos;
-							push([&](Look& l) {
-								l.size = px;
-								l.bold = b;
-								l.italic = it;
-							});
+							font = Look{ px, tag.find(L'b', 6) != std::wstring_view::npos, tag.find(L'i', 6) != std::wstring_view::npos, false };
 						}
 						// (a bare <font> closes one too: the replay screen's title ends so)
-						else if (tag == L"/font" || tag == L"font" || tag == L"/b" || tag == L"/i" || tag == L"/u")
-							pop(looks);
-						else if (tag == L"b")
-							push([](Look& l) { l.bold = true; });
-						else if (tag == L"i")
-							push([](Look& l) { l.italic = true; });
-						else if (tag == L"u")
-							push([](Look& l) { l.underline = true; });
+						else if (tag == L"/font" || tag == L"font")
+							font.reset(), b = i_ = false;
+						else if (tag == L"b" || tag == L"/b")
+							b = tag == L"b";
+						else if (tag == L"i" || tag == L"/i")
+							i_ = tag == L"i";
+						else if (tag == L"u" || tag == L"/u")
+							u = tag == L"u";
 						else if (tag.starts_with(L"color="))
 						{
 							int c[4]{ 255, 255, 255, 255 }, n = 0;
@@ -123,24 +132,40 @@ namespace oc4::render
 								while (k < tag.size() && !std::iswdigit(tag[k]))
 									++k;
 							}
-							colours.push_back(packColour(c[0], c[1], c[2], c[3]));
+							// (its alpha says nothing: 0, 64 and 128 are as solid as 255 in the original, seen
+							// in Wine; the espionage advisor's green "+4 per Turn" has 0)
+							colour = packColour(c[0], c[1], c[2], 255);
 						}
 						else if (tag.starts_with(L"img=") && tag.size() > 4)
 						{
 							// "img=Art/Interface/Buttons/x.dds size=16" ("img=font:8483": the game
-							// font's icon, a little taller than the text)
+							// font's icon, below)
 							const size_t end = std::min(tag.find(L' ', 4), tag.size());
 							std::string name;
 							for (const wchar_t c : tag.substr(4, end - 4))
 								name += c < 128 ? char(c) : '?';
-							const Look& l = looks.back();
+							const Look l = look();
 							float h = l.size * 1.25f, w = h;
 							if (const size_t at = tag.find(L"size="); at != std::wstring_view::npos)
 								w = h = std::max(float(std::wcstol(lowered.c_str() + at + 5, nullptr, 10)) * l.size / 12, 4.0f);
-							else if (name.starts_with("font:"))
-								w = h * 21 / 20; // (the font's cells)
+							float rise = 0.82f;
+							if (name.starts_with("font:") && tag.find(L"size=") == std::wstring_view::npos)
+							{
+								// The font's cell as it is in its picture, not stretched to the text: in text
+								// of size 2 or less GameFont_75.tga's (16 high), in larger GameFont.tga's (20),
+								// three quarters of it over the baseline. Measured in Wine: the treasury's and
+								// the sliders' symbols, the Domestic Advisor's header and star (size 2), the
+								// Financial Advisor's treasury (size 4).
+								const bool small = l.size <= sizes[2];
+								if (small)
+									name.insert(4, "75");
+								w = small ? 16.0f : 21.0f, h = small ? 16.0f : 20.0f, rise = 0.75f;
+								if (const ButtonArt::Icon* cell = pictures ? pictures->icon(name) : nullptr)
+									w = h * float(cell->width) / float(cell->height);
+								w += 1; // (and one to the next letter)
+							}
 							spans.push_back({ out.size(), 1, TextStyle{ l.size, l.bold, l.italic, l.underline, 0 } });
-							inlines.push_back({ out.size(), w, h });
+							inlines.push_back({ out.size(), w, h, rise });
 							art.push_back(std::move(name));
 							out += wchar_t(0xFFFC);
 							i = close;
@@ -148,10 +173,10 @@ namespace oc4::render
 						}
 						else if (tag == L"/img")
 							; // (an inline picture ends)
-						else if (tag == L"/color" || tag == L"/link")
-							pop(colours);
-						else if (tag.starts_with(L"link="))
-							colours.push_back(packColour(175, 210, 245, 255)); // (the theme's link colour)
+						else if (tag == L"/color")
+							colour = 0;
+						else if (tag.starts_with(L"link=") || tag == L"/link")
+							link = tag != L"/link";
 						else if (!tag.starts_with(L"shadow") && !tag.starts_with(L"/shadow") && !tag.starts_with(L"outline") &&
 							!tag.starts_with(L"/outline"))
 							known = false;
@@ -161,8 +186,8 @@ namespace oc4::render
 							continue;
 						}
 					}
-				const Look& l = looks.back();
-				const uint32_t c = colours.back();
+				const Look l = look();
+				const uint32_t c = link ? packColour(175, 210, 245, 255) : colour; // (the theme's link colour)
 				if (const TextStyle* last = spans.empty() ? nullptr : &spans.back().style;
 					!last || last->size != l.size || last->bold != l.bold || last->italic != l.italic || last->underline != l.underline || last->rgba != c)
 					spans.push_back({ out.size(), 0, TextStyle{ l.size, l.bold, l.italic, l.underline, c } });
@@ -593,7 +618,7 @@ namespace oc4::render
 			std::vector<TextSpan> spans;
 			if (markup)
 			{
-				const std::wstring plain = parseMarkup(text, size, bold, m_sizes, spans, l.inlines, l.art);
+				const std::wstring plain = parseMarkup(text, size, bold, m_sizes, spans, l.inlines, l.art, m_art);
 				l.laid = layOut(m_fonts, m_family, plain, spans, l.inlines, maxWidth);
 			}
 			else

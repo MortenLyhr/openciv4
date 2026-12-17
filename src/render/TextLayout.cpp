@@ -89,7 +89,7 @@ namespace oc4::render
 			{
 				it.picture = int(picture - inlines.begin());
 				it.advance = picture->width;
-				it.ascent = picture->height * 0.82f, it.descent = picture->height * 0.18f;
+				it.ascent = picture->height * picture->rise, it.descent = picture->height * (1 - picture->rise);
 			}
 			else
 			{
@@ -117,7 +117,9 @@ namespace oc4::render
 		const auto advanceAt = [](const Item& it, float x) {
 			if (it.c != U'\t' || it.picture >= 0)
 				return it.advance;
-			const float stop = 4 * it.style->size;
+			// (the theme's TabSize, 8, in spaces, a quarter of the size each: 32 at 16 px, as the
+			// Civilopedia's paragraphs start in Wine)
+			const float stop = 8 * std::round(it.style->size / 4);
 			return (std::floor(x / stop + 1e-4f) + 1) * stop - x;
 		};
 		float top = 0;
@@ -141,7 +143,7 @@ namespace oc4::render
 					continue;
 				const float advance = advanceAt(it, x);
 				if (it.picture >= 0)
-					out.pictures.push_back({ size_t(it.picture), x, baseline - inlines[size_t(it.picture)].height * 0.82f });
+					out.pictures.push_back({ size_t(it.picture), x, baseline - inlines[size_t(it.picture)].height * inlines[size_t(it.picture)].rise });
 				else if (!space(it.c))
 					out.glyphs.push_back({ it.glyph.face, it.glyph.index, x, baseline, it.style->size, it.style->rgba });
 				if (it.style->underline)

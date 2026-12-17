@@ -14,6 +14,7 @@
 #include "CvGameCoreDLL.h"
 #include "CvArtFileMgr.h"
 #include "CvCity.h"
+#include "FInputDevice.h"
 #include "CvDLLWidgetData.h"
 #include "CvGameAI.h"
 #include "CvInfos.h"
@@ -39,6 +40,7 @@
 #endif
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -194,7 +196,8 @@ namespace oc4::host
 		// profile is read): Screens::frame keeps it so when one is switched.
 		std::optional<std::array<bool, 4>> g_profileToggles;
 		std::function<int(const std::string&, int, int)> g_textHeight; // how high it is, wrapped at a width
-		std::function<std::array<float, 4>(const std::string&)> g_tableRow; // a table style's row: least height, room above and below; its headers' height
+		std::function<std::array<float, 6>(const std::string&)> g_panelLayout; // a panel style's: how much lower it is drawn without a title, its margins, its title dark
+		std::function<std::array<float, 8>(const std::string&)> g_tableRow; // a table style's row: least height, room above and below; its headers' height; its border's room: left, top, right, bottom
 
 		// (before the window is up: its markup left out, a symbol about two letters wide)
 		int estimatedWidth(const std::wstring& text)
@@ -305,6 +308,7 @@ namespace oc4::host
 		host.def("ui_city_screen_up", [&ui] { return ui.isCityScreenUp(); });
 		// whether the flag and the selected unit's model show (the DLL's: not in a talk, ...)
 		host.def("ui_display_flag", [] { return GC.getGame().shouldDisplayFlag(); });
+		host.def("ui_focused", [&ui] { return ui.isFocused(); });
 		host.def("ui_display_unit_model", [] { return GC.getGame().shouldDisplayUnitModel(); });
 		host.def("ui_city_selection", [&ui] { return ui.isCitySelection(); });
 		host.def("ui_head_city", [&ui] {
@@ -723,10 +727,18 @@ namespace oc4::host
 			return g_textHeight ? g_textHeight(gameMarkup(toWide(text).c_str()), width, font) : (int(toWide(text).size()) * 7 / std::max(1, width) + 1) * 16;
 		});
 
-		// a table style's row, as the theme has it: (least height, room above, room below its content, its headers' height)
+		// a panel style's layout: (how much lower than its place it is drawn when it has no title, its
+		// margins: left, top, right, bottom, 1 when its title is the dark one on stone)
+		host.def("ui_panel_layout", [](const std::string& style) {
+			const std::array<float, 6> p = g_panelLayout ? g_panelLayout(style) : std::array<float, 6>{ 2, 0, 0, 0, 0, 0 };
+			return py::make_tuple(int(p[0]), int(p[1]), int(p[2]), int(p[3]), int(p[4]), p[5] != 0);
+		});
+
+		// a table style's row, as the theme has it: (least height, room above, room below its content,
+		// its headers' height, the room of its border: left, top, right, bottom)
 		host.def("ui_table_row", [](const std::string& style) {
-			const std::array<float, 4> r = g_tableRow ? g_tableRow(style) : std::array<float, 4>{ 24, 2, 2, 22 };
-			return py::make_tuple(r[0], r[1], r[2], r[3]);
+			const std::array<float, 8> r = g_tableRow ? g_tableRow(style) : std::array<float, 8>{ 24, 2, 2, 22, 0, 0, 0, 0 };
+			return py::make_tuple(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]);
 		});
 
 		// the plot list (the main interface's row size for the DLL's clicks on it)
@@ -925,7 +937,8 @@ if _walls:
 
 	void Screens::setTextWidth(std::function<int(const std::string&, int)> width) { g_textWidth = std::move(width); }
 	void Screens::setTextHeight(std::function<int(const std::string&, int, int)> height) { g_textHeight = std::move(height); }
-	void Screens::setTableRow(std::function<std::array<float, 4>(const std::string&)> row) { g_tableRow = std::move(row); }
+	void Screens::setPanelLayout(std::function<std::array<float, 6>(const std::string&)> layout) { g_panelLayout = std::move(layout); }
+	void Screens::setTableRow(std::function<std::array<float, 8>(const std::string&)> row) { g_tableRow = std::move(row); }
 
 	void Screens::endGame()
 	{
@@ -1655,9 +1668,11 @@ if _walls:
 		if (!m_active)
 			return;
 		m_mouse = window.mousePosition();
+		const render::Modifiers held = render::heldModifiers();
+		modifiers(held.shift, held.ctrl, held.alt);
 		moveOnOff(window);
 		// A movie at its end: its screen hears NOTIFY_MOVIE_DONE.
-		constexpr int kMovieDone = 12; // NotifyCode in oc4engine.py
+		constexpr int kMovieDone = 19; // NotifyCode in oc4engine.py
 		// Keys typed into an edit box, and whether one takes them.
 		try
 		{
@@ -1728,7 +1743,7 @@ if _walls:
 		// column's help, the religion screen and BUG's unit list theirs). The widget is known by
 		// its screen, name and part: a script that redraws on it (new widgets, the same name) hears
 		// it once. Only the game's screens (not the host's menu, options, turn log or talks).
-		constexpr int kMoveOn = 3, kMoveOff = 2; // NotifyCode in oc4engine.py (#181)
+		constexpr int kMoveOn = 4, kMoveOff = 5; // NotifyCode in oc4engine.py
 		const int hovered = m_menu ? -1 : window.uiHovered();
 		std::optional<Item> now;
 		if (hovered >= 0 && size_t(hovered) < m_items.size())
@@ -1760,7 +1775,10 @@ if _walls:
 			{
 				if (std::getenv("OC4_PLAY_LOG"))
 					std::printf("  clicked %s/%d (widget %d, %d, %d): %s\n", name.c_str(), it.part, it.widget, it.data1, it.data2, help(it).c_str());
-				click(Item(it), false, shift, ctrl, alt);
+				const Item clicked = it;
+				modifiers(shift, ctrl, alt);
+				click(clicked, false, shift, ctrl, alt);
+				modifiers(false, false, false);
 				return true;
 			}
 		return false;
@@ -1810,7 +1828,7 @@ if _walls:
 				// A slider: set to the stop nearest the mouse (pressed or dragged there); its script hears
 				// NOTIFY_SLIDER_NEWSTOP with the stop when it changes. No sound: the original's sliders
 				// make none.
-				constexpr int kSliderNewStop = 17; // NotifyCode in oc4engine.py (#181)
+				constexpr int kSliderNewStop = 20; // NotifyCode in oc4engine.py
 				screens.attr("closeDropdown")();
 				if (right)
 					return;
@@ -1878,6 +1896,10 @@ if _walls:
 				py::module_::import("CvScreensInterface").attr("onClose")(py::make_tuple(it.screen));
 				return;
 			}
+			// (a check box turns first: what its action's script then sets it to holds, the military
+			// advisor's leaders)
+			if (it.checkbox && !right)
+				screens.attr("toggle")(it.screen, it.name);
 			// The widget's own action in the DLL, as the original's widgets have it.
 			if (it.widget >= 0 && it.widget != WIDGET_GENERAL)
 			{
@@ -1889,8 +1911,6 @@ if _walls:
 					CvDLLWidgetData::getInstance().executeAction(w);
 				m_utility.setModifierKeys(false, false, false);
 			}
-			if (it.checkbox && !right)
-				screens.attr("toggle")(it.screen, it.name);
 		}
 		catch (py::error_already_set& e)
 		{
@@ -1900,7 +1920,7 @@ if _walls:
 		scriptInput(it, notify, data, column, right, shift, ctrl, alt);
 	}
 
-	void Screens::scriptInput(const Item& it, int notify, int data, int column, bool right, bool shift, bool ctrl, bool alt)
+	void Screens::scriptInput(const Item& it, int notify, int data, int column, bool right, bool shift, bool ctrl, bool alt, int ident)
 	{
 		try
 		{
@@ -1910,8 +1930,10 @@ if _walls:
 			while (digits > 0 && std::isdigit(static_cast<unsigned char>(it.name[digits - 1])))
 				--digits;
 			const std::string function = it.name.substr(0, digits);
-			const int id = digits < it.name.size() ? std::atoi(it.name.c_str() + digits) : 0;
-			const py::object flags = py::module_::import("CvPythonExtensions").attr("MouseFlags").attr(right ? "MOUSE_RBUTTONUP" : "MOUSE_LBUTTONUP");
+			const int id = ident >= 0 ? ident : digits < it.name.size() ? std::atoi(it.name.c_str() + digits) : 0;
+			// (the button let go; a key, and the mouse's way over a widget, have none)
+			const bool button = notify < 4 || notify > 6;
+			const py::object flags = button ? py::object(py::module_::import("CvPythonExtensions").attr("MouseFlags").attr(right ? "MOUSE_RBUTTONUP" : "MOUSE_LBUTTONUP")) : py::object(py::int_(0));
 			py::list args;
 			for (const py::object& o : { py::cast(notify), py::cast(data), flags, py::cast(id),
 					 py::cast(it.screen), py::cast(function), py::cast(shift), py::cast(ctrl), py::cast(alt), py::cast(column), py::cast(0),
@@ -1941,6 +1963,39 @@ if _walls:
 			printPythonError(e);
 		}
 		return false;
+	}
+
+	void Screens::character(int key, bool down, bool shift, bool ctrl, bool alt)
+	{
+		if (!m_active || m_menu || key < 0)
+			return;
+		int top = -1;
+		try
+		{
+			top = py::module_::import("oc4screens").attr("topScreen")().cast<int>();
+		}
+		catch (py::error_already_set& e)
+		{
+			printPythonError(e);
+		}
+		if (top < 0 || top == kDiplomacyScreen || top == kOptionsScreen || top == kTurnLogScreen)
+			return;
+		// (what the original's hears, printed by its handleInput: [6, the key, 0, down, the screen,
+		// no name, Shift, Ctrl, Alt, 0, 0, WIDGET_GENERAL, 0, 0, no option])
+		constexpr int kCharacter = 6;
+		Item it;
+		it.screen = top;
+		it.widget = WIDGET_GENERAL;
+		it.data1 = it.data2 = 0;
+		scriptInput(it, kCharacter, key, 0, false, shift, ctrl, alt, down ? 1 : 0);
+	}
+
+	void Screens::modifiers(bool shift, bool ctrl, bool alt)
+	{
+		const std::array<std::pair<int, bool>, 3> keys{ { { FInputDevice::KB_LSHIFT, shift }, { FInputDevice::KB_LCONTROL, ctrl }, { FInputDevice::KB_LALT, alt } } };
+		for (size_t i = 0; i < keys.size(); ++i)
+			if (std::exchange(m_modifiers[i], keys[i].second) != keys[i].second)
+				character(keys[i].first, keys[i].second, shift, ctrl, alt);
 	}
 
 	bool Screens::keyEvent(int key, bool shift, bool ctrl, bool alt, int mouseX, int mouseY, int plotX, int plotY)

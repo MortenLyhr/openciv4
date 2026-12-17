@@ -92,7 +92,9 @@ namespace oc4::host
 		// The game is over: its screens close (the main interface too) and forget their widgets.
 		static void endGame();
 		static void setTextHeight(std::function<int(const std::string& markup, int width, int font)> height);
-		static void setTableRow(std::function<std::array<float, 4>(const std::string& style)> row);
+		// How much lower than its place a panel of a style is drawn when it has no title.
+		static void setPanelLayout(std::function<std::array<float, 6>(const std::string& style)> layout);
+		static void setTableRow(std::function<std::array<float, 8>(const std::string& style)> row);
 		// The main interface up; false if the scripts failed (the host keeps its own then).
 		bool start(int width, int height);
 		bool active() const { return m_active; }
@@ -132,6 +134,11 @@ namespace oc4::host
 		// A key (InputTypes) as the original engine gives it to the scripts first: the event
 		// manager's kbdEvent, down and up, with the mouse and the plot under it (BUG's shortcuts
 		// are there). True if they took it (it goes no further then).
+		// A key down or up, heard by the script of the screen on top (its handleInput's
+		// NOTIFY_CHARACTER), as the original's screens hear it; the main interface does not.
+		void character(int key, bool down, bool shift, bool ctrl, bool alt);
+		// Shift, Ctrl and Alt as they are held now: their own keys down and up for the same.
+		void modifiers(bool shift, bool ctrl, bool alt);
 		bool keyEvent(int key, bool shift, bool ctrl, bool alt, int mouseX, int mouseY, int plotX, int plotY);
 		// The mouse onto another plot of the map: CvScreensInterface's mouseOverPlot for each screen
 		// shown over the main interface, as the original engine tells them (BUG's dot map editor
@@ -168,7 +175,7 @@ namespace oc4::host
 		void click(const Item& item, bool right, bool shift, bool ctrl, bool alt);
 		void moveOnOff(render::MapWindow& window); // NOTIFY_CURSOR_MOVE_ON/_OFF as the mouse goes onto a widget and off it
 		// The script's handleInput for the item (a NotifyCode, its data).
-		void scriptInput(const Item& item, int notify, int data, int column, bool right, bool shift, bool ctrl, bool alt);
+		void scriptInput(const Item& item, int notify, int data, int column, bool right, bool shift, bool ctrl, bool alt, int id = -1);
 		std::string help(const Item& item) const;
 
 		Utility& m_utility;
@@ -182,6 +189,7 @@ namespace oc4::host
 		std::chrono::steady_clock::time_point m_sizeChanged;
 		std::vector<Item> m_items;
 		int m_hovered = -1;
+		std::array<bool, 3> m_modifiers{}; // Shift, Ctrl and Alt as the screens last heard them
 		std::optional<Item> m_movedOn; // the widget the scripts were told the mouse is on
 		std::pair<int, int> m_mouse{ -1, -1 }; // where the mouse was at the clicks taken
 		unsigned m_diploVersion = 0;           // the talk the diplomacy screen shows

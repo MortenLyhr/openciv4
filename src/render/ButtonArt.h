@@ -54,7 +54,7 @@ namespace oc4::render
 		};
 		const Picture* picture(const std::string& file);
 		// The game font's cell of the character: false without one.
-		bool fontGlyph(int code, Icon& icon);
+		bool fontGlyph(int code, Icon& icon, bool small);
 		// (sheet 0: GameFont.tga; 1: GameFont_75.tga)
 		const Picture* readFont(int sheet);
 

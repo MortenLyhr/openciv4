@@ -1943,6 +1943,33 @@ namespace oc4::render
 			return c;
 		}
 
+		// The minimaps' ground: the map from straight above, drawn when it changed (the main
+		// interface's, turned as its minimap is, and a screen's, the whole map as it lies).
+		struct MinimapGround { OffscreenTarget target; uint64_t key = 0; } minimapGround[2];
+		static constexpr uint32_t kMinimapSize = 512; // (GlobalDefines.xml's MINIMAP_RENDER_SIZE)
+
+		void renderMinimapGround()
+		{
+			if (view->empty() || view->map().width <= 0)
+				return;
+			for (const bool whole : { false, true })
+			{
+				if (whole && (!screenMinimap.terrain || !screenMinimap.wholeMap))
+					continue;
+				MinimapGround& g = minimapGround[whole];
+				const uint64_t key = view->minimapGroundKey(whole);
+				if (g.key == key && g.target.color)
+					continue;
+				g.key = key;
+				const float aspect = float(view->map().height) / float(view->map().width);
+				const uint32_t w = aspect <= 1 ? kMinimapSize : uint32_t(float(kMinimapSize) / aspect), h = aspect <= 1 ? uint32_t(std::ceil(float(kMinimapSize) * aspect)) : kMinimapSize; // (never wider than the map: black would show beside it)
+				renderer->setGlobe({}); // (flat)
+				renderer->beginInset(g.target, w, h, view->minimapCamera(whole), { 0, 0, 0 });
+				view->drawMinimapGround();
+				renderer->endInset();
+			}
+		}
+
 		// Each plot's picture drawn into its target, as large as its item (before the frame's own
 		// map, so that what the map view keeps of its last draw is the frame's).
 		void renderInsets()
@@ -2004,6 +2031,7 @@ namespace oc4::render
 		// The map, the cities' banners and the status lines.
 		void render()
 		{
+			renderMinimapGround();
 			renderInsets();
 			const GlobeShape g = globeShape();
 			renderer->setGlobe(g);
@@ -2962,12 +2990,19 @@ namespace oc4::render
 			const auto& map = view->map();
 			if (pixels.empty() || map.width <= 0 || bx1 <= bx0 || by1 <= by0)
 				return;
+			if (!background)
+				--bx1, --by1; // (its last column and row left out, 200 by 121 of the script's 201 by 122: seen in Wine)
 			const float aspect = float(map.height) / float(map.width);
 			const float w = std::min(bx1 - bx0, (by1 - by0) / aspect), h = w * aspect;
-			const float x1 = bx1, y1 = by1, x0 = x1 - w, y0 = y1 - h;
+			// (in the middle of its place, black beside it, seen in Wine on a map of 150 by 104)
+			const float x0 = std::round((bx0 + bx1 - w) / 2), y0 = std::round((by0 + by1 - h) / 2), x1 = x0 + w, y1 = y0 + h;
 			minimapRect[0] = x0, minimapRect[1] = y0, minimapRect[2] = x1, minimapRect[3] = y1;
 			if (background)
 				overlay->rect(x0 - 4, y0 - 4, x1 + 4, y1 + 4, { 0.05f, 0.06f, 0.08f }, 0.8f, 4);
+			else
+				overlay->rect(bx0, by0, bx1, by1, { 0, 0, 0 }, 1);
+			if (minimapGround[0].target.color)
+				overlay->bitmap(minimapGround[0].target.color.get(), x0, y0, x1, y1, 1);
 			overlay->image(pixels, uint32_t(map.width), uint32_t(map.height), version, x0, y0, x1, y1);
 			// The ground under the screen's corners.
 			const Vec3 size = view->worldSize();
@@ -2987,11 +3022,15 @@ namespace oc4::render
 				const auto g = groundAt(sx[i], sy[i], camera.target.z);
 				c[i] = toMini(g ? *g : camera.target);
 			}
-			// (kept to the box only: kept to the map, moved, it would show where the map ends)
-			const float cx0 = x0, cx1 = x1, cy0 = y0, cy1 = y1;
-			for (int i = 0; i < 4; ++i)
-				overlay->line(std::clamp(c[i].first, cx0, cx1), std::clamp(c[i].second, cy0, cy1), std::clamp(c[(i + 1) % 4].first, cx0, cx1),
-					std::clamp(c[(i + 1) % 4].second, cy0, cy1), { 1, 1, 1 }, 0.9f, 1.2f);
+			// (a plain box, as wide as the middle of what is seen, a pixel's line: seen in Wine. Kept to
+			// the place only: kept to the map, moved, it would show where the map ends)
+			const float left = (c[0].first + c[3].first) / 2, right = (c[1].first + c[2].first) / 2;
+			const float top = std::min(c[0].second, c[1].second), bottom = std::max(c[2].second, c[3].second);
+			const float l = std::clamp(std::round(std::min(left, right)), bx0, bx1 - 1), r = std::clamp(std::round(std::max(left, right)), l + 1, bx1);
+			const float t = std::clamp(std::round(std::min(top, bottom)), by0, by1 - 1), b = std::clamp(std::round(std::max(top, bottom)), t + 1, by1);
+			const Color white{ 1, 1, 1 };
+			overlay->rect(l, t, r, t + 1, white, 1), overlay->rect(l, b - 1, r, b, white, 1);
+			overlay->rect(l, t, l + 1, b, white, 1), overlay->rect(r - 1, t, r, b, white, 1);
 		}
 
 		// A screen's minimap, filling its place (its own map's proportions are the screen's).
@@ -3002,6 +3041,7 @@ namespace oc4::render
 			const int W = s.width > 0 ? s.width : map.width, H = s.height > 0 ? s.height : map.height;
 			if (W <= 0 || H <= 0 || x1 <= x0 || y1 <= y0)
 				return;
+			--x1, --y1; // (its last column and row left out, as the main interface's: the military advisor's in Wine)
 			uint64_t mapVersion = 0;
 			view->minimap(mapVersion);
 			if (screenPixelsFor != std::pair{ s.version, mapVersion })
@@ -3023,19 +3063,24 @@ namespace oc4::render
 						px[0] = uint8_t(px[0] + (b - px[0]) * a);
 						px[1] = uint8_t(px[1] + (g - px[1]) * a);
 						px[2] = uint8_t(px[2] + (r - px[2]) * a);
+						px[3] = uint8_t(px[3] + (255 - px[3]) * a);
 					}
 			}
 			overlay->rect(x0, y0, x1, y1, { 0, 0, 0 }, 1);
+			if (const auto& ground = minimapGround[s.wholeMap].target.color; ground && s.terrain && W == map.width && H == map.height)
+				overlay->bitmap(ground.get(), x0, y0, x1, y1, 1);
 			overlay->image(1, screenPixels, uint32_t(W), uint32_t(H), (s.version << 24) ^ mapVersion, x0, y0, x1, y1);
-			// (the flashing plots: a square that comes and goes, twice a second)
+			// (the flashing plots: each its own square, from nothing to its whole colour and back in
+			// 0.393 s, whole for a moment at the top: measured on a film of the military advisor in
+			// Wine, 60 pictures a second, within 5 of 100)
 			const float pw = (x1 - x0) / float(W), ph = (y1 - y0) / float(H);
-			const float on = 0.5f + 0.5f * std::sin(float(clock) * 6.283f * 1.5f);
+			const float at = std::fmod(float(std::fmod(clock, 1000.0 * 0.393)) / 0.393f, 1.0f);
+			const float on = std::min(1.0f, 1.13f * (1 - std::abs(2 * at - 1)));
 			for (const auto& f : s.flashes)
 			{
 				const float fx = x0 + float(f.x) * pw, fy = y1 - float(f.y + 1) * ph;
 				const Color c{ float(f.color & 255) / 255, float((f.color >> 8) & 255) / 255, float((f.color >> 16) & 255) / 255 };
-				const float grow = std::max(2.0f, std::min(pw, ph));
-				overlay->rect(fx - grow, fy - grow, fx + pw + grow, fy + ph + grow, c, on * 0.9f);
+				overlay->rect(std::round(fx), std::round(fy), std::max(std::round(fx) + 1, std::round(fx + pw)), std::max(std::round(fy) + 1, std::round(fy + ph)), c, on);
 			}
 		}
 
@@ -3657,11 +3702,16 @@ namespace oc4::render
 	{
 		return int(std::ceil(m->overlay->richHeight(widen(markup), float(std::max(20, width)), m->ui.textSize(font), font == 0 || font == 4)));
 	}
-	std::array<float, 4> MapWindow::tableRow(const std::string& style) const
+	std::array<float, 8> MapWindow::tableRow(const std::string& style) const
 	{
 		if (const Theme::Table* t = m->theme.loaded() ? m->theme.table(style) : nullptr)
-			return { t->cellHeight, t->content[1], t->content[3], t->headerHeight };
-		return { 24, 2, 2, 22 };
+			return { t->cellHeight, t->content[1], t->content[3], t->headerHeight, t->border[0], t->border[1], t->border[2], t->border[3] };
+		return { 24, 2, 2, 22, 0, 0, 0, 0 };
+	}
+	std::array<float, 6> MapWindow::panelLayout(const std::string& style) const
+	{
+		const Theme::Panel* p = m->theme.loaded() ? m->theme.panel(style) : nullptr;
+		return p ? std::array<float, 6>{ p->emptyTitle, p->margin[0], p->margin[1], p->margin[2], p->margin[3], p->stoneTitle ? 1.0f : 0.0f } : std::array<float, 6>{};
 	}
 	std::pair<int, int> MapWindow::mousePosition() const { return { m->mouseX, m->mouseY }; }
 	std::string MapWindow::cameraText() const

@@ -35,7 +35,7 @@ namespace oc4::render
 			return w;
 		}
 
-		constexpr Color kPanel{ 0.05f, 0.06f, 0.09f }, kEdge{ 0.78f, 0.64f, 0.36f }, kText{ 0.93f, 0.93f, 0.9f }, kHot{ 1, 0.9f, 0.6f };
+		constexpr Color kPanel{ 0.05f, 0.06f, 0.09f }, kEdge{ 0.78f, 0.64f, 0.36f }, kText{ 1, 1, 1 }, kHot{ 1, 0.9f, 0.6f };
 		// (a table header's text: the original's, dark brown on the parchment)
 		constexpr Color kHeaderText{ 65 / 255.f, 40 / 255.f, 38 / 255.f };
 
@@ -145,17 +145,18 @@ namespace oc4::render
 			constexpr std::string_view bs = "GFC_CtrlTheme_Bitmap_Control_Button_Skin_";
 			const auto barSkin = [&](std::string_view style, std::string_view state) { return m_theme.skin(style, std::string(bs) + std::string(state)); };
 			constexpr std::array<std::string_view, 3> states{ "Default", "Rollover", "Press" };
-			for (size_t look = 0; look < 3; ++look)
+			for (size_t look = 0; look < 4; ++look)
 			{
 				BarLook& b = m_bar[look];
 				const std::string prefix = look == 0 ? "SF_CtrlTheme_Civ4_Control_Scroll_" : look == 1 ? "SF_CtrlTheme_Civ4_Control_ComboBox_Standard_Scroll_" :
-					"SF_CtrlTheme_Civ4_Control_AltTable_Standard_Scroll_";
+					look == 2 ? "SF_CtrlTheme_Civ4_Control_AltTable_Standard_Scroll_" : "SF_CtrlTheme_Civ4_Control_Table_Standard_Scroll_";
 				const std::string scroll = look == 0 ? "GFC_Control_StandardScroll_Style" : prefix + "Style";
 				for (size_t d = 0; d < 2; ++d)
 				{
 					const std::string shaft = std::string("GFC_CtrlTheme_Bitmap_Control_Scroll_Skin_") + (d == 0 ? "VShaft_" : "HShaft_");
 					b.shaft[d] = { m_theme.skin(scroll, shaft + "Default"), m_theme.skin(scroll, shaft + "Press") };
-					const std::string grip = prefix + (d == 0 ? "VGrip" : "HGrip") + (look == 0 ? "Button_Style" : "_Style");
+					const std::string grip = look == 3 ? std::string("SF_CtrlTheme_Civ4_Control_Table_Standard_scroll_table_") + (d == 0 ? "vGrip" : "hGrip") + "_Style" :
+						prefix + (d == 0 ? "VGrip" : "HGrip") + (look == 0 ? "Button_Style" : "_Style");
 					for (size_t k = 0; k < 3; ++k)
 						b.grip[d][k] = barSkin(grip, states[k]);
 				}
@@ -496,9 +497,10 @@ namespace oc4::render
 
 	UiLayer::BarParts UiLayer::barParts(const Item& it)
 	{
-		// (the standard bar's arrows are as long as it is wide, 16, its grip at least 16; the
-		// pull down list's arrows 22, its grip at least 7: as the original draws them; the narrow
-		// one's arrows 12, its grip at least 8: Button_Size_Default and VGripMinLength,
+		// (the standard bar's and a table's arrows are 19 long, the grip at least 16 and 3 into them
+		// at each end: Button_Size_Default, VGripMinLength and VGripInset, Civ4Theme_Scroll.thm,
+		// Civ4Theme_Table.thm; the pull down list's arrows 22, its grip at least 7: as the original
+		// draws them; the narrow one's arrows 12, its grip at least 8, not into them:
 		// Civ4Theme_Custom.thm)
 		BarParts p;
 		p.down = it.y1 - it.y0 >= it.x1 - it.x0;
@@ -506,14 +508,17 @@ namespace oc4::render
 		p.a1 = p.down ? it.y1 : it.x1;
 		const bool combo = it.style == "__combo", narrow = it.style == "__narrow";
 		const float length = p.a1 - p.a0, minGrip = combo ? 7.0f : narrow ? 8.0f : 16.0f;
-		const float arrow = std::clamp((length - minGrip) / 2, 0.0f, combo ? 22.0f : narrow ? 12.0f : (p.down ? it.x1 - it.x0 : it.y1 - it.y0));
+		const float arrow = std::clamp((length - minGrip) / 2, 0.0f, combo ? 22.0f : narrow ? 12.0f : 19.0f);
 		p.t0 = p.a0 + arrow;
 		p.t1 = p.a1 - arrow;
-		const float track = p.t1 - p.t0, shown = std::clamp(it.barPercent, 0.0f, 1.0f);
+		const float into = combo || narrow ? 0.0f : std::min(3.0f, arrow);
+		p.r0 = p.t0 - into;
+		p.r1 = p.t1 + into;
+		const float track = p.r1 - p.r0, shown = std::clamp(it.barPercent, 0.0f, 1.0f);
 		const float grip = std::min(track, std::max(minGrip, track * shown));
 		const float at = shown < 1 ? std::clamp(it.barStart / (1 - shown), 0.0f, 1.0f) : 0.0f;
-		p.g0 = p.t0 + (track - grip) * at;
-		p.g1 = p.g0 + grip;
+		p.g0 = std::round(p.r0 + (track - grip) * at);
+		p.g1 = std::round(p.g0 + grip);
 		return p;
 	}
 
@@ -523,7 +528,7 @@ namespace oc4::render
 			return BarPart::None;
 		const BarParts p = barParts(it);
 		const float a = float(p.down ? y : x);
-		return a < p.t0 ? BarPart::Back : a >= p.t1 ? BarPart::Forward : a < p.g0 ? BarPart::PageBack : a >= p.g1 ? BarPart::PageForward : BarPart::Grip;
+		return a >= p.g0 && a < p.g1 ? BarPart::Grip : a < p.t0 ? BarPart::Back : a >= p.t1 ? BarPart::Forward : a < p.g0 ? BarPart::PageBack : BarPart::PageForward;
 	}
 
 	void UiLayer::pressBar(int x, int y)
@@ -563,8 +568,8 @@ namespace oc4::render
 			// (the grip's start where the mouse has it, as a part of the way it can go, as a part of
 			// all that is scrolled)
 			const BarParts p = barParts(it);
-			const float room = (p.t1 - p.t0) - (p.g1 - p.g0), shown = std::clamp(it.barPercent, 0.0f, 1.0f);
-			const float at = room > 0 ? std::clamp((float(p.down ? y : x) - m_barGrab - p.t0) / room, 0.0f, 1.0f) : 0.0f;
+			const float room = (p.r1 - p.r0) - (p.g1 - p.g0), shown = std::clamp(it.barPercent, 0.0f, 1.0f);
+			const float at = room > 0 ? std::clamp((float(p.down ? y : x) - m_barGrab - p.r0) / room, 0.0f, 1.0f) : 0.0f;
 			const float to = at * (1 - shown);
 			if (std::abs(to - std::clamp(it.barStart, 0.0f, 1.0f)) < 1e-4f)
 				return;
@@ -714,7 +719,8 @@ namespace oc4::render
 				else if (const Theme::Panel* p = themedPanel(it))
 				{
 					// (in the script's colour, setPanelColor, where the theme tints it by its own)
-					Theme::draw(o, it.hasColor ? m_theme.recoloured(p->inner, it.color) : p->inner, x0, y0, x1, y1, it.alpha);
+					Theme::draw(o, it.hasColor ? m_theme.recoloured(p->inner, it.color) : p->inner, x0 + p->inset[0], y0 + p->inset[1], x1 - p->inset[2],
+						y1 - p->inset[3], it.alpha);
 					Theme::draw(o, it.hasColor ? m_theme.recoloured(p->border, it.color) : p->border, x0, y0, x1, y1, it.alpha);
 				}
 				else if (!emptyPanel(it.style))
@@ -892,6 +898,14 @@ namespace oc4::render
 					o.resetShadow();
 					break;
 				}
+				// ("__title": a panel's title on stone, the theme's SF_CtrlTheme_Civ4_Control_Label_Stone_Style)
+				if (it.style == "__title")
+				{
+					o.setShadow(m_theme.colour("SF_CtrlTheme_Civ4_Control_Color_StoneTextShadow", Color{ 1.0f, 235 / 255.0f, 216 / 255.0f }), 1);
+					label(y0, m_sizes[3], true, m_theme.colour("SF_CtrlTheme_Civ4_Control_Color_StoneText", Color{ 79 / 255.0f, 52 / 255.0f, 41 / 255.0f }));
+					o.resetShadow();
+					break;
+				}
 				label(y0, it.kind == Kind::Text ? m_sizes[3] : fontSize(it.font), it.kind != Kind::Text && fontBold(it.font),
 					it.kind == Kind::Text && it.interactive && hot ? kHot : kText);
 				if (it.style == "__noshadow")
@@ -900,11 +914,14 @@ namespace oc4::render
 			case Kind::EndTurnText:
 				if (!it.text.empty())
 					// (blinking with the end turn button's beat: gone around its darkest)
-					o.richText(widen(it.text), sw / 2, y0 + 6, m_sizes[3], false, { 0.85f, 0.85f, 0.8f },
+					o.richText(widen(it.text), sw / 2, y0, m_sizes[3], false, { 0.85f, 0.85f, 0.8f },
 						std::clamp((endTurnBeat(clock) - 0.25f) / 0.75f, 0.0f, 1.0f), Overlay::Align::Center);
 				break;
 			case Kind::Multiline:
+				// (the theme's static edit: no shadow under its text, seen in Wine)
+				o.setShadow({ 0, 0, 0 }, 0);
 				o.richBlock(widen(it.text), x0, y0, std::max(20.0f, w), fontSize(it.font), fontBold(it.font), kText, alpha);
+				o.resetShadow();
 				break;
 			case Kind::Bar:
 			{
@@ -952,20 +969,24 @@ namespace oc4::render
 					o.rect(x0, y0, x1, y1, { 0.1f, 0.11f, 0.15f }, 0.9f, 0);
 				const Color colour = b && b->coloured ? b->text[state] : b ? kHeaderText : Color{ 1, 0.9f, 0.65f };
 				const float ty = y0 + (h - o.richHeight(text, 4096, m_sizes[2], false)) / 2;
-				// (the column the table is sorted by: its arrow at the right, the text left of it, cut
-				// with dots where it does not fit: Wine's "P.. ^" over BUG's POP)
+				const float left = x0 + (t ? t->headerRoom[0] : 4), end = x1 - (t ? t->headerRoom[2] : 4);
+				if (b && b->coloured)
+					o.setShadow(b->shadow[state], b->shadowAlpha[state]);
+				// (the column the table is sorted by: its arrow right after the text, GFC_CF_BUTTON_TEXT_LEFT,
+				// which is cut with dots where both do not fit: Wine's "P.. ^" over BUG's POP)
 				const int sorted = (it.flags & 0x100) ? 0 : (it.flags & 0x200) ? 1 : -1;
 				if (sorted >= 0 && t && t->sortArrow[sorted])
 				{
 					const Theme::Bitmap& arrow = t->sortArrow[sorted];
 					const float aw = arrow.width(), ah = arrow.height();
-					const float ax = std::round(x1 - 4 - aw), ay = std::round(y0 + (h - ah) / 2);
+					const std::wstring cut = fitWithDots(o, text, end - aw - 2 - left, m_sizes[2]);
+					const float ax = std::round(left + o.richWidth(cut, m_sizes[2], false) + 2), ay = std::round(y0 + (h - ah) / 2);
 					Theme::draw(o, arrow, ax, ay, ax + aw, ay + ah, alpha);
-					o.richText(fitWithDots(o, text, ax - 2 - (x0 + 4), m_sizes[2]), x0 + 4, ty, m_sizes[2], false, colour, alpha, Overlay::Align::Left);
-					break;
+					o.richText(cut, left, ty, m_sizes[2], false, colour, alpha, Overlay::Align::Left);
 				}
-				o.richText(text, (it.flags & 2) ? x1 - 4 : x0 + 4, ty, m_sizes[2], false, colour, alpha,
-					(it.flags & 2) ? Overlay::Align::Right : Overlay::Align::Left);
+				else
+					o.richText(text, (it.flags & 2) ? end : left, ty, m_sizes[2], false, colour, alpha, (it.flags & 2) ? Overlay::Align::Right : Overlay::Align::Left);
+				o.resetShadow();
 				break;
 			}
 			case Kind::Cell:
@@ -986,9 +1007,19 @@ namespace oc4::render
 					break;
 				}
 				// (its row under it has the look: alternate, under the mouse, selected)
-				float tx = x0 + 4;
-				if (!it.texture.empty() && icon(it.texture, x0 + 2, y0 + 1, x0 + h - 1, y1 - 1, alpha))
-					tx = x0 + h + 2;
+				// (the theme's room round a cell's content and round the text in it: 4 and 4; a picture
+				// as big as the script asked, in the middle of the content's height, the text 2 after it)
+				const Theme::Table* t = m_theme.loaded() ? m_theme.table(it.style) : nullptr;
+				static const Theme::Table kPlain{};
+				const Theme::Table& room = t ? *t : kPlain;
+				const float left = room.content[0] + room.text[0], rightRoom = room.content[2] + room.text[2];
+				float tx = x0 + left;
+				if (const float iw = float(it.flags >> 8 & 255), ih = float(it.flags >> 16 & 255); !it.texture.empty())
+				{
+					const float px = x0 + room.content[0], py = y0 + room.content[1] + std::trunc((h - room.content[1] - room.content[3] - ih) / 2);
+					if (icon(it.texture, px, py, px + iw, py + ih, alpha))
+						tx = px + iw + 2 + room.text[0];
+				}
 				const bool right = (it.flags & 2) != 0, centre = (it.flags & 4) != 0;
 				// (in its font, size 2 a table's, 3 a list box's; in the middle of the room the style
 				// leaves round a cell's content; cut with "..." where its column ends, as the original's:
@@ -998,22 +1029,18 @@ namespace oc4::render
 				{
 					// (wrapped at its width, in the middle of the room the style leaves: a list of the
 					// host's own whose rows are as tall as their text, the turn log's)
-					float above = 0, below = 0;
-					if (const Theme::Table* t = m_theme.loaded() ? m_theme.table(it.style) : nullptr)
-						above = t->content[1], below = t->content[3];
+					const float above = t ? t->content[1] : 0, below = t ? t->content[3] : 0;
 					// (8 from the row's left, not 4: the Event Log's lines at x 47 in a list at 39, seen in
 					// Wine, testgames/shots/chatsend/pics/ch1-typed.png and combatlog/pics/r2-event.png)
 					const std::wstring text = widen(it.text);
-					const float width = x1 - 8 - tx, th = o.richHeight(text, width, size, false);
-					o.richBlock(text, tx + 4, y0 + above + (h - above - below - th) / 2, width, size, false, kText, alpha);
+					const float width = x1 - 4 - tx, th = o.richHeight(text, width, size, false);
+					o.richBlock(text, tx, y0 + above + (h - above - below - th) / 2, width, size, false, kText, alpha);
 					break;
 				}
-				const std::wstring text = fitWithDots(o, widen(it.text), (right || centre ? x1 - x0 - 8 : x1 - 4 - tx), size, L"...");
-				float above = 0, below = 0;
-				if (const Theme::Table* t = m_theme.loaded() ? m_theme.table(it.style) : nullptr)
-					above = t->content[1], below = t->content[3];
+				const std::wstring text = fitWithDots(o, widen(it.text), (right || centre ? x1 - x0 - left : x1 - tx) - rightRoom, size, L"...");
+				const float above = t ? t->content[1] : 0, below = t ? t->content[3] : 0;
 				const float ty = y0 + above + (h - above - below - o.richHeight(text, 4096, size, false)) / 2;
-				o.richText(text, right ? x1 - 4 : centre ? (x0 + x1) / 2 : tx, ty, size, false, kText, alpha,
+				o.richText(text, right ? x1 - rightRoom : centre ? (x0 + x1) / 2 : tx, ty, size, false, kText, alpha,
 					right ? Overlay::Align::Right : centre ? Overlay::Align::Center : Overlay::Align::Left);
 				break;
 			}
@@ -1027,6 +1054,13 @@ namespace oc4::render
 					// (the table's own background, under its rows: the theme's inner skin)
 					if (const Theme::Table* t = m_theme.loaded() ? m_theme.table(it.style) : nullptr)
 						Theme::draw(o, t->inner, x0, y0, x1, y1, alpha);
+					break;
+				}
+				if (it.flags & 24)
+				{
+					// (8 the line round it, 16 the shade over its rows' edges)
+					if (const Theme::Table* t = m_theme.loaded() ? m_theme.table(it.style) : nullptr)
+						Theme::draw(o, it.flags & 8 ? t->outerBorder : t->innerBorder, x0, y0, x1, y1, alpha);
 					break;
 				}
 				bool over = inside(it, m_mouseX, m_mouseY);
@@ -1115,7 +1149,7 @@ namespace oc4::render
 				// with a light grip); pressed, held or under the mouse as the mouse has them.
 				const BarParts p = barParts(it);
 				const size_t d = p.down ? 0 : 1;
-				const BarLook& look = m_bar[it.style == "__combo" ? 1 : it.style == "__narrow" ? 2 : 0];
+				const BarLook& look = m_bar[it.style == "__combo" ? 1 : it.style == "__narrow" ? 2 : it.style == "__table" ? 3 : 0];
 				const bool held = int(i) == m_pressed && barHeld();
 				const BarPart under = hot && !barHeld() ? barPartAt(it, m_mouseX, m_mouseY) : BarPart::None;
 				const auto along = [&](float a, float b, float& rx0, float& ry0, float& rx1, float& ry1) {

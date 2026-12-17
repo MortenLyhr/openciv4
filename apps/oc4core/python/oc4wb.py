@@ -520,13 +520,13 @@ def _draw():
 			_drawGrid(screen, ctrl, items, _WX + _BODY_X + _BODY_IN, _WY + _BODY_Y + _BODY_IN + 1, width - 2 * (_BODY_X + _BODY_IN), _GRID_H)
 	if _flyout is not None and _flyout.items:
 		mx, my = 300, 200
-		screen.addPanel(_add('OC4WBFlyout'), u'', u'', True, False, mx, my, 240, 24 * len(_flyout.items) + 12, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+		screen.addOwnPanel(_add('OC4WBFlyout'), u'', u'', True, False, mx, my, 240, 24 * len(_flyout.items) + 12, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 		for k, item in enumerate(_flyout.items):
 			screen.setText(_add('OC4WBFly%d' % k, ('fly', item)), 'Background', item[0], 0, mx + 10, my + 8 + 24 * k, -0.3, _cpe.FontTypes.GAME_FONT, general, -1, -1)
 
 
 def _panel(screen, name, x, y, w, h, style):
-	screen.addPanel(_add(name), u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	screen.addOwnPanel(_add(name), u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 	_style(screen, name, style)
 
 
