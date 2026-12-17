@@ -186,6 +186,15 @@ namespace oc4::host
 				sendAll(socket, reinterpret_cast<const char*>(payload.data()), payload.size());
 		}
 
+		// "Still here". Not while something else is being sent, which says as much: a player slowly
+		// getting a large save must not keep the others from hearing the host.
+		bool ping()
+		{
+			const std::unique_lock lock(sending, std::try_to_lock);
+			const char message[5] = { 1, 0, 0, 0, char(kPing) };
+			return !lock.owns_lock() || sendAll(socket, message, sizeof(message));
+		}
+
 		bool receive(uint8_t& type, Bytes& payload)
 		{
 			char head[4];
@@ -491,7 +500,7 @@ namespace oc4::host
 					links.push_back(link.get());
 			}
 			for (Link* link : links)
-				if (link->alive && !link->send(kPing, {}))
+				if (link->alive && !link->ping())
 					lose(*link);
 		}
 	}
