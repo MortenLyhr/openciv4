@@ -2724,18 +2724,19 @@ def tooltipPlace(fileId, name, x0, y0, x1, y1, mx, my, width):
 	beside a screen's widget): (x, y, max width, expand right, expand down, larger letters).
 	A help text the script gave the control (addTableControlGFCWithHelp: BUG's espionage missions),
 	a talk's trade lists and the World Builder's tool windows (oc4wb's OC4WB... widgets) come up
-	under the mouse, its edge 33 px straight
+	under the mouse, its edge 49 px straight
 	below where the mouse came to the widget (the tooltip's skin begins 1 px left and 2 over it), in the theme's normal letters (size 3) and not
 	wrapped. The World Builder's buttons (the main interface and its help area are hidden there)
 	have a small box beside them, on the side away from the screen's edge (the top right ones': 3 px
 	left, 1 down, as drawn). Measured in Wine (BtS 3.19, BUG + BULL, 1600x900: testgames/shots/wine-adv-select/hv2,
 	wine-diplo-trade/w03-w05, x04, wine-wb/hv-*; the mouse tool comes to a point from 6 px left
-	and 3 above it, where the box then stays)."""
+	and 3 above it, where the box then stays). The 49 px are from the game on Windows 11
+	(testgames/shots/pn50-text2: two palettes, two trade items); Wine has 33."""
 	s = _screens.get(fileId)
 	w = s.get(name) if s is not None else None
 	name = _str(name)
 	if name in ('DiploTheirItems', 'DiploOurItems') or name.startswith('OC4WB') or (w is not None and w.help and w.kind in ('table', 'listbox', 'panel')):
-		return (mx - 1, my + 31, 1600, True, True, True)
+		return (mx - 1, my + 47, 1600, True, True, True)
 	try:
 		if not oc4host.ui_world_builder():
 			return None
