@@ -131,6 +131,7 @@ namespace oc4::host
 	private:
 		struct Link;
 		Net() = default;
+		void greet(uintptr_t socket, int wantedSeat);
 		void readLoop(Link& link);
 		std::unique_ptr<Link> knock();           // the host: the next player who said who they are, if one has
 		std::string refusal(const Bytes& hello) const;

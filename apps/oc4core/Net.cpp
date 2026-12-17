@@ -3,6 +3,8 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 
+#include "Door.h"
+
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
@@ -55,6 +57,8 @@ namespace oc4::host
 		// would end the program on a send to a player who has just left).
 		void prepare(SOCKET s)
 		{
+			if (Door::get()) // (a channel of the door's, not a socket)
+				return;
 			const int on = 1;
 			setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&on), sizeof(on));
 			setsockopt(s, SOL_SOCKET, SO_KEEPALIVE, reinterpret_cast<const char*>(&on), sizeof(on));
@@ -185,6 +189,8 @@ namespace oc4::host
 
 		bool sendAll(SOCKET s, const char* data, size_t size)
 		{
+			if (Door* door = Door::get())
+				return door->send(uint32_t(s), data, size);
 			while (size > 0)
 			{
 				const int n = ::send(s, data, int(std::min<size_t>(size, 1 << 20)), kSendFlags);
@@ -200,6 +206,8 @@ namespace oc4::host
 
 		bool recvAll(SOCKET s, char* data, size_t size)
 		{
+			if (Door* door = Door::get())
+				return door->receive(uint32_t(s), data, size, timeoutSeconds() * 1000);
 			while (size > 0)
 			{
 				const int n = ::recv(s, data, int(std::min<size_t>(size, 1 << 20)), 0);
@@ -211,6 +219,25 @@ namespace oc4::host
 				size -= size_t(n);
 			}
 			return true;
+		}
+	}
+
+	namespace
+	{
+		// A link's end, whatever it is made of.
+		void shutLink(SOCKET s, int how)
+		{
+			if (Door* door = Door::get())
+				door->shut(uint32_t(s));
+			else
+				shutdown(s, how);
+		}
+		void closeLink(SOCKET s)
+		{
+			if (Door* door = Door::get())
+				door->shut(uint32_t(s));
+			else
+				closesocket(s);
 		}
 	}
 
@@ -262,6 +289,13 @@ namespace oc4::host
 
 	void Net::listen(uint16_t port, bool onlyHere)
 	{
+		if (Door* door = Door::get())
+		{
+			door->listen();
+			m_listener = 0;
+			m_host = true;
+			return;
+		}
 		startWinsock();
 		const SOCKET s = ::socket(AF_INET6, SOCK_STREAM, IPPROTO_TCP);
 		if (s == INVALID_SOCKET)
@@ -352,14 +386,22 @@ namespace oc4::host
 	// read once all of it has come. (Anything may open the port: a browser, a scan.)
 	std::unique_ptr<Net::Link> Net::knock()
 	{
-		while (readable(SOCKET(m_listener)))
+		if (Door* door = Door::get())
+			while (const uint32_t c = door->accept())
+			{
+				if (m_knocks.size() >= kKnocksMax)
+					door->shut(c);
+				else
+					m_knocks.push_back({ uintptr_t(c), std::chrono::steady_clock::now() + kHelloTime });
+			}
+		while (!Door::get() && readable(SOCKET(m_listener)))
 		{
 			const SOCKET s = ::accept(SOCKET(m_listener), nullptr, nullptr);
 			if (s == INVALID_SOCKET)
 				break;
 			if (m_knocks.size() >= kKnocksMax)
 			{
-				closesocket(s);
+				closeLink(s);
 				continue;
 			}
 			prepare(s);
@@ -370,14 +412,14 @@ namespace oc4::host
 			const SOCKET s = SOCKET(m_knocks[i].socket);
 			bool drop = std::chrono::steady_clock::now() > m_knocks[i].until;
 			bool whole = false;
-			if (!drop && readable(s))
+			if (!drop && (Door::get() || readable(s)))
 			{
 				char seen[kHelloMax + 4];
-				const int n = int(::recv(s, seen, sizeof(seen), MSG_PEEK));
+				const int n = Door::get() ? Door::get()->peek(uint32_t(s), seen, sizeof(seen)) : int(::recv(s, seen, sizeof(seen), MSG_PEEK));
 				uint32_t size = 0;
 				if (n >= 4)
 					std::memcpy(&size, seen, 4);
-				drop = (n <= 0 && !interrupted()) || (n >= 4 && (size == 0 || size > kHelloMax));
+				drop = (Door::get() ? n < 0 : n <= 0 && !interrupted()) || (n >= 4 && (size == 0 || size > kHelloMax));
 				whole = !drop && n >= 4 && uint32_t(n) >= size + 4;
 			}
 			if (!drop && !whole)
@@ -392,7 +434,7 @@ namespace oc4::host
 			Bytes hello;
 			if (drop || !link->receive(type, hello, kHelloMax) || type != kHello)
 			{
-				closesocket(s);
+				closeLink(s);
 				continue;
 			}
 			if (const std::string why = refusal(hello); !why.empty())
@@ -402,8 +444,8 @@ namespace oc4::host
 				Bytes b;
 				putText(b, why);
 				link->send(kRefuse, b);
-				shutdown(s, kNoMore);
-				closesocket(s);
+				shutLink(s, kNoMore);
+				closeLink(s);
 				continue;
 			}
 			link->wanted = int(Cursor{ hello }.u32());
@@ -490,6 +532,21 @@ namespace oc4::host
 
 	void Net::join(const std::string& address, int wantedSeat)
 	{
+		if (Door* door = Door::get())
+		{
+			{
+				std::lock_guard lock(m_mutex);
+				m_welcomes.clear();
+				m_notices.clear();
+				m_rehost = false;
+				m_refused.clear();
+			}
+			const uint32_t c = door->connect(40000);
+			if (c == 0)
+				throw std::runtime_error("multiplayer: cannot reach the host");
+			greet(uintptr_t(c), wantedSeat);
+			return;
+		}
 		startWinsock();
 		const size_t colon = address.rfind(':');
 		const std::string name = colon == std::string::npos ? address : address.substr(0, colon);
@@ -520,7 +577,7 @@ namespace oc4::host
 				s = ::socket(a->ai_family, a->ai_socktype, a->ai_protocol);
 				if (s != INVALID_SOCKET && !connectWithin(s, a->ai_addr, int(a->ai_addrlen), 4000, m_cancelJoin))
 				{
-					closesocket(s);
+					closeLink(s);
 					s = INVALID_SOCKET;
 				}
 			}
@@ -529,14 +586,20 @@ namespace oc4::host
 		if (m_cancelJoin)
 		{
 			if (s != INVALID_SOCKET)
-				closesocket(s);
+				closeLink(s);
 			throw std::runtime_error("multiplayer: cancelled");
 		}
 		if (s == INVALID_SOCKET)
 			throw std::runtime_error("multiplayer: cannot reach " + address);
 		prepare(s);
+		greet(uintptr_t(s), wantedSeat);
+	}
+
+	// The host reached: who this is, and what it says from now on.
+	void Net::greet(uintptr_t s, int wantedSeat)
+	{
 		auto link = std::make_unique<Link>();
-		link->socket = s;
+		link->socket = SOCKET(s);
 		Bytes hello;
 		put32(hello, uint32_t(wantedSeat));
 		put32(hello, kProtocol);
@@ -591,7 +654,7 @@ namespace oc4::host
 				if (!link->alive && link->seat >= 0)
 					m_lostSeats.push_back(link->seat);
 		for (const Knock& k : m_knocks) // (came too late to play)
-			closesocket(SOCKET(k.socket));
+			closeLink(SOCKET(k.socket));
 		m_knocks.clear();
 		m_active = true;
 		m_running = true;
@@ -615,10 +678,10 @@ namespace oc4::host
 		for (auto& link : m_links)
 		{
 			link->alive = false;
-			shutdown(link->socket, SD_BOTH);
-			closesocket(link->socket);
+			shutLink(link->socket, SD_BOTH);
+			closeLink(link->socket);
 		}
-		if (m_listener != ~uintptr_t(0))
+		if (m_listener != ~uintptr_t(0) && !Door::get())
 			closesocket(SOCKET(m_listener));
 		if (m_producer.joinable())
 			m_producer.join();
@@ -627,9 +690,9 @@ namespace oc4::host
 				link->reader.join();
 		m_links.clear();
 		for (auto& link : m_gone)
-			closesocket(link->socket);
+			closeLink(link->socket);
 		for (const Knock& k : m_knocks)
-			closesocket(SOCKET(k.socket));
+			closeLink(SOCKET(k.socket));
 		m_knocks.clear();
 		m_gone.clear();
 	}
@@ -731,7 +794,7 @@ namespace oc4::host
 	{
 		if (!link.alive.exchange(false))
 			return;
-		shutdown(link.socket, SD_BOTH); // (its reader, waiting in recv, wakes up)
+		shutLink(link.socket, SD_BOTH); // (its reader, waiting in recv, wakes up)
 		std::lock_guard lock(m_mutex);
 		if (m_host)
 		{
