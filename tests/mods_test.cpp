@@ -308,6 +308,28 @@ target = Base Mod
 		fs::remove(mods / "Bug + Bull" / "UserSettings" / "a.ini");
 		check(install(all[2], all, mods, fetch).ok && readFile(mods / "Bug + Bull" / "UserSettings" / "a.ini") == "mine", "a settings file that is gone comes back (as Bug has it)");
 
+		// an install that fails leaves the settings: no download, a broken zip, and one that stops halfway
+		// (a folder stands where one of its files must go)
+		const auto mine = [&](const char* mod) {
+			return readFile(mods / mod / "UserSettings" / "a.ini") == "mine" && readFile(mods / mod / "UserSettings" / "own" / "b.txt") == "my own";
+		};
+		server.clear();
+		check(!install(all[0], all, mods, fetch).ok && mine("Bug"), "no download: the settings stay");
+		const std::string broken = bugZip.substr(0, bugZip.size() / 2);
+		server["https://example.org/bug.zip"] = broken;
+		ModEntry half = all[0];
+		half.sha256 = Sha256::hex(broken.data(), broken.size());
+		check(!install(half, all, mods, fetch).ok && mine("Bug"), "a broken zip: the settings stay");
+		for (const char* mod : { "Bug", "Bug + Bull" })
+		{
+			server["https://example.org/bug.zip"] = bugZip;
+			fs::remove(mods / mod / "Assets" / "shared.xml");
+			writeFile(mods / mod / "Assets" / "shared.xml" / "in the way", "x");
+			check(!install(all[mod == std::string("Bug") ? 0 : 2], all, mods, fetch).ok && mine(mod), "stopped halfway: the settings stay");
+			fs::remove_all(mods / mod / "Assets" / "shared.xml");
+			check(install(all[mod == std::string("Bug") ? 0 : 2], all, mods, fetch).ok && mine(mod), "and the next try works");
+		}
+
 		ModEntry summed = all[0];
 		check(!install(summed, all, root / "Other", fetch, root / "bull.zip").ok, "a zip that is not the listed file refused");
 
