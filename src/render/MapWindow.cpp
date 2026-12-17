@@ -2371,21 +2371,21 @@ namespace oc4::render
 
 		// The messages as the original's: a see-through black box under the top bar, 606 wide in
 		// the middle, a line of 18 for each, newest at the top, each line a bullet and its text in
-		// its colour with a shadow (measured in Wine at 1600 x 900: box 500-1106 x 50-159 for six
+		// its colour with a shadow (measured in Wine at 1600 x 900: box 500-1106 x 49-158 for six
 		// lines, black at a quarter, bullets at 507, text at 514).
 		void drawMessages()
 		{
 			if (messages.empty())
 				return;
-			constexpr float kWidth = 606, kTop = 50, kLine = 18, kBullet = 7, kText = 14;
-			const float size = ui.textSize(2), x0 = std::round(overlay->screenWidth() / 2 - kWidth / 2);
+			constexpr float kWidth = 606, kTop = 49, kLine = 18, kBullet = 7, kText = 14;
+			const float size = ui.textSize(2), x0 = std::round(overlay->screenWidth() / 2 - 300); // (3 right of the middle)
 			const float y1 = kTop + kLine * float(messages.size()) + 1;
 			overlay->rect(x0, kTop, x0 + kWidth, y1, { 0, 0, 0 }, 0.25f, 0);
 			float y = kTop;
 			for (const auto& [text, colour] : messages)
 			{
 				const float h = overlay->richHeight(text, 4096, size, false), ty = std::round(y + 1 + (kLine - h) / 2);
-				overlay->rect(x0 + kBullet, y + kLine / 2, x0 + kBullet + 2, y + kLine / 2 + 2, { 0.85f, 0.85f, 0.85f }, 1, 0);
+				overlay->richText(L"\x2022", x0 + kBullet - 1.5f, ty - 1, size, false, { 0.85f, 0.85f, 0.85f }, 1, Overlay::Align::Left);
 				overlay->richText(text, x0 + kText, ty, size, false, colour, 1, Overlay::Align::Left);
 				y += kLine;
 			}
