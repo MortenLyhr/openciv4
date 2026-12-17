@@ -77,6 +77,7 @@ namespace oc4::host
 		std::filesystem::path save;
 		int host = 0;     // a multiplayer game hosted for this many humans (port 2056), 0 none
 		std::string join; // ... or the one at this address joined
+		bool tailscale = false; // ... hosted for friends on Tailscale
 		std::string mod;  // ... or this mod played instead ("Mods\Name\" as saves have it; empty: none)
 		std::string install; // ... or the mods.ini section to install (Kind::Install)
 	};
@@ -107,6 +108,18 @@ namespace oc4::host
 			const std::vector<std::pair<std::filesystem::path, std::string>>& saveFolders, const std::vector<std::string>& mods,
 			const std::string& message = {}, const std::string& page = {}, const std::vector<std::string>& installable = {});
 		std::optional<MenuChoice> takeMenuChoice();
+		// A multiplayer game's dialog over the game (python/oc4net.py): "gone" (the host's: these
+		// seats' players are gone; its choices "continue" and "quit"), "await" (another player's:
+		// the same, without a choice), "hostlost" ("alone", "quit"), "hostquit" ("menu"),
+		// "rehost". The choice clicked, "" none yet.
+		void showNetDialog(const std::string& kind, const std::vector<int>& seats = {});
+		void closeNetDialog();
+		std::string takeNetChoice();
+		// The menu's waiting page (startMenu with the page "wait"), a multiplayer game's room: the
+		// host's ("host": the address to give, how many of the players are here) or a joining
+		// player's ("join"). Its Cancel is the menu's Exit choice.
+		void setWaiting(const std::string& role, const std::string& headline, const std::vector<std::string>& lines, const std::string& address,
+			int here, int players);
 		void closeMenu();
 		// Every frame: the screens' update, their redraw when something is dirty, and what
 		// they draw for the window when it changed.

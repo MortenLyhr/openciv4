@@ -22,11 +22,13 @@
 #include "media/Movie.h"
 
 #include <SDL3/SDL_dialog.h>
+#include <SDL3/SDL_clipboard.h>
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_keyboard.h>
+#include <SDL3/SDL_misc.h>
 #include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_timer.h>
 #include <SDL3/SDL_video.h>
@@ -1379,7 +1381,23 @@ namespace oc4::render
 				popup.key(k == key::Tab && shift ? key::Up : k);
 				return;
 			}
-			// An edit box of the screens: its keys (the characters come as text).
+			// An edit box of the screens: Ctrl+V types what is on the clipboard (its first line),
+			if (uiTextFocus && ctrl && !alt && k == 'V')
+			{
+				if (char* text = SDL_GetClipboardText())
+				{
+					for (const wchar_t c : widen(text))
+					{
+						if (c == L'\r' || c == L'\n')
+							break;
+						if (c >= L' ')
+							uiTyped += c;
+					}
+					SDL_free(text);
+				}
+				return;
+			}
+			// and its keys (the characters come as text).
 			if (uiTextFocus && !ctrl && !alt)
 			{
 				if (k == key::Back || k == key::Return || k == key::Escape)
@@ -3382,6 +3400,13 @@ namespace oc4::render
 		m->updateTitle();
 	}
 	bool MapWindow::takeTurnRequest() { return std::exchange(m->turnRequest, false); }
+	void MapWindow::copyText(const std::string& text) { SDL_SetClipboardText(text.c_str()); }
+	void MapWindow::openPage(const std::string& address)
+	{
+		// (web pages only: the same call opens files and programs)
+		if (address.starts_with("https://") || address.starts_with("http://"))
+			SDL_OpenURL(address.c_str());
+	}
 	void MapWindow::setStatus(const std::string& text)
 	{
 		m->status = text;

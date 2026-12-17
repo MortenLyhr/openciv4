@@ -1,0 +1,28 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+)
+
+// Linux: not locked in yet. The player is told, and decides.
+var agreed bool
+
+func startGame(may allowed, args []string, files []*os.File) (*child, error) {
+	if !agreed && !question("OpenCiv4 cannot be locked in on this computer yet: a harmful save or player could reach your files.\n\nPlay without that protection?") {
+		return nil, os.ErrPermission
+	}
+	agreed = true
+	env := environment("OC4_DOOR=3,4", "OC4_STARTER=5,6", "OC4_DOCUMENTS="+may.documents)
+	return launch(env, files, filepath.Dir(may.program), append([]string{may.program}, args...)...)
+}
+
+func gameLibraries(program string) []string { return nil }
+
+func startDoor(address string, files []*os.File) (*child, error) {
+	me, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	return launch(environment(), files, "/", me, "door")
+}

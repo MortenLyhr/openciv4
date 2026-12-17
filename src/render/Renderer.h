@@ -10,6 +10,7 @@
 #include "render/GlobeBend.h"
 #include "scene/NifScene.h"
 
+#include <deque>
 #include <SDL3/SDL_gpu.h>
 
 #include <DirectXMath.h>
@@ -409,6 +410,7 @@ float distanceFog(float3 p)
 		uint32_t m_samples = 1, m_samplesWanted = 1, m_samplesAsked = 1;
 
 		SDL_GPUCommandBuffer* m_cmd = nullptr;
+		std::deque<SDL_GPUFence*> m_unshown; // pictures sent to the graphics card for no window to show (present)
 		uint32_t m_samplersUsed = 0; // (in m_cmd)
 		SDL_GPURenderPass* m_pass = nullptr;
 		Target m_target;

@@ -1,4 +1,6 @@
 #include "Screens.h"
+#include "Starter.h"
+#include "TailLink.h"
 
 #include "GameFont.h"
 #include "Interface.h"
@@ -192,6 +194,7 @@ namespace oc4::host
 		constexpr int kDiplomacyScreen = 9000;
 		constexpr int kTurnLogScreen = 31001; // python/oc4turnlog.py's
 		constexpr int kOptionsScreen = 31002; // python/oc4options.py's
+		constexpr int kNetScreen = 31003;     // python/oc4net.py's
 
 		std::string narrow(py::handle o)
 		{
@@ -400,18 +403,26 @@ namespace oc4::host
 		host.def("clock_pattern", [] { return clockPattern(); });
 		// The player's profile (oc4options): where it is kept, how loud the sounds play.
 		host.def("profile_path", [] {
-			PWSTR documents = nullptr;
 			std::string path;
-			if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &documents)))
+			if (const std::filesystem::path documents = documentsFolder(); !documents.empty())
 			{
-				const std::filesystem::path folder = std::filesystem::path(documents) / L"My Games" / L"openciv4";
+				const std::filesystem::path folder = documents / L"My Games" / L"openciv4";
 				std::error_code ec;
 				std::filesystem::create_directories(folder, ec);
 				path = (folder / L"profile.ini").string();
 			}
-			CoTaskMemFree(documents);
 			return path;
 		});
+		// (a text on the clipboard, for the player to paste elsewhere: a multiplayer game's address)
+		host.def("copy_text", [](const std::string& text) { render::MapWindow::copyText(text); });
+		// (locked in: a mod may write in this folder, if the player says so)
+		host.def("ask_folder", [](const std::string& folder) {
+			if (Starter* starter = Starter::get())
+				starter->askFolder(folder);
+		});
+		// (Tailscale's sign-in page, in the player's browser)
+		host.def("open_page", [](const std::string& address) { render::MapWindow::openPage(address); });
+		host.def("has_tailscale", [] { return TailLink::present(); });
 		// (the graphic options it has: the game core and the window ask the utility)
 		host.def("set_graphic_option", [&utility](int option, bool on) { utility.setGraphicOption(option, on); });
 		host.def("reset_graphic_options", [&utility] { utility.resetGraphicOptions(); });
@@ -1056,6 +1067,65 @@ if _walls:
 		return m_active;
 	}
 
+	void Screens::setWaiting(const std::string& role, const std::string& headline, const std::vector<std::string>& lines, const std::string& address,
+		int here, int players)
+	{
+		if (!m_menu)
+			return;
+		try
+		{
+			py::list more;
+			for (const std::string& line : lines)
+				more.append(py::bytes(line));
+			py::module_::import("oc4menu").attr("setWaiting")(py::bytes(role), py::bytes(headline), more, py::bytes(address), here, players);
+		}
+		catch (py::error_already_set& e)
+		{
+			printPythonError(e);
+		}
+	}
+
+	void Screens::showNetDialog(const std::string& kind, const std::vector<int>& seats)
+	{
+		try
+		{
+			py::list who;
+			for (const int seat : seats)
+				who.append(seat);
+			py::module_::import("oc4net").attr("show")(kind, who);
+		}
+		catch (py::error_already_set& e)
+		{
+			printPythonError(e);
+		}
+	}
+
+	void Screens::closeNetDialog()
+	{
+		try
+		{
+			py::module_::import("oc4net").attr("close")();
+		}
+		catch (py::error_already_set& e)
+		{
+			printPythonError(e);
+		}
+	}
+
+	std::string Screens::takeNetChoice()
+	{
+		try
+		{
+			const py::object c = py::module_::import("oc4net").attr("takeChoice")();
+			return c.is_none() ? std::string() : c.cast<std::string>();
+		}
+		catch (py::error_already_set& e)
+		{
+			printPythonError(e);
+			return {};
+		}
+	}
+
 	std::optional<MenuChoice> Screens::takeMenuChoice()
 	{
 		if (!m_menu)
@@ -1068,6 +1138,7 @@ if _walls:
 			const py::tuple t = c.cast<py::tuple>();
 			const std::string kind = t[0].cast<std::string>();
 			MenuChoice choice;
+			choice.tailscale = py::module_::import("oc4menu").attr("overTailscale")().cast<bool>();
 			if (kind == "load")
 			{
 				choice.kind = MenuChoice::Kind::Load;
@@ -1278,6 +1349,7 @@ if _walls:
 					screens.attr("setResolution")(width, height);
 					py::module_::import("oc4menu").attr("relayout")();
 					py::module_::import("oc4options").attr("resized")();
+					py::module_::import("oc4net").attr("resized")();
 				}
 				const auto [mouseX, mouseY] = window.mousePosition();
 				screens.attr("setMouse")(std::max(mouseX, 0), std::max(mouseY, 0));
@@ -1312,6 +1384,7 @@ if _walls:
 				screens.attr("setResolution")(width, height);
 				py::module_::import("CvScreensInterface").attr("showMainInterface")();
 				py::module_::import("oc4options").attr("resized")();
+				py::module_::import("oc4net").attr("resized")();
 				m_utility.gameInterface().makeInterfaceDirty();
 				m_nextMainUpdate = {};
 			}
@@ -2002,7 +2075,7 @@ if _walls:
 					 py::cast(it.widget), py::cast(it.data1), py::cast(it.data2), py::cast(it.option) })
 				args.append(o);
 			// (the host's own screens: the menu's, the turn log's)
-			const char* handler = it.name.starts_with("OC4WB") ? "oc4wb" : it.name.starts_with("OC4Flyout") ? "oc4flyout" : it.screen == kOptionsScreen ? "oc4options" : m_menu ? "oc4menu" :
+			const char* handler = it.name.starts_with("OC4WB") ? "oc4wb" : it.name.starts_with("OC4Flyout") ? "oc4flyout" : it.screen == kOptionsScreen ? "oc4options" : it.screen == kNetScreen ? "oc4net" : m_menu ? "oc4menu" :
 				it.screen == kTurnLogScreen ? "oc4turnlog" : "CvScreensInterface";
 			py::module_::import(handler).attr("handleInput")(py::tuple(args));
 		}

@@ -119,6 +119,10 @@ namespace oc4::render
 		bool takeTurnRequest();
 		// Shown in the title next to the plot under the cursor.
 		void setStatus(const std::string& text);
+		// Puts a text (UTF-8) on the clipboard, for the player to paste elsewhere. (An edit box of
+		// the screens takes what is on it with Ctrl+V.)
+		static void copyText(const std::string& text);
+		static void openPage(const std::string& address); // a web page, in the player's browser
 		// Playing: clicks on plots (left without moving the mouse, or right) and the keys (but
 		// the view's: Ctrl with its letters, Home) are the host's to take.
 		struct PlotClick

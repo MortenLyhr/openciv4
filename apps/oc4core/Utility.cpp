@@ -1,9 +1,12 @@
 ﻿#include "Utility.h"
 
+#include "Starter.h"
+
 #include "DataStream.h"
 #include "GameFont.h"
 #include "Net.h"
 #include "SaveFile.h"
+#include "OrderCheck.h"
 #include "core/FileUtil.h"
 #include "render/Input.h"
 
@@ -29,8 +32,26 @@
 #include <ctime>
 #include <set>
 
+#include <windows.h>
+#include <shlobj.h>
+
 namespace oc4::host
 {
+	std::filesystem::path documentsFolder()
+	{
+#ifdef _WIN32
+		// (a program in a container is not told by Windows)
+		if (const wchar_t* given = _wgetenv(L"OC4_DOCUMENTS"); given && *given)
+			return given;
+#endif
+		PWSTR documents = nullptr;
+		if (FAILED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &documents)))
+			return {};
+		const std::filesystem::path folder = documents;
+		CoTaskMemFree(documents);
+		return folder;
+	}
+
 	Utility::Utility(const AssetResolver& assets, PythonHost& python, Xml& xml, std::filesystem::path logDir)
 		: m_assets(assets), m_python(python), m_xml(xml), m_logDir(std::move(logDir))
 	{
@@ -206,16 +227,6 @@ namespace oc4::host
 	// by every game alike; in a game of one, at once.
 	namespace
 	{
-		enum class Command : uint8_t
-		{
-			Message = 1,   // a game core message (CvMessageData)
-			DiploEvent,    // a talk's event
-			Deal,          // a deal the talk made
-			KillDeal,      // a deal cancelled
-			PlayerOption,  // one of the player's options
-			MakeAI,        // a player who left: the AI plays on
-		};
-
 		struct CommandWriter
 		{
 			Net::Bytes b;
@@ -368,8 +379,13 @@ namespace oc4::host
 
 	void Utility::runCommand(const std::vector<std::byte>& command)
 	{
-		if (command.empty())
+		// (every game checks alike, so one left out is left out of all of them)
+		if (const std::string_view why = OrderCheck::problem(command, OrderCheck::seatOf(command), m_orderLimits); !why.empty())
+		{
+			std::printf("  multiplayer: an order left out (kind %d, player %d): %.*s\n", int(command.empty() ? 0 : uint8_t(command[0])),
+				OrderCheck::seatOf(command), int(why.size()), why.data());
 			return;
+		}
 		CommandReader r{ command };
 		const PlayerTypes player = PlayerTypes(r.i32());
 		switch (Command(uint8_t(command[0])))
@@ -401,7 +417,8 @@ namespace oc4::host
 			break;
 		}
 		case Command::KillDeal:
-			if (CvDeal* deal = GC.getGame().getDeal(r.i32()))
+			// (one of the player's own)
+			if (CvDeal* deal = GC.getGame().getDeal(r.i32()); deal && (deal->getFirstPlayer() == player || deal->getSecondPlayer() == player))
 				deal->kill();
 			break;
 		case Command::PlayerOption:

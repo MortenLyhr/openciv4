@@ -259,7 +259,15 @@ endif()
 set_target_properties(oc4_zlib PROPERTIES FOLDER "libs")
 
 # ---------------------------------------------------------------- engine
+# (multiplayer: the same rules on both sides, see the script)
+file(GLOB OC4_RULES_SOURCES CONFIGURE_DEPENDS gamecore/CvGameCoreDLL/*.cpp gamecore/CvGameCoreDLL/*.h)
+add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/generated/RulesMark.h"
+	COMMAND ${CMAKE_COMMAND} "-DROOT=${PROJECT_SOURCE_DIR}" "-DOUT=${CMAKE_BINARY_DIR}/generated/RulesMark.h" -P "${PROJECT_SOURCE_DIR}/tools/rules-mark.cmake"
+	DEPENDS tools/rules-mark.cmake ${OC4_RULES_SOURCES} apps/oc4core/FAStar.cpp apps/oc4core/GameSession.cpp apps/oc4core/Net.cpp
+		apps/oc4core/OrderCheck.h apps/oc4core/SaveFile.cpp apps/oc4core/TurnWorker.cpp apps/oc4core/Utility.cpp
+	COMMENT "Marking the rules" VERBATIM)
 add_executable(oc4core
+	"${CMAKE_BINARY_DIR}/generated/RulesMark.h"
 	apps/oc4core/main.cpp
 	apps/oc4core/Audio.cpp
 	apps/oc4core/Sounds.cpp
@@ -267,6 +275,8 @@ add_executable(oc4core
 	apps/oc4core/DataStream.cpp
 	apps/oc4core/Diplomacy.cpp
 	apps/oc4core/Net.cpp
+	apps/oc4core/PortMap.cpp
+	apps/oc4core/TailLink.cpp
 	apps/oc4core/EngineClasses.cpp
 	apps/oc4core/FAStar.cpp
 	apps/oc4core/GameCoreImports.cpp
@@ -287,7 +297,7 @@ add_executable(oc4core
 	$<$<PLATFORM_ID:Windows>:apps/oc4core/oc4core.rc>
 )
 # The scripts in python/ are compiled into the engine as byte arrays.
-foreach(_py IN ITEMS oc4engine:kOc4EnginePy oc4screens:kOc4ScreensPy oc4menu:kOc4MenuPy oc4turnlog:kOc4TurnLogPy oc4options:kOc4OptionsPy oc4wb:kOc4WbPy oc4flyout:kOc4FlyoutPy oc4winreg:kOc4WinregPy)
+foreach(_py IN ITEMS oc4engine:kOc4EnginePy oc4screens:kOc4ScreensPy oc4menu:kOc4MenuPy oc4turnlog:kOc4TurnLogPy oc4options:kOc4OptionsPy oc4net:kOc4NetPy oc4safe:kOc4SafePy oc4grant:kOc4GrantPy oc4wb:kOc4WbPy oc4flyout:kOc4FlyoutPy oc4winreg:kOc4WinregPy)
 	string(REPLACE ":" ";" _py "${_py}")
 	list(GET _py 0 _py_name)
 	list(GET _py 1 _py_symbol)
@@ -378,6 +388,25 @@ target_include_directories(key_nav_test PRIVATE src)
 target_link_libraries(key_nav_test PRIVATE oc4_options)
 add_test(NAME key_nav COMMAND key_nav_test)
 set_target_properties(key_nav_test PROPERTIES FOLDER "tests")
+
+add_executable(order_check_test tests/order_check_test.cpp)
+target_compile_definitions(order_check_test PRIVATE _USRDLL)
+target_include_directories(order_check_test PRIVATE apps/oc4core gamecore/CvGameCoreDLL)
+target_link_libraries(order_check_test PRIVATE oc4_options)
+add_test(NAME order_check COMMAND order_check_test)
+
+# Saved Python data, read without running what it says (needs a Python 2.7 program beside the library).
+find_program(OC4_PYTHON27_EXE NAMES python2.7 python PATHS "${OC4_PYTHON27_DIR}" "${OC4_PYTHON27_DIR}/bin" NO_DEFAULT_PATH)
+if(OC4_PYTHON27_EXE)
+	add_test(NAME safe_pickle COMMAND "${OC4_PYTHON27_EXE}" "${PROJECT_SOURCE_DIR}/tests/safe_pickle_test.py" "${PROJECT_SOURCE_DIR}/apps/oc4core/python/oc4safe.py")
+endif()
+set_target_properties(order_check_test PROPERTIES FOLDER "tests")
+
+add_executable(upnp_text_test tests/upnp_text_test.cpp)
+target_include_directories(upnp_text_test PRIVATE apps/oc4core)
+target_link_libraries(upnp_text_test PRIVATE oc4_options)
+add_test(NAME upnp_text COMMAND upnp_text_test)
+set_target_properties(upnp_text_test PROPERTIES FOLDER "tests")
 
 add_executable(new_game_settings_test tests/new_game_settings_test.cpp)
 target_include_directories(new_game_settings_test PRIVATE apps/oc4core)

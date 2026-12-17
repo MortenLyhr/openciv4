@@ -1,0 +1,39 @@
+//go:build !windows
+
+package main
+
+import (
+	"os"
+	"os/exec"
+	"strconv"
+	"syscall"
+)
+
+// A program this one started.
+type child struct{ cmd *exec.Cmd }
+
+func (c *child) wait() int {
+	c.cmd.Wait()
+	return c.cmd.ProcessState.ExitCode()
+}
+
+func (c *child) kill() { c.cmd.Process.Signal(syscall.SIGKILL) }
+
+// The files handed to a program are its numbers 3, 4, ...
+func launch(env []string, files []*os.File, folder string, line ...string) (*child, error) {
+	cmd := exec.Command(line[0], line[1:]...)
+	cmd.Stdout, cmd.Stderr, cmd.ExtraFiles, cmd.Env, cmd.Dir = os.Stdout, os.Stderr, files, env, folder
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	return &child{cmd}, nil
+}
+
+func handed(n int) []*os.File {
+	var files []*os.File
+	for i := 0; i < n; i++ {
+		syscall.CloseOnExec(3 + i)
+		files = append(files, os.NewFile(uintptr(3+i), "handed"+strconv.Itoa(i)))
+	}
+	return files
+}
