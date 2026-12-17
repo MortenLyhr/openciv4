@@ -554,7 +554,7 @@ namespace oc4::scene
 				if (p.zbuffer)
 				{
 					m.zTest = p.zbuffer->testEnabled();
-					m.zWrite = p.zbuffer->writeEnabled();
+					m.zWrite = m.zWriteFile = p.zbuffer->writeEnabled();
 				}
 				// An additive layer (One, One: the rivers' rapids, glows) only adds light, in any
 				// order: its depth would hide what is drawn under it after it (a river's water, the

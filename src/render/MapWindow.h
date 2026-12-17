@@ -286,6 +286,9 @@ namespace oc4::render
 			std::string modelLayers;
 			std::string modelScene;   // the landscape it stands in (a NIF), "": on nothing
 			int modelSceneView = 0;   // ... and where that is seen from (a SceneView)
+			std::string modelShadow, modelShadowNode; // a unit's shadow on that ground (a NIF, its art's), under this node
+			float modelShadowScale = 1;
+			int modelClip = 1;        // without an idle, its animation of this event code: 1 not improved, 2 improved, 3 worked
 			// A player's flag (Flag): its era's flag model and KFM, waving, its cloth the decal
 			// (texture; "opaque:" a white flag's) in the item's colour and this one.
 			std::string flagNif, flagKfm;
