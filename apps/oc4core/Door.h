@@ -81,7 +81,7 @@ namespace oc4::host
 		{
 			while (size > 0)
 			{
-				const size_t n = std::min(size, kMost);
+				const size_t n = (std::min)(size, kMost);
 				{
 					std::lock_guard lock(m_mutex);
 					const auto at = m_channels.find(channel);
@@ -109,7 +109,7 @@ namespace oc4::host
 				if (!told || at == m_channels.end() || at->second.bytes.empty())
 					return false;
 				auto& bytes = at->second.bytes;
-				const size_t n = std::min(size, bytes.size());
+				const size_t n = (std::min)(size, bytes.size());
 				std::copy_n(bytes.begin(), n, data);
 				bytes.erase(bytes.begin(), bytes.begin() + ptrdiff_t(n));
 				data += n;
@@ -125,7 +125,7 @@ namespace oc4::host
 			const auto at = m_channels.find(channel);
 			if (m_gone || at == m_channels.end())
 				return -1;
-			const size_t n = std::min(size, at->second.bytes.size());
+			const size_t n = (std::min)(size, at->second.bytes.size());
 			std::copy_n(at->second.bytes.begin(), n, data);
 			return n == 0 && at->second.ended ? -1 : int(n);
 		}
