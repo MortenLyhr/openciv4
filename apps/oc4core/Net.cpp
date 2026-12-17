@@ -301,7 +301,11 @@ namespace oc4::host
 		if (Door* door = Door::get())
 		{
 			Starter* starter = Starter::get();
-			if (!starter || starter->ask({ "host", std::to_string(port) }) != "yes")
+			const std::string number = std::to_string(port);
+			const std::string may = !starter ? "no" : onlyHere ? starter->ask({ "host", number, "here" }) : starter->ask({ "host", number });
+			if (may == "no")
+				throw NotAllowed();
+			if (may != "yes")
 				throw std::runtime_error(std::format("multiplayer: cannot listen on port {}", port));
 			door->setMost(4u << 20);
 			m_listener = 0;

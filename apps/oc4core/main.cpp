@@ -2984,18 +2984,12 @@ namespace
 
 	// Signed in to Tailscale, through the helper: the first time the player signs in in a browser,
 	// at the address shown meanwhile. False when it cannot (why) or the player gives up (no why).
-	host::TailLink& tailLink()
-	{
-		static host::TailLink link;
-		return link;
-	}
-
 	bool tailscaleReady(WaitingRoom* room, bool french, std::string& why)
 	{
 		std::string told;
 		for (;;)
 		{
-			auto asked = std::async(std::launch::async, [] { return tailLink().status(); });
+			auto asked = std::async(std::launch::async, [] { return host::TailLink::status(); });
 			do
 				if (room && !room->frame())
 					return false;
@@ -3003,6 +2997,12 @@ namespace
 			const host::TailLink::Status s = asked.get();
 			if (s.state == "running")
 				return true;
+			if (s.state == "refused")
+			{
+				std::printf("  multiplayer: Tailscale was not allowed\n");
+				why = french ? "Tailscale n'a pas été autorisé." : "Tailscale was not allowed.";
+				return false;
+			}
 			if (s.state == "error")
 			{
 				std::printf("  multiplayer: Tailscale: %s\n", s.error.c_str());
@@ -3128,10 +3128,7 @@ namespace
 				// so: it is joined again once it is up)
 				for (;;)
 				{
-					std::string at = address, no;
-					if (friends && (at = tailLink().join(address, no)).empty())
-						throw std::runtime_error("multiplayer: " + no);
-					net.join(at, wantedSeat);
+					net.join(address, wantedSeat);
 					stage = 1;
 					try
 					{
@@ -3719,11 +3716,9 @@ int wmain(int argc, wchar_t** argv)
 						// back: it says so, and is joined again once it is up)
 						for (;;)
 						{
-							std::string at = played.join, why;
-							if (host::TailLink::isName(at) && host::TailLink::present())
-								if (!tailscaleReady(nullptr, false, why) || (at = tailLink().join(played.join, why)).empty())
-									throw std::runtime_error("multiplayer: " + why);
-							host::Net::get().join(at, played.seat);
+							if (std::string why; host::TailLink::isName(played.join) && host::TailLink::present() && !tailscaleReady(nullptr, false, why))
+								throw std::runtime_error("multiplayer: " + why);
+							host::Net::get().join(played.join, played.seat);
 							try
 							{
 								joined = host::Net::get().awaitWelcome();
@@ -3801,27 +3796,38 @@ int wmain(int argc, wchar_t** argv)
 								humans.push_back(p);
 						}
 					host::Net& net = host::Net::get();
+					std::string cannot; // (why the others cannot come)
+					const bool french = utility.getCurrentLanguage() == 1;
 					for (int tries = played.freePort ? 10 : 1;; ++played.hostPort)
 						try
 						{
 							net.listen(static_cast<uint16_t>(played.hostPort), played.tailscale);
 							break;
 						}
+						catch (const host::Net::NotAllowed&)
+						{
+							cannot = french ? "Tu n'as pas autorisé d'autres joueurs à te rejoindre." : "You did not allow other players to join.";
+							break;
+						}
 						catch (const std::exception&)
 						{
-							if (--tries == 0)
-								throw;
+							if (--tries > 0)
+								continue;
+							cannot = french ? std::format("Le port {} est déjà pris par un autre programme.", played.hostPort) : std::format("Port {} is in use by another program.", played.hostPort);
+							break;
 						}
-					std::printf("\nmultiplayer: hosting on port %d for %zu humans (seats", played.hostPort, humans.size());
-					for (const int h : humans)
-						std::printf(" %d", h);
-					std::printf(")\n");
-					std::fflush(stdout);
+					if (cannot.empty())
+					{
+						std::printf("\nmultiplayer: hosting on port %d for %zu humans (seats", played.hostPort, humans.size());
+						for (const int h : humans)
+							std::printf(" %d", h);
+						std::printf(")\n");
+						std::fflush(stdout);
+					}
 					// (the window up and live meanwhile, as the game's waiting room; cancelling it, or
 					// closing it, gives up: the menu again)
 					if (!menuWindow && played.view)
 						openWindow();
-					const bool french = utility.getCurrentLanguage() == 1;
 					std::optional<WaitingRoom> room;
 					if (menuWindow)
 						room.emplace(opt, *menuWindow, utility, gameTitle);
@@ -3830,15 +3836,15 @@ int wmain(int argc, wchar_t** argv)
 					// program ends), and the address to give the others said.
 					static host::PortMap wayIn;
 					host::PortMap::Result way;
-					std::string friendsName, noFriends;
-					if (played.tailscale)
+					std::string friendsName;
+					if (!cannot.empty())
+						;
+					else if (played.tailscale)
 					{
-						if (tailscaleReady(room ? &*room : nullptr, french, noFriends))
-							friendsName = tailLink().host(played.hostPort, noFriends);
+						if (tailscaleReady(room ? &*room : nullptr, french, cannot))
+							friendsName = host::TailLink::host(played.hostPort, cannot);
 						else
-							gaveUp = noFriends.empty();
-						if (friendsName.empty() && !gaveUp)
-							throw std::runtime_error("multiplayer: " + noFriends);
+							gaveUp = cannot.empty();
 					}
 					else
 					{
@@ -3849,8 +3855,24 @@ int wmain(int argc, wchar_t** argv)
 							gaveUp = !room->frame();
 						way = asked.get();
 					}
+					if (!cannot.empty())
+					{
+						if (!room)
+							throw std::runtime_error("multiplayer: " + cannot);
+						// (said until the player leaves it; then the menu again)
+						std::printf("  multiplayer: %s\n", cannot.c_str());
+						std::fflush(stdout);
+						const size_t cut = (std::min)(cannot.find('\n'), cannot.size());
+						room->set("link", french ? "Impossible d'héberger la partie" : "The game cannot be hosted",
+							cut < cannot.size() ? std::vector<std::string>{ cannot.substr(0, cut), cannot.substr(cut + 1) } : std::vector<std::string>{ cannot });
+						while (room->frame())
+							std::this_thread::sleep_for(std::chrono::milliseconds(16));
+						gaveUp = true;
+					}
 					host::WayInText said;
-					if (played.tailscale)
+					if (gaveUp)
+						;
+					else if (played.tailscale)
 					{
 						said.address = friendsName;
 						said.headline = french ? "Donne ce nom aux autres joueurs" : "Give this name to the other players";
@@ -3859,7 +3881,8 @@ int wmain(int argc, wchar_t** argv)
 					}
 					else
 						said = host::wayInText(way, played.hostPort, french);
-					std::printf("  multiplayer: %s%s%s\n", said.headline.c_str(), said.address.empty() ? "" : ": ", said.address.c_str());
+					if (!said.headline.empty())
+						std::printf("  multiplayer: %s%s%s\n", said.headline.c_str(), said.address.empty() ? "" : ": ", said.address.c_str());
 					for (const std::string& line : said.lines)
 						std::printf("  multiplayer: %s\n", line.c_str());
 					std::fflush(stdout);
@@ -3888,7 +3911,7 @@ int wmain(int argc, wchar_t** argv)
 						std::printf("  multiplayer: the host gave up waiting for the others\n");
 						wayIn.close();
 						if (!friendsName.empty())
-							tailLink().unhost(played.hostPort);
+							host::TailLink::unhost();
 						net.stop();
 						forgetMultiplayerFile(played.load);
 						g_relaunch = std::vector<std::wstring>{ L"--menu", L"--menu-page", L"multi" };

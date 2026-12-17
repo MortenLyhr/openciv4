@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -33,24 +34,38 @@ type doorman struct {
 	orders  io.WriteCloser
 	told    chan string
 	port    string
+	here    bool // (for friends on Tailscale: listening at this computer alone)
+	orderNo int
 }
 
-func (d *doorman) order(what, address string) string {
+func (d *doorman) order(what, address string, wait time.Duration) string {
 	if d.run == nil {
-		if err := d.start(address); err != nil {
+		reaches := address
+		if what == "link" || what == "friend" || d.here {
+			reaches = linkControl()
+		}
+		if err := d.start(reaches); err != nil {
 			say("the door: %v", err)
 			return "no"
 		}
 	}
-	fmt.Fprintln(d.orders, what+" "+address)
-	select {
-	case answer, ok := <-d.told:
-		if ok {
-			return answer
+	// (numbered: an answer that came too late is not the next one's)
+	d.orderNo++
+	number := strconv.Itoa(d.orderNo)
+	fmt.Fprintln(d.orders, number+" "+what+" "+address)
+	for late := time.After(wait); ; {
+		select {
+		case line, ok := <-d.told:
+			if !ok {
+				return "no"
+			}
+			if n, answer, _ := strings.Cut(line, " "); n == number {
+				return answer
+			}
+		case <-late:
+			return "no"
 		}
-	case <-time.After(10 * time.Second):
 	}
-	return "no"
 }
 
 func (d *doorman) start(address string) error {
@@ -81,13 +96,21 @@ func (d *doorman) start(address string) error {
 }
 
 // (OC4_START_LISTEN: the address to listen at, for tests; else every one of this computer)
-func (d *doorman) host(port string) string {
-	if d.port == port {
+func (d *doorman) host(port string, here bool) string {
+	if d.port == port && d.here == here {
 		return "yes"
 	}
-	answer := d.order("host", os.Getenv("OC4_START_LISTEN")+":"+port)
+	at := os.Getenv("OC4_START_LISTEN")
+	if here {
+		at = "127.0.0.1"
+	}
+	before := d.here
+	d.here = here
+	answer := d.order("host", at+":"+port, 10*time.Second)
 	if answer == "yes" {
 		d.port = port
+	} else {
+		d.here = before
 	}
 	return answer
 }
@@ -96,13 +119,19 @@ func (d *doorman) join(address string) string {
 	if _, _, err := net.SplitHostPort(address); err != nil {
 		address += ":2056"
 	}
-	return d.order("join", address)
+	return d.order("join", address, 10*time.Second)
 }
 
 func (d *doorman) end() {
 	if d.run != nil {
 		d.orders.Close()
-		d.run.kill()
+		ended := make(chan bool, 1)
+		go func() { d.run.wait(); ended <- true }()
+		select {
+		case <-ended:
+		case <-time.After(2 * time.Second): // (it closes the game to friends first)
+			d.run.kill()
+		}
 	}
 }
 
@@ -209,17 +238,20 @@ func (g *gate) opened(c net.Conn) {
 	}()
 }
 
-func door() int {
+func door(folder string) int {
 	files := handed(4)
 	if files == nil {
 		return 2
 	}
 	fromGame, toGame, orders, tell := files[0], files[1], files[2], files[3]
 	g := &gate{out: toGame, links: map[uint32]*player{}}
+	friends := &helper{folder: folder}
+	defer friends.unhost()
 	go func() {
 		head := make([]byte, 9)
 		for {
 			if _, err := io.ReadFull(fromGame, head); err != nil {
+				friends.unhost()
 				os.Exit(0) // (the game has ended)
 			}
 			id, size := binary.LittleEndian.Uint32(head[1:]), binary.LittleEndian.Uint32(head[5:])
@@ -255,13 +287,17 @@ func door() int {
 	var listening net.Listener
 	r := bufio.NewScanner(orders)
 	for r.Scan() {
-		what, at, _ := strings.Cut(r.Text(), " ")
+		number, order, _ := strings.Cut(r.Text(), " ")
+		what, at, _ := strings.Cut(order, " ")
+		answer := func(text string) { fmt.Fprintln(tell, number+" "+text) }
 		switch what {
+		case "link":
+			answer(friends.order(at))
 		case "host":
 			l, err := net.Listen("tcp", at)
 			if err != nil {
 				say("door: %v", err)
-				fmt.Fprintln(tell, "taken")
+				answer("taken")
 				continue
 			}
 			if listening != nil {
@@ -277,8 +313,8 @@ func door() int {
 					g.opened(c)
 				}
 			}()
-			fmt.Fprintln(tell, "yes")
-		case "join":
+			answer("yes")
+		case "join", "friend":
 			g.mu.Lock()
 			g.host = false
 			g.tries++
@@ -289,11 +325,15 @@ func door() int {
 				defer g.mu.Unlock()
 				return g.tries == mine
 			}
-			fmt.Fprintln(tell, "yes")
+			answer("yes")
+			reach := func() (net.Conn, error) { return net.DialTimeout("tcp", at, 4*time.Second) }
+			if what == "friend" {
+				reach = func() (net.Conn, error) { return friends.reach(at) }
+			}
 			go func() {
 				// (the host may still be loading its game)
 				for end := time.Now().Add(35 * time.Second); time.Now().Before(end) && current(); time.Sleep(time.Second) {
-					if c, err := net.DialTimeout("tcp", at, 4*time.Second); err == nil {
+					if c, err := reach(); err == nil {
 						if !current() {
 							c.Close()
 							return

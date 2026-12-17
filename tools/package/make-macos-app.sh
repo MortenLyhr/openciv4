@@ -22,6 +22,12 @@ rm -rf "$APP"
 mkdir -p "$BIN" "$RES"
 
 cp "$BUILD/bin/oc4core" "$BUILD/bin/oc4start" "$BIN/"
+if [ -x "$BUILD/bin/oc4link" ]; then
+	cp "$BUILD/bin/oc4link" "$BIN/"
+	cp "$BUILD/bin/oc4link-LICENSES.txt" "$RES/"
+else
+	echo "no oc4link in $BUILD/bin (OC4_TAILSCALE): this package has no Tailscale" >&2
+fi
 cp "$BUILD"/gamecore/libCvGameCoreDLL-*.dylib "$BIN/"
 [ -f "$OUT/mods.ini" ] && cp "$OUT/mods.ini" "$RES/"
 

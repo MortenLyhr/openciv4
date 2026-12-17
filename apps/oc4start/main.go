@@ -4,7 +4,8 @@
 // taken over by a harmful save or another player cannot say yes for them.
 //
 // Other players are reached by a third program (this one again, as "door"), which has the network, is
-// locked in too, and hands the game one open link (door.go).
+// locked in too, and hands the game one open link (door.go). Friends on Tailscale are reached through a fourth,
+// oc4link (link.go).
 //
 //	oc4start [--game <oc4core>] [--also-read <folder>] [--also-write <folder>] <the game's own options>
 //
@@ -53,13 +54,15 @@ type starter struct {
 	port      string         // the port the player lets others in by ("" none yet)
 	release   string         // which release this is ("" a build from source)
 	newer     newer
+	login     string // Tailscale's sign-in page, as the helper says it
+	opened    time.Time
 }
 
 func say(format string, a ...any) { fmt.Fprintf(os.Stderr, "oc4start: "+format+"\n", a...) }
 
 func main() {
-	if len(os.Args) == 2 && os.Args[1] == "door" {
-		os.Exit(door())
+	if len(os.Args) == 3 && os.Args[1] == "door" {
+		os.Exit(door(os.Args[2]))
 	}
 	if len(os.Args) == 4 && os.Args[1] == "unpack" {
 		os.Exit(unpack(os.Args[2], os.Args[3]))
@@ -297,6 +300,14 @@ func (s *starter) run() (int, error) {
 	}
 	if at := valueOf(s.first, "--join"); at != "" {
 		s.asked["join "+at] = true
+		if tailName(at) {
+			s.asked["tailscale"] = true
+		}
+	}
+	for _, a := range s.first {
+		if a == "--tailscale" {
+			s.asked["tailscale"] = true
+		}
 	}
 	s.lookForNewer()
 	stop := make(chan os.Signal, 1)

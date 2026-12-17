@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -194,11 +193,13 @@ func letIn(may allowed, sid string) error {
 }
 
 // What is in the folder may be changed, not the folder itself: it cannot be put elsewhere, nor a link in its place.
-func writable(folder, sid string) error {
+func writable(folder, sid string) error { return writableWith(folder, sid, "M") }
+
+func writableWith(folder, sid, files string) error {
 	if real(folder) != folder {
 		return fmt.Errorf("a folder of the game is a link to another place: %s", folder)
 	}
-	return icacls(folder, "/grant", "*"+sid+":(OI)(CI)(IO)(M)", "/grant", "*"+sid+":(RX,WD,AD)", "/q")
+	return icacls(folder, "/grant", "*"+sid+":(OI)(CI)(IO)("+files+")", "/grant", "*"+sid+":(RX,WD,AD)", "/q")
 }
 
 func startGame(may allowed, args []string, files []*os.File) (*child, error) {
@@ -268,33 +269,71 @@ func startDoor(address string, files []*os.File) (*child, error) {
 		return nil, err
 	}
 	env := environment(handedOver(files))
-	line := []string{me, "door"}
-	host, _, _ := net.SplitHostPort(address)
-	if ip := net.ParseIP(host); host == "localhost" || ip != nil && ip.IsLoopback() {
+	line := []string{me, "door", linkFolder()}
+	if loopback(address) {
 		return locked(nil, nil, env, files, filepath.Dir(me), line)
 	}
-	sid, err := container("openciv4.door")
+	sid, keys, err := networkBox(me)
 	if err != nil {
 		return nil, err
 	}
+	return locked(sid, keys, env, files, filepath.Dir(me), line)
+}
+
+// The container of the door and of the Tailscale helper, which may run this program: the network, and no file
+// but what names it.
+func networkBox(program string) (*syscall.SID, []*syscall.SID, error) {
+	sid, err := container("openciv4.door")
+	if err != nil {
+		return nil, nil, err
+	}
 	text, _ := sid.String()
-	if err := letRun(me, text); err != nil {
-		return nil, err
+	if err := letRun(program, text); err != nil {
+		return nil, nil, err
 	}
 	var keys []*syscall.SID
 	for _, name := range []string{"internetClient", "internetClientServer", "privateNetworkClientServer"} {
 		key, err := capabilityNamed(name)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		keys = append(keys, key)
 	}
-	return locked(sid, keys, env, files, filepath.Dir(me), line)
+	return sid, keys, nil
 }
+
+// The Tailscale helper, in the door's container, so that the two can talk; it may write in its folder. (here:
+// its control server is on this computer, which no container reaches.)
+func startHelper(program, folder string, args []string, here bool) error {
+	line := append([]string{program}, args...)
+	if here {
+		_, err := start(nil, nil, environment(), nil, filepath.Dir(program), line, true)
+		return err
+	}
+	sid, keys, err := networkBox(program)
+	if err != nil {
+		return err
+	}
+	// (all rights over what is in it: the library gives a file it replaces the old one's rights)
+	if text, _ := sid.String(); !strings.Contains(rights(folder), "IO;FA;;;"+text+")") {
+		if err := writableWith(folder, text, "F"); err != nil {
+			return err
+		}
+	}
+	_, err = start(sid, keys, environment(), nil, filepath.Dir(program), line, true)
+	return err
+}
+
+func openPage(page string) { show("rundll32.exe", "url.dll,FileProtocolHandler", page) }
 
 // Starts a program: in a container (if any) with these keys, handed these files alone, unable to start
 // others, in a job that ends with this program.
 func locked(sid *syscall.SID, keys []*syscall.SID, env []string, files []*os.File, folder string, line []string) (*child, error) {
+	return start(sid, keys, env, files, folder, line, false)
+}
+
+// (apart: it goes on when this program ends, as another open OpenCiv4 may be using it, and says nothing here)
+func start(sid *syscall.SID, keys []*syscall.SID, env []string, files []*os.File, folder string, line []string, apart bool) (*child, error) {
 	const (
 		securityCapabilities = 0x00020009
 		childPolicy          = 0x0002000E
@@ -340,7 +379,7 @@ func locked(sid *syscall.SID, keys []*syscall.SID, env []string, files []*os.Fil
 	var give []syscall.Handle
 	std := func(which int) syscall.Handle {
 		h, _ := syscall.GetStdHandle(which)
-		if h == 0 || h == syscall.InvalidHandle {
+		if apart || h == 0 || h == syscall.InvalidHandle {
 			return 0
 		}
 		return h
@@ -364,8 +403,12 @@ func locked(sid *syscall.SID, keys []*syscall.SID, env []string, files []*os.Fil
 	if len(can) < len(files) {
 		return nil, errors.New("the link could not be handed over")
 	}
-	if err := set(handleList, unsafe.Pointer(&can[0]), uintptr(len(can))*unsafe.Sizeof(can[0])); err != nil {
-		return nil, err
+	inherit := uintptr(0)
+	if len(can) > 0 {
+		inherit = 1
+		if err := set(handleList, unsafe.Pointer(&can[0]), uintptr(len(can))*unsafe.Sizeof(can[0])); err != nil {
+			return nil, err
+		}
 	}
 	var si struct {
 		syscall.StartupInfo
@@ -393,14 +436,23 @@ func locked(sid *syscall.SID, keys []*syscall.SID, env []string, files []*os.Fil
 	}
 	block = append(block, 0)
 	dir, _ := syscall.UTF16PtrFromString(folder)
+	console := noConsole()
+	if apart {
+		console = 0x00000008 | 0x00000200 // DETACHED_PROCESS, CREATE_NEW_PROCESS_GROUP
+	}
 	var pi syscall.ProcessInformation
-	r, _, err := createProcess.Call(0, uintptr(unsafe.Pointer(&command[0])), 0, 0, 1, uintptr(extended|unicode|suspended|noConsole()), uintptr(unsafe.Pointer(&block[0])),
+	r, _, err := createProcess.Call(0, uintptr(unsafe.Pointer(&command[0])), 0, 0, inherit, uintptr(extended|unicode|suspended|console), uintptr(unsafe.Pointer(&block[0])),
 		uintptr(unsafe.Pointer(dir)), uintptr(unsafe.Pointer(&si)), uintptr(unsafe.Pointer(&pi)))
 	for _, h := range can {
 		syscall.SetHandleInformation(h, syscall.HANDLE_FLAG_INHERIT, 0)
 	}
 	if r == 0 {
 		return nil, fmt.Errorf("%s: %w", filepath.Base(line[0]), err)
+	}
+	if apart {
+		resumeThread.Call(uintptr(pi.Thread))
+		syscall.CloseHandle(pi.Thread)
+		return &child{process: pi.Process}, nil
 	}
 	job, _, _ := createJob.Call(0, 0)
 	var limits [144]byte

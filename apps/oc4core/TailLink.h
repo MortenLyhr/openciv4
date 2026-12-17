@@ -1,13 +1,10 @@
 #pragma once
 
-// Multiplayer with friends over the Internet, through Tailscale: the helper program beside this one
-// (apps/oc4link) is the Tailscale machine, and the game goes on speaking plain TCP. This starts the
-// helper (or finds the one another open copy of the game has started), and asks it things.
+// Multiplayer with friends over the Internet, through Tailscale. The game has no network: the program that
+// locked it in (Starter.h, apps/oc4start/link.go) runs the helper that is the player's machine on Tailscale
+// (apps/oc4link) and asks the player; here is only what the game asks for and is told.
 
-#include <atomic>
-#include <filesystem>
 #include <string>
-#include <thread>
 
 namespace oc4::host
 {
@@ -16,39 +13,24 @@ namespace oc4::host
 	public:
 		struct Status
 		{
-			std::string state; // "starting", "login" (at `login`), "approval", "running", "error"
+			std::string state; // "starting", "login" (at `login`), "approval", "running", "error", "refused" (by the player)
 			std::string login; // the address to sign in at, in a browser
 			std::string name;  // this computer's name on Tailscale
 			std::string error;
 		};
 
-		TailLink() = default;
-		TailLink(const TailLink&) = delete;
-		TailLink& operator=(const TailLink&) = delete;
-		~TailLink();
-
-		// The helper is there (builds without it have no Tailscale).
+		// It can be had: a starter, with the helper beside it.
 		static bool present();
 		// A friend's name on Tailscale ("civ4-anna.tail1234.ts.net", a port after it or not).
 		static bool isName(const std::string& address);
 
-		// How it stands; the helper started when none runs. (Blocking, a second or two at most.)
-		Status status();
-		// The game on this port of this computer, open to friends: what they join at ("" not: why).
-		std::string host(int port, std::string& why);
-		void unhost(int port);
-		// A friend's game, at an address of this computer ("" not: why). Takes up to 20 seconds.
-		std::string join(const std::string& name, std::string& why);
-
-	private:
-		bool find();
-		bool ask(const char* method, const std::string& path, std::string& answer, int seconds);
-		void keep(); // (asked now and then while a game is on, or the helper closes it and ends)
-
-		int m_port = 0;
-		std::string m_secret;
-		std::atomic<bool> m_keeping = false;
-		std::atomic<int> m_hosted = 0; // the port open to friends, 0 none
-		std::thread m_keeper;
+		// How it stands; the helper started when none runs. (Blocking: the player may have to answer first.)
+		static Status status();
+		// Tailscale's sign-in page, in the player's browser.
+		static void signIn();
+		// The game others join on this port (Net::listen, onlyHere) open to friends: the name they join at
+		// ("" not: why).
+		static std::string host(int port, std::string& why);
+		static void unhost();
 	};
 }

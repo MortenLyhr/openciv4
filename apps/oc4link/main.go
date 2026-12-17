@@ -1,9 +1,10 @@
 // oc4link: plays OpenCiv4 with friends over Tailscale, without the Tailscale app.
 //
-// The game speaks plain TCP to its players and knows nothing of Tailscale. This program, which the
-// game starts, is a Tailscale machine of its own (tsnet): it needs no administrator's rights, and
-// of this computer friends reach the hosted games only, no other port. One runs per player and
-// computer, shared by every open copy of the game, so one sign-in serves them all.
+// The game speaks plain TCP to its players and knows nothing of Tailscale. This program, which
+// oc4start starts for the game, is a Tailscale machine of its own (tsnet): it needs no
+// administrator's rights, and of this computer friends reach the hosted games only, no other port.
+// One runs per player and computer, shared by every open copy of the game, so one sign-in serves
+// them all.
 //
 //	oc4link --dir <folder> [--name <machine name>] [--idle 60s] [--control <URL>]
 //
@@ -114,7 +115,9 @@ func run(dir, name, control string, idle time.Duration) error {
 
 	l := &link{hosted: map[int]*hostedGame{}, quit: make(chan struct{}), secret: newSecret()}
 	l.asked.Store(time.Now().Unix())
-	l.ts = &tsnet.Server{Dir: filepath.Join(dir, "tailscale"), Hostname: name, ControlURL: control, Logf: logger.Printf,
+	// (not a folder named "tailscale": the library would set that one's rights anew on Windows, which a program
+	// locked in may not do)
+	l.ts = &tsnet.Server{Dir: filepath.Join(dir, "sign-in"), Hostname: name, ControlURL: control, Logf: logger.Printf,
 		UserLogf: func(string, ...any) {}} // (the sign-in address is in /status, not in a log)
 	defer l.ts.Close()
 

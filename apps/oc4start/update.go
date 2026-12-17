@@ -98,3 +98,17 @@ func installerAsks(args []string) int {
 	}
 	return cmd.ProcessState.ExitCode()
 }
+
+// A page for the player to see. (Not in tests.)
+func show(program string, args ...string) {
+	if os.Getenv("OC4_START_ANSWER") != "" {
+		return
+	}
+	cmd := exec.Command(program, args...)
+	quiet(cmd)
+	if err := cmd.Start(); err != nil {
+		say("%s: %v", program, err)
+		return
+	}
+	go cmd.Wait()
+}

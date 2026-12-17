@@ -374,6 +374,20 @@ if(OC4_GO)
 		COMMAND ${CMAKE_COMMAND} -E env CGO_ENABLED=0 GOTOOLCHAIN=local "${OC4_GO}" build -trimpath -ldflags "-s -w$<$<BOOL:${WIN32}>: -H windowsgui>" -o "${OC4_START}" .
 		WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/apps/oc4start" DEPENDS ${OC4_START_SOURCES} VERBATIM)
 	add_custom_target(oc4start ALL DEPENDS "${OC4_START}")
+	# The helper for friends over Tailscale (apps/oc4link), beside them, with its libraries' licences. Off: Go
+	# fetches those libraries (checked against go.sum) and needs some GB for the build.
+	option(OC4_TAILSCALE "Build oc4link: multiplayer with friends over Tailscale" OFF)
+	if(OC4_TAILSCALE)
+		set(OC4_LINK "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/oc4link${CMAKE_EXECUTABLE_SUFFIX}")
+		set(OC4_LINK_LICENCES "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/oc4link-LICENSES.txt")
+		get_filename_component(OC4_GO_DIR "${OC4_GO}" DIRECTORY)
+		add_custom_command(OUTPUT "${OC4_LINK}" "${OC4_LINK_LICENCES}"
+			COMMAND ${CMAKE_COMMAND} -E env CGO_ENABLED=0 GOTOOLCHAIN=local "${OC4_GO}" build -trimpath -ldflags "-s -w" -o "${OC4_LINK}" .
+			COMMAND ${CMAKE_COMMAND} -E env --modify PATH=path_list_prepend:${OC4_GO_DIR} CGO_ENABLED=0 GOTOOLCHAIN=local "${OC4_GO}" run ./licences "${OC4_LINK_LICENCES}"
+			WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/apps/oc4link"
+			DEPENDS apps/oc4link/main.go apps/oc4link/lock_unix.go apps/oc4link/lock_windows.go apps/oc4link/licences/main.go apps/oc4link/go.mod apps/oc4link/go.sum VERBATIM)
+		add_custom_target(oc4link ALL DEPENDS "${OC4_LINK}" "${OC4_LINK_LICENCES}")
+	endif()
 else()
 	message(WARNING "Go not found (OC4_GO): no starter, so the game will not open a window")
 endif()

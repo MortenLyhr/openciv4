@@ -21,6 +21,9 @@ Copy-Item "$bin\oc4core.exe", "$bin\CvGameCoreDLL-x64.dll", "$bin\python27.dll" 
 # The starter, which locks the game in: without it the game opens no window
 if (-not (Test-Path "$root\$Build\bin\oc4start.exe")) { throw "build the starter first: it needs Go (OC4_GO), $Build\bin\oc4start.exe" }
 Copy-Item "$root\$Build\bin\oc4start.exe" $stage
+# The helper for friends over Tailscale, if the build has it (OC4_TAILSCALE)
+if (Test-Path "$root\$Build\bin\oc4link.exe") { Copy-Item "$root\$Build\bin\oc4link.exe", "$root\$Build\bin\oc4link-LICENSES.txt" $stage }
+else { Write-Warning "no oc4link.exe in $Build\bin (OC4_TAILSCALE): this package has no Tailscale" }
 
 # FFmpeg's libraries for the movies (LGPL), if the build has them
 $ffmpeg = @("avutil-60.dll", "avcodec-62.dll", "avformat-62.dll", "swresample-6.dll") | ForEach-Object { "$bin\$_" }

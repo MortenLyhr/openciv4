@@ -52,3 +52,14 @@ func handed(n int) []*os.File {
 	}
 	return files
 }
+
+// A program that goes on when this one ends: another open OpenCiv4 may be using it.
+func launchApart(line ...string) error {
+	cmd := exec.Command(line[0], line[1:]...)
+	cmd.Env, cmd.Dir, cmd.SysProcAttr = environment(), "/", &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go cmd.Wait()
+	return nil
+}

@@ -18,6 +18,11 @@ done
 rm -rf "$DIR"
 mkdir -p "$DIR/python/lib"
 cp "$BUILD/bin/oc4core" "$BUILD/bin/oc4start" "$DIR/"
+if [ -x "$BUILD/bin/oc4link" ]; then
+	cp "$BUILD/bin/oc4link" "$BUILD/bin/oc4link-LICENSES.txt" "$DIR/"
+else
+	echo "no oc4link in $BUILD/bin (OC4_TAILSCALE): this package has no Tailscale" >&2
+fi
 cp "$BUILD"/gamecore/libCvGameCoreDLL-*.so "$DIR/"
 [ -f "$OUT/mods.ini" ] && cp "$OUT/mods.ini" "$DIR/"
 

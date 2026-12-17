@@ -19,7 +19,7 @@ func environment(more ...string) []string {
 	for _, e := range os.Environ() {
 		name, _, _ := strings.Cut(e, "=")
 		name = strings.ToUpper(name)
-		if keep[name] || strings.HasPrefix(name, "LC_") || strings.HasPrefix(name, "OC4_") && !strings.HasPrefix(name, "OC4_START") && name != "OC4_DOCUMENTS" && name != "OC4_RELEASE" {
+		if keep[name] || strings.HasPrefix(name, "LC_") || strings.HasPrefix(name, "OC4_") && !strings.HasPrefix(name, "OC4_START") && name != "OC4_DOCUMENTS" && name != "OC4_RELEASE" && !strings.HasPrefix(name, "OC4_LINK") {
 			out = append(out, e)
 		}
 	}

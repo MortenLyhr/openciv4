@@ -39,8 +39,21 @@ const doorRules = `(version 1)
 (import "system.sb")
 (system-network)
 (allow network*)
+(allow file-read* (literal (param "SELF")) (literal "/private/etc/hosts") (literal "/private/etc/resolv.conf") (literal "/private/etc/services") (literal (param "LINK")))
+(allow process-exec (literal (param "SELF")))
+`
+
+// The Tailscale helper: the network and its own folder. (Started in "/": the system's check of a server's
+// certificate fails in a folder it may not read, seen 2026-12-17.)
+const linkRules = `(version 1)
+(deny default)
+(import "system.sb")
+(system-network)
+(allow network*)
+(allow file-read-metadata)
 (allow file-read* (literal (param "SELF")) (literal "/private/etc/hosts") (literal "/private/etc/resolv.conf") (literal "/private/etc/services"))
 (allow process-exec (literal (param "SELF")))
+(allow file-read* file-write* (subpath (param "FOLDER")))
 `
 
 const unpackRules = `(version 1)
@@ -111,8 +124,14 @@ func startDoor(address string, files []*os.File) (*child, error) {
 		return nil, err
 	}
 	me = real(me)
-	return launch(environment(), files, "/", "/usr/bin/sandbox-exec", "-D", "SELF="+me, "-p", doorRules, me, "door")
+	return launch(environment(), files, "/", "/usr/bin/sandbox-exec", "-D", "SELF="+me, "-D", "LINK="+filepath.Join(linkFolder(), "oc4link.json"), "-p", doorRules, me, "door", linkFolder())
 }
+
+func startHelper(program, folder string, args []string, here bool) error {
+	return launchApart(append([]string{"/usr/bin/sandbox-exec", "-D", "SELF=" + program, "-D", "FOLDER=" + folder, "-p", linkRules, program}, args...)...)
+}
+
+func openPage(page string) { show("/usr/bin/open", page) }
 
 // Opens a zip (unpack.go): it may write in this folder and nothing else.
 func startUnpack(folder, strip string, files []*os.File) (*child, error) {

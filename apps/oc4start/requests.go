@@ -6,12 +6,14 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // What a game may ask for. Each request is a line, its parts apart by tabs; each gets one line back.
 //
-//	host <port>            others may join by this port     yes, no, taken
+//	host <port> [here]     others may join by this port     yes, no, taken (here: friends on Tailscale alone)
 //	join <address>         this host is to be reached       yes, no
+//	tailscale ...          friends on Tailscale             link.go
 //	folder <path> <fresh>  a mod wants to write there       now (it is started again), later, no
 //	mods                   the mods there are               a list (modsPage)
 //	allow <mod> <folder>   the Mods page: it may write      yes, no
@@ -26,19 +28,34 @@ import (
 func (s *starter) request(line string, args []string, d *doorman) (string, []string) {
 	part := strings.Split(line, "\t")
 	switch {
-	case part[0] == "host" && len(part) == 2:
+	case part[0] == "tailscale":
+		return s.tailscale(part[1:], d), nil
+	case part[0] == "host" && (len(part) == 2 || len(part) == 3 && part[2] == "here"):
 		port, err := strconv.Atoi(part[1])
 		if err != nil || port < 1024 || port > 65535 {
 			return "no", nil
+		}
+		if len(part) == 3 {
+			if !s.mayLink() {
+				return "no", nil
+			}
+			return d.host(part[1], true), nil
 		}
 		if s.port == "" && !s.ask("host", "OpenCiv4 wants to let other players join your game.\n\nAllow it until you close OpenCiv4?") {
 			return "no", nil
 		}
 		s.port = part[1]
-		return d.host(part[1]), nil
+		return d.host(part[1], false), nil
 	case part[0] == "join" && len(part) == 2:
 		if !address.MatchString(part[1]) {
 			return "no", nil
+		}
+		if tailName(part[1]) && hasLink() {
+			if !s.mayLink() {
+				return "no", nil
+			}
+			s.linkStatus(d) // (started again, if it has ended meanwhile)
+			return d.order("friend", part[1], 10*time.Second), nil
 		}
 		if !s.ask("join "+part[1], "OpenCiv4 wants to join a game at this address:\n\n"+part[1]+"\n\nAllow it? Only say yes if you chose this address yourself.") {
 			return "no", nil
@@ -214,7 +231,7 @@ func (s *starter) restart(want []string) ([]string, string) {
 			return false
 		}
 		switch name {
-		case "--play", "--menu", "--free-port":
+		case "--play", "--menu", "--free-port", "--tailscale":
 			out = append(out, name)
 		case "--host", "--humans", "--seat", "--ui-scale":
 			if !take() || !number.MatchString(value) {

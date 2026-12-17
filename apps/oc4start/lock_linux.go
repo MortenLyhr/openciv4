@@ -24,5 +24,11 @@ func startDoor(address string, files []*os.File) (*child, error) {
 	if err != nil {
 		return nil, err
 	}
-	return launch(environment(), files, "/", me, "door")
+	return launch(environment(), files, "/", me, "door", linkFolder())
 }
+
+func startHelper(program, folder string, args []string, here bool) error {
+	return launchApart(append([]string{program}, args...)...)
+}
+
+func openPage(page string) { show("xdg-open", page) }

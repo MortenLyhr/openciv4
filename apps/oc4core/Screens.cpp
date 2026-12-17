@@ -443,7 +443,12 @@ namespace oc4::host
 			return answer ? py::object(py::bytes(*answer)) : py::object(py::none());
 		});
 		// (Tailscale's sign-in page, in the player's browser)
-		host.def("open_page", [](const std::string& address) { render::MapWindow::openPage(address); });
+		host.def("open_page", [](const std::string& address) {
+			if (Starter::get()) // (locked in: the starter opens the page the helper named, and no other)
+				TailLink::signIn();
+			else
+				render::MapWindow::openPage(address);
+		});
 		host.def("has_tailscale", [] { return TailLink::present(); });
 		// (the graphic options it has: the game core and the window ask the utility)
 		host.def("set_graphic_option", [&utility](int option, bool on) { utility.setGraphicOption(option, on); });

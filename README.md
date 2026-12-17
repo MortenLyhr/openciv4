@@ -194,7 +194,8 @@ alongside the pixel checks.
 ## Command line
 
 `oc4core` hands a game in a window over to `oc4start`, which takes the same options. Building it needs Go
-(`-DOC4_GO=<go>` when it is not in the path). `OC4_UNLOCKED=1` opens the window without it, for tests.
+(`-DOC4_GO=<go>` when it is not in the path); `-DOC4_TAILSCALE=ON` adds the helper for playing with friends
+over Tailscale (`apps/oc4link`), whose libraries Go fetches. `OC4_UNLOCKED=1` opens the window without it, for tests.
 
 `<Civ4>` is the install folder with `Assets`, `Warlords` and `Beyond the Sword`; without
 `--civ4` the engine finds it from the registry or Steam.
