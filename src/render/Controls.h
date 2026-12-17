@@ -32,8 +32,6 @@ namespace oc4::render
 			focus = t.skin("SF_CtrlTheme_Civ4_Control_ComboBox_Standard_Border_Style", "GFC_CtrlTheme_Bitmap_Control_Border_Skin_Full_Default");
 			inner = t.skin("SF_CtrlTheme_Civ4_Control_ComboBox_Standard_PopupBoxTable_Style", "GFC_CtrlTheme_Bitmap_Control_Table_Skin_Inner_Default");
 			border = t.skin("SF_CtrlTheme_Civ4_Control_ComboBox_Standard_PopupBoxTableBorder_Style", "GFC_CtrlTheme_Bitmap_Control_Border_Skin_Full_Default");
-			// (its sides' fill left out: the list's inner skin is drawn under the whole border here)
-			std::erase_if(border, [](const Theme::Layer& l) { return l.sidesFill && !l.image; });
 			select = t.skin(combo, "GFC_CtrlTheme_Bitmap_Control_ComboBox_Skin_PopupItem_Select");
 			text = t.colour("SF_CtrlTheme_Civ4_Control_Color_AltText", text);
 			shadow = t.colour("SF_CtrlTheme_Civ4_Control_Color_AltTextShadow", shadow);
@@ -54,7 +52,8 @@ namespace oc4::render
 		}
 		void list(Overlay& o, float x0, float y0, float x1, float y1) const
 		{
-			Theme::draw(o, inner, x0, y0, x1, y1);
+			// (the list's glass inside its border's Size_Margin, 6: the border has its own glass round it)
+			Theme::draw(o, inner, x0 + kBorder, y0 + kBorder, x1 - kBorder, y1 - kBorder);
 			Theme::draw(o, border, x0, y0, x1, y1);
 		}
 	};

@@ -136,6 +136,7 @@ namespace oc4::scene
 		// Blended, and its depth written all the same (the leaders' shader: what it draws hides
 		// what comes after it, its see-through parts too).
 		bool blendWritesDepth = false;
+		bool zWriteFile = true; // what the file says of writing depth, for an additive layer too (zWrite: never)
 		// Blended, but drawn where its model has it, not sorted by distance with the scene's
 		// other blended things (Gamebryo's alpha property's "no sorter", or no such property).
 		bool blendUnsorted = false;

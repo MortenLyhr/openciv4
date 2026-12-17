@@ -551,10 +551,19 @@ namespace oc4::scene
 					m.vertexColorMode = 0;
 					m.lightingMode = 1;
 				}
+				// (a texture that replaces the colour, Gamebryo's APPLY_REPLACE: no light on it. In the
+				// files: the bananas, Banana.nif; seen in Wine, bright yellow)
+				if (p.texturing && p.texturing->applyMode == 0 && m.shaderName.empty())
+				{
+					m.emissive = { 1, 1, 1 };
+					m.ambient = m.diffuse = { 0, 0, 0 };
+					m.vertexColorMode = 0;
+					m.lightingMode = 1;
+				}
 				if (p.zbuffer)
 				{
 					m.zTest = p.zbuffer->testEnabled();
-					m.zWrite = p.zbuffer->writeEnabled();
+					m.zWrite = m.zWriteFile = p.zbuffer->writeEnabled();
 				}
 				// An additive layer (One, One: the rivers' rapids, glows) only adds light, in any
 				// order: its depth would hide what is drawn under it after it (a river's water, the

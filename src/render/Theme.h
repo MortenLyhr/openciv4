@@ -70,6 +70,7 @@ namespace oc4::render
 			float tintAlpha = 1;
 			bool atHeight = false;  // its left and right at their own height, in the middle (GFC_BITMAPSKIN_SECTION_VFIXED_CENTER)
 			bool backcaps = false;  // its fill only behind the next layer's caps, the ring inside that one's margin (GFC_BITMAPSKIN_BACKCAPS_REGION)
+			bool softcaps = false;  // its picture's soft edge over what is behind (GFC_BITMAPSKIN_BACKCAPS_PARTIAL)
 			bool sidesFill = false; // the ring inside its margin filled with its FactorColor (GFC_BITMAPSKIN_SIDES_FILL: a window's border round its glass)
 		};
 		using Skin = std::vector<Layer>;
