@@ -109,6 +109,9 @@ namespace oc4::render
 			m_listBorderGlow = m_theme.skin("", "SF_CtrlTheme_Civ4_Control_MultiList_ItemBorderGlow_Skin");
 			m_listFill = m_theme.skin("", "SF_CtrlTheme_Civ4_Control_MultiList_ItemFill_Skin");
 			m_listFillGlow = m_theme.skin("", "SF_CtrlTheme_Civ4_Control_MultiList_ItemFillGlow_Skin");
+			// (a tree's boxes before its groups: Civ4Theme_Tree.thm, tree_icons.tga)
+			m_treeBox[0] = m_theme.skin("GFC_Control_StandardTreeTable_Style", "GFC_CtrlTheme_Bitmap_Control_Tree_Skin_Indent_ClosedBox_Default");
+			m_treeBox[1] = m_theme.skin("GFC_Control_StandardTreeTable_Style", "GFC_CtrlTheme_Bitmap_Control_Tree_Skin_Indent_OpenBox_Default");
 			const auto tinted = [&](const Theme::Skin& skin, Color c) {
 				Theme::Skin out = skin;
 				for (Theme::Layer& l : out)
@@ -988,6 +991,11 @@ namespace oc4::render
 			}
 			case Kind::Cell:
 			{
+				if (it.style == "__treebox")
+				{
+					Theme::draw(o, m_treeBox[it.state ? 1 : 0], x0, y0, x1, y1, alpha);
+					break;
+				}
 				if (it.style == "__option")
 				{
 					// An item of an open pull down's list, in the control font (Size3): the theme's band
@@ -1013,12 +1021,14 @@ namespace oc4::render
 				static const Theme::Table kPlain{};
 				const Theme::Table& room = t ? *t : kPlain;
 				const float left = room.content[0] + room.text[0], rightRoom = room.content[2] + room.text[2];
-				float tx = x0 + left;
+				// (64: a tree's row, no room round its text)
+				const float before = (it.flags & 64) ? 0 : room.text[0];
+				float tx = x0 + room.content[0] + before;
 				if (const float iw = float(it.flags >> 8 & 255), ih = float(it.flags >> 16 & 255); !it.texture.empty())
 				{
 					const float px = x0 + room.content[0], py = y0 + room.content[1] + std::trunc((h - room.content[1] - room.content[3] - ih) / 2);
 					if (icon(it.texture, px, py, px + iw, py + ih, alpha))
-						tx = px + iw + 2 + room.text[0];
+						tx = px + iw + 2 + before;
 				}
 				const bool right = (it.flags & 2) != 0, centre = (it.flags & 4) != 0;
 				// (in its font, size 2 a table's, 3 a list box's; in the middle of the room the style

@@ -128,6 +128,7 @@ namespace oc4::render
 		// when pressed, darker when disabled, and the glow round a pulsing one.
 		Theme::Skin m_listThinBorder; // round the World Builder palettes' pictures
 		Theme::Skin m_listBorder, m_listBorderGlow, m_listFill, m_listFillGlow, m_listDisable;
+		Theme::Skin m_treeBox[2]; // a tree's box before a group, closed and open
 		Theme::Skin m_listPress, m_pulseInside, m_pulseDeep, m_pulseLight, m_pulseHalo;
 		void drawListButton(Overlay& o, const Item& it, bool hot, bool pressed, double clock);
 		// The theme's pull down (GFC_Control_StandardComboBox_Style): its box and its button, plain
