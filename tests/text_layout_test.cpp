@@ -42,6 +42,8 @@ namespace
 		ComPtr<IDWriteTextFormat> format;
 		factory->CreateTextFormat(c.family.c_str(), nullptr, c.bold ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
 			DWRITE_FONT_STRETCH_NORMAL, c.size, L"", &format);
+		// (a tab as wide as the game's: the theme's TabSize, 8 spaces of a quarter of the size, TextLayout.cpp)
+		format->SetIncrementalTabStop(8 * std::round(c.size / 4));
 		// (the widths from DirectWrite's own layout; the lines' heights and baselines from its
 		// GDI-compatible one, in whole pixels as Windows' text metrics give them to the original's
 		// interface: Sylfaen 16 px is 17 + 5 = 22 a line, as measured in the original)

@@ -720,6 +720,7 @@ namespace
 		host::Screens::setTextWidth([&window](const std::string& markup, int font) { return window.textWidth(markup, font); });
 		host::Screens::setTextHeight([&window](const std::string& markup, int width, int font) { return window.textHeight(markup, width, font); });
 		host::Screens::setTableRow([&window](const std::string& style) { return window.tableRow(style); });
+		host::Screens::setPanelLayout([&window](const std::string& style) { return window.panelLayout(style); });
 		window.setUiWheel([&screens](int x, int y, int delta) { return screens.wheel(x, y, delta); });
 		struct ForgetWheel
 		{
@@ -835,6 +836,10 @@ namespace
 			return best;
 		};
 		const auto press = [&](const render::MapWindow::KeyPress& k) {
+			// (the screen on top hears it first, down and up: the Civilopedia's leaders move at 1 to 7)
+			const int heard = gameKey(k.key);
+			screens.character(heard, true, k.shift, k.ctrl, k.alt);
+			screens.character(heard, false, k.shift, k.ctrl, k.alt);
 			// In a talk the advisors' and the Civilopedia's keys still open them, over it, as the
 			// original's do (seen in Wine: F1, F5, F6, F8, F9, F12 from an AI's talk); the talk
 			// stays under them and has its keys back when they close.
@@ -1894,7 +1899,12 @@ namespace
 			screens.input(window);
 			screens.frame(window, int(window.width()), int(window.height()));
 			// (asked here, on this thread, once a frame: the game core asks isFocused on the worker too)
-			ui.screenFocus = ui.screenUp && ui.screenUp();
+			if (const bool focus = ui.screenUp && ui.screenUp(); focus != ui.screenFocus)
+			{
+				// (the flag, the help and the menu button go while a screen is up: seen in Wine)
+				ui.screenFocus = focus;
+				ui.setDirty(MiscButtons_DIRTY_BIT, true);
+			}
 			ui.screensHoldInput = screens.holdsMessages();
 			ui.screenQueued = ui.screenPopupQueued();
 			ui.passMessageTime(ui.screensHoldInput || ui.isPopupUp());
@@ -2193,6 +2203,7 @@ namespace
 		host::Screens::setTextWidth([&window](const std::string& markup, int font) { return window.textWidth(markup, font); });
 		host::Screens::setTextHeight([&window](const std::string& markup, int width, int font) { return window.textHeight(markup, width, font); });
 		host::Screens::setTableRow([&window](const std::string& style) { return window.tableRow(style); });
+		host::Screens::setPanelLayout([&window](const std::string& style) { return window.panelLayout(style); });
 		window.setUiWheel([&screens](int x, int y, int delta) { return screens.wheel(x, y, delta); });
 		std::vector<std::pair<fs::path, std::string>> saveFolders;
 		if (const fs::path documents = documentsFolder(); !documents.empty())

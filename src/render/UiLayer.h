@@ -98,6 +98,7 @@ namespace oc4::render
 		{
 			bool down = true; // (up and down; else across)
 			float a0 = 0, t0 = 0, t1 = 0, a1 = 0, g0 = 0, g1 = 0;
+			float r0 = 0, r1 = 0; // (where its grip can go: a little into the arrows)
 		};
 		static BarParts barParts(const Item& it);
 		BarPart barPartAt(const Item& it, int x, int y) const;
@@ -149,7 +150,7 @@ namespace oc4::render
 			std::array<std::array<Theme::Skin, 3>, 2> grip;
 			std::array<std::array<Theme::Skin, 3>, 4> arrow;
 		};
-		std::array<BarLook, 3> m_bar;
+		std::array<BarLook, 4> m_bar; // (the standard one, a pull down list's, the narrow one, a standard table's)
 		BarPart m_barPart = BarPart::None;
 		float m_barGrab = 0; // (where along the grip it was taken)
 		std::optional<MapWindow::UiClick> m_barClick;
