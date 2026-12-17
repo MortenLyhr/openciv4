@@ -38,12 +38,16 @@ var (
 
 type child struct {
 	process, job syscall.Handle
+	after        func() // (what is to be undone when it has ended)
 }
 
 func (c *child) wait() int {
 	syscall.WaitForSingleObject(c.process, syscall.INFINITE)
 	var code uint32
 	syscall.GetExitCodeProcess(c.process, &code)
+	if c.after != nil {
+		c.after()
+	}
 	return int(int32(code))
 }
 
@@ -182,12 +186,18 @@ func startGame(may allowed, args []string, files []*os.File) (*child, error) {
 	}
 	// What the player allowed for this game: a key made for it, which no later game has.
 	var keys []*syscall.SID
+	undo := func() {}
 	if len(may.granted) > 0 {
 		key, err := capabilityNamed("openciv4.grant." + strconv.Itoa(os.Getpid()) + "." + nonce())
 		if err != nil {
 			return nil, err
 		}
 		name, _ := key.String()
+		undo = func() {
+			for _, p := range may.granted {
+				icacls(p, "/remove", "*"+name, "/q")
+			}
+		}
 		for _, p := range may.granted {
 			if err := writable(p, name); err != nil {
 				return nil, err
@@ -196,7 +206,13 @@ func startGame(may allowed, args []string, files []*os.File) (*child, error) {
 		keys = append(keys, key)
 	}
 	door, ask := fmt.Sprintf("OC4_DOOR=%d,%d", files[0].Fd(), files[1].Fd()), fmt.Sprintf("OC4_STARTER=%d,%d", files[2].Fd(), files[3].Fd())
-	return locked(sid, keys, environment(door, ask, "OC4_DOCUMENTS="+may.documents), files, filepath.Dir(may.program), append([]string{may.program}, args...))
+	c, err := locked(sid, keys, environment(door, ask, "OC4_DOCUMENTS="+may.documents), files, filepath.Dir(may.program), append([]string{may.program}, args...))
+	if err != nil {
+		undo()
+		return nil, err
+	}
+	c.after = undo
+	return c, nil
 }
 
 func gameLibraries(program string) []string { return nil }
@@ -359,7 +375,7 @@ func locked(sid *syscall.SID, keys []*syscall.SID, env []string, files []*os.Fil
 	}
 	resumeThread.Call(uintptr(pi.Thread))
 	syscall.CloseHandle(pi.Thread)
-	return &child{pi.Process, syscall.Handle(job)}, nil
+	return &child{process: pi.Process, job: syscall.Handle(job)}, nil
 }
 
 func handed(n int) []*os.File {

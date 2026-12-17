@@ -10,6 +10,7 @@ import (
 func set(t *testing.T) (*starter, string) {
 	t.Setenv("OC4_START_ANSWER", "yes")
 	top := real(t.TempDir())
+	t.Setenv("OC4_START_NOTES", filepath.Join(top, "notes", "wants.txt"))
 	s := &starter{asked: map[string]bool{}, civ4: filepath.Join(top, "civ4"), documents: filepath.Join(top, "docs")}
 	for _, d := range []string{"civ4/Beyond the Sword/Mods/Good/Assets/Python", "civ4/Beyond the Sword/Mods/Good/UserSettings", "civ4/Beyond the Sword/Mods/Good/Tools",
 		"docs/My Games/openciv4/Saves/multi", "docs/My Games/Beyond the Sword/Saves", "home/Assets", "home/.ssh"} {
@@ -78,6 +79,9 @@ func TestGrant(t *testing.T) {
 	}
 	if answer, next := s.request("folder\t"+filepath.Join(s.mod, "UserSettings")+"\t1", []string{"--menu"}, nil); answer != "now" || len(next) != 1 || len(s.granted) != 1 {
 		t.Error(answer, next, s.granted)
+	}
+	if answer, next := s.request("folder\t"+filepath.Join(s.mod, "UserSettings")+"\t1", []string{"--menu"}, nil); answer != "later" || next != nil {
+		t.Error("started again for ever:", answer)
 	}
 }
 
@@ -157,5 +161,33 @@ func TestSwapped(t *testing.T) {
 	os.Symlink(filepath.Join(top, "home"), s.granted[0])
 	if _, err := s.allow([]string{"--mod", "Mods/Good"}); err == nil {
 		t.Error("a link in the place of an allowed folder")
+	}
+}
+
+func TestWants(t *testing.T) {
+	s, top := set(t)
+	s.game = filepath.Join(top, "bin", "oc4core")
+	folder := filepath.Join(s.mod, "UserSettings")
+	if answer, _ := s.request("folder\t"+folder+"\t0", nil, nil); answer != "later" {
+		t.Error(answer)
+	}
+	for i := 0; i < 9; i++ {
+		d := filepath.Join(s.mod, "More"+string(rune('a'+i)))
+		os.Mkdir(d, 0o755)
+		s.request("folder\t"+d+"\t0", nil, nil)
+	}
+	if n := len(wants(s.mod)); n != 3 {
+		t.Error("wishes kept:", n)
+	}
+	// The next time: asked before the game, and only for this mod.
+	for answer, n := range map[string]int{"yes": 3, "no": 0} {
+		t.Setenv("OC4_START_ANSWER", answer)
+		later := &starter{asked: map[string]bool{}, civ4: s.civ4, documents: s.documents, game: s.game}
+		if may, err := later.allow([]string{"--menu"}); err != nil || len(may.granted) != 0 || later.questions != 0 {
+			t.Error("without the mod:", may.granted, err)
+		}
+		if may, err := later.allow([]string{"--mod", "Mods/Good"}); err != nil || len(may.granted) != n || later.questions != 3 {
+			t.Error(answer, may.granted, later.questions, err)
+		}
 	}
 }

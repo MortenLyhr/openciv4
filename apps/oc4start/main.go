@@ -203,6 +203,11 @@ func (s *starter) allow(args []string) (allowed, error) {
 		s.mod = s.modFolder(mod)
 		a.read = append(a.read, s.mod)
 	}
+	for _, folder := range wants(s.mod) {
+		if f, ok := s.grantable(folder); ok {
+			s.grant(f, true)
+		}
+	}
 	// (files named by who started this program, never by a game: the saves a game may name are in folders it
 	// reads anyway, and it could put a link to another file there)
 	for _, name := range []string{"--load", "--exec", "--exec-first", "--probe-save"} {

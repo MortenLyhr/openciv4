@@ -43,17 +43,18 @@ func (s *starter) request(line string, args []string, d *doorman) (string, []str
 			say("refused without a question: writing in %q", part[1])
 			return "no", nil
 		}
-		name, _ := filepath.Rel(filepath.Dir(s.mod), folder)
-		if !s.ask("folder "+folder, "The mod wants to save files in this folder of its own:\n\n"+name+"\n\nAllow it until you close OpenCiv4?") {
-			return "no", nil
-		}
+		rememberWant(s.mod, folder)
+		// (refused though it is open already: another start would not help)
 		for _, g := range s.granted {
 			if g == folder {
 				return "later", nil
 			}
 		}
-		s.granted = append(s.granted, folder)
-		if part[2] == "1" {
+		fresh := part[2] == "1"
+		if !s.grant(folder, fresh) {
+			return "no", nil
+		}
+		if fresh {
 			return "now", args
 		}
 		return "later", nil
@@ -65,6 +66,25 @@ func (s *starter) request(line string, args []string, d *doorman) (string, []str
 		}
 	}
 	return "no", nil
+}
+
+// The player lets a mod write in a folder, or has already.
+func (s *starter) grant(folder string, now bool) bool {
+	for _, g := range s.granted {
+		if g == folder {
+			return true
+		}
+	}
+	name, _ := filepath.Rel(filepath.Dir(s.mod), folder)
+	text := "The mod " + filepath.Base(s.mod) + " wants to save files in this folder of its own:\n\n" + name + "\n\nAllow it until you close OpenCiv4?"
+	if !now {
+		text += "\n\nIt helps from the next game you load or start on. The next time you start OpenCiv4 you are asked before the game."
+	}
+	if !s.ask("folder "+folder, text) {
+		return false
+	}
+	s.granted = append(s.granted, folder)
+	return true
 }
 
 // (a name, an IPv4 or an IPv6 address in brackets, and a port)
