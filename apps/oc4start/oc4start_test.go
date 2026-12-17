@@ -191,3 +191,20 @@ func TestWants(t *testing.T) {
 		}
 	}
 }
+
+func TestMods(t *testing.T) {
+	s, top := set(t)
+	s.game = filepath.Join(top, "bin", "oc4core")
+	if got := strings.Join(s.plainStart(), " "); got != "--menu" {
+		t.Error(got)
+	}
+	s.rememberMod([]string{"--menu", "--mod", "Mods/Good"})
+	s.rememberMod([]string{"--menu", "--mod", "Mods/Good"})
+	if got := strings.Join(s.plainStart(), " "); got != "--menu --mod Mods/Good" || len(s.knownMods()) != 1 || s.knownMods()[0].folder != `Mods\Good\` {
+		t.Error(got, s.knownMods())
+	}
+	s.rememberMod([]string{"--menu"})
+	if got := strings.Join(s.plainStart(), " "); got != "--menu" || len(s.knownMods()) != 2 {
+		t.Error(got, s.knownMods())
+	}
+}

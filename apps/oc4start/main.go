@@ -118,6 +118,9 @@ func (s *starter) options(args []string) error {
 	}
 	// Given to the game at each start: it cannot look for them itself.
 	s.first = without(s.first, "--civ4", "--python-home")
+	if len(s.first) == 0 {
+		s.first = s.plainStart()
+	}
 	return nil
 }
 
@@ -190,7 +193,7 @@ func (s *starter) allow(args []string) (allowed, error) {
 		}
 	}
 	// (mods.txt names programs to start, and the Mods folders hold scripts: read, never written)
-	known := filepath.Join(own, "mods.txt")
+	known := s.modsFile()
 	if f, err := os.OpenFile(known, os.O_CREATE|os.O_APPEND, 0o644); err == nil {
 		f.Close()
 	}
@@ -202,6 +205,11 @@ func (s *starter) allow(args []string) (allowed, error) {
 	if mod := valueOf(args, "--mod"); mod != "" {
 		s.mod = s.modFolder(mod)
 		a.read = append(a.read, s.mod)
+	}
+	for _, a := range args {
+		if a == "--menu" {
+			s.rememberMod(args)
+		}
 	}
 	for _, folder := range wants(s.mod) {
 		if f, ok := s.grantable(folder); ok {

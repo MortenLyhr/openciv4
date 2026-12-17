@@ -255,9 +255,8 @@ func (s *starter) isMod(mod string) bool {
 			return true
 		}
 	}
-	known, _ := os.ReadFile(filepath.Join(s.own(), "mods.txt"))
-	for _, line := range strings.Split(string(known), "\n") {
-		if part := strings.Split(strings.TrimRight(line, "\r"), "\t"); len(part) == 3 && part[1] != "" && folder == s.modFolder(part[1]) {
+	for _, m := range s.knownMods() {
+		if m.mod != "" && folder == s.modFolder(m.mod) {
 			return true
 		}
 	}
