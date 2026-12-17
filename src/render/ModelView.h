@@ -29,8 +29,11 @@ namespace oc4::render
 	public:
 		// decal: in place of the model's decal maps (a flag's cloth in a player's colours); its
 		// owner keeps it while the view lives.
+		// backdrop: the scene the model stands in (the Civilopedia's, a NIF with lights of
+		// its own): the model at its middle, seen by its camera. loops: its own controllers go round (a
+		// backdrop's clouds), not once as a movie's.
 		ModelView(Renderer& renderer, const AssetResolver& assets, const std::string& nif, const std::string& kfm, float xRotation, float zRotation,
-			float scale, bool animate, const std::string& layers = {}, const GpuImage* decal = nullptr);
+			float scale, bool animate, const std::string& layers = {}, const GpuImage* decal = nullptr, const std::string& backdrop = {}, bool loops = false, int view = 0);
 
 		bool loaded() const { return m_gpu != nullptr; }
 		// The player's colour the model wears (its team colour parts).
@@ -46,6 +49,9 @@ namespace oc4::render
 
 	private:
 		anim::Pose pose() const;
+		const GpuImage* renderInScene(uint32_t width, uint32_t height, const anim::Pose& pose, const std::vector<Affine>& world);
+		std::unique_ptr<ModelView> m_backdrop;
+		int m_view = 0; // a SceneView (MapWindow.h)
 
 		Renderer& m_renderer;
 		std::shared_ptr<const nif::File> m_file;
@@ -77,6 +83,7 @@ namespace oc4::render
 		{
 			int node;
 			Vec3 color;
+			bool sun = false; // (a directional light: shines along its node's X axis)
 		};
 		std::vector<SceneLight> m_lights;
 		// (and for its parts drawn with a shader, as a leaderhead's: its key light, "key_diffuse",
