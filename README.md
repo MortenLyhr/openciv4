@@ -38,15 +38,17 @@ writes into the game's own `Mods` folder. The menu's **Load a Mod** page lists e
 there and in the game's `Mods` folder (a folder put there is listed at once), and starts the one
 chosen for that run only: OpenCiv4 starts without a mod unless given `--mod <name or folder>`.
 A mod with only the original's 32-bit `CvGameCoreDLL.dll` is marked: it plays on the game's own core.
-The page installs mods three ways:
+The page shows where each mod is from, whether its files are still the ones the player allowed, and
+what it may do.
 
-- **Install a Zip:** a mod's zip from anywhere, unpacked into that folder.
-- **Install** from a list (`apps/oc4core/mods.ini`, or a `mods.ini` beside the program): BUG 4.4
-  from its official download, BULL-x64 (BULL's 64-bit game core, alone) from release builds, and
-  BUG + BULL, made from those two (installed, or installed first). Each download must match the
-  SHA-256 the list gives.
-- From the command line: `oc4core --install-mod bug`, `--install-mod bull --from <its zip>`, or
-  `--install-mod <a mod's zip>`.
+Mods are installed by OpenCiv4's starter (`apps/oc4start`), which starts the game locked in; a game
+started without it only lists and loads them. The page's **Install a Mod** has two ways:
+
+- **Download and Install**, from a list (`apps/oc4core/mods.ini`, or a `mods.ini` beside the
+  program): BUG 4.4 from its official download, BULL-x64 (BULL's 64-bit game core, alone) from
+  release builds, and BUG + BULL, made from those two. Each download must match the SHA-256 the
+  list gives.
+- **Choose a Zip File:** a mod's zip from anywhere, unpacked into that folder.
 
 ## What works
 
