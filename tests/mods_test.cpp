@@ -1,12 +1,7 @@
-// Checks the mod installer (src/mods): SHA-256 against the FIPS 180-4 examples, the manifest's
-// checks, unpacking zips (stored and deflated entries, strip, unsafe names refused), and installing
-// a mod and the mod it requires with a download that copies a local file.
+// Checks the list of mods (src/mods): the manifest's checks, the mod folders found, and the list the engine
+// carries. (Installing them is the starter's: apps/oc4start/install_test.go.)
 
-#include "mods/ModInstaller.h"
-#include "mods/Sha256.h"
-#include "mods/Zip.h"
-
-#include <zlib.h>
+#include "mods/ModList.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -48,86 +43,16 @@ namespace
 		return false;
 	}
 
-	void put16(std::string& s, uint32_t v) { s += char(v & 0xff), s += char((v >> 8) & 0xff); }
-	void put32(std::string& s, uint32_t v) { put16(s, v & 0xffff), put16(s, v >> 16); }
-
-	// A zip of the files given (name -> content), the odd ones deflated.
-	std::string makeZip(const std::vector<std::pair<std::string, std::string>>& files)
-	{
-		std::string out, dir;
-		int i = 0;
-		for (const auto& [name, content] : files)
-		{
-			const bool packIt = (i++ % 2) == 1 && !content.empty();
-			std::string packed = content;
-			if (packIt)
-			{
-				z_stream s{};
-				deflateInit2(&s, 9, Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY);
-				packed.resize(deflateBound(&s, uLong(content.size())));
-				s.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(content.data()));
-				s.avail_in = uInt(content.size());
-				s.next_out = reinterpret_cast<Bytef*>(packed.data());
-				s.avail_out = uInt(packed.size());
-				deflate(&s, Z_FINISH);
-				packed.resize(s.total_out);
-				deflateEnd(&s);
-			}
-			const uint32_t crc = uint32_t(crc32(0, reinterpret_cast<const Bytef*>(content.data()), uInt(content.size())));
-			const uint32_t offset = uint32_t(out.size());
-			put32(out, 0x04034b50), put16(out, 20), put16(out, 0), put16(out, packIt ? 8 : 0), put32(out, 0);
-			put32(out, crc), put32(out, uint32_t(packed.size())), put32(out, uint32_t(content.size()));
-			put16(out, uint16_t(name.size())), put16(out, 0);
-			out += name + packed;
-			put32(dir, 0x02014b50), put16(dir, 20), put16(dir, 20), put16(dir, 0), put16(dir, packIt ? 8 : 0), put32(dir, 0);
-			put32(dir, crc), put32(dir, uint32_t(packed.size())), put32(dir, uint32_t(content.size()));
-			put16(dir, uint16_t(name.size())), put16(dir, 0), put16(dir, 0), put16(dir, 0), put16(dir, 0), put32(dir, 0), put32(dir, offset);
-			dir += name;
-		}
-		const uint32_t dirOffset = uint32_t(out.size());
-		out += dir;
-		put32(out, 0x06054b50), put16(out, 0), put16(out, 0), put16(out, uint16_t(files.size())), put16(out, uint16_t(files.size()));
-		put32(out, uint32_t(dir.size())), put32(out, dirOffset), put16(out, 0);
-		return out;
-	}
-
 	void writeFile(const fs::path& p, const std::string& data)
 	{
 		fs::create_directories(p.parent_path());
 		std::ofstream(p, std::ios::binary) << data;
 	}
 
-	std::string readFile(const fs::path& p)
-	{
-		std::ifstream in(p, std::ios::binary);
-		return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-	}
-
-	// A text file the installer writes has the system's line ends (\r\n on Windows): compared without '\r'.
-	std::string readText(const fs::path& p)
-	{
-		std::string s = readFile(p);
-		std::erase(s, '\r');
-		return s;
-	}
 }
 
 int main()
 {
-	// SHA-256 (FIPS 180-4's examples, and one that crosses a block)
-	check(Sha256::hex("", 0) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "sha256 of nothing");
-	check(Sha256::hex("abc", 3) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "sha256 of abc");
-	const char* two = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
-	check(Sha256::hex(two, std::strlen(two)) == "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1", "sha256 of two blocks");
-	{
-		Sha256 sha;
-		const std::string a(1000, 'a');
-		for (int i = 0; i < 1000; ++i)
-			sha.update(a.data(), a.size());
-		const auto d = sha.finish();
-		check(d[0] == 0xcd && d[1] == 0xc7 && d[31] == 0xd0, "sha256 of a million a's, fed in parts");
-	}
-
 	// The manifest
 	const std::string manifest = R"(; a comment
 [Base]
@@ -147,7 +72,6 @@ url = https://example.org/core.zip
 sha256 = SHA_CORE
 strip = 1
 target = Base Mod
-requires = base
 
 [Core elsewhere]
 id = core
@@ -164,7 +88,7 @@ target = Base Mod
 		const auto all = parseManifest(text);
 		check(all.size() == 3, "three entries");
 		check(all[0].name == "Base Mod" && all[0].platform == "any" && all[0].modIni.size() == 1, "the first entry's keys");
-		check(all[1].strip == 1 && all[1].needs.size() == 1 && all[1].needs[0] == "base", "strip and requires");
+		check(all[1].strip == 1, "strip");
 		check(forThisPlatform(all).size() == 2, "only this system's entries");
 	}
 	check(throws([] { parseManifest("[a]\nid = a\nurl = http://x/a.zip\ntarget = A\n"); }), "http refused");
@@ -173,149 +97,28 @@ target = Base Mod
 	check(throws([] { parseManifest("[a]\nid = a\nurl = https://x/a.zip\ntarget = A\ncolour = red\n"); }), "an unknown key refused");
 	check(throws([] { parseManifest("id = a\n"); }), "a key before any section refused");
 
-	// Zip names
-	check(ZipReader::safeRelative("Assets/Python/a.py", 0) == fs::path("Assets") / "Python" / "a.py", "a plain name");
-	check(ZipReader::safeRelative("Top/Assets/a.py", 1) == fs::path("Assets") / "a.py", "strip 1");
-	check(ZipReader::safeRelative("Top/", 1).empty(), "the stripped folder itself");
-	check(throws([] { ZipReader::safeRelative("../evil.py", 0); }), ".. refused");
-	check(throws([] { ZipReader::safeRelative("Assets/../../evil.py", 0); }), ".. inside refused");
-	check(throws([] { ZipReader::safeRelative("/etc/evil", 0); }), "an absolute name refused");
-	check(throws([] { ZipReader::safeRelative("C:/evil", 0); }), "a drive refused");
-
-	const fs::path root = fs::temp_directory_path() / ("oc4-mods-test-" + std::to_string(std::rand()));
-	std::error_code ec;
-	fs::remove_all(root, ec);
-
-	// Unpacking
+	check(throws([] { parseManifest("[a]\nid = a\nunpack = combine\ntarget = A\n"); }), "combine without parts refused");
+	check(throws([] { parseManifest("[a]\nid = a\nurl = https://x/a.zip\ntarget = A\nwrites = ../x\n"); }), "a settings folder elsewhere refused");
 	{
-		const std::string big(100000, 'x');
-		writeFile(root / "a.zip", makeZip({ { "Assets/", "" }, { "Assets/one.txt", "one" }, { "Assets/Sub/two.txt", big }, { "Info/three.txt", "three" } }));
-		ZipReader zip(root / "a.zip");
-		check(zip.entries().size() == 4, "four entries read");
-		zip.extractAll(root / "out");
-		check(readFile(root / "out" / "Assets" / "one.txt") == "one", "a stored file");
-		check(readFile(root / "out" / "Assets" / "Sub" / "two.txt") == big, "a deflated file");
-		writeFile(root / "evil.zip", makeZip({ { "ok.txt", "ok" }, { "../evil.txt", "evil" } }));
-		check(throws([&] { ZipReader(root / "evil.zip").extractAll(root / "evil"); }), "a zip that climbs out refused");
-		check(!fs::exists(root / "evil.txt"), "nothing written outside");
-		std::string broken = readFile(root / "a.zip");
-		broken[81] ^= 0x55; // ("one": after the folder's header (37 bytes) and its own (30 + 14))
-		writeFile(root / "broken.zip", broken);
-		check(throws([&] { ZipReader(root / "broken.zip").extractAll(root / "broken"); }), "a damaged zip refused");
-		writeFile(root / "not.zip", "hello");
-		check(throws([&] { ZipReader z(root / "not.zip"); }), "not a zip");
+		const auto all = parseManifest("[Both]\nid = both\nunpack = combine\nparts = bug, bull\ntarget = Both\nwrites = UserSettings\n");
+		check(all[0].parts.size() == 2 && all[0].writes == "UserSettings", "a combine entry parses");
 	}
 
-	// Installing: the core requires the base, so asking for the core installs both
+	// Mod folders
 	{
-		const std::string baseZip = makeZip({ { "Assets/base.py", "base" }, { "Info/readme.txt", "hello" } });
-		const std::string coreZip = makeZip({ { "core-build/Assets/core.lib", "core" }, { "core-build/Assets/base.py", "core's base" } });
-		std::map<std::string, std::string> server{ { "https://example.org/base.zip", baseZip }, { "https://example.org/core.zip", coreZip } };
-		std::vector<std::string> fetched;
-		const Fetch fetch = [&](const std::string& url, const fs::path& to, std::string& error) {
-			fetched.push_back(url);
-			if (!server.count(url))
-			{
-				error = "404";
-				return false;
-			}
-			writeFile(to, server[url]);
-			return true;
-		};
-		std::string text = manifest;
-		text.replace(text.find("SHA_BASE"), 8, Sha256::hex(baseZip.data(), baseZip.size()));
-		text.replace(text.find("SHA_CORE"), 8, Sha256::hex(coreZip.data(), coreZip.size()));
-		const auto all = parseManifest(text);
-		const auto here = forThisPlatform(all);
-		const fs::path mods = root / "Mods";
-		check(!isInstalled(here[1], mods), "not installed at first");
-		const InstallResult r = install(here[1], all, mods, fetch);
-		check(r.ok, "installed");
-		if (!r.ok)
-			std::printf("  %s\n", r.message.c_str());
-		check(fetched.size() == 2 && fetched[0] == "https://example.org/base.zip", "the base first");
-		check(readFile(mods / "Base Mod" / "Assets" / "core.lib") == "core", "the core's file, folder stripped");
-		check(readFile(mods / "Base Mod" / "Assets" / "base.py") == "core's base", "the later mod's file wins");
-		check(readText(mods / "Base Mod" / "Base Mod.ini") == "[CONFIG]\nNoCustomAssets = 1\n", "the mod's ini");
-		check(isInstalled(here[0], mods) && isInstalled(here[1], mods), "both installed");
-		check(!fs::exists(mods / ".downloads" / "base-any.zip") && !fs::exists(mods / ".unpacking-core"), "no leftovers");
-
-		fetched.clear();
-		check(install(here[1], all, mods, fetch).ok && fetched.size() == 1, "again: only the core, the base is there");
-
-		server["https://example.org/base.zip"] = makeZip({ { "Assets/base.py", "tampered" } });
-		const InstallResult bad = install(here[0], all, root / "Mods2", fetch);
-		check(!bad.ok && bad.message.find("SHA-256") != std::string::npos, "a download with another checksum refused");
-		check(!fs::exists(root / "Mods2" / "Base Mod" / "Assets" / "base.py"), "and nothing unpacked");
-
-		ModEntry unsummed = here[0];
-		unsummed.sha256.clear();
-		check(!install(unsummed, all, root / "Mods3", fetch).ok, "an entry without a checksum is not installed");
-	}
-
-	// A zip the player gives, a mod made of two others, and a zip picked from anywhere
-	{
-		const std::string bugZip = makeZip({ { "Assets/bug.py", "bug" }, { "Assets/shared.xml", "bug's" }, { "UserSettings/a.ini", "a" } });
-		const std::string bullZip = makeZip({ { "Assets/libcore.dylib", "core" }, { "Assets/shared.xml", "bull's" }, { "Assets/CvGameCoreDLL.dll", "32" } });
-		std::map<std::string, std::string> server{ { "https://example.org/bug.zip", bugZip } };
-		const Fetch fetch = [&](const std::string& url, const fs::path& to, std::string& error) {
-			if (!server.count(url))
-			{
-				error = "404";
-				return false;
-			}
-			writeFile(to, server[url]);
-			return true;
-		};
-		const std::string text = "[Bug]\nid = bug\nname = Bug\nversion = 1\nurl = https://example.org/bug.zip\nsha256 = " + Sha256::hex(bugZip.data(), bugZip.size()) +
-			"\ntarget = Bug\nmodini = NoCustomAssets = 1\n"
-			"[Bull]\nid = bull\nname = Bull\nversion = 2\nurl = https://example.org/releases\nfile = bull-test.zip\ntarget = Bull\n"
-			"[Both]\nid = both\nname = Both\nversion = 1 + 2\nunpack = combine\nparts = bug, bull\ntarget = Bug + Bull\nmodini = NoCustomAssets = 1\n";
-		const auto all = parseManifest(text);
-		const fs::path mods = root / "Combine";
-		check(all[2].unpack == "combine" && all[2].parts.size() == 2, "a combine entry parses");
-		check(throws([] { parseManifest("[a]\nid = a\nunpack = combine\ntarget = A\n"); }), "combine without parts refused");
-
-		const InstallResult notYet = install(all[2], all, mods, fetch);
-		check(!notYet.ok && notYet.message.find("Choose a Zip File") != std::string::npos, "Bull has no download yet: say how");
-		check(isInstalled(all[0], mods), "but Bug, which it could download, is in");
-
-		writeFile(root / "bull.zip", bullZip);
-		check(install(all[1], all, mods, fetch, root / "bull.zip").ok, "Bull from the zip given, without a checksum in the list");
-		check(isInstalled(all[1], mods) && readFile(mods / "Bull" / "Assets" / "libcore.dylib") == "core", "Bull installed alone");
-
-		const InstallResult both = install(all[2], all, mods, fetch);
-		check(both.ok, "Bug + Bull from the two installed folders");
-		check(readFile(mods / "Bug + Bull" / "Assets" / "bug.py") == "bug" && readFile(mods / "Bug + Bull" / "Assets" / "libcore.dylib") == "core", "both halves");
-		check(readFile(mods / "Bug + Bull" / "Assets" / "shared.xml") == "bull's", "the later part wins");
-		check(!fs::exists(mods / "Bug + Bull" / "Bug.ini") && fs::exists(mods / "Bug + Bull" / "Bug + Bull.ini"), "its own ini, not Bug's");
-		check(isInstalled(all[2], mods), "Bug + Bull installed"); check(fs::exists(mods / "Bug" / "Assets" / "bug.py"), "and the separate folders stay");
-
-		ModEntry summed = all[0];
-		check(!install(summed, all, root / "Other", fetch, root / "bull.zip").ok, "a zip that is not the listed file refused");
-
-		// picked zips: a known one by its checksum, a mod with Assets at the top, one in a folder
-		writeFile(root / "picked" / "whatever.zip", bugZip);
-		const InstallResult known = installZip(root / "picked" / "whatever.zip", all, root / "Picked");
-		check(known.ok && known.folder.filename() == "Bug", "a known zip goes to its own folder");
-		writeFile(root / "picked" / "My Mod.zip", makeZip({ { "Assets/x.xml", "x" } }));
-		const InstallResult top = installZip(root / "picked" / "My Mod.zip", all, root / "Picked");
-		check(top.ok && fs::exists(root / "Picked" / "My Mod" / "Assets" / "x.xml"), "Assets at the top: named after the zip");
-		writeFile(root / "picked" / "dl.zip", makeZip({ { "Fancy/Assets/y.xml", "y" }, { "Fancy/Readme.txt", "r" } }));
-		const InstallResult inside = installZip(root / "picked" / "dl.zip", all, root / "Picked");
-		check(inside.ok && fs::exists(root / "Picked" / "Fancy" / "Assets" / "y.xml"), "one folder at the top: its name");
-		writeFile(root / "picked" / "bull-test.zip", bullZip);
-		const InstallResult byName = installZip(root / "picked" / "bull-test.zip", all, root / "Picked");
-		check(byName.ok && byName.folder.filename() == "Bull", "a known mod without a checksum, by its file name");
-		check(isInstalled(all[1], root / "Picked"), "and installed as that mod");
-		writeFile(root / "picked" / "notamod.zip", makeZip({ { "readme.txt", "r" } }));
-		check(!installZip(root / "picked" / "notamod.zip", all, root / "Picked").ok, "no Assets: not a mod");
-
-		const auto folders = modFolders(root / "Picked");
-		check(folders.size() == 4, "four mod folders listed");
+		const fs::path mods = fs::temp_directory_path() / ("oc4-mods-test-" + std::to_string(std::rand()));
+		std::error_code ec;
+		fs::remove_all(mods, ec);
+		writeFile(mods / "Bull" / "Assets" / "libcore.dylib", "core");
+		writeFile(mods / "Bull" / "Assets" / "CvGameCoreDLL.dll", "32");
+		writeFile(mods / "Bug" / "Assets" / "bug.py", "bug");
+		writeFile(mods / "None" / "readme.txt", "r");
+		writeFile(mods / ".replaced" / "Assets" / "x", "x");
+		check(modFolders(mods).size() == 2, "two mod folders listed");
 		check(!needs64BitCore(mods / "Bull", "libcore.dylib"), "a mod with this system's core");
 		check(needs64BitCore(mods / "Bull", "other.so"), "a mod with only the 32-bit core");
 		check(!needs64BitCore(mods / "Bug", "libcore.dylib"), "a mod with no core");
+		fs::remove_all(mods, ec);
 	}
 
 	// The manifest the engine carries parses, and BUG's entry is complete
@@ -341,7 +144,6 @@ target = Base Mod
 		}
 	}
 
-	fs::remove_all(root, ec);
 	if (failures == 0)
 		std::printf("mods: all checks passed\n");
 	return failures == 0 ? 0 : 1;

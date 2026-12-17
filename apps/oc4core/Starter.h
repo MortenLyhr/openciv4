@@ -10,9 +10,12 @@
 #include <filesystem>
 #include <initializer_list>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -121,6 +124,21 @@ namespace oc4::host
 				std::thread([this, folder] { ask({ "folder", folder, "0" }); }).detach();
 		}
 
+		// Asks while the game goes on; answered() gives the answer once, when it is there.
+		void askMeanwhile(std::vector<std::string> parts)
+		{
+			std::thread([this, parts = std::move(parts)] {
+				std::string answer = ask(parts.begin(), parts.end());
+				std::lock_guard lock(m_answerMutex);
+				m_answer = std::move(answer);
+			}).detach();
+		}
+		std::optional<std::string> answered()
+		{
+			std::lock_guard lock(m_answerMutex);
+			return std::exchange(m_answer, std::nullopt);
+		}
+
 		// From here on a game would be lost.
 		void played() { m_played = true; }
 
@@ -128,7 +146,8 @@ namespace oc4::host
 		Starter() = default;
 		Starter(HandedFile in, HandedFile out) : m_in(in), m_out(out) {}
 		HandedFile m_in, m_out;
-		std::mutex m_mutex;
+		std::mutex m_mutex, m_answerMutex;
+		std::optional<std::string> m_answer;
 		std::atomic<bool> m_played = false;
 	};
 }

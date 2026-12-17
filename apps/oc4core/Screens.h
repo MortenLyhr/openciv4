@@ -70,7 +70,7 @@ namespace oc4::host
 	{
 		enum class Kind
 		{
-			NewGame, Load, Join, Mod, Install, InstallZip, Exit
+			NewGame, Load, Join, Mod, Exit
 		};
 		Kind kind = Kind::Exit;
 		NewGameSettings game;
@@ -79,7 +79,6 @@ namespace oc4::host
 		std::string join; // ... or the one at this address joined
 		bool tailscale = false; // ... hosted for friends on Tailscale
 		std::string mod;  // ... or this mod played instead ("Mods\Name\" as saves have it; empty: none)
-		std::string install; // ... or the mods.ini section to install (Kind::Install)
 	};
 
 	class Screens
@@ -106,7 +105,7 @@ namespace oc4::host
 		std::string menuSoundtrack();
 		bool startMenu(int width, int height, const std::string& title, const std::vector<std::string>& mapScripts,
 			const std::vector<std::pair<std::filesystem::path, std::string>>& saveFolders, const std::vector<std::string>& mods,
-			const std::string& message = {}, const std::string& page = {}, const std::vector<std::string>& installable = {});
+			const std::string& message = {}, const std::string& page = {});
 		std::optional<MenuChoice> takeMenuChoice();
 		// A multiplayer game's dialog over the game (python/oc4net.py): "gone" (the host's: these
 		// seats' players are gone; its choices "continue" and "quit"), "await" (another player's:

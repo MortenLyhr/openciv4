@@ -47,7 +47,7 @@ func (s *starter) modsThere() []modThere {
 
 // Everything the page shows, in one line: parts apart by 0x1e, their fields by 0x1f.
 //
-//	m <name> <new, unchanged, changed> <listed: 1> <version> <from> <since> <folder=1 or 0> ...
+//	m <name> <new, unchanged, changed> <listed: 1> <loaded: 1> <version> <from> <since> <folder=1 or 0> ...
 //	i <section> <label> <from> <ready, installed, update> <writes>
 func (s *starter) modsPage() string {
 	var parts []string
@@ -58,7 +58,11 @@ func (s *starter) modsPage() string {
 		if r.Listed {
 			is = "1"
 		}
-		fields := []string{"m", m.name, how, is, r.Version, r.From, r.Since}
+		loaded := ""
+		if m.path == s.mod {
+			loaded = "1"
+		}
+		fields := []string{"m", m.name, how, is, loaded, r.Version, r.From, r.Since}
 		var may []string
 		for folder, yes := range r.May {
 			answer := "=0"

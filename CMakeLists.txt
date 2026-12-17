@@ -356,10 +356,9 @@ else()
 	# the build's oc4core finds it in this Python's lib folder (a packaged app carries its own).
 	set_property(TARGET oc4core APPEND PROPERTY BUILD_RPATH "${OC4_PYTHON27_DIR}/lib")
 endif()
-# Installing mods from the list in apps/oc4core/mods.ini (download, SHA-256, unzip): src/mods.
-add_library(oc4_mods STATIC src/mods/ModInstaller.cpp src/mods/Sha256.cpp src/mods/Zip.cpp)
+# The list of mods that can be installed (apps/oc4core/mods.ini): src/mods. (apps/oc4start installs them)
+add_library(oc4_mods STATIC src/mods/ModList.cpp)
 target_include_directories(oc4_mods PUBLIC src)
-target_link_libraries(oc4_mods PRIVATE oc4_zlib)
 set_target_properties(oc4_mods PROPERTIES CXX_STANDARD 20 CXX_SCAN_FOR_MODULES OFF)
 target_link_libraries(oc4core PRIVATE oc4_mods)
 
@@ -474,7 +473,7 @@ add_test(NAME asset_layers COMMAND asset_layers_test)
 set_target_properties(asset_layers_test PROPERTIES FOLDER "tests")
 
 add_executable(mods_test tests/mods_test.cpp)
-target_link_libraries(mods_test PRIVATE oc4_mods oc4_zlib)
+target_link_libraries(mods_test PRIVATE oc4_mods)
 target_compile_definitions(mods_test PRIVATE "OC4_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
 set_target_properties(mods_test PROPERTIES CXX_STANDARD 20 CXX_SCAN_FOR_MODULES OFF FOLDER "tests")
 add_test(NAME mods COMMAND mods_test)

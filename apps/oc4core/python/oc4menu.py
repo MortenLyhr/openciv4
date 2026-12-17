@@ -21,7 +21,10 @@ _state = {
 	'saves': [],   # (path, name, label, modified) of the load page, newest first
 	'mods': [],    # (folder, note) of the other mods: in the Mods folders or played here, as saves name them ('Mods\Name\'; '': the game without one); note '32': only a 32-bit game core
 	'warned': None, # the 32-bit mod picked once: picked again, it starts
-	'installable': [], # (section, label, state, from) of the mods the host can install (mods.ini); state 'installed', 'ready' or 'zip'
+	'known': None, # what the starter says of the mods there are (_knownMods), None: not yet
+	'installable': [], # (section, label, from, state, the folder it saves in) of those it can install; state 'installed', 'update' or 'ready'
+	'modRow': 0,   # the mods page's row
+	'asking': None, # what to do with the starter's answer, while it is awaited
 	'choice': None,
 	'message': u'', # why the last choice could not be played (shown on the page it came from)
 	'picked': {},  # the new game page's choices, kept across pages: dropdown name -> index
@@ -63,7 +66,7 @@ def _screen():
 	return oc4screens.CyGInterfaceScreen('OpenCiv4MainMenu', MENU)
 
 
-def show(title, maps, folders, message='', page='', mods=(), installable=()):
+def show(title, maps, folders, message='', page='', mods=()):
 	"""The menu up, on its first page: maps are the map scripts' module names, folders
 	(folder, label) pairs where saved games are; with a message (a choice that could not be
 	played) on the page given ('new', 'custom', 'load' or 'multi'; else the load page), saying it.
@@ -73,12 +76,15 @@ def show(title, maps, folders, message='', page='', mods=(), installable=()):
 	_state['folders'] = [(_u(f), _u(l)) for f, l in folders]
 	_state['mods'] = [tuple(m.split('\t', 1)) if '\t' in m else (m, '') for m in mods]
 	_state['warned'] = None
-	_state['installable'] = [tuple(_u(part) for part in (m + '\t').split('\t')[:4]) for m in installable if m.count('\t') >= 2]
+	_state['known'] = None
+	_state['modRow'] = 0
 	_state['choice'] = None
 	_state['lists'] = {}
 	_state['message'] = _u(message)
 	_state['page'] = page if page in ('new', 'custom', 'load', 'mods', 'install', 'multi', 'wait') else 'load' if message else 'main'
 	_state['up'] = True
+	if _state['page'] in ('mods', 'install'):
+		_askMods()
 	_draw()
 
 
@@ -94,14 +100,76 @@ def close():
 
 def takeChoice():
 	"""None while the player chooses; then ('new', {settings}), ('load', utf-8 path, humans to host for or 0),
-	('join', address), ('mod', its folder), ('install', a mods.ini section, utf-8) or ('exit',).
+	('join', address), ('mod', its folder) or ('exit',).
 	A new game's settings may also hold 'players' (a count), 'options' ({'GAMEOPTION_...': on}),
 	'victories' (['VICTORY_...'], those on), 'mapOptions' ({option: value}), 'slots'
 	({slot: {'status': 'human'|'ai'|'closed', 'civ', 'leader', 'team'}}) and 'advancedStartPoints';
 	left out, the usual."""
+	_hearStarter()
 	c = _state['choice']
 	_state['choice'] = None
 	return c
+
+
+# ---------------------------------------------------------------- the starter (apps/oc4start)
+
+def _hasStarter():
+	import oc4host
+	return oc4host.has_starter()
+
+
+def _ask(then, *parts):
+	"""Asks the starter, and calls then(answer) when it has answered; the menu goes on meanwhile."""
+	import oc4host
+	if _state['asking'] or not oc4host.has_starter():
+		return
+	_state['asking'] = then
+	oc4host.ask_starter([p.encode('utf-8') for p in parts])
+
+
+def _hearStarter():
+	if not _state['asking']:
+		return
+	import oc4host
+	answer = oc4host.starter_answer()
+	if answer is not None:
+		then = _state['asking']
+		_state['asking'] = None
+		then(_u(answer))
+		if _state['up'] and _state['page'] in ('mods', 'install'):
+			_draw()
+
+
+def _askMods():
+	_ask(_knownMods, u'mods')
+
+
+def _knownMods(answer):
+	"""The starter's list (apps/oc4start/page.go, modsPage)."""
+	known, installable = [], []
+	for part in answer.split(u'\x1e'):
+		f = part.split(u'\x1f')
+		if f[0] == u'm' and len(f) >= 8:
+			known.append({'name': f[1], 'files': f[2], 'listed': f[3] == u'1', 'loaded': f[4] == u'1', 'version': f[5], 'from': f[6], 'since': f[7],
+				'may': [(m[:-2], m.endswith(u'=1')) for m in f[8:]]})
+		elif f[0] == u'i' and len(f) == 6:
+			installable.append(tuple(f[1:]))
+	if _state['known'] is None:
+		# (first the one loaded, if there is one)
+		_state['modRow'] = ([i + 1 for i, m in enumerate(known) if m['loaded']] or [0])[0]
+	_state['known'] = known
+	_state['installable'] = installable
+
+
+def _installed(answer):
+	_state['message'] = answer.split(u' ', 1)[-1]
+	_askMods()
+
+
+def _permission(answer):
+	if answer != u'yes':
+		_state['message'] = u'Nothing was changed.'
+	_askMods()
 
 
 def escape():
@@ -122,6 +190,8 @@ def escape():
 
 def _draw():
 	screen = _screen()
+	table = screen._s.get('MenuModList')
+	scrolled = table is not None and table.offset or 0
 	oc4screens.reset(MENU)
 	W, H = screen.getXResolution(), screen.getYResolution()
 	screen.setDimensions(0, 0, W, H)
@@ -140,6 +210,9 @@ def _draw():
 		_cpe.FontTypes.SMALL_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 	{'main': _mainPage, 'new': _newPage, 'custom': _customPage, 'load': _loadPage, 'multi': _multiPage, 'mods': _modsPage, 'install': _installPage,
 		'wait': _waitPage}[_state['page']](screen, W, H)
+	table = screen._s.get('MenuModList')
+	if table is not None:
+		table.offset = scrolled # (the list stays where it was as another row is chosen)
 
 
 def _openingMenu():
@@ -203,7 +276,7 @@ def _modName(folder):
 	return name.split('\\')[-1] if name else u'Beyond the Sword (no mod)'
 
 
-_INSTALL_STATES = {'installed': u'installed', 'ready': u'not installed', 'zip': u'needs its zip'}
+_INSTALL_STATES = {'installed': u'installed', 'ready': u'not installed', 'update': u'update'}
 
 
 # The theme's tabs, as the World Builder's and the options' (oc4wb.py, oc4options.py).
@@ -237,15 +310,22 @@ def _modTabs(screen, x, y, w, page):
 
 
 def _modsWindow(screen, W, H, page):
-	w, h = 660, 580
+	w, h = 720, 620
 	x, y = (W - w) / 2, (H - h) / 2
 	screen.addOwnPanel('MenuModsPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 	screen.setLabel('MenuModsHeader', 'Background', u'<font=3b>Mods</font>', 1 << 2, W / 2, y + 16, 0,
 		_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 	top = _modTabs(screen, x + 24, y + 50, w - 48, page)
-	if _state['message']:
-		screen.setLabel('MenuModsMessage', 'Background', u'<font=2>' + _state['message'] + u'</font>', 1 << 2, W / 2, y + h - 98, 0,
-			_cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+	# (a long one on two lines)
+	words, lines = _state['message'].split(u' '), [u'']
+	for word in words:
+		if len(lines[-1]) + len(word) > 90 and len(lines) < 2:
+			lines.append(u'')
+		lines[-1] = (lines[-1] + u' ' + word).strip()
+	for i, line in enumerate(lines):
+		if line:
+			screen.setLabel('MenuModsMessage%d' % i, 'Background', u'<font=2>' + line + u'</font>', 1 << 2, W / 2, y + h - 88 - 18 * (len(lines) - 1 - i), 0,
+				_cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 	_button(screen, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), x + 24, y + h - 64, 160)
 	return x, y, w, h, top
 
@@ -258,9 +338,90 @@ def _note(screen, name, text, x, y):
 _MOD_NOTES = {'': u'', '32': u'only a 32-bit core', 'g': u'in the game\'s Mods', 'g32': u'in the game\'s Mods, 32-bit core'}
 
 
+def _modRows():
+	"""The mods page's rows: what the starter says of each, with the host's note (_MOD_NOTES)."""
+	notes = dict(_state['mods'])
+	rows = [dict(m, note=notes.get(m['name'], '')) for m in _state['known'] or []]
+	if [m for m in rows if m['loaded']]:
+		rows.insert(0, {'name': u'', 'files': u'', 'listed': False, 'loaded': False, 'version': u'', 'from': u'', 'since': u'', 'may': [], 'note': ''})
+	return rows
+
+
+def _filesText(m):
+	if not m['name']:
+		return u''
+	if m['files'] == 'new':
+		return u'not known yet'
+	if m['files'] == 'changed':
+		return u'<color=255,190,60>changed</color>'
+	return m['listed'] and u'listed, unchanged' or u'your own, unchanged'
+
+
+def _mayText(m):
+	if [f for f, yes in m['may'] if yes]:
+		return u'saves its settings'
+	return m['may'] and u'may not save settings' or u''
+
+
 def _modsPage(screen, W, H):
 	"""Load a Mod: the mods in openciv4's Mods folder and the game's (a folder put there is listed)
-	and the others played here; the program starts again in the one chosen, for that run."""
+	and the others played here; the program starts again in the one chosen, for that run. Started by the
+	starter, the page also shows what each may do: taken away here, given by the starter alone, which
+	asks in a window of its own."""
+	if not _hasStarter():
+		_modsPageAlone(screen, W, H)
+		return
+	x, y, w, h, top = _modsWindow(screen, W, H, 'mods')
+	_note(screen, 'MenuModsAbout', u'The one you load is played until you quit; the game starts without a mod.', x + 24, top)
+	if _state['known'] is None:
+		_note(screen, 'MenuModsNone', u'Looking at the mods and their files...', x + 40, top + 50)
+		return
+	rows = _modRows()
+	if not rows:
+		_note(screen, 'MenuModsNone', u'No mods yet: install one on the Install a Mod tab.', x + 40, top + 50)
+		return
+	_state['modRow'] = row = max(0, min(_state['modRow'], len(rows) - 1))
+	tableH = 216
+	screen.addTableControlGFC('MenuModList', 3, x + 24, top + 30, w - 48, tableH, False, True, 24, 24, _cpe.TableStyles.TABLE_STYLE_STANDARD)
+	screen.setTableColumnHeader('MenuModList', 0, u'', w - 48 - 370)
+	screen.setTableColumnHeader('MenuModList', 1, u'', 170)
+	screen.setTableColumnHeader('MenuModList', 2, u'', 200)
+	for m in rows:
+		i = screen.appendTableRow('MenuModList')
+		name = _modName(m['name']) + (m['version'] and u' ' + m['version']) + (m['loaded'] and u' (loaded)' or u'')
+		for column, text in enumerate((name, _filesText(m), _mayText(m))):
+			screen.setTableText('MenuModList', column, i, text, '', _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 0)
+	screen.selectRow('MenuModList', row, True)
+	m = rows[row]
+	# The row's mod: where it is from, its files, what it may do.
+	at = top + 30 + tableH + 14
+	screen.setLabel('MenuModHeader', 'Background', u'<font=3b>' + _modName(m['name']) + u'</font>', 1 << 0, x + 24, at, 0,
+		_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+	if m['name']:
+		lines = []
+		if m['files'] == 'new':
+			lines.append((u'From', _MOD_NOTES.get(m['note'], u'') or u'not known'))
+			lines.append((u'Files', u'OpenCiv4 does not know them: you are asked when you load it'))
+		else:
+			lines.append((u'From', m['from'] or _MOD_NOTES.get(m['note'], u'') or u'not known'))
+			lines.append((u'Files', (m['files'] == 'changed' and u'changed since %s: you are asked when you load it' or u'unchanged since %s') % m['since']))
+		if not m['may']:
+			lines.append((u'May', m['files'] == 'new' and u'nothing so far' or u'be played, nothing more'))
+		lines.append((u'May not', u'use the network, start programs or read your other files'))
+		for i, (label, text) in enumerate(lines):
+			_note(screen, 'MenuModLabel%d' % i, u'<color=200,190,150>' + label + u'</color>', x + 24, at + 28 + 22 * i)
+			_note(screen, 'MenuModText%d' % i, text, x + 110, at + 28 + 22 * i)
+		for i, (folder, yes) in enumerate(m['may'][:2]):
+			ly = at + 28 + 22 * len(lines) + 30 * i
+			_note(screen, 'MenuModMay%d' % i, u'<color=200,190,150>' + (yes and u'May' or u'May not') + u'</color>', x + 24, ly)
+			_note(screen, 'MenuModMayText%d' % i, u'save its settings in its folder ' + folder, x + 110, ly)
+			if m['files'] == 'unchanged':
+				_button(screen, 'MenuModRight%d' % i, yes and u'Take Away' or u'Allow...', x + w - 24 - 130, ly - 4, 130, 28)
+	if not m['loaded']:
+		_button(screen, 'MenuModGo', m['name'] and u'Load the Mod' or u'Play without a Mod', x + w - 224, y + h - 64, 200)
+
+
+def _modsPageAlone(screen, W, H):
 	x, y, w, h, top = _modsWindow(screen, W, H, 'mods')
 	_note(screen, 'MenuModsAbout', u'The mods installed for OpenCiv4, and those in the game\'s own Mods folder.', x + 24, top)
 	_note(screen, 'MenuModsAbout2', u'The one you load is played until you quit; the game starts without a mod.', x + 24, top + 22)
@@ -274,23 +435,29 @@ def _modsPage(screen, W, H):
 	if _state['mods']:
 		screen.selectRow('MenuModList', 0, True)
 	else:
-		_note(screen, 'MenuModsNone', u'No mods yet: install one on the Install a Mod tab.', x + 40, top + 50)
+		_note(screen, 'MenuModsNone', u'No mods yet.', x + 40, top + 50)
 	_button(screen, 'MenuModGo', u'Load the Mod', x + w - 204, y + h - 64, 180)
 
 
 def _installPage(screen, W, H):
-	"""Install a Mod: the mods the host can download (its mods.ini), from the site shown, checked and
-	unpacked into openciv4's Mods folder; and any mod's zip from this computer."""
+	"""Install a Mod: the mods of OpenCiv4's list, which the starter downloads from the site shown, checks
+	and unpacks into openciv4's Mods folder; and any mod's zip from this computer."""
 	x, y, w, h, top = _modsWindow(screen, W, H, 'install')
+	if not _hasStarter():
+		_note(screen, 'MenuDlAlone', u'Mods are installed by OpenCiv4\'s starter (oc4start). This game was started without it.', x + 24, top)
+		return
+	if _state['known'] is None:
+		_note(screen, 'MenuDlWait', u'Looking at the mods and their files...', x + 24, top)
+		return
 	screen.setLabel('MenuDlHeader', 'Background', u'<font=3b>Download from the internet</font>', 1 << 0, x + 24, top, 0,
 		_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 	_note(screen, 'MenuDlAbout', u'Downloads the mod you choose from the site shown, checks that it is the known file, and installs it.', x + 24, top + 26)
 	listTop = top + 52
 	screen.addTableControlGFC('MenuInstallList', 3, x + 24, listTop, w - 48, 128, False, True, 24, 24, _cpe.TableStyles.TABLE_STYLE_STANDARD)
-	screen.setTableColumnHeader('MenuInstallList', 0, u'Mod', w - 48 - 200 - 130)
-	screen.setTableColumnHeader('MenuInstallList', 1, u'From', 200)
-	screen.setTableColumnHeader('MenuInstallList', 2, u'', 130)
-	for section, label, state, source in _state['installable']:
+	screen.setTableColumnHeader('MenuInstallList', 0, u'Mod', w - 48 - 320 - 110)
+	screen.setTableColumnHeader('MenuInstallList', 1, u'From', 320)
+	screen.setTableColumnHeader('MenuInstallList', 2, u'', 110)
+	for section, label, source, state, writes in _state['installable']:
 		row = screen.appendTableRow('MenuInstallList')
 		screen.setTableText('MenuInstallList', 0, row, label, '', _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 0)
 		screen.setTableText('MenuInstallList', 1, row, source, '', _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 0)
@@ -301,7 +468,7 @@ def _installPage(screen, W, H):
 	zipTop = listTop + 200
 	screen.setLabel('MenuZipHeader', 'Background', u'<font=3b>A zip file on this computer</font>', 1 << 0, x + 24, zipTop, 0,
 		_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
-	_note(screen, 'MenuZipAbout', u'Any mod packed as a zip, downloaded by you: it is unpacked into OpenCiv4\'s Mods folder.', x + 24, zipTop + 26)
+	_note(screen, 'MenuZipAbout', u'Any mod packed as a zip, downloaded by you: it is unpacked into OpenCiv4\'s Mods folder, and plays locked in.', x + 24, zipTop + 26)
 	_button(screen, 'MenuInstallZip', u'Choose a Zip File...', x + w - 24 - 220, zipTop + 52, 220)
 
 
@@ -1205,9 +1372,17 @@ def handleInput(args):
 			_customChanged(function, args[3])
 			return 1
 		return 0
+	if notify == 11 and function == 'MenuModList' and _hasStarter() and _state['known'] is not None:
+		# (another mod's row: what is told below the list)
+		if 0 <= data < len(_modRows()) and data != _state['modRow']:
+			_state['modRow'] = data
+			_draw()
+		return 1
 	if notify != 0: # (NOTIFY_CLICKED; a pull down's or a table's choice needs nothing now)
 		return 0
 	screen = _screen()
+	if _state['asking'] and _state['page'] in ('mods', 'install'):
+		return 1 # (the starter's answer first)
 	if function == 'MenuNew':
 		_state['page'] = 'new'
 	elif function == 'MenuCustom':
@@ -1226,26 +1401,32 @@ def handleInput(args):
 		return 1
 	elif function == 'MenuMulti':
 		_state['page'] = 'multi'
-	elif function in ('MenuMods', 'MenuTabLoad'):
-		_state['page'] = 'mods'
+	elif function in ('MenuMods', 'MenuTabLoad', 'MenuTabInstall'):
+		_state['page'] = function == 'MenuTabInstall' and 'install' or 'mods'
 		_state['message'] = u''
-	elif function == 'MenuTabInstall':
-		_state['page'] = 'install'
-		_state['message'] = u''
+		_askMods()
 	elif function == 'MenuInstallGo':
 		for i, m in enumerate(_state['installable']):
 			if screen.isRowSelected('MenuInstallList', i):
 				_state['message'] = u'Installing %s ...' % m[1]
-				_state['choice'] = ('install', m[0].encode('utf-8'))
+				_ask(_installed, u'install', m[0])
 				_draw()
 		return 1
 	elif function == 'MenuInstallZip':
 		_state['message'] = u'Choose a mod\'s zip ...'
-		_state['choice'] = ('installzip',)
+		_ask(_installed, u'installzip')
+		_draw()
+		return 1
+	elif function == 'MenuModRight': # (its number apart)
+		m = _modRows()[_state['modRow']]
+		folder, yes = m['may'][args[3]]
+		_state['message'] = yes and u'It may save there no more from the next start of the mod.' or u''
+		_ask(_permission, yes and u'forbid' or u'allow', m['name'], folder)
 		_draw()
 		return 1
 	elif function == 'MenuModGo':
-		for i, (folder, note) in enumerate(_state['mods']):
+		mods = _hasStarter() and [(m['name'], m['note'].replace('g', '')) for m in _modRows()] or _state['mods']
+		for i, (folder, note) in enumerate(mods):
 			if screen.isRowSelected('MenuModList', i):
 				if note == '32' and _state['warned'] != folder:
 					# (once: it plays on the game's own core, which its XML may not fit)
@@ -1254,7 +1435,7 @@ def handleInput(args):
 						u'Load a Mod again to play it.') % _modName(folder)
 					_draw()
 					return 1
-				_state['choice'] = ('mod', folder)
+				_state['choice'] = ('mod', _u(folder).encode('utf-8'))
 		return 1
 	elif function in ('MenuHostNew', 'MenuHostLoad'):
 		_state['humans'] = screen.getPullDownData('MenuHumans', screen.getSelectedPullDownID('MenuHumans'))

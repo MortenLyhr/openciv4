@@ -420,6 +420,18 @@ namespace oc4::host
 			if (Starter* starter = Starter::get())
 				starter->askFolder(folder);
 		});
+		// (what only the starter can do for the menu, such as installing a mod: asked without waiting, for
+		// the player may have to answer or a download to end; the answer is None until it is there)
+		host.def("has_starter", [] { return Starter::get() != nullptr; });
+		host.def("ask_starter", [](const std::vector<std::string>& parts) {
+			if (Starter* starter = Starter::get())
+				starter->askMeanwhile(parts);
+		});
+		host.def("starter_answer", []() -> py::object {
+			Starter* starter = Starter::get();
+			const std::optional<std::string> answer = starter ? starter->answered() : std::nullopt;
+			return answer ? py::object(py::bytes(*answer)) : py::object(py::none());
+		});
 		// (Tailscale's sign-in page, in the player's browser)
 		host.def("open_page", [](const std::string& address) { render::MapWindow::openPage(address); });
 		host.def("has_tailscale", [] { return TailLink::present(); });
@@ -1039,22 +1051,20 @@ if _walls:
 
 	bool Screens::startMenu(int width, int height, const std::string& title, const std::vector<std::string>& mapScripts,
 		const std::vector<std::pair<std::filesystem::path, std::string>>& saveFolders, const std::vector<std::string>& mods,
-		const std::string& message, const std::string& page, const std::vector<std::string>& installable)
+		const std::string& message, const std::string& page)
 	{
 		try
 		{
 			py::module_::import("oc4screens").attr("setResolution")(width, height);
 			py::module_ menu = py::module_::import("oc4menu");
-			py::list maps, folders, others, installs;
+			py::list maps, folders, others;
 			for (const std::string& m : mapScripts)
 				maps.append(py::bytes(m));
 			for (const auto& [folder, label] : saveFolders)
 				folders.append(py::make_tuple(py::bytes(utf8Path(folder)), py::bytes(label)));
 			for (const std::string& m : mods)
 				others.append(py::bytes(m));
-			for (const std::string& m : installable)
-				installs.append(py::bytes(m));
-			menu.attr("show")(py::bytes(title), maps, folders, py::bytes(message), py::bytes(page), others, installs);
+			menu.attr("show")(py::bytes(title), maps, folders, py::bytes(message), py::bytes(page), others);
 			m_mainId = menu.attr("MENU").cast<int>();
 			m_active = m_menu = true;
 			m_laidOut = m_seenSize = { width, height };
@@ -1151,13 +1161,6 @@ if _walls:
 			{
 				choice.kind = MenuChoice::Kind::Mod;
 				choice.mod = t[1].cast<std::string>();
-			}
-			else if (kind == "installzip")
-				choice.kind = MenuChoice::Kind::InstallZip;
-			else if (kind == "install")
-			{
-				choice.kind = MenuChoice::Kind::Install;
-				choice.install = t[1].cast<std::string>();
 			}
 			else if (kind == "join")
 			{

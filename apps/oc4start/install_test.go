@@ -14,6 +14,9 @@ import (
 // (the test program stands in for this one when it is started as the unpacker)
 func TestMain(m *testing.M) {
 	if len(os.Args) == 4 && os.Args[1] == "unpack" {
+		if os.Args[3] == "breakout" {
+			os.Exit(breakOut(os.Args[2]))
+		}
 		os.Exit(unpack(os.Args[2], os.Args[3]))
 	}
 	os.Exit(m.Run())
@@ -106,7 +109,7 @@ func TestInstall(t *testing.T) {
 	// Again, over one that was played with: its settings stay, its other files do not.
 	os.WriteFile(filepath.Join(mods, "One", "UserSettings", "o.ini"), []byte("mine"), 0o644)
 	os.WriteFile(filepath.Join(mods, "One", "Assets", "evil.py"), []byte("x"), 0o644)
-	if page := s.modsPage(); !strings.Contains(page, "m\x1fMods\\One\\\x1fchanged\x1f1\x1f1\x1f127.0.0.1") || !strings.Contains(page, "i\x1fOne 1\x1fOne 1\x1f127.0.0.1\x1fready") || !strings.Contains(page, "i\x1fBoth\x1fBoth 1 + 1\x1f127.0.0.1, 127.0.0.1\x1finstalled") {
+	if page := s.modsPage(); !strings.Contains(page, "m\x1fMods\\One\\\x1fchanged\x1f1\x1f\x1f1\x1f127.0.0.1") || !strings.Contains(page, "i\x1fOne 1\x1fOne 1\x1f127.0.0.1\x1fready") || !strings.Contains(page, "i\x1fBoth\x1fBoth 1 + 1\x1f127.0.0.1, 127.0.0.1\x1finstalled") {
 		t.Errorf("%q", page)
 	}
 	got("install\tOne 1", "yes ")
