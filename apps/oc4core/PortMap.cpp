@@ -179,6 +179,21 @@ namespace oc4::host
 		}
 	}
 
+	bool PortMap::asked(bool option)
+	{
+		const char* v = std::getenv("OC4_UPNP");
+		return option || std::getenv("OC4_UPNP_LOCATION") || (v && std::string_view(v) == "1");
+	}
+
+	PortMap::Result PortMap::leftAlone()
+	{
+		startSockets();
+		Result r;
+		r.why = Why::NotAsked;
+		r.localAddress = ownAddress();
+		return r;
+	}
+
 	PortMap::Result PortMap::open(uint16_t port)
 	{
 		close();
@@ -259,6 +274,16 @@ namespace oc4::host
 		{
 			t.headline = french ? "Ta box est elle-même derrière un autre réseau" : "Your router is itself behind another network";
 			t.lines.push_back(french ? "Depuis Internet, les autres ne pourront sans doute pas te rejoindre." : "From the Internet, the others will probably not reach you.");
+		}
+		else if (way.why == PortMap::Why::NotAsked)
+		{
+			t.address = local;
+			t.headline = local.empty() ? (french ? "En attente des autres joueurs" : "Waiting for the other players")
+									   : (french ? "Donne cette adresse aux joueurs de ton réseau" : "Give this address to the players on your network");
+			if (!local.empty())
+				t.lines.push_back(french ? "Elle est déjà copiée : colle-la dans un message pour eux." : "It is copied already: paste it in a message to them.");
+			t.lines.push_back(french ? "Par Internet, passez par un réseau privé comme Tailscale." : "Over the Internet, use a private network such as Tailscale.");
+			return t;
 		}
 		else if (way.why == PortMap::Why::NoRouter)
 			t.headline = french ? "Ta box n'ouvre pas le passage toute seule" : "Your router does not open the way in by itself";

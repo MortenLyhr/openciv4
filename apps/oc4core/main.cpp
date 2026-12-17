@@ -8,7 +8,7 @@
 //           [--profile] [--profile-out <stacks.folded>] [--rand-log] [--exec <script.py>] [--exec-first <script.py>]
 //           [--menu | --view | --play [--screenshot <file.png>] [--view-size WxH] [--ui-scale PERCENT] [--show-fps] [--wasd-pan] [--auto-end-turn] [--no-edge-scroll] [--look X,Y[,distance in plots]] [--keys <window keys>]
 //            [--view-seconds S]]
-//           [--host PORT [--humans N] | --join HOST:PORT]
+//           [--host PORT [--humans N] [--open-router] | --join HOST:PORT]
 //
 // A new game's setup beyond the world: --option turns a game option on (=0: off; else the
 // XML's default), --victories the only victory conditions (else all), --map-option sets the
@@ -163,6 +163,7 @@ namespace
 		host::NewGameSettings game;
 		// Multiplayer: host on this port, for this many humans in all; or join a host ("name:port").
 		int hostPort = 0;
+		bool openRouter = false; // hosting: the home router asked (UPnP) to let the Internet in
 		int humans = 2;
 		std::string join;
 		int seat = -1; // (joining: the seat this player had in the game before, to get it again)
@@ -288,6 +289,8 @@ namespace
 				o.load = next();
 			else if (a == L"--host")
 				o.hostPort = std::stoi(next().wstring());
+			else if (a == L"--open-router")
+				o.openRouter = true;
 			else if (a == L"--humans")
 				o.humans = std::max(2, std::stoi(next().wstring()));
 			else if (a == L"--join")
@@ -2144,8 +2147,6 @@ namespace
 			if (opt.uiScale >= 0)
 				utility.forceUiScale(opt.uiScale);
 			window.setUiScale(utility.uiScale());
-			window.setAntiAliasing(utility.antiAliasing());
-			window.setEffects(utility.effects());
 			if (!m_screens.startMenu(int(window.width()), int(window.height()), title, {}, {}, {}, {}, "wait"))
 				throw std::runtime_error("the waiting room did not start");
 		}
@@ -2771,9 +2772,9 @@ int wmain(int argc, wchar_t** argv)
 				static host::PortMap wayIn;
 				host::PortMap::Result way;
 				{
-					if (room)
+					if (room && host::PortMap::asked(opt.openRouter))
 						room->set("host", french ? "Ouverture du passage dans ta box…" : "Asking your router to open the way in…");
-					auto asked = std::async(std::launch::async, [&] { return wayIn.open(static_cast<uint16_t>(played.hostPort)); });
+					auto asked = std::async(std::launch::async, [&] { return host::PortMap::asked(opt.openRouter) ? wayIn.open(static_cast<uint16_t>(played.hostPort)) : host::PortMap::leftAlone(); });
 					while (room && !gaveUp && asked.wait_for(std::chrono::milliseconds(16)) != std::future_status::ready)
 						gaveUp = !room->frame();
 					way = asked.get();
@@ -2783,7 +2784,7 @@ int wmain(int argc, wchar_t** argv)
 				for (const std::string& line : said.lines)
 					std::printf("  multiplayer: %s\n", line.c_str());
 				std::fflush(stdout);
-				if (room && !said.address.empty())
+				if (room && !said.address.empty() && opt.screenshot.empty())
 					render::MapWindow::copyText(said.address);
 				if (!gaveUp)
 					try

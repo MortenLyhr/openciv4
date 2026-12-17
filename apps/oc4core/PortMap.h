@@ -18,6 +18,7 @@ namespace oc4::host
 		enum class Why : uint8_t
 		{
 			Mapped,    // the port is open
+			NotAsked,  // the router was left alone (the player did not ask for it)
 			NoRouter,  // no router answered the search (none, or UPnP turned off in it)
 			NoService, // the router's description has no WAN connection service, or could not be read
 			Refused,   // the router said no (detail: its error)
@@ -37,6 +38,11 @@ namespace oc4::host
 		PortMap& operator=(const PortMap&) = delete;
 		~PortMap() { close(); }
 
+		// Only when the player asked for it (--open-router, or OC4_UPNP=1): a port opened lets in
+		// anyone on the Internet, not only friends, and nothing the game sends is encrypted.
+		static bool asked(bool option);
+		// The answer without asking the router: this computer's address on its own network.
+		static Result leftAlone();
 		// Takes up to about six seconds. (OC4_UPNP_LOCATION: a description's URL to use without
 		// the search, for tests.)
 		Result open(uint16_t port);
