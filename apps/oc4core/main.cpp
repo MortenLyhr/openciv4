@@ -3569,7 +3569,9 @@ int wmain(int argc, wchar_t** argv)
 						if (choice->kind == host::MenuChoice::Kind::Install || choice->kind == host::MenuChoice::Kind::InstallZip)
 						{
 							mods::InstallResult r;
-							if (choice->kind == host::MenuChoice::Kind::Install)
+							if (host::Starter::get()) // (no network, and the mods' folder is read only)
+								r.message = "This game is locked in and cannot install mods: start OpenCiv4 without the starter for that.";
+							else if (choice->kind == host::MenuChoice::Kind::Install)
 								r = installMod(choice->install);
 							else if (const std::optional<fs::path> zip = menuWindow->pickFile("Mod archives", "zip"))
 								r = installModZip(*zip);
@@ -3837,8 +3839,9 @@ int wmain(int argc, wchar_t** argv)
 				// (a multiplayer game's connections are the program's: it starts again for the next)
 				if (played.hostPort > 0 || !played.join.empty())
 				{
-					g_relaunch = next.menu ? std::vector<std::wstring>{ L"--menu", L"--menu-page", fs::path(next.menuPage).wstring() }
-										   : std::vector<std::wstring>{ L"--play", L"--load", next.load.wstring() };
+					g_relaunch = next.menu ? std::vector<std::wstring>{ L"--menu" } : std::vector<std::wstring>{ L"--play", L"--load", next.load.wstring() };
+					if (next.menu && !next.menuPage.empty())
+						g_relaunch->insert(g_relaunch->end(), { L"--menu-page", fs::path(next.menuPage).wstring() });
 					break;
 				}
 				// The game over, the next in this window: the main menu (on its load page) or a save.

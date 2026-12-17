@@ -63,6 +63,7 @@ func startGame(may allowed, args []string, files []*os.File) (*child, error) {
 	for _, p := range append(gameLibraries(may.program), may.read[2]) {
 		rule("(allow file-map-executable (subpath @))", p)
 	}
+	rule("(allow file-map-executable (subpath @))", may.core) // (a mod's own game core)
 	rule("(allow process-exec (literal @))", may.program)
 	for _, p := range may.write {
 		rule("(allow file-read* file-write* (subpath @))", p)

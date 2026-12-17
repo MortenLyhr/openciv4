@@ -31,6 +31,7 @@ type allowed struct {
 	write     []string
 	neverIn   []string // not to be written, though inside a folder of `write`
 	granted   []string // folders the player allowed for this game only
+	core      string   // where a mod's own game core is, if it has one
 	documents string
 }
 
@@ -187,7 +188,7 @@ func (s *starter) original() string {
 func (s *starter) allow(args []string) (allowed, error) {
 	a := allowed{program: s.game, documents: s.documents}
 	own, original := s.own(), s.original()
-	for _, d := range []string{filepath.Join(own, "Saves"), filepath.Join(own, "Mods"), filepath.Join(original, "Saves")} {
+	for _, d := range []string{filepath.Join(own, "Saves"), filepath.Join(own, "Mods"), filepath.Join(original, "Saves"), filepath.Join(original, "Replays")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			return a, err
 		}
@@ -199,12 +200,13 @@ func (s *starter) allow(args []string) (allowed, error) {
 	}
 	a.read = append([]string{filepath.Dir(s.game), s.civ4, s.python, original}, s.tools...)
 	a.read = append(a.read, gameLibraries(s.game)...)
-	a.write = append([]string{own, filepath.Join(original, "Saves")}, s.toolsW...)
+	a.write = append([]string{own, filepath.Join(original, "Saves"), filepath.Join(original, "Replays")}, s.toolsW...)
 	a.neverIn = []string{known, filepath.Join(own, "Mods")}
 	s.mod = ""
 	if mod := valueOf(args, "--mod"); mod != "" {
 		s.mod = s.modFolder(mod)
 		a.read = append(a.read, s.mod)
+		a.core = filepath.Join(s.mod, "Assets")
 	}
 	for _, a := range args {
 		if a == "--menu" {
