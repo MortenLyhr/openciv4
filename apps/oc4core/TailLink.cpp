@@ -3,6 +3,7 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -153,7 +154,7 @@ namespace oc4::host
 		{
 			for (size_t at = 0; at < answer.size();)
 			{
-				const size_t end = std::min(answer.find('\n', at), answer.size());
+				const size_t end = (std::min)(answer.find('\n', at), answer.size());
 				const std::string_view l(answer.data() + at, end - at);
 				if (l.starts_with(key + " "))
 					return std::string(l.substr(key.size() + 1));

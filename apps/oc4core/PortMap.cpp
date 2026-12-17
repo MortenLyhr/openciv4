@@ -148,13 +148,13 @@ namespace oc4::host
 			const SOCKET s = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 			if (s == INVALID_SOCKET)
 				return out;
-			sockaddr_in far{}, mine{};
-			far.sin_family = AF_INET;
-			far.sin_port = htons(9);
-			inet_pton(AF_INET, "192.0.2.1", &far.sin_addr);
+			sockaddr_in outside{}, mine{};
+			outside.sin_family = AF_INET;
+			outside.sin_port = htons(9);
+			inet_pton(AF_INET, "192.0.2.1", &outside.sin_addr);
 			socklen_t length = sizeof(mine);
 			char text[64] = "";
-			if (::connect(s, reinterpret_cast<const sockaddr*>(&far), sizeof(far)) == 0 && getsockname(s, reinterpret_cast<sockaddr*>(&mine), &length) == 0 &&
+			if (::connect(s, reinterpret_cast<const sockaddr*>(&outside), sizeof(outside)) == 0 && getsockname(s, reinterpret_cast<sockaddr*>(&mine), &length) == 0 &&
 				inet_ntop(AF_INET, &mine.sin_addr, text, sizeof(text)))
 				out = text;
 			closesocket(s);
