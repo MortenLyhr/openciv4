@@ -291,6 +291,23 @@ target = Base Mod
 		check(!fs::exists(mods / "Bug + Bull" / "Bug.ini") && fs::exists(mods / "Bug + Bull" / "Bug + Bull.ini"), "its own ini, not Bug's");
 		check(isInstalled(all[2], mods), "Bug + Bull installed"); check(fs::exists(mods / "Bug" / "Assets" / "bug.py"), "and the separate folders stay");
 
+		// installed again (a newer core, or over a broken copy): the player's settings stay, the rest is put back
+		check(readFile(mods / "Bug + Bull" / "UserSettings" / "a.ini") == "a", "the settings it comes with, at first");
+		for (const char* mod : { "Bug", "Bug + Bull" })
+		{
+			const ModEntry& again = all[mod == std::string("Bug") ? 0 : 2];
+			const fs::path folder = mods / mod;
+			writeFile(folder / "UserSettings" / "a.ini", "mine");
+			writeFile(folder / "UserSettings" / "own" / "b.txt", "my own");
+			writeFile(folder / "Assets" / "bug.py", "old");
+			check(install(again, all, mods, fetch).ok, "installed again");
+			check(readFile(folder / "UserSettings" / "a.ini") == "mine", "the player's settings stay");
+			check(readFile(folder / "UserSettings" / "own" / "b.txt") == "my own", "and what the mod wrote there");
+			check(readFile(folder / "Assets" / "bug.py") == "bug", "the mod's other files are put back");
+		}
+		fs::remove(mods / "Bug + Bull" / "UserSettings" / "a.ini");
+		check(install(all[2], all, mods, fetch).ok && readFile(mods / "Bug + Bull" / "UserSettings" / "a.ini") == "mine", "a settings file that is gone comes back (as Bug has it)");
+
 		ModEntry summed = all[0];
 		check(!install(summed, all, root / "Other", fetch, root / "bull.zip").ok, "a zip that is not the listed file refused");
 
