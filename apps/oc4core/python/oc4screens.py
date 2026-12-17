@@ -35,6 +35,8 @@ _citySelection = [()]   # the cities a table's rows selected last
 _drop = [None, 0]       # the pull down whose list is open (file id, name), and how far that list is scrolled
 _areas = []             # what scrolls under the mouse, back to front: (x0, y0, x1, y1, file id, name, step, down, sideways)
 _bars = {}              # the scroll bars: (file id, name, part) -> (x0, y0, x1, y1, a line's step)
+_windows = {}           # the windows that can be dragged: (file id, key) -> [rectangle, smallest size, what to call]
+_dragged = [None]       # (the drag under way: rectangle at its start, where it was pressed)
 _sliders = {}           # the sliders: (file id, name) -> (x0, y0, x1, y1)
 _dropRects = {}         # where each pull down is: (file id, name) -> (x0, y0, x1, y1)
 _editFocus = [None]     # the edit box typed into: (file id, name), or None
@@ -117,7 +119,7 @@ def _int(value, default=-1):
 
 
 class _Widget(object):
-	__slots__ = ('name', 'freshRow', 'kind', 'parent', 'mode', 'x', 'y', 'z', 'w', 'h', 'style', 'pstyle', 'text', 'help', 'tex', 'tex2',
+	__slots__ = ('name', 'freshRow', 'reveal', 'kind', 'parent', 'mode', 'x', 'y', 'z', 'w', 'h', 'style', 'pstyle', 'text', 'help', 'tex', 'tex2',
 		'wt', 'd1', 'd2', 'opt', 'flags', 'font', 'shown', 'enabled', 'state', 'hittest', 'seq',
 		'vertical', 'scroll', 'clipRect', 'children', 'sideways',
 		'bars', 'lists', 'columns', 'rows', 'headers', 'iconw', 'iconh', 'items', 'selected', 'color', 'size', 'defw', 'defh', 'points',
@@ -162,6 +164,7 @@ class _Widget(object):
 		self.lists = None      # multi lists: [[(texture, wt, d1, d2, option, disabledTexture), ...], ...]
 		self.columns = None    # tables: [[header, width, right], ...]
 		self.grid = False      # ... drawn with the theme's grid (bDrawGrid)
+		self.reveal = False
 		self.freshRow = False  # a table nothing was appended to yet: its first row is there
 		self.rows = None       # tables: [{column: (text, icon, wt, d1, d2, justify)}, ...]
 		self.headers = True
@@ -200,6 +203,7 @@ class _Screen(object):
 		self.helpText = u''
 		self.minimap = None
 		self.mm = None         # its own minimap's layers (not the main interface's): see _Minimap
+		self.covered = 0       # the place of the last widget made that is not a label (toTop)
 		self.mmSeq = 0         # its own minimap's place among its widgets (initMinimap, bringMinimapToFront)
 		self.hideLists = {}
 		self.endTurn = None    # (text, shown)
@@ -215,41 +219,41 @@ class _Screen(object):
 			# headings, the foreign advisor's leader buttons)
 			self.seq += 1
 			name = '\x01%d' % self.seq
-		old = self.widgets.get(name)
-		place = None
-		if old is not None:
-			# (made again under its name: it keeps its place among the others, before and after
-			# it, as the engine changes a widget it has; the tech screen's title, a label kept
-			# as it is, stays over its top bar, a panel made again)
-			siblings = self.widgets[old.parent].children if old.parent in self.widgets else self.order
-			place = (old.seq, old.parent, siblings.index(name) if name in siblings else None)
-			self.remove(name)
+		# (made again under its name it comes after all the others, over them, and last in its panel, as
+		# one made for the first time: seen in Wine for fourteen kinds of widget and for those
+		# attached in a panel, testgames/shots/adv-select)
+		self.remove(name)
 		w = _Widget(name, kind)
-		if place is None:
-			self.seq += 1
-			w.seq = self.seq
-		else:
-			w.seq = place[0]
+		self.seq += 1
+		w.seq = self.seq
+		if kind not in ('label', 'text'):
+			self.covered = self.seq
 		parent = _str(parent) if parent else None
 		if parent in (None, '', 'Background') or parent not in self.widgets:
 			w.parent = None
-			if place is not None and place[1] is None and place[2] is not None:
-				self.order.insert(place[2], name)
-			else:
-				self.order.append(name)
+			self.order.append(name)
 			if mode == 'flow':
 				mode = 'abs'
 		else:
 			w.parent = parent
-			children = self.widgets[parent].children
-			if place is not None and place[1] == parent and place[2] is not None:
-				children.insert(place[2], name)
-			else:
-				children.append(name)
+			self.widgets[parent].children.append(name)
 		w.mode = mode
 		self.widgets[name] = w
 		_changed()
 		return w
+
+	def toTop(self, w):
+		"""A label set again comes over the others too; moved only when something else than a label
+		was made since, as the main interface sets its labels again all the time."""
+		if w.seq > self.covered:
+			return
+		among = self.widgets[w.parent].children if w.parent in self.widgets else self.order
+		if w.name in among:
+			among.remove(w.name)
+			among.append(w.name)
+		self.seq += 1
+		w.seq = self.seq
+		_changed()
 
 	def remove(self, name):
 		w = self.widgets.pop(name, None)
@@ -943,6 +947,8 @@ class CyGInterfaceScreen(object):
 	def _label(self, kind, szName, szAttachTo, szText, uiFlags, fX, fY, fZ, eFont, eType, iData1, iData2, mode):
 		w = self._s.get(szName)
 		text, flags, font = _text(szText), _int(uiFlags, _FONT_LEFT), _int(eFont, 1)
+		if kind == 'label':
+			font = 1 # (in the theme's size 2 whatever font it names: each of the five tried in Wine)
 		if w is not None and w.kind == kind and (w.parent or None) == (_str(szAttachTo) if szAttachTo and _str(szAttachTo) in self._s.widgets else None):
 			# (the same label again, as updates do every frame: only what changed)
 			new = (text, flags, int(fX), int(fY), float(fZ), font, _int(eType), _int(iData1), _int(iData2))
@@ -950,6 +956,7 @@ class CyGInterfaceScreen(object):
 				w.text, w.flags, w.x, w.y, w.z, w.font, w.wt, w.d1, w.d2 = new
 				_changed()
 			w.mode = mode if w.parent else 'abs'
+			self._s.toTop(w)
 			# (set again it is shown again: the interface hides its labels, then sets the ones it wants)
 			if not w.shown:
 				w.shown = True
@@ -1040,13 +1047,13 @@ class CyGInterfaceScreen(object):
 	def addStackedBarGFC(self, szName, iX, iY, iWidth, iHeight, iNumBars, eWidgetType=-1, iData1=-1, iData2=-1):
 		w = self._s.add(szName, 'bar')
 		w.x, w.y, w.w, w.h = int(iX), int(iY), int(iWidth), int(iHeight)
-		w.bars = [[0.0, (0.5, 0.5, 0.5, 1.0)] for _ in range(max(1, int(iNumBars)))]
+		w.bars = [[0.0, _NO_COLOUR] for _ in range(max(1, int(iNumBars)))]
 		w.wt, w.d1, w.d2 = _int(eWidgetType), _int(iData1), _int(iData2)
 
 	def addStackedBarGFCAt(self, szName, szAttachTo, iX, iY, iWidth, iHeight, iNumBars, eWidgetType=-1, iData1=-1, iData2=-1):
 		w = self._s.add(szName, 'bar', szAttachTo, 'rel')
 		w.x, w.y, w.w, w.h = int(iX), int(iY), int(iWidth), int(iHeight)
-		w.bars = [[0.0, (0.5, 0.5, 0.5, 1.0)] for _ in range(max(1, int(iNumBars)))]
+		w.bars = [[0.0, _NO_COLOUR] for _ in range(max(1, int(iNumBars)))]
 		w.wt, w.d1, w.d2 = _int(eWidgetType), _int(iData1), _int(iData2)
 
 	def _bar(self, szName, iBar):
@@ -1125,7 +1132,13 @@ class CyGInterfaceScreen(object):
 		except (AttributeError, IndexError, TypeError):
 			pass
 
-	def selectMultiList(self, szName, iListID): pass
+	def selectMultiList(self, szName, iListID):
+		"""The list is scrolled so that its part iListID comes first (the city screen's units,
+		buildings and wonders by its three tabs: seen in Wine, testgames/shots/adv-select)."""
+		w = self._s.get(szName)
+		if w is not None and w.lists is not None:
+			w.selected, w.reveal = int(iListID), True
+			_changed()
 
 	def enableMultiListPulse(self, szName, bEnable, listId, iIndexId):
 		"""The button glows on and off (the main interface's: the action recommended for the unit
@@ -1261,6 +1274,7 @@ class CyGInterfaceScreen(object):
 			picked = set(w.picked)
 			if bSelected:
 				picked.add(int(iRow))
+				_set(w, 'selected', int(iRow)) # (the row a Shift click starts from: seen in Wine, the advisor drawn anew)
 			else:
 				picked.discard(int(iRow))
 			_set(w, 'picked', frozenset(picked))
@@ -1309,6 +1323,7 @@ class CyGInterfaceScreen(object):
 		w = self._s.get(szName)
 		if w is not None:
 			_set(w, 'selected', int(iIndex))
+			w.reveal = True
 
 	def clearListBoxGFC(self, szName):
 		w = self._s.get(szName)
@@ -1544,6 +1559,7 @@ def _color(eColor, fAlpha):
 # -------------------------------------------------------------------- the host's side
 
 _TEXT_ROOM = 2    # round a text one clicks (setText): GFC_Control_LabelButton_Style's Size_BorderMargin
+_NO_COLOUR = (0.0, 0.0, 0.0, 0.04) # (a stacked bar's part no colour was set for: hardly seen in Wine)
 _TEXT_HEIGHT = {0: 22, 1: 18, 2: 16, 3: 18, 4: 18}  # by FontTypes (TITLE, GAME, SMALL, MENU, MENU_HIGHLIGHT)
 
 
@@ -1574,7 +1590,9 @@ def version():
 _CELL_WRAP = 1 << 5 # (a cell's flag of the host's own: its text wrapped at its width, not cut)
 _LIST_ROW = 20   # a step of the wheel in what scrolls by pixels
 _LIST_GAP = 2    # between a multi list's buttons, across and down (the original's)
-_DROP_ROW = 22   # a row of a pull down's open list
+# A row of a pull down's open list, the room round its rows (ComboLook, src/render/Controls.h: the theme's
+# measures, as in Wine; the list 1 under the box), and what a row has beside its text.
+_DROP_ROW, _DROP_EDGE, _DROP_ROOM = 26, 6, 22
 _DROP_BAR = 18   # its scroll bar's width (the combo box's: a 7 wide rail in the middle)
 _heights = {}    # (text, width, font) -> how high it is
 _tableRows = {}  # a table style -> (least row height, room above, room below a cell's content, header height, its border's room: left, top, right, bottom), the theme's
@@ -1743,7 +1761,7 @@ def _size(s, w):
 	if w.mode == 'full':
 		return _resolution[0], _resolution[1]
 	if w.kind in ('label', 'text'):
-		# (a text, setText, is in the theme's size 3 whatever font it names; a label in its own;
+		# (a text, setText, is in the theme's size 3 whatever font it names; a label in 2;
 		# one of spaces as wide as they are: the foreign advisor's "   " before a leader)
 		width = _textWidth(w.text, 3 if w.kind == 'text' else w.font)
 		if not width and w.text and not w.text.strip():
@@ -1902,12 +1920,19 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 			high = height if flow[2] else high
 		if w.kind == 'checkbox' and not w.tex:
 			width, height = room, _cell(w, width, height)[1]
+		if w.kind == 'label' and not flow[2] and flow[-1] == 'label':
+			x -= 4 # (two labels side by side have nothing between: Wine, testgames/shots/adv-select)
+		elif w.kind == 'imagebutton' and flow[2] and flow[3] > room:
+			x += (flow[3] - room) / 2 # (in the middle of a vertical panel: the same)
 		x, y = x + (room - width) / 2, y + (high - height + (6 if w.kind == 'text' and not flow[2] else 2 if w.kind == 'label' and not flow[2] else 0)) / 2
 		if flow[2]:
 			flow[1] += high
 		else:
 			# (a label 4 before the next: the Civilopedia's "or" between two buttons, seen in Wine)
-			flow[0] += room + (4 if w.kind == 'label' and w.text.strip() else 0)
+			gap = 4 if w.kind == 'label' and w.text.strip() else 0
+			flow[0] = flow[0] + room + gap - (4 if w.kind == 'label' and flow[-1] == 'label' else 0)
+			if len(flow) > 7:
+				flow[7] = 'label' if gap else ''
 	# (a text attached at a place in its parent, setTextAt, starts there whatever its justification:
 	# AND2's civics screen puts its centred headings and strategy lines where their left is meant)
 	if w.kind in ('label', 'text', 'endturn') and not (w.kind == 'text' and w.mode == 'rel'):
@@ -1958,6 +1983,11 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 		if height:
 			box = _clipTo(clip, (x, y, x + width, y + height))
 			w.extent = row * ph
+			if w.reveal:
+				first = [p[4] for p in placed if p[0] == w.selected]
+				if first:
+					w.offset = max(0, min(first[0], w.extent - height))
+				w.reveal = False
 			# (a row a notch of the wheel)
 			_scrolls(w, x, y, x + width, y + height, s.id, max(1, ph / 3), out)
 			top = y - w.offset
@@ -1980,13 +2010,12 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 		# (its background starts under its headers: the standard table's light top, 32 high, is there in Wine)
 		_tableInner(base, x, y + headerHeight, width, height - headerHeight if height else len(w.rows) * rowHeight, box, style, w, out)
 		top = y
-		# (columns never given a width share what is left: the Civilopedia's "Available To")
-		bare = [c for c in w.columns if c[1] <= 0]
-		if bare and width > 0:
-			share = max(0, width - sum([c[1] for c in w.columns if c[1] > 0])) / len(bare)
-			columns = [c if c[1] > 0 else [c[0], share, c[2]] for c in w.columns]
-		else:
-			columns = w.columns
+		# (a table whose columns were never given a width: they share it, the Civilopedia's "Available
+		# To"; beside columns with one, those without are not seen: BUG's religion advisor, whose
+		# religions not yet founded have none, in Wine)
+		columns = w.columns
+		if width > 0 and not [c for c in columns if c[1] > 0]:
+			columns = [[c[0], width / len(columns), c[2]] for c in columns]
 		if w.headers:
 			cx = x
 			for ci, c in enumerate(columns):
@@ -1997,6 +2026,9 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 				out.append((base + (-100 - ci if w.sort is not None else -1,), 'header', cx, top, cx + c[1], top + headerHeight, box, style, c[0], '', '', 2, (_FONT_RIGHT if c[2] else _FONT_LEFT) | sortFlags,
 					False, True, 0, None, -1, -1, -1, False, w.z, w.seq))
 				cx += c[1]
+			if cx < x + width:
+				# (the header's stone goes on to the table's end)
+				out.append((base + (-99,), 'header', cx, top, x + width, top + headerHeight, box, style, u'', '', '', 2, _FONT_LEFT, False, True, 0, None, -1, -1, -1, False, w.z, w.seq))
 			top += headerHeight
 		body = _clipTo(box, (x, top, x + width, y + height)) if height else box
 		w.extent = len(w.rows) * rowHeight
@@ -2014,7 +2046,7 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 			# rows are in its fainter Multiselect: seen in Wine, the colours from Civ4Theme_Common.thm)
 			current = w.selectable and ri == max(w.selected, 0)
 			lit = current or ri in w.picked
-			out.append((base + (-200 - ri,), 'row', x, cy, x + (sum(c[1] for c in columns) or width), cy + rowHeight, body, style, u'', '', '', 0, ri & 1 | (4 if lit and w.selectable and not current else 0), lit, True, 0, None,
+			out.append((base + (-200 - ri,), 'row', x, cy, x + (sum(c[1] for c in columns) or width), cy + rowHeight, body, style, u'', '', '', 0, ri & 1 | (4 if lit and w.selectable and not current else 0) | (32 if w.selectable is False else 0), lit, True, 0, None,
 				-1, -1, -1, False, w.z, w.seq))
 			cx = x
 			for ci, c in enumerate(columns):
@@ -2062,14 +2094,29 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 				if not height or sum(heights) <= height:
 					break
 		w.extent = sum(heights)
+		if w.reveal and height and 0 <= w.selected < len(heights):
+			# (the row a script selects is scrolled to: the last whole one at the bottom, the rows
+			# still from the top: the Civilopedia's Lighthouse in Wine)
+			above = sum(heights[:w.selected])
+			if above < w.offset:
+				w.offset = above
+			else:
+				first = 0
+				while above + heights[w.selected] - w.offset > height and first < len(heights):
+					first += 1
+					w.offset = max(w.offset, sum(heights[:first]))
+		w.reveal = False
 		_tableInner(base, x, y, width, height or w.extent, box, style, w, out)
 		_scrolls(w, x, y, x + width, y + height if height else y + w.extent, s.id, rowHeight, out)
 		box = _besideBar(w, box, x + width, height)
 		cy = y - w.offset
+		# (its first row has the selected look until another is chosen, unless the script turned
+		# selecting off; 32: then no look for a row under the mouse either: both seen in Wine,
+		# testgames/shots/adv-select)
 		for i, item in enumerate(items):
 			rh = heights[i]
 			if not height or (cy + rh > y and cy < y + height):
-				out.append((base + (-200 - i,), 'row', x, cy, x + width, cy + rh, box, style, u'', '', '', 0, i & 1, w.selected == i and w.selectable is not False, True, 0, None,
+				out.append((base + (-200 - i,), 'row', x, cy, x + width, cy + rh, box, style, u'', '', '', 0, i & 1 | (32 if w.selectable is False else 0), i == max(w.selected, 0) and w.selectable is not False, True, 0, None,
 					-1, -1, -1, False, w.z, w.seq))
 				out.append((base + (i,), 'cell', x, cy, x + width - room, cy + rh, box, style, item[0], '', '', 3, item[4] | (_CELL_WRAP if w.wrap else 0),
 					w.selected == i, True, 0, None, item[1], item[2], item[3], False, w.z, w.seq))
@@ -2113,7 +2160,7 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 		_sliders[(s.id, w.name)] = (x, y, x + width, y + height)
 		span = max(1, w.maximum - w.minimum)
 		at = float(max(w.minimum, min(w.maximum, w.value)) - w.minimum) / span
-		out.append((base + (-1,), 'slider', x, y, x + width, y + height, clip, ('v ' if w.upright else 'h ') + w.fill, u'', '', '', 0, 0, False,
+		out.append((base + (-1,), 'slider', x, y, x + width, y + height, clip, 'drag' if w.fill == 'drag' else ('v ' if w.upright else 'h ') + w.fill, u'', '', '', 0, 0, False,
 			w.enabled, w.hittest, None, w.wt, w.d1, w.d2, w.opt, w.z, w.seq, at, 0.0))
 		return
 	if kind == 'bar':
@@ -2128,9 +2175,10 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 	flags = w.flags
 	if kind == 'text' and w.mode == 'rel':
 		flags = (flags & ~(_FONT_CENTER | _FONT_RIGHT)) | _FONT_LEFT
-	text = w.text
+	text, focused = w.text, False
 	if kind == 'edit' and _editFocus[0] == (s.id, w.name):
 		text = text + u'|' # (the caret: typed into)
+		focused = True
 	title = _title(w)
 	if title:
 		# (a panel's title over its box, at its left, in the theme's normal font: the foreign
@@ -2150,7 +2198,7 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 		# takes no clicks: the espionage advisor's leader names' panels, made after the leaders'
 		# buttons, show nothing in the original, and the buttons are clicked)
 		out.append((base + (-1,), kind, x, y + (title + _untitled(w) if kind == 'panel' else 0), x + width, y + height, clip, w.style if w.style else w.pstyle, text, w.tex, w.tex2, w.font, flags,
-			w.state, w.enabled, w.hittest, color, w.wt, w.d1, w.d2, w.opt, w.z, w.seq) +
+			w.state or focused or (kind == 'dropdown' and _drop[0] == (s.id, w.name)), w.enabled, w.hittest, color, w.wt, w.d1, w.d2, w.opt, w.z, w.seq) +
 			((False, False, True) if w.hoverLight and kind in ('imagebutton', 'checkbox') else ()))
 	if w.children:
 		inner, left, top = clip, x, y
@@ -2178,7 +2226,7 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 					grow[0].grow += free % len(grow)
 		# (a row as high as its panel, inside its margins)
 		childFlow = [left + margins[0], top + head + margins[1], w.vertical, max(0, width - margins[0] - margins[2]), left + margins[0],
-			0 if w.vertical else max(0, height - head - margins[1] - margins[3]), y + height - margins[3] if height else 0]
+			0 if w.vertical else max(0, height - head - margins[1] - margins[3]), y + height - margins[3] if height else 0, '']
 		if w.mode == 'flow':
 			left, top = left + margins[0], top + head
 		for c in w.children:
@@ -2279,17 +2327,17 @@ def _dropList(out):
 		_drop[0] = None
 		return
 	n = len(w.items)
-	below, above = _resolution[1] - r[3] - 12, r[1] - 12
+	below, above = _resolution[1] - r[3] - 2 * _DROP_EDGE - 1, r[1] - 2 * _DROP_EDGE - 1
 	rows = min(n, max(1, max(below, above) // _DROP_ROW))
 	bar = _DROP_BAR if n > rows else 0
 	width = r[2] - r[0]
 	for item in w.items:
-		width = max(width, _textWidth(item[0]) + 24 + bar)
-	height = rows * _DROP_ROW + 8
-	y0 = r[3] if below >= height or below >= above else r[1] - height
+		width = max(width, _textWidth(item[0], 3) + _DROP_ROOM + 2 * _DROP_EDGE + bar)
+	height = rows * _DROP_ROW + 2 * _DROP_EDGE
+	y0 = r[3] + 1 if below >= rows * _DROP_ROW or below >= above else r[1] - 1 - height
 	x0 = max(0, min(r[0], _resolution[0] - width))
-	top = y0 + 4
-	box = (x0, top, x0 + width, top + rows * _DROP_ROW)
+	top = y0 + _DROP_EDGE
+	box = (x0 + _DROP_EDGE, top, x0 + width - _DROP_EDGE, top + rows * _DROP_ROW)
 	_drop[1] = max(0, min(_drop[1], (n - rows) * _DROP_ROW))
 	if n > rows:
 		_areas.append(box + (-1, '', _DROP_ROW, True, False))
@@ -2298,13 +2346,13 @@ def _dropList(out):
 	cy = top - _drop[1]
 	for i, item in enumerate(w.items):
 		if cy + _DROP_ROW > top and cy < box[3]:
-			out.append(((s.id, w.name, i), 'option', x0, cy, x0 + width - bar, cy + _DROP_ROW, box, '__option', item[0], '', '', 2, _FONT_LEFT,
+			out.append(((s.id, w.name, i), 'option', box[0], cy, box[2] - bar, cy + _DROP_ROW, box, '__option', item[0], '', '', 3, _FONT_LEFT,
 				i == w.selected, True, 0, None, -1, -1, -1, False, 0, 0))
 		cy += _DROP_ROW
 	if bar:
 		# (its scroll bar, the combo box's own: inside the list on its right, as the original's)
 		whole = n * _DROP_ROW
-		out.append(((s.id, w.name, -4), 'scrollbar', x0 + width - bar, top, x0 + width, box[3], None, '__combo', u'', '', '', 0, 0, False, True, 0,
+		out.append(((s.id, w.name, -4), 'scrollbar', box[2] - bar, top, box[2], box[3], None, '__combo', u'', '', '', 0, 0, False, True, 0,
 			None, -1, -1, -1, False, 0, 0, float(_drop[1]) / whole, float(rows * _DROP_ROW) / whole))
 
 
@@ -2379,6 +2427,56 @@ def sliderTo(fileId, name, x, y):
 		return None
 	_set(w, 'value', stop)
 	return stop
+
+
+# A window's title bar moves it, its corner grip and its four edges resize it (seen in Wine on
+# BUG's options window, its left, right and bottom edges and its grip, which goes down to about
+# 166 x 110 there). The names: OC4Drag, the sides it moves (m all: the bar), the window's key.
+_EDGE, _GRIP_W, _GRIP_H = 4, 32, 12
+
+def windowDrags(screen, key, x, y, w, h, bar, smallest, call):
+	"""A window's parts to drag, over it: `call` hears its new rectangle, and draws it again."""
+	_windows[(screen._s.id, key)] = [(x, y, w, h), smallest, call]
+	parts = [('m', x, y, w, bar)]
+	if smallest is not None:
+		parts += [('t', x, y, w, _EDGE), ('l', x, y, _EDGE, h), ('r', x + w - _EDGE, y, _EDGE, h), ('b', x, y + h - _EDGE, w, _EDGE),
+			('rb', x + w - _GRIP_W, y + h - _GRIP_H, _GRIP_W, _GRIP_H)]
+	for sides, px, py, pw, ph in parts:
+		name = 'OC4Drag_%s_%s' % (sides, key)
+		screen.addSlider(name, px, py, pw, ph, 0, 0, 1)
+		screen.setSliderFill(name, 'drag')
+
+
+def windowDrag(fileId, name, x, y, held):
+	"""A window's bar or edge pressed (not held) or dragged to a place."""
+	sides, key = _str(name).split('_', 2)[1:]
+	window = _windows.get((int(fileId), key))
+	if window is None:
+		return
+	if not held:
+		_dragged[0] = (window[0], int(x), int(y))
+		return
+	if _dragged[0] is None:
+		return
+	(x0, y0, w, h), px, py = _dragged[0]
+	dx, dy = int(x) - px, int(y) - py
+	if sides == 'm':
+		x0, y0 = x0 + dx, y0 + dy
+	else:
+		least = window[1]
+		if 'r' in sides:
+			w = max(least[0], w + dx)
+		if 'b' in sides:
+			h = max(least[1], h + dy)
+		if 'l' in sides:
+			dx = min(dx, w - least[0])
+			x0, w = x0 + dx, w - dx
+		if 't' in sides:
+			dy = min(dy, h - least[1])
+			y0, h = y0 + dy, h - dy
+	if (x0, y0, w, h) != window[0]:
+		window[0] = (x0, y0, w, h)
+		window[2]((x0, y0, w, h))
 
 
 def scrollBar(fileId, name, part, to, step):
@@ -2944,8 +3042,8 @@ class CyInterface(object):
 	# host's, which the DLL's clicks on it go by).
 	def getPlotListOffset(self): return oc4host.ui_plot_list_offset()
 
-	def getCityTabSelectionRow(self): return getattr(self.__class__, '_cityTab', 0)
-	def setCityTabSelectionRow(self, eIndex): self.__class__._cityTab = int(eIndex)
+	def getCityTabSelectionRow(self): return oc4host.ui_city_tab()
+	def setCityTabSelectionRow(self, eIndex): oc4host.ui_set_city_tab(int(eIndex))
 
 	def getHelpString(self): return oc4host.ui_help_string()
 	# (the original measures untagged text at the size setText draws it, whatever its FontTypes:

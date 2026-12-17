@@ -129,17 +129,8 @@ namespace oc4::render
 				l.image = m_theme.glow(l.image, { 0, 0.31f, 1 });
 			if (const Theme::Panel* p = m_theme.panel("PANEL_STYLE_HUD_HELP"))
 				m_hudHelp = p->inner;
-			constexpr std::string_view combo = "GFC_Control_StandardComboBox_Style", button = "SF_CtrlTheme_Civ4_Control_ComboBox_Standard_PopupButton_Style";
-			m_comboBox = { m_theme.skin(combo, "GFC_CtrlTheme_Bitmap_Control_ComboBox_Skin_ViewItem_Default"),
-				m_theme.skin(combo, "GFC_CtrlTheme_Bitmap_Control_ComboBox_Skin_ViewItem_Rollover") };
-			m_comboButton = { m_theme.skin(button, "GFC_CtrlTheme_Bitmap_Control_Button_Skin_Default"),
-				m_theme.skin(button, "GFC_CtrlTheme_Bitmap_Control_Button_Skin_Rollover") };
-			m_dropInner = m_theme.skin("SF_CtrlTheme_Civ4_Control_ComboBox_Standard_PopupBoxTable_Style", "GFC_CtrlTheme_Bitmap_Control_Table_Skin_Inner_Default");
-			m_dropBorder = m_theme.skin("SF_CtrlTheme_Civ4_Control_ComboBox_Standard_PopupBoxTableBorder_Style",
-				"GFC_CtrlTheme_Bitmap_Control_Border_Skin_Full_Default");
-			// (its sides' fill left out: the list's inner skin is drawn under the whole border here)
-			std::erase_if(m_dropBorder, [](const Theme::Layer& l) { return l.sidesFill && !l.image; });
-			m_dropSelect = m_theme.skin(combo, "GFC_CtrlTheme_Bitmap_Control_ComboBox_Skin_PopupItem_Select");
+			m_combo.read(m_theme);
+			m_edit.read(m_theme);
 			// The scroll bars: the standard one (GFC_Control_StandardScroll_Style) and the pull down
 			// list's (the combo box's), each with its arrows, shaft and grip.
 			constexpr std::string_view bs = "GFC_CtrlTheme_Bitmap_Control_Button_Skin_";
@@ -362,8 +353,8 @@ namespace oc4::render
 
 	float UiLayer::fontSize(int font) const
 	{
-		// (as the game draws its labels: the game's and the small font the theme's size 2, the
-		// title and the menus' 3)
+		// (as the game draws its wrapped texts: the game's and the small font the theme's size 2,
+		// the title and the menus' 3)
 		return m_sizes[font == 1 || font == 2 ? 2 : 3];
 	}
 
@@ -702,11 +693,8 @@ namespace oc4::render
 				if (it.style == "__droplist")
 				{
 					// An open pull down's list: the theme's, or a dark box with a rim.
-					if (!m_dropInner.empty() || !m_dropBorder.empty())
-					{
-						Theme::draw(o, m_dropInner, x0, y0, x1, y1);
-						Theme::draw(o, m_dropBorder, x0, y0, x1, y1);
-					}
+					if (!m_combo.inner.empty() || !m_combo.border.empty())
+						m_combo.list(o, x0, y0, x1, y1);
 					else
 					{
 						o.rect(x0, y0, x1, y1, { 0.08f, 0.1f, 0.15f }, 0.95f, 2);
@@ -779,13 +767,11 @@ namespace oc4::render
 				}
 				const bool themed = it.kind == Kind::Button && themedButton(o, it, int(i), hot, it.state);
 				// (a pull down in the theme's look: its box, and its button at the right)
-				const bool combo = it.kind == Kind::Dropdown && !m_comboBox[0].empty() && w > 30;
+				const bool combo = it.kind == Kind::Dropdown && !m_combo.empty() && w > 30;
 				if (combo)
-				{
-					const float bw = std::min(25.0f, w / 3);
-					Theme::draw(o, m_comboBox[hot && !m_comboBox[1].empty() ? 1 : 0], x0, y0, x1 - bw, y1, alpha);
-					Theme::draw(o, m_comboButton[hot && !m_comboButton[1].empty() ? 1 : 0], x1 - bw, y0, x1, y1, alpha);
-				}
+					m_combo.box(o, x0, y0, x1, y1, hot, it.state, alpha);
+				else if (it.kind == Kind::Edit && !m_edit.empty() && it.style != "__bare")
+					m_edit.box(o, x0, y0, x1, y1, it.enabled, it.state, alpha);
 				else if (!themed && it.style != "__bare")
 				{
 					// (a disabled edit box greyed: its box and text fainter; one of the host's own with the
@@ -795,7 +781,7 @@ namespace oc4::render
 					o.frame(x0, y0, x1, y1, hot ? kHot : kEdge, 0.8f * alpha * dim, 4, 1);
 				}
 				// (a themed pull down's text 10 in, the combo box's TextMargin, Civ4Theme_ComboBox.thm)
-				float tx = x0 + (combo ? 10 : 6);
+				float tx = x0 + (combo ? 10 : it.kind == Kind::Edit ? 7 : 6);
 				if (!it.texture.empty() && icon(it.texture, x0 + 2, y0 + 2, x0 + h - 2, y1 - 2, alpha))
 					tx = x0 + h + 2;
 				const std::wstring text = widen(it.text);
@@ -806,7 +792,7 @@ namespace oc4::render
 				// (a themed button's label in its colours: dark on stone, light shadow)
 				const Theme::Button* look = themed && m_theme.loaded() ? m_theme.button(it.style) : nullptr;
 				const size_t st = !it.enabled ? 3 : hot ? 1 : 0;
-				Color colour = it.interactive && hot && !look ? kHot : kText;
+				Color colour = it.interactive && hot && !look && it.kind != Kind::Edit ? kHot : kText;
 				float a = it.kind == Kind::Edit && !it.enabled ? 0.45f * alpha : alpha;
 				if (look && look->coloured)
 				{
@@ -819,8 +805,8 @@ namespace oc4::render
 					// (the combo box's text: the theme's AltText, dark brown on the stone, with its
 					// light AltTextShadow at half (Civ4Theme_ComboBox.thm, Civ4Theme_Common.thm);
 					// seen so in Wine, the World Builder's and the options' pull downs)
-					colour = m_theme.colour("SF_CtrlTheme_Civ4_Control_Color_AltText", Color{ 64 / 255.0f, 40 / 255.0f, 38 / 255.0f });
-					o.setShadow(m_theme.colour("SF_CtrlTheme_Civ4_Control_Color_AltTextShadow", Color{ 1.0f, 227 / 255.0f, 200 / 255.0f }), 0.5f);
+					colour = m_combo.text;
+					o.setShadow(m_combo.shadow, 0.5f);
 				}
 				// (a button narrower than its text shows none: seen in Wine, the Hall of Fame's replay
 				// buttons, 10 wide and named after the game's leader, show only their stone)
@@ -833,6 +819,7 @@ namespace oc4::render
 					// (an edit box's text kept inside it: a long path is cut at its right edge)
 					o.clip(it.clipped ? std::max(x0, it.clip[0]) : x0, it.clipped ? std::max(y0, it.clip[1]) : y0,
 						it.clipped ? std::min(x1 - 3, it.clip[2]) : x1 - 3, it.clipped ? std::min(y1, it.clip[3]) : y1);
+					o.setShadow({ 0, 0, 0 }, 0); // (none under the theme's edit control's text, seen in Wine)
 					o.richText(text, tx, ty, size, false, colour, a);
 					o.unclip(); // (back to its own clip, if it has one: the clips are a stack)
 				}
@@ -881,7 +868,8 @@ namespace oc4::render
 			case Kind::Text:
 				// (a text, CyGInterfaceScreen.setText, is in the theme's normal font, size 3 and not bold,
 				// whatever font it names, as the original draws it and as determineWidth measures it; a
-				// label in the one it names)
+				// label, setLabel, in size 2 and not bold, whatever font it names too: each of FontTypes'
+				// five tried in Wine)
 				// (only a text lights up under the mouse; a label keeps its colour, its help aside)
 				// (one of the host's own with the style "__noshadow" without its shadow: a tab's dark
 				// word on its light stone, as Wine shows the Event Log's)
@@ -893,7 +881,7 @@ namespace oc4::render
 				if (it.style == "__stone")
 				{
 					o.setShadow(m_theme.colour("SF_CtrlTheme_Civ4_Control_Color_AltTextShadow", Color{ 1.0f, 227 / 255.0f, 200 / 255.0f }), 0.5f);
-					label(y0, it.kind == Kind::Text ? m_sizes[3] : fontSize(it.font), it.kind != Kind::Text && fontBold(it.font),
+					label(y0, m_sizes[it.kind == Kind::Text ? 3 : 2], false,
 						m_theme.colour("SF_CtrlTheme_Civ4_Control_Color_AltText", Color{ 64 / 255.0f, 40 / 255.0f, 38 / 255.0f }));
 					o.resetShadow();
 					break;
@@ -906,7 +894,7 @@ namespace oc4::render
 					o.resetShadow();
 					break;
 				}
-				label(y0, it.kind == Kind::Text ? m_sizes[3] : fontSize(it.font), it.kind != Kind::Text && fontBold(it.font),
+				label(y0, m_sizes[it.kind == Kind::Text ? 3 : 2], false,
 					it.kind == Kind::Text && it.interactive && hot ? kHot : kText);
 				if (it.style == "__noshadow")
 					o.resetShadow();
@@ -929,9 +917,10 @@ namespace oc4::render
 				// in the part's colour) over its share.
 				const float fx0 = x0 + w * std::clamp(it.barStart, 0.0f, 1.0f), fx1 = x0 + w * std::clamp(it.barStart + it.barPercent, 0.0f, 1.0f);
 				const Color colour = it.hasColor ? it.color : Color{ 0.5f, 0.5f, 0.5f };
+				const bool first = i == 0 || m_items[i - 1].kind != Kind::Bar || m_items[i - 1].x0 != it.x0 || m_items[i - 1].y0 != it.y0; // (its track once, also when no part has a length)
 				if (const Theme::Progress* p = m_theme.loaded() ? m_theme.progress(it.style) : nullptr)
 				{
-					if (it.barStart <= 0)
+					if (first)
 					{
 						Theme::draw(o, p->outer, x0, y0, x1, y1);
 						Theme::draw(o, p->track, x0, y0, x1, y1);
@@ -945,10 +934,13 @@ namespace oc4::render
 						o.unclip();
 					}
 					if (it.barLast)
+					{
+						Theme::draw(o, p->shade, x0, y0, x1, y1);
 						Theme::draw(o, p->rim, x0, y0, x1, y1); // (the rim and its gloss over all the parts)
+					}
 					break;
 				}
-				if (it.barStart <= 0)
+				if (first)
 					o.rect(x0, y0, x1, y1, { 0, 0, 0 }, 0.55f * alpha, 2);
 				if (it.barPercent > 0)
 					o.rect(fx0, y0, fx1, y1, colour, it.alpha, 1);
@@ -993,17 +985,20 @@ namespace oc4::render
 			{
 				if (it.style == "__option")
 				{
-					// An item of an open pull down's list: the theme's band under the mouse (the
-					// chosen one's text gold).
-					if (hot)
+					// An item of an open pull down's list, in the control font (Size3): the theme's band
+					// and its gold text (SelectText) on the one under the mouse, else on the chosen one,
+					// as in Wine.
+					const bool other = m_hover >= 0 && m_items[size_t(m_hover)].style == "__option";
+					const bool lit = hot || (it.state && !other);
+					if (lit)
 					{
-						if (!m_dropSelect.empty())
-							Theme::draw(o, m_dropSelect, x0 + 2, y0, x1 - 2, y1);
+						if (!m_combo.select.empty())
+							Theme::draw(o, m_combo.select, x0, y0, x1, y1);
 						else
-							o.rect(x0 + 2, y0, x1 - 2, y1, { 0.25f, 0.3f, 0.42f }, 0.7f, 0);
+							o.rect(x0, y0, x1, y1, { 0.25f, 0.3f, 0.42f }, 0.7f, 0);
 					}
 					const std::wstring text = widen(it.text);
-					o.richText(text, x0 + 8, y0 + (h - o.richHeight(text, 4096, m_sizes[2], false)) / 2, m_sizes[2], false, it.state ? kHot : kText, alpha);
+					o.richText(text, x0 + ComboLook::kText, y0 + (h - o.richHeight(text, 4096, m_sizes[3], false)) / 2, m_sizes[3], false, lit ? m_combo.chosen : kText, alpha);
 					break;
 				}
 				// (its row under it has the look: alternate, under the mouse, selected)
@@ -1063,7 +1058,7 @@ namespace oc4::render
 						Theme::draw(o, it.flags & 8 ? t->outerBorder : t->innerBorder, x0, y0, x1, y1, alpha);
 					break;
 				}
-				bool over = inside(it, m_mouseX, m_mouseY);
+				bool over = !(it.flags & 32) && inside(it, m_mouseX, m_mouseY); // (32: a row that shows no mouse over it)
 				for (size_t j = i + 1; over && j < m_items.size(); ++j)
 					if (const Item& above = m_items[j]; (above.interactive || above.blocks) && inside(above, m_mouseX, m_mouseY))
 					{
@@ -1074,7 +1069,7 @@ namespace oc4::render
 				if (const Theme::Table* t = m_theme.loaded() ? m_theme.table(it.style) : nullptr)
 				{
 					using R = Theme::Table::Row;
-					Theme::draw(o, t->row[alt][it.state ? (it.flags & 4 ? (over ? R::MultiselectRollover : R::Multiselect) : over ? R::SelectRollover : R::Select)
+					Theme::draw(o, t->unfocused[alt][it.state ? (it.flags & 4 ? (over ? R::MultiselectRollover : R::Multiselect) : over ? R::SelectRollover : R::Select)
 						: over ? R::Rollover : R::Default], x0, y0, x1, y1, alpha);
 				}
 				else if (it.state || over)
@@ -1091,6 +1086,8 @@ namespace oc4::render
 				break;
 			case Kind::Slider:
 			{
+				if (it.style.starts_with("drag"))
+					break; // (a window's title bar or edge to drag: only takes the mouse)
 				// The theme's slider (GFC_Control_StandardSlider_Style): a track 12 thick in the middle
 				// of its box, its fill from the grip to the side the style names ("down": the bottom
 				// or the right, "up": the top or the left), and the grip, 28 by 14, where it is set.

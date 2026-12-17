@@ -924,11 +924,17 @@ namespace oc4::host
 		}
 	}
 
+	// The bits as the original sets them (asked in Wine with CyInterface().isDirty after each kind of
+	// selection, testgames/shots/adv-select). CityScreen_DIRTY_BIT only for the city screen itself: the
+	// main interface answers it by having the domestic advisor drawn anew, so a click on a city in the
+	// advisor's table would otherwise take away the table's sorting and the row a Shift click starts from.
 	void Interface::selectionChanged()
 	{
 		for (const InterfaceDirtyBits bit : { SelectionButtons_DIRTY_BIT, InfoPane_DIRTY_BIT, PlotListButtons_DIRTY_BIT, CitizenButtons_DIRTY_BIT,
-				 CityScreen_DIRTY_BIT, SelectionCamera_DIRTY_BIT, Help_DIRTY_BIT, MiscButtons_DIRTY_BIT })
+				 SelectionCamera_DIRTY_BIT, Help_DIRTY_BIT, MiscButtons_DIRTY_BIT, ColoredPlots_DIRTY_BIT })
 			m_dirty[bit] = true;
+		if (isCityScreenUp())
+			m_dirty[CityScreen_DIRTY_BIT] = true;
 	}
 
 	void Interface::cityScreenChanged(bool wasUp)
@@ -944,13 +950,14 @@ namespace oc4::host
 		// and the city may have been selected already, by the first click of a double click on its
 		// bar, so the selection alone does not say they changed)
 		if (isCityScreenUp() != wasUp)
-			for (const InterfaceDirtyBits bit : { PercentButtons_DIRTY_BIT, ResearchButtons_DIRTY_BIT, GameData_DIRTY_BIT, Score_DIRTY_BIT, ColoredPlots_DIRTY_BIT })
+			for (const InterfaceDirtyBits bit : { CityScreen_DIRTY_BIT, PercentButtons_DIRTY_BIT, ResearchButtons_DIRTY_BIT, GameData_DIRTY_BIT, Score_DIRTY_BIT, ColoredPlots_DIRTY_BIT })
 				m_dirty[bit] = true;
 	}
 
 	void Interface::selectCity(CvCity* pNewValue, bool /*bTestProduction*/)
 	{
 		const bool wasUp = isCityScreenUp();
+		const bool same = wasUp && pNewValue && m_cities.getLength() == 1 && getHeadSelectedCity() == pNewValue;
 		if (wasUp)
 			m_citiesShown.push_back(getHeadSelectedCity()->getIDInfo());
 		m_cities.clear();
@@ -966,7 +973,8 @@ namespace oc4::host
 			lookAtX = pNewValue->getX();
 			lookAtY = pNewValue->getY();
 		}
-		selectionChanged();
+		if (!same)
+			selectionChanged();
 		cityScreenChanged(wasUp);
 	}
 
@@ -1028,11 +1036,13 @@ namespace oc4::host
 	void Interface::clearSelectedCities()
 	{
 		const bool wasUp = isCityScreenUp();
+		const bool had = m_cities.getLength() > 0;
 		if (wasUp)
 			m_citiesShown.push_back(getHeadSelectedCity()->getIDInfo());
 		m_cities.clear();
 		m_cityScreen = false;
-		selectionChanged();
+		if (had)
+			selectionChanged();
 		cityScreenChanged(wasUp);
 	}
 

@@ -1329,7 +1329,7 @@ namespace oc4::render
 			if (sliderDrag)
 			{
 				if (const int item = ui.pressed(); item >= 0)
-					uiClicks.push_back({ item, false, false, false, false, x, y });
+					uiClicks.push_back({ item, false, false, false, false, x, y, true });
 			}
 			else if (ui.barHeld())
 				ui.holdBar(x, y);

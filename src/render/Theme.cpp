@@ -782,7 +782,12 @@ namespace oc4::render
 					else if (f.text == "GFC_BITMAPSKIN_CENTER_EMPTY")
 						l.middle = Layer::Middle::Empty;
 					else if (f.text == "GFC_BITMAPSKIN_CENTER_FILL")
+					{
 						l.middle = Layer::Middle::Fill;
+						// (no CenterColor of its own: filled with its factor, the Modal panel's black)
+						if (tinted && !has("CenterColor"))
+							l.fill = tint, l.fillAlpha = tintAlpha;
+					}
 					else if (f.text == "GFC_BITMAPSKIN_BACKCAPS_REGION")
 						l.backcaps = true;
 					else if (f.text == "GFC_BITMAPSKIN_SIDES_NOTVISIBLE")
@@ -1014,6 +1019,9 @@ namespace oc4::render
 			const Skin fill = m->skin(s, m->property(s, "GFC_CtrlTheme_Bitmap_Control_Progress_Skin_HFillLeft_Default"));
 			if (!fill.empty())
 				p->fill = fill.back(); // (the layer over the track)
+			// (seen in Wine over every stacked bar, whatever parts and colours it has)
+			if (Skin inner = skin("", "SF_CtrlTheme_Civ4_Control_Progress_HInner_Default"); inner.size() > 1)
+				p->shade = { inner.back() };
 			if (p->track.empty() && !p->fill.image)
 				p.reset();
 		}
@@ -1034,10 +1042,18 @@ namespace oc4::render
 			// selection.tga in AltCell, a selected one in Select; Table_StandardCiv_Style adds the
 			// Rollover gold; GFC_Control_Size_ListItem, 24, is the cell's height)
 			t = std::make_unique<Table>();
+			// (without the keyboard's focus, as the screens' are all the time, the Inactive ones: a list's
+			// chosen row is grey in the standard style and blue in StandardCiv's: seen in Wine,
+			// testgames/shots/adv-select; a chosen row under the mouse stays as it is)
 			static const char* const kRow[] = { "Default", "Rollover", "Select", "SelectRollover", "Multiselect", "MultiselectRollover" };
+			static const char* const kUnfocused[] = { "Inactive", "InactiveRollover", "InactiveSelect", "InactiveSelect", "InactiveMultiselect", "InactiveMultiselectRollover" };
 			for (size_t alt = 0; alt < 2; ++alt)
 				for (size_t i = 0; i < Table::RowCount; ++i)
-					t->row[alt][i] = m->skin(s, m->property(s, std::string("GFC_CtrlTheme_Bitmap_Control_Table_Skin_Row_") + (alt ? "Alt_" : "") + kRow[i]));
+				{
+					const std::string row = std::string("GFC_CtrlTheme_Bitmap_Control_Table_Skin_Row_") + (alt ? "Alt_" : "");
+					t->row[alt][i] = m->skin(s, m->property(s, row + kRow[i]));
+					t->unfocused[alt][i] = m->skin(s, m->property(s, row + kUnfocused[i]));
+				}
 			if (const Value* v = m->resolve(s, m->property(s, "GFC_Control_Table_Size_CellHeight")); v && v->kind == Value::Kind::Number && v->number > 0)
 				t->cellHeight = float(v->number);
 			if (const Value* v = m->resolve(s, m->property(s, "GFC_Control_Table_Size_Header"));

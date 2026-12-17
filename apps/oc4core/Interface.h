@@ -246,6 +246,15 @@ namespace oc4::host
 				m_dirty[eDirtyItem] = bNewValue;
 		}
 		void makeInterfaceDirty() override { m_dirty.set(); }
+		// Which part of the city screen's production buttons comes first: units, buildings or wonders,
+		// by its three tabs or by the last thing ordered (the DLL's CvDLLWidgetData sets it). It stays
+		// from city to city, and setting it redraws the buttons (both seen in Wine).
+		void setCityTabSelectionRow(CityTabTypes eTabType) override
+		{
+			m_cityTab = eTabType;
+			m_dirty[SelectionButtons_DIRTY_BIT] = true;
+		}
+		int cityTab() const { return m_cityTab; }
 		bool anyDirty() const { return m_dirty.any(); }
 		InterfaceVisibility getShowInterface() override { return m_show; }
 		void setShowInterface(InterfaceVisibility eInterfaceVisibility) { m_show = eInterfaceVisibility; } // (CyInterface only)
@@ -462,6 +471,7 @@ namespace oc4::host
 		bool m_quietFocus = false; // re-checking the popup up: no camera moves
 		InterfaceModeTypes m_interfaceMode = INTERFACEMODE_SELECTION;
 		std::bitset<kDirtyBits> m_dirty;
+		int m_cityTab = 0;
 		InterfaceVisibility m_show = INTERFACE_SHOW;
 		bool m_worldBuilder = false;
 		InterfaceVisibility m_showBeforeWorldBuilder = INTERFACE_SHOW;
