@@ -27,7 +27,7 @@ namespace
 		}
 	}
 
-	// The widths the original gives these texts (CyInterface.determineWidth, logged in Wine): in
+	// The widths the original gives these texts (CyInterface.determineWidth, logged on Windows 11; Wine's differ): in
 	// <font=1>, 2, 3, 4, 2b, 3b and 4b, Sylfaen at 12, 14, 16 and 22 px. Only where Sylfaen is: on
 	// Windows, or in the folder named on the command line (the game's Resource/Civ4).
 	void originalWidths(const char* folder)
@@ -37,13 +37,13 @@ namespace
 			const wchar_t* text;
 			int widths[7];
 		} kLogged[] = {
-			{ L"The Apostolic Palace", { 103, 121, 139, 193, 141, 159, 213 } },
-			{ L"The United Nations", { 99, 115, 131, 181, 133, 149, 199 } },
-			{ L"Diplomatic Victory", { 95, 112, 129, 176, 130, 147, 194 } },
-			{ L"U.N. Secretary General", { 119, 134, 152, 213, 156, 174, 235 } },
-			{ L"Roman Empire", { 76, 86, 99, 137, 98, 111, 149 } },
-			{ L"MMMMMMMMMM", { 110, 130, 140, 200, 140, 150, 210 } },
-			{ L"iiiiiiiiii", { 30, 40, 50, 60, 50, 60, 70 } },
+			{ L"The Apostolic Palace", { 102, 118, 138, 193, 138, 158, 213 } },
+			{ L"The United Nations", { 94, 112, 129, 180, 130, 147, 198 } },
+			{ L"Diplomatic Victory", { 94, 106, 129, 176, 124, 147, 194 } },
+			{ L"U.N. Secretary General", { 116, 133, 152, 213, 155, 174, 235 } },
+			{ L"Roman Empire", { 73, 84, 98, 137, 96, 110, 149 } },
+			{ L"MMMMMMMMMM", { 110, 130, 150, 200, 140, 160, 210 } },
+			{ L"iiiiiiiiii", { 30, 30, 50, 60, 40, 60, 70 } },
 		};
 		static constexpr struct
 		{

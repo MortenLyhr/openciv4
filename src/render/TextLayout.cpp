@@ -11,20 +11,17 @@ namespace oc4::render
 	{
 		bool hardBreak(char32_t c) { return c == U'\n' || c == U'\r' || c == 0x2028 || c == 0x2029 || c == 0x85; }
 		bool space(char32_t c) { return c == U' ' || c == U'\t' || c == 0x3000; }
-		// A glyph's width at a size. At a whole size in whole pixels, as the original's text has it: the
-		// font's width rounded, and 1 px more for a bold made from a regular face, a space too. (Its
-		// CyInterface.determineWidth in Wine gives exactly that for 51 texts of 51, at 12, 14, 16 and
-		// 22 px, bold and not: tests/game_fonts_test.cpp.) At another size unrounded, a bold an em / 50
-		// wider, as DirectWrite simulates it.
-		float widthAt(const Fonts::Glyph& g, char32_t c, float size)
+		// A glyph's width at a size. At a whole size in whole pixels, as the original's text has it on
+		// Windows: what GDI gives for the letter (Fonts::pixelAdvance), and 1 px more for a bold made from a
+		// regular face, a space too. (Its CyInterface.determineWidth on Windows 11 is exactly that for 49
+		// widths of 49, at 12, 14, 16 and 22 px, bold and not: tests/game_fonts_test.cpp. Wine's differ: it
+		// only rounds the font's width.) At another size unrounded, a bold an em / 50 wider, as DirectWrite
+		// simulates it.
+		float widthAt(Fonts& fonts, const Fonts::Glyph& g, char32_t c, float size)
 		{
 			const float pixels = std::round(size);
 			if (std::abs(size - pixels) < 0.01f)
-			{
-				// (through 64ths of a pixel, as FreeType scales)
-				const int parts = int(std::floor(g.advance * pixels * 64 + 0.5f));
-				return float((parts + 32) >> 6) + (g.widened ? 1.0f : 0.0f);
-			}
+				return float(fonts.pixelAdvance(g.face, g.index, int(pixels))) + (g.widened ? 1.0f : 0.0f);
 			const bool blank = c == U' ' || c == 0xA0 || c == 0x3000 || c == U'\t';
 			return (g.advance + (g.widened && !blank ? 0.02f : 0.0f)) * size;
 		}
@@ -97,7 +94,7 @@ namespace oc4::render
 				if (!hardBreak(it.c) && it.c != U'\t')
 				{
 					it.glyph = fonts.glyph(face, it.c);
-					it.advance = widthAt(it.glyph, it.c, it.style->size);
+					it.advance = widthAt(fonts, it.glyph, it.c, it.style->size);
 					if (it.glyph.face != face)
 					{
 						const float underline = it.underlinePosition, thickness = it.underlineThickness;
