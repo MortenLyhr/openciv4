@@ -1023,6 +1023,11 @@ class CyGInterfaceScreen(object):
 		self._label('text', szName, szAttachTo, szText, uiFlags, fX, fY, fZ, eFont, eType, iData1, iData2, 'abs')
 
 	def setTextAt(self, szName, szAttachTo, szText, uiFlags, fX, fY, fZ, eFont=1, eType=-1, iData1=-1, iData2=-1):
+		# (in the theme's size 2 where its text names none, whatever font the call names: the foreign
+		# advisor's GLANCE, its "None", seen in Wine)
+		szText = _text(szText)
+		if not szText.lstrip().lower().startswith(u'<font='):
+			szText = u'<font=2>' + szText + u'</font>'
 		self._label('text', szName, szAttachTo, szText, uiFlags, fX, fY, fZ, eFont, eType, iData1, iData2, 'rel')
 
 	def setHelpLabel(self, szName, szAttachTo, szText, uiFlags, fX, fY, fZ, eFont, szHelpText):
@@ -1977,6 +1982,8 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 		if w.kind == 'text':
 			x += (room - width) & 1
 		x, y = x + (room - width) / 2, y + (high - height - (2 if w.kind in ('text', 'label') else 0)) / 2
+		if w.kind == 'checkbox' and not w.tex and int(high - height) & 1:
+			y = int(y) + 1 # (the odd pixel over it: GLANCE's + in Wine)
 		if flow[2]:
 			flow[1] += high
 		else:
@@ -1993,10 +2000,15 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 		elif w.flags & _FONT_CENTER:
 			x -= width / 2
 	if w.mode == 'rel' and w.kind == 'text':
-		# (its 2 round it, as below: the tech advisor's names, seen in Wine)
-		x, y = x + _TEXT_ROOM, y + _TEXT_ROOM
+		# (its 2 round it, as below: the tech advisor's names, seen in Wine; a pixel up in a list's
+		# row: the foreign advisor's GLANCE)
+		owner = s.widgets.get(w.parent)
+		x, y = x + _TEXT_ROOM, y + _TEXT_ROOM - (1 if owner is not None and owner.mode == 'flow' else 0)
 	if w.mode == 'rel' and w.kind == 'label':
-		y -= 1
+		# (a pixel up in a list's row, the espionage advisor's leaders; a pixel down on a panel of its
+		# own place, the religion and corporation advisors' tables: both seen in Wine)
+		owner = s.widgets.get(w.parent)
+		y += -1 if owner is not None and owner.mode == 'flow' else 1
 	if w.mode == 'rel' and w.kind in ('imagebutton', 'checkbox') and w.tex and width > 4 and height > 4:
 		# (its picture a pixel in from its sides: the espionage advisor's leaders and its + and -)
 		x, y, width, height = x + 1, y + 1, width - 2, height - 2
