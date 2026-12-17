@@ -46,7 +46,7 @@ namespace oc4::render
 		void box(Overlay& o, float x0, float y0, float x1, float y1, bool hot, bool open, float alpha = 1) const
 		{
 			const size_t st = open ? 2 : hot ? 1 : 0;
-			const float bx = x1 - std::min(kButton, (x1 - x0) / 3);
+			const float bx = x1 - std::min(kButton, (x1 - x0) / 2);
 			Theme::draw(o, view[view[st].empty() ? 0 : st], x0, y0, bx, y1, alpha);
 			Theme::draw(o, button[button[st].empty() ? 0 : st], bx, y0, x1, y1, alpha);
 			if (open)

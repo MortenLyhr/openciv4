@@ -1324,8 +1324,9 @@ namespace oc4::render
 					// At its size, in the middle (with a margin too: the combo box's arrow,
 					// combobox_glyph.tga, is a small mark in its button, as in Wine).
 					const float cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-					draw(o, b, std::round(cx - b.width() / 2), std::round(cy - b.height() / 2), std::round(cx - b.width() / 2) + b.width(),
-						std::round(cy - b.height() / 2) + b.height(), alpha);
+					// (half a pixel goes to the left, the same)
+					const float left = std::ceil(cx - b.width() / 2 - 0.5f), top = std::round(cy - b.height() / 2);
+					draw(o, b, left, top, left + b.width(), top + b.height(), alpha);
 				}
 				else
 				{
