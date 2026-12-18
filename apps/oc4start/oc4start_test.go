@@ -3,7 +3,10 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -50,6 +53,10 @@ func TestRestart(t *testing.T) {
 		"--menu\t--menu-page\t../x":                                                false,
 		"--join\t-oProxyCommand=x":                                                 false,
 		"--load":                                                                   false,
+		"--play\t--host\t2056\t--away\t5\t50\t--no-heal\t--resynced\t9\t1":         true,
+		"--away\t5": false,
+		"--menu-join\t192.168.1.5:2056,civ4-bo.tail1.ts.net:2101": true,
+		"--menu-join\t192.168.1.5:2056,-oProxyCommand=x":          false,
 	} {
 		next, why := s.restart(strings.Split(want, "\t"))
 		if (why == "") != ok {
@@ -113,18 +120,38 @@ func TestQuestions(t *testing.T) {
 
 func TestCutter(t *testing.T) {
 	ping, frame := []byte{1, 0, 0, 0, 6}, []byte{3, 0, 0, 0, 4, 9, 9}
+	// (the game hosts, or plays at another's)
+	as := func(fromGame bool, role int32) *cutter {
+		c := &cutter{fromGame: fromGame, role: new(atomic.Int32)}
+		c.role.Store(role)
+		return c
+	}
+	hello, invite := []byte{2, 0, 0, 0, 1, 0}, []byte{2, 0, 0, 0, 17, 0}
+	for _, first := range []struct {
+		b        []byte
+		fromGame bool
+		is       int32
+	}{{hello, true, gamePlays}, {hello, false, gameHosts}, {invite, true, gameHosts}, {invite, false, gamePlays}} {
+		c := as(first.fromGame, unknown)
+		if !c.pass(first.b) || c.role.Load() != first.is {
+			t.Error("the first message does not tell who hosts:", first)
+		}
+	}
+	if as(false, unknown).pass(frame) {
+		t.Error("a frame from one who has not said who they are")
+	}
 	whole := append(append([]byte{}, ping...), frame...)
-	c := cutter{fromHost: true}
+	c := as(true, gameHosts)
 	for _, b := range whole { // (however it is cut up on the way)
 		if !c.pass([]byte{b}) {
 			t.Fatal("a whole message refused")
 		}
 	}
-	if !(&cutter{fromHost: true}).pass(whole) {
+	if !as(true, gameHosts).pass(whole) {
 		t.Error("two at once refused")
 	}
 	for name, b := range map[string][]byte{"a player's frame": frame, "nothing in it": {0, 0, 0, 0, 1}, "too long": {1, 0, 2, 0, 3}, "a browser": []byte("GET / HTTP/1.1\r\n")} {
-		if (&cutter{}).pass(b) {
+		if as(false, gameHosts).pass(b) {
 			t.Error("passed:", name)
 		}
 	}
@@ -265,5 +292,28 @@ func TestKept(t *testing.T) {
 	os.WriteFile(notesFile(), []byte("{ broken"), 0o600)
 	if state, _ := look(s.mod); state != modNew {
 		t.Error("a broken file:", state)
+	}
+}
+
+// Every kind of message the game knows goes through the door, in the direction its line in Net.cpp says.
+func TestKinds(t *testing.T) {
+	source, err := os.ReadFile("../oc4core/Net.cpp")
+	if err != nil {
+		t.Skip("no Net.cpp here")
+	}
+	kinds := regexp.MustCompile(`(?m)^\t\t\tk[A-Z]\w+ = (\d+), +// (.*)$`).FindAllStringSubmatch(string(source), -1)
+	if len(kinds) != 18 {
+		t.Errorf("%d kinds of message found in Net.cpp, not 18: is each in hostSays or playerSays?", len(kinds))
+	}
+	for _, k := range kinds {
+		n, _ := strconv.Atoi(k[1])
+		either := strings.HasPrefix(k[2], "either way")
+		host := either || strings.HasPrefix(k[2], "the host to") || strings.HasPrefix(k[2], "who hosts now")
+		if host != mayPass(true, byte(n), 1) || (either || !host) != mayPass(false, byte(n), 1) {
+			t.Errorf("kind %d (%s)", n, k[2])
+		}
+	}
+	if mayPass(true, 19, 1) || mayPass(false, 19, 1) || mayPass(false, 17, 1) || mayPass(false, 2, 1) || mayPass(true, 3, 1) {
+		t.Error("too much goes through")
 	}
 }

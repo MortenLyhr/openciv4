@@ -440,13 +440,18 @@ namespace oc4::host
 
 	void Utility::endGame()
 	{
-		for (CvMessageData* m : std::exchange(m_messages, {}))
-			delete m;
+		dropMessages();
 		m_diplomacy.end();
 		m_interface.endGame();
 		m_engine.endGame();
 		m_gameActive = m_gameInitializing = false;
 		m_shift = m_ctrl = m_alt = false;
+	}
+
+	void Utility::dropMessages()
+	{
+		for (CvMessageData* m : std::exchange(m_messages, {}))
+			delete m;
 	}
 
 	void Utility::pumpMessages()

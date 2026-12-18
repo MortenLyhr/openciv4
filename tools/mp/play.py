@@ -7,7 +7,15 @@
 #                 module is the mods', the same in every game)
 # OC4_PLAY_BREAK  a turn: from it on this copy gets 1 gold a check, behind the others' backs (the
 #                 counter-test: the checksums must part)
+# OC4_PLAY_SPOIL  <what>: instead of the gold, this one thing is changed once, at that turn (_SPOIL below)
+# OC4_PLAY_SPOIL_EVERY  <checks>: ... and again after so many checks, until OC4_PLAY_BREAK_TO
 # OC4_PLAY_BREAK_TO  ... until this turn only (whether the game mends itself)
+# OC4_PLAY_IDLE   a turn: from it on this copy orders nothing, so its turn never ends
+# OC4_PLAY_ANSWER  vote: ... when a player is gone, for the AI to play on for them, after a second
+# OC4_PLAY_MOVE   <turn>:<seat>[,...]: at that turn this copy asks that this seat hosts the game
+# OC4_PLAY_MOVE_SAY  yes or no: what it answers when others ask (no answer without it)
+# OC4_PLAY_CHAT   1: this copy says which turn it is, once a turn, and notes what it hears in OC4_PLAY_LOG2
+# OC4_PLAY_CITY   1: the city screen of the first city is kept open
 # OC4_PLAY_FACTS  a file for what the game is at each check: every player's gold, power, research,
 #                 cities and units. (The game's own checksum looks at one of four parts at each
 #                 check, so it may notice a difference some checks later than these do.)
@@ -231,6 +239,75 @@ def _foresters(gc, humans):
 			workers[p] = (player.initUnit(gc.getInfoTypeForString("UNIT_WORKER"), x, y, UnitAITypes.UNITAI_WORKER, DirectionTypes.NO_DIRECTION).getID(), x, y)
 	return workers
 
+# One thing of the game changed in this copy alone: each has to be noticed (but a city's name, which
+# is in each player's own language: it must not be).
+def _rival(gc, me):
+	return [p for p in range(gc.getMAX_CIV_PLAYERS()) if gc.getPlayer(p).isAlive() and not gc.getPlayer(p).isHuman()][0]
+
+def _land(gc, me):
+	home = gc.getPlayer(me).getStartingPlot()
+	for d in range(2, 12):
+		for dx in range(-d, d + 1):
+			plot = CyMap().plot(home.getX() + dx, home.getY() + d)
+			if plot and not plot.isNone() and not plot.isWater() and not plot.isPeak() and not plot.isCity() and not plot.isUnit():
+				return plot
+
+# (a unit and a city only this copy has, selected: what the interface does when healing takes them away)
+def _unitExtra(gc, me, player, city, unit):
+	u = player.initUnit(gc.getInfoTypeForString("UNIT_WARRIOR"), city.getX(), city.getY(), UnitAITypes.NO_UNITAI, DirectionTypes.NO_DIRECTION)
+	CyInterface().selectUnit(u, True, False, False)
+
+def _cityExtra(gc, me, player, city, unit):
+	m = CyMap()
+	for i in range(m.numPlots()):
+		p = m.plotByIndex(i)
+		if player.canFound(p.getX(), p.getY()) and not p.isRevealed(player.getTeam(), False):
+			c = player.initCity(p.getX(), p.getY())
+			CyInterface().selectCity(c, False)
+			return
+	raise RuntimeError("no plot for a city")
+
+_SPOIL = {
+	"unitextra": _unitExtra,
+	"cityextra": _cityExtra,
+	"gold": lambda gc, me, pl, city, unit: pl.changeGold(1),
+	"rivalgold": lambda gc, me, pl, city, unit: gc.getPlayer(_rival(gc, me)).changeGold(1),
+	"unitmoved": lambda gc, me, pl, city, unit: unit.setXY(_land(gc, me).getX(), _land(gc, me).getY(), False, False, False),
+	"unitgone": lambda gc, me, pl, city, unit: unit.kill(False, -1),
+	"unitdamage": lambda gc, me, pl, city, unit: unit.setDamage(1, me),
+	"unitpromotion": lambda gc, me, pl, city, unit: unit.setHasPromotion(0, True),
+	"unitscript": lambda gc, me, pl, city, unit: unit.setScriptData("x"),
+	"citysize": lambda gc, me, pl, city, unit: city.changePopulation(1),
+	"cityfood": lambda gc, me, pl, city, unit: city.changeFood(1),
+	"cityculture": lambda gc, me, pl, city, unit: city.changeCulture(me, 1, False),
+	"citybuilding": lambda gc, me, pl, city, unit: city.setNumRealBuilding(gc.getInfoTypeForString("BUILDING_GRANARY"), 1),
+	"gamescript": lambda gc, me, pl, city, unit: gc.getGame().setScriptData("mine"),
+	"cityname": lambda gc, me, pl, city, unit: city.setName("Elsewhere", False),
+	"road": lambda gc, me, pl, city, unit: _land(gc, me).setRouteType(0),
+	"improvement": lambda gc, me, pl, city, unit: _land(gc, me).setImprovementType(gc.getInfoTypeForString("IMPROVEMENT_FARM")),
+	"sign": lambda gc, me, pl, city, unit: _land(gc, me).setScriptData("x"),
+	"random": lambda gc, me, pl, city, unit: gc.getGame().getSorenRandNum(10, "spoil"),
+	"research": lambda gc, me, pl, city, unit: gc.getTeam(pl.getTeam()).changeResearchProgress(gc.getInfoTypeForString("TECH_ASTRONOMY"), 1, me),
+	"tech": lambda gc, me, pl, city, unit: gc.getTeam(pl.getTeam()).setHasTech(gc.getInfoTypeForString("TECH_SAILING"), True, me, False, False),
+	"attitude": lambda gc, me, pl, city, unit: gc.getPlayer(_rival(gc, me)).AI_changeAttitudeExtra(me, 1),
+	"espionage": lambda gc, me, pl, city, unit: gc.getTeam(pl.getTeam()).changeEspionagePointsEver(1),
+}
+
+def _answer(choice):
+	import threading, time
+	import oc4net
+	def wait():
+		while 1:
+			time.sleep(1)
+			if choice == "vote" and oc4net._state["kind"] == "board":
+				gone = [r[0] for r in oc4net._rows() if r[0] not in oc4net._state["voted"]]
+				if gone:
+					oc4net._state["choice"] = "vote:%d" % gone[0]
+					oc4net._state["voted"] = oc4net._state["voted"] + gone[:1]
+	t = threading.Thread(target=wait)
+	t.setDaemon(True)
+	t.start()
+
 def _play():
 	st = sys.__dict__.setdefault("_mpplay", {"turn": -1, "rng": _random.Random(int(os.environ.get("OC4_PLAY_SEED", "1")))})
 	gc, game, ui, net = CyGlobalContext(), CyGame(), CyInterface(), CyMessageControl()
@@ -238,15 +315,40 @@ def _play():
 	player, rng = gc.getPlayer(me), st["rng"]
 	done = []
 
-	if 0 <= int(os.environ.get("OC4_PLAY_BREAK", "-1")) <= turn <= int(os.environ.get("OC4_PLAY_BREAK_TO", "9999")):
+	spoil = os.environ.get("OC4_PLAY_SPOIL")
+	every = int(os.environ.get("OC4_PLAY_SPOIL_EVERY", "0"))
+	st["checks"] = st.get("checks", 0) + 1
+	if every and st["checks"] % every == 0 and turn <= int(os.environ.get("OC4_PLAY_BREAK_TO", "9999")):
+		st["spoiled"] = False
+	if spoil and turn >= int(os.environ["OC4_PLAY_BREAK"]) >= 0 and not st.get("spoiled") and player.getNumCities():
+		if spoil == "any":
+			kinds = [k for k in _SPOIL if k not in ("cityname", "gamescript")]
+			kinds.sort()
+			spoil = rng.choice(kinds)
+		(city, it) = player.firstCity(False)
+		(unit, it) = player.firstUnit(False)
+		if unit or not spoil.startswith("unit"):
+			st["spoiled"] = True
+			_SPOIL[spoil](gc, me, player, city, unit)
+			f = open(os.environ["OC4_PLAY_LOG2"], "a")
+			f.write("spoiled %s at frame %d turn %d\n" % (spoil, game.getTurnSlice() - 1, turn))
+			f.close()
+	elif not spoil and 0 <= int(os.environ.get("OC4_PLAY_BREAK", "-1")) <= turn <= int(os.environ.get("OC4_PLAY_BREAK_TO", "9999")):
 		player.changeGold(1)
 
+	if os.environ.get("OC4_PLAY_CITY") == "1" and player.getNumCities() and not ui.isCityScreenUp():
+		(city, it) = player.firstCity(False)
+		ui.selectCity(city, False)
+		f = open(os.environ["OC4_PLAY_LOG2"], "a")
+		f.write("city screen opened at frame %d turn %d\n" % (game.getTurnSlice() - 1, turn))
+		f.close()
 	if os.environ.get("OC4_PLAY_FACTS"):
 		_facts(gc, game)
 	hard = os.environ.get("OC4_PLAY_HARD") == "1"
 	humans = [p for p in range(gc.getMAX_CIV_PLAYERS()) if gc.getPlayer(p).isHuman()]
-	if hard and st.get("arena") != turn:
-		st["arena"] = turn
+	# (noted in the game itself: a program that comes into the running game must not do it once more)
+	if hard and CyMap().plot(0, 0).getScriptData() != "arena %d" % turn:
+		CyMap().plot(0, 0).setScriptData("arena %d" % turn)
 		_arena(gc, game, humans)
 	if os.environ.get("OC4_PLAY_RANKS") == "1" and me != humans[0]:
 		stale = []
@@ -257,7 +359,30 @@ def _play():
 			f.close()
 	if os.environ.get("OC4_PLAY_CHOP") == "1" and "chop" not in st:
 		st["chop"] = _foresters(gc, humans)
-	if not player.isAlive() or not player.isTurnActive():
+	if os.environ.get("OC4_PLAY_CHAT"):
+		import oc4host
+		if st.get("said") != turn:
+			st["said"] = turn
+			oc4host.turnlog_chat(ChatTargetTypes.CHATTARGET_ALL, u"turn %d of player %d \xe6\xf8" % (turn, me))
+		heard = len([m for m in oc4host.turnlog_messages() if m[4] == int(InterfaceMessageTypes.MESSAGE_TYPE_CHAT) and m[6] != me])
+		if heard != st.get("heard") and os.environ.get("OC4_PLAY_LOG2"):
+			st["heard"] = heard
+			f = open(os.environ["OC4_PLAY_LOG2"], "a")
+			f.write("heard %d\n" % heard)
+			f.close()
+	for one in os.environ.get("OC4_PLAY_MOVE", "").split(","):
+		if one and turn >= int(one.split(":")[0]) and one not in st.setdefault("moves", []):
+			import oc4net
+			st["moves"].append(one)
+			oc4net._state["choice"] = "move:" + one.split(":")[1]
+	if os.environ.get("OC4_PLAY_MOVE_SAY"):
+		import oc4net
+		if oc4net._state["kind"] == "movevote" and oc4net._content()[2]:
+			oc4net._state["choice"] = "move" + os.environ["OC4_PLAY_MOVE_SAY"]
+	if os.environ.get("OC4_PLAY_ANSWER") and "answer" not in st:
+		st["answer"] = True
+		_answer(os.environ["OC4_PLAY_ANSWER"])
+	if not player.isAlive() or not player.isTurnActive() or turn >= int(os.environ.get("OC4_PLAY_IDLE", "9999")):
 		return
 	def log():
 		if os.environ.get("OC4_PLAY_LOG2"):

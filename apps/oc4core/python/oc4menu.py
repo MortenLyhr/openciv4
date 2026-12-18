@@ -259,10 +259,15 @@ def _button(screen, name, text, x, y, w, h=40):
 
 
 def _mainPage(screen, W, H):
-	w, h = 360, 406
+	back = _returnAddress()
+	w, h = 360, 406 + (back and 62 or 0)
 	x, y = (W - w) / 2, (H - h) / 2
 	_state['host'] = 0
 	screen.addOwnPanel('MenuMainPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	if back:
+		# (the multiplayer game this player was in, after a crash or a restart: the seat is theirs still)
+		_button(screen, 'MenuReturn', _own(u'Return to the game', u'Retourner dans la partie'), x + 30, y + 20, w - 60)
+		y, h = y + 62, h - 62
 	screen.setLabel('MenuMainHeader', 'Background', u'<font=3b>' + _t('TXT_KEY_MAIN_MENU_SINGLE_PLAYER', u'Single Player') + u'</font>',
 		1 << 2, W / 2, y + 18, 0, _cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 	_button(screen, 'MenuNew', _t('TXT_KEY_MAIN_MENU_PLAY_NOW', u'Play Now!'), x + 30, y + 60, w - 60)
@@ -547,7 +552,7 @@ def _kept(name, default):
 def _keep():
 	try:
 		import json
-		kept = json.dumps({'address': _state.get('address', u''), 'tailscale': bool(_state.get('tailscale'))})
+		kept = json.dumps({'address': _state.get('address', u''), 'tailscale': bool(_state.get('tailscale')), 'away': _state.get('away', 5), 'votes': _state.get('votes', 50)})
 		f = open(_multiFile(), 'wb')
 		try:
 			f.write(kept)
@@ -570,16 +575,63 @@ def overTailscale():
 	return bool(_state.get('tailscale')) and _hasTailscale()
 
 
+# How long a player who drops out is awaited (minutes, 0: until they are back), and how many of the others' votes
+# let the AI play on for them sooner (percent).
+_AWAY = (1, 2, 3, 5, 10, 15, 30, 0)
+_VOTES = (1, 25, 50, 67, 75, 100)
+
+
+def patience():
+	"""Both, as chosen on the multiplayer page: for the host (the program), which tells the other players."""
+	_keptChoices()
+	return _state['away'], _state['votes']
+
+
+def _keptChoices():
+	if 'address' not in _state:
+		_state['address'] = _u(_kept('address', u''))
+		_state['tailscale'] = bool(_kept('tailscale', False))
+		away, votes = _kept('away', 5), _kept('votes', 50)
+		_state['away'] = away in _AWAY and away or (away != 0 and 5 or 0)
+		_state['votes'] = votes in _VOTES and votes or 50
+
+
+def _keepPatience(screen):
+	if 'MenuAway' in screen._s:
+		_state['away'] = screen.getPullDownData('MenuAway', screen.getSelectedPullDownID('MenuAway'))
+		_state['votes'] = screen.getPullDownData('MenuVotes', screen.getSelectedPullDownID('MenuVotes'))
+		_state['humans'] = screen.getPullDownData('MenuHumans', screen.getSelectedPullDownID('MenuHumans'))
+		_keep()
+
+
+def _returnFile():
+	profile = _multiFile()
+	return profile and os.path.join(os.path.dirname(profile), 'multiplayer-return.txt') or ''
+
+
+def _returnAddress():
+	"""The host's address of the game this player was in last (PlayedBefore.h), for two days ('' none)."""
+	try:
+		path = _returnFile()
+		if not path or not os.path.exists(path) or time.time() - os.path.getmtime(path) > 2 * 86400:
+			return u''
+		f = open(path, 'rb')
+		try:
+			return _u(f.readline().strip())
+		finally:
+			f.close()
+	except Exception:
+		return u''
+
+
 def _multiPage(screen, W, H):
 	"""Multiplayer: host a new game or a saved one for a number of humans (the others join it,
 	port 2056; the host is told the address to give them), or join one at an address: the one
 	last joined, until another is typed or pasted."""
-	if 'address' not in _state:
-		_state['address'] = _u(_kept('address', u''))
-		_state['tailscale'] = bool(_kept('tailscale', False))
+	_keptChoices()
 	link = _hasTailscale()
 	why = _state['message'] and _state['message'].split(u'\n')[:3] or []
-	w, h = 560, 400 + 24 * (len(why) > 2)
+	w, h = 560, 476 + 24 * (len(why) > 2)
 	if link:
 		h += 62
 	x, y = (W - w) / 2, (H - h) / 2
@@ -591,6 +643,17 @@ def _multiPage(screen, W, H):
 	screen.addDropDownBoxGFC('MenuHumans', x + w - 190, y + 64, 160, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, _cpe.FontTypes.GAME_FONT)
 	for n in range(2, 9):
 		screen.addPullDownString('MenuHumans', u'%d' % n, n - 2, n, n == _state.get('humans', 2))
+	for name, label, choices, chosen in (
+			('MenuAway', _own(u'A player who drops out is awaited for', u'Un joueur d\xe9connect\xe9 est attendu'),
+				[(m, m and u'%d min' % m or _own(u'as long as it takes', u"jusqu'\xe0 son retour")) for m in _AWAY], _state['away']),
+			('MenuVotes', _own(u'Votes that let the AI play on sooner', u"Votes pour que l'ordinateur joue avant"),
+				[(v, v == 1 and _own(u'one is enough', u'un seul suffit') or v == 100 and _own(u'all', u'tous') or u'%d %%' % v) for v in _VOTES], _state['votes'])):
+		y, h = y + 38, h - 38
+		screen.setLabel(name + 'Label', 'Background', u'<font=2>' + label + u'</font>', 1 << 0, x + 30, y + 68, 0,
+			_cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+		screen.addDropDownBoxGFC(name, x + w - 190, y + 64, 160, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, _cpe.FontTypes.GAME_FONT)
+		for i, (value, text) in enumerate(choices):
+			screen.addPullDownString(name, text, i, value, value == chosen)
 	if link:
 		_button(screen, 'MenuTailscale', _own(u'Friends over the Internet (Tailscale): %s', u'Amis par Internet (Tailscale) : %s')
 			% (_state['tailscale'] and _own(u'on', u'oui') or _own(u'off', u'non')), x + 30, y + 106, w - 60)
@@ -1453,6 +1516,11 @@ def handleInput(args):
 	elif function == 'MenuUpdate':
 		_state['updating'] = u'Asking, then downloading...'
 		_ask(_updated, u'updatenow')
+	elif function == 'MenuReturn':
+		address = _returnAddress()
+		if address:
+			_state['choice'] = ('join', address.encode('utf-8'))
+		return 1
 	elif function == 'MenuMulti':
 		_state['page'] = 'multi'
 	elif function in ('MenuMods', 'MenuTabLoad', 'MenuTabInstall'):
@@ -1492,7 +1560,7 @@ def handleInput(args):
 				_state['choice'] = ('mod', _u(folder).encode('utf-8'))
 		return 1
 	elif function in ('MenuHostNew', 'MenuHostLoad'):
-		_state['humans'] = screen.getPullDownData('MenuHumans', screen.getSelectedPullDownID('MenuHumans'))
+		_keepPatience(screen)
 		_state['host'] = max(2, _state['humans'])
 		_state['page'] = 'new' if function == 'MenuHostNew' else 'load'
 	elif function == 'MenuWaitCopy':
@@ -1511,6 +1579,7 @@ def handleInput(args):
 			pass
 	elif function == 'MenuTailscale':
 		_state['address'] = _u(screen.getEditBoxString('MenuAddress')).strip()
+		_keepPatience(screen)
 		_state['tailscale'] = not _state['tailscale']
 		_keep()
 	elif function == 'MenuWaitCancel':

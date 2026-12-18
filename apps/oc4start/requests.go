@@ -231,14 +231,14 @@ func (s *starter) restart(want []string) ([]string, string) {
 			return false
 		}
 		switch name {
-		case "--play", "--menu", "--free-port", "--tailscale":
+		case "--play", "--menu", "--free-port", "--tailscale", "--no-heal":
 			out = append(out, name)
 		case "--host", "--humans", "--seat", "--ui-scale":
 			if !take() || !number.MatchString(value) {
 				return nil, name + " " + value
 			}
 			out = append(out, name, value)
-		case "--resynced":
+		case "--resynced", "--away":
 			if !take() || !number.MatchString(value) {
 				return nil, name + " " + value
 			}
@@ -259,8 +259,14 @@ func (s *starter) restart(want []string) ([]string, string) {
 			out = append(out, name, value)
 		case "--join", "--menu-join":
 			// (whether it may be reached is asked when the game wants to)
-			if !take() || !address.MatchString(value) {
+			// (several, one after another by commas: a game to return to, which another player may host by now)
+			if !take() || strings.Count(value, ",") > 20 {
 				return nil, name + " " + value
+			}
+			for _, one := range strings.Split(value, ",") {
+				if !address.MatchString(one) {
+					return nil, name + " " + value
+				}
 			}
 			out = append(out, name, value)
 		case "--load":

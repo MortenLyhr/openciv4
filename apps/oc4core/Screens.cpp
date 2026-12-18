@@ -6,6 +6,7 @@
 #include "GameFont.h"
 #include "Interface.h"
 #include "MapCapture.h"
+#include "Net.h"
 #include "Utility.h"
 #include "Sounds.h"
 
@@ -394,8 +395,12 @@ namespace oc4::host
 				}
 			return out;
 		});
+		host.def("net_host", [] { return Net::get().active() && Net::get().isHost(); }); // (oc4net)
 		host.def("turnlog_chat", [&ui](int target, py::object text) {
-			ui.chat(GC.getGame().getActivePlayer(), ChatTargetTypes(target), CvWString(toWide(text).c_str()));
+			if (Net& net = Net::get(); net.active()) // (by way of the host, to all: shown when it comes back)
+				net.say({ int(GC.getGame().getActivePlayer()), target, text.attr("encode")("utf-8").cast<std::string>() });
+			else
+				ui.chat(GC.getGame().getActivePlayer(), ChatTargetTypes(target), CvWString(toWide(text).c_str()));
 		});
 		host.def("turnlog_look", [&ui](int x, int y) {
 			const auto [vx, vy] = windowPlot({ x, y });
@@ -1164,6 +1169,9 @@ if _walls:
 			const std::string kind = t[0].cast<std::string>();
 			MenuChoice choice;
 			choice.tailscale = py::module_::import("oc4menu").attr("overTailscale")().cast<bool>();
+			const py::tuple patience = py::module_::import("oc4menu").attr("patience")().cast<py::tuple>();
+			choice.awayMinutes = patience[0].cast<int>();
+			choice.awayVotes = patience[1].cast<int>();
 			if (kind == "load")
 			{
 				choice.kind = MenuChoice::Kind::Load;
