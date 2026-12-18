@@ -33,7 +33,7 @@ if (Test-Path $ffmpeg[0]) {
 }
 
 # The Visual C++ runtime they are built with (the newest redistributable the compiler has)
-$redist = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\*\*\VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT" -Directory |
+$redist = Get-ChildItem "C:\Program Files*\Microsoft Visual Studio\*\*\VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT" -Directory |
 	Sort-Object FullName -Descending | Select-Object -First 1
 if (-not $redist) { throw "no Visual C++ redistributable found" }
 # (all of its msvcp140*.dll and vcruntime140*.dll: oc4core.exe also needs msvcp140_2.dll and
