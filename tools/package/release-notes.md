@@ -3,7 +3,31 @@ release workflow from commit {COMMIT}. It is temporary: it comes down once the o
 publishes builds for these systems. Report problems with it at https://github.com/{REPO}/issues,
 not upstream.
 
-**New since beta.11.** Please update: beta.11 can crash.
+**New in beta.13: an early multiplayer, and it needs testers.** Copies of the game have played each other on a
+Mac and a Windows PC in one home, also through dropped and bad connections. Real people in different homes have not
+played it yet. Please try a few turns with a friend and tell us how it went: see "Playing together" and "Reporting a
+problem" below.
+
+- **Multiplayer.** Host a new or saved game from the main menu, send your friends the address, and they join. 2 to
+  8 players; Windows, Mac and Linux together; with BUG, BULL or both.
+- **Friends over the internet without opening ports**, with Tailscale built in. Not tried with real accounts in two
+  homes yet: this is what we most want to hear about.
+- **Someone drops out:** the game waits with a countdown, and the others can vote to let the computer play for them.
+  They come back from the menu and get their civilization back. **The host drops out:** another player's computer
+  takes over. **The games no longer the same:** they are put right by themselves, without loading.
+- A box with everyone's connection and who is waited for, a pause for everyone, a turn timer, and a save of every
+  turn on every player's computer.
+- **Every game runs locked in**, also when you play alone: the game can use its own files, draw and play sound, but
+  has no way to your other files, other programs or the network. A small program outside it (`oc4start`) does that
+  part and asks you. A mod is asked about once, and again when its files change. **On Linux this is not done yet:**
+  the program says so and asks whether to go on.
+- **Report a Problem** on the menu's Multiplayer page makes one zip of the logs for you to send. Started by a
+  click, the game now keeps its last five logs by itself.
+
+The rules and saves are as in beta.12, and so is BULL's code. Playing alone should be as before; if it is not, please
+tell us. In a network game everyone needs the same beta.
+
+**New in beta.12.**
 
 - Fixed: beta.11 could crash while the other civilizations took their turns, if a message about a place on
   the map was showing. Single player and network games both. Earlier betas do not have this fault.
@@ -13,8 +37,6 @@ not upstream.
 - Zoomed all the way out on a map without a globe, the world view has the original's drifting clouds, and
   hides units and borders. On a globe the clouds show too.
 - A language chosen in the options shows at once, without starting OpenCiv4 again.
-
-The rules and saves are as in beta.11, and so is BULL's code. In a network game everyone needs the same beta.
 
 **New in beta.11.**
 
@@ -98,19 +120,35 @@ writes files into itself, which broke its signature.
 - A unit's shadow follows the ground on a hill.
 - Messages on the screen wait while a popup or a window is open, and show while the Event Log is open.
 
-**Reporting a problem.** Say which beta (the main menu's corner), which Windows, macOS or Linux, which graphics
-card, and whether the game is from Steam, GOG or disc. A picture helps. **A log:** The installed game writes no log by itself. Start it from a command
-line like this, play until the problem shows, quit, then zip the `oc4logs` folder and attach it to
-the issue with an autosave from just before (`Documents\My Games\Beyond the Sword\Saves\single\auto`,
-or `Documents\My Games\openciv4\Saves\auto`):
+**Playing together.** Everyone needs this same beta (the main menu's corner shows it) and the same mod, if you
+use one.
 
-- Windows (cmd): `mkdir "%USERPROFILE%\Desktop\oc4logs"`, then
-  `"%LOCALAPPDATA%\OpenCiv4\current\oc4core.exe" --log-dir "%USERPROFILE%\Desktop\oc4logs" > "%USERPROFILE%\Desktop\oc4logs\openciv4.log" 2>&1`
-  (portable zip: the `current\oc4core.exe` in its folder)
-- macOS (Terminal): `mkdir -p ~/Desktop/oc4logs`, then
-  `/Applications/OpenCiv4.app/Contents/MacOS/oc4core --log-dir ~/Desktop/oc4logs > ~/Desktop/oc4logs/openciv4.log 2>&1`
-- Linux: `mkdir -p ~/oc4logs`, then
-  `./OpenCiv4-linux-beta.AppImage --log-dir ~/oc4logs > ~/oc4logs/openciv4.log 2>&1`
+- **The host:** main menu → Multiplayer. Choose how many people play, how long to wait for someone who drops out, how
+  many votes let the computer play for them sooner, and a time limit for turns if you want one. Then Host a New Game
+  or Host a Saved Game, say yes when OpenCiv4 asks whether others may join, and send the others the address it shows.
+- **The others:** main menu → Multiplayer, paste the address, Join.
+- **In one home** it works as it is. Windows may ask whether OpenCiv4 may be reached: allow it for private networks.
+- **Over the internet, with Tailscale built in:** turn on "Friends over the Internet (Tailscale)" before you host. The
+  first time, each player signs in once in the browser with a free [Tailscale](https://tailscale.com) account. Then
+  the host shares the game with the others, also once: on Tailscale's
+  [Machines page](https://login.tailscale.com/admin/machines) find the one whose name begins with `civ4-`, choose
+  Share, and send the link to your friends.
+- **Over the internet, another way:** a private network you already use (the Tailscale app, ZeroTier and others)
+  works as if you were in one home. Opening a port on your router (TCP 2056) works too, but then anybody can knock:
+  we advise against it.
+- It does not play together with the original game. The other players' computers know the whole map, as each runs
+  the whole game: it is meant for friends.
+
+**Reporting a problem.** Choose main menu → Multiplayer → **Report a Problem** after it happened, also for a
+problem playing alone. It makes one zip and opens its folder. **Nothing is sent.** Attach the zip to
+[an issue]({ISSUES}) and say what happened and what you expected, which beta (the main menu's corner), which
+Windows, macOS or Linux, which graphics card, and whether the game is from Steam, GOG or disc. A picture helps. For a
+shared game also: how many played, who hosted, how you were connected, and about which turn. In the zip are the
+game's logs, what differed if the games were no longer the same, and your last multiplayer save. Your own folder's
+name and the players' addresses are taken out of the texts, but the save has the players' names. An issue is
+public: look through the zip first. If the menu does not come up at all, the logs are in `%APPDATA%\OpenCiv4\Logs`
+(Windows), `~/Library/Application Support/OpenCiv4/Logs` (macOS) or `~/.config/OpenCiv4/Logs` (Linux). **It helps
+just as much to hear that a shared game worked:** how many you were, which systems, how many turns.
 
 You need Civilization IV: Beyond the Sword (3.19) installed: these builds carry no game files.
 
@@ -122,8 +160,7 @@ You need Civilization IV: Beyond the Sword (3.19) installed: these builds carry 
 | macOS 13.3+, Apple Silicon | `OpenCiv4-osx-beta-Setup.pkg` | `OpenCiv4-osx-beta-Portable.zip` |
 | Linux x86-64 (glibc 2.39+, Vulkan) | — | `OpenCiv4-linux-beta.AppImage` (make it executable) |
 
-The other files (`.nupkg`, `releases.*.json`, `bull-x64-*.zip`) are what installed copies update
-from: no need to download them.
+The other files (`.nupkg`, `releases.*.json`) are what installed copies update from: no need to download them.
 
 **Not signed.** Windows SmartScreen warns ("More info", then "Run anyway"). macOS says it cannot
 check the app: open it once with right-click → Open, or System Settings → Privacy & Security →
@@ -135,31 +172,31 @@ the Windows files on macOS and Linux: see the guide), a GOG install (its registr
 macOS and Linux a copy unpacked with innoextract in ~/Games or ~/GOG Games), or the CD's registry key.
 Otherwise start it with the game's folder, the one with `Assets`, `Warlords` and `Beyond the Sword`:
 
-    /Applications/OpenCiv4.app/Contents/MacOS/oc4core --civ4 "<Beyond the Sword folder>" --menu
+    /Applications/OpenCiv4.app/Contents/MacOS/oc4start --civ4 "<Beyond the Sword folder>" --menu
     ./OpenCiv4.AppImage --civ4 "<Beyond the Sword folder>" --menu
 
 or set `OC4_CIV4_DIR` to it.
 
 **What is in it.** OpenCiv4's master plus open pull requests that are not merged yet: those of
-MortenLyhr, and #181, #159, #160, #162, #163, #196, #197, #53, #55 and #40 of others (as on the
+MortenLyhr, and #181, #159, #160, #162, #163, #196, #197, #53, #55 and #40 of others. The multiplayer stands on
+bssth's base and on mickmik's work on top of it (vibecodeur33 is an author on part of that) (as on the
 branch this was built from: https://github.com/{REPO}/tree/beta). Saves keep the original game's
 format, and the original game's saves load in OpenCiv4 (not yet a map with signs on it). The
 original game does not load OpenCiv4's saves: it checks a checksum OpenCiv4 cannot write. To move
 a game from OpenCiv4 to the original, save it as a WorldBuilder save; the original loads those.
 
-**Updates.** An installed copy's main menu says when a newer release is out, with Update and Restart. (`oc4core --update` does the same from the command line.)
-On macOS the first update after the installer asks for an administrator's permission: the installer
+**Updates.** An installed copy's main menu says when a newer release is out, with Update and Restart. On macOS the first update after the installer asks for an administrator's permission: the installer
 puts the app there as the system's.
 
-**Mods.** BUG 4.4 and BULL-x64's game core (built here from https://github.com/MortenLyhr/BULL-x64,
-GPL-2.0, its source at that link) install from the menu's "Load a Mod" page in builds that have it.
+**Mods.** BUG 4.4 and BULL-x64 (its own release at https://github.com/MortenLyhr/BULL-x64, GPL-2.0, its source
+at that link) install from the menu's "Load a Mod" page.
 BUG itself is downloaded from its own site when you ask, not carried here.
 
 **Known gaps.**
-- Earlier betas were played on macOS (Apple Silicon) and Windows (from the zip, with Steam and GOG
-  copies); beta.2 for Linux ran on a VM without a GPU, not played. On macOS the updates from beta.2 to
-  beta.4, beta.5 and beta.6 were tried, and beta.5 was played on macOS 26.6.2 and 27.2. This release
-  passed the tests; its packages were not played by hand before they came out.
+- Multiplayer: not played by real people in different homes, not with real Tailscale accounts, not on Linux, and not
+  with more than four players for long.
+- This beta's Mac and Windows packages were tried before they came out: installing over beta.12, a game alone, hosting
+  and joining. The Linux package ran its tests only.
 - The new talk window was not tried on small screens.
 - BULL-x64 has been played on macOS only.
 - beta.2's macOS package needs macOS 27.2, whatever its notes say: take this one.
