@@ -745,7 +745,10 @@ namespace
 		};
 		const float cameraNearest = cameraPlots("CAMERA_MIN_DISTANCE", 700), cameraStart = cameraPlots("CAMERA_START_DISTANCE", 2200),
 			cameraTop = std::max(cameraPlots("CAMERA_SMALLEST_MAX_DISTANCE", 7000), cameraNearest + 1);
-		const auto hear = [&] {
+		// (busy: the game and Python are the worker's. Only a map with viewports of a mod's own needs Python for
+		// a plot's place in the window: its pictures then stay as they were until the worker is done.)
+		const bool viewports = host::plotsTranslated();
+		const auto hear = [&](bool busy) {
 			const auto look = window.look();
 			ui.cameraPlotX = static_cast<int>(std::floor(look.x)); // (for Home and End with no city selected)
 			ui.cameraPlotY = static_cast<int>(std::floor(look.y));
@@ -759,14 +762,17 @@ namespace
 				for (const auto& m : ui.shownMessages())
 					lines.push_back({ host::gameMarkup(m.text.c_str()), { m.color.r, m.color.g, m.color.b } });
 			window.setMessages(std::move(lines));
-			std::vector<render::MapWindow::MessagePlace> places;
-			if (!utility.diplomacy().active())
-				for (auto& p : ui.messagePlaces())
-				{
-					const auto [x, y] = host::windowPlot({ p.x, p.y });
-					places.push_back({ std::move(p.icon), { p.color.r, p.color.g, p.color.b }, x, y, p.offScreen, p.onScreen });
-				}
-			window.setMessagePlaces(std::move(places));
+			if (!viewports || !busy)
+			{
+				std::vector<render::MapWindow::MessagePlace> places;
+				if (!utility.diplomacy().active())
+					for (auto& p : ui.messagePlaces())
+					{
+						const auto [x, y] = viewports ? host::windowPlot({ p.x, p.y }) : std::pair{ p.x, p.y };
+						places.push_back({ std::move(p.icon), { p.color.r, p.color.g, p.color.b }, x, y, p.offScreen, p.onScreen });
+					}
+				window.setMessagePlaces(std::move(places));
+			}
 			// (and what the game's controls show of the map)
 			window.setLayers({ ui.showYields || ui.foundYields, utility.engine().resourceLayer, utility.engine().unitLayer, ui.bareMap, utility.engine().grid });
 			const auto option = [&](const char* type) {
@@ -1268,7 +1274,7 @@ namespace
 				if (!worker.finish())
 				{
 					const auto now = Clock::now();
-					hear();
+					hear(true);
 					window.frame(std::min(std::chrono::duration<float>(now - last).count(), 0.1f));
 					last = now;
 					continue;
@@ -2251,7 +2257,7 @@ namespace
 				}
 				captured = now;
 			}
-			hear();
+			hear(false);
 			window.frame(std::min(std::chrono::duration<float>(now - last).count(), 0.1f));
 			last = now;
 			// Not our turn: the others move, a tenth of a second of the game at a time (or one of
