@@ -86,7 +86,8 @@ cbuffer Bones : register(b2, UNIFORMS)
 };
 
 // A model's own lights (flags bit 15: a leader's parts without its shader), as Direct3D's
-// fixed-function pipeline lights them: point lights without falloff, the ambient lights' sum.
+// fixed-function pipeline lights them: point lights without falloff, the ambient lights' sum, at
+// the vertices (VSMain), the lit colour blended between them.
 cbuffer FixedLights : register(b3, UNIFORMS)
 {
 	float4 fixedLightPos[8];   // world position; w 1: a light
@@ -162,6 +163,7 @@ struct PSIn
 	float4 col : COLOR0;
 	float3 world : TEXCOORD1;
 	float2 flat : TEXCOORD2; // the world position before the globe bends it
+	float3 lit : TEXCOORD3;  // flags bit 15: the fixed lights' colour, at the vertex
 };
 
 float3 xformPoint(float4 r0, float4 r1, float4 r2, float3 p) { float4 h = float4(p, 1); return float3(dot(r0, h), dot(r1, h), dot(r2, h)); }
@@ -202,6 +204,22 @@ PSIn VSMain(VSIn i)
 	o.uv = i.uv;
 	o.col = i.col;
 	o.world = p;
+	o.lit = 0;
+	if (flags & 32768)
+	{
+		// At the vertices, as Direct3D's fixed-function lighting does: a light in among a model's
+		// big triangles (the Civilopedia's "green bounce") makes no bright spot on their middles.
+		// (Its lighting has no back face's normal: the vertex's, as it is.)
+		const float3 vn = normalize(n);
+		float3 d = 0;
+		[unroll] for (int l = 0; l < 8; ++l)
+			if (fixedLightPos[l].w > 0)
+				d += saturate(dot(vn, normalize(fixedLightPos[l].xyz - p))) * fixedLightColor[l].rgb;
+		const uint mode = (flags >> 2) & 3;
+		const float3 emi = mode == 1 ? i.col.rgb : matEmissive.rgb;
+		const float3 amb = mode == 2 ? i.col.rgb : matAmbient.rgb, dif = mode == 2 ? i.col.rgb : matDiffuse.rgb;
+		o.lit = saturate(emi + amb * fixedAmbient.rgb + dif * d);
+	}
 	if (treesCut != 0)
 	{
 		const uint tree = uint(round(i.col.r * 255));
@@ -261,15 +279,7 @@ float4 PSMain(PSIn i, bool front : SV_IsFrontFace) : SV_Target
 
 	float3 lit = (flags & 16) ? emi + amb * (unitLit ? unitAmbientLight : ambientLight) + dif * (unitLit ? unitLightColor : lightColor) * ndl : emi;
 	if ((flags & 32768) && (flags & 16))
-	{
-		// (Direct3D's lighting has no back face's normal: the vertex's, as it is)
-		const float3 vn = normalize(i.nrm);
-		float3 d = 0;
-		[unroll] for (int k = 0; k < 8; ++k)
-			if (fixedLightPos[k].w > 0)
-				d += saturate(dot(vn, normalize(fixedLightPos[k].xyz - i.world))) * fixedLightColor[k].rgb;
-		lit = emi + amb * fixedAmbient.rgb + dif * d;
-	}
+		lit = i.lit;
 	float4 c = float4(saturate(lit), alpha);
 	if (flags & 2048)
 	{
@@ -329,12 +339,21 @@ float4 PSMain(PSIn i, bool front : SV_IsFrontFace) : SV_Target
 		// Flags keep the cloth's shading and cutout alpha; their decal is the composed
 		// civilization colours. Other models use their usual decal-over-base blend.
 		base.rgb = (flags & 4096) ? base.rgb * decal.rgb : lerp(base.rgb, decal.rgb, decal.a);
-		// (the same picture laid over itself, moved: a second layer of it, each as see-through as
-		// its alpha. The oasis's water: seen in Wine, its pond shows through two layers.)
-		if (flags & 16777216)
-			base.a = 1 - (1 - base.a) * (1 - decal.a);
+	}
+	// A blended water's second picture is a second layer over the first, each as see-through as
+	// its own alpha times the material's (and the vertex's). Seen in the original: the oasis's pond
+	// shows through two layers, and the Civilopedia's sea has this colour over its background.
+	if (flags & 16777216)
+	{
+		const float4 under = baseMap.Sample(baseSampler, uvXform(baseUv, i.uv)), over = decalMap.Sample(decalSampler, uvXform(decalUv, i.uv));
+		const float u = under.a * c.a, o = over.a * c.a;
+		const float both = 1 - (1 - u) * (1 - o);
+		base = float4((under.rgb * u * (1 - o) + over.rgb * o) / max(both, 0.001), both);
+		c.a = 1;
 	}
 	c *= base;
+	if (flags & 67108864) // (a model's glow map, without a shader)
+		c.rgb += leaderNormals.Sample(baseSampler, uvXform(baseUv, i.uv)).rgb;
 	if (flags & 2097152) // (a particle's glow map: not coloured, faded with it by its alpha)
 		c.rgb += leaderEnv.Sample(baseSampler, uvXform(baseUv, i.uv)).rgb;
 	if (flags & 262144)
@@ -877,8 +896,8 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 	void Renderer::createPipelines()
 	{
 		const std::string source = std::string(kFrameConstantsHlsl) + kShaderBody;
-		m_vs = compile(source, "model.hlsl", "VSMain", SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, 3);
-		m_ps = compile(source, "model.hlsl", "PSMain", SDL_GPU_SHADERSTAGE_FRAGMENT, 7, 0, 4);
+		m_vs = compile(source, "model.hlsl", "VSMain", SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, 4);
+		m_ps = compile(source, "model.hlsl", "PSMain", SDL_GPU_SHADERSTAGE_FRAGMENT, 7, 0, 2);
 		m_overlayVs = compile(kOverlayHlsl, "overlay.hlsl", "VSOverlay", SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, 2);
 		m_overlayPs = compile(kOverlayHlsl, "overlay.hlsl", "PSOverlay", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0, 2);
 		m_postVs = compile(kPostHlsl, "post.hlsl", "VSPost", SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, 0);
@@ -1059,7 +1078,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 	{
 		SDL_PushGPUVertexUniformData(commands(), 0, m_frame, sizeof(m_frame));
 		SDL_PushGPUFragmentUniformData(commands(), 0, m_frame, sizeof(m_frame));
-		SDL_PushGPUFragmentUniformData(commands(), 3, m_fixedLights, sizeof(m_fixedLights));
+		SDL_PushGPUVertexUniformData(commands(), 3, m_fixedLights, sizeof(m_fixedLights));
 	}
 
 	void Renderer::setFixedLights(std::span<const PointLight> lights, Vec3 ambient)
@@ -1076,7 +1095,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		m_fixedLights[64] = ambient.x, m_fixedLights[65] = ambient.y, m_fixedLights[66] = ambient.z;
 		m_fixedLit = true;
 		if (m_cmd)
-			SDL_PushGPUFragmentUniformData(m_cmd, 3, m_fixedLights, sizeof(m_fixedLights));
+			SDL_PushGPUVertexUniformData(m_cmd, 3, m_fixedLights, sizeof(m_fixedLights));
 	}
 
 	void Renderer::clearFixedLights()
@@ -1362,6 +1381,9 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 					mesh.envSphere = true;
 				}
 			}
+			if (!item.material.glowTexture.empty() && !mesh.leader[1])
+				if (const GpuImage* glow = texture(assets, modelLocation, item.material.glowTexture, &stats))
+					mesh.leader[1] = glow, mesh.glow = true;
 			stats.drawItems++;
 			stats.vertices += item.vertices.size();
 			stats.triangles += item.indices.size() / 3;
@@ -1376,19 +1398,21 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		return gpu;
 	}
 
-	void Renderer::bindModelTextures(const GpuImage* base, const GpuImage* decal, const scene::Material& m, const GpuImage* const* leader,
-		bool onGround)
+	void Renderer::bindModelTextures(const GpuImage* base, const GpuImage* decal, const scene::Material& m, const GpuImage* const* leader)
 	{
-		// A piece laid on the ground (a road, a river) is sampled as its file asks: the road
-		// pieces' trilinear, without anisotropy. Their texture runs along the road, squeezed 4:1
-		// across it, and its hand-painted mips go darker and yellower: the original, sampling
-		// without anisotropy, shows those mips, an olive road with soft edges; anisotropic
-		// sampling showed the top level, a pale grey road with a black outline.
-		SDL_GPUSampler* baseSampler = onGround && m.baseFilter != 6 ? m_trilinearSamplers[int(m.baseClamp)] : sampler(int(m.baseClamp));
+		// Textures are sampled as the model's file asks (NiTexturingProperty's filter mode): every
+		// one of the game's models asks for trilinear filtering, without anisotropy (8,437 base
+		// textures; the rest are bilinear or nearest, on rivers and invisible bounding shapes), so
+		// a texture seen at a slant shows a smaller mip than with anisotropy. Measured on 16
+		// still Civilopedia pages against the original on Windows (the same cameras): with 8x
+		// anisotropy ours was 10% sharper and 7.2 of 255 off on average; trilinear, 1.6% and
+		// 6.1. An LOD bias or a missing top level fitted worse. The road pieces showed it first:
+		// their hand-painted mips go darker and yellower, an olive road with soft edges.
+		SDL_GPUSampler* baseSampler = m.baseFilter == 6 ? sampler(int(m.baseClamp)) : m_trilinearSamplers[int(m.baseClamp)];
 		const auto tex = [&](const GpuImage* i) { return (i ? i : m_white.get())->texture; };
 		const SDL_GPUTextureSamplerBinding fragment[7] = {
 			{ tex(base), baseSampler },
-			{ tex(decal), sampler(int(m.decalClamp)) },
+			{ tex(decal), m_trilinearSamplers[int(m.decalClamp)] }, // (decals: trilinear or bilinear in their files)
 			{ (m_fog ? m_fog : m_noPlots.get())->texture, m_linearClamp },
 			{ tex(leader ? leader[0] : nullptr), baseSampler },
 			{ tex(leader ? leader[1] : nullptr), baseSampler },
@@ -1438,9 +1462,9 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		oc.flags = (mesh.texture ? 1u : 0u) | (m.alphaTest ? 2u : 0u) | (clothFlag ? 0u : (m.vertexColorMode & 3u) << 2) | (m.lightingMode && !clothFlag ? 16u : 0u) |
 			(mesh.decal ? 32u : 0u) | (m.baseIsTeamColor ? 64u : 0u) | (mesh.skinned ? 128u : 0u) | (onGround ? 256u : 0u) |
 			(m_inView && m_viewOnNothing && !m.alphaBlend ? 1024u : 0u) | (leaderShaded ? 2048u : 0u) | (unitLight || animalLight ? 16384u : 0u) | (clothFlag || m.decalMultiplies ? 4096u : 0u) | (alphaTwice ? 8192u : 0u) |
-			(m_fixedLit && !leaderShaded && !animalLight ? 32768u : 0u) | (mesh.envGloss ? 262144u : 0u) | (mesh.envSphere ? 1048576u : 0u) |
+			(m_fixedLit && !leaderShaded && !animalLight ? 32768u : 0u) | (mesh.envGloss ? 262144u : 0u) | (mesh.envSphere ? 1048576u : 0u) | (mesh.glow ? 67108864u : 0u) |
 			((unitLight || m_inView) && (m.shaderName.starts_with("TCiv4MechShader") || (unitLight == 2 && m.shaderName.empty())) ? 524288u : 0u) | (m.mechTeamColor && mesh.texture ? 65536u : 0u) | (m.mechUnlit && mesh.texture ? 131072u : 0u) |
-			(mesh.decal && mesh.decal == mesh.texture && m.alphaBlend ? 16777216u : 0u);
+			(mesh.decal && (mesh.decal == mesh.texture || m.decalIsLayer) && m.alphaBlend ? 16777216u : 0u);
 		oc.alphaFunc = static_cast<uint32_t>(m.alphaFunc);
 		oc.alphaRef = m.alphaRef;
 		oc.treesCut = m.treesCut;
@@ -1464,7 +1488,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		}
 		if (SDL_GPUGraphicsPipeline* p = modelPipeline(m); p != m_bound)
 			SDL_BindGPUGraphicsPipeline(m_pass, m_bound = p);
-		bindModelTextures(mesh.texture, mesh.decal, m, mesh.leader[0] ? mesh.leader : nullptr, onGround);
+		bindModelTextures(mesh.texture, mesh.decal, m, mesh.leader[0] || mesh.glow ? mesh.leader : nullptr);
 		const SDL_GPUBufferBinding vb{ mesh.vb.buffer->buffer, mesh.vb.at }, ib{ mesh.ib.buffer->buffer, mesh.ib.at };
 		SDL_BindGPUVertexBuffers(m_pass, 0, &vb, 1);
 		SDL_BindGPUIndexBuffer(m_pass, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);

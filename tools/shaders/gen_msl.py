@@ -38,7 +38,7 @@ SOURCES = {
 }
 # (file, entry point, stage, uniform buffers: storage buffers come after them)
 ENTRIES = [
-    ("model.hlsl", "VSMain", "vert", 3),
+    ("model.hlsl", "VSMain", "vert", 4),
     ("model.hlsl", "PSMain", "frag", 2),
     ("overlay.hlsl", "VSOverlay", "vert", 2),
     ("overlay.hlsl", "PSOverlay", "frag", 2),

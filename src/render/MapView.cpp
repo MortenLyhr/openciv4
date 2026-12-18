@@ -1311,16 +1311,15 @@ float4 PSWater(WaterOut i) : SV_Target
 			sd.min_filter = sd.mag_filter = SDL_GPU_FILTER_LINEAR;
 			sd.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
 			sd.address_mode_u = sd.address_mode_v = sd.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
-			sd.enable_anisotropy = true;
-			sd.max_anisotropy = 8;
+			// Trilinear, without anisotropy, as every sampler in the game's shaders is
+			// (Terrain_SplatTile.fx: TerrainBase, TerrainDetail "MagFilter = Linear; MipFilter =
+			// Linear; MinFilter = Linear"; Water.fx alike). With anisotropy the ground seen at a
+			// slant was about 1.7 times as sharp as the original's on Windows.
 			sd.min_lod = renderer.minLod(); // (low resolution textures: from the half size level)
 			sd.max_lod = 1000;
 			sampler = SDL_CreateGPUSampler(dev, &sd);
 			sd.address_mode_u = sd.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
 			detailWrap = SDL_CreateGPUSampler(dev, &sd);
-			// (Water.fx's sampler: linear, mipmapped, no anisotropy; the texture repeats)
-			sd.enable_anisotropy = false;
-			sd.max_anisotropy = 1;
 			waterSampler = SDL_CreateGPUSampler(dev, &sd);
 			if (!sampler || !detailWrap || !waterSampler)
 				throw std::runtime_error(std::string("terrain samplers: ") + SDL_GetError());

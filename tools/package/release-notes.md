@@ -3,7 +3,23 @@ release workflow from commit {COMMIT}. It is temporary: it comes down once the o
 publishes builds for these systems. Report problems with it at https://github.com/{REPO}/issues,
 not upstream.
 
-**New since beta.8.**
+**New since beta.9.**
+
+- Windows: a loaded game's map is built much faster, and the stop right after it is shorter. On our test PC
+  a huge map at turn 320 took 1.5 s instead of 7.2.
+- Installing a mod again keeps your settings: the advice to copy BUG's `UserSettings` folder first is no
+  longer needed, once OpenCiv4 itself is updated. The menu's mod list says when an installed mod has an update.
+- A mod's Python script that reads a city's build queue or a group's orders no longer crashes the game.
+  The game's own scripts and BUG do not do this. BULL has the same fix: press Download and Install again
+  in the menu's mod list.
+- Gems, uranium and the nuclear explosion's cloud have the original's brighter colours.
+- The ground, units and buildings are drawn about as soft as in the original; they were too sharp.
+- The Civilopedia shows a unit type in your era's and people's own art, and its light on animals and
+  units, its sea and coasts are closer to the original.
+
+The rules and saves are as in beta.9. In a network game everyone needs the same beta, and the same BULL.
+
+**New in beta.9.**
 
 - BUG's scoreboard shows its icons again in a game started from the menu: open borders, trade,
   espionage, worst enemy and the others. They were missing in beta.7 and beta.8, and so was the icon
@@ -13,12 +29,8 @@ not upstream.
 - Smaller things as in the original: the minimap's camera box, unit buttons, windows' edges, open
   pull-down lists, and the help under the mouse in the options windows.
 - BULL: a leader no longer demands your world map before maps can be traded (Paper). BULL 1.2 and the
-  original game do. (A demand already waiting in a save still comes.) Updating OpenCiv4 does not update an installed BULL: choose BULL, or BUG + BULL,
-  in the menu's mod list and press Download and Install again, also where it says "installed". That
-  can put BUG's settings back to the ones it came with, so copy the mod's `UserSettings` folder first.
-
-The game's own rules and saves are as in beta.8; only BULL has the changed rule. In a network game
-everyone needs the same beta, and the same BULL.
+  original game do. (A demand already waiting in a save still comes.) Updating OpenCiv4 does not update
+  an installed BULL: choose BULL, or BUG + BULL, in the menu's mod list and press Download and Install again.
 
 **New in beta.8.**
 
@@ -63,7 +75,8 @@ writes files into itself, which broke its signature.
 - A unit's shadow follows the ground on a hill.
 - Messages on the screen wait while a popup or a window is open, and show while the Event Log is open.
 
-**Reporting a problem: a log.** The installed game writes no log by itself. Start it from a command
+**Reporting a problem.** Say which beta (the main menu's corner), which Windows, macOS or Linux, which graphics
+card, and whether the game is from Steam, GOG or disc. A picture helps. **A log:** The installed game writes no log by itself. Start it from a command
 line like this, play until the problem shows, quit, then zip the `oc4logs` folder and attach it to
 the issue with an autosave from just before (`Documents\My Games\Beyond the Sword\Saves\single\auto`,
 or `Documents\My Games\openciv4\Saves\auto`):

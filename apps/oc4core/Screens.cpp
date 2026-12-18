@@ -96,9 +96,11 @@ namespace oc4::host
 		// dialog, from there), until the window opens it.
 		std::optional<std::string> g_folderRequest;
 
-		// The model a unit's or a resource's art shows where shaders are on: the SHADERNIF of
-		// the art define whose NIF this is ("the NIF used if the graphics card supports
-		// shaders", CvInfos.h); the model itself where no art has one.
+		// The model a unit's art shows where shaders are on: the SHADERNIF of the art define whose
+		// NIF this is ("the NIF used if the graphics card supports shaders", CvInfos.h); the model
+		// itself where no art has one. Not a resource's: the Civilopedia's animals (ivory, cows) are
+		// the plain models, lit by the landscape's lights, warm from the right (seen in Wine and on
+		// Windows).
 		std::string shaderModel(const std::string& nif)
 		{
 			const auto same = [&](const char* other) {
@@ -109,9 +111,6 @@ namespace oc4::host
 				return nif;
 			for (int i = 0; i < ARTFILEMGR.getNumUnitArtInfos(); ++i)
 				if (const CvArtInfoUnit& art = ARTFILEMGR.getUnitArtInfo(i); same(art.getNIF()))
-					return art.getShaderNIF() && *art.getShaderNIF() ? art.getShaderNIF() : nif;
-			for (int i = 0; i < ARTFILEMGR.getNumBonusArtInfos(); ++i)
-				if (const CvArtInfoBonus& art = ARTFILEMGR.getBonusArtInfo(i); same(art.getNIF()))
 					return art.getShaderNIF() && *art.getShaderNIF() ? art.getShaderNIF() : nif;
 			return nif;
 		}
@@ -130,7 +129,7 @@ namespace oc4::host
 				if (art && place == 'a' && art->getActAsLand())
 					place = 'l';
 				scales = art;
-				if (art && place == 'l' && art->getShadowNIF())
+				if (art && (place == 'l' || place == 's') && art->getShadowNIF()) // (ships too: seen on Windows)
 				{
 					item.modelShadow = art->getShadowNIF();
 					item.modelShadowNode = art->getShadowAttachNode() ? art->getShadowAttachNode() : "";
@@ -343,6 +342,12 @@ namespace oc4::host
 		host.def("feature_variety_button", [](int feature, int variety) {
 			const CvArtInfoFeature* art = feature >= 0 && feature < GC.getNumFeatureInfos() ? GC.getFeatureInfo(static_cast<FeatureTypes>(feature)).getArtInfo() : nullptr;
 			return art && variety >= 0 && variety < art->getNumVarieties() ? std::string(art->getVariety(variety).getVarietyButton().c_str()) : std::string();
+		});
+		// A civilization's unit art style (CIV4CivilizationInfos' UnitArtStyleType), which the SDK
+		// marks "Expose to Python" but does not bind: the Civilopedia draws a unit type in the
+		// active player's style (-1: none).
+		host.def("unit_art_style", [](int civ) {
+			return civ >= 0 && civ < GC.getNumCivilizationInfos() ? GC.getCivilizationInfo(static_cast<CivilizationTypes>(civ)).getUnitArtStyleType() : -1;
 		});
 		host.def("ui_is_dirty", [&ui](int bit) { return ui.isDirty(static_cast<InterfaceDirtyBits>(bit)); });
 		host.def("ui_set_dirty", [&ui](int bit, bool value) { ui.setDirty(static_cast<InterfaceDirtyBits>(bit), value); });
