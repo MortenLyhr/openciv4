@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <bit>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -23,6 +24,7 @@
 #include <numbers>
 #include <queue>
 #include <stdexcept>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -1839,6 +1841,20 @@ float4 PSWater(WaterOut i) : SV_Target
 			return h - bed * 0.025f * S();
 		}
 
+		// part(0) to part(count - 1), shared out between the processor's cores: each may write only what is its own.
+		static void sharedOut(size_t count, const std::function<void(size_t)>& part)
+		{
+			std::atomic<size_t> next = 0;
+			const auto work = [&] {
+				for (size_t i; (i = next++) < count;)
+					part(i);
+			};
+			std::vector<std::jthread> others;
+			for (size_t n = std::min<size_t>({ std::max(std::thread::hardware_concurrency(), 1u), 8, count }); n > 1; --n)
+				others.emplace_back(work);
+			work();
+		}
+
 		void buildTerrain()
 		{
 			const int W = map.width, H = map.height;
@@ -1846,9 +1862,10 @@ float4 PSWater(WaterOut i) : SV_Target
 			gridH = H * kSub + 1;
 			const float step = S() / kSub;
 			heights.assign(size_t(gridW) * gridH, 0);
-			for (int j = 0; j < gridH; ++j)
+			sharedOut(size_t(gridH), [&](size_t j) {
 				for (int i = 0; i < gridW; ++i)
-					heights[size_t(j) * gridW + i] = terrainHeight(float(i) * step, float(j) * step);
+					heights[j * size_t(gridW) + size_t(i)] = terrainHeight(float(i) * step, float(j) * step);
+			});
 
 			std::vector<TerrainVertex> vertices(heights.size());
 			const auto h = [&](int i, int j) {
@@ -1914,8 +1931,7 @@ float4 PSWater(WaterOut i) : SV_Target
 						for (int i = 0; i <= nx; ++i)
 						{
 							const float x = x0 + (x1 - x0) * float(i) / float(nx), y = y0 + (y1 - y0) * float(j) / float(ny);
-							const float level = levelHeight(x, y);
-							vertices.push_back({ { x, y, kWaterLevel }, kWaterLevel - level, std::max(level - terrainHeight(x, y), 0.0f) });
+							vertices.push_back({ { x, y, kWaterLevel }, 0, 0 }); // (the depths below)
 						}
 					for (int j = 0; j < ny; ++j)
 						for (int i = 0; i < nx; ++i)
@@ -1926,6 +1942,15 @@ float4 PSWater(WaterOut i) : SV_Target
 				}
 			if (indices.empty())
 				return;
+			constexpr size_t kAtOnce = 1024;
+			sharedOut((vertices.size() + kAtOnce - 1) / kAtOnce, [&](size_t part) {
+				for (size_t i = part * kAtOnce; i < std::min(vertices.size(), (part + 1) * kAtOnce); ++i)
+				{
+					WaterVertex& v = vertices[i];
+					const float level = levelHeight(v.position.x, v.position.y);
+					v = { v.position, kWaterLevel - level, std::max(level - terrainHeight(v.position.x, v.position.y), 0.0f) };
+				}
+			});
 			waterIndexCount = uint32_t(indices.size());
 			waterVb = renderer.createBuffer(SDL_GPU_BUFFERUSAGE_VERTEX, vertices.data(), uint32_t(vertices.size() * sizeof(WaterVertex)));
 			waterIb = renderer.createBuffer(SDL_GPU_BUFFERUSAGE_INDEX, indices.data(), uint32_t(indices.size() * 4));
