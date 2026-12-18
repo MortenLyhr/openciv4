@@ -1957,6 +1957,33 @@ namespace oc4::render
 			return c;
 		}
 
+		// The minimaps' ground: the map from straight above, drawn when it changed (the main
+		// interface's, turned as its minimap is, and a screen's, the whole map as it lies).
+		struct MinimapGround { OffscreenTarget target; uint64_t key = 0; } minimapGround[2];
+		static constexpr uint32_t kMinimapSize = 512; // (GlobalDefines.xml's MINIMAP_RENDER_SIZE)
+
+		void renderMinimapGround()
+		{
+			if (view->empty() || view->map().width <= 0)
+				return;
+			for (const bool whole : { false, true })
+			{
+				if (whole && (!screenMinimap.terrain || !screenMinimap.wholeMap))
+					continue;
+				MinimapGround& g = minimapGround[whole];
+				const uint64_t key = view->minimapGroundKey(whole);
+				if (g.key == key && g.target.color)
+					continue;
+				g.key = key;
+				const float aspect = float(view->map().height) / float(view->map().width);
+				const uint32_t w = aspect <= 1 ? kMinimapSize : uint32_t(float(kMinimapSize) / aspect), h = aspect <= 1 ? uint32_t(std::ceil(float(kMinimapSize) * aspect)) : kMinimapSize; // (never wider than the map: black would show beside it)
+				renderer->setGlobe({}); // (flat)
+				renderer->beginInset(g.target, w, h, view->minimapCamera(whole), { 0, 0, 0 });
+				view->drawMinimapGround();
+				renderer->endInset();
+			}
+		}
+
 		// Each plot's picture drawn into its target, as large as its item (before the frame's own
 		// map, so that what the map view keeps of its last draw is the frame's).
 		void renderInsets()
@@ -2018,6 +2045,7 @@ namespace oc4::render
 		// The map, the cities' banners and the status lines.
 		void render()
 		{
+			renderMinimapGround();
 			renderInsets();
 			const GlobeShape g = globeShape();
 			renderer->setGlobe(g);
@@ -2942,6 +2970,8 @@ namespace oc4::render
 			minimapRect[0] = x0, minimapRect[1] = y0, minimapRect[2] = x1, minimapRect[3] = y1;
 			if (background)
 				overlay->rect(x0 - 4, y0 - 4, x1 + 4, y1 + 4, { 0.05f, 0.06f, 0.08f }, 0.8f, 4);
+			if (minimapGround[0].target.color)
+				overlay->bitmap(minimapGround[0].target.color.get(), x0, y0, x1, y1, 1);
 			overlay->image(pixels, uint32_t(map.width), uint32_t(map.height), version, x0, y0, x1, y1);
 			// The ground under the screen's corners.
 			const Vec3 size = view->worldSize();
@@ -2997,9 +3027,12 @@ namespace oc4::render
 						px[0] = uint8_t(px[0] + (b - px[0]) * a);
 						px[1] = uint8_t(px[1] + (g - px[1]) * a);
 						px[2] = uint8_t(px[2] + (r - px[2]) * a);
+						px[3] = uint8_t(px[3] + (255 - px[3]) * a);
 					}
 			}
 			overlay->rect(x0, y0, x1, y1, { 0, 0, 0 }, 1);
+			if (const auto& ground = minimapGround[s.wholeMap].target.color; ground && s.terrain && W == map.width && H == map.height)
+				overlay->bitmap(ground.get(), x0, y0, x1, y1, 1);
 			overlay->image(1, screenPixels, uint32_t(W), uint32_t(H), (s.version << 24) ^ mapVersion, x0, y0, x1, y1);
 			// (the flashing plots: a square that comes and goes, twice a second)
 			const float pw = (x1 - x0) / float(W), ph = (y1 - y0) / float(H);
