@@ -362,7 +362,7 @@ namespace oc4::render
 		bool fullscreen = false;
 		// (the camera's distance and tilt before F11 took it out to the globe; 0: none kept)
 		float globeFromDistance = 0, globeFromTilt = 0;
-		float zoomEase = 0.08f; // the time constant of the zoom's glide (seconds)
+		float zoomEase = 0.195f; // the time constant of the zoom's glide (seconds)
 		double restingSince = 0; // when the mouse last moved (seconds of the window's clock)
 		double clock = 0;
 		float minimapRect[4]{}; // where the minimap was drawn (x0, y0, x1, y1)
@@ -1723,7 +1723,16 @@ namespace oc4::render
 				d = to > inner && to < outer + 0.5f && outer < least + range ? (notches < 0 ? outer : inner) : to;
 			}
 			zoomTo = d;
-			zoomEase = 0.08f;
+			zoomEase = 0.195f; // (the same samples: after the wheel and after the zoom keys)
+		}
+
+		// Page Up and Page Down held: 0.5 of the zoom a second, in and out (the game's hint: "use the
+		// mouse wheel or [PAGE UP] and [PAGE DOWN] to zoom the camera in and out"; the speed from
+		// CyCamera.GetZoom in the original, five holds of 0.4 to 0.8 s).
+		void zoomKeys(bool in, bool out, float dt)
+		{
+			if (in != out)
+				zoomBy((in ? 1.0f : -1.0f) * 0.5f / 0.043f * dt);
 		}
 
 		void easeZoom(float dt)
@@ -1763,6 +1772,8 @@ namespace oc4::render
 				move += right;
 			if (arrows && held(key::Left))
 				move += right * -1;
+			if (arrows)
+				zoomKeys(held(key::Prior), held(key::Next), dt);
 			// W A S D as the arrows, when the option is on (and the letter alone).
 			if (const WasdState wasd = wasdState(); wasdPans('W', wasd))
 			{
