@@ -100,8 +100,8 @@ namespace oc4::scene
 		bool glossUvOwn = false;
 		float glossUv[2][3] = { { 1, 0, 0 }, { 0, 1, 0 } };
 		bool mechUnlit = false; // TCiv4MechNonShader: fixed-function stages that never take the lighting
-		// A particle system's glow map: light of its own, added to the coloured base map (the
-		// flames' light on the smoke over a burning wreck).
+		// A glow map: light of its own, added to the coloured base map (the flames' light on the
+		// smoke over a burning wreck; the gems, drawn without a shader, their own picture again).
 		std::string glowTexture;
 		std::string decalTexture;
 		UvTransform decalUv;
@@ -140,6 +140,7 @@ namespace oc4::scene
 		// Blended, but drawn where its model has it, not sorted by distance with the scene's
 		// other blended things (Gamebryo's alpha property's "no sorter", or no such property).
 		bool blendUnsorted = false;
+		bool decalIsLayer = false; // blended: its decal a second layer over it, as see-through as itself
 		// The alpha property's "no sorter" (Gamebryo draws such a blended mesh where its model has
 		// it, not sorted by distance with the rest).
 		bool alphaNoSorter = false;

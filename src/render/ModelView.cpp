@@ -206,10 +206,7 @@ namespace oc4::render
 				{
 					scene::Material& mat = item.material;
 					mat.decalUvOwn = mat.decalUvFits;
-					// (the sea's lower sheet: opaque by the file, but the original's sea is lighter, as if
-					// it let the background through; by how much is fitted to its colour in Wine)
-					if (item.node >= 0 && m_model.nodes[size_t(item.node)].name == "geometry_water surface01" && mat.baseTexture != mat.decalTexture)
-						mat.alpha = 0.3f;
+					mat.decalIsLayer = !mat.decalTexture.empty(); // (the sea's second picture; not the ground's, which multiplies)
 					mat.blendWritesDepth = mat.zWrite; // (the ground hides what of a model is under it)
 					if (mat.decalTexture.empty() && !mat.darkTexture.empty())
 						mat.decalTexture = mat.darkTexture, mat.decalUv = mat.darkUv, mat.decalClamp = mat.darkClamp, mat.decalSlot = nif::kTexDark, mat.decalMultiplies = true;
@@ -246,6 +243,7 @@ namespace oc4::render
 		float yaw, pitch;     // degrees: from +x to +y, up
 		bool modelFirst = false; // drawn before its scene
 		float turn = 0;          // the model's, degrees
+		float lift = 0;          // the model's
 	};
 	constexpr float kSceneLens = 26; // degrees, up and down
 	const SceneCamera kSceneCameras[] = {
@@ -253,7 +251,7 @@ namespace oc4::render
 		{ { -75.5f, -131.3f, 27.9f }, 60.22f, 0.05f },        // LandUnit
 		{ { -51.5f, -141.3f, 41.5f }, 70.1f, -7.02f, true },  // Sea (as on land)
 		{ { 51.4f, -138.4f, 50.6f }, 110.5f, -15.35f, true }, // SeaUnit
-		{ { 105.3f, 280.5f, 60.0f }, -110.4f, -7.0f, false, 225 }, // Coast (its models stand turned: the Moai, the harbour, the drydock)
+		{ { 105.3f, 280.5f, 60.0f }, -110.4f, -7.0f, false, 225, 0.03f }, // Coast (its models stand turned: the Moai, the harbour, the drydock; a hair over the water, for the lighthouse's shadow lies at its very height, and shows in the original)
 		{ { 68.0f, -114.5f, 76.5f }, 120.95f, -29.86f },      // Sky
 	};
 	static const SceneCamera& sceneCamera(int view) { return kSceneCameras[std::clamp(view, 0, int(std::size(kSceneCameras)) - 1)]; }
@@ -268,6 +266,7 @@ namespace oc4::render
 		Affine scaled{ Mat33{}, Vec3{}, m_scale };
 		scaled.rotation.m[0][0] = scaled.rotation.m[1][1] = std::cos(turn);
 		scaled.rotation.m[1][0] = std::sin(turn), scaled.rotation.m[0][1] = -std::sin(turn);
+		scaled.translation.z = sceneCamera(m_view).lift;
 		for (Affine& a : world)
 			a = scaled * a;
 		return world;
@@ -331,22 +330,19 @@ namespace oc4::render
 			std::vector<scene::Material> materials;
 			materials.reserve(v.m_model.items.size());
 			for (const auto& item : v.m_model.items)
-				if (materials.push_back(anim::animatedMaterial(item, p)); &v != this && materials.back().alphaNoSorter)
-					materials.back().blendUnsorted = true; // (its sky and shore in the file's order, behind what is sorted)
+				if (materials.push_back(anim::animatedMaterial(item, p)); &v != this)
+					// The landscape in its file's order, also what the file marks for sorting: the water
+					// comes first there and hides by its depth the coast's slope under it and the sea's
+					// lower sheet, with the background showing through it (seen in the original).
+					materials.back().blendUnsorted = true;
 				else if (&v == this && camera.modelFirst)
 					materials.back().blendWritesDepth = materials.back().zWrite = materials.back().zWriteFile; // (the water stays away from it, the boats' foam too)
 			m_renderer.draw(*v.m_gpu, w, v.m_model.visibility(p.hidden), materials, m_teamColor);
 		};
 		const std::vector<Affine> placed = placedInScene(world);
-		// On land and on the coast the scene first, so that its ground hides what of a model is under
-		// it; at sea the model first, so that the water lies over a submarine's hull and stays away
-		// from what a model has on it (the pale rim round an oil slick, the nets' foam).
-		if (camera.modelFirst)
-			drawPart(*this, pose, placed), m_renderer.drawBlendedNow();
-		drawPart(scene, scenePose, sceneWorld);
-		m_renderer.drawBlendedNow();
-		if (m_shadow && !camera.modelFirst)
-		{
+		const auto drawShadow = [&] {
+			if (!m_shadow)
+				return;
 			// (half a unit over the ground, as on the map; its material's alpha, 0.6, counts here, on
 			// the map it does not: seen in Wine under the gunship and the warrior)
 			const Vec3 p = m_shadowNode >= 0 && size_t(m_shadowNode) < placed.size() ? placed[size_t(m_shadowNode)].translation : Vec3{};
@@ -359,9 +355,16 @@ namespace oc4::render
 				materials.push_back(item.material);
 			m_renderer.draw(*m_shadow->m_gpu, under, m_shadow->m_model.visibility(m_shadow->pose().hidden), materials, m_teamColor);
 			m_renderer.drawBlendedNow();
-		}
+		};
+		// On land and on the coast the scene first, so that its ground hides what of a model is under
+		// it; at sea the model first, so that the water lies over a submarine's hull and stays away
+		// from what a model has on it (the pale rim round an oil slick, the nets' foam).
+		if (camera.modelFirst)
+			drawShadow(), drawPart(*this, pose, placed), m_renderer.drawBlendedNow(); // (a ship's shadow under the water too)
+		drawPart(scene, scenePose, sceneWorld);
+		m_renderer.drawBlendedNow();
 		if (!camera.modelFirst)
-			drawPart(*this, pose, placed);
+			drawShadow(), drawPart(*this, pose, placed);
 		const Vec3 right = normalize(cross(forward, up));
 		for (size_t i = 0; i < m_particles.systems(); ++i)
 		{

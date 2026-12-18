@@ -104,6 +104,7 @@ namespace oc4::render
 			const GpuImage* texture = nullptr; // owned by the renderer's texture cache
 			const GpuImage* decal = nullptr;
 			bool solid = false; // nothing see-through in its texture and vertex colours: blended, it draws as not
+			bool glow = false;      // leader[1] a glow map
 			bool envSphere = false; // leader[0] a node's environment map (sphere mapped), leader[3] the gloss map or none
 			bool envGloss = false; // leader[0] the environment map, leader[3] the gloss map: a unit's gloss shader
 			const GpuImage* leader[4]{}; // the leaders' shader's maps: environment, normals, specular, environment mask
@@ -397,8 +398,7 @@ float distanceFog(float3 p)
 			uint32_t bytes);
 		void upload(SDL_GPUBuffer* buffer, uint32_t offset, const void* data, uint32_t bytes);
 		void drawMesh(const GpuModel::Mesh& mesh, const scene::Material& material, std::span<const Affine> world, Vec3 teamColor, bool onGround, uint8_t unitLight);
-		void bindModelTextures(const GpuImage* base, const GpuImage* decal, const scene::Material& m, const GpuImage* const* leader,
-			bool onGround = false);
+		void bindModelTextures(const GpuImage* base, const GpuImage* decal, const scene::Material& m, const GpuImage* const* leader);
 		SDL_GPUSampler* sampler(int clamp) const { return m_samplers[clamp]; }
 
 		SDL_Window* m_window = nullptr;

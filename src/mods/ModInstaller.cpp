@@ -7,6 +7,7 @@
 #include <cctype>
 #include <fstream>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 
@@ -237,11 +238,11 @@ namespace oc4::mods
 			return lines;
 		}
 
-		void writeReceipt(const fs::path& folder, const ModEntry& e)
+		void writeReceipt(const fs::path& folder, const ModEntry& e, const std::string& sha256)
 		{
 			std::vector<ReceiptLine> lines = readReceipt(folder);
 			std::erase_if(lines, [&](const ReceiptLine& r) { return r.id == e.id; });
-			lines.push_back({ e.id, e.version, e.sha256 });
+			lines.push_back({ e.id, e.version, sha256 });
 			std::ofstream out(folder / kReceipt, std::ios::trunc);
 			for (const ReceiptLine& r : lines)
 				out << r.id << '\t' << r.version << '\t' << r.sha256 << '\n';
@@ -258,8 +259,21 @@ namespace oc4::mods
 			return last.ends_with(".zip") ? last : std::string();
 		}
 
-		// Copies a folder's files into another, over what is there (but for `skip`, at its top).
-		void copyInto(const fs::path& from, const fs::path& to, const std::vector<fs::path>& skip = {})
+		// The player's own files in a mod's folder: what is in its UserSettings (BUG keeps its options
+		// there), as paths in the folder. A mod installed again leaves them as they are.
+		std::set<fs::path> settingsIn(const fs::path& folder)
+		{
+			std::set<fs::path> files;
+			std::error_code ec;
+			for (auto it = fs::recursive_directory_iterator(folder / "UserSettings", ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+				if (!it->is_directory())
+					files.insert(fs::relative(it->path(), folder));
+			return files;
+		}
+
+		// Copies a folder's files into another, over what is there (but for `skip`, at its top, and the
+		// files in `keep`).
+		void copyInto(const fs::path& from, const fs::path& to, const std::set<fs::path>& keep = {}, const std::vector<fs::path>& skip = {})
 		{
 			fs::create_directories(to);
 			for (auto it = fs::recursive_directory_iterator(from); it != fs::recursive_directory_iterator(); ++it)
@@ -273,7 +287,7 @@ namespace oc4::mods
 				}
 				if (it->is_directory())
 					fs::create_directories(to / rel);
-				else
+				else if (!keep.contains(rel))
 					fs::copy_file(it->path(), to / rel, fs::copy_options::overwrite_existing);
 			}
 		}
@@ -302,7 +316,7 @@ namespace oc4::mods
 			{
 				fs::remove_all(staging, ec);
 				ZipReader(archive).extractAll(staging, e.strip);
-				copyInto(staging, folder);
+				copyInto(staging, folder, settingsIn(folder));
 			}
 			catch (const std::exception& x)
 			{
@@ -312,7 +326,7 @@ namespace oc4::mods
 			}
 			fs::remove_all(staging, ec);
 			writeModIni(folder, e);
-			writeReceipt(folder, e);
+			writeReceipt(folder, e, e.sha256);
 			result.ok = true;
 			result.folder = folder;
 			result.message = labelOf(e) + " installed";
@@ -340,7 +354,7 @@ namespace oc4::mods
 					result.message = label + " needs " + need + ", which the mod list has not for " + thisPlatform();
 					return result;
 				}
-				if (!isInstalled(*it, modsRoot))
+				if (installState(*it, all, modsRoot) != InstallState::Current)
 					if (InstallResult r = installOne(*it, all, modsRoot, fetch, {}, depth + 1); !r.ok)
 						return r;
 			}
@@ -349,12 +363,19 @@ namespace oc4::mods
 			if (e.unpack == "combine")
 			{
 				const fs::path folder = modsRoot / u8(e.target);
+				std::string sums; // (the parts', as they are installed)
 				try
 				{
+					const std::set<fs::path> settings = settingsIn(folder); // (before the first part's are copied)
 					for (const std::string& id : e.parts)
 					{
 						const ModEntry& part = *find(id);
-						copyInto(modsRoot / u8(part.target), folder, { fs::path(kReceipt), u8(part.target + ".ini") });
+						std::string sum;
+						for (const ReceiptLine& r : readReceipt(modsRoot / u8(part.target)))
+							if (r.id == id)
+								sum = r.sha256;
+						sums += (&id == &e.parts.front() ? "" : "+") + sum;
+						copyInto(modsRoot / u8(part.target), folder, settings, { fs::path(kReceipt), u8(part.target + ".ini") });
 					}
 				}
 				catch (const std::exception& x)
@@ -363,7 +384,7 @@ namespace oc4::mods
 					return result;
 				}
 				writeModIni(folder, e);
-				writeReceipt(folder, e);
+				writeReceipt(folder, e, sums);
 				result.ok = true;
 				result.folder = folder;
 				result.message = label + " installed";
@@ -415,12 +436,34 @@ namespace oc4::mods
 		}
 	}
 
-	bool isInstalled(const ModEntry& e, const fs::path& modsRoot)
+	InstallState installState(const ModEntry& e, const std::vector<ModEntry>& all, const fs::path& modsRoot)
 	{
+		std::vector<std::string> wanted{ e.sha256 };
+		if (e.unpack == "combine")
+		{
+			wanted.clear();
+			const std::vector<ModEntry> here = forThisPlatform(all);
+			for (const std::string& id : e.parts)
+			{
+				const auto it = std::find_if(here.begin(), here.end(), [&](const ModEntry& m) { return m.id == id; });
+				wanted.push_back(it == here.end() ? std::string() : it->sha256);
+			}
+		}
 		for (const ReceiptLine& r : readReceipt(modsRoot / u8(e.target)))
-			if (r.id == e.id && r.version == e.version && (e.sha256.empty() || r.sha256 == e.sha256))
-				return true;
-		return false;
+		{
+			if (r.id != e.id)
+				continue;
+			std::vector<std::string> has;
+			std::istringstream sums(r.sha256);
+			for (std::string sum; std::getline(sums, sum, '+');)
+				has.push_back(sum);
+			has.resize(std::max(has.size(), wanted.size()));
+			bool same = r.version == e.version && has.size() == wanted.size();
+			for (size_t i = 0; same && i < wanted.size(); ++i)
+				same = wanted[i].empty() || has[i] == wanted[i]; // (no checksum in the list: any file)
+			return same ? InstallState::Current : InstallState::Old;
+		}
+		return InstallState::None;
 	}
 
 	InstallResult install(const ModEntry& entry, const std::vector<ModEntry>& all, const fs::path& modsRoot, const Fetch& fetch, const fs::path& zip)
