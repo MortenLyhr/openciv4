@@ -263,6 +263,7 @@ namespace oc4::render
 			bool listItem = false; // (a multi list's button: in the theme's MultiList_Item skins)
 			bool interactive = false; // takes clicks and has help
 			bool mainInterface = false; // the main interface's: under a menu the keys do not reach it
+			bool besidePopup = false;   // ... but clicked though a popup is up, which keeps the rest's clicks (a multiplayer game's players)
 			bool blocks = false;      // a screen's own panel or picture over the main interface: what is under it takes no clicks
 			bool hasColor = false;
 			Color color{};

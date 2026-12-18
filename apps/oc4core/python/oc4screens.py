@@ -3215,7 +3215,7 @@ class CyInterface(object):
 	# (the original hides the button while the other civilizations move)
 	def shouldDisplayEndTurnButton(self): return oc4host.ui_turn_active()
 	def shouldDisplayWaitingOthers(self): return not oc4host.ui_turn_active()
-	def shouldDisplayWaitingYou(self): return False
+	def shouldDisplayWaitingYou(self): return netWaitsForMe[0]
 	def shouldDisplayReturn(self): return False
 	def shouldDisplayFlag(self): return oc4host.ui_display_flag() and not self.isFocused()
 	def shouldDisplayUnitModel(self): return oc4host.ui_display_unit_model() and oc4host.ui_head_unit()[0] >= 0 and not oc4host.ui_city_screen_up()
@@ -3517,6 +3517,15 @@ def setTurnTimer(mainId, text):
 	screen.setLabel('OC4TurnTimer', 'Background', label, 1 << 2, screen.getXResolution() / 2, 52, -0.3, _cpe.FontTypes.GAME_FONT,
 		_cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 
+
+# A multiplayer game paused by a player (-1: not): what the interface says of it ("Game Paused by ...") comes from here.
+# The game core has a place of its own for that, but it is the game's state, which every save has: a save made in a
+# pause would come up paused.
+netPaused = [-1]
+# ... and whether everyone but this player has ended the turn.
+netWaitsForMe = [False]
+_cpe.CyGame.isPaused = lambda self: netPaused[0] >= 0
+_cpe.CyGame.getPausePlayer = lambda self: netPaused[0]
 
 _cpe.CyUserProfile.isClockOn = lambda self: False
 _cpe.CyUserProfile.wasClockJustTurnedOn = lambda self: False

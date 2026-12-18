@@ -31,7 +31,7 @@
 // opens it, Esc closes it), or with --own-interface the window's simple one.
 // --keys are typed in on your turns then (letters and Space as keys, '^', '@' and '+' before
 // one hold Ctrl, Alt and Shift ('&' Cmd, as the option Mac keys has it), '>' ends the turn, '~' is Esc, "(x,y)" right clicks that plot,
-// "[x,y]" left clicks it ("+[x,y]" with Shift held: '^', '@' and '+' as for keys), "%u", "%d", "%l", "%r", "%e", "%t", "%b", "%h", "%i", "%," and "%." type an arrow, Return, Tab, Backspace, Home, Insert, comma or period into the window ("^%l" with Ctrl held, as a game hotkey), "<x,y>" clicks that pixel of the window (a figure there: its unit), "<x,y:x2,y2>" drags from one to the other with the left button, "#n" picks the n-th button of the popup up (OK if it has none), a
+// "[x,y]" left clicks it ("+[x,y]" with Shift held: '^', '@' and '+' as for keys), "%u", "%d", "%l", "%r", "%e", "%t", "%b", "%h", "%i", "%p", "%," and "%." type an arrow, Return, Tab, Backspace, Home, Insert, comma or period into the window ("^%l" with Ctrl held, as a game hotkey), "<x,y>" clicks that pixel of the window (a figure there: its unit), "<x,y:x2,y2>" drags from one to the other with the left button, "#n" picks the n-th button of the popup up (OK if it has none), a
 // popup nothing answers gets its first, 'text' goes into its next edit box, "{Name}" or
 // "{Name/part}" clicks the interface's widget so named, "^{Name}" with Ctrl held, "?{Name}" rests
 // the mouse on it); a '|' before one types it at once, while the others move too; with
@@ -519,6 +519,8 @@ namespace
 				o.patience.minutes = std::clamp(std::stoi(next().wstring()), 0, 24 * 60);
 				o.patience.percent = std::clamp(std::stoi(next().wstring()), 1, 100);
 			}
+			else if (a == L"--turn-timer") // (the turns' time limit, of CIV4TurnTimerInfo.xml; -1 none)
+				o.patience.timer = std::stoi(next().wstring());
 			else if (a == L"--open-router")
 				o.openRouter = true;
 			else if (a == L"--humans")
@@ -669,6 +671,7 @@ namespace
 		case 'x': return render::key::Escape; // (into the window: what holds the right button sees it first)
 		case 'h': return render::key::Home;
 		case 'i': return render::key::Insert;
+		case 'p': return render::key::Pause;
 		case ',': return render::key::Comma;
 		case '.': return render::key::Period;
 		default: return 0;
@@ -1170,7 +1173,14 @@ namespace
 			utility.setModifierKeys(false, false, false);
 			return best;
 		};
+		int pausedBy = -1; // (multiplayer: who has paused the game, -1 nobody)
 		const auto press = [&](const render::MapWindow::KeyPress& k) {
+			// The Pause key in a multiplayer game: the game paused for everyone (or going on), as the original's.
+			if (k.key == render::key::Pause && host::Net::get().active())
+			{
+				host::Net::get().requestPause(pausedBy < 0);
+				return;
+			}
 			// (the screen on top hears it first, down and up: the Civilopedia's leaders move at 1 to 7)
 			const int heard = gameKey(k.key);
 			screens.character(heard, true, k.shift, k.ctrl, k.alt);
@@ -1308,8 +1318,51 @@ namespace
 		Clock::time_point nextShownMoveUpdate{};
 		// A game played by hand is saved as the original saves it, or openciv4's own way
 		// (AutoSaves.h, the options' OpenCiv4 tab); a scripted game is not.
+		// (multiplayer: every player's own, every turn, in the same frame of all games; only written to the disk beside it)
+		std::future<void> sharedWritten;
+		const auto shared = [&] {
+			const auto begin = Clock::now();
+			try
+			{
+				const fs::path documents = documentsFolder();
+				if (documents.empty())
+					return;
+				const fs::path folder = documents / L"My Games" / L"Beyond the Sword" / L"Saves" / L"multi" / L"auto";
+				fs::create_directories(folder);
+				const std::wstring stem = host::autoSaveStem(game);
+				if (sharedWritten.valid())
+					sharedWritten.wait();
+				auto save = std::make_shared<const host::SaveFile>(session.gameToSave());
+				sharedWritten = std::async(std::launch::async, [save, folder, stem, turn = game.getGameTurn()] {
+					try
+					{
+						save->write(folder / host::sharedSaveName(stem, turn));
+						for (const fs::path& old : host::sharedSavesBeyond(folder, stem, host::kSharedSavesKept))
+							fs::remove(old);
+					}
+					catch (const std::exception& e)
+					{
+						std::printf("  the shared game's save failed: %s\n", e.what());
+						std::fflush(stdout);
+					}
+				});
+				std::printf("  shared game saved: turn %d, %.0f ms\n", game.getGameTurn(), std::chrono::duration<double, std::milli>(Clock::now() - begin).count());
+			}
+			catch (const std::exception& e)
+			{
+				std::printf("  the shared game's save failed: %s\n", e.what());
+			}
+		};
+		// (development: OC4_MP_SAVES=1 saves a multiplayer game played by a script too)
+		if (opt.viewSeconds > 0 && std::getenv("OC4_MP_SAVES"))
+			utility.engine().onAutoSave = [&shared](bool) {
+				if (host::Net::get().active())
+					shared();
+			};
 		if (opt.viewSeconds <= 0)
-			utility.engine().onAutoSave = [&session, &game, &ui, &engine = utility.engine()](bool initial) {
+			utility.engine().onAutoSave = [&session, &game, &ui, &shared, &engine = utility.engine()](bool initial) {
+				if (host::Net::get().active())
+					return shared();
 				const host::AutoSaveSettings how = engine.autoSave.get();
 				const int turn = game.getGameTurn();
 				if (!host::autoSaveDue(how, turn, initial))
@@ -1398,7 +1451,9 @@ namespace
 				screens.showNetDialog("movepick", couldHost());
 		};
 		int hostKnown = host::Net::get().hostSeat(), hostPort = opt.hostPort;
-		Clock::time_point returnKept{};
+		Clock::time_point returnKept{}, playingTold{};
+		auto pausedSince = host::LostPlayers::Time{};
+		bool sharedGoes = false; // (a multiplayer game that is not over)
 		std::string returnTo;
 		size_t backShown = 0;
 		const fs::path saves = documentsFolder() / L"My Games" / L"Beyond the Sword" / L"Saves" / L"single";
@@ -1572,6 +1627,43 @@ namespace
 						: std::format(L"{}", french ? std::format(L"Un joueur d\u00e9connect\u00e9 est attendu {} min, puis l'ordinateur joue pour lui.", p.minutes)
 													: std::format(L"A player who drops out is awaited for {} min, then the AI plays for them.", p.minutes)).c_str()));
 				}
+				// (the menu of another OpenCiv4 offers no update meanwhile, and later says that this game is not over)
+				if (net.active() && !leave && Clock::now() - playingTold > std::chrono::seconds(30))
+				{
+					playingTold = Clock::now();
+					sharedGoes = game.getGameState() == GAMESTATE_ON;
+					if (sharedGoes)
+						playedBefore().playing(true);
+					else
+						playedBefore().finished();
+				}
+				const auto pausedIs = [&](bool on, int seat) {
+					if (on == (pausedBy >= 0))
+						return;
+					pausedBy = on ? std::max(seat, 0) : -1;
+					ui.makeInterfaceDirty();
+					if (seat >= 0 && seat < GC.getMAX_CIV_PLAYERS())
+						tell(gDLL->getText(on ? "SYSTEM_GAME_PAUSED" : "TXT_KEY_SYSTEM_GAME_RESUMED", CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(seat)).getName()));
+				};
+				// (the players, for the interface's corner)
+				{
+					host::Screens::NetPlayers shown;
+					const std::vector<host::Net::Ping> pings = net.active() ? net.pings() : std::vector<host::Net::Ping>();
+					const int me = int(game.getActivePlayer());
+					const auto own = std::ranges::find(pings, me, &host::Net::Ping::seat);
+					for (const int seat : net.active() ? humansNow() : std::vector<int>())
+					{
+						const CvPlayerAI& p = CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(seat));
+						if (!p.isAlive())
+							continue;
+						const auto it = std::ranges::find(pings, seat, &host::Net::Ping::seat);
+						const bool known = it != pings.end() && it->ms >= 0 && own != pings.end() && own->ms >= 0 && !net.away();
+						shown.rows.push_back({ seat, known ? it->ms + own->ms : -1, seat == net.hostSeat(), it != pings.end() && it->waited, p.isTurnActive() });
+					}
+					shown.paused = pausedBy;
+					shown.seconds = net.active() ? session.turnSecondsLeft() : -1;
+					screens.setNetPlayers(std::move(shown));
+				}
 				// (what the players say to each other, between two frames)
 				for (const host::Net::Said& said : net.takeSaid())
 					ui.chat(static_cast<PlayerTypes>(said.from), static_cast<ChatTargetTypes>(said.target), CvWString(wideOf(said.text).c_str()));
@@ -1587,7 +1679,7 @@ namespace
 						screens.showNetDialog(dialog);
 					g_relaunch = std::vector<std::wstring>{ L"--play", L"--host", std::to_wstring(hostPort), L"--humans",
 						std::to_wstring(std::max<size_t>(2, humansNow().size())), L"--load", file.wstring(), L"--seat", std::to_wstring(int(game.getActivePlayer())), L"--away",
-						std::to_wstring(net.patience().minutes), std::to_wstring(net.patience().percent) };
+						std::to_wstring(net.patience().minutes), std::to_wstring(net.patience().percent), L"--turn-timer", std::to_wstring(net.patience().timer) };
 					if (!net.ownName().empty())
 						g_relaunch->push_back(L"--tailscale");
 					if (session.broken() || healLost || opt.noHeal)
@@ -1703,6 +1795,7 @@ namespace
 					}
 					if (const std::vector<int> ready = net.takeReady(); !ready.empty())
 					{
+						net.notify(host::Net::Notice::Paused, { int(pausedBy >= 0), pausedBy });
 						for (const int seat : ready)
 						{
 							lost.back(seat);
@@ -1718,7 +1811,16 @@ namespace
 						lost.vote(me, std::atoi(choice.c_str() + 5));
 					std::vector<int> present = net.present();
 					present.push_back(me);
-					const bool timed = !net.gathering() || lost.enough(present);
+					for (const auto& [seat, on] : net.takePauseAsked())
+						if (on != (pausedBy >= 0))
+						{
+							pausedIs(on, seat);
+							net.notify(host::Net::Notice::Paused, { int(on), seat });
+						}
+					if (pausedBy >= 0 && pausedSince != host::LostPlayers::Time{})
+						lost.hold(now - pausedSince);
+					pausedSince = pausedBy >= 0 ? now : host::LostPlayers::Time{};
+					const bool timed = (!net.gathering() || lost.enough(present)) && pausedBy < 0;
 					if (const std::vector<int> due = lost.takeDue(now, present, timed); !due.empty() && !leave)
 					{
 						multiSave(L"Multiplayer.CivBeyondSwordSave");
@@ -1729,7 +1831,10 @@ namespace
 						net.notify(host::Net::Notice::Retired, due);
 						tellOf("TXT_KEY_CONN_UPDATE_RETIRED", due);
 					}
-					net.setPaused(!lost.empty());
+					// (a game with a new host counts from its first frame on: that one is made though the game is paused)
+					net.setPaused(!lost.empty() || (pausedBy >= 0 && !net.gathering()));
+					if (choice == "pause")
+						net.requestPause(pausedBy < 0);
 					// Who hosts: one vote at a time, then the move (Net::beginMove). Not while somebody is awaited.
 					if (choice.starts_with("move:"))
 						net.askMove(std::atoi(choice.c_str() + 5));
@@ -1863,6 +1968,10 @@ namespace
 							else
 								screens.showNetDialog("movevote", told->seats);
 							break;
+						case host::Net::Notice::Paused:
+							if (told->seats.size() == 2)
+								pausedIs(told->seats[0] != 0, told->seats[1]);
+							break;
 						case host::Net::Notice::NoMove:
 							tellNotMoved(told->seats);
 							break;
@@ -1910,9 +2019,15 @@ namespace
 							net.answerMove(choice == "moveyes");
 						else if (choice == "moveclose")
 							screens.closeNetDialog();
+						else if (choice == "pause" && net.active())
+							net.requestPause(pausedBy < 0);
 						else if (choice == "alone")
 						{
 							net.stop();
+							pausedBy = -1;
+							screens.setNetPlayers({});
+							sharedGoes = false;
+							playedBefore().finished();
 							awayShown = false;
 							awaySince.reset();
 							playedBefore().over();
@@ -2586,6 +2701,9 @@ namespace
 			{
 				if (player.isTurnActive() || utility.diplomacy().active())
 					press(key);
+				// (the Pause key of a multiplayer game whenever, as the original's)
+				else if (key.key == render::key::Pause && host::Net::get().active())
+					press(key);
 				// (out of its turn Esc still closes the screen on top: an advisor opened while the
 				// others move)
 				else if (key.key == render::key::Escape)
@@ -2952,6 +3070,9 @@ namespace
 				}
 			}
 		}
+		// (the shared game goes on another day: PlayedBefore::playing)
+		if (sharedGoes)
+			playedBefore().playing(false);
 		// (the game is ours again before anything else looks at it)
 		while (!worker.finish())
 			Sleep(5);
@@ -3222,7 +3343,7 @@ namespace
 		if (const fs::path documents = documentsFolder(); !documents.empty())
 		{
 			const fs::path bts = documents / L"My Games" / L"Beyond the Sword" / L"Saves";
-			saveFolders = { { bts / L"single", "single" }, { bts / L"single" / L"auto", "auto" }, { bts / L"multi", "multi" },
+			saveFolders = { { bts / L"single", "single" }, { bts / L"single" / L"auto", "auto" }, { bts / L"multi", "multi" }, { bts / L"multi" / L"auto", "multi auto" },
 				{ documents / L"My Games" / L"openciv4" / L"Saves" / L"auto", "openciv4 auto" } };
 		}
 		if (opt.uiScale >= 0)
@@ -3844,7 +3965,7 @@ int wmain(int argc, wchar_t** argv)
 			std::vector<std::wstring> then{ L"--play", L"--load", save.wstring() };
 			if (hostPort > 0)
 				then.insert(then.end(), { L"--host", std::to_wstring(hostPort), L"--humans", std::to_wstring(humans), L"--free-port", L"--away",
-					std::to_wstring(patience.minutes), std::to_wstring(patience.percent) });
+					std::to_wstring(patience.minutes), std::to_wstring(patience.percent), L"--turn-timer", std::to_wstring(patience.timer) });
 			if (hostPort > 0 && tailscale)
 				then.push_back(L"--tailscale");
 			if (!startAgain(opt, *mod, then))
@@ -4049,7 +4170,7 @@ int wmain(int argc, wchar_t** argv)
 						played.tailscale = choice->host > 0 && choice->tailscale;
 						played.humans = std::max(2, choice->host);
 						if (choice->host > 0)
-							played.patience = { choice->awayMinutes, choice->awayVotes };
+							played.patience = { choice->awayMinutes, choice->awayVotes, choice->turnTimer };
 						if (choice->kind == host::MenuChoice::Kind::Join)
 						{
 							// (back to a game that was played with another mod: with that one)
@@ -4211,7 +4332,7 @@ int wmain(int argc, wchar_t** argv)
 					session.saveGame(file);
 					g_relaunch = std::vector<std::wstring>{ L"--play", L"--host", std::to_wstring(played.hostPort), L"--humans",
 						std::to_wstring(played.humans), L"--load", file.wstring(), L"--away", std::to_wstring(played.patience.minutes),
-						std::to_wstring(played.patience.percent) };
+						std::to_wstring(played.patience.percent), L"--turn-timer", std::to_wstring(played.patience.timer) };
 					if (played.freePort)
 						g_relaunch->push_back(L"--free-port");
 					if (played.tailscale)

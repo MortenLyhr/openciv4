@@ -42,7 +42,7 @@ namespace oc4::host
 			kPiece = 9,   // the host to a player: the piece of the state that is not the same there (its frame, the piece)
 			kReport = 10, // ... and the player's answer: what differs, as text
 			kState = 11,  // the host to everyone: the game's whole state after a frame with Command::Heal
-			kPing = 6,    // either way, every second: still here (read and dropped)
+			kPing = 6,    // either way, every second: still here (the host's with its clock, which the player sends back)
 			kRefuse = 8,  // the host to a player who cannot play in its game: why (Net::refusal)
 			kNotice = 7,  // the host to everyone: of the game itself (Net::Notice, the seats it is about)
 			kReady = 12,  // a player to the host: the game of a welcome into a running one is loaded
@@ -52,12 +52,17 @@ namespace oc4::host
 			kRoster = 16, // the host to everyone: the players, and who would take over (Net::Member)
 			kInvite = 17, // who hosts now to the host before, which was cut off only: join here
 			kMove = 18,   // either way: another player is to host (MoveWord)
+			kPause = 19,  // a player to the host: the game paused (1), or going on (0)
+			kPings = 20,  // the host to everyone: how long a message takes to each, and who is waited for (Net::Ping)
 		};
 
 		// A link that says nothing for this long is gone, though its socket is still open: a
 		// computer asleep, a network lost (TCP alone would wait for ever, and the game with it).
 		// OC4_MP_TIMEOUT=<seconds> changes it.
 		constexpr auto kPingEvery = std::chrono::seconds(1);
+		// (a player whose computer holds the frames up for this long is said to be waited for)
+		constexpr auto kStalledAfter = std::chrono::milliseconds(1500);
+		uint32_t nowMs() { return uint32_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()); }
 		int timeoutSeconds()
 		{
 			static const int seconds = [] {
@@ -321,11 +326,22 @@ namespace oc4::host
 
 		// "Still here". Not while something else is being sent, which says as much: a player slowly
 		// getting a large save must not keep the others from hearing the host.
-		bool ping()
+		// (of the host's, the player sends the clock back: how long that takes is the link's time)
+		std::atomic<int> took = -1;                 // the last answers', smoothed, in milliseconds
+		std::atomic<uint32_t> asked = 0;            // the clock of the first one not answered yet (0: none)
+		enum class Clock : uint8_t { None, Asked, Answer };
+		bool ping(Clock what = Clock::None, uint32_t clock = 0)
 		{
 			const std::unique_lock lock(sending, std::try_to_lock);
-			const char message[5] = { 1, 0, 0, 0, char(kPing) };
-			return !lock.owns_lock() || !alive || sendAll(socket, message, sizeof(message));
+			if (!lock.owns_lock() || !alive)
+				return true;
+			if (what == Clock::None)
+				return sendNow(kPing, {});
+			Bytes b{ std::byte(what) };
+			put32(b, clock);
+			if (what == Clock::Asked && asked == 0)
+				asked = clock;
+			return sendNow(kPing, b);
 		}
 
 		// (nothing a player sends is longer than kOrderMax: only the host's game is)
@@ -409,7 +425,7 @@ namespace oc4::host
 	namespace
 	{
 		// (what a hello of this protocol has after the seat; changed when the messages change)
-		constexpr uint32_t kProtocol = 0x4F433408;
+		constexpr uint32_t kProtocol = 0x4F433409;
 		constexpr auto kHelloTime = std::chrono::seconds(5);
 		constexpr uint32_t kHelloMax = 2048;
 		constexpr size_t kKnocksMax = 16;
@@ -695,6 +711,7 @@ namespace oc4::host
 			put32(b, running);
 			put32(b, uint32_t(patience.minutes));
 			put32(b, uint32_t(patience.percent));
+			put32(b, uint32_t(patience.timer));
 			put32(b, serial);
 			put32(b, epoch);
 			return b;
@@ -1627,6 +1644,9 @@ namespace oc4::host
 			m_ready.clear();
 			m_letIn.clear();
 			m_votes.clear();
+			m_pauseAsked.clear();
+			m_pings.clear();
+			m_stalled.reset();
 			m_problem.clear();
 			m_asked = m_reported = false;
 		}
@@ -1689,6 +1709,9 @@ namespace oc4::host
 			m_theirs.clear();
 			m_problem.clear();
 			m_votes.clear();
+			m_pauseAsked.clear();
+			m_pings.clear();
+			m_stalled.reset();
 			m_stateFirst = found;
 		}
 		m_gathering = m_healing = m_apart = m_paused = m_moved = false;
@@ -1825,6 +1848,9 @@ namespace oc4::host
 		m_states.clear();
 		m_sent.clear();
 		m_said.clear();
+		m_pauseAsked.clear();
+		m_pings.clear();
+		m_stalled.reset();
 		m_roster.clear();
 		m_former.clear();
 		m_skip.clear();
@@ -1880,6 +1906,7 @@ namespace oc4::host
 				w.running = c.u32() != 0;
 				w.patience.minutes = int(c.u32());
 				w.patience.percent = int(c.u32());
+				w.patience.timer = int(c.u32());
 				w.serial = c.u32();
 				w.epoch = c.u32();
 				if (!c.ok)
@@ -1965,6 +1992,45 @@ namespace oc4::host
 					std::lock_guard lock(m_mutex);
 					m_ready.push_back(link.seat);
 				}
+			}
+			else if (type == kPing && payload.size() == 5)
+			{
+				const auto what = Link::Clock(uint8_t(payload[0]));
+				payload.erase(payload.begin());
+				const uint32_t clock = c.u32();
+				if (what == Link::Clock::Asked && !m_host)
+					link.ping(Link::Clock::Answer, clock);
+				else if (what == Link::Clock::Answer && m_host)
+				{
+					const uint32_t took = nowMs() - clock + 1; // (its last bit was set: never 0)
+					link.asked = 0;
+					if (took < 60000)
+						link.took = link.took < 0 ? int(took) : (link.took * 2 + int(took)) / 3;
+				}
+			}
+			else if (type == kPings && !m_host)
+			{
+				std::vector<Ping> all;
+				const uint32_t n = c.u32();
+				for (uint32_t i = 0; i < n && i < 100 && c.ok; ++i)
+				{
+					Ping p;
+					p.seat = int(c.u32());
+					p.ms = int(c.u32());
+					p.waited = c.u32() != 0;
+					all.push_back(p);
+				}
+				if (!c.ok)
+					break;
+				std::lock_guard lock(m_mutex);
+				m_pings = std::move(all);
+			}
+			else if (type == kPause && m_host)
+			{
+				const bool on = c.u32() != 0;
+				std::lock_guard lock(m_mutex);
+				if (c.ok && link.at >= Link::At::Ready && m_pauseAsked.size() < 16)
+					m_pauseAsked.push_back({ link.seat, on });
 			}
 			else if (type == kVote && m_host)
 			{
@@ -2094,9 +2160,67 @@ namespace oc4::host
 			while (m_pinging && std::chrono::steady_clock::now() < next)
 				std::this_thread::sleep_for(std::chrono::milliseconds(100));
 			for (Link* link : links())
-				if (link->alive && !link->ping())
+				if (link->alive && !(m_host ? link->ping(Link::Clock::Asked, nowMs() | 1) : link->ping()))
 					lose(*link);
+			if (m_host && m_running)
+				tellPings();
 		}
+	}
+
+	void Net::tellPings()
+	{
+		std::vector<Ping> all;
+		{
+			std::lock_guard lock(m_mutex);
+			uint32_t slowest = m_executed;
+			for (const auto& link : m_links)
+				if (link->alive && link->at == Link::At::Playing)
+					slowest = std::min<uint32_t>(slowest, link->acked);
+			const bool stalled = m_stalled && std::chrono::steady_clock::now() - *m_stalled > kStalledAfter;
+			all.push_back({ m_seat, 0, stalled && m_executed == slowest });
+			for (const auto& link : m_links)
+				if (link->alive && link->seat >= 0)
+				{
+					// (one that does not answer any more: at least so long)
+					const uint32_t asked = link->asked;
+					const int waiting = asked ? std::clamp(int(nowMs() - asked), 0, 60000) : 0; // (the clock's last bit was set: up to 1 ms ahead)
+					all.push_back({ link->seat, link->took < 0 && waiting < 2000 ? -1 : std::max<int>(link->took, waiting > 1000 ? waiting : 0),
+						stalled && link->at == Link::At::Playing && link->acked == slowest });
+				}
+			m_pings = all;
+		}
+		Bytes b;
+		put32(b, uint32_t(all.size()));
+		for (const Ping& p : all)
+			for (const int v : { p.seat, p.ms, int(p.waited) })
+				put32(b, uint32_t(v));
+		broadcast(kPings, b);
+	}
+
+	std::vector<Net::Ping> Net::pings() const
+	{
+		std::lock_guard lock(m_mutex);
+		return m_pings;
+	}
+
+	void Net::requestPause(bool on)
+	{
+		if (m_host)
+		{
+			std::lock_guard lock(m_mutex);
+			m_pauseAsked.push_back({ m_seat, on });
+			return;
+		}
+		Bytes b;
+		put32(b, on);
+		if (Link* host = links().empty() ? nullptr : links().front())
+			host->send(kPause, b);
+	}
+
+	std::vector<std::pair<int, bool>> Net::takePauseAsked()
+	{
+		std::lock_guard lock(m_mutex);
+		return std::exchange(m_pauseAsked, {});
 	}
 
 	void Net::produceLoop()
@@ -2110,17 +2234,23 @@ namespace oc4::host
 				next = std::chrono::steady_clock::now(); // (a long stall: no burst after it)
 			Frame f;
 			{
-				if (m_paused)
-					continue;
 				std::lock_guard lock(m_mutex);
-				if (m_moveStage >= 3)
+				if (m_paused || m_moveStage >= 3)
+				{
+					m_stalled.reset();
 					continue;
+				}
 				uint32_t slowest = m_executed;
 				for (const auto& link : m_links)
 					if (link->alive && link->at == Link::At::Playing)
 						slowest = std::min<uint32_t>(slowest, link->acked);
 				if (m_nextFrame >= slowest + kMaxLead)
+				{
+					if (!m_stalled)
+						m_stalled = std::chrono::steady_clock::now();
 					continue;
+				}
+				m_stalled.reset();
 				f.number = m_nextFrame++;
 				// (the game goes on with the new host: from now on it counts, whoever may come)
 				if (m_gathering.exchange(false))

@@ -73,6 +73,24 @@ namespace oc4::host
 		return turn > 0 && turn / 25 != (turn - every) / 25;
 	}
 
+	// Multiplayer: every player's program saves every turn (Saves\multi\auto), so that no one computer can lose the
+	// game. The last kept of each game, by the name's stem; a longer stem is another game's.
+	constexpr int kSharedSavesKept = 10;
+	inline std::wstring sharedSaveName(const std::wstring& stem, int turn) { return std::format(L"{}_T{:04}.CivBeyondSwordSave", stem, turn); }
+	inline std::vector<std::filesystem::path> sharedSavesBeyond(const std::filesystem::path& folder, const std::wstring& stem, int kept)
+	{
+		std::vector<std::pair<std::filesystem::file_time_type, std::filesystem::path>> saves;
+		std::error_code ec;
+		for (const auto& e : std::filesystem::directory_iterator(folder, ec))
+			if (const std::wstring name = e.path().filename().wstring(); e.is_regular_file() && name.starts_with(stem + L"_T") && name.ends_with(L".CivBeyondSwordSave"))
+				saves.push_back({ e.last_write_time(), e.path() });
+		std::ranges::sort(saves, std::greater{});
+		std::vector<std::filesystem::path> out;
+		for (size_t i = size_t(std::max(1, kept)); i < saves.size(); ++i)
+			out.push_back(saves[i].second);
+		return out;
+	}
+
 	// The AutoSave_<year> saves in the folder beyond the newest kept ones (the oldest first to go);
 	// not the initial save, nor any other file.
 	inline std::vector<std::filesystem::path> autoSavesBeyond(const std::filesystem::path& folder, int kept)

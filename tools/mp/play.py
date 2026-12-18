@@ -14,6 +14,8 @@
 # OC4_PLAY_ANSWER  vote: ... when a player is gone, for the AI to play on for them, after a second
 # OC4_PLAY_MOVE   <turn>:<seat>[,...]: at that turn this copy asks that this seat hosts the game
 # OC4_PLAY_MOVE_SAY  yes or no: what it answers when others ask (no answer without it)
+# OC4_PLAY_PRESS  a file: each line written into it is pressed in the multiplayer windows (a choice of oc4net.py's, as
+#                 'pause'), also while the game stands still
 # OC4_PLAY_CHAT   1: this copy says which turn it is, once a turn, and notes what it hears in OC4_PLAY_LOG2
 # OC4_PLAY_CITY   1: the city screen of the first city is kept open
 # OC4_PLAY_FACTS  a file for what the game is at each check: every player's gold, power, research,
@@ -308,6 +310,24 @@ def _answer(choice):
 	t.setDaemon(True)
 	t.start()
 
+def _pressing(path):
+	import threading, time
+	import oc4net
+	def wait():
+		at = 0
+		while 1:
+			time.sleep(0.2)
+			try:
+				lines = open(path).read().split("\n")[:-1]
+			except IOError:
+				continue
+			if len(lines) > at and oc4net._state["choice"] is None:
+				oc4net._state["choice"] = lines[at]
+				at += 1
+	t = threading.Thread(target=wait)
+	t.setDaemon(True)
+	t.start()
+
 def _play():
 	st = sys.__dict__.setdefault("_mpplay", {"turn": -1, "rng": _random.Random(int(os.environ.get("OC4_PLAY_SEED", "1")))})
 	gc, game, ui, net = CyGlobalContext(), CyGame(), CyInterface(), CyMessageControl()
@@ -382,6 +402,9 @@ def _play():
 	if os.environ.get("OC4_PLAY_ANSWER") and "answer" not in st:
 		st["answer"] = True
 		_answer(os.environ["OC4_PLAY_ANSWER"])
+	if os.environ.get("OC4_PLAY_PRESS") and "press" not in st:
+		st["press"] = True
+		_pressing(os.environ["OC4_PLAY_PRESS"])
 	if not player.isAlive() or not player.isTurnActive() or turn >= int(os.environ.get("OC4_PLAY_IDLE", "9999")):
 		return
 	def log():

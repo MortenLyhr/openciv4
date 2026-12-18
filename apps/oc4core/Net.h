@@ -50,6 +50,7 @@ namespace oc4::host
 		struct Patience
 		{
 			int minutes = 5, percent = 50;
+			int timer = -1; // the turns' time limit (of CIV4TurnTimerInfo.xml; -1 none: TurnClock.h)
 		};
 
 		// What a player who joins gets: the seat, the human seats, the game.
@@ -78,6 +79,7 @@ namespace oc4::host
 			Vote = 8,    // who hosts is voted on: the seat that is to, who asked, the votes needed, the seconds left, 1 when it has
 						 // passed and is being done, the yeses, then who has answered; nothing: over
 			NoMove = 9,  // the hosting stays where it is: the seat that was to, why (MoveEnd, or a HostVote::State + 100), the seats it is about
+			Paused = 10, // a player has paused the game (1, the seat), or let it go on (0, the seat; -1: it is not paused)
 			Room = 7,    // the host waits for the players of a new game (the map's seed): for one who looks for another
 		};
 		struct Told
@@ -191,6 +193,19 @@ namespace oc4::host
 		// The host: no frames while paused (every game stands still, the links kept alive).
 		void setPaused(bool paused) { m_paused = paused; }
 		bool paused() const { return m_paused; }
+		// Any player may pause the game, and let it go on: the host gathers who asked for which (takePauseAsked),
+		// its own player too, and tells all (Notice::Paused).
+		void requestPause(bool on);
+		std::vector<std::pair<int, bool>> takePauseAsked();
+		// How long a message takes to each player and back, in milliseconds (-1: not known yet), as the host measures it
+		// once a second and tells all; and whether the game waits for that player's computer, whose frames are behind
+		// the others'. The host's own row has 0: every message goes through the host, so between two players it is the sum.
+		struct Ping
+		{
+			int seat = -1, ms = -1;
+			bool waited = false;
+		};
+		std::vector<Ping> pings() const;
 		// The host, while the game is played: a player who came to the port, and the seat it gets: its own
 		// again, else one whose player is gone (nobody else is let in). One that has no game gets it from
 		// welcomeBack, loads it, and is ready then (takeReady); one whose link only broke is ready at once.
@@ -318,6 +333,7 @@ namespace oc4::host
 		void lose(Link& link);
 		void startPinging();
 		void pingLoop();
+		void tellPings();
 
 		struct Knock
 		{
@@ -407,6 +423,9 @@ namespace oc4::host
 		std::vector<int> m_ready, m_letIn;
 		std::vector<std::pair<int, int>> m_votes;
 		std::vector<Said> m_said;
+		std::vector<std::pair<int, bool>> m_pauseAsked;
+		std::vector<Ping> m_pings;
+		std::optional<std::chrono::steady_clock::time_point> m_stalled; // (the host's: no frame since then, for one's computer is behind)
 		bool m_rehost = false;                   // a player's: told to join again while it waited for the welcome
 
 		mutable std::mutex m_mutex;

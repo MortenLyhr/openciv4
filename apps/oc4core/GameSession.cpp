@@ -733,6 +733,11 @@ namespace oc4::host
 					if (command.empty() || command[0] != Net::kHealOrder)
 						m_utility.runCommand(command);
 				m_utility.pumpMessages();
+				// (as CvGame::updateTurnTimer, when the time is up: every turn under way ends)
+				if (m_clock.frame(GC.getGame().getGameTurn(), [] { return GC.getGame().getMaxTurnLen(); }))
+					for (int p = 0; p < maxPlayers(); ++p)
+						if (player(p).isAlive() && player(p).isTurnActive())
+							player(p).setEndTurn(true);
 				GC.getGame().update();
 			}
 			if (healing)
@@ -795,6 +800,14 @@ namespace oc4::host
 			player(p).updateHuman();
 		}
 		GC.getGame().setActivePlayer(static_cast<PlayerTypes>(seat));
+		// The turns' time limit, the host's choice: counted here (TurnClock.h), not by the game core, whose own has
+		// four slices a second in mind and would be over eight times as fast.
+		ic.setMPOption(MPOPTION_TURN_TIMER, false);
+		const int timer = Net::get().patience().timer;
+		const bool timed = timer >= 0 && timer < GC.getNumTurnTimerInfos();
+		if (timed)
+			ic.setTurnTimer(static_cast<TurnTimerTypes>(timer));
+		m_clock.start(timed);
 		// (the mods' scripts draw from Python's random module too: the same numbers in every game)
 		seedScripts();
 		// What the others' orders are checked with, the same in every game.
@@ -861,10 +874,15 @@ namespace oc4::host
 			{
 				// (no OnPreSave and no script data: nothing is saved here, and the scripts play on)
 				state = makeSave().bytes();
-				net.sendState(frame, state);
+				std::vector<std::byte> all = m_clock.bytes(); // (no save has the turn's time left)
+				all.insert(all.end(), state.begin(), state.end());
+				net.sendState(frame, all);
 			}
 			else
+			{
 				state = net.takeState(frame);
+				m_clock.take(state);
+			}
 			takeGame(state);
 		}
 		catch (const std::exception& e)
@@ -1027,6 +1045,11 @@ namespace oc4::host
 
 	void GameSession::saveGame(const std::filesystem::path& path)
 	{
+		gameToSave().write(path);
+	}
+
+	SaveFile GameSession::gameToSave()
+	{
 		CvEventReporter::getInstance().preSave(); // Python "OnPreSave"
 
 		SaveFile save = makeSave();
@@ -1035,8 +1058,7 @@ namespace oc4::host
 		std::vector<byte> pickled;
 		if (m_python.callFunction("CvAppInterface", "onSave", nullptr, &pickled))
 			save.pythonData.assign(reinterpret_cast<const char*>(pickled.data()), pickled.size());
-
-		save.write(path);
+		return save;
 	}
 
 	// All of a save but the scripts' data.

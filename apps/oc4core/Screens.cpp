@@ -1177,6 +1177,7 @@ if _walls:
 			const py::tuple patience = py::module_::import("oc4menu").attr("patience")().cast<py::tuple>();
 			choice.awayMinutes = patience[0].cast<int>();
 			choice.awayVotes = patience[1].cast<int>();
+			choice.turnTimer = patience[2].cast<int>();
 			if (kind == "load")
 			{
 				choice.kind = MenuChoice::Kind::Load;
@@ -1442,7 +1443,26 @@ if _walls:
 				// (CvGameTextMgr::getTurnTimerText; nothing without the timer).
 				CvWString timer;
 				CvGameTextMgr::GetInstance().getTurnTimerText(timer);
-				screens.attr("setTurnTimer")(m_mainId, wide(std::wstring(timer.GetCString())));
+				// (a multiplayer game's own clock, TurnClock.h, in the game core's form)
+				std::wstring text = timer.GetCString();
+				if (const int s = m_netPlayers ? m_netPlayers->seconds : -1; s >= 0)
+					text = std::format(L"{}:{:02}:{:02}{}", s / 3600, s / 60 % 60, s % 60, text.empty() ? L"" : L" -- ") + text;
+				screens.attr("setTurnTimer")(m_mainId, wide(text));
+				if (m_netPlayers)
+				{
+					py::list rows;
+					for (const auto& r : m_netPlayers->rows)
+						rows.append(py::make_tuple(r[0], r[1], r[2] != 0, r[3] != 0, r[4] != 0));
+					const py::object said = py::module_::import("oc4net").attr("players")(m_mainId, rows, m_netPlayers->paused);
+					// (development, OC4_MP_LOG: what the corner says, each time it says something else)
+					static const bool log = std::getenv("OC4_MP_LOG") != nullptr;
+					if (static std::string before; log && !said.is_none())
+						if (const std::string now = said.cast<std::string>(); now != before)
+						{
+							std::printf("  corner: %s\n", (before = now).c_str());
+							std::fflush(stdout);
+						}
+				}
 			}
 			// The turn log, as the game core asks for it.
 			switch (ui.turnLogRequest.exchange(Interface::TurnLog::None))
@@ -1809,6 +1829,7 @@ if _walls:
 				item.kind == Kind::Edit || item.kind == Kind::Slider;
 			// (a text, setText, is clicked as a button is: the scripts' "EXIT"s are texts)
 			item.mainInterface = !m_menu && info.screen == m_mainId;
+			item.besidePopup = item.mainInterface && info.name.starts_with("OC4Net");
 			item.interactive = hitTest != HITTEST_NOHIT && (buttonLike || item.kind == Kind::Text || item.kind == Kind::Movie || (info.widget >= 0 && info.widget != WIDGET_GENERAL) ||
 				(item.kind == Kind::Header && info.part <= -100)); // (a sorting table's header)
 			item.blocks = (info.screen != m_mainId && (item.kind == Kind::Panel || item.kind == Kind::Image || item.kind == Kind::Graphic || item.kind == Kind::Leaderhead ||
@@ -2117,7 +2138,7 @@ if _walls:
 					 py::cast(it.widget), py::cast(it.data1), py::cast(it.data2), py::cast(it.option) })
 				args.append(o);
 			// (the host's own screens: the menu's, the turn log's)
-			const char* handler = it.name.starts_with("OC4WB") ? "oc4wb" : it.name.starts_with("OC4Flyout") ? "oc4flyout" : it.screen == kOptionsScreen ? "oc4options" : it.screen == kNetScreen ? "oc4net" : m_menu ? "oc4menu" :
+			const char* handler = it.name.starts_with("OC4WB") ? "oc4wb" : it.name.starts_with("OC4Flyout") ? "oc4flyout" : it.screen == kOptionsScreen ? "oc4options" : it.screen == kNetScreen || it.name.starts_with("OC4Net") ? "oc4net" : m_menu ? "oc4menu" :
 				it.screen == kTurnLogScreen ? "oc4turnlog" : "CvScreensInterface";
 			py::module_::import(handler).attr("handleInput")(py::tuple(args));
 		}

@@ -1367,8 +1367,8 @@ namespace oc4::render
 		{
 			auto& o = view->options;
 			const auto [shift, ctrl, alt] = held;
-			// A popup takes the keys (Esc closes it, Enter is its OK).
-			if (popup.active() && !ctrl)
+			// A popup takes the keys (Esc closes it, Enter is its OK), but for Pause: a multiplayer game is paused whatever is up.
+			if (popup.active() && !ctrl && k != key::Pause)
 			{
 				if (k == key::Back)
 					popup.character(L'\b');
@@ -1396,7 +1396,7 @@ namespace oc4::render
 				return;
 			}
 			// and its keys (the characters come as text).
-			if (uiTextFocus && !ctrl && !alt)
+			if (uiTextFocus && !ctrl && !alt && k != key::Pause)
 			{
 				if (k == key::Back || k == key::Return || k == key::Escape)
 					uiTyped += wchar_t(k == key::Back ? L'\b' : k == key::Return ? L'\r' : L'\x1b');

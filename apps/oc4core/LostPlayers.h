@@ -61,6 +61,13 @@ namespace oc4::host
 			it->second.longer = true;
 		}
 		void back(int seat) { m_lost.erase(seat); }
+		// The game is paused: nobody's time runs meanwhile.
+		void hold(Time::duration paused)
+		{
+			for (auto& [seat, l] : m_lost)
+				if (l.until)
+					*l.until += paused;
+		}
 
 		// A vote to let the AI play a lost player now.
 		void vote(int from, int seat)

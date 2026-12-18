@@ -16,6 +16,7 @@
 
 #include "NewGameSettings.h"
 #include "StatePiece.h"
+#include "TurnClock.h"
 
 class CvDLLFAStarIFaceBase;
 
@@ -60,11 +61,15 @@ namespace oc4::host
 
 		// .CivBeyondSwordSave files, compatible with the original engine's (see SaveFile.h).
 		void saveGame(const std::filesystem::path& path);
+		// ... as it is now, to be written later, by any thread (SaveFile::write).
+		SaveFile gameToSave();
 		// The game as a save has it, for a player who comes into it (nothing is saved here: no OnPreSave).
 		std::vector<std::byte> stateBytes();
 		// A multiplayer game, after every player loaded the same save: the human seats (the rest
 		// AI players), simultaneous turns, this game's own seat.
 		void setupMultiplayer(const std::vector<int>& humans, int seat);
+		// The seconds left of a multiplayer game's turn (TurnClock.h; -1: no limit). (any thread)
+		int turnSecondsLeft() const { return m_clock.secondsLeft(); }
 		void loadGame(const std::filesystem::path& path);
 		// A multiplayer game healed (Net.h): how often, and what the last took. (any thread)
 		struct Healed
@@ -120,6 +125,7 @@ namespace oc4::host
 		std::vector<std::byte> m_engineData;
 		bool m_modGameCore = false;
 		int m_mapCheckedTurn = -1;
+		TurnClock m_clock;
 		mutable std::mutex m_healedMutex;
 		Healed m_healed;
 		std::atomic<bool> m_broken = false;

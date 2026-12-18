@@ -45,7 +45,7 @@ def text(t):
 
 # (what an honest program says of itself: the host's own rules' mark, RulesMark.h of its build)
 if len(sys.argv) > 3:
-    hello = i32(-1, 0x4F433408) + text(sys.argv[3]) + text(sys.argv[4] if len(sys.argv) > 4 else '') + text('') * 5 + i32(0, 0, 0, 0) + i32(0, 0) + text('')  # (no mod's files; no key, no game, none played before; hosts nowhere)
+    hello = i32(-1, 0x4F433409) + text(sys.argv[3]) + text(sys.argv[4] if len(sys.argv) > 4 else '') + text('') * 5 + i32(0, 0, 0, 0) + i32(0, 0) + text('')  # (no mod's files; no key, no game, none played before; hosts nowhere)
 else:
     hello = i32(-1)
 send(1, hello)
@@ -61,7 +61,7 @@ print('seat', seat, 'the game', len(b), 'bytes')
 
 # (at the door, as a host would: "the game goes on here", with a key that is none of its players')
 with socket.create_connection((s.getpeername()[0], s.getpeername()[1])) as other:
-    invite = i32(0x4F433408, 0, 99, seat, 1, 2)
+    invite = i32(0x4F433409, 0, 99, seat, 1, 2)
     other.sendall(struct.pack('<IB', len(invite) + 1, 17) + invite)
     other.settimeout(10)
     try:
@@ -134,9 +134,13 @@ while time.time() - start < seconds:
         send(15, i32(0, -1) + text('I am the host'))
         send(15, i32(0, -1, BIG))
         send(12)
+        for clock in (b'\2' + i32(0), b'\2' + i32(BIG), b'\1' + i32(1), b'\2', b'x' * 5, b'x' * 400):
+            send(6, clock)  # (how long its answers took: nothing it says may harm; a pause cut short; the times of all, a host's to say)
+        send(19, b'\1')
+        send(20, i32(BIG, 0, 1, 1))
         send(3, b'\1')
         send(16, i32(99, 1, 0, 0, 0))  # (the players, and the order to join another host: only a host says these)
-        send(17, i32(0x4F433408, 0, 99, seat, 1, 2))
+        send(17, i32(0x4F433409, 0, 99, seat, 1, 2))
         for words in ((0, BIG), (0, -5), (0, 0), (1, 1), (2, 1, 1), (10, 1), (11, 1), (12, 1, 0), (13, 0), (99, 1), (0,), ()):
             send(18, i32(*words))  # (who hosts: nobody there, the host itself; an answer without a vote; what only a host says; cut short)
     if frames % 10 == 0 and waiting:

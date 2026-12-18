@@ -1,6 +1,7 @@
 // The countdowns and votes for players who dropped out (LostPlayers.h).
 #undef NDEBUG
 #include "HostVote.h"
+#include "TurnClock.h"
 #include "LostPlayers.h"
 #include <cassert>
 #include <cstdio>
@@ -92,6 +93,38 @@ int main()
 	v.start(1, 1, t);
 	v.say(0, false);
 	assert(v.state(t, { 0, 1 }, 1) == State::Against);
+
+	// While the game is paused nobody's time runs.
+	{
+		LostPlayers p({ 5, 50 });
+		p.lost(1, t);
+		p.hold(10min);
+		assert(p.takeDue(t + 14min, { 0, 2 }).empty() && p.takeDue(t + 15min, { 0, 2 }) == std::vector<int>{ 1 });
+	}
+	// A turn's time limit: none for the first turn, then so many frames, the same in a game that takes another's state.
+	{
+		oc4::host::TurnClock c, d;
+		const auto slices = [] { return 240; }; // (a minute)
+		c.start(false);
+		assert(!c.frame(3, slices) && c.secondsLeft() == -1);
+		c.start(true), d.start(true);
+		for (int i = 0; i < 10000; ++i)
+			assert(!c.frame(3, slices));
+		assert(c.secondsLeft() == -1 && !c.frame(4, slices) && c.secondsLeft() == 60);
+		for (int i = 0; i < 1000; ++i)
+			assert(!c.frame(4, slices));
+		std::vector<std::byte> state = c.bytes();
+		state.push_back(std::byte(7));
+		d.take(state);
+		assert(state.size() == 1 && state[0] == std::byte(7) && d.secondsLeft() == 27);
+		int left = 0;
+		while (!c.frame(4, slices))
+			assert(!d.frame(4, slices)), ++left;
+		assert(d.frame(4, slices) && c.frame(4, slices) && left == 60 * 1000 / 33 - 1000 - 1 && !c.frame(5, slices) && c.secondsLeft() == 60);
+		bool refused = false;
+		try { d.take(state); } catch (const std::exception&) { refused = true; }
+		assert(refused);
+	}
 
 	std::puts("ok");
 }

@@ -80,6 +80,15 @@ namespace oc4::host
 			return l;
 		}
 
+		// A shared game that has not been played to its end (the menu offers no update in the middle of one, oc4menu.py's
+		// _sharedGame): the file's word, "playing" or "left", and its time, which playing() renews now and then.
+		void playing(bool now) const { std::ofstream(m_folder / "multiplayer-game.txt") << (now ? "playing" : "left") << '\n'; }
+		void finished() const
+		{
+			std::error_code ec;
+			std::filesystem::remove(m_folder / "multiplayer-game.txt", ec);
+		}
+
 	private:
 		static constexpr size_t kGames = 20;
 		std::filesystem::path file() const { return m_folder / "multiplayer-return.txt"; } // (oc4menu.py looks for it too)

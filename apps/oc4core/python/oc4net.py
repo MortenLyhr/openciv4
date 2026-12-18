@@ -217,6 +217,12 @@ def relayout():
 
 def handleInput(args):
 	notify, ident, function = args[0], args[3], args[5]
+	if notify == 0 and function == 'OC4NetOpen':
+		_panel['open'] = not _panel['open']
+		return 1
+	if notify == 0 and function == 'OC4NetPause':
+		_state['choice'] = 'pause'
+		return 1
 	if notify != 0 or function != 'NetChoice':
 		return 0
 	buttons = _content()[2]
@@ -229,6 +235,101 @@ def handleInput(args):
 			_state['dirty'] = True
 			oc4screens._changed()
 	return 1
+
+
+# ---------------------------------------------------------------- the players, in the interface's corner
+
+# A message's way to another player and back, in milliseconds: the colours. The host runs up to 8 frames of 33 ms
+# ahead of the slowest player, so up to about 260 ms the game goes at full speed; half of that is good.
+_GOOD, _FAIR = 130, 260
+_GREEN, _YELLOW, _RED, _DIM = u'120,230,120', u'245,215,90', u'255,110,100', u'190,190,190'
+_panel = {'open': True, 'drawn': None, 'names': []}
+
+
+def _coloured(text, colour):
+	return u'<color=%s>%s</color>' % (colour, text)
+
+
+def _short(text, most):
+	return len(text) > most and text[:most - 1].rstrip() + u'\u2026' or text
+
+
+def _pingText(ms):
+	if ms < 0:
+		return _coloured(u'...', _DIM)
+	if ms >= 2000:
+		return _coloured(_own(u'no answer', u'pas de r\xe9ponse'), _RED)
+	return _coloured(u'%d ms' % ms, ms <= _GOOD and _GREEN or ms <= _FAIR and _YELLOW or _RED)
+
+
+def _waiting(rows, paused, me):
+	"""Who everyone is waiting for, in a line (and its colour)."""
+	if paused >= 0:
+		return paused == me and _own(u'You paused the game', u'Tu as mis en pause') or _own(u'Paused by %s', u'Pause : %s') % _short(_names([paused]), 18), _YELLOW
+	slow = [r[0] for r in rows if r[3]]
+	if slow:
+		return (slow == [me] and _own(u"Waiting for your computer", u'On attend ton ordinateur') or
+			_own(u"Waiting for %s's computer", u"On attend l'ordinateur de %s") % _short(_names([s for s in slow if s != me]), 18)), _RED
+	turn = [r[0] for r in rows if r[4]]
+	if not turn or len(turn) == len(rows):
+		return u'', _DIM
+	if turn == [me]:
+		return _own(u'Everyone waits for you', u"Tout le monde t'attend"), _YELLOW
+	if me in turn:
+		return _own(u'Still playing: you and %d more', u'Jouent encore : toi et %d autres') % (len(turn) - 1), _DIM
+	return _short(_own(u'Waiting for %s', u'On attend %s') % _names(turn), 34), _YELLOW
+
+
+def players(mainId, rows, paused):
+	"""A multiplayer game's players: how good the link to each is, who has not ended the turn, who is waited for, and
+	the pause. rows: (seat, ms there and back, hosts the game, its computer is waited for, its turn goes on)."""
+	screen = oc4screens.CyGInterfaceScreen('MainInterface', int(mainId))
+	me = _cpe.CyGlobalContext().getGame().getActivePlayer()
+	turn = [r[0] for r in rows if r[4]]
+	oc4screens.netPaused[0] = paused
+	oc4screens.netWaitsForMe[0] = len(rows) > 1 and turn == [me]
+	try:
+		import oc4host
+		up = len(rows) > 1 and oc4host.ui_show_interface() == 0 and not oc4host.ui_city_screen_up()
+	except Exception:
+		up = len(rows) > 1
+	others = [r for r in rows if r[0] != me]
+	wait, colour = _waiting(rows, paused, me)
+	now = up and (screen.getXResolution(), _panel['open'], paused >= 0, wait, colour, tuple([(r[0], r[1], r[2], r[4], _names([r[0]])) for r in others])) or None
+	said = u'%s | %s' % (wait, u', '.join([u'%s %s%s' % (_names([r[0]]), r[1], r[4] and u' playing' or u'') for r in others]))
+	if now == _panel['drawn'] and (now is None or screen._s.get('OC4NetPanel') is not None):
+		return said.encode('utf-8')
+	for name in _panel['names']:
+		screen.deleteWidget(name)
+	_panel['drawn'], _panel['names'] = now, []
+	if now is None:
+		return said.encode('utf-8')
+
+	def put(name):
+		_panel['names'].append(name)
+		return name
+	general, font, style = _cpe.WidgetTypes.WIDGET_GENERAL, _cpe.FontTypes.SMALL_FONT, _cpe.ButtonStyles.BUTTON_STYLE_STANDARD
+	# (on the left under the research and gold lines: on the right the pop-ups would cover it)
+	w = 268
+	x, y = 6, 140
+	shown = _panel['open'] and others or []
+	h = 36 + 20 * len(shown) + (wait and 22 or 0)
+	screen.addPanel(put('OC4NetPanel'), u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_HUD_HELP)
+	screen.setButtonGFC(put('OC4NetOpen'), u'<font=2>' + (_panel['open'] and _own(u'Hide Players', u'Cacher les joueurs') or _own(u'Players', u'Joueurs')) + u'</font>', '',
+		x + 8, y + 6, 124, 24, general, -1, -1, style)
+	screen.setButtonGFC(put('OC4NetPause'), u'<font=2>' + (paused >= 0 and _own(u'Go On', u'Reprendre') or _own(u'Pause', u'Pause')) + u'</font>', '',
+		x + w - 132, y + 6, 124, 24, general, -1, -1, style)
+	at = y + 35
+	for i, (seat, ms, hosts, _, playing) in enumerate(shown):
+		name = _short(_names([seat]), hosts and 14 or 20) + (hosts and _own(u' (host)', u' (h\xf4te)') or u'')
+		screen.setLabel(put('OC4NetName%d' % i), 'Background', u'<font=2>' + (playing and name or _coloured(name, _DIM)) + u'</font>', 1 << 0, x + 12, at, -0.3, font, general, -1, -1)
+		if not playing:
+			screen.setLabel(put('OC4NetDone%d' % i), 'Background', u'<font=1>' + _coloured(_own(u'done', u'fini'), _DIM) + u'</font>', 1 << 1, x + w - 84, at + 2, -0.3, font, general, -1, -1)
+		screen.setLabel(put('OC4NetPing%d' % i), 'Background', u'<font=2>' + _pingText(ms) + u'</font>', 1 << 1, x + w - 12, at, -0.3, font, general, -1, -1)
+		at += 20
+	if wait:
+		screen.setLabel(put('OC4NetWait'), 'Background', u'<font=2>' + _coloured(wait, colour) + u'</font>', 1 << 2, x + w / 2, at + 1, -0.3, font, general, -1, -1)
+	return said.encode('utf-8')
 
 
 oc4screens.beforeDisplay.append(relayout)

@@ -312,6 +312,23 @@ def _updateNotice(screen, W, below):
 	_state['update'] = version
 	if not version:
 		return
+	# (all players of a shared game need the same version: none is installed while one is played, and in the middle
+	# of one that will go on later only if the player insists)
+	shared = _sharedGame()
+	if shared:
+		lines = shared == 'playing' and (_own(u'OpenCiv4 %s is available.', u'OpenCiv4 %s est disponible.') % version,
+			_own(u'A shared game is being played now: update after it.', u'Une partie \xe0 plusieurs est en cours : mets \xe0 jour apr\xe8s.')) or (
+			_own(u'OpenCiv4 %s is available, but your shared game', u'OpenCiv4 %s est disponible, mais ta partie \xe0 plusieurs') % version,
+			_own(u'is not over. Update when all its players do.', u"n'est pas finie. Mettez tous \xe0 jour en m\xeame temps."))
+		w = 420
+		x = (W - w) / 2
+		screen.addOwnPanel('MenuUpdatePanel', u'', u'', True, False, x, below + 14, w, shared == 'playing' and 74 or 122, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+		for i, line in enumerate(_state['updating'] and [_state['updating']] or lines):
+			screen.setLabel('MenuUpdateNote%d' % i, 'Background', u'<font=2>' + line + u'</font>', 1 << 2, W / 2, below + 30 + 22 * i, 0, _cpe.FontTypes.GAME_FONT,
+				_cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+		if shared != 'playing':
+			_button(screen, 'MenuUpdate', _own(u'Update Anyway', u'Mettre \xe0 jour quand m\xeame'), x + 30, below + 82, w - 60)
+		return
 	w = 360
 	x = (W - w) / 2
 	screen.addOwnPanel('MenuUpdatePanel', u'', u'', True, False, x, below + 14, w, 100, _cpe.PanelStyles.PANEL_STYLE_MAIN)
@@ -552,7 +569,7 @@ def _kept(name, default):
 def _keep():
 	try:
 		import json
-		kept = json.dumps({'address': _state.get('address', u''), 'tailscale': bool(_state.get('tailscale')), 'away': _state.get('away', 5), 'votes': _state.get('votes', 50)})
+		kept = json.dumps({'address': _state.get('address', u''), 'tailscale': bool(_state.get('tailscale')), 'away': _state.get('away', 5), 'votes': _state.get('votes', 50), 'timer': _state.get('timer', -1)})
 		f = open(_multiFile(), 'wb')
 		try:
 			f.write(kept)
@@ -581,10 +598,23 @@ _AWAY = (1, 2, 3, 5, 10, 15, 30, 0)
 _VOTES = (1, 25, 50, 67, 75, 100)
 
 
+def _timers():
+	"""The turns' time limits the game has (CIV4TurnTimerInfo.xml: quarters of a second), none first."""
+	out = [(-1, _own(u'no limit', u'sans limite'))]
+	try:
+		gc = _cpe.CyGlobalContext()
+		for i in range(gc.getNumTurnTimerInfos()):
+			t = gc.getTurnTimerInfo(i)
+			out.append((i, u'%s (%d:%02d +)' % (t.getDescription(), t.getBaseTime() / 240, t.getBaseTime() / 4 % 60)))
+	except Exception:
+		pass
+	return out
+
+
 def patience():
-	"""Both, as chosen on the multiplayer page: for the host (the program), which tells the other players."""
+	"""These two and the turns' time limit, as chosen on the multiplayer page: for the host (the program), which tells the other players."""
 	_keptChoices()
-	return _state['away'], _state['votes']
+	return _state['away'], _state['votes'], _state['timer']
 
 
 def _keptChoices():
@@ -594,14 +624,37 @@ def _keptChoices():
 		away, votes = _kept('away', 5), _kept('votes', 50)
 		_state['away'] = away in _AWAY and away or (away != 0 and 5 or 0)
 		_state['votes'] = votes in _VOTES and votes or 50
+		timer = _kept('timer', -1)
+		_state['timer'] = timer in [t[0] for t in _timers()] and timer or (timer == 0 and 0 or -1)
 
 
 def _keepPatience(screen):
 	if 'MenuAway' in screen._s:
 		_state['away'] = screen.getPullDownData('MenuAway', screen.getSelectedPullDownID('MenuAway'))
 		_state['votes'] = screen.getPullDownData('MenuVotes', screen.getSelectedPullDownID('MenuVotes'))
+		_state['timer'] = screen.getPullDownData('MenuTimer', screen.getSelectedPullDownID('MenuTimer'))
 		_state['humans'] = screen.getPullDownData('MenuHumans', screen.getSelectedPullDownID('MenuHumans'))
 		_keep()
+
+
+def _sharedGame():
+	"""A multiplayer game not played to its end (PlayedBefore.h): 'playing' while another OpenCiv4 plays it, 'left' for
+	two weeks after it was played last, '' none."""
+	try:
+		path = os.path.join(os.path.dirname(_multiFile()), 'multiplayer-game.txt')
+		if not os.path.exists(path):
+			return ''
+		age = time.time() - os.path.getmtime(path)
+		f = open(path, 'rb')
+		try:
+			word = f.read(20).strip()
+		finally:
+			f.close()
+		if word == 'playing' and age < 90:
+			return 'playing'
+		return age < 14 * 86400 and 'left' or ''
+	except Exception:
+		return ''
 
 
 def _returnFile():
@@ -631,7 +684,7 @@ def _multiPage(screen, W, H):
 	_keptChoices()
 	link = _hasTailscale()
 	why = _state['message'] and _state['message'].split(u'\n')[:3] or []
-	w, h = 560, 476 + 24 * (len(why) > 2)
+	w, h = 560, 514 + 24 * (len(why) > 2)
 	if link:
 		h += 62
 	x, y = (W - w) / 2, (H - h) / 2
@@ -647,7 +700,8 @@ def _multiPage(screen, W, H):
 			('MenuAway', _own(u'A player who drops out is awaited for', u'Un joueur d\xe9connect\xe9 est attendu'),
 				[(m, m and u'%d min' % m or _own(u'as long as it takes', u"jusqu'\xe0 son retour")) for m in _AWAY], _state['away']),
 			('MenuVotes', _own(u'Votes that let the AI play on sooner', u"Votes pour que l'ordinateur joue avant"),
-				[(v, v == 1 and _own(u'one is enough', u'un seul suffit') or v == 100 and _own(u'all', u'tous') or u'%d %%' % v) for v in _VOTES], _state['votes'])):
+				[(v, v == 1 and _own(u'one is enough', u'un seul suffit') or v == 100 and _own(u'all', u'tous') or u'%d %%' % v) for v in _VOTES], _state['votes']),
+			('MenuTimer', _own(u'Time for a turn (more for a large empire)', u'Temps par tour (plus pour un grand empire)'), _timers(), _state['timer'])):
 		y, h = y + 38, h - 38
 		screen.setLabel(name + 'Label', 'Background', u'<font=2>' + label + u'</font>', 1 << 0, x + 30, y + 68, 0,
 			_cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
