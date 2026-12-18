@@ -248,7 +248,7 @@ namespace oc4::host
 		// -1 when the tech's window shows, CvCity::doFoundMessage "X has been founded." always; in
 		// Wine both are in the Event Log and neither on the screen: testgames/shots/msgtime)
 		if (!noEventMessages && iLength >= 0)
-			show(szString.c_str(), iLength, eFlashColor);
+			show(szString.c_str(), iLength, eFlashColor, { pszIcon ? pszIcon : "", {}, iFlashX, iFlashY, bShowOffScreenArrows, bShowOnScreenArrows });
 		if (sounds && pszSound && *pszSound)
 			sounds->play(pszSound, std::nullopt, true);
 	}
@@ -309,20 +309,43 @@ namespace oc4::host
 	void Interface::showMessage(CvTalkingHeadMessage& msg)
 	{
 		if (!noEventMessages && msg.getLength() >= 0) // (as addMessage: one under 0 is the log's only)
-			show(msg.getDescription(), msg.getLength(), msg.getFlashColor());
+			show(msg.getDescription(), msg.getLength(), msg.getFlashColor(),
+				{ msg.getIcon().c_str(), {}, msg.getX(), msg.getY(), msg.getOffScreenArrows(), msg.getOnScreenArrows() });
 	}
 
 	void Interface::clearEventMessages()
 	{
 		std::lock_guard lock(m_shownMutex);
 		m_shown.clear();
+		m_places.clear();
 		m_waiting.clear();
 	}
 
 	// As the original: a message's line shows at once, in its flash colour (white if it has
 	// none; colours in its text stay), for its length in seconds, and goes at once; the newest
 	// six are shown, newest at the top, and one pushed out by newer ones does not come back.
-	void Interface::show(const std::wstring& text, int seconds, ColorTypes color)
+	void Interface::showPlace(MessagePlace place, std::chrono::steady_clock::time_point until) const
+	{
+		if (place.x < 0 || place.y < 0 || (!place.offScreen && !place.onScreen))
+			return;
+		std::erase_if(m_places, [&](const ShownPlace& p) { return p.place.x == place.x && p.place.y == place.y && p.place.icon == place.icon; });
+		m_places.push_back({ std::move(place), until });
+		while (m_places.size() > 64) // (our own limit)
+			m_places.pop_front();
+	}
+
+	std::vector<Interface::MessagePlace> Interface::messagePlaces() const
+	{
+		const auto now = std::chrono::steady_clock::now();
+		std::lock_guard lock(m_shownMutex);
+		std::erase_if(m_places, [&](const ShownPlace& p) { return p.until <= now; });
+		std::vector<MessagePlace> out;
+		for (const ShownPlace& p : m_places)
+			out.push_back(p.place);
+		return out;
+	}
+
+	void Interface::show(const std::wstring& text, int seconds, ColorTypes color, MessagePlace place)
 	{
 		if (text.empty())
 			return;
@@ -331,6 +354,7 @@ namespace oc4::host
 		NiColorA colour(1, 1, 1, 1);
 		if (color > NO_COLOR && color < GC.getNumColorInfos())
 			colour = GC.getColorInfo(color).getColor();
+		place.color = colour;
 		std::lock_guard lock(m_shownMutex);
 		const auto now = std::chrono::steady_clock::now();
 		// (under a screen of its own that holds the input, a new tech's window: the line waits, and
@@ -344,13 +368,14 @@ namespace oc4::host
 		const bool queued = !screensHoldInput && screenPopupQueued();
 		if (screensHoldInput || queued)
 		{
-			m_waiting.push_back({ Shown{ text, colour, now, 1 }, seconds, queued, now });
+			m_waiting.push_back({ Shown{ text, colour, now, 1 }, std::move(place), seconds, queued, now });
 			while (m_waiting.size() > kShownLines)
 				m_waiting.pop_front();
 			return;
 		}
 		std::erase_if(m_shown, [&](const Shown& s) { return s.until <= now; });
 		const auto until = now + std::chrono::seconds(std::max(seconds, 1));
+		showPlace(std::move(place), until);
 		// (the same one again while it is up, as a mod's weather has it plot after plot: one line,
 		// counted, moved to the newest)
 		int count = 1;
@@ -396,6 +421,10 @@ namespace oc4::host
 			for (Shown& s : m_shown)
 				if (s.until > m_messageTime) // (one whose time was up before stays gone)
 					s.until += now - m_messageTime;
+		if (stopped)
+			for (ShownPlace& p : m_places)
+				if (p.until > m_messageTime)
+					p.until += now - m_messageTime;
 		m_messageTime = now;
 	}
 
@@ -416,6 +445,7 @@ namespace oc4::host
 				if (ready(w))
 				{
 					w.shown.until = now + std::chrono::seconds(std::max(w.seconds, 1));
+					showPlace(std::move(w.place), w.shown.until);
 					m_shown.push_back(std::move(w.shown));
 				}
 			std::erase_if(m_waiting, ready);
@@ -1305,6 +1335,7 @@ namespace oc4::host
 		{
 			std::lock_guard lock(m_shownMutex);
 			m_shown.clear();
+			m_places.clear();
 			m_waiting.clear();
 		}
 		m_minimapBase.clear();

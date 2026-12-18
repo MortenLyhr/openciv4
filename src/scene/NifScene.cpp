@@ -126,6 +126,7 @@ namespace oc4::scene
 			bool contour = false; // under (or on) an object marked "ContourGeometry..."
 			bool contourUseZ = false; // ... "ContourGeometryUseZ"
 			const NiTextureEffect* envEffect = nullptr; // a node's environment map: on all under it
+			int envNode = -1;                           // ... and the effect's node
 
 			void apply(const File& f, const std::vector<Ref>& props, int node)
 			{
@@ -233,7 +234,7 @@ namespace oc4::scene
 					// (texture type 2: an environment map; coordinates 2: a sphere map)
 					for (const Ref e : node->effects)
 						if (const auto* effect = m_file.get<NiTextureEffect>(e); effect && effect->switchState && effect->textureType == 2 && effect->coordGenType == 2)
-							props.envEffect = effect;
+							props.envEffect = effect, props.envNode = m_nodeOf.contains(e) ? m_nodeOf.at(e) : -1;
 					for (const Ref child : node->children)
 						visit(child, props);
 				}
@@ -521,6 +522,7 @@ namespace oc4::scene
 					{
 						m.envMap = e->fileName;
 						m.envSphere = true;
+						m.envNode = p.envNode;
 						if (p.texturing && p.texturing->maps[kTexGloss])
 							if (const auto* g = m_file.get<NiSourceTexture>(p.texturing->maps[kTexGloss]->source); g && named(*g))
 								m.glossMap = g->fileName;

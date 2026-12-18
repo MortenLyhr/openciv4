@@ -335,8 +335,13 @@ namespace oc4::render
 					// comes first there and hides by its depth the coast's slope under it and the sea's
 					// lower sheet, with the background showing through it (seen in the original).
 					materials.back().blendUnsorted = true;
-				else if (&v == this && camera.modelFirst)
+				else if (camera.modelFirst)
+				{
 					materials.back().blendWritesDepth = materials.back().zWrite = materials.back().zWriteFile; // (the water stays away from it, the boats' foam too)
+					// (what its file marks as not for sorting comes at its place in the file: the offshore
+					// platform's shadow, a sheet over the water, before the legs, whose ends it hides)
+					materials.back().blendUnsorted = materials.back().blendUnsorted || item.material.alphaNoSorter;
+				}
 			m_renderer.draw(*v.m_gpu, w, v.m_model.visibility(p.hidden), materials, m_teamColor);
 		};
 		const std::vector<Affine> placed = placedInScene(world);
