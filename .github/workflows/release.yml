@@ -425,7 +425,7 @@ jobs:
       - name: Release notes
         run: |
           set -euo pipefail
-          sed -e "s|{VERSION}|$VERSION|g" -e "s|{COMMIT}|$GITHUB_SHA|g" -e "s|{REPO}|$GITHUB_REPOSITORY|g" \
+          sed -e "s|{VERSION}|$VERSION|g" -e "s|{COMMIT}|$GITHUB_SHA|g" -e "s|{REPO}|$GITHUB_REPOSITORY|g" -e "s|{ISSUES}|$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/issues/new|g" \
             tools/package/release-notes-mp.md > notes.md
           if [ ! -d artifacts/release-macos-arm64 ]; then
             echo "- No macOS package in this release: GitHub had no macOS runner for its build. A later release adds it." >> notes.md
