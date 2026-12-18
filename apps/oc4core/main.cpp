@@ -225,11 +225,41 @@ namespace
 	// The key this player has to the game at an address, and its seat, if it was in that game last (0: none).
 	uint64_t keyTo(const std::string& address, int& seat)
 	{
-		const auto last = playedBefore().last();
-		if (!last || last->address != address || (seat >= 0 && seat != last->seat))
+		const auto last = playedBefore().last(); // (its address may be several: Net::addresses)
+		if (!last || (last->address != address && (',' + last->address + ',').find(',' + address + ',') == std::string::npos) || (seat >= 0 && seat != last->seat))
 			return 0;
 		seat = last->seat;
 		return last->key;
+	}
+
+	std::string g_playedMod; // (the mod's folder, for the game to return to)
+
+	// This player's way to go on as the host should the host be lost (Net::setTakeOver): a port of its own, and
+	// for a game over Tailscale the name there. Asked when it comes to that: the starter's question whether others
+	// may join, the helper's door.
+	void standBy(const std::string& name)
+	{
+		const char* given = std::getenv("OC4_MP_PORT"); // (development: several copies on a computer)
+		const uint16_t port = given ? uint16_t(std::atoi(given)) : uint16_t(2057 + std::random_device()() % 100);
+		const bool friends = !name.empty();
+		host::Net::get().setTakeOver(port, name.substr(0, name.find(':')), [friends](uint16_t at) {
+			try
+			{
+				const bool here = std::getenv("OC4_MP_HERE") && !host::Starter::get();
+				if (!host::Net::get().open(at, friends || here))
+					return false;
+				std::string why;
+				if (friends && host::TailLink::host(at, why).empty())
+					throw std::runtime_error("multiplayer: " + why);
+				return true;
+			}
+			catch (const std::exception& e)
+			{
+				std::printf("  %s\n", e.what());
+				std::fflush(stdout);
+				return false;
+			}
+		});
 	}
 
 	std::wstring wideOf(const std::string& utf8)
@@ -1338,8 +1368,11 @@ namespace
 		host::LostPlayers lost({ opt.patience.minutes, opt.patience.percent });
 		std::set<int> retired;
 		std::vector<int> board; // (what the players were last told of them: Net::Notice::Waiting)
-		bool hostLost = false, awayShown = false, patienceTold = false;
+		bool hostLost = false, awayShown = false, gatherShown = false, patienceTold = false;
 		std::optional<Clock::time_point> awaySince;
+		int hostKnown = host::Net::get().hostSeat(), hostPort = opt.hostPort;
+		Clock::time_point returnKept{};
+		std::string returnTo;
 		size_t backShown = 0;
 		const fs::path saves = documentsFolder() / L"My Games" / L"Beyond the Sword" / L"Saves" / L"single";
 		const auto saved = [&](const fs::path& path) {
@@ -1454,6 +1487,49 @@ namespace
 						if (seat != game.getActivePlayer() && seat >= 0 && seat < GC.getMAX_CIV_PLAYERS())
 							tell(gDLL->getText(key, CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(seat)).getName()));
 				};
+				// The host lost: this player goes on as host, or, hosting no more, follows another (Net::setTakeOver).
+				if (net.active() && !leave && net.change() != host::Net::Change::None)
+				{
+					const bool over = net.change() == host::Net::Change::TakeOver;
+					over ? net.takeOver() : net.follow();
+					if (!over && !net.ownName().empty())
+						host::TailLink::unhost();
+					lost = host::LostPlayers({ net.patience().minutes, net.patience().percent });
+					const std::vector<int> theAIs = net.retired();
+					retired = over ? std::set<int>(theAIs.begin(), theAIs.end()) : std::set<int>();
+					hostPort = net.ownPort();
+					board.clear();
+					healWanted = false;
+					awaySince.reset();
+					awayShown = false;
+					gatherShown = over;
+					if (over)
+						screens.showNetDialog("gather");
+					else
+						screens.closeNetDialog();
+				}
+				if (const int seat = net.active() ? net.hostSeat() : hostKnown; seat != hostKnown && seat >= 0 && !(net.isHost() && net.gathering()))
+				{
+					if (hostKnown >= 0)
+					{
+						const bool french = utility.getCurrentLanguage() == 1;
+						const bool mine = seat == game.getActivePlayer();
+						const std::wstring name = CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(seat)).getName();
+						tell(CvWString((mine ? (french ? std::wstring(L"Tu h\u00e9berges la partie \u00e0 partir de maintenant.") : std::wstring(L"You host the game from now on."))
+											 : name + (french ? L" h\u00e9berge la partie \u00e0 partir de maintenant." : L" hosts the game from now on.")).c_str()));
+					}
+					hostKnown = seat;
+				}
+				// (where to find this game again after a crash, the host's program too: PlayedBefore::last)
+				if (net.active() && !leave && Clock::now() - returnKept > std::chrono::seconds(1))
+				{
+					returnKept = Clock::now();
+					std::string all;
+					for (const std::string& address : net.addresses())
+						all += (all.empty() ? "" : ",") + address;
+					if (!all.empty() && std::exchange(returnTo, all) != all)
+						playedBefore().joined({ all, net.seat(), net.key(), g_playedMod });
+				}
 				if (!std::exchange(patienceTold, true) && net.active())
 				{
 					const host::Net::Patience p = net.patience();
@@ -1477,10 +1553,10 @@ namespace
 					net.notify(what);
 					if (!session.broken()) // (no picture is drawn of such a game)
 						screens.showNetDialog(dialog);
-					g_relaunch = std::vector<std::wstring>{ L"--play", L"--host", std::to_wstring(opt.hostPort), L"--humans",
+					g_relaunch = std::vector<std::wstring>{ L"--play", L"--host", std::to_wstring(hostPort), L"--humans",
 						std::to_wstring(std::max<size_t>(2, humansNow().size())), L"--load", file.wstring(), L"--seat", std::to_wstring(int(game.getActivePlayer())), L"--away",
-						std::to_wstring(opt.patience.minutes), std::to_wstring(opt.patience.percent) };
-					if (opt.tailscale)
+						std::to_wstring(net.patience().minutes), std::to_wstring(net.patience().percent) };
+					if (!net.ownName().empty())
 						g_relaunch->push_back(L"--tailscale");
 					if (session.broken() || healLost || opt.noHeal)
 						g_relaunch->push_back(L"--no-heal");
@@ -1582,7 +1658,8 @@ namespace
 						lost.vote(me, std::atoi(choice.c_str() + 5));
 					std::vector<int> present = net.present();
 					present.push_back(me);
-					if (const std::vector<int> due = lost.takeDue(now, present); !due.empty() && !leave)
+					const bool timed = !net.gathering() || lost.enough(present);
+					if (const std::vector<int> due = lost.takeDue(now, present, timed); !due.empty() && !leave)
 					{
 						multiSave(L"Multiplayer.CivBeyondSwordSave");
 						for (const int seat : due)
@@ -1595,17 +1672,24 @@ namespace
 					net.setPaused(!lost.empty());
 					// (a link that blinks needs no window)
 					std::vector<int> shown;
-					for (const auto& row : lost.board(now, present, std::chrono::seconds(3)))
+					for (const auto& row : lost.board(now, present, std::chrono::seconds(net.gathering() ? 6 : 3), timed))
 					{
 						if (shown.empty())
 							shown.push_back(host::LostPlayers::needed(int(present.size()), lost.rules().percent));
 						shown.insert(shown.end(), { row.seat, int(row.loading), row.seconds, row.votes });
 					}
+					if (gatherShown && (lost.empty() || !shown.empty()))
+					{
+						gatherShown = false;
+						screens.closeNetDialog();
+					}
 					if ((shown != board || came) && !leave)
 					{
 						board = shown;
 						net.notify(host::Net::Notice::Waiting, board);
-						if (board.empty())
+						if (gatherShown)
+							;
+						else if (board.empty())
 							screens.closeNetDialog();
 						else
 							screens.showNetDialog("board", board);
@@ -1614,6 +1698,7 @@ namespace
 					{
 						multiSave(L"Multiplayer.CivBeyondSwordSave");
 						net.notify(host::Net::Notice::HostQuit);
+						playedBefore().over();
 						g_relaunch = std::vector<std::wstring>{ L"--menu", L"--menu-page", L"multi" };
 						leave = true;
 					}
@@ -1674,7 +1759,7 @@ namespace
 							// room, for the same seat)
 							hostLost = true;
 							screens.showNetDialog(told->what == host::Net::Notice::Resync ? "resync" : "rehost");
-							g_relaunch = std::vector<std::wstring>{ L"--menu-join", fs::path(opt.join).wstring(), L"--seat",
+							g_relaunch = std::vector<std::wstring>{ L"--menu-join", fs::path(net.address()).wstring(), L"--seat",
 								std::to_wstring(int(game.getActivePlayer())) };
 							leave = true;
 							break;
@@ -1685,7 +1770,7 @@ namespace
 					{
 						hostLost = true;
 						net.stop();
-						g_relaunch = std::vector<std::wstring>{ L"--menu-join", fs::path(opt.join).wstring(), L"--seat",
+						g_relaunch = std::vector<std::wstring>{ L"--menu-join", fs::path(net.address()).wstring(), L"--seat",
 							std::to_wstring(int(game.getActivePlayer())) };
 						leave = true;
 					}
@@ -3313,6 +3398,8 @@ namespace
 			return false;
 		// (a game it was in before and left, or fell out of: its own seat there, by the key it has for it)
 		const uint64_t key = keyTo(address, wantedSeat);
+		standBy(friends ? host::TailLink::status().name : std::string());
+		const std::string shown = address.substr(0, address.find(','));
 		std::atomic<int> stage = 0; // (1 linked, 2 welcomed, -1 failed)
 		std::string error;
 		std::thread joining([&] {
@@ -3350,7 +3437,7 @@ namespace
 		while (stage >= 0 && stage < 2 && !cancelled)
 		{
 			if (stage == 0)
-				room.set("join", french ? "Connexion à " + address + "…" : "Reaching " + address + "…");
+				room.set("join", french ? "Connexion à " + shown + "…" : "Reaching " + shown + "…");
 			else
 				room.set("join", french ? "Connecté. La partie commence dès que tous les joueurs sont là." : "Linked. The game starts once all the players are here.");
 			cancelled = !room.frame();
@@ -3761,6 +3848,7 @@ int wmain(int argc, wchar_t** argv)
 			host::GameSession session(utility, python);
 			session.setModFolder(modFolder);
 			host::Net::get().setIdentity(OC4_RULES_MARK, modFolder, modFiles);
+			g_playedMod = modFolder;
 			host::Net::get().setPieceWords(host::GameSession::statePieceName, host::GameSession::placeOf);
 			host::Net::get().setReportFolder(multiplayerFolder());
 			host::Net::get().setKnownSeats(playedBefore().seats());
@@ -3931,6 +4019,7 @@ int wmain(int argc, wchar_t** argv)
 							if (std::string why; host::TailLink::isName(played.join) && host::TailLink::present() && !tailscaleReady(nullptr, false, why))
 								throw std::runtime_error("multiplayer: " + why);
 							const uint64_t key = keyTo(played.join, played.seat);
+							standBy(host::TailLink::isName(played.join) && host::TailLink::present() ? host::TailLink::status().name : std::string());
 							host::Net::get().join(played.join, played.seat, key);
 							try
 							{
@@ -4146,6 +4235,7 @@ int wmain(int argc, wchar_t** argv)
 					{
 						if (gameCore.parent_path() == modDir.value_or("") / "Assets")
 							net.setOptions(sharedOptions(python));
+						standBy(friendsName);
 						net.welcome(std::vector<int>(humans.begin() + 1, humans.end()), humans, readWholeFile(played.load));
 						forgetMultiplayerFile(played.load);
 						session.setupMultiplayer(humans, int(mine));
@@ -4158,6 +4248,7 @@ int wmain(int argc, wchar_t** argv)
 					session.setupMultiplayer(joined.humans, joined.seat);
 					playedBefore().remember(GC.getInitCore().getMapRandSeed(), joined.seat);
 					playedBefore().joined({ played.join, joined.seat, joined.key, modFolder });
+					host::Net::get().setGame(GC.getInitCore().getMapRandSeed());
 					host::Net::get().start();
 				}
 				// (in a window the AI plays them while the map shows)

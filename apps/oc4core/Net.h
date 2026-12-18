@@ -41,6 +41,7 @@ namespace oc4::host
 		{
 			uint32_t number = 0;
 			std::vector<Bytes> commands;
+			std::vector<std::pair<int, uint32_t>> from; // (of each whose it was, the seat, and that player's number for it)
 			bool stateOnly = false; // (a player back in the game: its first frame brings the host's whole state, with the orders run)
 		};
 
@@ -59,6 +60,7 @@ namespace oc4::host
 			Bytes save;
 			std::map<std::string, bool> options; // the host's mod options that bear on the game (setOptions)
 			uint64_t key = 0;     // this player's own, to get the seat again whoever else asks for it
+			uint32_t serial = 0, epoch = 0; // the orders had from this seat so far; how often the game has changed hosts
 			bool running = false; // the game is being played: the player comes (back) into it
 			Patience patience;
 		};
@@ -73,6 +75,7 @@ namespace oc4::host
 			Rehost = 4,  // the host starts the game again from a save: join it again
 			Resync = 5,  // ... because a game had become another than the host's
 			Apart = 6,   // a game is another than the host's, and starting it again did not help
+			Room = 7,    // the host waits for the players of a new game (the map's seed): for one who looks for another
 		};
 		struct Told
 		{
@@ -209,6 +212,28 @@ namespace oc4::host
 		// A player: the link to the host is broken. It is made again by itself, as long as this is so; `hopeless`: no more.
 		bool away() const { return m_away; }
 		bool hopeless() const { return m_hopeless; }
+		// The host lost: another player goes on as host, for every game has all of it. The host tells the players
+		// who they are, the order in which they would take over, and how each can be reached (the roster). One who
+		// cannot reach the host, nor anyone before them in that order, opens the game to the others after a while
+		// (`open`: on a thread of the links', may take long; false: not possible) and is the host then, the game
+		// standing still until it is known who is there (gathering). The others find them by the roster. As long as
+		// nothing has gone on, the host before counts: it is tried on, and followed again if it is there after all.
+		// Once the game has gone on (the epoch), that host, should it have been cut off only, is told to join.
+		void setTakeOver(uint16_t port, std::string name, std::function<bool(uint16_t)> open);
+		bool open(uint16_t port, bool onlyHere); // (listen, while a player)
+		enum class Change { None, TakeOver, Follow };
+		Change change() const { return m_change; }
+		void takeOver(); // (both on the game's thread, no frame being run)
+		void follow();
+		bool gathering() const { return m_gathering; }
+		int hostSeat() const { return m_hostSeat; }
+		std::vector<int> retired() const; // the seats the AI has, as the last host had it
+		std::vector<std::string> addresses() const; // where this game can be found again, the likeliest first
+		std::string address() const;      // a player's: the host's
+		uint16_t ownPort() const { return m_ownPort; }
+		const std::string& ownName() const { return m_ownName; }
+		int seat() const { return m_seat; }
+		uint64_t key() const { return m_key; }
 		// What a player says to others, also while the game stands still: to the host, which gives it to all.
 		struct Said
 		{
@@ -232,7 +257,19 @@ namespace oc4::host
 		uintptr_t reach(const std::string& address, int tries);
 		Bytes hello(int wantedSeat) const;
 		void greet(uintptr_t socket, int wantedSeat);
-		void linkAgain();
+		void readMessages(Link& link);
+		void takeBack(Link& link, const Bytes& payload);
+		void takeRoster(const Bytes& payload);
+		void tellRoster();
+		struct Reply;
+		Reply tryAt(const std::string& address);
+		std::vector<std::string> before(bool all) const; // (the players' addresses who would take over before this one, or all of them)
+		int rank() const;                                // (-1: this one cannot)
+		void seekLoop();
+		void seek();
+		void seekFormer();
+		void invite();
+		bool invited(const Bytes& payload, uintptr_t socket);
 		std::vector<Link*> links() const;
 		void readLoop(Link& link);
 		std::unique_ptr<Link> knock();           // the host: the next player who said who they are, if one has
@@ -249,14 +286,15 @@ namespace oc4::host
 		void startPinging();
 		void pingLoop();
 
-		std::atomic<bool> m_active = false, m_host = false, m_running = false, m_inFrame = false;
-		uintptr_t m_listener = ~uintptr_t(0);
-		std::vector<std::unique_ptr<Link>> m_links; // the host's: one per other player; a player's: the host
 		struct Knock
 		{
 			uintptr_t socket;
 			std::chrono::steady_clock::time_point until;
+			std::string from; // (its address, as the network has it)
 		};
+		std::atomic<bool> m_active = false, m_host = false, m_running = false, m_inFrame = false;
+		uintptr_t m_listener = ~uintptr_t(0);
+		std::vector<std::unique_ptr<Link>> m_links; // the host's: one per other player; a player's: the host
 		std::vector<Knock> m_knocks;             // the host's: links that have not said who they are yet
 		std::string m_rules, m_mod;
 		std::shared_future<oc4::mods::ModMark> m_modFiles;
@@ -279,13 +317,42 @@ namespace oc4::host
 		int m_seat = -1;                         // ... its own, and the key it has for it
 		uint64_t m_key = 0;
 		std::atomic<bool> m_away = false, m_hopeless = false;
+		std::chrono::steady_clock::time_point m_awaySince;
+		std::thread m_seeker;                    // makes a broken link again, or finds who hosts now
+		std::map<std::string, std::chrono::steady_clock::time_point> m_skip; // (the seeker's: not tried again before)
+		std::atomic<Change> m_change = Change::None;
+		std::atomic<bool> m_gathering = false;
+		std::atomic<int> m_hostSeat = -1;
+		std::atomic<uint32_t> m_epoch = 0;
+		uint16_t m_ownPort = 0;                  // where this player would host, and under which name (none: its address as the host sees it)
+		std::string m_ownName;
+		std::function<bool(uint16_t)> m_open;
+		std::unique_ptr<Link> m_found;           // who is to be followed (none: nobody, the host given up) ...
+		Bytes m_foundBack;                       // ... what it answered, unless it came by itself, and where it is
+		std::string m_foundAt;
+		std::map<int, std::string> m_former;     // the hosts before this one
+		std::vector<Knock> m_invited;
+		std::chrono::steady_clock::time_point m_nextInvite;
+		struct Member
+		{
+			int seat = -1;
+			uint32_t state = 0;                  // (kThere, kGone, kTheAIs)
+			uint32_t serial = 0;                 // its last order in a frame
+			uint64_t mark = 0;                   // its key's
+			std::string address;
+		};
+		std::vector<Member> m_roster;            // a player's: all the human seats but the host's first, by the host's word
+		std::atomic<bool> m_rosterOld = false;   // the host's: to be told anew
+		uint32_t m_lastFrame = ~0u;              // the last that came or was made
 		bool m_stateFirst = false;               // a player's: nothing is run before the host's state has come
 		uint32_t m_serial = 0;                   // a player's: its orders counted, and the last ones kept for a link made again
 		std::deque<std::pair<uint32_t, Bytes>> m_sent;
 		struct Seat
 		{
-			uint64_t key = 0;
-			uint32_t serial = 0;                 // the last order had from there (kNoOrders: the AI's, none is taken)
+			uint64_t mark = 0;                   // what its key is known by (markOf)
+			uint32_t serial = 0, framed = 0;     // the last order had from there, and the last in a frame
+			bool retired = false;                // the AI's: no order is taken
+			std::string address;                 // where it would host
 		};
 		std::map<int, Seat> m_seats;             // the host's: the other players'
 		std::vector<int> m_ready, m_letIn;
@@ -295,7 +362,13 @@ namespace oc4::host
 
 		mutable std::mutex m_mutex;
 		std::function<std::string_view(int, const Bytes&)> m_orderCheck;
-		std::vector<Bytes> m_pending;            // the host's: orders for the next frame
+		struct Order
+		{
+			Bytes bytes;
+			int seat;
+			uint32_t serial;
+		};
+		std::vector<Order> m_pending;            // the host's: orders for the next frame
 		std::deque<Frame> m_frames;              // frames to run
 		uint32_t m_nextFrame = 0;                // the host's: the next frame's number
 		uint32_t m_executed = 0;                 // frames this game has run

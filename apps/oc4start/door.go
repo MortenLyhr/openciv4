@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -144,7 +145,6 @@ type gate struct {
 	links   map[uint32]*player
 	next    uint32
 	tries   int // (the host being reached: a later one ends the search for the one before)
-	host    bool
 }
 
 type player struct {
@@ -152,15 +152,24 @@ type player struct {
 	sent cutter // what the game says to it
 }
 
+// Which side of a link is the host's, told by the first message: a player says who it is (kind 1), a host
+// tells the one before it to come (17). (A game can become the host of the others, and a player again.)
+const (
+	unknown = iota
+	gameHosts
+	gamePlays
+)
+
 // Follows one direction of a link, message by message.
 type cutter struct {
-	fromHost bool
+	fromGame bool
+	role     *atomic.Int32
 	head     []byte
 	left     uint32
 }
 
 // (the kinds of Net.cpp, by who says them: TestKinds looks that none is missing)
-var hostSays = []byte{2, 4, 6, 7, 8, 9, 11, 13, 15}
+var hostSays = []byte{2, 4, 6, 7, 8, 9, 11, 13, 15, 16, 17}
 var playerSays = []byte{1, 3, 5, 6, 10, 12, 14, 15}
 
 func mayPass(fromHost bool, kind byte, size uint32) bool {
@@ -183,7 +192,15 @@ func (c *cutter) pass(b []byte) bool {
 		b = b[n:]
 		if len(c.head) == 5 {
 			size := binary.LittleEndian.Uint32(c.head)
-			if !mayPass(c.fromHost, c.head[4], size) {
+			if kind := c.head[4]; kind == 1 || kind == 17 {
+				is := int32(gamePlays)
+				if c.fromGame == (kind == 17) {
+					is = gameHosts
+				}
+				c.role.CompareAndSwap(unknown, is)
+			}
+			role := c.role.Load()
+			if role == unknown || !mayPass(c.fromGame == (role == gameHosts), c.head[4], size) {
 				return false
 			}
 			c.left = size - 1
@@ -204,7 +221,8 @@ func (g *gate) put(kind byte, channel uint32, data []byte) error {
 	return err
 }
 
-func (g *gate) opened(c net.Conn) {
+// (from: the address of one who came, "" for one the game had reached)
+func (g *gate) opened(c net.Conn, from string) {
 	g.mu.Lock()
 	if len(g.links) >= 64 {
 		g.mu.Unlock()
@@ -213,9 +231,10 @@ func (g *gate) opened(c net.Conn) {
 	}
 	g.next++
 	id := g.next
-	g.links[id] = &player{conn: c, sent: cutter{fromHost: g.host}}
+	role := new(atomic.Int32)
+	g.links[id] = &player{conn: c, sent: cutter{fromGame: true, role: role}}
 	g.mu.Unlock()
-	g.put(kOpened, id, nil)
+	g.put(kOpened, id, []byte(from))
 	go func() {
 		defer func() {
 			c.Close()
@@ -224,7 +243,7 @@ func (g *gate) opened(c net.Conn) {
 			g.mu.Unlock()
 			g.put(kClosed, id, nil)
 		}()
-		heard := cutter{fromHost: !g.host}
+		heard := cutter{role: role}
 		buf := make([]byte, most)
 		for {
 			n, err := c.Read(buf)
@@ -307,20 +326,23 @@ func door(folder string) int {
 			if listening != nil {
 				listening.Close()
 			}
-			listening, g.host = l, true
+			listening = l
 			go func() {
 				for {
 					c, err := l.Accept()
 					if err != nil {
 						return
 					}
-					g.opened(c)
+					from, _, err := net.SplitHostPort(c.RemoteAddr().String())
+					if err != nil {
+						from = "?"
+					}
+					g.opened(c, from)
 				}
 			}()
 			answer("yes")
 		case "join", "friend":
 			g.mu.Lock()
-			g.host = false
 			g.tries++
 			mine := g.tries
 			g.mu.Unlock()
@@ -342,7 +364,7 @@ func door(folder string) int {
 							c.Close()
 							return
 						}
-						g.opened(c)
+						g.opened(c, "")
 						return
 					}
 				}

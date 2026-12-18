@@ -16,6 +16,7 @@
 #include <deque>
 #include <map>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -57,13 +58,21 @@ namespace oc4::host
 			return c;
 		}
 
-		// Nobody who came before this counts (a host reached after the player gave up).
+		// Where one who came is, as the network has it ("" not known).
+		std::string from(uint32_t channel)
+		{
+			std::lock_guard lock(m_mutex);
+			const auto at = m_channels.find(channel);
+			return at == m_channels.end() ? std::string() : at->second.from;
+		}
+
+		// Nobody reached before this counts (a host reached after the player gave up).
 		void forget()
 		{
 			std::deque<uint32_t> old;
 			{
 				std::lock_guard lock(m_mutex);
-				old.swap(m_came);
+				old.swap(m_reached);
 				m_failed = false;
 			}
 			for (const uint32_t c : old)
@@ -76,11 +85,11 @@ namespace oc4::host
 			for (int waited = 0; waited < milliseconds && !cancel; waited += 100)
 			{
 				std::unique_lock lock(m_mutex);
-				m_changed.wait_for(lock, std::chrono::milliseconds(100), [&] { return !m_came.empty() || m_failed || m_gone; });
-				if (!m_came.empty())
+				m_changed.wait_for(lock, std::chrono::milliseconds(100), [&] { return !m_reached.empty() || m_failed || m_gone; });
+				if (!m_reached.empty())
 				{
-					const uint32_t c = m_came.front();
-					m_came.pop_front();
+					const uint32_t c = m_reached.front();
+					m_reached.pop_front();
 					return c;
 				}
 				if (m_gone || std::exchange(m_failed, false))
@@ -159,6 +168,7 @@ namespace oc4::host
 		struct Channel
 		{
 			std::deque<char> bytes;
+			std::string from;
 			bool ended = false, shut = false;
 		};
 		static constexpr size_t kMost = 64 << 10;
@@ -206,8 +216,10 @@ namespace oc4::host
 				std::lock_guard lock(m_mutex);
 				if (head[0] == Opened)
 				{
+					// (one who came, with its address, or one the game had reached)
 					m_channels[channel] = {};
-					m_came.push_back(channel);
+					m_channels[channel].from.assign(data.begin(), data.end());
+					(data.empty() ? m_reached : m_came).push_back(channel);
 				}
 				else if (head[0] == Data)
 				{
@@ -236,7 +248,7 @@ namespace oc4::host
 		std::mutex m_mutex, m_writing;
 		std::condition_variable m_changed;
 		std::map<uint32_t, Channel> m_channels;
-		std::deque<uint32_t> m_came;
+		std::deque<uint32_t> m_came, m_reached;
 		bool m_gone = false, m_failed = false;
 	};
 }

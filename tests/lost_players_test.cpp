@@ -52,5 +52,13 @@ int main()
 	assert(!c.board(t + 60s, { 0 }, 4s)[0].loading && c.board(t + 60s, { 0 }, 4s)[0].seconds == 110);
 	c.loading(1, t + 100s);
 	assert(c.takeDue(t + 169s, { 0 }).empty() && c.takeDue(t + 170s, { 0 }) == Seats{ 1 });
+
+	// Two players after the host was lost, one of them hosting: alone they wait, however long, until they vote.
+	LostPlayers d({ 5, 50 });
+	d.lost(0, t);
+	assert(!d.enough({ 1 }) && d.enough({ 1, 2 }));
+	assert(d.takeDue(t + 24h, { 1 }, false).empty() && d.board(t + 24h, { 1 }, 4s, false)[0].seconds == -1);
+	d.vote(1, 0);
+	assert(d.takeDue(t + 24h, { 1 }, false) == Seats{ 0 });
 	std::puts("ok");
 }

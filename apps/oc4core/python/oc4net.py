@@ -89,10 +89,13 @@ def _content():
 	if kind == 'away': # a player's own link to the host is broken
 		return (_t('TXT_KEY_MAIN_MENU_HOST_DISCONNECT_TITLE') or u'Connection Failure'), [
 			_t('TXT_KEY_MAIN_MENU_HOST_DISCONNECT_DESC') or u'We have lost our connection to the host.',
-			_own(u'Trying again all the time: you are back in the game as soon as the host answers.',
-				u"Nouvel essai en continu : tu reviens dans la partie d\xe8s que l'h\xf4te r\xe9pond."),
+			_own(u'Trying again all the time. If the host stays away, another player takes over by itself.',
+				u"Nouvel essai en continu. Si l'h\xf4te ne revient pas, un autre joueur prend le relais tout seul."),
 			_own(u'To stop waiting, choose:', u"Pour ne plus attendre, choisis :")], [
 			('alone', _own(u'Go on alone: the AI plays the other players', u"Continuer seul : l'ordinateur joue les autres joueurs")), ('quit', stop)]
+	if kind == 'gather': # the host is gone, this player hosts now
+		return _own(u'One moment', u'Un instant'), [_own(u'The host is gone. You host the game now.', u"L'h\xf4te est parti. C'est toi qui h\xe9berges la partie maintenant."),
+			_own(u'Linking the other players...', u'Connexion des autres joueurs...')], []
 	if kind == 'hostlost':
 		return (_t('TXT_KEY_MAIN_MENU_HOST_DISCONNECT_TITLE') or u'Connection Failure'), [
 			_t('TXT_KEY_MAIN_MENU_HOST_DISCONNECT_DESC') or u'We have lost our connection to the host.',

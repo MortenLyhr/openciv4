@@ -69,12 +69,17 @@ namespace oc4::host
 				it->second.votes.insert(from);
 		}
 
-		// The seats whose time is up or that enough of the players present voted for: no longer awaited.
-		std::vector<int> takeDue(Time now, const std::vector<int>& present)
+		// Whether a player who hosts since the host was lost may go on without the missing ones when their time is up:
+		// with more than half of the players there. Fewer may only have been cut off from the others, who play on
+		// without them: they go on by a vote alone.
+		bool enough(const std::vector<int>& present) const { return present.size() > m_lost.size(); }
+
+		// The seats whose time is up (`timed`) or that enough of the players present voted for: no longer awaited.
+		std::vector<int> takeDue(Time now, const std::vector<int>& present, bool timed = true)
 		{
 			std::vector<int> due;
 			for (auto it = m_lost.begin(); it != m_lost.end();)
-				if ((it->second.until && now >= *it->second.until) || votes(it->second, present) >= needed(int(present.size()), m_rules.percent))
+				if ((timed && it->second.until && now >= *it->second.until) || votes(it->second, present) >= needed(int(present.size()), m_rules.percent))
 				{
 					due.push_back(it->first);
 					it = m_lost.erase(it);
@@ -89,12 +94,12 @@ namespace oc4::host
 		const Rules& rules() const { return m_rules; }
 
 		// Those gone for longer than `quiet` (a link that blinks needs no window).
-		std::vector<Row> board(Time now, const std::vector<int>& present, std::chrono::seconds quiet) const
+		std::vector<Row> board(Time now, const std::vector<int>& present, std::chrono::seconds quiet, bool timed = true) const
 		{
 			std::vector<Row> rows;
 			for (const auto& [seat, l] : m_lost)
 				if (now - l.since >= quiet)
-					rows.push_back({ seat, l.loading, l.until ? std::max(0, int(std::chrono::ceil<std::chrono::seconds>(*l.until - now).count())) : -1, votes(l, present) });
+					rows.push_back({ seat, l.loading, timed && l.until ? std::max(0, int(std::chrono::ceil<std::chrono::seconds>(*l.until - now).count())) : -1, votes(l, present) });
 			return rows;
 		}
 
