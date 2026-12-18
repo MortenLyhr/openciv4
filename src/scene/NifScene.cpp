@@ -511,6 +511,9 @@ namespace oc4::scene
 						m.darkUv = toUv(*p.texturing->maps[kTexDark]);
 						m.darkClamp = static_cast<TexClamp>(std::min<uint32_t>(p.texturing->maps[kTexDark]->clampMode, 3));
 					}
+				if (p.texturing && m.shaderName.empty() && p.texturing->maps[kTexGlow])
+					if (const auto* src = m_file.get<NiSourceTexture>(p.texturing->maps[kTexGlow]->source); src && named(*src))
+						m.glowTexture = src->fileName;
 				// A node's environment map (NiTextureEffect) on a mesh without a shader: added to the
 				// lit, textured colour, through the mesh's gloss map where it has one.
 				if (p.envEffect && m.shaderName.empty())
