@@ -58,6 +58,7 @@ func TestReport(t *testing.T) {
 	os.RemoveAll(multi)
 	os.Symlink(home, multi)
 	write(filepath.Join(home, "note.txt"), "private")
+	z.Close() // (Windows does not delete what is being read)
 	os.Remove(path)
 	if path, err = s.writeReport(); err != nil {
 		t.Fatal(err)
