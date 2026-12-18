@@ -1599,6 +1599,7 @@ _LIST_GAP = 2    # between a multi list's buttons, across and down (the original
 # A row of a pull down's open list, the room round its rows (ComboLook, src/render/Controls.h: the theme's
 # measures, as in Wine; the list 1 under the box), and what a row has beside its text.
 _DROP_ROW, _DROP_EDGE, _DROP_ROOM = 26, 6, 22
+_DROP_ROWS = 8    # its most rows: longer ones scroll (the original's: lists of 5, 8, 9, 12 and 30 opened there)
 _DROP_BAR = 18   # its scroll bar's width (the combo box's: a 7 wide rail in the middle)
 _heights = {}    # (text, width, font) -> how high it is
 _tableRows = {}  # a table style -> (least row height, room above, room below a cell's content, header height, its border's room: left, top, right, bottom), the theme's
@@ -2368,7 +2369,7 @@ def _dropList(out):
 		return
 	n = len(w.items)
 	below, above = _resolution[1] - r[3] - 2 * _DROP_EDGE - 1, r[1] - 2 * _DROP_EDGE - 1
-	rows = min(n, max(1, max(below, above) // _DROP_ROW))
+	rows = min(n, _DROP_ROWS, max(1, max(below, above) // _DROP_ROW))
 	bar = _DROP_BAR if n > rows else 0
 	width = r[2] - r[0]
 	for item in w.items:
