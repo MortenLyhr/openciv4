@@ -326,6 +326,14 @@ func startHelper(program, folder string, args []string, here bool) error {
 
 func openPage(page string) { show("rundll32.exe", "url.dll,FileProtocolHandler", page) }
 
+func openFolder(folder string) { show(filepath.Join(os.Getenv("SystemRoot"), "explorer.exe"), folder) }
+
+func systemVersion() string {
+	var major, minor, build uint32
+	syscall.NewLazyDLL("ntdll.dll").NewProc("RtlGetNtVersionNumbers").Call(uintptr(unsafe.Pointer(&major)), uintptr(unsafe.Pointer(&minor)), uintptr(unsafe.Pointer(&build)))
+	return fmt.Sprintf("Windows %d.%d.%d", major, minor, build&0xffff)
+}
+
 // Starts a program: in a container (if any) with these keys, handed these files alone, unable to start
 // others, in a job that ends with this program.
 func locked(sid *syscall.SID, keys []*syscall.SID, env []string, files []*os.File, folder string, line []string) (*child, error) {
@@ -377,14 +385,14 @@ func start(sid *syscall.SID, keys []*syscall.SID, env []string, files []*os.File
 		return nil, err
 	}
 	var give []syscall.Handle
-	std := func(which int) syscall.Handle {
-		h, _ := syscall.GetStdHandle(which)
+	std := func(f *os.File) syscall.Handle { // (the log, if this program has one: report.go)
+		h := syscall.Handle(f.Fd())
 		if apart || h == 0 || h == syscall.InvalidHandle {
 			return 0
 		}
 		return h
 	}
-	out, errs := std(syscall.STD_OUTPUT_HANDLE), std(syscall.STD_ERROR_HANDLE)
+	out, errs := std(os.Stdout), std(os.Stderr)
 	for _, f := range files {
 		give = append(give, syscall.Handle(f.Fd()))
 	}

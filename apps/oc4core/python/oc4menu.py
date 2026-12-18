@@ -629,7 +629,7 @@ def _keptChoices():
 
 
 def _keepPatience(screen):
-	if 'MenuAway' in screen._s:
+	if screen._s.get('MenuAway') is not None:
 		_state['away'] = screen.getPullDownData('MenuAway', screen.getSelectedPullDownID('MenuAway'))
 		_state['votes'] = screen.getPullDownData('MenuVotes', screen.getSelectedPullDownID('MenuVotes'))
 		_state['timer'] = screen.getPullDownData('MenuTimer', screen.getSelectedPullDownID('MenuTimer'))
@@ -677,6 +677,16 @@ def _returnAddress():
 		return u''
 
 
+def _reported(answer):
+	_state['message'] = (answer == u'yes' and _own(u'The report is in the folder that has opened.\nNothing was sent: send it to us with what happened.',
+		u"Le rapport est dans le dossier qui vient de s'ouvrir.\nRien n'a \xe9t\xe9 envoy\xe9 : envoie-le-nous avec ce qui s'est pass\xe9.")
+		or _own(u'The report could not be written.', u"Le rapport n'a pas pu \xeatre \xe9crit."))
+	_state['told'] = answer == u'yes' and _state['message'] or None # (good news: not in red)
+	if _state['up'] and _state['page'] == 'multi':
+		_keepPatience(_screen())
+		_draw()
+
+
 def _multiPage(screen, W, H):
 	"""Multiplayer: host a new game or a saved one for a number of humans (the others join it,
 	port 2056; the host is told the address to give them), or join one at an address: the one
@@ -687,6 +697,8 @@ def _multiPage(screen, W, H):
 	w, h = 560, 514 + 24 * (len(why) > 2)
 	if link:
 		h += 62
+	if _hasStarter():
+		h += 52
 	x, y = (W - w) / 2, (H - h) / 2
 	screen.addOwnPanel('MenuMultiPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 	screen.setLabel('MenuMultiHeader', 'Background', u'<font=3b>' + _t('TXT_KEY_MAIN_MENU_MULTIPLAYER', u'Multiplayer') + u'</font>',
@@ -723,8 +735,11 @@ def _multiPage(screen, W, H):
 		x + 30, y + 270, 0, _cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 	# (why the game could not be joined, up to three lines)
 	for i, line in enumerate(why):
-		screen.setLabel('MenuMultiMessage%d' % i, 'Background', u'<font=2><color=255,96,96>' + line + u'</color></font>', 1 << 2, W / 2,
+		screen.setLabel('MenuMultiMessage%d' % i, 'Background', u'<font=2><color=%s>' % (_state['message'] == _state.get('told') and u'255,255,255' or u'255,96,96') + line + u'</color></font>', 1 << 2, W / 2,
 			y + 294 + 20 * i, 0, _cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+	if _hasStarter():
+		h -= 52
+		_button(screen, 'MenuReport', _own(u'Report a Problem', u'Signaler un probl\xe8me'), x + 30, y + h - 12, w - 60)
 	_button(screen, 'MenuJoin', _own(u'Join', u'Rejoindre'), x + w - 230, y + h - 64, 200)
 	_button(screen, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), x + 30, y + h - 64, 200)
 
@@ -1636,6 +1651,11 @@ def handleInput(args):
 		_keepPatience(screen)
 		_state['tailscale'] = not _state['tailscale']
 		_keep()
+	elif function == 'MenuReport':
+		_state['address'] = _u(screen.getEditBoxString('MenuAddress')).strip()
+		_keepPatience(screen)
+		_state['message'] = _state['told'] = _own(u'Writing the report...', u'\xc9criture du rapport...')
+		_ask(_reported, u'report')
 	elif function == 'MenuWaitCancel':
 		_state['choice'] = ('exit',)
 	elif function == 'MenuJoin':

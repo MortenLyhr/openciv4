@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Linux: not locked in yet. The player is told, and decides.
@@ -32,3 +33,15 @@ func startHelper(program, folder string, args []string, here bool) error {
 }
 
 func openPage(page string) { show("xdg-open", page) }
+
+func openFolder(folder string) { show("xdg-open", folder) }
+
+func systemVersion() string {
+	text, _ := os.ReadFile("/etc/os-release")
+	for _, line := range strings.Split(string(text), "\n") {
+		if name, ok := strings.CutPrefix(line, "PRETTY_NAME="); ok {
+			return strings.Trim(name, `"`)
+		}
+	}
+	return "Linux"
+}

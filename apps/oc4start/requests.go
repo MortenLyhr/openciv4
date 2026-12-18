@@ -22,6 +22,7 @@ import (
 //	installzip             one the player picks             yes or no, and why
 //	update                 is there a newer OpenCiv4?        wait, no, newer <version>
 //	updatenow              install it                      now (the game ends), no, no and why
+//	report                 a zip of what went wrong        yes, no (its folder is opened, nothing is sent)
 //	restart <options...>   it ends, and is to be started so  yes, no
 //
 // The second answer: the options the game is to be started with again.
@@ -95,6 +96,8 @@ func (s *starter) request(line string, args []string, d *doorman) (string, []str
 		return s.newer.answer(), nil
 	case part[0] == "updatenow" && len(part) == 1:
 		return s.updateNow(), nil
+	case part[0] == "report" && len(part) == 1:
+		return s.report(), nil
 	case part[0] == "restart":
 		if next, why := s.restart(part[1:]); why == "" {
 			if mod := valueOf(next, "--mod"); mod != "" && !s.admit(s.modFolder(mod)) {
@@ -247,6 +250,11 @@ func (s *starter) restart(want []string) ([]string, string) {
 				return nil, name + " " + value
 			}
 			out = append(out, value)
+		case "--turn-timer": // (-1: none)
+			if !take() || value != "-1" && !number.MatchString(value) {
+				return nil, name + " " + value
+			}
+			out = append(out, name, value)
 		case "--menu-page":
 			if !take() || !word.MatchString(value) {
 				return nil, name + " " + value

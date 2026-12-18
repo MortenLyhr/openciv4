@@ -70,7 +70,9 @@ func main() {
 	if len(os.Args) > 1 && strings.HasPrefix(os.Args[1], "--veloapp-") {
 		os.Exit(installerAsks(os.Args[1:]))
 	}
+	keepLog()
 	s := &starter{asked: map[string]bool{}}
+	say("OpenCiv4 starts, %s", time.Now().Format("2006-01-02 15:04:05 -0700"))
 	if err := s.options(os.Args[1:]); err != nil {
 		say("%v", err)
 		tell("OpenCiv4 did not start.\n\n" + err.Error())
@@ -322,7 +324,7 @@ func (s *starter) run() (int, error) {
 		if err == nil && crashed(code) {
 			say("the game crashed (%d)", code)
 			if next == nil {
-				tell("OpenCiv4 has crashed.\n\nA game you were playing can be continued from its last save: start OpenCiv4 again and choose Load Game.")
+				tell("OpenCiv4 has crashed.\n\nA game you were playing can be continued from its last save: start OpenCiv4 again and choose Load Game.\n\nTo help us mend it, choose Multiplayer and Report a Problem there.")
 			}
 		}
 		if err != nil || next == nil {

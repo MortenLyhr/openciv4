@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -132,6 +133,13 @@ func startHelper(program, folder string, args []string, here bool) error {
 }
 
 func openPage(page string) { show("/usr/bin/open", page) }
+
+func openFolder(folder string) { show("/usr/bin/open", folder) }
+
+func systemVersion() string {
+	out, _ := exec.Command("/usr/bin/sw_vers", "-productVersion").Output()
+	return "macOS " + strings.TrimSpace(string(out))
+}
 
 // Opens a zip (unpack.go): it may write in this folder and nothing else.
 func startUnpack(folder, strip string, files []*os.File) (*child, error) {

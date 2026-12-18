@@ -54,9 +54,12 @@ func TestRestart(t *testing.T) {
 		"--join\t-oProxyCommand=x":                                                 false,
 		"--load":                                                                   false,
 		"--play\t--host\t2056\t--away\t5\t50\t--no-heal\t--resynced\t9\t1":         true,
-		"--away\t5": false,
-		"--menu-join\t192.168.1.5:2056,civ4-bo.tail1.ts.net:2101": true,
-		"--menu-join\t192.168.1.5:2056,-oProxyCommand=x":          false,
+		"--play\t--host\t2056\t--away\t5\t50\t--turn-timer\t-1":                    true,
+		"--play\t--host\t2056\t--away\t5\t50\t--turn-timer\t3":                     true,
+		"--turn-timer\t-x":                                                         false,
+		"--away\t5":                                                                false,
+		"--menu-join\t192.168.1.5:2056,civ4-bo.tail1.ts.net:2101":                  true,
+		"--menu-join\t192.168.1.5:2056,-oProxyCommand=x":                           false,
 	} {
 		next, why := s.restart(strings.Split(want, "\t"))
 		if (why == "") != ok {
