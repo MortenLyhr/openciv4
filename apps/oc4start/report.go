@@ -39,7 +39,8 @@ func ownFolder(name string) string {
 func keepLog() {
 	if os.Getenv("OC4_START_LOG") != "1" {
 		if info, err := os.Stdout.Stat(); err == nil && info.Mode()&os.ModeSocket == 0 {
-			if none, err := os.Stat(os.DevNull); err != nil || !os.SameFile(info, none) {
+			// (a device: on Windows a pipe would be taken for the null device too)
+			if none, err := os.Stat(os.DevNull); err != nil || info.Mode()&os.ModeDevice == 0 || !os.SameFile(info, none) {
 				return
 			}
 		}

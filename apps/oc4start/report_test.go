@@ -89,3 +89,29 @@ func TestLogsKept(t *testing.T) {
 		t.Errorf("%d logs kept", len(list))
 	}
 }
+
+// Whoever started this program with its words going into a pipe or a file gets them there.
+func TestLogElsewhere(t *testing.T) {
+	set(t)
+	out, errs := os.Stdout, os.Stderr
+	defer func() { os.Stdout, os.Stderr = out, errs }()
+	r, w, _ := os.Pipe()
+	defer r.Close()
+	defer w.Close()
+	f, _ := os.Create(filepath.Join(t.TempDir(), "said.txt"))
+	defer f.Close()
+	for _, to := range []*os.File{w, f} {
+		os.Stdout = to
+		if keepLog(); os.Stdout != to {
+			t.Errorf("%s: taken for nowhere", to.Name())
+		}
+	}
+	none, _ := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	os.Stdout = none
+	if keepLog(); os.Stdout == none {
+		t.Error("the null device: nobody sees that")
+	} else {
+		os.Stdout.Close()
+	}
+	none.Close()
+}
