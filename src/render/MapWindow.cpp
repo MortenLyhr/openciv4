@@ -1720,8 +1720,20 @@ namespace oc4::render
 		{
 			if (cityView)
 				return; // (the city screen's camera holds: the wheel does not zoom there, as the original's)
-			const float from = zoomTo > 0 ? zoomTo : camera.distance;
-			zoomTo = std::clamp(from * std::pow(0.85f, notches), closestZoom(), farthestZoom());
+			// (Seen in the original, CyCamera.GetZoom after each notch, on maps of 150x104 and 84x52:
+			// a notch is 0.043 of the zoom, whose square goes evenly from the closest distance to the
+			// farthest. The camera never rests round where the globe view starts, from 5708 to 6729
+			// with the data's 6400: a notch that would end there ends on its other side.)
+			const float least = closestZoom(), range = std::max(farthestZoom() - least, 1.0f), globe = view->map().globeDistance;
+			const float inner = globe * (5708 / 6400.0f), outer = globe * (6729 / 6400.0f);
+			float d = zoomTo > 0 ? zoomTo : camera.distance;
+			for (float left = std::abs(notches); left > 0; left -= 1)
+			{
+				const float zoom = std::sqrt(std::max(d - least, 0.0f) / range) - std::copysign(std::min(left, 1.0f), notches) * 0.043f;
+				const float to = std::clamp(least + zoom * std::max(zoom, 0.0f) * range, least, least + range);
+				d = to > inner && to < outer + 0.5f && outer < least + range ? (notches < 0 ? outer : inner) : to;
+			}
+			zoomTo = d;
 			zoomEase = 0.08f;
 		}
 
@@ -3030,7 +3042,10 @@ namespace oc4::render
 			const auto turned = [](float v, float n) { return n > 0 ? v - n * std::floor(v / n) : v; };
 			const float tx = map.wrapX ? turned(camera.target.x - offX, size.x) - camera.target.x : -offX;
 			const float ty = map.wrapY ? turned(camera.target.y - offY, size.y) - camera.target.y : -offY;
-			const auto toMini = [&](Vec3 p) { return std::pair{ x0 + (p.x + tx) / size.x * w, y1 - (p.y + ty) / size.y * h }; };
+			// (from the map's exact place, not the whole pixel it is drawn from: 44 of 48 sides at twelve
+			// zooms on the original's pixel, the others one off)
+			const float px0 = (bx0 + bx1 - w) / 2, py1 = (by0 + by1 + h) / 2;
+			const auto toMini = [&](Vec3 p) { return std::pair{ px0 + (p.x + tx) / size.x * w, py1 - (p.y + ty) / size.y * h }; };
 			const int sw = int(overlay->screenWidth()), sh = int(overlay->screenHeight());
 			const int sx[4] = { 0, sw - 1, sw - 1, 0 }, sy[4] = { 0, 0, sh - 1, sh - 1 };
 			std::pair<float, float> c[4];
