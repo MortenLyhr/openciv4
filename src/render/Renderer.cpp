@@ -339,10 +339,17 @@ float4 PSMain(PSIn i, bool front : SV_IsFrontFace) : SV_Target
 		// Flags keep the cloth's shading and cutout alpha; their decal is the composed
 		// civilization colours. Other models use their usual decal-over-base blend.
 		base.rgb = (flags & 4096) ? base.rgb * decal.rgb : lerp(base.rgb, decal.rgb, decal.a);
-		// (the same picture laid over itself, moved: a second layer of it, each as see-through as
-		// its alpha. The oasis's water: seen in Wine, its pond shows through two layers.)
-		if (flags & 16777216)
-			base.a = 1 - (1 - base.a) * (1 - decal.a);
+	}
+	// A blended water's second picture is a second layer over the first, each as see-through as
+	// its own alpha times the material's (and the vertex's). Seen in the original: the oasis's pond
+	// shows through two layers, and the Civilopedia's sea has this colour over its background.
+	if (flags & 16777216)
+	{
+		const float4 under = baseMap.Sample(baseSampler, uvXform(baseUv, i.uv)), over = decalMap.Sample(decalSampler, uvXform(decalUv, i.uv));
+		const float u = under.a * c.a, o = over.a * c.a;
+		const float both = 1 - (1 - u) * (1 - o);
+		base = float4((under.rgb * u * (1 - o) + over.rgb * o) / max(both, 0.001), both);
+		c.a = 1;
 	}
 	c *= base;
 	if (flags & 262144)
@@ -1411,7 +1418,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 			(m_inView && m_viewOnNothing && !m.alphaBlend ? 1024u : 0u) | (leaderShaded ? 2048u : 0u) | (unitLight || animalLight ? 16384u : 0u) | (clothFlag || m.decalMultiplies ? 4096u : 0u) | (alphaTwice ? 8192u : 0u) |
 			(m_fixedLit && !leaderShaded && !animalLight ? 32768u : 0u) | (mesh.envGloss ? 262144u : 0u) | (mesh.envSphere ? 1048576u : 0u) |
 			((unitLight || m_inView) && (m.shaderName.starts_with("TCiv4MechShader") || (unitLight == 2 && m.shaderName.empty())) ? 524288u : 0u) | (m.mechTeamColor && mesh.texture ? 65536u : 0u) | (m.mechUnlit && mesh.texture ? 131072u : 0u) |
-			(mesh.decal && mesh.decal == mesh.texture && m.alphaBlend ? 16777216u : 0u);
+			(mesh.decal && (mesh.decal == mesh.texture || m.decalIsLayer) && m.alphaBlend ? 16777216u : 0u);
 		oc.alphaFunc = static_cast<uint32_t>(m.alphaFunc);
 		oc.alphaRef = m.alphaRef;
 		oc.treesCut = m.treesCut;
