@@ -6,9 +6,11 @@
 //
 // Like everything in the host this only uses what the DLL exports.
 
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <functional>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -62,6 +64,21 @@ namespace oc4::host
 		// AI players), simultaneous turns, this game's own seat.
 		void setupMultiplayer(const std::vector<int>& humans, int seat);
 		void loadGame(const std::filesystem::path& path);
+		// A multiplayer game healed (Net.h): how often, and what the last took. (any thread)
+		struct Healed
+		{
+			int times = 0, turn = 0;
+			double seconds = 0;
+		};
+		Healed healed() const
+		{
+			std::lock_guard lock(m_healedMutex);
+			return m_healed;
+		}
+		// Healing failed half way: this game can only be begun again, the host's from this save (a
+		// player's is empty: it joins again).
+		bool broken() const { return m_broken; }
+		const std::vector<std::byte>& brokenState() const { return m_brokenState; }
 		// Throws what loadGame would before it changes anything: not a save, another mod's.
 		void checkSave(const std::filesystem::path& path) const;
 		// Mod folder recorded in saves, e.g. "Mods\Rise of Mankind\" (empty without a mod).
@@ -81,10 +98,16 @@ namespace oc4::host
 		void probeSave(const std::filesystem::path& path);
 
 	private:
+		void resetGame();
 		void setupScenarioInitCore(const NewGameSettings& s);
 		void setupInitCore(const NewGameSettings& settings);
 		void activateFirstTurn();
 		void readInitCore(const SaveFile& save);
+		SaveFile makeSave();
+		void readGame(const SaveFile& save, const std::string& name);
+		void heal(uint32_t frame);
+		void takeGame(const std::vector<std::byte>& state);
+		void seedScripts();
 
 		Utility& m_utility;
 		PythonHost& m_python;
@@ -94,6 +117,10 @@ namespace oc4::host
 		std::vector<std::byte> m_engineData;
 		bool m_modGameCore = false;
 		int m_mapCheckedTurn = -1;
+		mutable std::mutex m_healedMutex;
+		Healed m_healed;
+		std::atomic<bool> m_broken = false;
+		std::vector<std::byte> m_brokenState;
 		void writeState(const char* kind, uint32_t number);
 
 		struct AutoPlay

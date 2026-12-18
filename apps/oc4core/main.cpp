@@ -200,12 +200,13 @@ namespace
 		// Multiplayer: host on this port, for this many humans in all; or join a host ("name:port").
 		int hostPort = 0;
 		bool freePort = false; // hosting: the next free port when this one is taken (another game hosted here)
+		bool noHeal = false; // hosting: healing failed in this game before: parted games start again instead
 		int resynced = -1, resyncs = 0; // hosting: the turn this game was last started again at, as the games had parted; how often
 		bool tailscale = false; // hosting: for friends on Tailscale (TailLink.h), nobody else
 		bool openRouter = false; // hosting: the home router asked (UPnP) to let the Internet in
 		int humans = 2;
 		std::string join;
-		int seat = -1; // (joining: the seat this player had in the game before, to get it again)
+		int seat = -1; // (the seat this player had in the game before, to get it again: joining, or hosting it once more)
 		std::string menuJoin; // (the menu: joins the game at this address at once, from its waiting room)
 	};
 
@@ -438,6 +439,8 @@ namespace
 				o.hostPort = std::stoi(next().wstring());
 			else if (a == L"--free-port")
 				o.freePort = true;
+			else if (a == L"--no-heal")
+				o.noHeal = true;
 			else if (a == L"--resynced")
 			{
 				o.resynced = std::stoi(next().wstring());
@@ -1352,6 +1355,11 @@ namespace
 		const double shotEvery = std::getenv("OC4_SHOT_EVERY") && !opt.screenshot.empty() ? std::atof(std::getenv("OC4_SHOT_EVERY")) : 0;
 		int shots = 0;
 		bool toldApart = false;
+		bool healWanted = false, healLost = false; // (healLost: a player left right after one: it could not take the host's state)
+		int healsShown = session.healed().times, healsInVain = 0;
+		Clock::time_point healedAt{}, healNext{};
+		// (development: OC4_MP_HEAL_AT_ONCE=1 heals each time at once, however often)
+		const bool healAtOnce = std::getenv("OC4_MP_HEAL_AT_ONCE") != nullptr;
 		while (!leave && window.pump() && (opt.viewSeconds <= 0 || std::chrono::duration<double>(Clock::now() - start).count() < opt.viewSeconds))
 		{
 			++frames;
@@ -1396,14 +1404,20 @@ namespace
 				// (everyone from the same file again, as a hosted game begins)
 				const auto startAgainForAll = [&](host::Net::Notice what, const char* dialog) {
 					const fs::path file = multiplayerFile(L"host-start");
-					session.saveGame(file);
+					if (const auto& state = session.brokenState(); !state.empty())
+						std::ofstream(file, std::ios::binary).write(reinterpret_cast<const char*>(state.data()), std::streamsize(state.size()));
+					else
+						session.saveGame(file);
 					net.notify(what);
-					screens.showNetDialog(dialog);
+					if (!session.broken()) // (no picture is drawn of such a game)
+						screens.showNetDialog(dialog);
 					g_relaunch = std::vector<std::wstring>{ L"--play", L"--host", std::to_wstring(opt.hostPort), L"--humans", std::to_wstring(opt.humans),
-						L"--load", file.wstring() };
+						L"--load", file.wstring(), L"--seat", std::to_wstring(int(game.getActivePlayer())) };
 					if (opt.tailscale)
 						g_relaunch->push_back(L"--tailscale");
-					if (what == host::Net::Notice::Resync)
+					if (session.broken() || healLost || opt.noHeal)
+						g_relaunch->push_back(L"--no-heal");
+					if (what == host::Net::Notice::Resync || opt.noHeal || healLost)
 						g_relaunch->insert(g_relaunch->end(), { L"--resynced", std::to_wstring(game.getGameTurn()), std::to_wstring(opt.resyncs + 1) });
 					leave = true;
 				};
@@ -1414,23 +1428,56 @@ namespace
 										 : L"The game is no longer the same for all players: save it, then host the save."),
 						nullptr, MESSAGE_TYPE_INFO, nullptr, NO_COLOR, -1, -1, false, false);
 				};
+				if (const auto healed = session.healed(); healed.times != healsShown)
+				{
+					healsShown = healed.times;
+					healedAt = Clock::now();
+					const bool french = utility.getCurrentLanguage() == 1;
+					ui.addMessage(game.getActivePlayer(), true, 10,
+						CvWString(french ? L"La partie n'\u00e9tait plus la m\u00eame chez tous les joueurs. Elle l'est de nouveau."
+										 : L"The game was no longer the same for all players. It is again."),
+						nullptr, MESSAGE_TYPE_INFO, nullptr, NO_COLOR, -1, -1, false, false);
+				}
 				if (net.active() && net.isHost())
 				{
 					// A player's game has become another than the host's: they would play on in two
-					// different games. All start again from the host's, at once; should that not last,
-					// again only after 3, 12, 27 ... turns, and the players are told meanwhile.
-					if (net.takeApart() && !leave)
+					// different games. All take the host's state in place, at once (Net::requestHeal).
+					// Should they part again within 20 s: 5 s later, then 15 s later; should that not
+					// hold either, all programs start again from the host's game, the first time at
+					// once, then only after 3, 12, 27 ... turns. Until then it is healed once a minute,
+					// and the players are told.
+					if (!net.healing() && net.takeApart() && !healWanted)
 					{
-						if (opt.resyncs == 0 || game.getGameTurn() >= opt.resynced + 3 * opt.resyncs * opt.resyncs)
+						healWanted = true;
+						const auto now = Clock::now();
+						healsInVain = !healAtOnce && healsShown > 0 && now - healedAt < std::chrono::seconds(20 + 15 * healsInVain) ? healsInVain + 1 : 0;
+						healNext = now + std::chrono::seconds(healsInVain == 0 ? 0 : healsInVain == 1 ? 5 : healsInVain == 2 ? 15 : 60);
+					}
+					if (session.broken() && !leave)
+						startAgainForAll(host::Net::Notice::Resync, "resync");
+					else if (healWanted && !leave)
+					{
+						if ((healsInVain > 2 || opt.noHeal) && (opt.resyncs == 0 || game.getGameTurn() >= opt.resynced + 3 * opt.resyncs * opt.resyncs))
 							startAgainForAll(host::Net::Notice::Resync, "resync");
-						else if (!std::exchange(toldApart, true))
+						else
 						{
-							net.notify(host::Net::Notice::Apart);
-							tellApart();
+							if ((healsInVain > 2 || opt.noHeal) && !std::exchange(toldApart, true))
+							{
+								net.notify(host::Net::Notice::Apart);
+								tellApart();
+							}
+							if (!opt.noHeal && Clock::now() >= healNext)
+							{
+								healWanted = false;
+								net.requestHeal();
+							}
 						}
 					}
 					for (const int seat : net.takeLostSeats())
+					{
 						awaited.push_back(seat);
+						healLost = healLost || (healsShown > 0 && Clock::now() - healedAt < std::chrono::seconds(5));
+					}
 					if (awaited.size() != awaitedShown)
 					{
 						net.setPaused(true);
@@ -1508,6 +1555,15 @@ namespace
 							break;
 						}
 					}
+					// (the host's state could not be put in place: joined again, as after a lost link)
+					if (session.broken() && !leave)
+					{
+						hostLost = true;
+						net.stop();
+						g_relaunch = std::vector<std::wstring>{ L"--menu-join", fs::path(opt.join).wstring(), L"--seat",
+							std::to_wstring(int(game.getActivePlayer())) };
+						leave = true;
+					}
 					if (!hostLost && net.active() && net.status().ends_with("the host has left"))
 					{
 						hostLost = true;
@@ -1537,6 +1593,13 @@ namespace
 						}
 					}
 				}
+			}
+			// (only half of the host's state is in place: nothing may look at that game any more)
+			if (session.broken())
+			{
+				if (!std::exchange(leave, true))
+					g_relaunch = std::vector<std::wstring>{ L"--menu", L"--menu-page", L"multi" };
+				continue;
 			}
 			bool changed = false;
 			const PlayerTypes me = game.getActivePlayer();
@@ -2406,6 +2469,8 @@ namespace
 					window.setBusy(true);
 					continue;
 				}
+				if (session.broken())
+					continue;
 			}
 			changed = changed || game.getGameTurn() != turn;
 			// The city screen flies down to look straight down at the city; closed, back out to
@@ -3788,6 +3853,11 @@ int wmain(int argc, wchar_t** argv)
 				}
 				else if (played.hostPort > 0)
 				{
+					// (a save does not say whose it was, and loading one picks a human whose turn it is: not a
+					// host who had ended the turn when the game was started again)
+					if (opt.seat >= 0 && opt.seat < GC.getMAX_CIV_PLAYERS() && opt.menuJoin.empty() &&
+						CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(opt.seat)).isAlive())
+						GC.getGame().setActivePlayer(static_cast<PlayerTypes>(opt.seat));
 					const PlayerTypes mine = GC.getGame().getActivePlayer();
 					std::vector<int> humans{ int(mine) };
 					for (int pass = 0; pass < 2; ++pass)

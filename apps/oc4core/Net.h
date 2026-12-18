@@ -136,6 +136,17 @@ namespace oc4::host
 		// (strict: a difference there counts as a game apart. Not with a mod's own game core, which may
 		// write what is each player's own: then only its checksum decides, as in the original.)
 		static constexpr uint32_t kPieceEvery = 4;
+		// Healing a game that has become another than the host's. The host asks for it (requestHeal, a
+		// frame's order as any other, so all games do it after the same frame); at that frame it gives
+		// its state to all (sendState), and the players' next takeFrame waits until it has come
+		// (takeState). healed(): the checks begin anew from that frame on.
+		static constexpr std::byte kHealOrder{ 7 }; // (Command::Heal)
+		void requestHeal();
+		bool healing() const { return m_healing; }
+		static bool isHeal(const Frame& frame);
+		void sendState(uint32_t frame, const Bytes& state);
+		Bytes takeState();
+		void healed(uint32_t frame);
 		void checkPiece(uint32_t frame, StatePiece piece, bool strict);
 		void setReportFolder(std::filesystem::path folder) { m_reportFolder = std::move(folder); }
 		// How a piece is called, and where in the game core something was written (set once, before start()).
@@ -197,7 +208,9 @@ namespace oc4::host
 		std::shared_future<oc4::mods::ModMark> m_modFiles;
 		std::map<std::string, bool> m_options;
 		std::string m_refused;                   // a player's: why the host refused it
-		std::atomic<bool> m_apart = false;
+		std::atomic<bool> m_apart = false, m_healing = false;
+		std::optional<std::pair<uint32_t, Bytes>> m_state; // a player's: the host's, by the frame it is of
+		uint32_t m_healedFrame = 0;              // the host's: checks of earlier frames no longer count
 		std::vector<std::unique_ptr<Link>> m_gone;  // the host's: players who left before the game began
 		std::thread m_producer;
 		std::thread m_pinger;                    // every link told "still here" each second

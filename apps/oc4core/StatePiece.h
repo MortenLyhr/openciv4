@@ -42,6 +42,10 @@ namespace oc4::host
 		// game core writes them otherwise: then the piece stays whole.
 		bool leaveOutReplay();
 
+		// The game's script text (CvGame::write's first narrow text), left out of the game's piece: a mod's
+		// scripts write each player's own there before a save (BUG its reminders). False when there is none.
+		bool leaveOutScriptText();
+
 		// What the game core only remembers of what it worked out, left out of a player's piece: it fills
 		// those in when somebody asks, a window of this player's too, so they are there in one game and
 		// not yet in another. (CvCity::write's ranks; CvCityAI::write's closeness to players and floating

@@ -535,6 +535,12 @@ namespace oc4::host
 	void GameSession::endGame()
 	{
 		m_utility.setGameActive(false);
+		resetGame();
+		m_autoPlay = {};
+	}
+
+	void GameSession::resetGame()
+	{
 		// (the players first: their units and cities stand on the map's plots)
 		for (int p = 0; p < maxPlayers(); ++p)
 			player(p).reset(static_cast<PlayerTypes>(p));
@@ -545,7 +551,6 @@ namespace oc4::host
 		CvMapInitData none; // (no plots; and the last game's map script is not asked)
 		GC.getMap().reset(&none);
 		GC.getGame().reset(NO_HANDICAP);
-		m_autoPlay = {};
 	}
 
 	void GameSession::activateFirstTurn()
@@ -628,8 +633,8 @@ namespace oc4::host
 	}
 
 	// A piece of the whole state, the bytes a save has of it but for what is each player's own: the
-	// windows and messages that wait for them, the replay's messages, and what the game core only
-	// remembers. (Found by comparing games in step, 2026-12-18: nothing else of a save differed.)
+	// windows and messages that wait for them, the replay's messages, the game's script text, and what
+	// the game core only remembers. (Found by comparing games in step, 2026-12-18: nothing else of a save differed.)
 	StatePiece GameSession::statePiece(uint32_t piece)
 	{
 		StateStream s;
@@ -638,6 +643,7 @@ namespace oc4::host
 		if (piece == 0)
 		{
 			GC.getGame().write(&s);
+			s.piece.leaveOutScriptText();
 			s.piece.leaveOutReplay();
 			static_assert(sizeof(TradeData) == 12 && offsetof(TradeData, m_bHidden) == 9); // (the deals')
 			s.piece.clearFiller(sizeof(TradeData), 10);
@@ -708,15 +714,21 @@ namespace oc4::host
 		if (Net& net = Net::get(); net.active())
 		{
 			Net::Frame frame;
-			if (!net.takeFrame(frame))
+			if (m_broken || !net.takeFrame(frame))
 				return;
 			setInterfaceTime(false);
 			net.setInFrame(true);
+			const bool healing = Net::isHeal(frame);
 			for (const auto& command : frame.commands)
-				m_utility.runCommand(command);
+				if (command.empty() || command[0] != Net::kHealOrder)
+					m_utility.runCommand(command);
 			m_utility.pumpMessages();
 			GC.getGame().update();
+			if (healing)
+				heal(frame.number);
 			net.setInFrame(false);
+			if (m_broken)
+				return;
 			setInterfaceTime(true);
 			// (the map, the largest piece, once a turn, and once a minute should a turn last; the others in turn)
 			if (frame.number % Net::kPieceEvery == 0)
@@ -773,7 +785,7 @@ namespace oc4::host
 		}
 		GC.getGame().setActivePlayer(static_cast<PlayerTypes>(seat));
 		// (the mods' scripts draw from Python's random module too: the same numbers in every game)
-		m_python.run(std::format("import random\nrandom.seed({})\n", ic.getSyncRandSeed() ^ unsigned(GC.getGame().getGameTurn())));
+		seedScripts();
 		// What the others' orders are checked with, the same in every game.
 		OrderLimits limits;
 		limits.players = GC.getMAX_PLAYERS();
@@ -809,11 +821,104 @@ namespace oc4::host
 		}
 		m_utility.setOrderLimits(limits);
 		Net::get().setOrderCheck([limits](int from, const Net::Bytes& order) -> std::string_view {
-			if (!order.empty() && Command(uint8_t(order[0])) == Command::MakeAI)
+			static_assert(Net::kHealOrder == std::byte(Command::Heal));
+			if (!order.empty() && (Command(uint8_t(order[0])) == Command::MakeAI || Command(uint8_t(order[0])) == Command::Heal))
 				return "only the host's to give";
 			return OrderCheck::problem(order, from, limits);
 		});
 		setInterfaceTime(true); // (from now on, between frames)
+	}
+
+	void GameSession::seedScripts()
+	{
+		m_python.run(std::format("import random\nrandom.seed({})\n", GC.getInitCore().getSyncRandSeed() ^ unsigned(GC.getGame().getGameTurn())));
+	}
+
+	// After a frame with Command::Heal, in every game: the host's whole state, the bytes a save has,
+	// put in place of this game's while it is played. In the host's too: then what a save does not
+	// keep is alike as well. What is each player's own stays (takeGame).
+	void GameSession::heal(uint32_t frame)
+	{
+		Net& net = Net::get();
+		const auto begin = std::chrono::steady_clock::now();
+		std::vector<std::byte> state;
+		const PlayerTypes me = GC.getGame().getActivePlayer();
+		const int turn = GC.getGame().getGameTurn();
+		try
+		{
+			if (net.isHost())
+			{
+				// (no OnPreSave and no script data: nothing is saved here, and the scripts play on)
+				state = makeSave().bytes();
+				net.sendState(frame, state);
+			}
+			else
+				state = net.takeState();
+			takeGame(state);
+		}
+		catch (const std::exception& e)
+		{
+			std::printf("  multiplayer: healing failed at frame %u: %s\n", frame, e.what());
+			std::fflush(stdout);
+			if (net.isHost())
+				m_brokenState = std::move(state);
+			// (the game starts again from these: the seat is ours, not the host's)
+			GC.getInitCore().setActivePlayer(me);
+			GC.getInitCore().setGameTurn(turn);
+			m_broken = true;
+			return;
+		}
+		net.healed(frame);
+		const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
+		std::lock_guard lock(m_healedMutex);
+		m_healed = { m_healed.times + 1, GC.getGame().getGameTurn(), seconds };
+		std::printf("  multiplayer: healed at frame %u, turn %d, in %.2f s (%zu bytes)\n", frame, m_healed.turn, seconds, state.size());
+		std::fflush(stdout);
+	}
+
+	void GameSession::takeGame(const std::vector<std::byte>& state)
+	{
+		const SaveFile save = SaveFile::parse(state);
+		const PlayerTypes me = GC.getGame().getActivePlayer();
+		// (each player's windows, messages and talks that wait: this game's own)
+		struct Own
+		{
+			CvPopupQueue popups;
+			CvMessageQueue messages;
+			CvDiploQueue talks;
+		};
+		std::vector<Own> own{ size_t(maxPlayers()) };
+		const auto swapOwn = [&] {
+			for (int p = 0; p < maxPlayers(); ++p)
+			{
+				const_cast<CvPopupQueue&>(player(p).getPopups()).swap(own[size_t(p)].popups);
+				const_cast<CvMessageQueue&>(player(p).getGameMessages()).swap(own[size_t(p)].messages);
+				const_cast<CvDiploQueue&>(player(p).getDiplomacy()).swap(own[size_t(p)].talks);
+			}
+		};
+		swapOwn();
+		m_utility.gameInterface().beforeReplaced();
+		m_utility.dropMessages(); // (made by the game that is replaced)
+		m_utility.setGameInitializing(true);
+		resetGame();
+		readInitCore(save);
+		readGame(save, "the host's game");
+		if (static const char* fail = std::getenv("OC4_MP_HEAL_FAIL"); fail) // (development)
+			throw std::runtime_error("OC4_MP_HEAL_FAIL");
+		GC.getInitCore().setActivePlayer(me); // (not the game's: it would clear the selection)
+		swapOwn();
+		for (Own& o : own) // (the host's)
+		{
+			for (CvPopupInfo* info : o.popups)
+				delete info;
+			for (CvDiploParameters* talk : o.talks)
+				delete talk;
+		}
+		seedScripts();
+		m_mapCheckedTurn = -1;
+		m_utility.setGameInitializing(false);
+		m_utility.setGameActive(true);
+		m_utility.gameInterface().afterReplaced();
 	}
 
 	void GameSession::beginAutoPlay(int turns)
@@ -903,6 +1008,19 @@ namespace oc4::host
 	{
 		CvEventReporter::getInstance().preSave(); // Python "OnPreSave"
 
+		SaveFile save = makeSave();
+
+		// Script data: CvAppInterface.onSave() returns a pickle string.
+		std::vector<byte> pickled;
+		if (m_python.callFunction("CvAppInterface", "onSave", nullptr, &pickled))
+			save.pythonData.assign(reinterpret_cast<const char*>(pickled.data()), pickled.size());
+
+		save.write(path);
+	}
+
+	// All of a save but the scripts' data.
+	SaveFile GameSession::makeSave()
+	{
 		SaveFile save;
 		save.modFolder = m_modFolder;
 		MemoryStream init;
@@ -929,13 +1047,8 @@ namespace oc4::host
 		std::printf("  save: init core %zu, game %u, map %u, teams %u, players %u, statistics %u bytes\n", save.initCore.size(), parts[0],
 			parts[1] - parts[0], parts[2] - parts[1], parts[3] - parts[2], parts[4] - parts[3]);
 
-		// Script data: CvAppInterface.onSave() returns a pickle string.
-		std::vector<byte> pickled;
-		if (m_python.callFunction("CvAppInterface", "onSave", nullptr, &pickled))
-			save.pythonData.assign(reinterpret_cast<const char*>(pickled.data()), pickled.size());
-
 		save.engineData = m_engineData;
-		save.write(path);
+		return save;
 	}
 
 	namespace
@@ -982,16 +1095,7 @@ namespace oc4::host
 		}
 		m_python.setMapScriptModule(std::string(CvString(ic.getMapScriptName()).GetCString()));
 
-		MemoryStream data(save.gameData);
-		GC.getGame().read(&data);
-		GC.getMap().read(&data);
-		for (int t = 0; t < maxTeams(); ++t)
-			team(t).read(&data);
-		for (int p = 0; p < maxPlayers(); ++p)
-			player(p).read(&data);
-		CvEventReporter::getInstance().readStatistics(&data);
-		if (data.overrun() || data.GetSizeLeft() != 0)
-			throw std::runtime_error(path.filename().string() + ": game data does not match this game core (wrong mod or DLL?)");
+		readGame(save, path.filename().string());
 		// A save doesn't keep OpenCiv4's Great Wall: it is laid again for the city with the wonder,
 		// along the borders as they are now.
 		m_utility.engine().resetGreatWalls({}, true);
@@ -1027,6 +1131,20 @@ namespace oc4::host
 
 		m_utility.setGameInitializing(false);
 		m_utility.setGameActive(true);
+	}
+
+	void GameSession::readGame(const SaveFile& save, const std::string& name)
+	{
+		MemoryStream data(save.gameData);
+		GC.getGame().read(&data);
+		GC.getMap().read(&data);
+		for (int t = 0; t < maxTeams(); ++t)
+			team(t).read(&data);
+		for (int p = 0; p < maxPlayers(); ++p)
+			player(p).read(&data);
+		CvEventReporter::getInstance().readStatistics(&data);
+		if (data.overrun() || data.GetSizeLeft() != 0)
+			throw std::runtime_error(name + ": game data does not match this game core (wrong mod or DLL?)");
 	}
 
 	void GameSession::readInitCore(const SaveFile& save)

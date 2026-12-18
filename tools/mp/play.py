@@ -8,7 +8,11 @@
 # OC4_PLAY_BREAK  a turn: from it on this copy gets 1 gold a check, behind the others' backs (the
 #                 counter-test: the checksums must part)
 # OC4_PLAY_SPOIL  <what>: instead of the gold, this one thing is changed once, at that turn (_SPOIL below)
+# OC4_PLAY_SPOIL_EVERY  <checks>: ... and again after so many checks, until OC4_PLAY_BREAK_TO
 # OC4_PLAY_BREAK_TO  ... until this turn only (whether the game mends itself)
+# OC4_PLAY_IDLE   a turn: from it on this copy orders nothing, so its turn never ends
+# OC4_PLAY_ANSWER  continue: ... to the question about a player who is gone, after a second
+# OC4_PLAY_CITY   1: the city screen of the first city is kept open
 # OC4_PLAY_FACTS  a file for what the game is at each check: every player's gold, power, research,
 #                 cities and units. (The game's own checksum looks at one of four parts at each
 #                 check, so it may notice a difference some checks later than these do.)
@@ -245,7 +249,24 @@ def _land(gc, me):
 			if plot and not plot.isNone() and not plot.isWater() and not plot.isPeak() and not plot.isCity() and not plot.isUnit():
 				return plot
 
+# (a unit and a city only this copy has, selected: what the interface does when healing takes them away)
+def _unitExtra(gc, me, player, city, unit):
+	u = player.initUnit(gc.getInfoTypeForString("UNIT_WARRIOR"), city.getX(), city.getY(), UnitAITypes.NO_UNITAI, DirectionTypes.NO_DIRECTION)
+	CyInterface().selectUnit(u, True, False, False)
+
+def _cityExtra(gc, me, player, city, unit):
+	m = CyMap()
+	for i in range(m.numPlots()):
+		p = m.plotByIndex(i)
+		if player.canFound(p.getX(), p.getY()) and not p.isRevealed(player.getTeam(), False):
+			c = player.initCity(p.getX(), p.getY())
+			CyInterface().selectCity(c, False)
+			return
+	raise RuntimeError("no plot for a city")
+
 _SPOIL = {
+	"unitextra": _unitExtra,
+	"cityextra": _cityExtra,
 	"gold": lambda gc, me, pl, city, unit: pl.changeGold(1),
 	"rivalgold": lambda gc, me, pl, city, unit: gc.getPlayer(_rival(gc, me)).changeGold(1),
 	"unitmoved": lambda gc, me, pl, city, unit: unit.setXY(_land(gc, me).getX(), _land(gc, me).getY(), False, False, False),
@@ -257,6 +278,7 @@ _SPOIL = {
 	"cityfood": lambda gc, me, pl, city, unit: city.changeFood(1),
 	"cityculture": lambda gc, me, pl, city, unit: city.changeCulture(me, 1, False),
 	"citybuilding": lambda gc, me, pl, city, unit: city.setNumRealBuilding(gc.getInfoTypeForString("BUILDING_GRANARY"), 1),
+	"gamescript": lambda gc, me, pl, city, unit: gc.getGame().setScriptData("mine"),
 	"cityname": lambda gc, me, pl, city, unit: city.setName("Elsewhere", False),
 	"road": lambda gc, me, pl, city, unit: _land(gc, me).setRouteType(0),
 	"improvement": lambda gc, me, pl, city, unit: _land(gc, me).setImprovementType(gc.getInfoTypeForString("IMPROVEMENT_FARM")),
@@ -268,6 +290,18 @@ _SPOIL = {
 	"espionage": lambda gc, me, pl, city, unit: gc.getTeam(pl.getTeam()).changeEspionagePointsEver(1),
 }
 
+def _answer(choice):
+	import threading, time
+	import oc4net
+	def wait():
+		while 1:
+			time.sleep(1)
+			if oc4net._state["kind"] == "gone":
+				oc4net._state["choice"] = choice
+	t = threading.Thread(target=wait)
+	t.setDaemon(True)
+	t.start()
+
 def _play():
 	st = sys.__dict__.setdefault("_mpplay", {"turn": -1, "rng": _random.Random(int(os.environ.get("OC4_PLAY_SEED", "1")))})
 	gc, game, ui, net = CyGlobalContext(), CyGame(), CyInterface(), CyMessageControl()
@@ -276,7 +310,15 @@ def _play():
 	done = []
 
 	spoil = os.environ.get("OC4_PLAY_SPOIL")
+	every = int(os.environ.get("OC4_PLAY_SPOIL_EVERY", "0"))
+	st["checks"] = st.get("checks", 0) + 1
+	if every and st["checks"] % every == 0 and turn <= int(os.environ.get("OC4_PLAY_BREAK_TO", "9999")):
+		st["spoiled"] = False
 	if spoil and turn >= int(os.environ["OC4_PLAY_BREAK"]) >= 0 and not st.get("spoiled") and player.getNumCities():
+		if spoil == "any":
+			kinds = [k for k in _SPOIL if k not in ("cityname", "gamescript")]
+			kinds.sort()
+			spoil = rng.choice(kinds)
 		(city, it) = player.firstCity(False)
 		(unit, it) = player.firstUnit(False)
 		if unit or not spoil.startswith("unit"):
@@ -288,6 +330,12 @@ def _play():
 	elif not spoil and 0 <= int(os.environ.get("OC4_PLAY_BREAK", "-1")) <= turn <= int(os.environ.get("OC4_PLAY_BREAK_TO", "9999")):
 		player.changeGold(1)
 
+	if os.environ.get("OC4_PLAY_CITY") == "1" and player.getNumCities() and not ui.isCityScreenUp():
+		(city, it) = player.firstCity(False)
+		ui.selectCity(city, False)
+		f = open(os.environ["OC4_PLAY_LOG2"], "a")
+		f.write("city screen opened at frame %d turn %d\n" % (game.getTurnSlice() - 1, turn))
+		f.close()
 	if os.environ.get("OC4_PLAY_FACTS"):
 		_facts(gc, game)
 	hard = os.environ.get("OC4_PLAY_HARD") == "1"
@@ -304,7 +352,10 @@ def _play():
 			f.close()
 	if os.environ.get("OC4_PLAY_CHOP") == "1" and "chop" not in st:
 		st["chop"] = _foresters(gc, humans)
-	if not player.isAlive() or not player.isTurnActive():
+	if os.environ.get("OC4_PLAY_ANSWER") and "answer" not in st:
+		st["answer"] = True
+		_answer(os.environ["OC4_PLAY_ANSWER"])
+	if not player.isAlive() or not player.isTurnActive() or turn >= int(os.environ.get("OC4_PLAY_IDLE", "9999")):
 		return
 	def log():
 		if os.environ.get("OC4_PLAY_LOG2"):

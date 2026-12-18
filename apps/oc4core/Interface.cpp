@@ -608,6 +608,19 @@ namespace oc4::host
 
 	namespace
 	{
+		// The units whose damage changed lately (MISSION_DAMAGE), when: a battle's collateral damage.
+		std::mutex g_damageMutex;
+		std::unordered_map<const CvUnit*, std::chrono::steady_clock::time_point> g_damaged;
+
+		void forgetDamage(const void* entity)
+		{
+			std::lock_guard lock(g_damageMutex);
+			g_damaged.erase(static_cast<const CvUnit*>(entity));
+		}
+	}
+
+	namespace
+	{
 		std::mutex g_movementMutex;
 		std::unordered_map<uint64_t, Entities::Movement> g_movements;
 
@@ -624,6 +637,7 @@ namespace oc4::host
 			std::lock_guard lock(g_entityEraMutex);
 			g_entityEras.erase(pEntity);
 		}
+		forgetDamage(pEntity);
 		{
 			std::lock_guard lock(g_movementMutex);
 			if (const auto* unit = reinterpret_cast<const CvUnit*>(pEntity))
@@ -703,13 +717,6 @@ namespace oc4::host
 	{
 		std::mutex g_foundingMutex;
 		std::vector<Entities::Founding> g_foundings;
-	}
-
-	namespace
-	{
-		// The units whose damage changed lately (MISSION_DAMAGE), when: a battle's collateral damage.
-		std::mutex g_damageMutex;
-		std::unordered_map<const CvUnit*, std::chrono::steady_clock::time_point> g_damaged;
 	}
 
 	void Interface::setWorldBuilder(bool bTurnOn)
@@ -1297,6 +1304,45 @@ namespace oc4::host
 		if (m_popup && m_popup->info && m_popup->info->getButtonPopupType() != BUTTONPOPUP_MAIN_MENU &&
 			m_popup->info->getButtonPopupType() != BUTTONPOPUP_CONFIRM_MENU)
 			infos.push_back(m_popup->info);
+	}
+
+	void Interface::beforeReplaced()
+	{
+		m_lastSelectedId = m_lastSelected ? std::optional(m_lastSelected->getIDInfo()) : std::nullopt;
+		m_lastSelected = nullptr;
+		m_gotoPlot = nullptr; // (asked for again as the mouse moves)
+	}
+
+	void Interface::afterReplaced()
+	{
+		if (m_lastSelectedId)
+			m_lastSelected = unitOf(*m_lastSelectedId);
+		m_lastSelectedId.reset();
+		bool lost = false;
+		for (CLLNode<IDInfo>* n = m_selection.head(); n;)
+			if (unitOf(n->m_data))
+				n = m_selection.next(n);
+			else
+			{
+				n = m_selection.deleteNode(n);
+				lost = true;
+			}
+		const bool wasUp = m_cityScreen;
+		std::erase_if(m_citiesShown, [](const IDInfo& id) { return !cityOf(id); });
+		for (CLLNode<IDInfo>* n = m_cities.head(); n;)
+			if (const CvCity* c = cityOf(n->m_data); c && c->getOwner() == n->m_data.eOwner)
+				n = m_cities.next(n);
+			else
+				n = m_cities.deleteNode(n);
+		if (lost)
+		{
+			leaveInterfaceMode();
+			if (m_selection.getLength() == 0)
+				setCycleSelectionCounter(1); // (the next unit that waits for orders)
+		}
+		getHeadSelectedCity(); // (none left: its screen goes)
+		cityScreenChanged(wasUp);
+		m_dirty.set();
 	}
 
 	void Interface::endGame()

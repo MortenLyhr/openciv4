@@ -3,6 +3,7 @@
 #include "StatePiece.h"
 #include <cassert>
 #include <cstdio>
+#include <cstring>
 
 using oc4::host::StatePiece;
 
@@ -80,6 +81,22 @@ int main()
 	assert(!odd.leaveOutReplay() && odd.mark() == before);
 	StatePiece none;
 	assert(!none.leaveOutReplay());
+
+	// The game's script text (a mod keeps each player's own there) does not count, a later text does.
+	const auto scripted = [](const char* first, const char* second) {
+		StatePiece p;
+		ints(p, { 1 });
+		p.add('t', first, uint32_t(std::strlen(first)), nullptr);
+		ints(p, { 2 });
+		p.add('t', second, uint32_t(std::strlen(second)), nullptr);
+		return p;
+	};
+	StatePiece s = scripted("mine", "both"), t = scripted("yours!", "both"), u = scripted("mine", "other");
+	assert(s.mark() != t.mark());
+	for (StatePiece* p : { &s, &t, &u })
+		assert(p->leaveOutScriptText());
+	assert(s.mark() == t.mark() && s.mark() != u.mark() && s.writes.size() == 3);
+	assert(!none.leaveOutScriptText());
 
 	// What is only remembered does not count, all else does.
 	StatePiece d = player(100, 0), e = player(100, 1), f = player(101, 0);

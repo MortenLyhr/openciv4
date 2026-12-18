@@ -412,6 +412,7 @@ namespace oc4::host
 		void setOrderLimits(const OrderLimits& limits) { m_orderLimits = limits; }
 		void runCommand(const std::vector<std::byte>& command);
 		void sendMakeAI(PlayerTypes ePlayer);
+		void dropMessages(); // those not run yet (pumpMessages)
 
 		// Diplomacy (the screen: Diplomacy; no multiplayer one)
 		void beginDiplomacy(CvDiploParameters* pDiploParams, PlayerTypes ePlayer) override { m_diplomacy.begin(pDiploParams, ePlayer); }

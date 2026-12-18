@@ -45,7 +45,7 @@ def text(t):
 
 # (what an honest program says of itself: the host's own rules' mark, RulesMark.h of its build)
 if len(sys.argv) > 3:
-    hello = i32(-1, 0x4F433404) + text(sys.argv[3]) + text(sys.argv[4] if len(sys.argv) > 4 else '') + text('') * 5  # (no mod's files)
+    hello = i32(-1, 0x4F433405) + text(sys.argv[3]) + text(sys.argv[4] if len(sys.argv) > 4 else '') + text('') * 5  # (no mod's files)
 else:
     hello = i32(-1)
 send(1, hello)
@@ -82,6 +82,7 @@ orders = {
     'a deal with nobody': b'\3' + i32(seat, 4000, 0, 0),
     'a deal of a million things': b'\3' + i32(seat, 0, 1000000, 9, 1, 1, 0),
     'a talk with nobody': b'\2' + i32(seat, -5, 12, 3, 0),
+    'a heal, the host\'s alone': b'\7' + i32(seat),
     'an option off the list': b'\5' + i32(seat, 123456, 1),
 }
 waiting = list(orders.items())

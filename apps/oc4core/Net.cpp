@@ -38,6 +38,7 @@ namespace oc4::host
 			kAck = 5,     // a player to the host: a frame run (with the checksum, now and then)
 			kPiece = 9,   // the host to a player: the piece of the state that is not the same there (its frame, the piece)
 			kReport = 10, // ... and the player's answer: what differs, as text
+			kState = 11,  // the host to everyone: the game's whole state after a frame with Command::Heal
 			kPing = 6,    // either way, every second: still here (read and dropped)
 			kRefuse = 8,  // the host to a player who cannot play in its game: why (Net::refusal)
 			kNotice = 7,  // the host to everyone: of the game itself (Net::Notice, the seats it is about)
@@ -348,7 +349,7 @@ namespace oc4::host
 	namespace
 	{
 		// (what a hello of this protocol has after the seat; changed when the messages change)
-		constexpr uint32_t kProtocol = 0x4F433404;
+		constexpr uint32_t kProtocol = 0x4F433405;
 		constexpr auto kHelloTime = std::chrono::seconds(5);
 		constexpr uint32_t kHelloMax = 1024;
 		constexpr size_t kKnocksMax = 16;
@@ -847,7 +848,8 @@ namespace oc4::host
 				{
 					{
 						std::lock_guard lock(m_mutex);
-						m_theirs.push_back({ link.seat, { frame, what == 2, high << 32 | low } });
+						if (frame >= m_healedFrame) // (an earlier one is of the game before it was healed)
+							m_theirs.push_back({ link.seat, { frame, what == 2, high << 32 | low } });
 						compareChecksums();
 					}
 					sendPiece();
@@ -855,6 +857,14 @@ namespace oc4::host
 			}
 			else if (type == kPiece && !m_host)
 				pieceFromHost(payload);
+			else if (type == kState && !m_host)
+			{
+				const uint32_t frame = c.u32();
+				if (!c.ok)
+					break;
+				std::lock_guard lock(m_mutex);
+				m_state = std::pair{ frame, Bytes(payload.begin() + 4, payload.end()) };
+			}
 			else if (type == kReport && m_host)
 			{
 				{
@@ -995,10 +1005,52 @@ namespace oc4::host
 			m_links.front()->send(kSubmit, command);
 	}
 
+	bool Net::isHeal(const Frame& frame)
+	{
+		return std::ranges::any_of(frame.commands, [](const Bytes& c) { return !c.empty() && c[0] == kHealOrder; });
+	}
+
+	void Net::requestHeal()
+	{
+		m_healing = true;
+		submit({ kHealOrder });
+	}
+
+	void Net::sendState(uint32_t frame, const Bytes& state)
+	{
+		Bytes b;
+		b.reserve(state.size() + 4);
+		put32(b, frame);
+		b.insert(b.end(), state.begin(), state.end());
+		broadcast(kState, b);
+	}
+
+	Net::Bytes Net::takeState()
+	{
+		std::lock_guard lock(m_mutex);
+		return m_state ? std::exchange(m_state, std::nullopt)->second : Bytes();
+	}
+
+	void Net::healed(uint32_t frame)
+	{
+		std::lock_guard lock(m_mutex);
+		m_healedFrame = frame;
+		m_checksums.clear();
+		m_pieces.clear();
+		std::erase_if(m_theirs, [&](const Theirs& t) { return t.check.frame < frame; });
+		m_pieceOut.clear();
+		m_asked = m_reported = false;
+		m_problem.clear();
+		m_apart = false;
+		m_healing = false;
+	}
+
 	bool Net::takeFrame(Frame& frame)
 	{
 		std::lock_guard lock(m_mutex);
 		if (m_frames.empty())
+			return false;
+		if (!m_host && isHeal(m_frames.front()) && !(m_state && m_state->first == m_frames.front().number))
 			return false;
 		frame = std::move(m_frames.front());
 		m_frames.pop_front();

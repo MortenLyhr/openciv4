@@ -131,6 +131,17 @@ namespace oc4::host
 		return true;
 	}
 
+	bool StatePiece::leaveOutScriptText()
+	{
+		const auto text = std::ranges::find(writes, 't', &Write::kind);
+		if (text == writes.end())
+			return false;
+		std::vector<bool> out(writes.size());
+		out[size_t(text - writes.begin())] = true;
+		leaveOut(out);
+		return true;
+	}
+
 	void StatePiece::leaveOut(const std::vector<bool>& out)
 	{
 		size_t from = 0, to = 0, kept = 0;

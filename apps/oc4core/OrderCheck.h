@@ -29,6 +29,7 @@ namespace oc4::host
 		KillDeal,      // a deal cancelled
 		PlayerOption,  // one of the player's options
 		MakeAI,        // a player who left: the AI plays on
+		Heal,          // the host's alone: after this frame every game takes the host's state (GameSession::update)
 	};
 
 	// How many of each the game has (-1: not known, any number of 0 or more passes).
