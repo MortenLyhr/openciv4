@@ -125,7 +125,7 @@ namespace oc4::host
 				if (art && place == 'a' && art->getActAsLand())
 					place = 'l';
 				scales = art;
-				if (art && place == 'l' && art->getShadowNIF())
+				if (art && (place == 'l' || place == 's') && art->getShadowNIF()) // (ships too: seen on Windows)
 				{
 					item.modelShadow = art->getShadowNIF();
 					item.modelShadowNode = art->getShadowAttachNode() ? art->getShadowAttachNode() : "";
