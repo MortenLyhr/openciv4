@@ -390,6 +390,11 @@ namespace oc4::render
 		// distance the flat map bends into the globe, all round at that share of the camera's
 		// farthest distance ("%CAMERA_MAX_DISTANCE*0.97").
 		float globeDistance = 6400, globeMorphFrom = 6400, globeMorphTo = 0.97f;
+		// The world view's clouds (ART_GLOBEVIEW_CLOUDS's picture, GLOBE_SKY_HEIGHT over the ground) and
+		// how strong they are by the camera's distance (DF_SKY).
+		std::string cloudTexture;
+		float cloudHeight = 65;
+		std::vector<std::pair<float, float>> skyFade{ { 6000.0f, 0.0f }, { 6400.0f, 1.0f } };
 		float cameraTravelDistance = 3000; // (CAMERA_MAX_TRAVEL_DISTANCE: farther, the camera jumps instead of gliding)
 		float cameraLowerPitch = 28, cameraUpperPitch = 90;
 		std::vector<PlotView> plots; // x + y * width

@@ -4216,6 +4216,73 @@ float4 PSWater(WaterOut i) : SV_Target
 		// CvPlot::updateSymbolDisplay's. Each yield's stacks side by side, centred on the plot.
 		struct Symbol { std::unique_ptr<GpuModel> gpu; scene::Material material; };
 		std::unordered_map<std::string, Symbol> symbolGpu;
+
+		// The world view (the camera out past DF_SKY's first distance): no units, flags nor borders,
+		// clouds over the map. Seen in the original on Windows, on a map that does not wrap: the fog
+		// of war, the cities and their bars stay.
+		float skyShown() const { return map.skyFade.empty() ? 0 : std::clamp(fader(map.skyFade, 0), 0.0f, 1.0f); }
+
+		// The clouds: their picture once over the whole map, north up, drifting east by 0.02 of the
+		// map's width a second. Measured in the original on a 52x32 map (the picture fitted to twelve
+		// views of the open sea: size, place and drift; correlation 0.91 to 0.96). Their light too:
+		// white comes out as 0.91, 0.86, 0.76.
+		Symbol cloudGpu;
+		std::string cloudsOf; // (the picture and the map's size it was made for)
+		void drawClouds()
+		{
+			const float shown = skyShown();
+			if (shown <= 0 || map.cloudTexture.empty() || map.width <= 0 || map.height <= 0)
+				return;
+			const std::string key = map.cloudTexture + ' ' + std::to_string(map.width) + 'x' + std::to_string(map.height);
+			if (cloudsOf != key)
+			{
+				cloudsOf = key;
+				cloudGpu = {};
+				scene::Model m;
+				m.nodes.push_back({ "Clouds" });
+				scene::DrawItem sheet;
+				sheet.node = 0;
+				// (a quad every two plots: the globe bends it)
+				const int W = std::max(map.width / 2, 1), H = std::max(map.height / 2, 1);
+				for (int y = 0; y <= H; ++y)
+					for (int x = 0; x <= W; ++x)
+					{
+						const float u = float(x) / float(W), v = float(y) / float(H);
+						scene::Vertex vertex{ { u * worldW(), v * worldH(), map.cloudHeight * S() / 180 }, { 0, 0, 1 } };
+						vertex.uv = { u, 1 - v };
+						sheet.vertices.push_back(vertex);
+						if (x < W && y < H)
+						{
+							const auto a = uint32_t(y * (W + 1) + x), b = a + uint32_t(W) + 1;
+							for (const uint32_t i : { a, a + 1, b + 1, a, b + 1, b })
+								sheet.indices.push_back(i);
+						}
+					}
+				auto& material = sheet.material;
+				material.baseTexture = map.cloudTexture;
+				material.lightingMode = 0;
+				material.emissive = { 0.91f, 0.86f, 0.76f };
+				material.alphaBlend = true;
+				material.zWrite = false;
+				material.blendUnsorted = true;
+				cloudGpu.material = material;
+				m.items.push_back(std::move(sheet));
+				cloudGpu.gpu = renderer.upload(m, assets, AssetLocation{});
+			}
+			if (!cloudGpu.gpu)
+				return;
+			renderer.drawBlendedNow();
+			std::vector<scene::Material> material{ cloudGpu.material };
+			material[0].alpha = shown;
+			material[0].baseUv.enabled = true;
+			material[0].baseUv.translation.x = std::fmod(time * 0.02f, 1.0f);
+			for (const float dx : map.wrapX ? std::vector<float>{ -worldW(), 0, worldW() } : std::vector<float>{ 0 })
+			{
+				const Affine world[] = { translation({ dx, 0, 0 }) };
+				const uint8_t visible[] = { 1 };
+				renderer.draw(*cloudGpu.gpu, world, visible, material);
+			}
+		}
 		scene::Model symbolModel(const std::string& texture) const
 		{
 			scene::Model m;
@@ -4386,7 +4453,9 @@ float4 PSWater(WaterOut i) : SV_Target
 		{
 			flagDraws.clear();
 			// BtS drops the flags at its last zoom step, where the camera reaches its minimum.
-			if (renderer.camera().distance <= map.cameraMinDistance + 0.5f || renderer.camera().distance >= 22 * S())
+			// Out, they stay as long as the units, up to the globe view (seen in the original on
+			// Windows: at every notch of the wheel up to the last before it, and the health bars too).
+			if (renderer.camera().distance <= map.cameraMinDistance + 0.5f)
 				return;
 			for (const UnitView& u : map.units)
 			{
@@ -5482,17 +5551,6 @@ float4 PSWater(WaterOut i) : SV_Target
 						figureHits.push_back({ at + Vec3{ dx, 0, lm.bounds.center().z * size }, std::max((lm.bounds.max.z - lm.bounds.min.z) * size * 0.25f, 0.05f * S()), inst.plot });
 					}
 				}
-				// Far away the figures stand still: their animation would not show.
-				if (inst.figure && !motion && !flying && renderer.camera().distance > 28 * S())
-				{
-					place = translation({ dx, 0, 0 }) * place;
-					world.resize(lm.bindWorld.size());
-					for (size_t k = 0; k < world.size(); ++k)
-						world[k] = place * lm.bindWorld[k];
-					drawModel(lm, world, lm.bindVisible, {}, inst.team, inst.onGround, place.translation.z);
-					drawEffects(inst, world, lm.bindVisible);
-					continue;
-				}
 				if (inst.animated || inst.figure)
 				{
 					anim::Pose pose = anim::Pose::bind(lm.model);
@@ -5815,7 +5873,9 @@ float4 PSWater(WaterOut i) : SV_Target
 			m->drawInstances(m->decor, frustum, false, 1);
 			m->renderer.drawGroundBlended();
 		}
-		m->drawBorders(frustum, options, 1);
+		const bool borders = inset || m->skyShown() <= 0; // (none in the world view)
+		if (borders)
+			m->drawBorders(frustum, options, 1);
 		if (options.improvements)
 		{
 			m->patchesOnly = true;
@@ -5841,7 +5901,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		// ua-121-attack-submarine.png, ua-116-destroyer.png): the submarines' hulls pale blue
 		// with the tower clear above, the destroyer's red bottom all but gone, the shadows soft.
 		// Drawn after the water they stood whole and bright on it.
-		const bool unitsDrawn = options.units && !options.cityScreen && !inset;
+		const bool unitsDrawn = options.units && !options.cityScreen && !inset && m->skyShown() <= 0;
 		if (!inset)
 		{
 			m->figureHits.clear();
@@ -5858,7 +5918,8 @@ float4 PSWater(WaterOut i) : SV_Target
 			m->renderer.setMechLight(false);
 		}
 		m->drawWater(frustum, options);
-		m->drawBorders(frustum, options, 2);
+		if (borders)
+			m->drawBorders(frustum, options, 2);
 		if (options.cities && (options.globeBuildings || !m->renderer.globe()))
 			m->drawInstances(m->cities, frustum);
 		if (inset)
@@ -5866,10 +5927,13 @@ float4 PSWater(WaterOut i) : SV_Target
 		// (the smoke and dust of the cities and improvements, before the units: a unit in an
 		// angry or sick city is not behind them, whatever way it is seen from)
 		m->renderer.drawParticlesNow();
-		m->drawGroundCircles(frustum);
+		if (borders)
+			m->drawGroundCircles(frustum);
 		m->drawYieldSymbols(frustum, options, true);
-		if (options.units && !options.cityScreen)
+		if (unitsDrawn)
 		{
+			// (the glow of units that can take a promotion now, not at the frame's end: it lies on the
+			// ground, under the yield symbols and the figures; seen in the original on Windows)
 			m->drawPromotionGlows(frustum);
 			m->renderer.drawParticlesNow();
 			// (the selection rings under the units: the figures on them cover them)
@@ -5880,13 +5944,13 @@ float4 PSWater(WaterOut i) : SV_Target
 			m->drawYieldSymbols(frustum, options, false);
 			if (options.flags && !options.battleZoom)
 				m->drawFlags(frustum);
-			if (options.flags && !options.battleZoom && options.healthBars && m->renderer.camera().distance > m->map.cameraMinDistance + 0.5f &&
-				m->renderer.camera().distance < 22 * m->S())
+			if (options.flags && !options.battleZoom && options.healthBars && m->renderer.camera().distance > m->map.cameraMinDistance + 0.5f)
 				m->drawHealthBars(frustum);
 		}
 		else
 			m->drawYieldSymbols(frustum, options, false);
 		m->drawBursts(frustum);
+		m->drawClouds();
 		// (the particles of what is no longer drawn: gone)
 		std::erase_if(m->effects, [&](const auto& e) { return e.second.drawn != m->effectFrame; });
 	}
@@ -5961,7 +6025,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		const UnitView* bubble = nullptr;
 		std::pair<float, float> bubbleTip;
 		// (none while the camera is in close over a battle: Combat Zoom, as drawFlags)
-		if (options.flags && !options.battleZoom && options.units && distance < 22 && m->renderer.camera().distance > m->map.cameraMinDistance + 0.5f)
+		if (options.flags && !options.battleZoom && options.units && m->skyShown() <= 0 && m->renderer.camera().distance > m->map.cameraMinDistance + 0.5f)
 			for (const UnitView& u : m->map.units)
 			{
 				const int plot = u.x + u.y * m->map.width;
