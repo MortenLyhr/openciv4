@@ -78,6 +78,7 @@ cbuffer Object : register(b1, UNIFORMS)
 	float alphaRef;
 	uint treesCut;      // a forest piece (its vertices' red: the tree, 1-based): trees 1..32 by bit not drawn
 	float4 fogPoint;    // xy: with flags bit 25, the point whose fog of war the whole draw takes
+	float4 envAxes[2];  // with flags bit 20: the environment map's own z and y axes, in the world
 };
 
 cbuffer Bones : register(b2, UNIFORMS)
@@ -164,6 +165,7 @@ struct PSIn
 	float3 world : TEXCOORD1;
 	float2 flat : TEXCOORD2; // the world position before the globe bends it
 	float3 lit : TEXCOORD3;  // flags bit 15: the fixed lights' colour, at the vertex
+	float2 env : TEXCOORD4;  // flags bit 20: where on a node's environment map
 };
 
 float3 xformPoint(float4 r0, float4 r1, float4 r2, float3 p) { float4 h = float4(p, 1); return float3(dot(r0, h), dot(r1, h), dot(r2, h)); }
@@ -205,6 +207,16 @@ PSIn VSMain(VSIn i)
 	o.col = i.col;
 	o.world = p;
 	o.lit = 0;
+	o.env = 0;
+	if (flags & 1048576)
+	{
+		// A node's environment map (NiTextureEffect): where the eye's ray reflects to, on the map as it
+		// is turned: across along its z axis, down against its y axis. Measured in the original with a
+		// map whose colours are its coordinates (gems within 0.005). At the vertices, as Direct3D's
+		// fixed-function pipeline makes coordinates.
+		const float3 r = reflect(normalize(p - eyePos), normalize(n));
+		o.env = float2(dot(r, envAxes[0].xyz), -dot(r, envAxes[1].xyz)) * 0.5 + 0.5;
+	}
 	if (flags & 32768)
 	{
 		// At the vertices, as Direct3D's fixed-function lighting does: a light in among a model's
@@ -366,17 +378,12 @@ float4 PSMain(PSIn i, bool front : SV_IsFrontFace) : SV_Target
 	}
 	if (flags & 1048576)
 	{
-		// A node's environment map (NiTextureEffect, sphere mapped): where the eye's ray reflects
-		// to, seen from the eye (right and up of the view), through the gloss map, added.
-		const float3 V = normalize(eyePos - i.world);
-		const float3 up0 = abs(V.z) < 0.95 ? float3(0, 0, 1) : float3(0, 1, 0);
-		const float3 right = normalize(cross(V, up0)), up = cross(right, V);
-		const float3 r = reflect(-V, normalize(i.nrm));
+		// A node's environment map (NiTextureEffect), through the gloss map, added.
 		// (the gloss map by its own coordinates: in the decal's rows where the mesh has no decal)
 		float2 glossUv = uvXform(baseUv, i.uv);
 		if (!(flags & 32))
 			glossUv = uvXform(decalUv, i.uv);
-		c.rgb += leaderEnv.Sample(baseSampler, float2(dot(r, right), -dot(r, up)) * 0.5 + 0.5).rgb * leaderEnvMask.Sample(baseSampler, glossUv).rgb;
+		c.rgb += leaderEnv.Sample(baseSampler, i.env).rgb * leaderEnvMask.Sample(baseSampler, glossUv).rgb;
 	}
 	if ((flags & 2) && !passes(alphaFunc, round(c.a * 255.0), alphaRef))
 		discard;
@@ -521,6 +528,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 			float alphaRef;
 			uint32_t treesCut;
 			XMFLOAT4 fogPoint;
+			XMFLOAT4 envAxes[2];
 		};
 
 		struct OverlayConstants
@@ -1433,6 +1441,12 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 			for (XMFLOAT4& row : oc.decalUv)
 				row = { row.x * m.decalOwnUv[0][0] + row.y * m.decalOwnUv[1][0], row.x * m.decalOwnUv[0][1] + row.y * m.decalOwnUv[1][1],
 					row.x * m.decalOwnUv[0][2] + row.y * m.decalOwnUv[1][2] + row.z, 0 };
+		if (mesh.envSphere)
+		{
+			const Affine at = m.envNode >= 0 && size_t(m.envNode) < world.size() ? world[size_t(m.envNode)] : Affine{};
+			const Vec3 z = normalize(at.vector({ 0, 0, 1 })), y = normalize(at.vector({ 0, 1, 0 }));
+			oc.envAxes[0] = { z.x, z.y, z.z, 0 }, oc.envAxes[1] = { y.x, y.y, y.z, 0 };
+		}
 		if (mesh.envSphere && !mesh.decal)
 		{
 			// (no decal: its rows carry the gloss map's coordinates, the base map's unless it has its own)
