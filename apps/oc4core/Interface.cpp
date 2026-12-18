@@ -31,6 +31,8 @@ namespace py = pybind11;
 
 namespace oc4::host
 {
+	constexpr int kMenuExtra = 31003; // (the button of menuExtra: none of the game's has such a number)
+
 	namespace
 	{
 		CvUnit* unitOf(const IDInfo& info)
@@ -1594,6 +1596,15 @@ namespace oc4::host
 			closePopup(); // (the DLL found nothing to ask)
 			return;
 		}
+		if (type == BUTTONPOPUP_MAIN_MENU && menuExtra)
+			if (const std::wstring text = menuExtra(); !text.empty())
+			{
+				auto last = m_popup->items.end();
+				while (last != m_popup->items.begin() && std::prev(last)->kind != Popup::Item::Kind::Button)
+					--last;
+				m_popup->items.insert(last == m_popup->items.begin() ? last : std::prev(last),
+					Popup::Item{ .kind = Popup::Item::Kind::Button, .text = text, .id = kMenuExtra, .flags = DLL_FONT_CENTER_JUSTIFY });
+			}
 		popups.OnFocus(popup, *m_popup->info);
 		if (m_popup->cancelled)
 			closePopup();
@@ -1610,6 +1621,13 @@ namespace oc4::host
 		PopupAnswer a; // (OK: button 0)
 		if (const Popup::Item* clicked = at(item, Kind::Button))
 		{
+			if (clicked->id == kMenuExtra && p.info && p.info->getButtonPopupType() == BUTTONPOPUP_MAIN_MENU)
+			{
+				closePopup();
+				if (onMenuExtra)
+					onMenuExtra();
+				return;
+			}
 			a.button = clicked->id;
 			// The button's own action first (train this, research that), as a widget does.
 			if (clicked->widget.m_eWidgetType != WIDGET_GENERAL)

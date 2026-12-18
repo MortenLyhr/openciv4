@@ -302,8 +302,8 @@ func TestKinds(t *testing.T) {
 		t.Skip("no Net.cpp here")
 	}
 	kinds := regexp.MustCompile(`(?m)^\t\t\tk[A-Z]\w+ = (\d+), +// (.*)$`).FindAllStringSubmatch(string(source), -1)
-	if len(kinds) != 17 {
-		t.Errorf("%d kinds of message found in Net.cpp, not 17: is each in hostSays or playerSays?", len(kinds))
+	if len(kinds) != 18 {
+		t.Errorf("%d kinds of message found in Net.cpp, not 18: is each in hostSays or playerSays?", len(kinds))
 	}
 	for _, k := range kinds {
 		n, _ := strconv.Atoi(k[1])
@@ -313,7 +313,7 @@ func TestKinds(t *testing.T) {
 			t.Errorf("kind %d (%s)", n, k[2])
 		}
 	}
-	if mayPass(true, 18, 1) || mayPass(false, 18, 1) || mayPass(false, 17, 1) || mayPass(false, 2, 1) || mayPass(true, 3, 1) {
+	if mayPass(true, 19, 1) || mayPass(false, 19, 1) || mayPass(false, 17, 1) || mayPass(false, 2, 1) || mayPass(true, 3, 1) {
 		t.Error("too much goes through")
 	}
 }

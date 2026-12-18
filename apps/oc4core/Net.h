@@ -75,6 +75,9 @@ namespace oc4::host
 			Rehost = 4,  // the host starts the game again from a save: join it again
 			Resync = 5,  // ... because a game had become another than the host's
 			Apart = 6,   // a game is another than the host's, and starting it again did not help
+			Vote = 8,    // who hosts is voted on: the seat that is to, who asked, the votes needed, the seconds left, 1 when it has
+						 // passed and is being done, the yeses, then who has answered; nothing: over
+			NoMove = 9,  // the hosting stays where it is: the seat that was to, why (MoveEnd, or a HostVote::State + 100), the seats it is about
 			Room = 7,    // the host waits for the players of a new game (the map's seed): for one who looks for another
 		};
 		struct Told
@@ -234,6 +237,29 @@ namespace oc4::host
 		const std::string& ownName() const { return m_ownName; }
 		int seat() const { return m_seat; }
 		uint64_t key() const { return m_key; }
+		// Another player hosts by a vote (HostVote.h), everyone there. A player asks for a seat, or answers; the host
+		// gathers what all say, its own words too (takeMoveSaid).
+		struct MoveSaid
+		{
+			int from = -1, seat = -1; // (seat: to host; -1: an answer to the vote under way)
+			bool yes = true;
+		};
+		void askMove(int seat);
+		void answerMove(bool yes);
+		std::vector<MoveSaid> takeMoveSaid();
+		// The host, once the vote has passed: the one who is to host opens the game, then everybody tries to reach it
+		// there, while the game goes on. Only when all can does the game stand still and the hosting move: the
+		// host is a player from then on, as after a takeover. Else nothing has changed, and stepMove says why, once.
+		enum class MoveEnd { CannotOpen = 1, CannotReach, Late, Left };
+		struct NotMoved
+		{
+			MoveEnd why;
+			std::vector<int> seats;
+		};
+		void beginMove(int seat);
+		std::optional<NotMoved> stepMove();
+		bool moved() const { return m_moved; } // (this one hosts by such a move, and the others are on their way)
+		bool moving() const { return m_moveStage > 0; }
 		// What a player says to others, also while the game stands still: to the host, which gives it to all.
 		struct Said
 		{
@@ -269,6 +295,13 @@ namespace oc4::host
 		void seek();
 		void seekFormer();
 		void invite();
+		void runMoveJobs();
+		void moveMessage(Link* from, const Bytes& payload);
+		void giveUpMove();
+		void closeOpened();
+		struct Member;
+		std::vector<Member> rosterNow() const; // (the host's, m_mutex held)
+		static void putRoster(Bytes& b, uint32_t epoch, const std::vector<Member>& roster);
 		bool invited(const Bytes& payload, uintptr_t socket);
 		std::vector<Link*> links() const;
 		void readLoop(Link& link);
@@ -320,6 +353,7 @@ namespace oc4::host
 		std::chrono::steady_clock::time_point m_awaySince;
 		std::thread m_seeker;                    // makes a broken link again, or finds who hosts now
 		std::map<std::string, std::chrono::steady_clock::time_point> m_skip; // (the seeker's: not tried again before)
+		std::atomic<bool> m_skipNone = false;    // (the hosting has moved: all are tried at once)
 		std::atomic<Change> m_change = Change::None;
 		std::atomic<bool> m_gathering = false;
 		std::atomic<int> m_hostSeat = -1;
@@ -343,6 +377,21 @@ namespace oc4::host
 		};
 		std::vector<Member> m_roster;            // a player's: all the human seats but the host's first, by the host's word
 		std::atomic<bool> m_rosterOld = false;   // the host's: to be told anew
+		std::atomic<int> m_moveStage = 0;        // the host's: 1 it opens, 2 all try to reach it, 3 the last frames are run, 4 all go there
+		int m_moveSeat = -1;
+		uint32_t m_moveCount = 0;
+		std::map<int, bool> m_moveDone;          // (who has said how the stage went)
+		std::chrono::steady_clock::time_point m_moveUntil;
+		std::vector<MoveSaid> m_moveSaid;
+		struct MoveJob
+		{
+			uint32_t what, id;
+			std::string address;
+		};
+		std::deque<MoveJob> m_moveJobs;          // (the seeker's: opening and reaching may take long)
+		std::atomic<bool> m_moved = false;       // the change of hosts under way was agreed on: the one before is not looked for
+		int m_movedFrom = -1;
+		uint32_t m_ownFramed = 0;                // the host's: its own last order in a frame
 		uint32_t m_lastFrame = ~0u;              // the last that came or was made
 		bool m_stateFirst = false;               // a player's: nothing is run before the host's state has come
 		uint32_t m_serial = 0;                   // a player's: its orders counted, and the last ones kept for a link made again

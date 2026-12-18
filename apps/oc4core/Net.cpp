@@ -51,6 +51,7 @@ namespace oc4::host
 			kChat = 15,   // either way: what a player says (from, to whom, the text)
 			kRoster = 16, // the host to everyone: the players, and who would take over (Net::Member)
 			kInvite = 17, // who hosts now to the host before, which was cut off only: join here
+			kMove = 18,   // either way: another player is to host (MoveWord)
 		};
 
 		// A link that says nothing for this long is gone, though its socket is still open: a
@@ -101,6 +102,12 @@ namespace oc4::host
 		// (the longest message: the host's, with the game; a player's, an order)
 		constexpr uint32_t kGameMax = 256u << 20, kOrderMax = 64u << 10;
 		constexpr auto kFrameTime = std::chrono::milliseconds(33);
+		enum MoveWord : uint32_t
+		{
+			kAsk = 0, kAnswer = 1, kDone = 2,                  // a player's: let this seat host; yes or no; how what the host asked for went
+			kOpenUp = 10, kTry = 11, kGo = 12, kCloseUp = 13, // the host's: open the game; try this address; it is hosted there now; close it again
+		};
+		constexpr auto kMoveTime = std::chrono::seconds(60);
 		enum : uint32_t { kThere = 0, kGone = 1, kTheAIs = 2 }; // (a seat of the roster)
 		// (a player's last orders, kept in case the link breaks before the host has them)
 		constexpr size_t kSentKept = 500, kChatMax = 1000;
@@ -368,6 +375,9 @@ namespace oc4::host
 			return true;
 		}
 		startWinsock();
+		if (m_listener != ~uintptr_t(0)) // (opened before, for a move that came to nothing)
+			closesocket(SOCKET(m_listener));
+		m_listener = ~uintptr_t(0);
 		const SOCKET s = ::socket(AF_INET6, SOCK_STREAM, IPPROTO_TCP);
 		if (s == INVALID_SOCKET)
 			throw std::runtime_error("multiplayer: no socket");
@@ -399,7 +409,7 @@ namespace oc4::host
 	namespace
 	{
 		// (what a hello of this protocol has after the seat; changed when the messages change)
-		constexpr uint32_t kProtocol = 0x4F433407;
+		constexpr uint32_t kProtocol = 0x4F433408;
 		constexpr auto kHelloTime = std::chrono::seconds(5);
 		constexpr uint32_t kHelloMax = 2048;
 		constexpr size_t kKnocksMax = 16;
@@ -918,26 +928,37 @@ namespace oc4::host
 		m_open = std::move(open);
 	}
 
+	// Who plays, the host first.
+	std::vector<Net::Member> Net::rosterNow() const
+	{
+		std::vector<Member> all{ { m_seat, kThere, m_ownFramed, markOf(m_key), {} } };
+		for (const auto& [seat, s] : m_seats)
+		{
+			const bool there = std::ranges::any_of(m_links, [&](const auto& l) { return l->alive && l->seat == seat && l->at == Link::At::Playing; });
+			all.push_back({ seat, there ? kThere : s.retired ? kTheAIs : kGone, s.framed, s.mark, s.address });
+		}
+		return all;
+	}
+
+	void Net::putRoster(Bytes& b, uint32_t epoch, const std::vector<Member>& roster)
+	{
+		put32(b, epoch);
+		put32(b, uint32_t(roster.size()));
+		for (const Member& m : roster)
+		{
+			for (const uint32_t v : { uint32_t(m.seat), m.state, m.serial })
+				put32(b, v);
+			put64(b, m.mark);
+			putText(b, m.address);
+		}
+	}
+
 	void Net::tellRoster()
 	{
 		Bytes b;
 		{
 			std::lock_guard lock(m_mutex);
-			put32(b, m_epoch);
-			put32(b, uint32_t(m_seats.size() + 1));
-			const auto put = [&](int seat, uint32_t state, uint32_t serial, uint64_t mark, const std::string& address) {
-				put32(b, uint32_t(seat));
-				put32(b, state);
-				put32(b, serial);
-				put64(b, mark);
-				putText(b, address);
-			};
-			put(m_seat, kThere, 0, markOf(m_key), {});
-			for (const auto& [seat, s] : m_seats)
-			{
-				const bool there = std::ranges::any_of(m_links, [&](const auto& l) { return l->alive && l->seat == seat && l->at == Link::At::Playing; });
-				put(seat, there ? kThere : s.retired ? kTheAIs : kGone, s.framed, s.mark, s.address);
-			}
+			putRoster(b, m_epoch, rosterNow());
 		}
 		for (Link* link : links())
 			if (link->alive && link->seat >= 0 && link->at >= Link::At::Ready && !link->send(kRoster, b))
@@ -1105,7 +1126,10 @@ namespace oc4::host
 		while (m_running)
 		{
 			for (int wait = 0; wait < 10 && m_running; ++wait)
+			{
+				runMoveJobs();
 				std::this_thread::sleep_for(std::chrono::milliseconds(100));
+			}
 			if (!m_running || m_change != Change::None) // (the game's thread has to do its part first)
 				continue;
 			if (Door* door = Door::get(); door && !m_host)
@@ -1114,7 +1138,10 @@ namespace oc4::host
 			if (!m_host && m_away && !m_hopeless)
 				seek();
 			else if (m_host && m_gathering)
-				seekFormer();
+			{
+				if (!m_moved)
+					seekFormer();
+			}
 			else if (m_host)
 				invite();
 		}
@@ -1124,6 +1151,8 @@ namespace oc4::host
 	// meanwhile; in again, it takes the host's state (letIn).
 	void Net::seek()
 	{
+		if (m_skipNone.exchange(false))
+			m_skip.clear();
 		const std::vector<std::string> all = before(true);
 		for (const std::string& address : all)
 		{
@@ -1146,6 +1175,7 @@ namespace oc4::host
 					m_states.clear();
 					m_stateFirst = true;
 				}
+				closeOpened(); // (another one hosts)
 				takeBack(host, reply.payload);
 				host.reader = std::thread([this, &host] { readLoop(host); });
 				return;
@@ -1257,6 +1287,297 @@ namespace oc4::host
 		return true;
 	}
 
+	void Net::askMove(int seat)
+	{
+		if (m_host)
+		{
+			std::lock_guard lock(m_mutex);
+			m_moveSaid.push_back({ m_seat, seat, true });
+			return;
+		}
+		Bytes b;
+		put32(b, kAsk);
+		put32(b, uint32_t(seat));
+		if (!m_links.empty())
+			m_links.front()->send(kMove, b);
+	}
+
+	void Net::answerMove(bool yes)
+	{
+		if (m_host)
+		{
+			std::lock_guard lock(m_mutex);
+			m_moveSaid.push_back({ m_seat, -1, yes });
+			return;
+		}
+		Bytes b;
+		put32(b, kAnswer);
+		put32(b, yes);
+		if (!m_links.empty())
+			m_links.front()->send(kMove, b);
+	}
+
+	std::vector<Net::MoveSaid> Net::takeMoveSaid()
+	{
+		std::lock_guard lock(m_mutex);
+		return std::exchange(m_moveSaid, {});
+	}
+
+	void Net::moveMessage(Link* from, const Bytes& payload)
+	{
+		Cursor c{ payload };
+		const uint32_t word = c.u32(), value = c.u32();
+		if (!c.ok)
+			return;
+		if (m_host)
+		{
+			const uint32_t ok = word == kDone ? c.u32() : 0;
+			std::lock_guard lock(m_mutex);
+			if (!c.ok || from->at != Link::At::Playing)
+				return;
+			if (word == kAsk || word == kAnswer)
+			{
+				if (m_moveSaid.size() < 64)
+					m_moveSaid.push_back({ from->seat, word == kAsk ? int(value) : -1, value != 0 || word == kAsk });
+			}
+			else if (word == kDone && value == m_moveCount)
+				m_moveDone.try_emplace(from->seat, ok != 0);
+			return;
+		}
+		const std::string address = word == kTry || word == kGo ? text(c) : std::string();
+		if (!c.ok)
+			return;
+		if (word == kGo)
+		{
+			const int before = m_hostSeat;
+			takeRoster(Bytes(payload.begin() + ptrdiff_t(c.at), payload.end()));
+			if (m_hostSeat == before)
+				return;
+			if (m_hostSeat == m_seat)
+			{
+				m_movedFrom = before;
+				m_moved = true;
+				m_change = Change::TakeOver;
+				return;
+			}
+			{
+				std::lock_guard lock(m_mutex);
+				m_address = address;
+			}
+			m_skipNone = true;
+			lose(*from); // (and sought there: seek)
+			return;
+		}
+		std::lock_guard lock(m_mutex);
+		if (m_moveJobs.size() < 8)
+			m_moveJobs.push_back({ word, value, address });
+	}
+
+	// What the host asked for, on the seeker's thread: the player may be asked first.
+	void Net::runMoveJobs()
+	{
+		MoveJob job;
+		{
+			std::lock_guard lock(m_mutex);
+			if (m_moveJobs.empty())
+				return;
+			job = std::move(m_moveJobs.front());
+			m_moveJobs.pop_front();
+		}
+		bool ok = false;
+		if (job.what == kCloseUp)
+		{
+			closeOpened();
+			return;
+		}
+		if (job.what == kOpenUp)
+			ok = !m_host && m_ownPort != 0 && m_open && m_open(m_ownPort);
+		else if (job.what == kTry)
+			for (int tries = 0; tries < 2 && !ok && m_running; ++tries)
+				try
+				{
+					// (development: OC4_MP_NO_REACH=1 plays a player who cannot)
+					if (std::getenv("OC4_MP_NO_REACH"))
+						break;
+					closeLink(SOCKET(reach(job.address, 1)));
+					ok = true;
+				}
+				catch (const std::exception&)
+				{
+				}
+		if (m_host)
+		{
+			std::lock_guard lock(m_mutex);
+			if (job.id == m_moveCount)
+				m_moveDone.try_emplace(m_seat, ok);
+			return;
+		}
+		Bytes b;
+		for (const uint32_t v : { uint32_t(kDone), job.id, uint32_t(ok) })
+			put32(b, v);
+		m_links.front()->send(kMove, b);
+	}
+
+	// The game opened for a move that came to nothing, or which another hosts by now.
+	void Net::closeOpened()
+	{
+		if (m_host || m_listener == ~uintptr_t(0))
+			return;
+		if (!Door::get())
+			closesocket(SOCKET(m_listener));
+		m_listener = ~uintptr_t(0);
+		if (m_open)
+			m_open(0);
+	}
+
+	void Net::beginMove(int seat)
+	{
+		std::lock_guard lock(m_mutex);
+		const auto at = m_seats.find(seat);
+		m_moveSeat = seat;
+		m_moveDone.clear();
+		++m_moveCount;
+		m_moveUntil = std::chrono::steady_clock::now() + kMoveTime;
+		m_moveStage = 1;
+		if (at == m_seats.end() || at->second.address.empty())
+		{
+			m_moveDone[seat] = false;
+			return;
+		}
+		for (const auto& link : m_links)
+			if (link->alive && link->seat == seat)
+			{
+				Bytes b;
+				put32(b, kOpenUp);
+				put32(b, m_moveCount);
+				link->send(kMove, b);
+			}
+	}
+
+	void Net::giveUpMove()
+	{
+		for (Link* link : links())
+			if (link->alive && link->seat == m_moveSeat)
+			{
+				Bytes b;
+				put32(b, kCloseUp);
+				put32(b, 0);
+				link->send(kMove, b);
+			}
+		std::lock_guard lock(m_mutex);
+		++m_moveCount; // (what still comes is about nothing)
+		m_moveStage = 0;
+	}
+
+	std::optional<Net::NotMoved> Net::stepMove()
+	{
+		if (m_moveStage == 0)
+			return std::nullopt;
+		const bool late = std::chrono::steady_clock::now() > m_moveUntil;
+		if (m_moveStage == 4)
+		{
+			// (they leave by themselves when they have read it: a link shut sooner could take the word back)
+			if ((late || std::ranges::none_of(links(), [](Link* l) { return l->alive.load(); })) && m_change == Change::None)
+				m_change = Change::Follow;
+			return std::nullopt;
+		}
+		std::vector<Link*> players;
+		for (Link* link : links())
+			if (link->alive && link->at == Link::At::Playing)
+				players.push_back(link);
+		const auto notMoved = [&](MoveEnd why, std::vector<int> seats) {
+			giveUpMove();
+			return NotMoved{ why, std::move(seats) };
+		};
+		if (std::ranges::none_of(players, [&](Link* l) { return l->seat == m_moveSeat; }))
+			return notMoved(MoveEnd::Left, { m_moveSeat });
+		std::map<int, bool> done;
+		std::string address;
+		{
+			std::lock_guard lock(m_mutex);
+			done = m_moveDone;
+			address = m_seats[m_moveSeat].address;
+		}
+		if (m_moveStage == 1)
+		{
+			const auto opened = done.find(m_moveSeat);
+			if (opened == done.end() && !late)
+				return std::nullopt;
+			if (opened == done.end() || !opened->second)
+				return notMoved(MoveEnd::CannotOpen, { m_moveSeat });
+			Bytes b;
+			put32(b, kTry);
+			{
+				std::lock_guard lock(m_mutex);
+				m_moveDone.clear();
+				put32(b, ++m_moveCount);
+				putText(b, address);
+				m_moveJobs.push_back({ kTry, m_moveCount, address });
+				m_moveUntil = std::chrono::steady_clock::now() + kMoveTime;
+				m_moveStage = 2;
+			}
+			for (Link* link : players)
+				if (link->seat != m_moveSeat)
+					link->send(kMove, b);
+			return std::nullopt;
+		}
+		if (m_moveStage == 2)
+		{
+			std::vector<int> cannot, silent;
+			const auto look = [&](int seat) {
+				const auto at = done.find(seat);
+				if (at == done.end())
+					silent.push_back(seat);
+				else if (!at->second)
+					cannot.push_back(seat);
+			};
+			look(m_seat);
+			for (Link* link : players)
+				if (link->seat != m_moveSeat)
+					look(link->seat);
+			if (!cannot.empty())
+				return notMoved(MoveEnd::CannotReach, cannot);
+			if (!silent.empty())
+				return late ? std::optional(notMoved(MoveEnd::Late, silent)) : std::nullopt;
+			std::lock_guard lock(m_mutex);
+			m_moveUntil = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+			m_moveStage = 3; // (no more frames: produceLoop)
+			return std::nullopt;
+		}
+		// All have run the same frames, and no state is on its way.
+		Bytes b;
+		{
+			std::lock_guard lock(m_mutex);
+			if (m_healing || !m_frames.empty() || m_executed < m_nextFrame || std::ranges::any_of(players, [&](Link* l) { return l->acked < m_nextFrame; }))
+				b.clear();
+			else
+			{
+				// (the roster as the new host's: it first, this one last)
+				std::vector<Member> all = rosterNow();
+				std::ranges::rotate(all, all.begin() + 1);
+				std::ranges::stable_partition(all, [&](const Member& m) { return m.seat == m_moveSeat; });
+				put32(b, kGo);
+				put32(b, m_moveCount);
+				putText(b, address);
+				putRoster(b, m_epoch, all);
+				// (and this player's own, who would take over too, after all the others)
+				all.back().address = "here";
+				m_roster = std::move(all);
+				m_foundAt = address;
+				m_movedFrom = m_seat;
+			}
+		}
+		if (b.empty())
+			return late ? std::optional(notMoved(MoveEnd::Late, {})) : std::nullopt;
+		std::ranges::stable_partition(players, [&](Link* l) { return l->seat == m_moveSeat; });
+		for (Link* link : players)
+			link->send(kMove, b);
+		m_moved = true;
+		m_moveUntil = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+		m_moveStage = 4;
+		return std::nullopt;
+	}
+
 	// A player becomes the host, in the game as it is: the others, the host before among them, count as lost until they come.
 	void Net::takeOver()
 	{
@@ -1295,7 +1616,8 @@ namespace oc4::host
 				if (m.state != kTheAIs)
 					m_lostSeats.push_back(m.seat);
 			}
-			m_former[m_hostSeat] = m_address;
+			m_former[m_moved ? m_movedFrom : m_hostSeat.load()] = m_address;
+			m_ownFramed = mine;
 			for (const auto& [serial, order] : m_sent)
 				if (serial > mine)
 					m_pending.push_back({ Bytes(order.begin() + 4, order.end()), m_seat, serial });
@@ -1350,8 +1672,15 @@ namespace oc4::host
 				m_gone.push_back(std::move(link));
 			m_links.clear();
 			m_links.push_back(std::move(next));
-			if (found)
+			if (found || m_moved)
 				m_address = m_foundAt;
+			if (m_moved)
+			{
+				m_hostSeat = m_moveSeat;
+				m_skipNone = true;
+			}
+			m_moveDone.clear();
+			m_moveSaid.clear();
 			m_frames.clear();
 			m_states.clear();
 			m_pending.clear();
@@ -1362,7 +1691,8 @@ namespace oc4::host
 			m_votes.clear();
 			m_stateFirst = found;
 		}
-		m_gathering = m_healing = m_apart = m_paused = false;
+		m_gathering = m_healing = m_apart = m_paused = m_moved = false;
+		m_moveStage = 0;
 		m_awaySince = std::chrono::steady_clock::now();
 		m_away = true;
 		if (found)
@@ -1438,6 +1768,7 @@ namespace oc4::host
 		m_knocks.clear();
 		m_active = true;
 		m_running = true;
+		m_cancelJoin = false; // (a join given up before this game was hosted)
 		if (!m_host)
 		{
 			if (m_stateFirst)
@@ -1484,7 +1815,11 @@ namespace oc4::host
 			if (link->reader.joinable())
 				link->reader.join();
 		m_links.clear();
-		m_away = m_gathering = false;
+		m_away = m_gathering = m_moved = false;
+		m_moveStage = 0;
+		m_moveJobs.clear();
+		m_moveSaid.clear();
+		m_ownFramed = 0;
 		m_change = Change::None;
 		m_frames.clear();
 		m_states.clear();
@@ -1661,6 +1996,8 @@ namespace oc4::host
 			}
 			else if (type == kBack && !m_host)
 				takeBack(link, payload);
+			else if (type == kMove)
+				moveMessage(&link, payload);
 			else if (type == kRoster && !m_host)
 				takeRoster(payload);
 			else if (type == kAck && m_host)
@@ -1776,6 +2113,8 @@ namespace oc4::host
 				if (m_paused)
 					continue;
 				std::lock_guard lock(m_mutex);
+				if (m_moveStage >= 3)
+					continue;
 				uint32_t slowest = m_executed;
 				for (const auto& link : m_links)
 					if (link->alive && link->at == Link::At::Playing)
@@ -1786,6 +2125,7 @@ namespace oc4::host
 				// (the game goes on with the new host: from now on it counts, whoever may come)
 				if (m_gathering.exchange(false))
 				{
+					m_moved = false;
 					++m_epoch;
 					m_rosterOld = true;
 				}
@@ -1794,6 +2134,8 @@ namespace oc4::host
 				{
 					if (const auto seat = m_seats.find(order.seat); seat != m_seats.end())
 						seat->second.framed = order.serial;
+					else if (order.seat == m_seat)
+						m_ownFramed = order.serial;
 					f.commands.push_back(std::move(order.bytes));
 					f.from.push_back({ order.seat, order.serial });
 				}
@@ -2167,7 +2509,7 @@ namespace oc4::host
 
 	std::optional<Net::Came> Net::pollReturning()
 	{
-		if (!m_host || m_listener == ~uintptr_t(0))
+		if (!m_host || m_listener == ~uintptr_t(0) || m_moveStage == 4)
 			return std::nullopt;
 		if (m_rosterOld.exchange(false))
 			tellRoster();

@@ -384,6 +384,9 @@ namespace oc4::host
 		// The game menu's way out to the main menu (a save to load there, or none): for whoever
 		// plays the game to do.
 		std::function<void(const std::string& load)> onExitToMainMenu;
+		// A button of ours in the game's menu, before its last one: what it says ("" none), and what it does.
+		std::function<std::wstring()> menuExtra;
+		std::function<void()> onMenuExtra;
 		void exitingToMainMenu(const char* szLoadFile) override
 		{
 			m_exiting = true;

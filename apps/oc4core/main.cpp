@@ -60,6 +60,7 @@
 #include "GameCoreImports.h"
 #include "GameFont.h"
 #include "GameSession.h"
+#include "HostVote.h"
 #include "LostPlayers.h"
 #include "Net.h"
 #include "PlayedBefore.h"
@@ -245,6 +246,12 @@ namespace
 		host::Net::get().setTakeOver(port, name.substr(0, name.find(':')), [friends](uint16_t at) {
 			try
 			{
+				if (at == 0) // (not needed any more)
+				{
+					if (friends)
+						host::TailLink::unhost();
+					return true;
+				}
 				const bool here = std::getenv("OC4_MP_HERE") && !host::Starter::get();
 				if (!host::Net::get().open(at, friends || here))
 					return false;
@@ -1370,6 +1377,26 @@ namespace
 		std::vector<int> board; // (what the players were last told of them: Net::Notice::Waiting)
 		bool hostLost = false, awayShown = false, gatherShown = false, patienceTold = false;
 		std::optional<Clock::time_point> awaySince;
+		// (another player to host, by a vote: in the game's menu while more than one plays)
+		host::HostVote hostVote;
+		std::vector<int> voteShown;
+		const auto couldHost = [&] {
+			std::vector<int> seats;
+			const host::Net& net = host::Net::get();
+			for (int p = 0; net.active() && p < GC.getMAX_CIV_PLAYERS(); ++p)
+				if (p != net.hostSeat() && CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(p)).isAlive() && GC.getInitCore().getSlotStatus(static_cast<PlayerTypes>(p)) == SS_TAKEN)
+					seats.push_back(p);
+			return seats;
+		};
+		ui.menuExtra = [&]() -> std::wstring {
+			if (hostLost || host::Net::get().away() || host::Net::get().moving() || couldHost().empty())
+				return {};
+			return utility.getCurrentLanguage() == 1 ? L"Changer d'h\u00e9bergeur..." : L"Let another player host...";
+		};
+		ui.onMenuExtra = [&] {
+			if (board.empty() && voteShown.empty())
+				screens.showNetDialog("movepick", couldHost());
+		};
 		int hostKnown = host::Net::get().hostSeat(), hostPort = opt.hostPort;
 		Clock::time_point returnKept{};
 		std::string returnTo;
@@ -1419,6 +1446,8 @@ namespace
 			{
 				utility.session = {};
 				utility.gameInterface().onExitToMainMenu = {};
+				utility.gameInterface().menuExtra = {};
+				utility.gameInterface().onMenuExtra = {};
 			}
 		} forgetSession{ utility };
 		// (development: OC4_SHOT_EVERY=s with --screenshot saves a frame each s seconds beside it, <name>_<n>.png)
@@ -1480,6 +1509,7 @@ namespace
 					return seats;
 				};
 				const auto tell = [&](const CvWString& text) {
+					std::printf("  multiplayer told: %s\n", host::gameText(text.c_str()).c_str());
 					ui.addMessage(game.getActivePlayer(), true, 10, text, nullptr, MESSAGE_TYPE_INFO, nullptr, NO_COLOR, -1, -1, false, false);
 				};
 				const auto tellOf = [&](const char* key, const std::vector<int>& seats) {
@@ -1499,12 +1529,14 @@ namespace
 					retired = over ? std::set<int>(theAIs.begin(), theAIs.end()) : std::set<int>();
 					hostPort = net.ownPort();
 					board.clear();
+					hostVote.close();
+					voteShown.clear();
 					healWanted = false;
 					awaySince.reset();
 					awayShown = false;
 					gatherShown = over;
 					if (over)
-						screens.showNetDialog("gather");
+						screens.showNetDialog(net.moved() ? "moved" : "gather");
 					else
 						screens.closeNetDialog();
 				}
@@ -1563,6 +1595,34 @@ namespace
 					if (what == host::Net::Notice::Resync || opt.noHeal || healLost)
 						g_relaunch->insert(g_relaunch->end(), { L"--resynced", std::to_wstring(game.getGameTurn()), std::to_wstring(opt.resyncs + 1) });
 					leave = true;
+				};
+				// (why the hosting stays where it is)
+				const auto tellNotMoved = [&](const std::vector<int>& said) {
+					if (said.size() < 2)
+						return;
+					const bool french = utility.getCurrentLanguage() == 1;
+					const auto name = [&](int seat) {
+						return seat >= 0 && seat < GC.getMAX_CIV_PLAYERS() ? std::wstring(CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(seat)).getName()) : std::wstring();
+					};
+					std::wstring who, why;
+					for (size_t i = 2; i < said.size(); ++i)
+						who += (who.empty() ? L"" : L", ") + name(said[i]);
+					using End = host::Net::MoveEnd;
+					using State = host::HostVote::State;
+					const std::wstring to = name(said[0]);
+					if (said[1] == int(End::CannotOpen))
+						why = to + (french ? L" ne peut pas h\u00e9berger." : L"'s computer cannot host.");
+					else if (said[1] == int(End::CannotReach))
+						why = french ? who + L" : impossible de joindre l'ordinateur de " + to + L"." : to + L"'s computer cannot be reached by: " + who + L".";
+					else if (said[1] == 100 + int(State::Refused))
+						why = to + (french ? L" ne veut pas h\u00e9berger." : L" does not want to host.");
+					else if (said[1] == 100 + int(State::Against))
+						why = french ? L"pas assez de votes." : L"not enough votes.";
+					else if (said[1] == int(End::Left) || said[1] == 100 + int(State::Left))
+						why = french ? L"un joueur est parti." : L"a player left.";
+					else
+						why = french ? L"pas de r\u00e9ponse \u00e0 temps." : L"no answer in time.";
+					tell(CvWString(((french ? L"L'h\u00e9bergeur ne change pas : " : L"The host stays the same: ") + why).c_str()));
 				};
 				const auto tellApart = [&] {
 					const bool french = utility.getCurrentLanguage() == 1;
@@ -1653,7 +1713,7 @@ namespace
 					// The votes, the host's own among them, and whose time is up.
 					for (const auto& [from, seat] : net.takeVotes())
 						lost.vote(from, seat);
-					const std::string choice = lost.empty() ? std::string() : screens.takeNetChoice();
+					const std::string choice = screens.takeNetChoice();
 					if (choice.starts_with("vote:"))
 						lost.vote(me, std::atoi(choice.c_str() + 5));
 					std::vector<int> present = net.present();
@@ -1670,6 +1730,57 @@ namespace
 						tellOf("TXT_KEY_CONN_UPDATE_RETIRED", due);
 					}
 					net.setPaused(!lost.empty());
+					// Who hosts: one vote at a time, then the move (Net::beginMove). Not while somebody is awaited.
+					if (choice.starts_with("move:"))
+						net.askMove(std::atoi(choice.c_str() + 5));
+					else if (choice == "moveyes" || choice == "moveno")
+						net.answerMove(choice == "moveyes");
+					else if (choice == "moveclose")
+						screens.closeNetDialog();
+					if (net.change() == host::Net::Change::None && !leave)
+					{
+						using State = host::HostVote::State;
+						const auto stays = [&](int seat, int why, const std::vector<int>& who) {
+							std::vector<int> said{ seat, why };
+							said.insert(said.end(), who.begin(), who.end());
+							net.notify(host::Net::Notice::NoMove, said);
+							tellNotMoved(said);
+							hostVote.close();
+						};
+						for (const auto& said : net.takeMoveSaid())
+							if (said.seat < 0)
+								hostVote.say(said.from, said.yes);
+							else if (lost.empty() && !net.moving() && said.seat != me && std::ranges::find(present, said.seat) != present.end())
+								hostVote.start(said.from, said.seat, now);
+						const int to = hostVote.seat();
+						if (hostVote.open() && !net.moving())
+						{
+							const State state = lost.empty() ? hostVote.state(now, present, lost.rules().percent) : State::Left;
+							if (state == State::Passed)
+								net.beginMove(to);
+							else if (state != State::Open)
+								stays(to, 100 + int(state), {});
+						}
+						if (const auto not_ = net.stepMove())
+							stays(to, int(not_->why), not_->seats);
+						std::vector<int> vote;
+						if (hostVote.open())
+						{
+							vote = { to, hostVote.by(), host::LostPlayers::needed(int(present.size()), lost.rules().percent), net.moving() ? 0 : hostVote.seconds(now),
+								int(net.moving()), hostVote.count(present, true) };
+							const std::vector<int> answered = hostVote.answered();
+							vote.insert(vote.end(), answered.begin(), answered.end());
+						}
+						if (vote != voteShown)
+						{
+							voteShown = vote;
+							net.notify(host::Net::Notice::Vote, vote);
+							if (vote.empty())
+								screens.closeNetDialog();
+							else
+								screens.showNetDialog("movevote", vote);
+						}
+					}
 					// (a link that blinks needs no window)
 					std::vector<int> shown;
 					for (const auto& row : lost.board(now, present, std::chrono::seconds(net.gathering() ? 6 : 3), timed))
@@ -1736,6 +1847,7 @@ namespace
 						switch (told->what)
 						{
 						case host::Net::Notice::Waiting:
+							board = told->seats;
 							if (told->seats.empty())
 								screens.closeNetDialog();
 							else
@@ -1743,6 +1855,16 @@ namespace
 							break;
 						case host::Net::Notice::Retired:
 							tellOf("TXT_KEY_CONN_UPDATE_RETIRED", told->seats);
+							break;
+						case host::Net::Notice::Vote:
+							voteShown = told->seats;
+							if (told->seats.empty())
+								screens.closeNetDialog();
+							else
+								screens.showNetDialog("movevote", told->seats);
+							break;
+						case host::Net::Notice::NoMove:
+							tellNotMoved(told->seats);
 							break;
 						case host::Net::Notice::HostQuit:
 							hostLost = true;
@@ -1779,6 +1901,15 @@ namespace
 						const std::string choice = screens.takeNetChoice();
 						if (choice.starts_with("vote:") && net.active())
 							net.vote(std::atoi(choice.c_str() + 5));
+						else if (choice.starts_with("move:") && net.active())
+						{
+							net.askMove(std::atoi(choice.c_str() + 5));
+							screens.closeNetDialog();
+						}
+						else if ((choice == "moveyes" || choice == "moveno") && net.active())
+							net.answerMove(choice == "moveyes");
+						else if (choice == "moveclose")
+							screens.closeNetDialog();
 						else if (choice == "alone")
 						{
 							net.stop();

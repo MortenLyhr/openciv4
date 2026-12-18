@@ -96,6 +96,36 @@ def _content():
 	if kind == 'gather': # the host is gone, this player hosts now
 		return _own(u'One moment', u'Un instant'), [_own(u'The host is gone. You host the game now.', u"L'h\xf4te est parti. C'est toi qui h\xe9berges la partie maintenant."),
 			_own(u'Linking the other players...', u'Connexion des autres joueurs...')], []
+	if kind == 'movepick': # (this player's own window) who is to host
+		me = _cpe.CyGlobalContext().getGame().getActivePlayer()
+		buttons = [('move:%d' % s, s == me and _own(u'I host the game', u"J'h\xe9berge la partie") or _own(u'%s hosts the game', u'%s h\xe9berge la partie') % _names([s])) for s in seats]
+		return _own(u'Let another player host', u"Changer d'h\xe9bergeur"), [
+			_own(u'Who is to host? The players vote, and that player has to agree.', u'Qui doit h\xe9berger ? Les joueurs votent, et ce joueur doit accepter.'),
+			_own(u'The game goes on as it is.', u'La partie continue telle quelle.')], buttons + [('moveclose', _t('TXT_KEY_MAIN_MENU_GO_BACK') or u'Go Back')]
+	if kind == 'movevote': # (to host, who asked, votes needed, seconds left, being done, yeses, who answered...)
+		to, by, needed, seconds, doing, yes = seats[:6]
+		me = _cpe.CyGlobalContext().getGame().getActivePlayer()
+		title = _own(u'Let another player host', u"Changer d'h\xe9bergeur")
+		if doing:
+			return title, [to == me and _own(u'You are to host the game.', u'Tu vas h\xe9berger la partie.') or _own(u'%s is to host the game.', u'%s va h\xe9berger la partie.') % _names([to]),
+				_own(u'Trying whether everybody can reach that computer...', u'V\xe9rification que tous peuvent joindre cet ordinateur...')], []
+		lines = [to == me and _own(u'%s asks: will you host the game from now on?', u"%s demande : veux-tu h\xe9berger la partie \xe0 partir de maintenant ?") % _names([by])
+			or _own(u'%s asks: shall %s host the game from now on?', u"%s demande : %s doit-il h\xe9berger la partie \xe0 partir de maintenant ?") % (_names([by]), _names([to]))]
+		if by == to and to != me:
+			lines = [_own(u'%s would like to host the game from now on.', u'%s aimerait h\xe9berger la partie \xe0 partir de maintenant.') % _names([to])]
+		elif by == to:
+			lines = [_own(u'You asked to host the game from now on.', u'Tu as demand\xe9 \xe0 h\xe9berger la partie \xe0 partir de maintenant.')]
+		elif by == me:
+			lines = [_own(u'You asked that %s hosts the game from now on.', u'Tu as demand\xe9 que %s h\xe9berge la partie \xe0 partir de maintenant.') % _names([to])]
+		lines.append(_own(u'Votes: %d of the %d needed. %d seconds left.', u'Votes : %d sur %d n\xe9cessaires. Encore %d secondes.') % (yes, needed, seconds))
+		if to != me and to not in seats[6:]:
+			lines.append(_own(u'%s has to agree.', u'%s doit accepter.') % _names([to]))
+		if me in seats[6:]:
+			return title, lines + [_own(u'You have answered.', u'Tu as r\xe9pondu.')], []
+		return title, lines, [('moveyes', _own(u'Yes', u'Oui')), ('moveno', _own(u'No', u'Non'))]
+	if kind == 'moved': # the hosting has come here, the others are on their way
+		return _own(u'One moment', u'Un instant'), [_own(u'You host the game now.', u"C'est toi qui h\xe9berges la partie maintenant."),
+			_own(u'Linking the other players...', u'Connexion des autres joueurs...')], []
 	if kind == 'hostlost':
 		return (_t('TXT_KEY_MAIN_MENU_HOST_DISCONNECT_TITLE') or u'Connection Failure'), [
 			_t('TXT_KEY_MAIN_MENU_HOST_DISCONNECT_DESC') or u'We have lost our connection to the host.',
@@ -170,7 +200,7 @@ def relayout():
 	general, font = _cpe.WidgetTypes.WIDGET_GENERAL, _cpe.FontTypes.GAME_FONT
 	w = min(760, W - 40)
 	h = 78 + 26 * len(lines) + 50 * len(buttons) + (16 if buttons else 0)
-	x, y = (W - w) / 2, _state['kind'] == 'board' and 130 or max(60, (H - h) / 2 - 40) # (above it what the players say)
+	x, y = (W - w) / 2, _state['kind'] in ('board', 'movevote') and 130 or max(60, (H - h) / 2 - 40) # (above it what the players say)
 	screen.addPanel('NetBack', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 	screen.setLabel('NetTitle', 'Background', u'<font=3b>' + title + u'</font>', 1 << 2, W / 2, y + 16, 0, _cpe.FontTypes.TITLE_FONT, general, -1, -1)
 	at = y + 58

@@ -12,6 +12,8 @@
 # OC4_PLAY_BREAK_TO  ... until this turn only (whether the game mends itself)
 # OC4_PLAY_IDLE   a turn: from it on this copy orders nothing, so its turn never ends
 # OC4_PLAY_ANSWER  vote: ... when a player is gone, for the AI to play on for them, after a second
+# OC4_PLAY_MOVE   <turn>:<seat>[,...]: at that turn this copy asks that this seat hosts the game
+# OC4_PLAY_MOVE_SAY  yes or no: what it answers when others ask (no answer without it)
 # OC4_PLAY_CHAT   1: this copy says which turn it is, once a turn, and notes what it hears in OC4_PLAY_LOG2
 # OC4_PLAY_CITY   1: the city screen of the first city is kept open
 # OC4_PLAY_FACTS  a file for what the game is at each check: every player's gold, power, research,
@@ -368,6 +370,15 @@ def _play():
 			f = open(os.environ["OC4_PLAY_LOG2"], "a")
 			f.write("heard %d\n" % heard)
 			f.close()
+	for one in os.environ.get("OC4_PLAY_MOVE", "").split(","):
+		if one and turn >= int(one.split(":")[0]) and one not in st.setdefault("moves", []):
+			import oc4net
+			st["moves"].append(one)
+			oc4net._state["choice"] = "move:" + one.split(":")[1]
+	if os.environ.get("OC4_PLAY_MOVE_SAY"):
+		import oc4net
+		if oc4net._state["kind"] == "movevote" and oc4net._content()[2]:
+			oc4net._state["choice"] = "move" + os.environ["OC4_PLAY_MOVE_SAY"]
 	if os.environ.get("OC4_PLAY_ANSWER") and "answer" not in st:
 		st["answer"] = True
 		_answer(os.environ["OC4_PLAY_ANSWER"])

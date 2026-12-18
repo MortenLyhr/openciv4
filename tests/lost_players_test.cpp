@@ -1,5 +1,6 @@
 // The countdowns and votes for players who dropped out (LostPlayers.h).
 #undef NDEBUG
+#include "HostVote.h"
 #include "LostPlayers.h"
 #include <cassert>
 #include <cstdio>
@@ -60,5 +61,29 @@ int main()
 	assert(d.takeDue(t + 24h, { 1 }, false).empty() && d.board(t + 24h, { 1 }, 4s, false)[0].seconds == -1);
 	d.vote(1, 0);
 	assert(d.takeDue(t + 24h, { 1 }, false) == Seats{ 0 });
+	// Who hosts: the votes needed, and the yes of who is to.
+	using oc4::host::HostVote;
+	using State = HostVote::State;
+	const Seats four{ 0, 1, 2, 3 };
+	HostVote v;
+	assert(v.state(t, four, 50) == State::None && v.start(1, 2, t) && !v.start(3, 1, t));
+	assert(v.state(t, four, 50) == State::Open);
+	v.say(3, true); // (two of four, but not the one who is to host)
+	assert(v.state(t, four, 50) == State::Open && v.state(t + 60s, four, 50) == State::Late);
+	v.say(2, true);
+	assert(v.state(t, four, 50) == State::Passed && v.state(t, four, 100) == State::Open);
+	v.say(2, false); // (the first word counts)
+	assert(v.state(t, four, 50) == State::Passed && v.state(t, { 0, 1, 3 }, 50) == State::Left);
+	v.close();
+	assert(!v.open() && v.start(0, 1, t));
+	v.say(1, false);
+	assert(v.state(t, four, 50) == State::Refused);
+	v.close();
+	v.start(0, 1, t);
+	v.say(2, false), v.say(3, false);
+	assert(v.state(t, four, 50) == State::Open && v.state(t, four, 75) == State::Against);
+	v.close();
+	assert(v.start(1, 1, t) && v.state(t, { 0, 1 }, 50) == State::Passed && v.state(t, { 0, 1 }, 100) == State::Open);
+
 	std::puts("ok");
 }
