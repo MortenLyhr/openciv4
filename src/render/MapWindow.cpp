@@ -2092,6 +2092,7 @@ namespace oc4::render
 				view->drawOverlay(*overlay);
 				drawMarks();
 				drawLayers();
+				drawMessagePlaces();
 				drawPath();
 			}
 			if (ui.active())
@@ -2524,13 +2525,90 @@ namespace oc4::render
 				overlay->line(px[1], py[1], tipX, tipY, { 0.2f, 0.2f, 0.22f }, 0.7f, 1);
 				overlay->line(px[0], py[0], tipX, tipY, { 0.2f, 0.2f, 0.22f }, 0.7f, 1);
 			}
+			drawBubbleDisc(cx, cy, r, icon, owner ? *owner : Color{ 0.78f, 0.78f, 0.8f });
+		}
+		void drawBubbleDisc(float cx, float cy, float r, const ButtonArt::Icon& icon, const Color& rim)
+		{
 			overlay->circle(cx, cy, r, { 0, 0, 0 }, 1);
 			// (the button's middle fills the disc: its margin is cut away with the corners)
 			const ButtonArt::Icon& round = roundIcon(icon);
 			const float ir = (r - 2) / kRoundIconCut;
 			overlay->image(round.key, round.bgra, round.width, round.height, 1, cx - ir, cy - ir, cx + ir, cy + ir);
-			overlay->ellipse(cx, cy, r - 1.5f, r - 1.5f, owner ? *owner : Color{ 0.78f, 0.78f, 0.8f }, 1, 3);
+			overlay->ellipse(cx, cy, r - 1.5f, r - 1.5f, rim, 1, 3);
 			overlay->ellipse(cx, cy, r, r, { 0.1f, 0.1f, 0.1f }, 0.8f, 1);
+		}
+
+		// The messages' bubbles, as the original shows them (seen on Windows with messages sent by
+		// CyInterface.addMessage, each pair of flags by itself; the numbers from those pictures at
+		// 1600x900): the message's button, the plot picker's Warning.dds without one, in a disc
+		// whose pin points at the plot. With both flags the disc stands right under the plot, with
+		// the on-screen one alone beside it as a resource's, with neither there is none. A plot out
+		// of view (above 52, below 164 from the bottom, past the sides) has its bubble at the nearest
+		// point of that edge, leaning to the screen's middle, if its message has the off-screen flag.
+		// The pin and rim are the message's colour, once a second flashing towards white.
+		std::vector<MessagePlace> messagePlaces;
+		void drawMessagePlaces()
+		{
+			const auto& map = view->map();
+			if (messagePlaces.empty() || cityView || map.width <= 0)
+				return;
+			// (how white, from the film: up in a quarter second, down in six tenths, 0.74 at most)
+			static constexpr float kFlash[][2] = { { 0, 0 }, { 0.07f, 0.1f }, { 0.13f, 0.35f }, { 0.23f, 0.98f }, { 0.25f, 1 }, { 0.33f, 0.95f },
+				{ 0.45f, 0.82f }, { 0.57f, 0.63f }, { 0.67f, 0.4f }, { 0.75f, 0.2f }, { 0.83f, 0.05f }, { 0.87f, 0 }, { 1, 0 } };
+			const float at = float(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count() % 1000) / 1000;
+			float white = 0;
+			for (size_t i = 1; i < std::size(kFlash); ++i)
+				if (at >= kFlash[i - 1][0] && at <= kFlash[i][0])
+					white = 0.74f * (kFlash[i - 1][1] + (kFlash[i][1] - kFlash[i - 1][1]) * (at - kFlash[i - 1][0]) / (kFlash[i][0] - kFlash[i - 1][0]));
+			const XMMATRIX vp = viewProjection();
+			const float W = overlay->screenWidth(), H = overlay->screenHeight(), top = 52, bottom = H - 164;
+			for (const MessagePlace& m : messagePlaces)
+			{
+				const ButtonArt::Icon* icon = art.icon(m.button.empty() ? "Art/Interface/PlotPicker/Warning.dds" : m.button);
+				if (!icon)
+					continue;
+				float wx = (float(m.x) + 0.5f) * plot(), wy = (float(m.y) + 0.5f) * plot();
+				const float ground = view->groundHeight(wx, wy);
+				const Vec3 size = view->worldSize();
+				if (map.wrapX && size.x > 0)
+					while (std::abs(wx - camera.target.x) > size.x / 2)
+						wx += wx < camera.target.x ? size.x : -size.x;
+				if (map.wrapY && size.y > 0)
+					while (std::abs(wy - camera.target.y) > size.y / 2)
+						wy += wy < camera.target.y ? size.y : -size.y;
+				XMFLOAT4 c;
+				XMStoreFloat4(&c, XMVector4Transform(XMVectorSet(wx, wy, ground, 1), vp));
+				// (one behind the eye: as if just before it, so far out on its own side)
+				const float w = std::max(c.w, 0.05f * plot());
+				const float px = (c.x / w * 0.5f + 0.5f) * W, py = (0.5f - c.y / w * 0.5f) * H;
+				const float tipX = std::clamp(px, 1.0f, W - 1), tipY = std::clamp(py, top, bottom);
+				const bool seen = tipX == px && tipY == py;
+				if (seen ? !m.onScreen : !m.offScreen)
+					continue;
+				const Color color{ m.color.r + (1 - m.color.r) * white, m.color.g + (1 - m.color.g) * white, m.color.b + (1 - m.color.b) * white };
+				if (seen && !m.offScreen)
+				{
+					drawResourceBubble(tipX, tipY, *icon, tipX < W / 2 ? -1.0f : 1.0f, &color);
+					continue;
+				}
+				float dx = 0, dy = 1;
+				if (!seen)
+				{
+					dx = W / 2 - tipX, dy = H / 2 - tipY;
+					const float l = std::max(std::hypot(dx, dy), 1.0f);
+					dx /= l, dy /= l;
+				}
+				// (the disc's middle 36 from the tip straight on, 41 at a slant)
+				constexpr float r = 26.3f;
+				const float slant = 2 * dx * dy, away = 36 + 5 * slant * slant, cx = tipX + dx * away, cy = tipY + dy * away;
+				constexpr float along = 0.7f * r, across = 0.71f * r;
+				const float x[4] = { cx - dx * along - dy * across, cx - dx * along + dy * across, tipX, tipX };
+				const float y[4] = { cy - dy * along + dx * across, cy - dy * along - dx * across, tipY, tipY };
+				overlay->quad(x, y, color, 1);
+				for (int i = 0; i < 2; ++i)
+					overlay->line(x[i], y[i], tipX, tipY, { 0.1f, 0.1f, 0.1f }, 0.6f, 1);
+				drawBubbleDisc(cx, cy, r, *icon, color);
+			}
 		}
 
 		// A button cut to a circle around its middle, made once per button.
@@ -3642,6 +3720,7 @@ namespace oc4::render
 		for (const Message& message : messages)
 			m->messages.push_back({ widen(message.text), message.color });
 	}
+	void MapWindow::setMessagePlaces(std::vector<MessagePlace> places) { m->messagePlaces = std::move(places); }
 	void MapWindow::setPopup(const PopupView* popup) { m->popup.set(popup); }
 	std::optional<MapWindow::PopupAnswer> MapWindow::takePopupAnswer() { return m->popup.takeAnswer(); }
 	void MapWindow::setBusy(bool busy) { m->busy = busy; }

@@ -162,6 +162,16 @@ namespace oc4::render
 			Color color{ 1, 1, 1 };
 		};
 		void setMessages(const std::vector<Message>& messages);
+		// The places of the messages that have one, each with its picture in a bubble on the map
+		// (onScreen: while the plot is in view; offScreen: at the view's edge while it is not).
+		struct MessagePlace
+		{
+			std::string button; // (empty: the game's warning sign)
+			Color color{ 1, 1, 1 };
+			int x = 0, y = 0;
+			bool offScreen = false, onScreen = false;
+		};
+		void setMessagePlaces(std::vector<MessagePlace> places);
 
 		// A popup to answer (the game's own: what to build, what to research, ...), over the
 		// map; while it is up, clicks and keys go to it.
