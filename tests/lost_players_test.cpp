@@ -83,7 +83,15 @@ int main()
 	v.say(2, false), v.say(3, false);
 	assert(v.state(t, four, 50) == State::Open && v.state(t, four, 75) == State::Against);
 	v.close();
-	assert(v.start(1, 1, t) && v.state(t, { 0, 1 }, 50) == State::Passed && v.state(t, { 0, 1 }, 100) == State::Open);
+	// When two play, the host must agree too, whatever the setting says.
+	assert(HostVote::needed(2, 1) == 2 && HostVote::needed(3, 50) == 2 && HostVote::needed(3, 1) == 1);
+	assert(v.start(1, 1, t) && v.state(t, { 0, 1 }, 1) == State::Open && v.state(t + 60s, { 0, 1 }, 50) == State::Late);
+	v.say(0, true);
+	assert(v.state(t, { 0, 1 }, 50) == State::Passed);
+	v.close();
+	v.start(1, 1, t);
+	v.say(0, false);
+	assert(v.state(t, { 0, 1 }, 1) == State::Against);
 
 	std::puts("ok");
 }

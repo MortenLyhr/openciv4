@@ -1766,7 +1766,7 @@ namespace
 						std::vector<int> vote;
 						if (hostVote.open())
 						{
-							vote = { to, hostVote.by(), host::LostPlayers::needed(int(present.size()), lost.rules().percent), net.moving() ? 0 : hostVote.seconds(now),
+							vote = { to, hostVote.by(), host::HostVote::needed(int(present.size()), lost.rules().percent), net.moving() ? 0 : hostVote.seconds(now),
 								int(net.moving()), hostVote.count(present, true) };
 							const std::vector<int> answered = hostVote.answered();
 							vote.insert(vote.end(), answered.begin(), answered.end());

@@ -2,7 +2,8 @@
 
 // The vote to let another player host a shared game, as its host counts it. It passes with as many votes as
 // the game's setting says (LostPlayers::needed), the one who asked for it counted, and never without the
-// yes of who is to host: it is their computer and their line. One vote at a time, for a minute.
+// yes of who is to host: it is their computer and their line. When only two play, both must say yes, so that
+// neither takes the hosting from the other. One vote at a time, for a minute.
 
 #include "LostPlayers.h"
 
@@ -14,6 +15,8 @@ namespace oc4::host
 		using Time = LostPlayers::Time;
 		enum class State { None, Open, Passed, Refused, Against, Late, Left };
 		static constexpr std::chrono::seconds kTime{ 60 };
+
+		static int needed(int players, int percent) { return players == 2 ? 2 : LostPlayers::needed(players, percent); }
 
 		bool open() const { return m_seat >= 0; }
 		int seat() const { return m_seat; }
@@ -44,7 +47,7 @@ namespace oc4::host
 				return State::Left;
 			if (const auto own = m_said.find(m_seat); own != m_said.end() && !own->second)
 				return State::Refused;
-			const int needed = LostPlayers::needed(int(present.size()), percent);
+			const int needed = HostVote::needed(int(present.size()), percent);
 			if (count(present, true) >= needed && m_said.contains(m_seat))
 				return State::Passed;
 			if (int(present.size()) - count(present, false) < needed)
