@@ -2603,7 +2603,10 @@ namespace oc4::render
 			const auto turned = [](float v, float n) { return n > 0 ? v - n * std::floor(v / n) : v; };
 			const float tx = map.wrapX ? turned(camera.target.x - offX, size.x) - camera.target.x : -offX;
 			const float ty = map.wrapY ? turned(camera.target.y - offY, size.y) - camera.target.y : -offY;
-			const auto toMini = [&](Vec3 p) { return std::pair{ x0 + (p.x + tx) / size.x * w, y1 - (p.y + ty) / size.y * h }; };
+			// (from the map's exact place, not the whole pixel it is drawn from: 40 of 44 sides at eleven
+			// zooms on the original's pixel, the others one off)
+			const float px0 = (bx0 + bx1 - w) / 2, py1 = (by0 + by1 + h) / 2;
+			const auto toMini = [&](Vec3 p) { return std::pair{ px0 + (p.x + tx) / size.x * w, py1 - (p.y + ty) / size.y * h }; };
 			const int sw = int(overlay->screenWidth()), sh = int(overlay->screenHeight());
 			const int sx[4] = { 0, sw - 1, sw - 1, 0 }, sy[4] = { 0, 0, sh - 1, sh - 1 };
 			std::pair<float, float> c[4];
