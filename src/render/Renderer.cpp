@@ -86,7 +86,8 @@ cbuffer Bones : register(b2, UNIFORMS)
 };
 
 // A model's own lights (flags bit 15: a leader's parts without its shader), as Direct3D's
-// fixed-function pipeline lights them: point lights without falloff, the ambient lights' sum.
+// fixed-function pipeline lights them: point lights without falloff, the ambient lights' sum, at
+// the vertices (VSMain), the lit colour blended between them.
 cbuffer FixedLights : register(b3, UNIFORMS)
 {
 	float4 fixedLightPos[8];   // world position; w 1: a light
@@ -162,6 +163,7 @@ struct PSIn
 	float4 col : COLOR0;
 	float3 world : TEXCOORD1;
 	float2 flat : TEXCOORD2; // the world position before the globe bends it
+	float3 lit : TEXCOORD3;  // flags bit 15: the fixed lights' colour, at the vertex
 };
 
 float3 xformPoint(float4 r0, float4 r1, float4 r2, float3 p) { float4 h = float4(p, 1); return float3(dot(r0, h), dot(r1, h), dot(r2, h)); }
@@ -202,6 +204,22 @@ PSIn VSMain(VSIn i)
 	o.uv = i.uv;
 	o.col = i.col;
 	o.world = p;
+	o.lit = 0;
+	if (flags & 32768)
+	{
+		// At the vertices, as Direct3D's fixed-function lighting does: a light in among a model's
+		// big triangles (the Civilopedia's "green bounce") makes no bright spot on their middles.
+		// (Its lighting has no back face's normal: the vertex's, as it is.)
+		const float3 vn = normalize(n);
+		float3 d = 0;
+		[unroll] for (int l = 0; l < 8; ++l)
+			if (fixedLightPos[l].w > 0)
+				d += saturate(dot(vn, normalize(fixedLightPos[l].xyz - p))) * fixedLightColor[l].rgb;
+		const uint mode = (flags >> 2) & 3;
+		const float3 emi = mode == 1 ? i.col.rgb : matEmissive.rgb;
+		const float3 amb = mode == 2 ? i.col.rgb : matAmbient.rgb, dif = mode == 2 ? i.col.rgb : matDiffuse.rgb;
+		o.lit = saturate(emi + amb * fixedAmbient.rgb + dif * d);
+	}
 	if (treesCut != 0)
 	{
 		const uint tree = uint(round(i.col.r * 255));
@@ -261,15 +279,7 @@ float4 PSMain(PSIn i, bool front : SV_IsFrontFace) : SV_Target
 
 	float3 lit = (flags & 16) ? emi + amb * (unitLit ? unitAmbientLight : ambientLight) + dif * (unitLit ? unitLightColor : lightColor) * ndl : emi;
 	if ((flags & 32768) && (flags & 16))
-	{
-		// (Direct3D's lighting has no back face's normal: the vertex's, as it is)
-		const float3 vn = normalize(i.nrm);
-		float3 d = 0;
-		[unroll] for (int k = 0; k < 8; ++k)
-			if (fixedLightPos[k].w > 0)
-				d += saturate(dot(vn, normalize(fixedLightPos[k].xyz - i.world))) * fixedLightColor[k].rgb;
-		lit = emi + amb * fixedAmbient.rgb + dif * d;
-	}
+		lit = i.lit;
 	float4 c = float4(saturate(lit), alpha);
 	if (flags & 2048)
 	{
@@ -868,8 +878,8 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 	void Renderer::createPipelines()
 	{
 		const std::string source = std::string(kFrameConstantsHlsl) + kShaderBody;
-		m_vs = compile(source, "model.hlsl", "VSMain", SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, 3);
-		m_ps = compile(source, "model.hlsl", "PSMain", SDL_GPU_SHADERSTAGE_FRAGMENT, 7, 0, 4);
+		m_vs = compile(source, "model.hlsl", "VSMain", SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, 4);
+		m_ps = compile(source, "model.hlsl", "PSMain", SDL_GPU_SHADERSTAGE_FRAGMENT, 7, 0, 2);
 		m_overlayVs = compile(kOverlayHlsl, "overlay.hlsl", "VSOverlay", SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, 2);
 		m_overlayPs = compile(kOverlayHlsl, "overlay.hlsl", "PSOverlay", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0, 2);
 		m_postVs = compile(kPostHlsl, "post.hlsl", "VSPost", SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, 0);
@@ -1050,7 +1060,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 	{
 		SDL_PushGPUVertexUniformData(commands(), 0, m_frame, sizeof(m_frame));
 		SDL_PushGPUFragmentUniformData(commands(), 0, m_frame, sizeof(m_frame));
-		SDL_PushGPUFragmentUniformData(commands(), 3, m_fixedLights, sizeof(m_fixedLights));
+		SDL_PushGPUVertexUniformData(commands(), 3, m_fixedLights, sizeof(m_fixedLights));
 	}
 
 	void Renderer::setFixedLights(std::span<const PointLight> lights, Vec3 ambient)
@@ -1067,7 +1077,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		m_fixedLights[64] = ambient.x, m_fixedLights[65] = ambient.y, m_fixedLights[66] = ambient.z;
 		m_fixedLit = true;
 		if (m_cmd)
-			SDL_PushGPUFragmentUniformData(m_cmd, 3, m_fixedLights, sizeof(m_fixedLights));
+			SDL_PushGPUVertexUniformData(m_cmd, 3, m_fixedLights, sizeof(m_fixedLights));
 	}
 
 	void Renderer::clearFixedLights()
