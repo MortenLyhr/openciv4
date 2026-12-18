@@ -3,7 +3,20 @@ release workflow from commit {COMMIT}. It is temporary: it comes down once the o
 publishes builds for these systems. Report problems with it at https://github.com/{REPO}/issues,
 not upstream.
 
-**New since beta.10.**
+**New since beta.11.** Please update: beta.11 can crash.
+
+- Fixed: beta.11 could crash while the other civilizations took their turns, if a message about a place on
+  the map was showing. Single player and network games both. Earlier betas do not have this fault.
+- Units with a promotion to choose: their glow lies on the ground, under the hammers, bread and coins. It
+  used to wash them out to a bright blue.
+- Zoomed out, the units keep their flags and health bars, and no longer stand with their arms out.
+- Zoomed all the way out on a map without a globe, the world view has the original's drifting clouds, and
+  hides units and borders. On a globe the clouds show too.
+- A language chosen in the options shows at once, without starting OpenCiv4 again.
+
+The rules and saves are as in beta.11, and so is BULL's code. In a network game everyone needs the same beta.
+
+**New in beta.11.**
 
 - The game in your language: the Language list in the options (Game tab) works now, for English, French,
   German, Italian and Spanish. The new language shows the next time OpenCiv4 starts. Before, the list did
@@ -14,8 +27,6 @@ not upstream.
 - The ground up close is as smooth as in the original, and the shine on metals and gems turns.
 - Smaller things: smokestacks smoke for as long as in the original, long pull-down lists show eight rows
   and scroll, and the Civilopedia's vine and offshore platform.
-
-The rules and saves are as in beta.10, and so is BULL's code. In a network game everyone needs the same beta.
 
 **New in beta.10.**
 
