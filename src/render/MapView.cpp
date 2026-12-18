@@ -4966,7 +4966,7 @@ float4 PSWater(WaterOut i) : SV_Target
 
 		// A model's particles under that key, on since it was last drawn (from a while back when
 		// first seen: the smoke already up), as quads facing the camera.
-		void drawParticlesOf(const LoadedModel& lm, uint64_t key, std::span<const Affine> world, std::span<const uint8_t> visible, bool luminous = false)
+		void drawParticlesOf(const LoadedModel& lm, uint64_t key, std::span<const Affine> world, std::span<const uint8_t> visible)
 		{
 			if (lm.model.particles.empty())
 				return;
@@ -4994,16 +4994,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				e.particles.quads(i, world, right, up, quads);
 				if (!quads.empty())
 				{
-					scene::Material material = lm.model.particles[i].material;
-					if (luminous)
-					{
-						// BtS blooms this effect after rendering.  Additive composition gives this
-						// one luminous effect the same bright response without changing the map.
-						material.alphaBlend = true;
-						material.srcBlend = scene::Blend::SrcAlpha;
-						material.dstBlend = scene::Blend::One;
-					}
-					renderer.drawParticles(*lm.gpu, i, material, std::move(quads));
+					renderer.drawParticles(*lm.gpu, i, lm.model.particles[i].material, std::move(quads));
 				}
 			}
 		}
@@ -5393,7 +5384,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				if (!lm->model.items.empty())
 					renderer.draw(*lm->gpu, world, lm->bindVisible);
 				// Keep a stable particle simulation for this unit while its ready state remains set.
-				drawParticlesOf(*lm, unit ^ 0xA41F2D729C55E8BFull, world, lm->bindVisible, true);
+				drawParticlesOf(*lm, unit ^ 0xA41F2D729C55E8BFull, world, lm->bindVisible);
 			}
 		}
 
@@ -5880,6 +5871,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		if (options.units && !options.cityScreen)
 		{
 			m->drawPromotionGlows(frustum);
+			m->renderer.drawParticlesNow();
 			// (the selection rings under the units: the figures on them cover them)
 			m->ringsDrawn = m->drawRings();
 			m->afloatPass = 2;
