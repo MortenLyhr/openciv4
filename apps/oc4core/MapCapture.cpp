@@ -301,7 +301,7 @@ namespace oc4::host
 			return;
 		const std::pair<const wchar_t*, std::vector<std::pair<float, float>>*> wanted[] = { { L"UNIT_SCALE", &m_snapshot.unitScale }, { L"FLAG_SCALE", &m_snapshot.flagScale },
 			{ L"UNIT_HEALTH_BILLBOARD_SCALE", &m_snapshot.healthScale }, { L"UNIT_HEALTH_BILLBOARD_Z", &m_snapshot.healthZ },
-			{ L"UNIT_HEALTH_BILLBOARD_RADIUS", &m_snapshot.healthRadius } };
+			{ L"UNIT_HEALTH_BILLBOARD_RADIUS", &m_snapshot.healthRadius }, { L"DF_SKY", &m_snapshot.skyFade } };
 		for (const auto& node : doc->children)
 			if (node->type == XmlNode::Type::Element)
 				for (const auto& fader : node->children)
@@ -330,6 +330,8 @@ namespace oc4::host
 							}
 						continue;
 					}
+					if (const XmlNode* value = name && name->text == L"GLOBE_SKY_HEIGHT" ? fader->firstChildElement("Value") : nullptr)
+						std::swscanf(value->text.c_str(), L"%f", &m_snapshot.cloudHeight);
 					const auto target = name ? std::ranges::find(wanted, name->text, [](const auto& w) { return std::wstring_view(w.first); }) : std::end(wanted);
 					if (target == std::end(wanted))
 						continue;
@@ -1551,6 +1553,10 @@ namespace oc4::host
 			return art ? modelIndex(art, art->getNIF(), art->getKFM(), art->getScale()) : -1;
 		};
 		s.flagGlow = miscModel("ART_UNITGROUP_FLAG_GLOW");
+		s.cloudTexture.clear();
+		if (const CvArtInfoMisc* clouds = ARTFILEMGR.getMiscArtInfo("ART_GLOBEVIEW_CLOUDS"); clouds && clouds->getPath())
+			if (const auto image = m_assets.locate(clouds->getPath()))
+				s.cloudTexture = image->key;
 		// (no art define names the flag's medallions: the engine's own files, as the original's)
 		static const char medallionsArt = 0;
 		s.flagMedallions = modelIndex(&medallionsArt, "Art/Units/Flag/Medallions.nif", "Art/Units/Flag/Medallions.kfm", 1);
