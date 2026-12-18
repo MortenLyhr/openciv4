@@ -605,6 +605,14 @@ namespace
 				for (const auto& m : ui.shownMessages())
 					lines.push_back({ host::gameMarkup(m.text.c_str()), { m.color.r, m.color.g, m.color.b } });
 			window.setMessages(std::move(lines));
+			std::vector<render::MapWindow::MessagePlace> places;
+			if (!utility.diplomacy().active())
+				for (auto& p : ui.messagePlaces())
+				{
+					const auto [x, y] = host::windowPlot({ p.x, p.y });
+					places.push_back({ std::move(p.icon), { p.color.r, p.color.g, p.color.b }, x, y, p.offScreen, p.onScreen });
+				}
+			window.setMessagePlaces(std::move(places));
 			// (and what the game's controls show of the map)
 			window.setLayers({ ui.showYields, utility.engine().resourceLayer, utility.engine().unitLayer, ui.bareMap, utility.engine().grid });
 			const auto option = [&](const char* type) {
