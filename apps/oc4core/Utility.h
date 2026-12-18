@@ -294,7 +294,7 @@ namespace oc4::host
 		bool hasSkippedSaveChecksum() const override { return false; }
 		bool GetWorldBuilderMode() override { return m_interface.worldBuilder(); }
 		int getCurrentLanguage() const override { return m_language; }
-		void setCurrentLanguage(int iNewLanguage) override { m_language = iNewLanguage; }
+		void setCurrentLanguage(int iNewLanguage) override;
 		bool isModularXMLLoading() const override { return false; }
 		bool GetAutorun() override { return false; }
 		void callUpdater() override {}

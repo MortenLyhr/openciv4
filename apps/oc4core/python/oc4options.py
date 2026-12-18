@@ -60,9 +60,8 @@ def _scales():
 # the ini's defaults: NoTechSplash, NoEventMessages, AutoSaveInterval, MaxAutoSaves (and
 # openciv4's own autosaves), FIELD_OF_VIEW (0: GlobalDefines.xml's), SetMaxFrameRate (0: none).
 # And its Language, which the options' Game tab chooses: English 0, French 1, German 2, Italian 3,
-# Spanish 4 (the ini's own comment). The texts are read once, at the start, in that language.
+# Spanish 4 (the ini's own comment). The game's callback sets it, and the texts change at once.
 _LANGUAGE_CONTROL = 'LanguagesDropdownBox' # (CvOptionsScreen.py's)
-_LANGUAGE_NOTE = u'The new language shows the next time OpenCiv4 starts.' # (beside the list once chosen)
 _INI_FLAGS = ('noTechSplash', 'noEventMessages', 'openciv4AutoSaves')
 _INI_NUMBERS = (('autoSaveInterval', 4), ('autoSavesKept', 5), ('fieldOfView', 0), ('maxFrameRate', 0))
 
@@ -1847,19 +1846,6 @@ def _noRestart(bForceShowing=False):
 	pass
 
 
-def _languageNote():
-	"""Beside the list of languages, while the one chosen is not the one the texts are in."""
-	ctrl = _state['ctrl']
-	box = ctrl._byName.get('LangHBox') if ctrl is not None else None
-	if box is None:
-		return
-	note = ctrl._byName.get('Oc4LanguageNote')
-	if note is None:
-		ctrl.attachLabel('LangHBox', 'Oc4LanguageNote', u'')
-		note = ctrl._byName['Oc4LanguageNote']
-	note.text = _LANGUAGE_NOTE if _profile['language'] != _startLanguage else u''
-
-
 def _call(n, args):
 	if not n.callback:
 		return
@@ -1875,7 +1861,6 @@ def _call(n, args):
 		traceback.print_exc()
 	if n.name == _LANGUAGE_CONTROL:
 		_profile['language'] = max(0, int(args[0]))
-		_languageNote()
 	# (every choice kept at once, as the original writes its profile: a player option too)
 	_syncPlayerOptions()
 	_save()
@@ -2004,7 +1989,6 @@ oc4screens.beforeDisplay.append(relayout)
 if isinstance(getattr(oc4screens, 'editTyped', None), list): # (a test's stand-in may not have it)
 	oc4screens.editTyped.append(_editTyped)
 _load()
-_startLanguage = _profile['language'] # (the texts' until the program ends)
 try:
 	oc4host.set_language(_profile['language']) # (before the game core reads its texts)
 except Exception:
