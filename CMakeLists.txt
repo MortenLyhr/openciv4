@@ -273,6 +273,7 @@ add_executable(oc4core
 	apps/oc4core/main.cpp
 	apps/oc4core/Audio.cpp
 	apps/oc4core/Sounds.cpp
+	apps/oc4core/StatePiece.cpp
 	apps/oc4core/CrashHandler.cpp
 	apps/oc4core/DataStream.cpp
 	apps/oc4core/Diplomacy.cpp
@@ -457,6 +458,12 @@ target_include_directories(key_nav_test PRIVATE src)
 target_link_libraries(key_nav_test PRIVATE oc4_options)
 add_test(NAME key_nav COMMAND key_nav_test)
 set_target_properties(key_nav_test PROPERTIES FOLDER "tests")
+
+add_executable(state_piece_test tests/state_piece_test.cpp apps/oc4core/StatePiece.cpp)
+target_include_directories(state_piece_test PRIVATE apps/oc4core)
+target_link_libraries(state_piece_test PRIVATE oc4_options)
+add_test(NAME state_piece COMMAND state_piece_test)
+set_target_properties(state_piece_test PROPERTIES FOLDER "tests")
 
 add_executable(order_check_test tests/order_check_test.cpp)
 target_compile_definitions(order_check_test PRIVATE _USRDLL)

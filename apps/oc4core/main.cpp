@@ -3566,6 +3566,8 @@ int wmain(int argc, wchar_t** argv)
 			host::GameSession session(utility, python);
 			session.setModFolder(modFolder);
 			host::Net::get().setIdentity(OC4_RULES_MARK, modFolder, modFiles);
+			host::Net::get().setPieceWords(host::GameSession::statePieceName, host::GameSession::placeOf);
+			host::Net::get().setReportFolder(multiplayerFolder());
 			session.setModGameCore(modDir && gameCore.parent_path() == *modDir / "Assets");
 			if (opt.randLog)
 				GC.getLogging() = GC.getRandLogging() = true;

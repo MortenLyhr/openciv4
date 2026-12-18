@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """A player who does not play fair, to try a host with: joins a game on this computer, keeps up with
-its frames, and sends orders no honest program would. The host must leave each out and play on.
+its frames, and sends orders no honest program would, and reports and pieces of the game nobody asked for. The host must
+leave each out and play on.
 
     tools/mp/rogue.py PORT SECONDS MARK [MOD]   (a host started with --host PORT --humans 2, or more;
                                                  MARK: of its build/Release/generated/RulesMark.h)
@@ -44,7 +45,7 @@ def text(t):
 
 # (what an honest program says of itself: the host's own rules' mark, RulesMark.h of its build)
 if len(sys.argv) > 3:
-    hello = i32(-1, 0x4F433403) + text(sys.argv[3]) + text(sys.argv[4] if len(sys.argv) > 4 else '') + text('') * 5  # (no mod's files)
+    hello = i32(-1, 0x4F433404) + text(sys.argv[3]) + text(sys.argv[4] if len(sys.argv) > 4 else '') + text('') * 5  # (no mod's files)
 else:
     hello = i32(-1)
 send(1, hello)
@@ -107,7 +108,11 @@ while time.time() - start < seconds:
             print('FAILED: let through:', [k for k, v in orders.items() if v == order][0])
     frames += 1
     last = time.time()
-    send(5, struct.pack('<IiI', number, 0, 0))
+    send(5, struct.pack('<IIII', number, 0, 0, 0))
+    if frames in (15, 25, 35):  # (what differs, though nobody asked; a piece, which only the host sends; a check cut short)
+        send(10, b'nobody asked for this report\n' * 2000)
+        send(9, i32(number, 1, 4, BIG) + b'i' * 400)
+        send(5, i32(BIG))
     if frames % 10 == 0 and waiting:
         what, order = waiting.pop(0)
         send(3, order)

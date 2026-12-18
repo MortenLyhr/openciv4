@@ -6,6 +6,7 @@
 #include "DataStream.h"
 #include "PythonHost.h"
 #include "SaveFile.h"
+#include "StateStream.h"
 #include "Utility.h"
 
 #include "CvGameCoreDLL.h"
@@ -23,12 +24,19 @@
 #include <pybind11/pybind11.h>
 
 #include <windows.h>
+#ifdef _WIN32
+#include <dbghelp.h>
+#else
+#include <cxxabi.h>
+#include <dlfcn.h>
+#endif
 
 #include <algorithm>
 #include <format>
 #include <fstream>
 #include <chrono>
 #include <cstdio>
+#include <map>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -579,6 +587,120 @@ namespace oc4::host
 			fn(interface);
 	}
 
+	// What the game core's `from` is: the function that wrote, and where in it.
+	std::string GameSession::placeOf(const void* from)
+	{
+#ifdef _WIN32
+		HMODULE module = nullptr;
+		GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<const char*>(from), &module);
+		static const bool ready = [] {
+			SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
+			return SymInitialize(GetCurrentProcess(), nullptr, TRUE) != FALSE;
+		}();
+		alignas(SYMBOL_INFO) char buffer[sizeof(SYMBOL_INFO) + 512];
+		auto* symbol = reinterpret_cast<SYMBOL_INFO*>(buffer);
+		symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
+		symbol->MaxNameLen = 511;
+		DWORD64 in = 0;
+		if (ready && SymFromAddr(GetCurrentProcess(), reinterpret_cast<DWORD64>(from), &in, symbol))
+			return std::format("{}+{:x}", symbol->Name, in);
+		return std::format("game core+{:x}", reinterpret_cast<uintptr_t>(from) - reinterpret_cast<uintptr_t>(module));
+#else
+		Dl_info info{};
+		if (dladdr(from, &info) && info.dli_sname)
+		{
+			int status = 0;
+			char* plain = abi::__cxa_demangle(info.dli_sname, nullptr, nullptr, &status);
+			std::string name = plain ? plain : info.dli_sname;
+			std::free(plain);
+			return std::format("{}+{:x}", name.substr(0, name.find('(')), static_cast<const char*>(from) - static_cast<const char*>(info.dli_saddr));
+		}
+		return std::format("game core+{:x}", static_cast<const char*>(from) - static_cast<const char*>(info.dli_fbase));
+#endif
+	}
+
+	int GameSession::statePieces() { return 3 + maxPlayers(); }
+
+	std::string GameSession::statePieceName(uint32_t piece)
+	{
+		static constexpr const char* kNames[] = { "the game", "the map", "the teams" };
+		return piece < 3 ? std::string(kNames[piece]) : std::format("player {}", piece - 3);
+	}
+
+	// A piece of the whole state, the bytes a save has of it but for what is each player's own: the
+	// windows and messages that wait for them, the replay's messages, and what the game core only
+	// remembers. (Found by comparing games in step, 2026-12-18: nothing else of a save differed.)
+	StatePiece GameSession::statePiece(uint32_t piece)
+	{
+		StateStream s;
+		s.piece.index = piece;
+		s.piece.turn = GC.getGame().getGameTurn();
+		if (piece == 0)
+		{
+			GC.getGame().write(&s);
+			s.piece.leaveOutReplay();
+			static_assert(sizeof(TradeData) == 12 && offsetof(TradeData, m_bHidden) == 9); // (the deals')
+			s.piece.clearFiller(sizeof(TradeData), 10);
+			for (int p = 0; p < maxCivPlayers(); ++p) // (who is played by whom: in a save it is in the init core)
+				s.Write(int(GC.getInitCore().getSlotStatus(static_cast<PlayerTypes>(p))));
+		}
+		else if (piece == kMapPiece)
+			GC.getMap().write(&s);
+		else if (piece == 2)
+			for (int t = 0; t < maxTeams(); ++t)
+				team(t).write(&s);
+		else if (int(piece) < statePieces())
+		{
+			CvPlayerAI& pl = player(int(piece) - 3);
+			auto& popups = const_cast<CvPopupQueue&>(pl.getPopups());
+			auto& messages = const_cast<CvMessageQueue&>(pl.getGameMessages());
+			auto& talks = const_cast<CvDiploQueue&>(pl.getDiplomacy());
+			CvPopupQueue noPopups;
+			CvMessageQueue noMessages;
+			CvDiploQueue noTalks;
+			const auto swapAll = [&] {
+				popups.swap(noPopups);
+				messages.swap(noMessages);
+				talks.swap(noTalks);
+			};
+			swapAll();
+			pl.write(&s);
+			swapAll();
+			s.piece.leaveOutRemembered(uint32_t(maxPlayers()));
+			static_assert(sizeof(OrderData) == 16 && offsetof(OrderData, bSave) == 12); // (the cities' orders)
+			s.piece.clearFiller(sizeof(OrderData), 13);
+		}
+		return std::move(s.piece);
+	}
+
+	// Development: OC4_MP_STATE_LOG=<file> gets a line of every piece's mark, OC4_MP_STATE_DIR=<folder>
+	// the pieces themselves as text (for diff), at each check of a multiplayer game or turn of an AI
+	// autoplay.
+	void GameSession::writeState(const char* kind, uint32_t number)
+	{
+		static const char *log = std::getenv("OC4_MP_STATE_LOG"), *dir = std::getenv("OC4_MP_STATE_DIR");
+		if (!log && !dir)
+			return;
+		std::string line = std::format("{} {}", kind, number), took;
+		std::map<const void*, std::string> places;
+		const auto place = [&](const void* from) {
+			std::string& name = places[from];
+			return name.empty() ? name = placeOf(from) : name;
+		};
+		for (int i = 0; i < statePieces(); ++i)
+		{
+			const auto begin = std::chrono::steady_clock::now();
+			const StatePiece piece = statePiece(uint32_t(i));
+			line += std::format(" {:016X}", piece.mark());
+			took += std::format(" {:.1f}", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
+			if (dir)
+				std::ofstream(std::filesystem::path(dir) / std::format("{}{:05}_{:02}.txt", kind, number, i), std::ios::binary) << asText(piece, place);
+		}
+		if (log)
+			std::ofstream(log, std::ios::app | std::ios::binary) << line << "\n";
+		std::printf("  state %s %u, ms by piece:%s\n", kind, number, took.c_str());
+	}
+
 	void GameSession::update()
 	{
 		// A multiplayer game: the host's next frame, when it has come (its orders, then one
@@ -596,6 +718,14 @@ namespace oc4::host
 			GC.getGame().update();
 			net.setInFrame(false);
 			setInterfaceTime(true);
+			// (the map, the largest piece, once a turn, and once a minute should a turn last; the others in turn)
+			if (frame.number % Net::kPieceEvery == 0)
+			{
+				const uint32_t round = frame.number / Net::kPieceEvery;
+				const bool map = std::exchange(m_mapCheckedTurn, GC.getGame().getGameTurn()) != GC.getGame().getGameTurn() || round % 450 == 0;
+				const uint32_t others = uint32_t(statePieces()) - 1;
+				net.checkPiece(frame.number, statePiece(map ? kMapPiece : round % others == kMapPiece ? others : round % others), !m_modGameCore);
+			}
 			const bool check = frame.number % Net::kChecksumEvery == 0;
 			net.executed(frame.number, check ? GC.getGame().calculateSyncChecksum() : 0);
 			// (development, to find where the games of one out of sync part: OC4_MP_LOG=<file> gets
@@ -618,24 +748,8 @@ namespace oc4::host
 				const auto bytes = readWholeFile(script);
 				m_python.run(std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
 			}
-			// (OC4_MP_STATE_DIR=<folder>: the game's state, as a save has it, at each check, part by part)
-			if (static const char* dir = std::getenv("OC4_MP_STATE_DIR"); dir && check)
-			{
-				const auto write = [&](const char* part, const auto& fn) {
-					MemoryStream s;
-					fn(s);
-					std::ofstream(std::filesystem::path(dir) / std::format("f{:05}_{}.bin", frame.number, part), std::ios::binary)
-						.write(reinterpret_cast<const char*>(s.data().data()), std::streamsize(s.data().size()));
-				};
-				write("game", [](MemoryStream& s) { GC.getGame().write(&s); });
-				write("map", [](MemoryStream& s) { GC.getMap().write(&s); });
-				write("teams", [&](MemoryStream& s) {
-					for (int t = 0; t < maxTeams(); ++t)
-						team(t).write(&s);
-				});
-				for (int p = 0; p < maxPlayers(); ++p)
-					write(std::format("player{:02}", p).c_str(), [&](MemoryStream& s) { player(p).write(&s); });
-			}
+			if (check)
+				writeState("f", frame.number);
 			return;
 		}
 		m_utility.pumpMessages();
@@ -774,7 +888,8 @@ namespace oc4::host
 		}
 		std::printf("  %4d  %5d %6d %5d %6d  %08X %6.0f\n", game.getGameTurn(), alive, cities, pop, units,
 			static_cast<unsigned>(game.calculateSyncChecksum()), std::chrono::duration<double, std::milli>(now - m_autoPlay.turnStart).count());
-		m_autoPlay.turnStart = now;
+		writeState("t", uint32_t(game.getGameTurn()));
+		m_autoPlay.turnStart = std::chrono::steady_clock::now();
 		m_autoPlay.turn = game.getGameTurn();
 		return true;
 	}

@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "NewGameSettings.h"
+#include "StatePiece.h"
 
 class CvDLLFAStarIFaceBase;
 
@@ -66,6 +67,14 @@ namespace oc4::host
 		// Mod folder recorded in saves, e.g. "Mods\Rise of Mankind\" (empty without a mod).
 		// The game core is a mod's own, not OpenCiv4's (its messages may be laid out otherwise).
 		void setModGameCore(bool mods) { m_modGameCore = mods; }
+
+		// The whole state of the game in pieces, to compare with other players' games (StatePiece.h):
+		// the game, the map, the teams, then each player.
+		static constexpr uint32_t kMapPiece = 1;
+		static int statePieces();
+		static StatePiece statePiece(uint32_t piece);
+		static std::string statePieceName(uint32_t piece);
+		static std::string placeOf(const void* from);
 		void setModFolder(std::string folder) { m_modFolder = std::move(folder); }
 
 		// Development aid: reads a save step by step and reports where each part ends.
@@ -84,6 +93,8 @@ namespace oc4::host
 		// see SaveFile.h), written back as it was by saveGame; empty for a new game (33 zeros).
 		std::vector<std::byte> m_engineData;
 		bool m_modGameCore = false;
+		int m_mapCheckedTurn = -1;
+		void writeState(const char* kind, uint32_t number);
 
 		struct AutoPlay
 		{

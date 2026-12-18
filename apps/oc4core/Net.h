@@ -9,11 +9,14 @@
 // Joining is loading the host's save: the host sends the file it loaded, each player loads it,
 // and then all of them make the same players human (setupGame).
 
+#include "StatePiece.h"
+
 #include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <filesystem>
 #include <functional>
 #include <future>
 #include <map>
@@ -126,6 +129,21 @@ namespace oc4::host
 		static constexpr uint32_t kChecksumEvery = 31;
 		static_assert(kChecksumEvery % 2 == 1);
 		void executed(uint32_t frame, int checksum);
+		// ... and, at every kPieceEvery-th, a piece of the whole state, before executed() of that frame:
+		// the host compares its mark with the players'. When one differs it sends its own piece to that
+		// player, whose game writes down what is not the same and tells the host, which writes it down
+		// too (setReportFolder).
+		// (strict: a difference there counts as a game apart. Not with a mod's own game core, which may
+		// write what is each player's own: then only its checksum decides, as in the original.)
+		static constexpr uint32_t kPieceEvery = 4;
+		void checkPiece(uint32_t frame, StatePiece piece, bool strict);
+		void setReportFolder(std::filesystem::path folder) { m_reportFolder = std::move(folder); }
+		// How a piece is called, and where in the game core something was written (set once, before start()).
+		void setPieceWords(std::function<std::string(uint32_t)> name, std::function<std::string(const void*)> place)
+		{
+			m_pieceName = std::move(name);
+			m_place = std::move(place);
+		}
 		// While a frame's orders run: the game core's own messages then are every game's.
 		bool inFrame() const { return m_inFrame; }
 		void setInFrame(bool in) { m_inFrame = in; }
@@ -141,7 +159,8 @@ namespace oc4::host
 		// The host: tells every player; a player: what the host told, oldest first.
 		void notify(Notice what, const std::vector<int>& seats = {});
 		// The host: true when a player's game was found to be another than its own since last asked.
-		bool takeApart() { return m_apart.exchange(false); }
+		// (held back a moment, until what differs has been written down)
+		bool takeApart();
 		std::optional<Told> takeNotice();
 		// For the window's caption: the players, a game out of sync, a lost host.
 		std::string status() const;
@@ -157,6 +176,10 @@ namespace oc4::host
 		void broadcast(uint8_t type, const Bytes& payload);
 		void deliver(Frame frame);
 		void compareChecksums(); // (the host, m_mutex held)
+		void sendPiece();        // (the host: the piece found to differ, to the player it differs for)
+		void foundApart();       // (m_mutex held)
+		void pieceFromHost(const Bytes& payload);
+		void writeReport(const std::string& text, int seat) const;
 		void lose(Link& link);
 		void startPinging();
 		void pingLoop();
@@ -190,17 +213,37 @@ namespace oc4::host
 		std::deque<Frame> m_frames;              // frames to run
 		uint32_t m_nextFrame = 0;                // the host's: the next frame's number
 		uint32_t m_executed = 0;                 // frames this game has run
-		std::vector<std::pair<uint32_t, int>> m_checksums; // the host's own, by frame
+		struct Check
+		{
+			uint32_t frame;
+			bool piece; // (a piece's mark, else the game core's checksum)
+			uint64_t value;
+		};
+		std::vector<Check> m_checksums; // the host's own, by frame
 		struct Theirs
 		{
 			int seat;
-			uint32_t frame;
-			int checksum;
+			Check check;
 		};
 		std::vector<Theirs> m_theirs;            // the host's: the players' not yet compared
 		std::vector<int> m_lostSeats;
 		std::string m_problem;                   // out of sync, a lost link
-		uint32_t m_matched = 0;                  // the host's: checksums that agreed
+		uint32_t m_matched = 0;                  // the host's: checksums and pieces that agreed
+		struct Kept
+		{
+			uint32_t frame;
+			StatePiece piece;
+		};
+		std::deque<Kept> m_pieces;               // this game's last ones
+		bool m_strict = true;
+		int m_pieceSeat = -1;                    // the host's: whose piece differs ...
+		Bytes m_pieceOut;                        // ... and what is to be sent there
+		bool m_asked = false, m_reported = false;
+		std::chrono::steady_clock::time_point m_apartSince;
+		std::deque<std::string> m_orders;        // the last orders run, for the report
+		std::filesystem::path m_reportFolder;
+		std::function<std::string(uint32_t)> m_pieceName;
+		std::function<std::string(const void*)> m_place;
 		std::deque<Welcome> m_welcomes;
 	};
 }

@@ -7,6 +7,7 @@
 #                 module is the mods', the same in every game)
 # OC4_PLAY_BREAK  a turn: from it on this copy gets 1 gold a check, behind the others' backs (the
 #                 counter-test: the checksums must part)
+# OC4_PLAY_SPOIL  <what>: instead of the gold, this one thing is changed once, at that turn (_SPOIL below)
 # OC4_PLAY_BREAK_TO  ... until this turn only (whether the game mends itself)
 # OC4_PLAY_FACTS  a file for what the game is at each check: every player's gold, power, research,
 #                 cities and units. (The game's own checksum looks at one of four parts at each
@@ -231,6 +232,42 @@ def _foresters(gc, humans):
 			workers[p] = (player.initUnit(gc.getInfoTypeForString("UNIT_WORKER"), x, y, UnitAITypes.UNITAI_WORKER, DirectionTypes.NO_DIRECTION).getID(), x, y)
 	return workers
 
+# One thing of the game changed in this copy alone: each has to be noticed (but a city's name, which
+# is in each player's own language: it must not be).
+def _rival(gc, me):
+	return [p for p in range(gc.getMAX_CIV_PLAYERS()) if gc.getPlayer(p).isAlive() and not gc.getPlayer(p).isHuman()][0]
+
+def _land(gc, me):
+	home = gc.getPlayer(me).getStartingPlot()
+	for d in range(2, 12):
+		for dx in range(-d, d + 1):
+			plot = CyMap().plot(home.getX() + dx, home.getY() + d)
+			if plot and not plot.isNone() and not plot.isWater() and not plot.isPeak() and not plot.isCity() and not plot.isUnit():
+				return plot
+
+_SPOIL = {
+	"gold": lambda gc, me, pl, city, unit: pl.changeGold(1),
+	"rivalgold": lambda gc, me, pl, city, unit: gc.getPlayer(_rival(gc, me)).changeGold(1),
+	"unitmoved": lambda gc, me, pl, city, unit: unit.setXY(_land(gc, me).getX(), _land(gc, me).getY(), False, False, False),
+	"unitgone": lambda gc, me, pl, city, unit: unit.kill(False, -1),
+	"unitdamage": lambda gc, me, pl, city, unit: unit.setDamage(1, me),
+	"unitpromotion": lambda gc, me, pl, city, unit: unit.setHasPromotion(0, True),
+	"unitscript": lambda gc, me, pl, city, unit: unit.setScriptData("x"),
+	"citysize": lambda gc, me, pl, city, unit: city.changePopulation(1),
+	"cityfood": lambda gc, me, pl, city, unit: city.changeFood(1),
+	"cityculture": lambda gc, me, pl, city, unit: city.changeCulture(me, 1, False),
+	"citybuilding": lambda gc, me, pl, city, unit: city.setNumRealBuilding(gc.getInfoTypeForString("BUILDING_GRANARY"), 1),
+	"cityname": lambda gc, me, pl, city, unit: city.setName("Elsewhere", False),
+	"road": lambda gc, me, pl, city, unit: _land(gc, me).setRouteType(0),
+	"improvement": lambda gc, me, pl, city, unit: _land(gc, me).setImprovementType(gc.getInfoTypeForString("IMPROVEMENT_FARM")),
+	"sign": lambda gc, me, pl, city, unit: _land(gc, me).setScriptData("x"),
+	"random": lambda gc, me, pl, city, unit: gc.getGame().getSorenRandNum(10, "spoil"),
+	"research": lambda gc, me, pl, city, unit: gc.getTeam(pl.getTeam()).changeResearchProgress(gc.getInfoTypeForString("TECH_ASTRONOMY"), 1, me),
+	"tech": lambda gc, me, pl, city, unit: gc.getTeam(pl.getTeam()).setHasTech(gc.getInfoTypeForString("TECH_SAILING"), True, me, False, False),
+	"attitude": lambda gc, me, pl, city, unit: gc.getPlayer(_rival(gc, me)).AI_changeAttitudeExtra(me, 1),
+	"espionage": lambda gc, me, pl, city, unit: gc.getTeam(pl.getTeam()).changeEspionagePointsEver(1),
+}
+
 def _play():
 	st = sys.__dict__.setdefault("_mpplay", {"turn": -1, "rng": _random.Random(int(os.environ.get("OC4_PLAY_SEED", "1")))})
 	gc, game, ui, net = CyGlobalContext(), CyGame(), CyInterface(), CyMessageControl()
@@ -238,7 +275,17 @@ def _play():
 	player, rng = gc.getPlayer(me), st["rng"]
 	done = []
 
-	if 0 <= int(os.environ.get("OC4_PLAY_BREAK", "-1")) <= turn <= int(os.environ.get("OC4_PLAY_BREAK_TO", "9999")):
+	spoil = os.environ.get("OC4_PLAY_SPOIL")
+	if spoil and turn >= int(os.environ["OC4_PLAY_BREAK"]) >= 0 and not st.get("spoiled") and player.getNumCities():
+		(city, it) = player.firstCity(False)
+		(unit, it) = player.firstUnit(False)
+		if unit or not spoil.startswith("unit"):
+			st["spoiled"] = True
+			_SPOIL[spoil](gc, me, player, city, unit)
+			f = open(os.environ["OC4_PLAY_LOG2"], "a")
+			f.write("spoiled %s at frame %d turn %d\n" % (spoil, game.getTurnSlice() - 1, turn))
+			f.close()
+	elif not spoil and 0 <= int(os.environ.get("OC4_PLAY_BREAK", "-1")) <= turn <= int(os.environ.get("OC4_PLAY_BREAK_TO", "9999")):
 		player.changeGold(1)
 
 	if os.environ.get("OC4_PLAY_FACTS"):

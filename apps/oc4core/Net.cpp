@@ -6,6 +6,7 @@
 #include "Door.h"
 
 #include <algorithm>
+#include <ctime>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
@@ -13,6 +14,7 @@
 #include <cerrno>
 #include <cstring>
 #include <format>
+#include <fstream>
 #include <map>
 #include <stdexcept>
 #include <utility>
@@ -34,6 +36,8 @@ namespace oc4::host
 			kSubmit = 3,  // a player to the host: an order
 			kFrame = 4,   // the host to everyone: a frame's orders
 			kAck = 5,     // a player to the host: a frame run (with the checksum, now and then)
+			kPiece = 9,   // the host to a player: the piece of the state that is not the same there (its frame, the piece)
+			kReport = 10, // ... and the player's answer: what differs, as text
 			kPing = 6,    // either way, every second: still here (read and dropped)
 			kRefuse = 8,  // the host to a player who cannot play in its game: why (Net::refusal)
 			kNotice = 7,  // the host to everyone: of the game itself (Net::Notice, the seats it is about)
@@ -344,7 +348,7 @@ namespace oc4::host
 	namespace
 	{
 		// (what a hello of this protocol has after the seat; changed when the messages change)
-		constexpr uint32_t kProtocol = 0x4F433403;
+		constexpr uint32_t kProtocol = 0x4F433404;
 		constexpr auto kHelloTime = std::chrono::seconds(5);
 		constexpr uint32_t kHelloMax = 1024;
 		constexpr size_t kKnocksMax = 16;
@@ -835,16 +839,36 @@ namespace oc4::host
 			}
 			else if (type == kAck && m_host)
 			{
-				const uint32_t frame = c.u32();
-				const int checksum = int(c.u32());
-				const bool has = c.u32() != 0;
-				link.acked = frame + 1;
-				if (has)
+				const uint32_t frame = c.u32(), what = c.u32();
+				const uint64_t low = c.u32(), high = c.u32();
+				if (what == 0)
+					link.acked = frame + 1;
+				else
+				{
+					{
+						std::lock_guard lock(m_mutex);
+						m_theirs.push_back({ link.seat, { frame, what == 2, high << 32 | low } });
+						compareChecksums();
+					}
+					sendPiece();
+				}
+			}
+			else if (type == kPiece && !m_host)
+				pieceFromHost(payload);
+			else if (type == kReport && m_host)
+			{
 				{
 					std::lock_guard lock(m_mutex);
-					m_theirs.push_back({ link.seat, frame, checksum });
-					compareChecksums();
+					if (!m_asked || m_reported || link.seat != m_pieceSeat) // (only what was asked for)
+						continue;
 				}
+				std::string words;
+				for (const std::byte b : payload)
+					if (const char ch = char(b); ch == '\n' || (ch >= ' ' && ch < 127))
+						words += ch;
+				writeReport(words, link.seat);
+				std::lock_guard lock(m_mutex);
+				m_reported = true;
 			}
 		}
 		lose(link);
@@ -978,6 +1002,10 @@ namespace oc4::host
 			return false;
 		frame = std::move(m_frames.front());
 		m_frames.pop_front();
+		for (const Bytes& c : frame.commands)
+			m_orders.push_back(std::format("frame {}: an order of kind {}, {} bytes", frame.number, c.empty() ? 0 : int(c[0]), c.size()));
+		while (m_orders.size() > 100)
+			m_orders.pop_front();
 		return true;
 	}
 
@@ -991,24 +1019,158 @@ namespace oc4::host
 	void Net::compareChecksums()
 	{
 		std::erase_if(m_theirs, [&](const Theirs& t) {
-			for (const auto& [frame, mine] : m_checksums)
+			for (const Check& mine : m_checksums)
 			{
-				if (frame != t.frame)
+				if (mine.frame != t.check.frame || mine.piece != t.check.piece)
 					continue;
-				if (mine == t.checksum)
-					++m_matched;
-				else if (m_apart = true; m_problem.empty())
+				if (mine.value == t.check.value)
 				{
-					m_problem = std::format("out of sync at frame {}", frame);
-					std::printf("  multiplayer: player %d is out of sync at frame %u (%08X, the host %08X)\n", t.seat, frame,
-						unsigned(t.checksum), unsigned(mine));
+					++m_matched;
+					return true;
+				}
+				const auto kept = std::ranges::find(m_pieces, t.check.frame, &Kept::frame);
+				const std::string what = !mine.piece || kept == m_pieces.end() || !m_pieceName ? std::string() : m_pieceName(kept->piece.index);
+				if (!mine.piece || m_strict)
+				{
+					if (m_problem.empty())
+					{
+						m_problem = std::format("out of sync at frame {}", t.check.frame);
+						std::printf("  multiplayer: player %d is out of sync at frame %u (%llX, the host %llX)%s%s\n", t.seat, t.check.frame,
+							static_cast<unsigned long long>(t.check.value), static_cast<unsigned long long>(mine.value), what.empty() ? "" : ": ", what.c_str());
+						std::fflush(stdout);
+					}
+					foundApart();
+				}
+				else if (!m_asked)
+					std::printf("  multiplayer: player %d has another %s at frame %u, the game core's checksum decides\n", t.seat, what.c_str(), t.check.frame);
+				if (mine.piece && !m_asked && kept != m_pieces.end())
+				{
+					m_asked = true;
+					m_pieceSeat = t.seat;
+					put32(m_pieceOut, t.check.frame);
+					const Bytes packed = kept->piece.packed();
+					m_pieceOut.insert(m_pieceOut.end(), packed.begin(), packed.end());
 				}
 				return true;
 			}
-			return t.frame < m_executed; // (run already, and no check of the host's: nothing to wait for)
+			return t.check.frame < m_executed; // (run already, and no check of the host's: nothing to wait for)
 		});
-		if (m_theirs.size() > 256) // (more than any players can have waiting)
+		if (m_theirs.size() > 1024) // (more than any players can have waiting)
 			m_theirs.clear();
+	}
+
+	void Net::foundApart()
+	{
+		if (!m_apart.exchange(true))
+			m_apartSince = std::chrono::steady_clock::now();
+	}
+
+	bool Net::takeApart()
+	{
+		if (!m_apart)
+			return false;
+		{
+			// (the checksum may tell before the pieces do: a round of those takes some seconds)
+			std::lock_guard lock(m_mutex);
+			if (!m_reported && std::chrono::steady_clock::now() - m_apartSince < std::chrono::seconds(5))
+				return false;
+		}
+		return m_apart.exchange(false);
+	}
+
+	// (not while m_mutex is held: the link may be slow)
+	void Net::sendPiece()
+	{
+		Bytes out;
+		Link* to = nullptr;
+		{
+			std::lock_guard lock(m_mutex);
+			if (m_pieceOut.empty())
+				return;
+			out = std::exchange(m_pieceOut, {});
+			for (auto& link : m_links)
+				if (link->alive && link->seat == m_pieceSeat)
+					to = link.get();
+		}
+		if (to)
+			to->send(kPiece, out);
+	}
+
+	void Net::pieceFromHost(const Bytes& payload)
+	{
+		Cursor c{ payload };
+		const uint32_t frame = c.u32();
+		StatePiece host;
+		if (!c.ok || !host.unpack(Bytes(payload.begin() + 4, payload.end())))
+			return;
+		std::string words;
+		{
+			std::lock_guard lock(m_mutex);
+			const auto kept = std::ranges::find(m_pieces, frame, &Kept::frame);
+			if (kept == m_pieces.end())
+				return;
+			const auto place = [&](const void* from) { return m_place ? m_place(from) : std::string("?"); };
+			words = std::format("turn {}, frame {}: {} is not the same as the host's\nrules {}, mod \"{}\"\n\n", kept->piece.turn, frame,
+				m_pieceName ? m_pieceName(host.index) : std::to_string(host.index), m_rules, m_mod);
+			words += difference(host, kept->piece, place);
+			words += "\nThe last orders:\n";
+			for (const std::string& order : m_orders)
+				words += order + "\n";
+		}
+		words.resize(std::min<size_t>(words.size(), kOrderMax - 1024));
+		writeReport(words, -1);
+		Bytes b;
+		for (const char ch : words)
+			b.push_back(std::byte(ch));
+		m_links.front()->send(kReport, b);
+	}
+
+	void Net::writeReport(const std::string& text, int seat) const
+	{
+		if (m_reportFolder.empty())
+			return;
+		std::error_code ec;
+		std::filesystem::create_directories(m_reportFolder, ec);
+		const std::time_t now = std::time(nullptr);
+		std::tm local{};
+#ifdef _WIN32
+		localtime_s(&local, &now);
+#else
+		localtime_r(&now, &local);
+#endif
+		char when[32];
+		std::strftime(when, sizeof(when), "%Y-%m-%d %H-%M-%S", &local);
+		const auto file = m_reportFolder / std::format("out of sync {}{}.txt", when, seat < 0 ? std::string() : std::format(" player {}", seat));
+		if (std::ofstream out(file, std::ios::binary); out << text)
+			std::printf("  multiplayer: what differs is in %s\n", file.string().c_str());
+		std::fflush(stdout);
+	}
+
+	void Net::checkPiece(uint32_t frame, StatePiece piece, bool strict)
+	{
+		const uint64_t mark = piece.mark();
+		{
+			std::lock_guard lock(m_mutex);
+			m_strict = strict;
+			// (as long as a difference in it can still be found: the host is at most kMaxLead ahead)
+			m_pieces.push_back({ frame, std::move(piece) });
+			while (m_pieces.size() > 2 * kMaxLead / kPieceEvery + 2)
+				m_pieces.pop_front();
+			if (m_host)
+			{
+				m_checksums.push_back({ frame, true, mark });
+				compareChecksums();
+			}
+		}
+		if (m_host)
+			sendPiece();
+		else if (!m_links.empty())
+		{
+			Bytes b;
+			for (const uint32_t v : { frame, 2u, uint32_t(mark), uint32_t(mark >> 32) })
+				put32(b, v);
+			m_links.front()->send(kAck, b);
+		}
 	}
 
 	void Net::executed(uint32_t frame, int checksum)
@@ -1018,19 +1180,27 @@ namespace oc4::host
 			std::lock_guard lock(m_mutex);
 			m_executed = frame + 1;
 			if (m_host && has)
-			{
-				m_checksums.push_back({ frame, checksum });
-				if (m_checksums.size() > 64)
-					m_checksums.erase(m_checksums.begin());
+				m_checksums.push_back({ frame, false, uint32_t(checksum) });
+			if (m_host)
 				compareChecksums();
-			}
+			if (m_checksums.size() > 64)
+				m_checksums.erase(m_checksums.begin(), m_checksums.end() - 64);
 		}
-		if (!m_host && !m_links.empty())
+		if (m_host)
+			sendPiece();
+		else if (!m_links.empty())
 		{
+			// (the check before the frame's own word, which lets the host go on)
 			Bytes b;
-			put32(b, frame);
-			put32(b, uint32_t(checksum));
-			put32(b, has ? 1 : 0);
+			if (has)
+			{
+				for (const uint32_t v : { frame, 1u, uint32_t(checksum), 0u })
+					put32(b, v);
+				m_links.front()->send(kAck, b);
+				b.clear();
+			}
+			for (const uint32_t v : { frame, 0u, 0u, 0u })
+				put32(b, v);
 			m_links.front()->send(kAck, b);
 		}
 	}

@@ -7,7 +7,7 @@ list(SORT core)
 set(all "")
 foreach(file IN LISTS core ITEMS
 		apps/oc4core/FAStar.cpp apps/oc4core/GameSession.cpp apps/oc4core/Net.cpp apps/oc4core/OrderCheck.h
-		apps/oc4core/SaveFile.cpp apps/oc4core/TurnWorker.cpp apps/oc4core/Utility.cpp)
+		apps/oc4core/SaveFile.cpp apps/oc4core/StatePiece.cpp apps/oc4core/TurnWorker.cpp apps/oc4core/Utility.cpp)
 	file(READ "${ROOT}/${file}" text)
 	string(REPLACE "\r" "" text "${text}")
 	string(SHA256 one "${text}")
