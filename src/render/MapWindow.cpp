@@ -1709,8 +1709,20 @@ namespace oc4::render
 		// (the camera glides there, as the game's does: easeZoom each frame)
 		void zoomBy(float notches)
 		{
-			const float from = zoomTo > 0 ? zoomTo : camera.distance;
-			zoomTo = std::clamp(from * std::pow(0.85f, notches), closestZoom(), farthestZoom());
+			// (Seen in the original, CyCamera.GetZoom after each notch, on maps of 150x104 and 84x52:
+			// a notch is 0.043 of the zoom, whose square goes evenly from the closest distance to the
+			// farthest. The camera never rests round where the globe view starts, from 5708 to 6729
+			// with the data's 6400: a notch that would end there ends on its other side.)
+			const float least = closestZoom(), range = std::max(farthestZoom() - least, 1.0f), globe = view->map().globeDistance;
+			const float inner = globe * (5708 / 6400.0f), outer = globe * (6729 / 6400.0f);
+			float d = zoomTo > 0 ? zoomTo : camera.distance;
+			for (float left = std::abs(notches); left > 0; left -= 1)
+			{
+				const float zoom = std::sqrt(std::max(d - least, 0.0f) / range) - std::copysign(std::min(left, 1.0f), notches) * 0.043f;
+				const float to = std::clamp(least + zoom * std::max(zoom, 0.0f) * range, least, least + range);
+				d = to > inner && to < outer + 0.5f && outer < least + range ? (notches < 0 ? outer : inner) : to;
+			}
+			zoomTo = d;
 			zoomEase = 0.08f;
 		}
 
