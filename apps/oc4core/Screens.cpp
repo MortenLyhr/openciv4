@@ -920,6 +920,19 @@ namespace oc4::host
 		}
 	}
 
+	bool plotsTranslated()
+	{
+		try
+		{
+			return py::hasattr(py::module_::import("CvPythonExtensions").attr("CyMap")(), "getViewportXFromMapX");
+		}
+		catch (py::error_already_set& e)
+		{
+			printPythonError(e);
+		}
+		return false;
+	}
+
 	std::pair<int, int> gameCorePlot(std::pair<int, int> window) { return translatePlot(window, "getMapXFromViewportX", "getMapYFromViewportY"); }
 	std::pair<int, int> windowPlot(std::pair<int, int> gameCore) { return translatePlot(gameCore, "getViewportXFromMapX", "getViewportYFromMapY"); }
 

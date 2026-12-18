@@ -30,6 +30,7 @@ namespace oc4::host
 
 	// A plot of the window in the game core's coordinates and back: the same but for a mod's
 	// viewport (AND2's), which only its scripts' CyMap translates (getMapXFromViewportX, ...).
+	bool plotsTranslated(); // (a mod's map has viewports: else both are as given)
 	std::pair<int, int> gameCorePlot(std::pair<int, int> window);
 	std::pair<int, int> windowPlot(std::pair<int, int> gameCore);
 	// An effect's art (CvEffectInfo: its NIF and scale), through the scripts' view of the infos
