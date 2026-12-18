@@ -3,6 +3,8 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -265,5 +267,28 @@ func TestKept(t *testing.T) {
 	os.WriteFile(notesFile(), []byte("{ broken"), 0o600)
 	if state, _ := look(s.mod); state != modNew {
 		t.Error("a broken file:", state)
+	}
+}
+
+// Every kind of message the game knows goes through the door, in the direction its line in Net.cpp says.
+func TestKinds(t *testing.T) {
+	source, err := os.ReadFile("../oc4core/Net.cpp")
+	if err != nil {
+		t.Skip("no Net.cpp here")
+	}
+	kinds := regexp.MustCompile(`(?m)^\t\t\tk[A-Z]\w+ = (\d+), +// (.*)$`).FindAllStringSubmatch(string(source), -1)
+	if len(kinds) != 15 {
+		t.Errorf("%d kinds of message found in Net.cpp, not 15: is each in hostSays or playerSays?", len(kinds))
+	}
+	for _, k := range kinds {
+		n, _ := strconv.Atoi(k[1])
+		either := strings.HasPrefix(k[2], "either way")
+		host := either || strings.HasPrefix(k[2], "the host to")
+		if host != mayPass(true, byte(n), 1) || (either || !host) != mayPass(false, byte(n), 1) {
+			t.Errorf("kind %d (%s)", n, k[2])
+		}
+	}
+	if mayPass(true, 16, 1) || mayPass(false, 16, 1) || mayPass(false, 2, 1) || mayPass(true, 3, 1) {
+		t.Error("too much goes through")
 	}
 }

@@ -11,7 +11,8 @@
 # OC4_PLAY_SPOIL_EVERY  <checks>: ... and again after so many checks, until OC4_PLAY_BREAK_TO
 # OC4_PLAY_BREAK_TO  ... until this turn only (whether the game mends itself)
 # OC4_PLAY_IDLE   a turn: from it on this copy orders nothing, so its turn never ends
-# OC4_PLAY_ANSWER  continue: ... to the question about a player who is gone, after a second
+# OC4_PLAY_ANSWER  vote: ... when a player is gone, for the AI to play on for them, after a second
+# OC4_PLAY_CHAT   1: this copy says which turn it is, once a turn, and notes what it hears in OC4_PLAY_LOG2
 # OC4_PLAY_CITY   1: the city screen of the first city is kept open
 # OC4_PLAY_FACTS  a file for what the game is at each check: every player's gold, power, research,
 #                 cities and units. (The game's own checksum looks at one of four parts at each
@@ -296,8 +297,11 @@ def _answer(choice):
 	def wait():
 		while 1:
 			time.sleep(1)
-			if oc4net._state["kind"] == "gone":
-				oc4net._state["choice"] = choice
+			if choice == "vote" and oc4net._state["kind"] == "board":
+				gone = [r[0] for r in oc4net._rows() if r[0] not in oc4net._state["voted"]]
+				if gone:
+					oc4net._state["choice"] = "vote:%d" % gone[0]
+					oc4net._state["voted"] = oc4net._state["voted"] + gone[:1]
 	t = threading.Thread(target=wait)
 	t.setDaemon(True)
 	t.start()
@@ -340,8 +344,9 @@ def _play():
 		_facts(gc, game)
 	hard = os.environ.get("OC4_PLAY_HARD") == "1"
 	humans = [p for p in range(gc.getMAX_CIV_PLAYERS()) if gc.getPlayer(p).isHuman()]
-	if hard and st.get("arena") != turn:
-		st["arena"] = turn
+	# (noted in the game itself: a program that comes into the running game must not do it once more)
+	if hard and CyMap().plot(0, 0).getScriptData() != "arena %d" % turn:
+		CyMap().plot(0, 0).setScriptData("arena %d" % turn)
 		_arena(gc, game, humans)
 	if os.environ.get("OC4_PLAY_RANKS") == "1" and me != humans[0]:
 		stale = []
@@ -352,6 +357,17 @@ def _play():
 			f.close()
 	if os.environ.get("OC4_PLAY_CHOP") == "1" and "chop" not in st:
 		st["chop"] = _foresters(gc, humans)
+	if os.environ.get("OC4_PLAY_CHAT"):
+		import oc4host
+		if st.get("said") != turn:
+			st["said"] = turn
+			oc4host.turnlog_chat(ChatTargetTypes.CHATTARGET_ALL, u"turn %d of player %d \xe6\xf8" % (turn, me))
+		heard = len([m for m in oc4host.turnlog_messages() if m[4] == int(InterfaceMessageTypes.MESSAGE_TYPE_CHAT) and m[6] != me])
+		if heard != st.get("heard") and os.environ.get("OC4_PLAY_LOG2"):
+			st["heard"] = heard
+			f = open(os.environ["OC4_PLAY_LOG2"], "a")
+			f.write("heard %d\n" % heard)
+			f.close()
 	if os.environ.get("OC4_PLAY_ANSWER") and "answer" not in st:
 		st["answer"] = True
 		_answer(os.environ["OC4_PLAY_ANSWER"])

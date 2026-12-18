@@ -719,13 +719,24 @@ namespace oc4::host
 			setInterfaceTime(false);
 			net.setInFrame(true);
 			const bool healing = Net::isHeal(frame);
-			for (const auto& command : frame.commands)
-				if (command.empty() || command[0] != Net::kHealOrder)
-					m_utility.runCommand(command);
-			m_utility.pumpMessages();
-			GC.getGame().update();
+			const std::vector<int> back = Net::seatsBack(frame);
+			// (a player who comes back into the game has another, older one: only the host's state counts there)
+			if (!frame.stateOnly)
+			{
+				for (const int seat : back)
+					if (seat >= 0 && seat < maxCivPlayers())
+					{
+						GC.getInitCore().setSlotStatus(static_cast<PlayerTypes>(seat), SS_TAKEN);
+						player(seat).updateHuman();
+					}
+				for (const auto& command : frame.commands)
+					if (command.empty() || command[0] != Net::kHealOrder)
+						m_utility.runCommand(command);
+				m_utility.pumpMessages();
+				GC.getGame().update();
+			}
 			if (healing)
-				heal(frame.number);
+				heal(frame.number, back);
 			net.setInFrame(false);
 			if (m_broken)
 				return;
@@ -837,7 +848,7 @@ namespace oc4::host
 	// After a frame with Command::Heal, in every game: the host's whole state, the bytes a save has,
 	// put in place of this game's while it is played. In the host's too: then what a save does not
 	// keep is alike as well. What is each player's own stays (takeGame).
-	void GameSession::heal(uint32_t frame)
+	void GameSession::heal(uint32_t frame, const std::vector<int>& back)
 	{
 		Net& net = Net::get();
 		const auto begin = std::chrono::steady_clock::now();
@@ -853,7 +864,7 @@ namespace oc4::host
 				net.sendState(frame, state);
 			}
 			else
-				state = net.takeState();
+				state = net.takeState(frame);
 			takeGame(state);
 		}
 		catch (const std::exception& e)
@@ -871,8 +882,13 @@ namespace oc4::host
 		net.healed(frame);
 		const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
 		std::lock_guard lock(m_healedMutex);
-		m_healed = { m_healed.times + 1, GC.getGame().getGameTurn(), seconds };
-		std::printf("  multiplayer: healed at frame %u, turn %d, in %.2f s (%zu bytes)\n", frame, m_healed.turn, seconds, state.size());
+		m_healed.turn = GC.getGame().getGameTurn();
+		m_healed.seconds = seconds;
+		if (back.empty())
+			++m_healed.times;
+		m_healed.back.insert(m_healed.back.end(), back.begin(), back.end());
+		std::printf("  multiplayer: %s at frame %u, turn %d, in %.2f s (%zu bytes)\n", back.empty() ? "healed" : "players back, all alike", frame,
+			m_healed.turn, seconds, state.size());
 		std::fflush(stdout);
 	}
 
@@ -1002,6 +1018,11 @@ namespace oc4::host
 	void GameSession::endAutoPlay()
 	{
 		std::printf("  (%lld game updates, %.2fs CPU)\n", m_autoPlay.updates, threadCpuSeconds() - m_autoPlay.cpuStart);
+	}
+
+	std::vector<std::byte> GameSession::stateBytes()
+	{
+		return makeSave().bytes();
 	}
 
 	void GameSession::saveGame(const std::filesystem::path& path)

@@ -1,0 +1,56 @@
+// The countdowns and votes for players who dropped out (LostPlayers.h).
+#undef NDEBUG
+#include "LostPlayers.h"
+#include <cassert>
+#include <cstdio>
+
+using oc4::host::LostPlayers;
+using namespace std::chrono_literals;
+
+int main()
+{
+	const LostPlayers::Time t{};
+	using Seats = std::vector<int>;
+
+	// Half is enough: one of two, two of three, two of four.
+	assert(LostPlayers::needed(1, 50) == 1 && LostPlayers::needed(2, 50) == 1 && LostPlayers::needed(3, 50) == 2 && LostPlayers::needed(4, 50) == 2);
+	assert(LostPlayers::needed(4, 100) == 4 && LostPlayers::needed(5, 1) == 1 && LostPlayers::needed(3, 67) == 3 && LostPlayers::needed(0, 50) == 1);
+
+	// Each has a time of their own.
+	LostPlayers a({ 5, 50 });
+	a.lost(1, t);
+	a.lost(2, t + 60s);
+	assert(a.board(t + 60s, { 0, 3 }, 4s) == std::vector<LostPlayers::Row>({ { 1, false, 240, 0 } }));
+	assert(a.board(t + 70s, { 0, 3 }, 4s).size() == 2);
+	assert(a.takeDue(t + 299s, { 0, 3 }).empty());
+	assert(a.takeDue(t + 300s, { 0, 3 }) == Seats{ 1 });
+	assert(!a.empty() && a.has(2) && !a.has(1));
+	a.back(2);
+	assert(a.empty() && a.takeDue(t + 999s, { 0, 3 }).empty());
+
+	// Never by itself, then by votes. Nobody votes twice, for themselves, or after leaving.
+	LostPlayers b({ 0, 50 });
+	b.lost(1, t);
+	assert(b.takeDue(t + 24h, { 0, 2, 3 }).empty() && b.board(t + 24h, { 0, 2, 3 }, 4s)[0].seconds == -1);
+	b.vote(1, 1);
+	b.vote(2, 1);
+	b.vote(2, 1);
+	b.vote(2, 5); // (not lost)
+	assert(b.board(t + 9s, { 0, 2, 3 }, 4s)[0].votes == 1);
+	assert(b.takeDue(t + 9s, { 0, 2, 3 }).empty());
+	b.lost(2, t + 10s);
+	assert(b.board(t + 10s, { 0, 3 }, 4s)[0].votes == 0 && b.takeDue(t + 10s, { 0, 3 }).empty());
+	b.vote(3, 1);
+	assert(b.takeDue(t + 11s, { 0, 3 }) == Seats{ 1 } && b.has(2));
+
+	// Back and loading: two minutes at least, but once only; gone again, the time runs on.
+	LostPlayers c({ 1, 50 });
+	c.lost(1, t);
+	c.loading(1, t + 50s);
+	assert(c.board(t + 50s, { 0 }, 4s)[0].loading && c.board(t + 50s, { 0 }, 4s)[0].seconds == 120);
+	c.lost(1, t + 60s);
+	assert(!c.board(t + 60s, { 0 }, 4s)[0].loading && c.board(t + 60s, { 0 }, 4s)[0].seconds == 110);
+	c.loading(1, t + 100s);
+	assert(c.takeDue(t + 169s, { 0 }).empty() && c.takeDue(t + 170s, { 0 }) == Seats{ 1 });
+	std::puts("ok");
+}

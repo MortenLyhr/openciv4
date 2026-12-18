@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -158,12 +159,15 @@ type cutter struct {
 	left     uint32
 }
 
-// (the kinds of Net.cpp)
+// (the kinds of Net.cpp, by who says them: TestKinds looks that none is missing)
+var hostSays = []byte{2, 4, 6, 7, 8, 9, 11, 13, 15}
+var playerSays = []byte{1, 3, 5, 6, 10, 12, 14, 15}
+
 func mayPass(fromHost bool, kind byte, size uint32) bool {
 	if fromHost {
-		return size > 0 && size <= 256<<20 && (kind == 2 || kind == 4 || kind == 6 || kind == 7 || kind == 8)
+		return size > 0 && size <= 256<<20 && bytes.IndexByte(hostSays, kind) >= 0
 	}
-	return size > 0 && size <= 64<<10 && (kind == 1 || kind == 3 || kind == 5 || kind == 6)
+	return size > 0 && size <= 64<<10 && bytes.IndexByte(playerSays, kind) >= 0
 }
 
 func (c *cutter) pass(b []byte) bool {

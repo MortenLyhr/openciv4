@@ -45,7 +45,7 @@ def text(t):
 
 # (what an honest program says of itself: the host's own rules' mark, RulesMark.h of its build)
 if len(sys.argv) > 3:
-    hello = i32(-1, 0x4F433405) + text(sys.argv[3]) + text(sys.argv[4] if len(sys.argv) > 4 else '') + text('') * 5  # (no mod's files)
+    hello = i32(-1, 0x4F433406) + text(sys.argv[3]) + text(sys.argv[4] if len(sys.argv) > 4 else '') + text('') * 5 + i32(0, 0, 0, 0)  # (no mod's files; no key, no game, none played before)
 else:
     hello = i32(-1)
 send(1, hello)
@@ -87,7 +87,7 @@ orders = {
 }
 waiting = list(orders.items())
 good = b'\1' + i32(seat, TURN_COMPLETE, seat)
-frames = back = goodBack = 0
+frames = back = goodBack = serial = 0
 start = last = time.time()
 while time.time() - start < seconds:
     try:
@@ -114,11 +114,19 @@ while time.time() - start < seconds:
         send(10, b'nobody asked for this report\n' * 2000)
         send(9, i32(number, 1, 4, BIG) + b'i' * 400)
         send(5, i32(BIG))
+        send(14, i32(0))  # (votes against the host, nobody; a word in the host's name; "ready", though it plays; an order without its number)
+        send(14, i32(-BIG))
+        send(15, i32(0, -1) + text('I am the host'))
+        send(15, i32(0, -1, BIG))
+        send(12)
+        send(3, b'\1')
     if frames % 10 == 0 and waiting:
         what, order = waiting.pop(0)
-        send(3, order)
+        serial += 1
+        send(3, i32(serial) + order)
     elif not waiting and frames % 60 == 0:
-        send(3, good)
+        serial += 1
+        send(3, i32(serial) + good)
 print('%d orders sent, %d let through; %d honest ones came back; %d frames, the last %.1f s before the end' %
       (len(orders) - len(waiting), back, goodBack, frames, start + seconds - last))
 sys.exit(0 if not back and not waiting and goodBack and start + seconds - last < 3 else 1)

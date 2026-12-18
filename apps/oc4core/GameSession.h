@@ -60,6 +60,8 @@ namespace oc4::host
 
 		// .CivBeyondSwordSave files, compatible with the original engine's (see SaveFile.h).
 		void saveGame(const std::filesystem::path& path);
+		// The game as a save has it, for a player who comes into it (nothing is saved here: no OnPreSave).
+		std::vector<std::byte> stateBytes();
 		// A multiplayer game, after every player loaded the same save: the human seats (the rest
 		// AI players), simultaneous turns, this game's own seat.
 		void setupMultiplayer(const std::vector<int>& humans, int seat);
@@ -69,6 +71,7 @@ namespace oc4::host
 		{
 			int times = 0, turn = 0;
 			double seconds = 0;
+			std::vector<int> back; // (the seats of players who came back into the game, for which all took the state too)
 		};
 		Healed healed() const
 		{
@@ -105,7 +108,7 @@ namespace oc4::host
 		void readInitCore(const SaveFile& save);
 		SaveFile makeSave();
 		void readGame(const SaveFile& save, const std::string& name);
-		void heal(uint32_t frame);
+		void heal(uint32_t frame, const std::vector<int>& back);
 		void takeGame(const std::vector<std::byte>& state);
 		void seedScripts();
 

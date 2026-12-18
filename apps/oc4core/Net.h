@@ -41,6 +41,14 @@ namespace oc4::host
 		{
 			uint32_t number = 0;
 			std::vector<Bytes> commands;
+			bool stateOnly = false; // (a player back in the game: its first frame brings the host's whole state, with the orders run)
+		};
+
+		// For how long a player whose link broke is awaited, and the votes that end it sooner
+		// (LostPlayers::Rules): the host's, told to all.
+		struct Patience
+		{
+			int minutes = 5, percent = 50;
 		};
 
 		// What a player who joins gets: the seat, the human seats, the game.
@@ -50,12 +58,16 @@ namespace oc4::host
 			std::vector<int> humans;
 			Bytes save;
 			std::map<std::string, bool> options; // the host's mod options that bear on the game (setOptions)
+			uint64_t key = 0;     // this player's own, to get the seat again whoever else asks for it
+			bool running = false; // the game is being played: the player comes (back) into it
+			Patience patience;
 		};
 
 		// What the host tells the players of the game itself, outside the frames.
 		enum class Notice : uint32_t
 		{
-			Waiting = 1, // the game stands still: these seats' players are gone, and awaited
+			Waiting = 1, // players are gone and awaited: the votes needed, then of each the seat, 1 when it is back and loads
+						 // the game, the seconds left (-1: no end) and its votes; nobody (any more): nothing, the game goes on
 			Retired = 2, // these seats are the AI's from now on, the game goes on
 			HostQuit = 3, // the host saved the game and ended it
 			Rehost = 4,  // the host starts the game again from a save: join it again
@@ -69,6 +81,14 @@ namespace oc4::host
 		};
 
 		static Net& get();
+
+		// The games this player has been in (the map's seed, the seat), the latest first: a host gives the same
+		// seat again. And the host's own game, to find it by.
+		using Seats = std::vector<std::pair<uint32_t, int>>;
+		void setKnownSeats(Seats seats) { m_knownSeats = std::move(seats); }
+		void setGame(uint32_t mapSeed) { m_mapSeed = mapSeed; }
+		void setPatience(Patience patience) { m_patience = patience; }
+		Patience patience() const { return m_patience; }
 
 		// What both sides must have alike: the rules (tools/rules-mark.cmake) and the mod, whole
 		// (mods/ModMark.h: read as the game starts, for the files may be replaced while it runs). A
@@ -102,9 +122,9 @@ namespace oc4::host
 		void acceptPlayers(int count, const std::function<bool(int)>& waiting = {});
 		void welcome(const std::vector<int>& seats, const std::vector<int>& humans, const Bytes& save);
 		// A player who joins: the host's address ("name:port") and the seat it had in this game
-		// before, if any (it gets it again when it is free), then the host's answer (blocking;
+		// before, if any, with the key it got for it (it gets it again when it is free), then the host's answer (blocking;
 		// "multiplayer: rehost" thrown when the host starts the game again instead: join again).
-		void join(const std::string& address, int wantedSeat = -1);
+		void join(const std::string& address, int wantedSeat = -1, uint64_t key = 0);
 		Welcome awaitWelcome();
 		// The host: what each player's orders are checked with before they go into a frame: why one
 		// may not ("" it may), by the seat whose link it came over. (Set before start(); called on
@@ -145,7 +165,7 @@ namespace oc4::host
 		bool healing() const { return m_healing; }
 		static bool isHeal(const Frame& frame);
 		void sendState(uint32_t frame, const Bytes& state);
-		Bytes takeState();
+		Bytes takeState(uint32_t frame);
 		void healed(uint32_t frame);
 		void checkPiece(uint32_t frame, StatePiece piece, bool strict);
 		void setReportFolder(std::filesystem::path folder) { m_reportFolder = std::move(folder); }
@@ -165,8 +185,38 @@ namespace oc4::host
 		// The host: no frames while paused (every game stands still, the links kept alive).
 		void setPaused(bool paused) { m_paused = paused; }
 		bool paused() const { return m_paused; }
-		// The host, while a player is awaited: true once a player has come to the port again.
-		bool pollReturning();
+		// The host, while the game is played: a player who came to the port, and the seat it gets: its own
+		// again, else one whose player is gone (nobody else is let in). One that has no game gets it from
+		// welcomeBack, loads it, and is ready then (takeReady); one whose link only broke is ready at once.
+		struct Came
+		{
+			int seat = -1;
+			bool needsGame = false;
+		};
+		std::optional<Came> pollReturning();
+		void welcomeBack(int seat, const std::vector<int>& humans, Bytes save);
+		std::vector<int> takeReady();
+		// Into the game again: a frame's order that all games take the host's state, the returned ones' first frame,
+		// and that these seats are people's (again).
+		void letIn(const std::vector<int>& seats);
+		// These seats are the AI's: what their players may still send is no longer theirs to order.
+		void retire(const std::vector<int>& seats);
+		static std::vector<int> seatsBack(const Frame& frame); // (... who come back with it)
+		// The seats whose players are there, the host's own not among them; the votes they sent (from, for the AI to play which).
+		std::vector<int> present() const;
+		std::vector<std::pair<int, int>> takeVotes();
+		void vote(int seat);
+		// A player: the link to the host is broken. It is made again by itself, as long as this is so; `hopeless`: no more.
+		bool away() const { return m_away; }
+		bool hopeless() const { return m_hopeless; }
+		// What a player says to others, also while the game stands still: to the host, which gives it to all.
+		struct Said
+		{
+			int from = -1, target = -1;
+			std::string text; // (UTF-8)
+		};
+		void say(Said said);
+		std::vector<Said> takeSaid();
 		// The host: tells every player; a player: what the host told, oldest first.
 		void notify(Notice what, const std::vector<int>& seats = {});
 		// The host: true when a player's game was found to be another than its own since last asked.
@@ -179,7 +229,11 @@ namespace oc4::host
 	private:
 		struct Link;
 		Net() = default;
+		uintptr_t reach(const std::string& address, int tries);
+		Bytes hello(int wantedSeat) const;
 		void greet(uintptr_t socket, int wantedSeat);
+		void linkAgain();
+		std::vector<Link*> links() const;
 		void readLoop(Link& link);
 		std::unique_ptr<Link> knock();           // the host: the next player who said who they are, if one has
 		std::string refusal(const Bytes& hello) const;
@@ -209,7 +263,7 @@ namespace oc4::host
 		std::map<std::string, bool> m_options;
 		std::string m_refused;                   // a player's: why the host refused it
 		std::atomic<bool> m_apart = false, m_healing = false;
-		std::optional<std::pair<uint32_t, Bytes>> m_state; // a player's: the host's, by the frame it is of
+		std::map<uint32_t, Bytes> m_states;      // a player's: the host's, by the frame it is of
 		uint32_t m_healedFrame = 0;              // the host's: checks of earlier frames no longer count
 		std::vector<std::unique_ptr<Link>> m_gone;  // the host's: players who left before the game began
 		std::thread m_producer;
@@ -218,6 +272,25 @@ namespace oc4::host
 		std::atomic<bool> m_cancelJoin = false;
 		std::atomic<bool> m_paused = false;
 		std::deque<Told> m_notices;              // a player's: what the host told, not taken yet
+		Seats m_knownSeats;
+		uint32_t m_mapSeed = 0;
+		Patience m_patience;
+		std::string m_address;                   // a player's: the host's
+		int m_seat = -1;                         // ... its own, and the key it has for it
+		uint64_t m_key = 0;
+		std::atomic<bool> m_away = false, m_hopeless = false;
+		bool m_stateFirst = false;               // a player's: nothing is run before the host's state has come
+		uint32_t m_serial = 0;                   // a player's: its orders counted, and the last ones kept for a link made again
+		std::deque<std::pair<uint32_t, Bytes>> m_sent;
+		struct Seat
+		{
+			uint64_t key = 0;
+			uint32_t serial = 0;                 // the last order had from there (kNoOrders: the AI's, none is taken)
+		};
+		std::map<int, Seat> m_seats;             // the host's: the other players'
+		std::vector<int> m_ready, m_letIn;
+		std::vector<std::pair<int, int>> m_votes;
+		std::vector<Said> m_said;
 		bool m_rehost = false;                   // a player's: told to join again while it waited for the welcome
 
 		mutable std::mutex m_mutex;
