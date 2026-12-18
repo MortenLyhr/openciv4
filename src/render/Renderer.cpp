@@ -352,6 +352,8 @@ float4 PSMain(PSIn i, bool front : SV_IsFrontFace) : SV_Target
 		c.a = 1;
 	}
 	c *= base;
+	if (flags & 67108864) // (a model's glow map, without a shader)
+		c.rgb += leaderNormals.Sample(baseSampler, uvXform(baseUv, i.uv)).rgb;
 	if (flags & 262144)
 	{
 		// A unit's gloss shader (TCiv4SkinningGloss, TCiv4MechShaderGloss): the environment map
@@ -1344,6 +1346,9 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 					mesh.envSphere = true;
 				}
 			}
+			if (!item.material.glowTexture.empty() && !mesh.leader[1])
+				if (const GpuImage* glow = texture(assets, modelLocation, item.material.glowTexture, &stats))
+					mesh.leader[1] = glow, mesh.glow = true;
 			stats.drawItems++;
 			stats.vertices += item.vertices.size();
 			stats.triangles += item.indices.size() / 3;
@@ -1416,7 +1421,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		oc.flags = (mesh.texture ? 1u : 0u) | (m.alphaTest ? 2u : 0u) | (clothFlag ? 0u : (m.vertexColorMode & 3u) << 2) | (m.lightingMode && !clothFlag ? 16u : 0u) |
 			(mesh.decal ? 32u : 0u) | (m.baseIsTeamColor ? 64u : 0u) | (mesh.skinned ? 128u : 0u) | (onGround ? 256u : 0u) |
 			(m_inView && m_viewOnNothing && !m.alphaBlend ? 1024u : 0u) | (leaderShaded ? 2048u : 0u) | (unitLight || animalLight ? 16384u : 0u) | (clothFlag || m.decalMultiplies ? 4096u : 0u) | (alphaTwice ? 8192u : 0u) |
-			(m_fixedLit && !leaderShaded && !animalLight ? 32768u : 0u) | (mesh.envGloss ? 262144u : 0u) | (mesh.envSphere ? 1048576u : 0u) |
+			(m_fixedLit && !leaderShaded && !animalLight ? 32768u : 0u) | (mesh.envGloss ? 262144u : 0u) | (mesh.envSphere ? 1048576u : 0u) | (mesh.glow ? 67108864u : 0u) |
 			((unitLight || m_inView) && (m.shaderName.starts_with("TCiv4MechShader") || (unitLight == 2 && m.shaderName.empty())) ? 524288u : 0u) | (m.mechTeamColor && mesh.texture ? 65536u : 0u) | (m.mechUnlit && mesh.texture ? 131072u : 0u) |
 			(mesh.decal && (mesh.decal == mesh.texture || m.decalIsLayer) && m.alphaBlend ? 16777216u : 0u);
 		oc.alphaFunc = static_cast<uint32_t>(m.alphaFunc);
@@ -1442,7 +1447,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		}
 		if (SDL_GPUGraphicsPipeline* p = modelPipeline(m); p != m_bound)
 			SDL_BindGPUGraphicsPipeline(m_pass, m_bound = p);
-		bindModelTextures(mesh.texture, mesh.decal, m, mesh.leader[0] ? mesh.leader : nullptr, onGround);
+		bindModelTextures(mesh.texture, mesh.decal, m, mesh.leader[0] || mesh.glow ? mesh.leader : nullptr, onGround);
 		const SDL_GPUBufferBinding vb{ mesh.vb->buffer, 0 }, ib{ mesh.ib->buffer, 0 };
 		SDL_BindGPUVertexBuffers(m_pass, 0, &vb, 1);
 		SDL_BindGPUIndexBuffer(m_pass, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);

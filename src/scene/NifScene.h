@@ -100,6 +100,9 @@ namespace oc4::scene
 		bool glossUvOwn = false;
 		float glossUv[2][3] = { { 1, 0, 0 }, { 0, 1, 0 } };
 		bool mechUnlit = false; // TCiv4MechNonShader: fixed-function stages that never take the lighting
+		// A glow map on a mesh without a shader: light of its own, added to the coloured base map (the
+		// gems' own picture again).
+		std::string glowTexture;
 		std::string decalTexture;
 		UvTransform decalUv;
 		TexClamp decalClamp = TexClamp::WrapWrap;
