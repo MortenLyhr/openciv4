@@ -382,7 +382,7 @@ float4 PSMain(PSIn i, bool front : SV_IsFrontFace) : SV_Target
 		discard;
 	c.rgb *= fogAt((flags & 33554432) ? fogPoint.xy : i.world.xy) * distanceFog(i.world);
 	if (flags & 1024)
-		c.a = 1; // (opaque on a picture on nothing: its texture's alpha is no coverage)
+		c.a = 1; // (opaque in a picture: its texture's alpha is no coverage, or the page showed through the vine's trunk)
 	if (flags & 8192)
 		c = float4(c.rgb * c.a, c.a * c.a); // (blended by its alpha squared: colour times alpha cubed)
 	return c;
@@ -1459,7 +1459,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		const bool animalLight = m.shaderName == "TCiv4SkinningNoTColorFOW" || (m_inView && (m.shaderName.starts_with("TCiv4Skinning") || m.shaderName.starts_with("TCiv4MechShader")));
 		oc.flags = (mesh.texture ? 1u : 0u) | (m.alphaTest ? 2u : 0u) | (clothFlag ? 0u : (m.vertexColorMode & 3u) << 2) | (m.lightingMode && !clothFlag ? 16u : 0u) |
 			(mesh.decal ? 32u : 0u) | (m.baseIsTeamColor ? 64u : 0u) | (mesh.skinned ? 128u : 0u) | (onGround ? 256u : 0u) |
-			(m_inView && m_viewOnNothing && !m.alphaBlend ? 1024u : 0u) | (leaderShaded ? 2048u : 0u) | (unitLight || animalLight ? 16384u : 0u) | (clothFlag || m.decalMultiplies ? 4096u : 0u) | (alphaTwice ? 8192u : 0u) |
+			(m_inView && !m.alphaBlend ? 1024u : 0u) | (leaderShaded ? 2048u : 0u) | (unitLight || animalLight ? 16384u : 0u) | (clothFlag || m.decalMultiplies ? 4096u : 0u) | (alphaTwice ? 8192u : 0u) |
 			(m_fixedLit && !leaderShaded && !animalLight ? 32768u : 0u) | (mesh.envGloss ? 262144u : 0u) | (mesh.envSphere ? 1048576u : 0u) | (mesh.glow ? 67108864u : 0u) |
 			((unitLight || m_inView) && (m.shaderName.starts_with("TCiv4MechShader") || (unitLight == 2 && m.shaderName.empty())) ? 524288u : 0u) | (m.mechTeamColor && mesh.texture ? 65536u : 0u) | (m.mechUnlit && mesh.texture ? 131072u : 0u) |
 			(mesh.decal && (mesh.decal == mesh.texture || m.decalIsLayer) && m.alphaBlend ? 16777216u : 0u);
@@ -1962,7 +1962,6 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		m_deferredWorlds.clear();
 		m_deferredMaterials.clear();
 		m_particleDraws.clear();
-		m_viewOnNothing = clearAlpha < 1;
 		m_viewAlphaTwice = alphaTwice;
 		m_target = { t.color->texture, t.depth->texture, width, height };
 		m_clearColor = m_clearDepth = true;
