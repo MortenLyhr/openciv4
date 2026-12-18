@@ -59,6 +59,10 @@ def _scales():
 # CivilizationIV.ini's settings the original's options screen has not, on the OpenCiv4 tab with
 # the ini's defaults: NoTechSplash, NoEventMessages, AutoSaveInterval, MaxAutoSaves (and
 # openciv4's own autosaves), FIELD_OF_VIEW (0: GlobalDefines.xml's), SetMaxFrameRate (0: none).
+# And its Language, which the options' Game tab chooses: English 0, French 1, German 2, Italian 3,
+# Spanish 4 (the ini's own comment). The texts are read once, at the start, in that language.
+_LANGUAGE_CONTROL = 'LanguagesDropdownBox' # (CvOptionsScreen.py's)
+_LANGUAGE_NOTE = u'The new language shows the next time OpenCiv4 starts.' # (beside the list once chosen)
 _INI_FLAGS = ('noTechSplash', 'noEventMessages', 'openciv4AutoSaves')
 _INI_NUMBERS = (('autoSaveInterval', 4), ('autoSavesKept', 5), ('fieldOfView', 0), ('maxFrameRate', 0))
 
@@ -77,6 +81,7 @@ def _fresh():
 		'wasdPan': False, 'autoEndTurn': False, 'edgeScroll': True, 'cityOneClick': False, 'keepAttacker': False, 'quickEnemyMoves': False,
 		'macKeys': sys.platform == 'darwin', # (the option Mac keys: on by default on macOS)
 		'grid': False, 'map': False, 'yields': False, 'scores': True,
+		'language': 0,
 	}
 	for k in _INI_FLAGS:
 		fresh[k] = False
@@ -161,7 +166,7 @@ _DEFAULTS_ON = (0, 1, 2)
 # the minimap's toggles). profile.ini keeps the rest, the same whichever profile is loaded:
 # UserProfile=<name> and OpenCiv4's own options (the keys in _GLOBAL; the ini's settings too). A
 # profile.ini from before (every option in it) is the profile "openciv4"'s first file.
-_GLOBAL = ('UserProfile', 'wasdPan', 'autoEndTurn', 'edgeScroll', 'cityOneClick', 'keepAttacker', 'quickEnemyMoves', 'macKeys') + _INI_FLAGS + tuple(k for k, v in _INI_NUMBERS)
+_GLOBAL = ('UserProfile', 'wasdPan', 'autoEndTurn', 'edgeScroll', 'cityOneClick', 'keepAttacker', 'quickEnemyMoves', 'macKeys', 'language') + _INI_FLAGS + tuple(k for k, v in _INI_NUMBERS)
 _DEFAULT_NAME = 'openciv4'
 _BAD = '\\/:*?"<>|'
 
@@ -265,7 +270,7 @@ def _read(path, which, others=False):
 					_profile[parts[0]] = value
 				elif parts[0] in _INI_FLAGS:
 					_profile[parts[0]] = value == '1'
-				elif parts[0] in dict(_INI_NUMBERS):
+				elif parts[0] == 'language' or parts[0] in dict(_INI_NUMBERS):
 					_profile[parts[0]] = max(0, int(value))
 			except (ValueError, IndexError):
 				pass
@@ -326,7 +331,7 @@ def _lines():
 			lines.append('%s.%d=%d' % (kind, i, 1 if on else 0))
 	for key in _INI_FLAGS:
 		lines.append('%s=%d' % (key, 1 if _profile[key] else 0))
-	for key, default in _INI_NUMBERS:
+	for key in ('language',) + tuple(k for k, v in _INI_NUMBERS):
 		lines.append('%s=%d' % (key, _profile[key]))
 	return lines
 
@@ -1941,6 +1946,19 @@ def _noRestart(bForceShowing=False):
 	pass
 
 
+def _languageNote():
+	"""Beside the list of languages, while the one chosen is not the one the texts are in."""
+	ctrl = _state['ctrl']
+	box = ctrl._byName.get('LangHBox') if ctrl is not None else None
+	if box is None:
+		return
+	note = ctrl._byName.get('Oc4LanguageNote')
+	if note is None:
+		ctrl.attachLabel('LangHBox', 'Oc4LanguageNote', u'')
+		note = ctrl._byName['Oc4LanguageNote']
+	note.text = _LANGUAGE_NOTE if _profile['language'] != _startLanguage else u''
+
+
 def _call(n, args):
 	if not n.callback:
 		return
@@ -1954,6 +1972,9 @@ def _call(n, args):
 	except Exception:
 		import traceback
 		traceback.print_exc()
+	if n.name == _LANGUAGE_CONTROL:
+		_profile['language'] = max(0, int(args[0]))
+		_languageNote()
 	# (every choice kept at once, as the original writes its profile: a player option too)
 	_syncPlayerOptions()
 	_save()
@@ -2082,6 +2103,11 @@ oc4screens.beforeDisplay.append(relayout)
 if isinstance(getattr(oc4screens, 'editTyped', None), list): # (a test's stand-in may not have it)
 	oc4screens.editTyped.append(_editTyped)
 _load()
+_startLanguage = _profile['language'] # (the texts' until the program ends)
+try:
+	oc4host.set_language(_profile['language']) # (before the game core reads its texts)
+except Exception:
+	pass
 _applyVolumes()
 _applyGraphics()
 _applyToggles()

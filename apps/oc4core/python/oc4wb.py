@@ -489,7 +489,7 @@ def _draw():
 		_window(screen, wx, wy, width, height, _TITLE_H, _text(_TITLES.get(ctrl.kind, '')), 4, -1)
 		_drags(screen, ctrl.kind, (wx, wy, width, height), _TITLE_H, None if folded else (_LEAST_W, _LEAST_H), _resizePalette)
 		# (the title bar's button that folds the window up to the bar: the theme's glyph, 15 x 16,
-		# as in Wine. What it does is from its names there, Collapse and Expand; not tried in Wine.)
+		# as in Wine. Folded, only the title bar stays: seen on Windows.)
 		_glyph(screen, 'OC4WBFold', ('fold', ctrl), 'CollapseRestoreButton' if folded else 'CollapseButton', wx + width - 19, wy + 2)
 		if folded:
 			tabs, scroll, items = [], False, []

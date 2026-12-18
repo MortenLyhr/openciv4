@@ -3,7 +3,21 @@ release workflow from commit {COMMIT}. It is temporary: it comes down once the o
 publishes builds for these systems. Report problems with it at https://github.com/{REPO}/issues,
 not upstream.
 
-**New since beta.9.**
+**New since beta.10.**
+
+- The game in your language: the Language list in the options (Game tab) works now, for English, French,
+  German, Italian and Spanish. The new language shows the next time OpenCiv4 starts. Before, the list did
+  nothing and the game was always in English. BUG and BULL have all five languages; another mod may lack
+  some. OpenCiv4's own additions, such as the Mac keys tab, are in English only.
+- A message's picture shows on the map where it happened, as in the original.
+- The mouse wheel zooms by the original's steps. Page Up and Page Down zoom too.
+- The ground up close is as smooth as in the original, and the shine on metals and gems turns.
+- Smaller things: smokestacks smoke for as long as in the original, long pull-down lists show eight rows
+  and scroll, and the Civilopedia's vine and offshore platform.
+
+The rules and saves are as in beta.10, and so is BULL's code. In a network game everyone needs the same beta.
+
+**New in beta.10.**
 
 - Windows: a loaded game's map is built much faster, and the stop right after it is shorter. On our test PC
   a huge map at turn 320 took 1.5 s instead of 7.2.
@@ -16,8 +30,6 @@ not upstream.
 - The ground, units and buildings are drawn about as soft as in the original; they were too sharp.
 - The Civilopedia shows a unit type in your era's and people's own art, and its light on animals and
   units, its sea and coasts are closer to the original.
-
-The rules and saves are as in beta.9. In a network game everyone needs the same beta, and the same BULL.
 
 **New in beta.9.**
 

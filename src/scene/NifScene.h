@@ -94,6 +94,7 @@ namespace oc4::scene
 		// A NiTextureEffect environment map on the mesh's node (sphere mapped): envMap added to
 		// the lit colour, through glossMap where the mesh has a gloss map (the ICBM's metal).
 		bool envSphere = false;
+		int envNode = -1; // the effect's own node: the map turns with it
 		std::string glossMap;
 		// The gloss map's coordinates where it has a set of its own (the rice's water mask lies in
 		// another part of its picture): 2x3 rows from the mesh's base coordinates.

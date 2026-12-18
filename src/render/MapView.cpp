@@ -1528,50 +1528,83 @@ float4 PSWater(WaterOut i) : SV_Target
 			}
 		}
 
+		// The side of a square that holds the pictures whole (up to 1024 pixels; 256 when there are none).
+		static uint32_t sideOf(const std::vector<std::optional<gfx::Image>>& images)
+		{
+			uint32_t side = 0;
+			for (const auto& image : images)
+				if (image)
+					side = std::max({ side, image->width, image->height });
+			return side ? std::min(std::bit_ceil(side), 1024u) : 256;
+		}
+
+		// A picture as a square of `side` pixels: its own level of that size, or the next larger one's pixels.
+		static std::vector<uint8_t> squareOf(const gfx::Image& image, uint32_t side)
+		{
+			size_t mip = 0;
+			while (mip + 1 < image.mips.size() && image.mips[mip + 1].width >= side && image.mips[mip + 1].height >= side)
+				++mip;
+			const uint32_t w = image.mips[mip].width, h = image.mips[mip].height;
+			auto pixels = gfx::decodeBgra(image, mip);
+			if (w == side && h == side)
+				return pixels;
+			std::vector<uint8_t> out(size_t(side) * side * 4);
+			for (uint32_t y = 0; y < side; ++y)
+				for (uint32_t x = 0; x < side; ++x)
+					std::memcpy(&out[(size_t(y) * side + x) * 4], &pixels[(size_t(y * h / side) * w + x * w / side) * 4], 4);
+			return out;
+		}
+
+		// The next smaller level of a square picture: each pixel the mean of four.
+		static std::vector<uint8_t> halfOf(const std::vector<uint8_t>& up, uint32_t side)
+		{
+			const size_t u = side, size = side / 2;
+			std::vector<uint8_t> down(size * size * 4);
+			for (size_t y = 0; y < size; ++y)
+				for (size_t x = 0; x < size; ++x)
+					for (size_t c = 0; c < 4; ++c)
+						down[(y * size + x) * 4 + c] = uint8_t((up[((y * 2) * u + x * 2) * 4 + c] + up[((y * 2) * u + x * 2 + 1) * 4 + c] +
+							up[((y * 2 + 1) * u + x * 2) * 4 + c] + up[((y * 2 + 1) * u + x * 2 + 1) * 4 + c] + 2) / 4);
+			return down;
+		}
+
+		// The terrains' detail textures, whole and with their files' own smaller levels (the game's are 512
+		// pixels: every second pixel of them made the ground up close about a seventh too rough).
 		void buildDetails()
 		{
 			detailTex.reset();
-			constexpr uint32_t kSize = 256, kMips = 9;
-			std::vector<std::vector<uint8_t>> levels;
+			std::vector<std::optional<gfx::Image>> images;
 			for (const TerrainArt& art : map.terrains)
 			{
-				std::vector<uint8_t> top(kSize * kSize * 4, 128);
+				images.emplace_back();
 				try
 				{
-					const auto loc = art.detail.empty() ? std::nullopt : assets.locate(makeAssetKey(art.detail));
-					if (loc)
-					{
-						const gfx::Image image = gfx::loadDds(assets.read(*loc));
-						const auto pixels = gfx::decodeBgra(image);
-						for (uint32_t y = 0; y < kSize; ++y)
-							for (uint32_t x = 0; x < kSize; ++x)
-								std::memcpy(&top[(size_t(y) * kSize + x) * 4], &pixels[(size_t(y * image.height / kSize) * image.width + x * image.width / kSize) * 4], 4);
-					}
+					if (const auto loc = art.detail.empty() ? std::nullopt : assets.locate(makeAssetKey(art.detail)))
+						images.back() = gfx::loadDds(assets.read(*loc));
 				}
 				catch (const std::exception& e)
 				{
 					problem(std::format("{}: {}", art.detail, e.what()));
 				}
-				levels.push_back(std::move(top));
-				for (uint32_t mip = 1, size = kSize / 2; mip < kMips; ++mip, size /= 2)
-				{
-					const auto& up = levels.back();
-					std::vector<uint8_t> down(size_t(size) * size * 4);
-					for (uint32_t y = 0; y < size; ++y)
-						for (uint32_t x = 0; x < size; ++x)
-							for (int c = 0; c < 4; ++c)
-							{
-								const size_t u = size * 2;
-								down[(size_t(y) * size + x) * 4 + c] = uint8_t((up[((y * 2) * u + x * 2) * 4 + c] + up[((y * 2) * u + x * 2 + 1) * 4 + c] +
-									up[((y * 2 + 1) * u + x * 2) * 4 + c] + up[((y * 2 + 1) * u + x * 2 + 1) * 4 + c] + 2) / 4);
-							}
-					levels.push_back(std::move(down));
-				}
 			}
-			if (levels.empty())
+			if (images.empty())
 				return;
+			const uint32_t side = sideOf(images), mips = uint32_t(std::bit_width(side));
+			std::vector<std::vector<uint8_t>> levels;
+			for (const auto& image : images)
+				for (uint32_t mip = 0; mip < mips; ++mip)
+				{
+					const uint32_t size = side >> mip;
+					const auto own = [&] { return std::ranges::any_of(image->mips, [&](const gfx::ImageMip& m) { return m.width == size && m.height == size; }); };
+					if (!image)
+						levels.emplace_back(size_t(size) * size * 4, uint8_t(128));
+					else if (mip == 0 || own())
+						levels.push_back(squareOf(*image, size));
+					else
+						levels.push_back(halfOf(levels.back(), size * 2));
+				}
 			const std::vector<std::span<const uint8_t>> subresources(levels.begin(), levels.end());
-			detailTex = renderer.createTexture(kSize, kSize, uint32_t(map.terrains.size()), kMips, TextureFormat::BGRA8, subresources, true);
+			detailTex = renderer.createTexture(side, side, uint32_t(images.size()), mips, TextureFormat::BGRA8, subresources, true);
 		}
 
 		// Features whose art is a texture (flood plains) are painted on the ground: one array
@@ -1592,21 +1625,30 @@ float4 PSWater(WaterOut i) : SV_Target
 								if (it == textures.end())
 									textures.push_back(makeAssetKey(file));
 							}
-			constexpr uint32_t kSize = 256, kMips = 9;
-			std::vector<std::vector<uint8_t>> levels;
+			std::vector<std::optional<gfx::Image>> images;
 			for (const auto& key : textures)
 			{
-				std::vector<uint8_t> top(kSize * kSize * 4, 0);
+				images.emplace_back();
 				try
 				{
 					const auto loc = assets.locate(key);
 					if (!loc)
 						throw std::runtime_error("not found");
-					const gfx::Image image = gfx::loadDds(assets.read(*loc));
-					const auto pixels = gfx::decodeBgra(image);
-					for (uint32_t y = 0; y < kSize; ++y)
-						for (uint32_t x = 0; x < kSize; ++x)
-							std::memcpy(&top[(size_t(y) * kSize + x) * 4], &pixels[(size_t(y * image.height / kSize) * image.width + x * image.width / kSize) * 4], 4);
+					images.back() = gfx::loadDds(assets.read(*loc));
+				}
+				catch (const std::exception& e)
+				{
+					problem(std::format("{}: {}", key, e.what()));
+				}
+			}
+			const uint32_t side = sideOf(images), mips = uint32_t(std::bit_width(side));
+			std::vector<std::vector<uint8_t>> levels;
+			for (const auto& image : images)
+			{
+				std::vector<uint8_t> top(size_t(side) * side * 4, 0);
+				if (image)
+				{
+					top = squareOf(*image, side);
 					// The colour is drawn without the alpha (that only rags the edge): where a mod's
 					// texture is black under its clear parts (AND's flood plains), its mean colour.
 					uint64_t sum[3] = {}, opaque = 0;
@@ -1622,32 +1664,16 @@ float4 PSWater(WaterOut i) : SV_Target
 							for (int c = 0; c < 3; ++c)
 								top[i + c] = uint8_t((top[i + c] * top[i + 3] + sum[c] / opaque * (255 - top[i + 3])) / 255);
 				}
-				catch (const std::exception& e)
-				{
-					problem(std::format("{}: {}", key, e.what()));
-				}
 				levels.push_back(std::move(top));
-				for (uint32_t mip = 1, size = kSize / 2; mip < kMips; ++mip, size /= 2)
-				{
-					const auto& up = levels.back();
-					std::vector<uint8_t> down(size_t(size) * size * 4);
-					for (uint32_t y = 0; y < size; ++y)
-						for (uint32_t x = 0; x < size; ++x)
-							for (int c = 0; c < 4; ++c)
-							{
-								const size_t u = size * 2;
-								down[(size_t(y) * size + x) * 4 + c] = uint8_t((up[((y * 2) * u + x * 2) * 4 + c] + up[((y * 2) * u + x * 2 + 1) * 4 + c] +
-									up[((y * 2 + 1) * u + x * 2) * 4 + c] + up[((y * 2 + 1) * u + x * 2 + 1) * 4 + c] + 2) / 4);
-							}
-					levels.push_back(std::move(down));
-				}
+				for (uint32_t size = side; size > 1; size /= 2)
+					levels.push_back(halfOf(levels.back(), size));
 			}
 			// (two slices at least: the shader samples an array, and one slice would make a plain texture)
 			const size_t slices = std::max<size_t>(textures.size(), 2);
-			while (levels.size() < slices * kMips)
-				levels.emplace_back(size_t(kSize >> (levels.size() % kMips)) * (kSize >> (levels.size() % kMips)) * 4, 0);
+			while (levels.size() < slices * mips)
+				levels.emplace_back(size_t(side >> (levels.size() % mips)) * (side >> (levels.size() % mips)) * 4, 0);
 			const std::vector<std::span<const uint8_t>> subresources(levels.begin(), levels.end());
-			decalTex = renderer.createTexture(kSize, kSize, uint32_t(slices), kMips, TextureFormat::BGRA8, subresources, true);
+			decalTex = renderer.createTexture(side, side, uint32_t(slices), mips, TextureFormat::BGRA8, subresources, true);
 		}
 
 		void findWater(const nif::File& file, LoadedModel& lm, const AssetLocation& loc)
@@ -5307,11 +5333,12 @@ float4 PSWater(WaterOut i) : SV_Target
 			if (span <= 0)
 				for (const auto& p : lm->model.particles)
 					span = std::max(span, p.stop > p.start ? std::min((p.stop - p.start) / p.frequency, 10.0f) : p.loop ? 3.0f : 0.0f);
-			b.until = time + std::clamp(span / b.rate, std::min(0.5f, span), 10.0f);
-			// (then gone at once, its particles too: in Wine a burning wreck 10 s after it was set
-			// off, a city's fire 3.3 s, a great person's light 2.7 s. Not one longer than 10 s: the
-			// smokestack's smoke, 13.3 s round, goes on into a second one there.)
-			if (span > 0 && span <= 10)
+			b.until = time + std::max(span / b.rate, std::min(0.5f, span));
+			// (then gone at once, its particles too: in the original a burning wreck 10 s after it was
+			// set off, a city's fire 3.3 s, a great person's light 2.7 s, and the smokestack's smoke,
+			// whose emitter goes round in 13.3 s, at 16.3 to 16.9 s: its longest controller, the smoke
+			// texture's turning, is 16.667)
+			if (span > 0)
 				b.cut = b.until;
 			b.particles = Particles(lm->model, uint32_t(bursts.size() * 2654435761u + uint32_t(time * 1000)) | 1);
 			bursts.push_back(std::move(b));

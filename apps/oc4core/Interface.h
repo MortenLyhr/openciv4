@@ -440,10 +440,21 @@ namespace oc4::host
 			NiColorA color{ 1, 1, 1, 1 };
 		};
 		std::vector<ShownMessage> shownMessages() const;
+		// The places of the messages up that have one (addMessage's plot, button and arrow flags;
+		// the game core's coordinates), shown on the map for as long as their line. Any thread.
+		struct MessagePlace
+		{
+			std::string icon;
+			NiColorA color{ 1, 1, 1, 1 };
+			int x = -1, y = -1;
+			bool offScreen = false, onScreen = false;
+		};
+		std::vector<MessagePlace> messagePlaces() const;
 		std::vector<uint32_t> minimapTerrainColors;
 
 	private:
-		void show(const std::wstring& text, int seconds, ColorTypes color = NO_COLOR);
+		void show(const std::wstring& text, int seconds, ColorTypes color, MessagePlace place);
+		void show(const std::wstring& text, int seconds, ColorTypes color = NO_COLOR) { show(text, seconds, color, MessagePlace()); }
 		bool m_exiting = false;
 		struct Shown
 		{
@@ -454,9 +465,17 @@ namespace oc4::host
 		};
 		mutable std::mutex m_shownMutex;
 		mutable std::deque<Shown> m_shown;
+		struct ShownPlace
+		{
+			MessagePlace place;
+			std::chrono::steady_clock::time_point until;
+		};
+		mutable std::deque<ShownPlace> m_places;
+		void showPlace(MessagePlace place, std::chrono::steady_clock::time_point until) const; // (m_shownMutex held)
 		struct Waiting
 		{
 			Shown shown;
+			MessagePlace place;
 			int seconds;
 			bool forScreen; // (a screen's popup was queued: waits for that screen to come and go)
 			std::chrono::steady_clock::time_point since;
