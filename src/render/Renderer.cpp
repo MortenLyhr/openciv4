@@ -670,6 +670,8 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 #endif
 		if (!m_device)
 			fail("SDL_CreateGPUDevice");
+		if (const char* driver = SDL_GetGPUDeviceDriver(m_device); driver && std::string_view(driver) == "direct3d12")
+			m_rowAlign = 256;
 #ifdef OC4_SPIRV_SHADERS
 		std::printf("  GPU driver: %s\n", SDL_GetGPUDeviceDriver(m_device));
 #endif
@@ -703,6 +705,9 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		for (SDL_GPUSampler* s : m_trilinearSamplers)
 			SDL_ReleaseGPUSampler(m_device, s);
 		SDL_ReleaseGPUSampler(m_device, m_linearClamp);
+		if (m_stage)
+			SDL_ReleaseGPUTransferBuffer(m_device, m_stage);
+		m_meshVertices = m_meshIndices = {};
 		m_textures.clear();
 		m_white.reset();
 		m_noHeights.reset();
@@ -1079,40 +1084,83 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		m_fixedLit = false;
 	}
 
-	void Renderer::upload(SDL_GPUTexture* texture, uint32_t layer, uint32_t mip, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void* data,
-		uint32_t bytes)
+	// Room for data on its way to the graphics card, in an area of 16 MB shared by many uploads: on Windows (D3D12)
+	// making an area takes up to a millisecond, and a map needs thousands. Never written twice: a new one when it is full.
+	SDL_GPUTransferBufferLocation Renderer::stage(uint32_t bytes, const std::function<void(uint8_t*)>& write)
 	{
-		SDL_GPUTransferBufferCreateInfo ti{ SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, bytes };
-		SDL_GPUTransferBuffer* tb = SDL_CreateGPUTransferBuffer(m_device, &ti);
-		if (!tb)
-			fail("SDL_CreateGPUTransferBuffer");
-		std::memcpy(SDL_MapGPUTransferBuffer(m_device, tb, false), data, bytes);
-		SDL_UnmapGPUTransferBuffer(m_device, tb);
+		constexpr uint32_t kArea = 16u << 20, kAlign = 512; // (D3D12 wants a texture's data at multiples of 512)
+		if (bytes > kArea - m_stageUsed || !m_stage)
+		{
+			if (m_stage)
+				SDL_ReleaseGPUTransferBuffer(m_device, m_stage); // (SDL keeps it until the card has read it)
+			const SDL_GPUTransferBufferCreateInfo ti{ SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, std::max(bytes, kArea) };
+			if (!(m_stage = SDL_CreateGPUTransferBuffer(m_device, &ti)))
+				fail("SDL_CreateGPUTransferBuffer");
+			m_stageUsed = 0;
+		}
+		auto* mapped = static_cast<uint8_t*>(SDL_MapGPUTransferBuffer(m_device, m_stage, false));
+		if (!mapped)
+			fail("SDL_MapGPUTransferBuffer");
+		write(mapped + m_stageUsed);
+		SDL_UnmapGPUTransferBuffer(m_device, m_stage);
+		const SDL_GPUTransferBufferLocation at{ m_stage, m_stageUsed };
+		m_stageUsed = std::min(m_stageUsed + (bytes + kAlign - 1) / kAlign * kAlign, kArea);
+		return at;
+	}
+
+	// How a picture's rows lie in stage()'s area. D3D12 wants each to begin at a multiple of 256 bytes, or SDL makes an
+	// area of its own for every picture; SDL's Metal takes them without gaps only.
+	Renderer::Rows Renderer::rowsOf(SDL_GPUTextureFormat format, uint32_t width, uint32_t height) const
+	{
+		const uint32_t block = SDL_GPUTextureFormatTexelBlockSize(format);
+		const uint32_t side = SDL_CalculateGPUTextureFormatSize(format, 4, 1, 1) == block ? 4 : 1; // (compressed: blocks of 4 x 4)
+		Rows r;
+		r.count = (height + side - 1) / side;
+		r.bytes = (width + side - 1) / side * block;
+		r.pitch = (r.bytes + m_rowAlign - 1) / m_rowAlign * m_rowAlign;
+		r.pixels = m_rowAlign > 1 ? r.pitch / block * side : 0; // (0: as wide as the picture)
+		return r;
+	}
+
+	void Renderer::upload(SDL_GPUTexture* texture, uint32_t layer, uint32_t mip, uint32_t x, uint32_t y, uint32_t w, uint32_t h,
+		SDL_GPUTextureFormat format, const void* data)
+	{
+		const Rows rows = rowsOf(format, w, h);
+		const SDL_GPUTransferBufferLocation at = stage(rows.pitch * rows.count, [&](uint8_t* to) {
+			for (uint32_t r = 0; r < rows.count; ++r)
+				std::memcpy(to + size_t(r) * rows.pitch, static_cast<const uint8_t*>(data) + size_t(r) * rows.bytes, rows.bytes);
+		});
 		endPass();
 		SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(commands());
-		const SDL_GPUTextureTransferInfo src{ tb, 0, 0, 0 };
+		const SDL_GPUTextureTransferInfo src{ at.transfer_buffer, at.offset, rows.pixels, 0 };
 		const SDL_GPUTextureRegion dst{ texture, mip, layer, x, y, 0, w, h, 1 };
 		SDL_UploadToGPUTexture(copy, &src, &dst, false);
 		SDL_EndGPUCopyPass(copy);
-		SDL_ReleaseGPUTransferBuffer(m_device, tb);
 	}
 
 	void Renderer::upload(SDL_GPUBuffer* buffer, uint32_t offset, const void* data, uint32_t bytes)
 	{
-		SDL_GPUTransferBufferCreateInfo ti{ SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, bytes };
-		SDL_GPUTransferBuffer* tb = SDL_CreateGPUTransferBuffer(m_device, &ti);
-		if (!tb)
-			fail("SDL_CreateGPUTransferBuffer");
-		std::memcpy(SDL_MapGPUTransferBuffer(m_device, tb, false), data, bytes);
-		SDL_UnmapGPUTransferBuffer(m_device, tb);
+		const SDL_GPUTransferBufferLocation src = stage(bytes, [&](uint8_t* to) { std::memcpy(to, data, bytes); });
 		endPass();
 		SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(commands());
-		const SDL_GPUTransferBufferLocation src{ tb, 0 };
 		const SDL_GPUBufferRegion dst{ buffer, offset, bytes };
 		// (written whole when at 0: the draws before it keep what they had)
 		SDL_UploadToGPUBuffer(copy, &src, &dst, offset == 0);
 		SDL_EndGPUCopyPass(copy);
-		SDL_ReleaseGPUTransferBuffer(m_device, tb);
+	}
+
+	// Room for a mesh's vertices or indices in a buffer it shares with others (as the areas above, and for the same reason).
+	Renderer::Share Renderer::share(SDL_GPUBufferUsageFlags usage, const void* data, uint32_t bytes)
+	{
+		constexpr uint32_t kShared = 4u << 20;
+		Share& open = usage == SDL_GPU_BUFFERUSAGE_VERTEX ? m_meshVertices : m_meshIndices;
+		if (!open.buffer || bytes > open.buffer->size - open.at)
+			open = { createBuffer(usage, nullptr, std::max(bytes, kShared)), 0 };
+		const Share mine = open;
+		if (bytes)
+			upload(mine.buffer->buffer, mine.at, data, bytes);
+		open.at = std::min(open.at + (bytes + 15) / 16 * 16, open.buffer->size);
+		return mine;
 	}
 
 	std::shared_ptr<GpuImage> Renderer::createMipmapped(uint32_t width, uint32_t height, std::span<const uint8_t> bgra)
@@ -1160,34 +1208,14 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		image->width = width, image->height = height, image->layers = layers, image->mips = mips, image->format = format;
 		if (subresources.empty())
 			return image;
-		uint32_t total = 0;
-		for (const auto& s : subresources)
-			total += uint32_t(s.size());
-		SDL_GPUTransferBufferCreateInfo ti{ SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, total };
-		SDL_GPUTransferBuffer* tb = SDL_CreateGPUTransferBuffer(m_device, &ti);
-		if (!tb)
-			fail("SDL_CreateGPUTransferBuffer");
-		auto* mapped = static_cast<uint8_t*>(SDL_MapGPUTransferBuffer(m_device, tb, false));
-		uint32_t at = 0;
-		for (const auto& s : subresources)
+		const size_t count = std::min(subresources.size(), size_t(layers) * mips);
+		for (size_t i = 0; i < count; ++i)
 		{
-			std::memcpy(mapped + at, s.data(), s.size());
-			at += uint32_t(s.size());
+			const uint32_t mip = uint32_t(i % mips);
+			const uint32_t w = std::max(width >> mip, 1u), h = std::max(height >> mip, 1u);
+			if (const Rows rows = rowsOf(ci.format, w, h); subresources[i].size() >= size_t(rows.bytes) * rows.count)
+				upload(texture, uint32_t(i / mips), mip, 0, 0, w, h, ci.format, subresources[i].data());
 		}
-		SDL_UnmapGPUTransferBuffer(m_device, tb);
-		endPass();
-		SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(commands());
-		at = 0;
-		for (size_t i = 0; i < subresources.size() && i < size_t(layers) * mips; ++i)
-		{
-			const uint32_t layer = uint32_t(i / mips), mip = uint32_t(i % mips);
-			const SDL_GPUTextureTransferInfo src{ tb, at, 0, 0 };
-			const SDL_GPUTextureRegion dst{ texture, mip, layer, 0, 0, 0, std::max(width >> mip, 1u), std::max(height >> mip, 1u), 1 };
-			SDL_UploadToGPUTexture(copy, &src, &dst, false);
-			at += uint32_t(subresources[i].size());
-		}
-		SDL_EndGPUCopyPass(copy);
-		SDL_ReleaseGPUTransferBuffer(m_device, tb);
 		return image;
 	}
 
@@ -1195,7 +1223,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 	{
 		if (width == 0 || height == 0)
 			return;
-		upload(image.texture, layer, mip, x, y, width, height, pixels, SDL_CalculateGPUTextureFormatSize(toSdl(image.format), width, height, 1));
+		upload(image.texture, layer, mip, x, y, width, height, toSdl(image.format), pixels);
 	}
 
 	std::shared_ptr<GpuBuffer> Renderer::createBuffer(SDL_GPUBufferUsageFlags usage, const void* data, uint32_t size)
@@ -1288,8 +1316,8 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		for (const auto& item : model.items)
 		{
 			GpuModel::Mesh mesh;
-			mesh.vb = createBuffer(SDL_GPU_BUFFERUSAGE_VERTEX, item.vertices.data(), uint32_t(item.vertices.size() * sizeof(scene::Vertex)));
-			mesh.ib = createBuffer(SDL_GPU_BUFFERUSAGE_INDEX, item.indices.data(), uint32_t(item.indices.size() * sizeof(uint32_t)));
+			mesh.vb = share(SDL_GPU_BUFFERUSAGE_VERTEX, item.vertices.data(), uint32_t(item.vertices.size() * sizeof(scene::Vertex)));
+			mesh.ib = share(SDL_GPU_BUFFERUSAGE_INDEX, item.indices.data(), uint32_t(item.indices.size() * sizeof(uint32_t)));
 			mesh.indexCount = static_cast<uint32_t>(item.indices.size());
 			mesh.material = item.material;
 			mesh.node = item.node;
@@ -1437,7 +1465,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		if (SDL_GPUGraphicsPipeline* p = modelPipeline(m); p != m_bound)
 			SDL_BindGPUGraphicsPipeline(m_pass, m_bound = p);
 		bindModelTextures(mesh.texture, mesh.decal, m, mesh.leader[0] ? mesh.leader : nullptr, onGround);
-		const SDL_GPUBufferBinding vb{ mesh.vb->buffer, 0 }, ib{ mesh.ib->buffer, 0 };
+		const SDL_GPUBufferBinding vb{ mesh.vb.buffer->buffer, mesh.vb.at }, ib{ mesh.ib.buffer->buffer, mesh.ib.at };
 		SDL_BindGPUVertexBuffers(m_pass, 0, &vb, 1);
 		SDL_BindGPUIndexBuffer(m_pass, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);
 		SDL_DrawGPUIndexedPrimitives(m_pass, mesh.indexCount, 1, 0, 0, 0);
