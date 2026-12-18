@@ -4324,11 +4324,12 @@ float4 PSWater(WaterOut i) : SV_Target
 			if (span <= 0)
 				for (const auto& p : lm->model.particles)
 					span = std::max(span, p.stop > p.start ? std::min((p.stop - p.start) / p.frequency, 10.0f) : p.loop ? 3.0f : 0.0f);
-			b.until = time + std::clamp(span, std::min(0.5f, span), 10.0f);
-			// (then gone at once, its particles too: in Wine a burning wreck 10 s after it was set
-			// off, a city's fire 3.3 s. Not one longer than 10 s: the smokestack's smoke, 13.3 s
-			// round, goes on into a second one there.)
-			if (span > 0 && span <= 10)
+			b.until = time + std::max(span, std::min(0.5f, span));
+			// (then gone at once, its particles too: in the original a burning wreck 10 s after it was
+			// set off, a city's fire 3.3 s, and the smokestack's smoke,
+			// whose emitter goes round in 13.3 s, at 16.3 to 16.9 s: its longest controller, the smoke
+			// texture's turning, is 16.667)
+			if (span > 0)
 				b.cut = b.until;
 			b.particles = Particles(lm->model, uint32_t(bursts.size() * 2654435761u + uint32_t(time * 1000)) | 1);
 			bursts.push_back(std::move(b));
