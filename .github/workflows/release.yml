@@ -6,14 +6,14 @@ name: release
 # the `feed` input's: see tools/package/README.md for moving the feed to another repository.
 #
 # Run it by hand (Actions -> release -> Run workflow, with a version), or push a tag
-# v<version>-unofficial.mp.<n> (e.g. v0.5.0-unofficial.mp.1). Versions are SemVer 2, as Velopack needs.
+# v<version>-unofficial.<n> (e.g. v0.4.1-unofficial.1). Versions are SemVer 2, as Velopack needs.
 #
-# This branch makes the multiplayer test: a program of its own beside the ordinary OpenCiv4 (PACK_ID, TITLE
-# and the channels below), so that nobody's installed copy changes into it. Both channels can be in one
-# repository's releases: an installed copy only reads the feed file of its own.
+# PACK_ID, TITLE, BUNDLE_ID and CHANNEL below name the program. With others it becomes a program of its own
+# beside OpenCiv4 (a trial that nobody's installed copy changes into): both can be in one repository's
+# releases, as an installed copy only reads the feed file of its own channel.
 on:
   push:
-    tags: ["v*-unofficial.mp.*"]
+    tags: ["v*-unofficial*"]
     # (a test run that publishes nothing: push to release-test; a fork's own workflow_dispatch
     # needs this file on its default branch first)
     branches: [release-test]
@@ -39,10 +39,10 @@ env:
   VPK_VERSION: 1.2.161
   # (velopack/velopack's release asset velopack_libc_1.2.161.zip; GitHub's digest of it)
   VELOPACK_LIBC_SHA256: 31de8f2cf05a47bd5328a9f98b0c41aec1582156f6075f1058b26941f7f17c20
-  PACK_ID: OpenCiv4MP
-  TITLE: OpenCiv4 Multiplayer Test
-  BUNDLE_ID: org.openciv4.OpenCiv4MP
-  CHANNEL: mp # (win-mp, osx-mp, linux-mp)
+  PACK_ID: OpenCiv4
+  TITLE: OpenCiv4
+  BUNDLE_ID: org.openciv4.OpenCiv4
+  CHANNEL: beta # (win-beta, osx-beta, linux-beta)
 
 jobs:
   version:
@@ -58,7 +58,7 @@ jobs:
           INPUT_FEED: ${{ inputs.feed }}
         run: |
           if [ "$GITHUB_REF_TYPE" = tag ]; then version="${GITHUB_REF_NAME#v}"
-          elif [ "$GITHUB_EVENT_NAME" = push ]; then version="0.5.0-unofficial.mp.0.test.$GITHUB_RUN_NUMBER"
+          elif [ "$GITHUB_EVENT_NAME" = push ]; then version="0.5.0-unofficial.test.$GITHUB_RUN_NUMBER"
           else version="$INPUT_VERSION"; fi
           echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || { echo "not a SemVer 2 version: $version"; exit 1; }
           feed="${INPUT_FEED:-$GITHUB_SERVER_URL/$GITHUB_REPOSITORY}"
@@ -426,7 +426,7 @@ jobs:
         run: |
           set -euo pipefail
           sed -e "s|{VERSION}|$VERSION|g" -e "s|{COMMIT}|$GITHUB_SHA|g" -e "s|{REPO}|$GITHUB_REPOSITORY|g" -e "s|{ISSUES}|$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/issues/new|g" \
-            tools/package/release-notes-mp.md > notes.md
+            tools/package/release-notes.md > notes.md
           if [ ! -d artifacts/release-macos-arm64 ]; then
             echo "- No macOS package in this release: GitHub had no macOS runner for its build. A later release adds it." >> notes.md
           fi
