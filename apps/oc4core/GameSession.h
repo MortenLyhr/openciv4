@@ -70,7 +70,7 @@ namespace oc4::host
 		void setupMultiplayer(const std::vector<int>& humans, int seat);
 		// The seconds left of a multiplayer game's turn (TurnClock.h; -1: no limit). (any thread)
 		int turnSecondsLeft() const { return m_clock.secondsLeft(); }
-		void loadGame(const std::filesystem::path& path);
+		void loadGame(const std::filesystem::path& path, bool fromHost = false); // (fromHost: a multiplayer game, joined)
 		// A multiplayer game healed (Net.h): how often, and what the last took. (any thread)
 		struct Healed
 		{

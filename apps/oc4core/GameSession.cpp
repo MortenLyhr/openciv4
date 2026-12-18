@@ -1115,7 +1115,7 @@ namespace oc4::host
 
 	void GameSession::checkSave(const std::filesystem::path& path) const { checkMod(path, SaveFile::read(path), m_modFolder); }
 
-	void GameSession::loadGame(const std::filesystem::path& path)
+	void GameSession::loadGame(const std::filesystem::path& path, bool fromHost)
 	{
 		const SaveFile save = SaveFile::read(path);
 		checkMod(path, save, m_modFolder);
@@ -1161,7 +1161,11 @@ namespace oc4::host
 		}
 
 		// Script data back to Python: CvAppInterface.onLoad((pickle,)).
-		void* args[] = { PyString_FromStringAndSize(save.pythonData.data(), Py_ssize_t(save.pythonData.size())) };
+		// (the host's game for a player who comes back has none, for nothing is saved there, and CvAppInterface.onLoad tells
+		// the scripts of a loaded game only with some: BUG's alerts, which begin with it, then failed each turn. So the
+		// pickle of '', what the game's own onSaveGame saves)
+		const std::string& scripts = save.pythonData.empty() && fromHost ? std::string("S''\np0\n.") : save.pythonData;
+		void* args[] = { PyString_FromStringAndSize(scripts.data(), Py_ssize_t(scripts.size())) };
 		m_python.callFunction("CvAppInterface", "onLoad", m_python.MakeFunctionArgs(args, 1));
 		m_python.callFunction("CvAppInterface", "preGameStart", nullptr); // after "OnLoad", as the original engine
 

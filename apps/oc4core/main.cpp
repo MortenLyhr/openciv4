@@ -4298,7 +4298,7 @@ int wmain(int argc, wchar_t** argv)
 				{
 					std::printf("\nload: %s\n", utf8Path(played.load.filename()).c_str());
 					stage("load game", [&] {
-						session.loadGame(played.load);
+						session.loadGame(played.load, !played.join.empty());
 						if (!played.join.empty())
 							forgetMultiplayerFile(played.load);
 						return true;
