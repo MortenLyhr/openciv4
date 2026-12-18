@@ -11,7 +11,9 @@ BUILD="$(cd "$1" && pwd)"
 OUT="$2"
 VERSION="$3"
 PY="${4:-$HOME/.pyenv/versions/2.7.18}"
-APP="$OUT/OpenCiv4.app"
+TITLE="${TITLE:-OpenCiv4}"  # (another name and identifier: a program of its own beside OpenCiv4)
+BUNDLE_ID="${BUNDLE_ID:-org.openciv4.OpenCiv4}"
+APP="$OUT/$TITLE.app"
 BIN="$APP/Contents/MacOS"
 RES="$APP/Contents/Resources"  # (only code in MacOS: codesign wants the rest here)
 
@@ -68,9 +70,9 @@ cat > "$APP/Contents/Info.plist" <<EOF
 <plist version="1.0">
 <dict>
 	<key>CFBundleExecutable</key><string>oc4start</string>
-	<key>CFBundleIdentifier</key><string>org.openciv4.OpenCiv4</string>
-	<key>CFBundleName</key><string>OpenCiv4</string>
-	<key>CFBundleDisplayName</key><string>OpenCiv4</string>
+	<key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
+	<key>CFBundleName</key><string>$TITLE</string>
+	<key>CFBundleDisplayName</key><string>$TITLE</string>
 	<key>CFBundleIconFile</key><string>openciv4</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>$VERSION</string>

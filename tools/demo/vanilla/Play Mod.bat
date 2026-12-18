@@ -12,9 +12,9 @@ if "%~1"=="" (
 	exit /b 1
 )
 if "%~2"=="" (
-	"%~dp0oc4core.exe" --mod "%~1" --menu > "%~dp0openciv4.log" 2>&1
+	"%~dp0oc4start.exe" --mod "%~1" --menu > "%~dp0openciv4.log" 2>&1
 ) else (
-	"%~dp0oc4core.exe" --mod "%~1" --play --load "%~f2" > "%~dp0openciv4.log" 2>&1
+	"%~dp0oc4start.exe" --mod "%~1" --play --load "%~f2" > "%~dp0openciv4.log" 2>&1
 )
 if errorlevel 1 (
 	echo.

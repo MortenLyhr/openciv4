@@ -27,7 +27,12 @@ into the package's `mods.ini` for the menu's installer.
 
 The packages start `oc4start`, which locks the game in, looks for updates for it (it runs
 `oc4core --update-check` and `--update-for`) and answers the installer. A build needs Go for it, and vpk
-`oc4start` as its main program. **`release.yml` is not changed for this yet.**
+`oc4start` as its main program.
+
+`release.yml` of this branch makes the multiplayer test: pack id `OpenCiv4MP`, channels `win-mp`, `osx-mp` and
+`linux-mp`, tags `v<version>-unofficial.mp.<n>`. It installs beside the ordinary OpenCiv4 and neither updates to the
+other. They share saves, settings and mods (`Documents/My Games/openciv4`). Its notes are `release-notes-mp.md`.
+BULL is not built here: `mods.ini` names BULL-x64's own release.
 
 A build made with `-DOC4_VELOPACK_DIR=<velopack_libc>` updates itself: `oc4core --update` asks
 the GitHub releases of `OC4_UPDATE_REPO` (pre-releases too) for a newer version of its channel,
