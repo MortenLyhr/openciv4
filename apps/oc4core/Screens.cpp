@@ -447,6 +447,7 @@ namespace oc4::host
 			g_profileToggles = mapToggles(utility);
 		});
 		host.def("set_map_toggles", setMapToggles);
+		host.def("set_language", [&utility](int language) { utility.setCurrentLanguage(language); });
 		host.def("set_ui_scale", [&utility](int percent) { utility.setUiScale(percent); });
 		host.def("set_graphic_levels", [&utility](int movieQuality, int samples) { utility.setGraphicLevels(movieQuality, samples); });
 		// W A S D panning: the profile's, as loaded; the player's, from the options' check box.
