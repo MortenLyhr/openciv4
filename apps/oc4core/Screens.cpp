@@ -90,9 +90,11 @@ namespace oc4::host
 		// dialog, from there), until the window opens it.
 		std::optional<std::string> g_folderRequest;
 
-		// The model a unit's or a resource's art shows where shaders are on: the SHADERNIF of
-		// the art define whose NIF this is ("the NIF used if the graphics card supports
-		// shaders", CvInfos.h); the model itself where no art has one.
+		// The model a unit's art shows where shaders are on: the SHADERNIF of the art define whose
+		// NIF this is ("the NIF used if the graphics card supports shaders", CvInfos.h); the model
+		// itself where no art has one. Not a resource's: the Civilopedia's animals (ivory, cows) are
+		// the plain models, lit by the landscape's lights, warm from the right (seen in Wine and on
+		// Windows).
 		std::string shaderModel(const std::string& nif)
 		{
 			const auto same = [&](const char* other) {
@@ -103,9 +105,6 @@ namespace oc4::host
 				return nif;
 			for (int i = 0; i < ARTFILEMGR.getNumUnitArtInfos(); ++i)
 				if (const CvArtInfoUnit& art = ARTFILEMGR.getUnitArtInfo(i); same(art.getNIF()))
-					return art.getShaderNIF() && *art.getShaderNIF() ? art.getShaderNIF() : nif;
-			for (int i = 0; i < ARTFILEMGR.getNumBonusArtInfos(); ++i)
-				if (const CvArtInfoBonus& art = ARTFILEMGR.getBonusArtInfo(i); same(art.getNIF()))
 					return art.getShaderNIF() && *art.getShaderNIF() ? art.getShaderNIF() : nif;
 			return nif;
 		}
