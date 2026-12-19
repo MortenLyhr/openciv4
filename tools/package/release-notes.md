@@ -3,6 +3,19 @@ release workflow from commit {COMMIT}. It is temporary: it comes down once the o
 publishes builds for these systems. Report problems with it at https://github.com/{REPO}/issues,
 not upstream.
 
+**New in beta.15.** What a new player found different from the original in their first hour:
+
+- Texts showed as `TXT_KEY_...` on a Windows set to Japanese, Chinese or Korean for programs without Unicode, with
+  errors when the game started. Those five text files are read now.
+- A city's name bar glows when the mouse is on it and pulses while the city is selected. Resting on it shows the
+  city's growth, production and buildings. A click selects the city; with Ctrl all your cities on the continent, with
+  Alt all of them, with Shift one more. A click elsewhere on the map lets them go.
+- Selecting a unit with a click no longer moves the camera.
+- Ctrl+I makes the interface small and Alt+I hides it. Ctrl+E opens the espionage screen and no longer turns the map.
+  Ctrl+I and Ctrl+U used to hide improvements and units.
+- In a talk with a leader Space chooses the highlighted answer, and the arrow keys no longer scroll the map.
+- The log begins with the version and the system.
+
 **New in beta.14: a fix for beta.13 on the Mac.** A save played with a mod (BUG + BULL, say) would not load from
 the menu: "This save needs a mod that you did not allow." It happened where the saves folder is spelled
 "beyond the sword" on the disk. Your mods were never gone, and nothing needs to be installed again.
