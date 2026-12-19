@@ -100,19 +100,30 @@ except NameError: # (Python 3, as the tests run it: str is text)
 
 
 def _utf8(s):
-	"""Text as UTF-8 bytes, as the profile keeps it (Python 2's str(u'...') fails on what isn't ASCII)."""
-	return s.encode('utf-8') if _unicode is not None and isinstance(s, _unicode) else str(s)
+	"""Text as UTF-8 bytes, as the profile keeps it (Python 2's str(u'...') fails on what isn't ASCII).
+	Bytes that aren't UTF-8 are taken as latin-1: the game's CvOptionsScreenCallbackInterface.py gives a
+	new profile's name so."""
+	if _unicode is None:
+		return str(s)
+	if isinstance(s, _unicode):
+		return s.encode('utf-8')
+	s = str(s)
+	try:
+		s.decode('utf-8')
+		return s
+	except UnicodeDecodeError:
+		return s.decode('latin-1').encode('utf-8')
 
 
 def _fs(path):
 	"""A path as the file system calls take it: unicode, so that Windows opens it by its wide name,
-	not in the system's code page (bytes that aren't UTF-8 are left as they are)."""
+	not in the system's code page (bytes that aren't UTF-8 are latin-1)."""
 	if _unicode is None or isinstance(path, _unicode):
 		return path
 	try:
 		return path.decode('utf-8')
 	except UnicodeDecodeError:
-		return path
+		return path.decode('latin-1')
 
 
 def _bytes(text):
@@ -1150,7 +1161,8 @@ class CyGTabCtrl(object):
 					u'The game is saved at the start of every this many turns, and at its first, into Saves\\single\\auto '
 					u'(the ini\'s AutoSaveInterval, 4).'),
 				('autoSavesKept', u'Keep', u'autosaves',
-					u'The oldest autosaves beyond this many are deleted (the ini\'s MaxAutoSaves, 5).')):
+					u'OpenCiv4\'s oldest autosaves beyond this many are deleted (the ini\'s MaxAutoSaves, 5). The original '
+					u'game\'s own autosaves are never deleted.')):
 			self._attachNumber(parent, key, before, after, tip)
 		self.attachCheckBox(parent, OPENCIV4_AUTOSAVES_CHECKBOX, u'OpenCiv4\'s autosaves: each game its own, one in 25 turns kept',
 			'oc4options', 'handleIniFlagClicked', 'openciv4AutoSaves', _profile['openciv4AutoSaves'])
