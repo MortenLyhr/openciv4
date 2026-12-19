@@ -1822,9 +1822,15 @@ namespace oc4::host
 							u.actionEffect = a.effect;
 						}
 					u.count = seenCount;
+					// (the flag's medallions, one a unit: the active player's units by how they can
+					// move, selected or not, white for one that waits (fortified, asleep, on
+					// sentry: CvUnit::isWaiting) and for every other player's unit. Seen in Wine,
+					// the films of backlog #132: a joined stack of nine all green with one of them
+					// selected and before any is, white for the one that fortified, white for a
+					// foreign stack.)
 					for (int k = 0; k < count && u.medallions.size() < 7; ++k)
 						if (const CvUnit* any = plot->getUnitByIndex(k); seen(any))
-							u.medallions.push_back(!selection || !selection->isSelected(any) || any->getOwner() != GC.getGame().getActivePlayer() ? 3
+							u.medallions.push_back(!selection || any->getOwner() != GC.getGame().getActivePlayer() || any->isWaiting() ? 3
 								: !any->canMove() ? 2 : any->hasMoved() ? 4 : 1);
 					// (the stack's other units, hidden under it: they stay on its plot; a walker has none)
 					for (int k = 0; shown == top && k < count; ++k)
@@ -2021,14 +2027,11 @@ namespace oc4::host
 								const int era = player(c.owner).getCurrentEra();
 								const std::string kind = era >= 2 ? "med" : "an";
 								const std::string folder = "Art/Structures/Buildings/Walls/";
-								render::CityWallView walls{ wall->second.first, wall->second.second, {} };
+								render::CityWallView walls{ wall->second.first, wall->second.second };
 								if (walls.post.empty())
 									walls.post = folder + "post01_eu_" + kind + ".nif";
 								if (walls.wall.empty())
-								{
 									walls.wall = folder + "wall%1_eu_" + kind + ".nif";
-									walls.gate = folder + "gate01_eu_" + kind + ".nif";
-								}
 								c.walls.push_back(std::move(walls));
 							}
 						}
@@ -2121,6 +2124,7 @@ namespace oc4::host
 			out.text = it.kind == Item::Kind::Edit ? gameText(it.text.c_str()) : gameMarkup(it.text.c_str()); // (the screens' markup but in an edit box)
 			out.icon = it.icon;
 			out.group = it.kind == Item::Kind::Radio ? int(it.control) * 1000 + it.group : it.group; // (a pulldown's group is not the radio buttons')
+			out.control = static_cast<View::Item::Control>(it.control);
 			out.checked = it.checked;
 			out.width = float(it.width), out.height = float(it.height);
 			out.centred = (it.flags & DLL_FONT_CENTER_JUSTIFY) != 0;
@@ -2168,11 +2172,12 @@ namespace oc4::host
 
 	std::string MapCapture::caption() const
 	{
+		// (nothing the player can't know: no count of the map's cities or unit stacks, which take in the
+		// unseen ones; the civilizations still in the game, the barbarians not counted)
 		int alive = 0;
-		for (const auto& p : m_snapshot.players)
-			alive += p.alive;
+		for (size_t p = 0; p < m_snapshot.players.size() && p < size_t(MAX_CIV_PLAYERS); ++p)
+			alive += m_snapshot.players[p].alive;
 		return "turn " + std::to_string(m_snapshot.turn) + (m_snapshot.date.empty() ? "" : " (" + m_snapshot.date + ")") + ", " +
-			std::to_string(m_snapshot.cities.size()) + " cities, " +
-			std::to_string(m_snapshot.units.size()) + " unit stacks, " + std::to_string(alive) + " players";
+			std::to_string(alive) + " civilizations";
 	}
 }

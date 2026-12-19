@@ -123,40 +123,47 @@ class FracVals(object):
 _cpe.CyFractal.FracVals = FracVals
 
 
-# Input enums: the host raises no input events yet, the values only need to differ.
+# The engine's own lists, their values as the original's scripts see them (printed from its Python,
+# int(NotifyCode.NOTIFY_CHARACTER) and so on, in the running game): mods compare with numbers, and
+# BUG's scripts have them in dictionaries.
 class NotifyCode(object):
-	# in the order the original engine registers them (values assumed to count up from 0)
-	NOTIFY_CLICKED, NOTIFY_DBL_CLICKED, NOTIFY_FOCUS, NOTIFY_UNFOCUS, NOTIFY_CURSOR_MOVE_ON, NOTIFY_CURSOR_MOVE_OFF, \
-	NOTIFY_CHARACTER, NOTIFY_SCROLL_UP, NOTIFY_SCROLL_DOWN, NOTIFY_NEW_HORIZONTAL_STOP, NOTIFY_NEW_VERTICAL_STOP, \
-	NOTIFY_LISTBOX_ITEM_SELECTED, NOTIFY_FLYOUT_ITEM_SELECTED, NOTIFY_MOUSEMOVE, NOTIFY_MOUSEWHEELUP, NOTIFY_MOUSEWHEELDOWN, \
-	NOTIFY_LINKEXECUTE, NOTIFY_MOVIE_DONE, NOTIFY_SLIDER_NEWSTOP, NOTIFY_TABLE_HEADER_SELECTED = range(20)
+	NOTIFY_CLICKED = 0; NOTIFY_DBL_CLICKED = 1; NOTIFY_FOCUS = 2; NOTIFY_UNFOCUS = 3; NOTIFY_CURSOR_MOVE_ON = 4
+	NOTIFY_CURSOR_MOVE_OFF = 5; NOTIFY_CHARACTER = 6; NOTIFY_SCROLL_UP = 7; NOTIFY_SCROLL_DOWN = 8; NOTIFY_NEW_HORIZONTAL_STOP = 9
+	NOTIFY_NEW_VERTICAL_STOP = 10; NOTIFY_LISTBOX_ITEM_SELECTED = 11; NOTIFY_FLYOUT_ITEM_SELECTED = 12; NOTIFY_MOUSEMOVE = 12
+	NOTIFY_MOUSEWHEELUP = 14; NOTIFY_MOUSEWHEELDOWN = 15; NOTIFY_LINKEXECUTE = 18; NOTIFY_MOVIE_DONE = 19; NOTIFY_SLIDER_NEWSTOP = 20
+	NOTIFY_TABLE_HEADER_SELECTED = 21
 
 
 class MouseFlags(object):
-	pass
+	MOUSE_LBUTTON = 1; MOUSE_STATE = 1; MOUSE_RBUTTON = 2; MOUSE_SHIFT = 4; MOUSE_CONTROL = 8; MOUSE_MBUTTON = 16; MOUSE_XBUTTON1 = 32
+	MOUSE_XBUTTON2 = 64; MOUSE_EVENT = 4096; MOUSE_MOUSEMOVE = 4096; MOUSE_LBUTTONDOWN = 8192; MOUSE_LBUTTONUP = 16384
+	MOUSE_LBUTTONDBLCLK = 32768; MOUSE_RBUTTONDOWN = 65536; MOUSE_RBUTTONUP = 131072; MOUSE_RBUTTONDBLCLK = 262144
+	MOUSE_MBUTTONDOWN = 524288; MOUSE_MBUTTONUP = 1048576; MOUSE_MBUTTONDBLCLK = 2097152; MOUSE_XBUTTONDOWN = 8388608
+	MOUSE_CLICKED = 8986624; MOUSE_XBUTTONUP = 16777216; MOUSE_RELEASED = 17973248; MOUSE_XBUTTONDBLCLK = 33554432
+	MOUSE_DBLCLICKED = 35946496; MOUSE_MOUSEWHEELUP = 67108864; MOUSE_MOUSEWHEELDOWN = 134217728
 
-# The names the original engine registers, in its order. Their values are not known (the
-# Steam executable's code is encrypted); distinct bits do, since no mouse input reaches a
-# headless engine (scripts use them as dictionary keys).
-for _i, _name in enumerate(['STATE', 'LBUTTON', 'RBUTTON', 'SHIFT', 'CONTROL', 'MBUTTON', 'XBUTTON1', 'XBUTTON2', 'EVENT',
-		'MOUSEMOVE', 'LBUTTONDOWN', 'LBUTTONUP', 'LBUTTONDBLCLK', 'RBUTTONDOWN', 'RBUTTONUP', 'RBUTTONDBLCLK', 'MBUTTONDOWN',
-		'MBUTTONUP', 'MBUTTONDBLCLK', 'MOUSEWHEELUP', 'MOUSEWHEELDOWN', 'XBUTTONDOWN', 'XBUTTONUP', 'XBUTTONDBLCLK', 'CLICKED',
-		'DBLCLICKED', 'RELEASED']):
-	setattr(MouseFlags, 'MOUSE_' + _name, 1 << _i)
+
+class WidgetAnim(object):
+	WA_IDLE = 0; WA_FOCUS = 1; WA_UNFOCUS = 2; WA_LMB_CLICKED = 3; WA_LMB_RELEASED = 4; WA_RMB_CLICKED = 5; WA_RMB_RELEASED = 6
+	WA_MOUSE_OVER = 7; WA_MOUSE_OFF = 8; WA_DISABLED = 9
+
+
+class CheckBoxStates(object):
+	OFF = 0; ON = 1
 
 
 class InputTypes(object):
 	pass
 
-# The keys the original engine registers, in its order (DirectInput's, digits and letters
-# first); values assumed to count up.
+# The SDK's FInputDevice::InputType, the codes kbdEvent hands the scripts.
 for _i, _name in enumerate(['ESCAPE'] + [str(d) for d in range(10)] + ['MINUS'] + [chr(c) for c in range(ord('A'), ord('Z') + 1)] + (
 		'EQUALS BACKSPACE TAB LBRACKET RBRACKET RETURN LCONTROL SEMICOLON APOSTROPHE GRAVE LSHIFT BACKSLASH COMMA PERIOD SLASH '
-		'RSHIFT NUMPADSTAR LALT SPACE CAPSLOCK F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 NUMLOCK SCROLL NUMPAD7 NUMPAD8 NUMPAD9 NUMPADMINUS '
-		'NUMPAD4 NUMPAD5 NUMPAD6 NUMPADPLUS NUMPAD1 NUMPAD2 NUMPAD3 NUMPAD0 NUMPADPERIOD F11 F12 NUMPADEQUALS AT UNDERLINE COLON '
+		'RSHIFT NUMPADSTAR LALT SPACE CAPSLOCK F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12 NUMLOCK SCROLL NUMPAD0 NUMPAD1 NUMPAD2 '
+		'NUMPAD3 NUMPAD4 NUMPAD5 NUMPAD6 NUMPAD7 NUMPAD8 NUMPAD9 NUMPADMINUS NUMPADPLUS NUMPADPERIOD NUMPADEQUALS AT UNDERLINE COLON '
 		'NUMPADENTER RCONTROL VOLUMEDOWN VOLUMEUP NUMPADCOMMA NUMPADSLASH SYSRQ RALT PAUSE HOME UP PGUP LEFT RIGHT END DOWN PGDN '
 		'INSERT DELETE').split()):
 	setattr(InputTypes, 'KB_' + _name, _i + 1)
+InputTypes.NUM_INPUT_TYPE = 116
 
 
 # Engine classes the host does not implement yet. Graphics and UI have nothing to do
@@ -226,7 +233,7 @@ class CyStatistics(object):
 CyInterface.noTechSplash = lambda self: True
 
 
-for _name in ['true', 'false', 'NiTextOut', 'CyPythonMgr', 'CyStatistics', 'CyTranslator', 'NotifyCode', 'MouseFlags', 'InputTypes'] +[n for n, v in globals().items() if isinstance(v, type) and issubclass(v, _Stub) and v is not _Stub]:
+for _name in ['true', 'false', 'NiTextOut', 'CyPythonMgr', 'CyStatistics', 'CyTranslator', 'NotifyCode', 'MouseFlags', 'WidgetAnim', 'CheckBoxStates', 'InputTypes'] +[n for n, v in globals().items() if isinstance(v, type) and issubclass(v, _Stub) and v is not _Stub]:
 	if not hasattr(_cpe, _name):
 		setattr(_cpe, _name, globals()[_name])
 
