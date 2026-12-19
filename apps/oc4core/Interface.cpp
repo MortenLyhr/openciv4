@@ -214,7 +214,7 @@ namespace oc4::host
 	// turn log, saved with the game; not one only to be shown; an open log shows it at once, as
 	// Wine's does: testgames/shots/combatlog/pics/r2-event.png), and for the active player on
 	// the screen for its length in seconds (EVENT_MESSAGE_TIME if none), its sound played.
-	void Interface::addMessage(PlayerTypes ePlayer, bool /*bForce*/, int iLength, CvWString szString, LPCTSTR pszSound,
+	void Interface::addMessage(PlayerTypes ePlayer, bool bForce, int iLength, CvWString szString, LPCTSTR pszSound,
 		InterfaceMessageTypes eType, LPCSTR pszIcon, ColorTypes eFlashColor, int iFlashX, int iFlashY, bool bShowOffScreenArrows,
 		bool bShowOnScreenArrows)
 	{
@@ -232,10 +232,11 @@ namespace oc4::host
 		// only, never on the screen. CvTeam::announceTechToPlayers gives "You have discovered X!"
 		// -1 when the tech's window shows, CvCity::doFoundMessage "X has been founded." always; in
 		// Wine both are in the Event Log and neither on the screen: testgames/shots/msgtime)
-		if (!noEventMessages && iLength >= 0)
-			show(szString.c_str(), iLength, eFlashColor, { pszIcon ? pszIcon : "", {}, iFlashX, iFlashY, bShowOffScreenArrows, bShowOnScreenArrows });
-		if (sounds && pszSound && *pszSound)
-			sounds->play(pszSound, std::nullopt, true);
+		const std::string sound = pszSound ? pszSound : "";
+		if (!noEventMessages && iLength >= 0 && !szString.empty())
+			show(szString.c_str(), iLength, eFlashColor, { pszIcon ? pszIcon : "", {}, iFlashX, iFlashY, bShowOffScreenArrows, bShowOnScreenArrows }, bForce, sound);
+		else if (sounds && !sound.empty())
+			sounds->play(sound, std::nullopt, true);
 	}
 
 	void Interface::addCombatMessage(PlayerTypes ePlayer, CvWString szString)
@@ -306,12 +307,11 @@ namespace oc4::host
 		m_waiting.clear();
 	}
 
-	// As the original: a message's line shows at once, in its flash colour (white if it has
-	// none; colours in its text stay), for its length in seconds, and goes at once; the newest
-	// six are shown, newest at the top, and one pushed out by newer ones does not come back.
+	// (one with no colour has no picture on the map, only its line: addMessage with ColorTypes(-1) in
+	// the original, as all of BUG's city alerts; testgames/shots/pn50-cheat q1 to q4, c4)
 	void Interface::showPlace(MessagePlace place, std::chrono::steady_clock::time_point until) const
 	{
-		if (place.x < 0 || place.y < 0 || (!place.offScreen && !place.onScreen))
+		if (!place.coloured || place.x < 0 || place.y < 0 || (!place.offScreen && !place.onScreen))
 			return;
 		std::erase_if(m_places, [&](const ShownPlace& p) { return p.place.x == place.x && p.place.y == place.y && p.place.icon == place.icon; });
 		m_places.push_back({ std::move(place), until });
@@ -330,48 +330,59 @@ namespace oc4::host
 		return out;
 	}
 
-	void Interface::show(const std::wstring& text, int seconds, ColorTypes color, MessagePlace place)
+	// The messages at the top of the screen, as the original's (filmed on Windows with
+	// CyInterface.addMessage at 60 frames a second, testgames/shots/pn50-cheat war1 to war3, r1 to r5,
+	// e0 to e7, and with BUG and BULL war-bull):
+	// - a forced one (addMessage's bForce: a war with the player, all of BUG's alerts) shows at once,
+	//   also under a popup, a talk, a new tech's window and an advisor;
+	// - another waits its turn: one at a time, EVENT_MESSAGE_STAGGER_TIME after the last line shown of
+	//   either kind, and none while such a window is up. Its sound comes with its line;
+	// - the newest is at the top; the newest six are shown, and one pushed out does not come back;
+	// - the same text again is a line of its own;
+	// - a city's screen takes the lines away, those that come while it is up too, and they are not
+	//   back after it; their places on the map stay, their time standing still (city1's film).
+	void Interface::show(const std::wstring& text, int seconds, ColorTypes color, MessagePlace place, bool force, const std::string& sound)
 	{
 		if (text.empty())
 			return;
 		if (seconds <= 0)
 			seconds = GC.getEVENT_MESSAGE_TIME();
 		NiColorA colour(1, 1, 1, 1);
-		if (color > NO_COLOR && color < GC.getNumColorInfos())
+		place.coloured = color > NO_COLOR && color < GC.getNumColorInfos();
+		if (place.coloured)
 			colour = GC.getColorInfo(color).getColor();
 		place.color = colour;
+		Waiting message{ text, colour, std::move(place), seconds, sound };
 		std::lock_guard lock(m_shownMutex);
 		const auto now = std::chrono::steady_clock::now();
-		// (under a screen of its own that holds the input, a new tech's window: the line waits, and
-		// shows for its full time when the screen goes; the lines up already stay. Seen in Wine,
-		// testgames/shots/msgtime m1/m2: "Confucianism has been founded" only once Code of Laws'
-		// window is closed, the war lines from before shown under it. Other such screens (the
-		// advisors) are inferred to do the same.)
-		// (a script's screen queued and not up yet, a new tech's: CvEventManager.onTechAcquired
-		// queues showTechSplash before CvTeam::setHasTech founds the tech's religion, and Wine shows
-		// that line only once the window is gone)
-		const bool queued = !screensHoldInput && screenPopupQueued();
-		if (screensHoldInput || queued)
+		if (force)
 		{
-			m_waiting.push_back({ Shown{ text, colour, now, 1 }, std::move(place), seconds, queued, now });
-			while (m_waiting.size() > kShownLines)
-				m_waiting.pop_front();
+			showLine(std::move(message), now);
 			return;
 		}
+		// (a script's screen queued and not up yet, a new tech's: CvEventManager.onTechAcquired
+		// queues showTechSplash before CvTeam::setHasTech founds the tech's religion, and Wine shows
+		// that line only once the window is gone: testgames/shots/msgtime m1/m2)
+		message.forScreen = !screensHoldInput && screenPopupQueued();
+		message.since = now;
+		// (3.3 s seen for the game's 3)
+		m_stagger = std::chrono::milliseconds(GC.getDefineINT("EVENT_MESSAGE_STAGGER_TIME") * 1000 + 300);
+		m_waiting.push_back(std::move(message));
+	}
+
+	// (m_shownMutex held)
+	void Interface::showLine(Waiting message, std::chrono::steady_clock::time_point now) const
+	{
+		// (a line is up four tenths longer than its length: 5.4 and 10.4 s seen for 5 and 10)
+		const auto until = now + std::chrono::seconds(std::max(message.seconds, 1)) + std::chrono::milliseconds(400);
+		showPlace(std::move(message.place), until);
 		std::erase_if(m_shown, [&](const Shown& s) { return s.until <= now; });
-		const auto until = now + std::chrono::seconds(std::max(seconds, 1));
-		showPlace(std::move(place), until);
-		// (the same one again while it is up, as a mod's weather has it plot after plot: one line,
-		// counted, moved to the newest)
-		int count = 1;
-		if (const auto same = std::ranges::find(m_shown, text, &Shown::text); same != m_shown.end())
-		{
-			count = same->count + 1;
-			m_shown.erase(same);
-		}
-		m_shown.push_back({ text, colour, until, count });
+		m_shown.push_back({ std::move(message.text), message.color, until });
 		while (m_shown.size() > kShownLines)
 			m_shown.pop_front();
+		m_lastLine = now;
+		if (sounds && !message.sound.empty())
+			sounds->play(message.sound, std::nullopt, true);
 	}
 
 	bool Interface::screenPopupQueued() const
@@ -392,19 +403,20 @@ namespace oc4::host
 	// 10 s with no window up (wine-films/ev), but stay the 30 s a tech's window or a religion's movie
 	// is up (wine-films/rl-*); "Confucianism has been founded" (EVENT_MESSAGE_TIME_LONG, 20 s) is
 	// there 36 s later when the question to convert was up for 22 of them (msgtime). The Event Log's
-	// window does not stop it (wine-films/ev). That every popup and advisor does is inferred.
-	void Interface::passMessageTime(bool stopped)
+	// window does not stop it (wine-films/ev). An advisor, a talk and a city's screen do (pn50-cheat e5
+	// to e7, b3 to b5, city1).
+	void Interface::passMessageTime() const
 	{
-		std::lock_guard lock(m_shownMutex);
 		const auto now = std::chrono::steady_clock::now();
-		if (stopped)
+		if (messagesStopped)
+		{
 			for (Shown& s : m_shown)
 				if (s.until > m_messageTime) // (one whose time was up before stays gone)
 					s.until += now - m_messageTime;
-		if (stopped)
 			for (ShownPlace& p : m_places)
 				if (p.until > m_messageTime)
 					p.until += now - m_messageTime;
+		}
 		m_messageTime = now;
 	}
 
@@ -413,34 +425,31 @@ namespace oc4::host
 		return spaceshipScreenUp && spaceshipScreenUp();
 	}
 
+	// (asked every frame, also while the other civilizations play: the next one waiting is shown here)
 	std::vector<Interface::ShownMessage> Interface::shownMessages() const
 	{
-		const auto now = std::chrono::steady_clock::now();
 		std::lock_guard lock(m_shownMutex);
+		passMessageTime();
+		const auto now = std::chrono::steady_clock::now();
+		if (messagesCleared)
+			m_shown.clear();
 		if (screensHoldInput)
 			for (Waiting& w : m_waiting)
 				w.forScreen = false; // (its screen is up: it goes when the screen does)
-		else if (!m_waiting.empty() && !screenQueued)
+		// (the next screen queued, the religion's movie after the tech's window: still waiting, as in
+		// Wine's wine-films/fm-rl01, where the line is not shown between the two; one waiting for a
+		// screen that never came: after 3 s, as if it had)
+		if (!messagesStopped && !screenQueued && !m_waiting.empty() && now >= m_lastLine + m_stagger
+			&& (!m_waiting.front().forScreen || now - m_waiting.front().since > std::chrono::seconds(3)))
 		{
-			// (the next screen queued, the religion's movie after the tech's window: still waiting,
-			// as in Wine's wine-films/fm-rl01, where the line is not shown between the two)
-			// (one waiting for a screen that never came: after 3 s, as if it had)
-			const auto ready = [&](const Waiting& w) { return !w.forScreen || now - w.since > std::chrono::seconds(3); };
-			for (Waiting& w : m_waiting)
-				if (ready(w))
-				{
-					w.shown.until = now + std::chrono::seconds(std::max(w.seconds, 1));
-					showPlace(std::move(w.place), w.shown.until);
-					m_shown.push_back(std::move(w.shown));
-				}
-			std::erase_if(m_waiting, ready);
-			while (m_shown.size() > kShownLines)
-				m_shown.pop_front();
+			Waiting next = std::move(m_waiting.front());
+			m_waiting.pop_front();
+			showLine(std::move(next), now);
 		}
 		std::vector<ShownMessage> out;
 		for (auto s = m_shown.rbegin(); s != m_shown.rend(); ++s)
 			if (s->until > now)
-				out.push_back({ s->count > 1 ? s->text + L" (x" + std::to_wstring(s->count) + L")" : s->text, s->color });
+				out.push_back({ s->text, s->color });
 		return out;
 	}
 
