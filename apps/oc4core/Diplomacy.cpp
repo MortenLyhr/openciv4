@@ -80,7 +80,7 @@ namespace oc4::host
 		return p != NO_PLAYER && !playerOf(p).getDiplomacy().empty();
 	}
 
-	bool Diplomacy::next(bool popupUp)
+	bool Diplomacy::next(bool busy)
 	{
 		if (!active() && !m_asked.empty())
 		{
@@ -89,7 +89,7 @@ namespace oc4::host
 			start(params, p);
 			return true;
 		}
-		if (active() || popupUp)
+		if (active() || busy)
 			return false;
 		// (a leader's talk waits for the player's turn: one an AI starts in its own turn, after the
 		// player ended theirs, comes up when the player's next turn begins, as Wine shows it)

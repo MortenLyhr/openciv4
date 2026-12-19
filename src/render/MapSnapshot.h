@@ -109,15 +109,16 @@ namespace oc4::render
 	// holds a set of them ("1x1_01"), covering width x height lots of the city's layout.
 	struct CityHouseArt
 	{
-		std::string nif, node;
+		std::string nif, node; // (no node: the whole model)
 		int width = 1, height = 1;
 	};
 
 	// Walls built around a city (the LSystem's WallBuilder): posts, and wall pieces 1, 2 and
-	// 4 posts' distances long ("%1" in the name is 01, 02, 04), a gate.
+	// 4 posts' distances long ("%1" in the name is 01, 02, 04). No gate: the art defines have no
+	// gate mask, and the original under Wine draws none in any era (#123).
 	struct CityWallView
 	{
-		std::string post, wall, gate;
+		std::string post, wall;
 	};
 
 	// A building the city shows (CvCity::getVisibleBuildings) with the lots its art takes.
@@ -243,9 +244,12 @@ namespace oc4::render
 	// of 20 slices lasts 5.1 s there).
 	constexpr float kBattleSliceSeconds = 0.25f;
 	constexpr int kBattleSetupSlices = 4, kBattleRoundSlices = 6;
-	// The attackers run up while the battle is set up (its first slices), to fight hand to hand this
-	// far across (in plots: a little short of the defenders' places, as the original's stop).
-	constexpr float kBattleRunUp = float(kBattleSetupSlices) * kBattleSliceSeconds, kBattleCloseIn = 0.7f;
+	// The attackers run up at the start of the battle's setup (its first slices: CvUnit.cpp's
+	// BATTLE_TURNS_SETUP), in 0.45 s, then wait for the first round; to fight hand to hand this far
+	// across (in plots: a little short of the defenders' places, as the original's stop). Seen in
+	// Wine, the films of backlog #133 (cb01, cb02, cb03, No Combat Zoom on): the attackers reach
+	// their foes 0.4 to 0.5 s after they set off; they took the whole second of the setup here.
+	constexpr float kBattleRunUp = 0.45f, kBattleCloseIn = 0.7f;
 	struct BattleRoundView
 	{
 		bool ranged = false;
@@ -285,6 +289,10 @@ namespace oc4::render
 		std::vector<CityWallView> walls;
 		int generics = 0;
 		int houseSet = -1; // into MapSnapshot::houseSets
+		int paving = -1;   // into MapSnapshot::cityHouses: the paving of its lots in pairs (2x2), for its era
+		// The effects the game core shows over it (CvCity::getVisibleEffects: an occupied city's
+		// fire, an angry one's smoke, an unhealthy one's fumes, fireworks): CIV4EffectInfos types.
+		std::vector<std::string> effects;
 	};
 
 	struct MapSnapshot
@@ -356,6 +364,7 @@ namespace oc4::render
 		// What the plot LSystem lays out on plots (PlotView::layout): farms.
 		std::vector<std::vector<PlotPiece>> plotLayouts;
 		float cityLayoutSize = 0.72f, cityTwist = -0.7853982f;
+		float cityTreeCut = 1.0f; // CITY_TREECUT_SCALE: the trees in a circle so many plots across round a city's middle go
 
 		// The map. World units as the game's (PLOT_SIZE per plot); heights of hills and peaks
 		// in plots (CvLandscapeInfo).
@@ -394,9 +403,10 @@ namespace oc4::render
 
 		const PlotView* plot(int x, int y) const
 		{
-			if (wrapX)
+			// (most are on the map: the divisions only for those that are not)
+			if (wrapX && (x < 0 || x >= width))
 				x = (x % width + width) % width;
-			if (wrapY)
+			if (wrapY && (y < 0 || y >= height))
 				y = (y % height + height) % height;
 			if (x < 0 || y < 0 || x >= width || y >= height)
 				return nullptr;
