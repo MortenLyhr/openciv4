@@ -1259,8 +1259,11 @@ namespace oc4::render
 				return;
 			// Playing, the game takes the keys (its hotkeys, Esc too: Ctrl+S saves, Ctrl+B bares the
 			// map, Home goes to the next city); the view's own toggles are on Ctrl with the letters
-			// the game has none for, and Ctrl+Shift+S saves a screenshot.
-			const bool viewKey = ctrl && !alt && (shift ? k == 'S' : std::string_view("GFIUVP").find(char(k)) != std::string_view::npos);
+			// the game has none for, and Ctrl+Shift+S saves a screenshot. Not G or F: BtS binds Ctrl+G to
+			// Go To Type (CIV4InterfaceModeInfos.xml, INTERFACEMODE_GO_TO_TYPE) and Ctrl+F to Build Fort
+			// (CIV4BuildInfos.xml, BUILD_FORT); the window's grid and feature toggles keep them only when
+			// not playing.
+			const bool viewKey = ctrl && !alt && (shift ? k == 'S' : std::string_view("IUVP").find(char(k)) != std::string_view::npos);
 			if (playing && !viewKey)
 			{
 				if (k != key::Shift && k != key::Control && k != key::Menu)
