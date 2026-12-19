@@ -180,6 +180,8 @@ namespace oc4::scene
 					return;
 				const int index = int(m_model.nodes.size());
 				m_model.nodes.push_back({ obj->name, parent, { obj->rotation, obj->translation, obj->scale }, obj->hidden(), ref });
+				if (const auto* bb = dynamic_cast<const NiBillboardNode*>(obj))
+					m_model.nodes.back().billboard = bb->billboardMode & 7;
 				m_model.nodesByName[obj->name].push_back(index);
 				m_nodeOf[ref] = index;
 				if (const auto* node = dynamic_cast<const NiNode*>(obj))
@@ -446,6 +448,13 @@ namespace oc4::scene
 						m.decalTexture = src->fileName;
 						m.decalUv = toUv(decal);
 						m.decalClamp = static_cast<TexClamp>(std::min<uint32_t>(decal.clampMode, 3));
+						// A vertex keeps one set of coordinates. Over the team colour (one colour,
+						// any coordinates) it is the decal's: the work boat's hull
+						// (Workboat_Ancient.nif) has TeamColor.bmp on set 0 and its picture as the
+						// decal on set 1; on set 0 the picture came out wrong and the hull all
+						// team colour, where in Wine it is red and white.
+						if (m.baseIsTeamColor)
+							uvSet = decal.uvSet;
 					}
 				}
 				if (p.texturing && m.shaderName.starts_with("TLeaderheadShader"))
@@ -557,6 +566,17 @@ namespace oc4::scene
 						v.uv = (*uvs)[i]; // map transforms are applied at draw time (they animate)
 					if (!data->colors.empty())
 						v.color = packColor(data->colors[i]);
+				}
+
+				// With the vertex colours as the source of ambient and diffuse, the alpha is theirs too and
+				// the material's is not used; without any vertex colours the material's is (Microsoft's
+				// Direct3D 9 pages "Vertex Alpha" and "Diffuse Lighting").  Seen in Wine: the beams over a
+				// great person's birth (material alpha 0.01) and the wind swirl's curls (0.05) are plain
+				// to see.
+				if (item.material.vertexColorMode == 2 && !data->colors.empty())
+				{
+					item.material.vertexAlpha = true;
+					item.material.alpha = 1;
 				}
 
 				const auto* skin = m_file.get<NiSkinInstance>(geom.skinInstance);

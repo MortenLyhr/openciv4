@@ -9,11 +9,13 @@
 #include "core/AssetResolver.h"
 #include "scene/NifScene.h"
 
+#include <deque>
 #include <SDL3/SDL_gpu.h>
 
 #include <DirectXMath.h>
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <span>
@@ -85,6 +87,13 @@ namespace oc4::render
 		uint32_t size;
 	};
 
+	// A mesh's part of a buffer that many meshes share.
+	struct BufferShare
+	{
+		std::shared_ptr<GpuBuffer> buffer;
+		uint32_t at = 0;
+	};
+
 	// A model's draw items on the GPU.
 	class GpuModel
 	{
@@ -96,7 +105,7 @@ namespace oc4::render
 
 		struct Mesh
 		{
-			std::shared_ptr<GpuBuffer> vb, ib;
+			BufferShare vb, ib;
 			uint32_t indexCount = 0;
 			scene::Material material;
 			const GpuImage* texture = nullptr; // owned by the renderer's texture cache
@@ -112,6 +121,8 @@ namespace oc4::render
 
 		std::vector<Mesh> m_meshes;
 		std::vector<const GpuImage*> m_particleTextures, m_particleGlows; // by scene::Model::particles
+		// The model's nodes' parents and billboard modes (-1: none), if it has a billboard node.
+		std::vector<int> m_parents, m_billboards;
 		RenderStats m_stats;
 	};
 
@@ -269,8 +280,9 @@ float distanceFog(float3 p)
 		void setFog(const GpuImage* plots, float plotSize, uint32_t columns, uint32_t rows, bool wrapX, bool wrapY);
 
 		// Textures: subresources layer by layer, each layer's mips from the largest, rows tightly packed.
+		// array retains an array view even with one layer (Texture2DArray in the shader).
 		std::shared_ptr<GpuImage> createTexture(uint32_t width, uint32_t height, uint32_t layers, uint32_t mips, TextureFormat format,
-			std::span<const std::span<const uint8_t>> subresources);
+			std::span<const std::span<const uint8_t>> subresources, bool array = false);
 		// A BGRA picture made here (a flag's composed cloth) with its mips, each the mean of four
 		// texels of the one above, as a DDS file has them.
 		std::shared_ptr<GpuImage> createMipmapped(uint32_t width, uint32_t height, std::span<const uint8_t> bgra);
@@ -339,9 +351,17 @@ float distanceFog(float3 p)
 		void beginTarget(const Target& target, const float* clearColor, bool clearDepth);
 		void pushFrameConstants();
 		void uploadFrameConstants();
-		void upload(SDL_GPUTexture* texture, uint32_t layer, uint32_t mip, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void* data,
-			uint32_t bytes);
+		void upload(SDL_GPUTexture* texture, uint32_t layer, uint32_t mip, uint32_t x, uint32_t y, uint32_t w, uint32_t h,
+			SDL_GPUTextureFormat format, const void* data);
 		void upload(SDL_GPUBuffer* buffer, uint32_t offset, const void* data, uint32_t bytes);
+		SDL_GPUTransferBufferLocation stage(uint32_t bytes, const std::function<void(uint8_t*)>& write);
+		struct Rows
+		{
+			uint32_t count, bytes, pitch, pixels; // how many, a row's own bytes, the bytes to the next, those as pixels
+		};
+		Rows rowsOf(SDL_GPUTextureFormat format, uint32_t width, uint32_t height) const;
+		using Share = BufferShare;
+		Share share(SDL_GPUBufferUsageFlags usage, const void* data, uint32_t bytes);
 		void drawMesh(const GpuModel::Mesh& mesh, const scene::Material& material, std::span<const Affine> world, Vec3 teamColor, bool onGround, bool unitLight);
 		void bindModelTextures(const GpuImage* base, const GpuImage* decal, const scene::Material& m, const GpuImage* const* leader,
 			bool onGround = false);
@@ -354,6 +374,7 @@ float distanceFog(float3 p)
 		std::shared_ptr<GpuImage> m_color, m_depth;
 
 		SDL_GPUCommandBuffer* m_cmd = nullptr;
+		std::deque<SDL_GPUFence*> m_unshown; // pictures sent to the graphics card for no window to show (present)
 		uint32_t m_samplersUsed = 0; // (in m_cmd)
 		SDL_GPURenderPass* m_pass = nullptr;
 		Target m_target;
@@ -370,6 +391,9 @@ float distanceFog(float3 p)
 		SDL_GPUSampler* m_trilinearSamplers[4]{}; // the same without anisotropy
 		SDL_GPUSampler* m_linearClamp = nullptr;
 		std::shared_ptr<GpuImage> m_white, m_noHeights, m_noPlots;
+		SDL_GPUTransferBuffer* m_stage = nullptr; // (stage()'s area, and how much of it is used)
+		uint32_t m_stageUsed = 0, m_rowAlign = 1;
+		Share m_meshVertices, m_meshIndices; // (share()'s buffers with room left)
 		const GpuImage* m_ground = nullptr;
 		float m_groundCell = 1, m_groundWrap = 0;
 		uint32_t m_groundColumns = 0, m_groundRows = 0;

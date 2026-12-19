@@ -752,15 +752,21 @@ class CyGInterfaceScreen(object):
 		w.text = u'%g %g %g %d|%s' % (float(fXRot), float(fZRot), float(fScale), 1 if bAnimate else 0, _str(button))
 		return w
 
-	def _unitArt(self, iUnit, pUnit=None):
+	def _unitArt(self, iUnit, pUnit=None, iPlayer=-1):
+		# A unit's art is its owner's era and art style; a unit type with no unit (the
+		# Civilopedia) takes the active player's: seen on Windows, the Civilopedia's workboat is
+		# the modern boat for a player in the Industrial era (CvUnitInfo::getArtInfo: late art past
+		# half the eras) and the warrior Rome's Greco-Roman one.
 		gc = _cpe.CyGlobalContext()
 		info = gc.getUnitInfo(iUnit)
 		era, style = -1, -1
 		try:
 			if pUnit is not None:
-				owner = gc.getPlayer(pUnit.getOwner())
+				iPlayer = pUnit.getOwner()
+			if _int(iPlayer, -1) >= 0:
+				owner = gc.getPlayer(_int(iPlayer))
 				era = owner.getCurrentEra()
-				style = gc.getCivilizationInfo(owner.getCivilizationType()).getUnitArtStyleType()
+				style = oc4host.unit_art_style(owner.getCivilizationType())
 		except Exception:
 			pass
 		try:
@@ -772,7 +778,12 @@ class CyGInterfaceScreen(object):
 		if _int(iUnit) < 0:
 			return self._graphic(szName, None, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, '')
 		button = _cpe.CyGlobalContext().getUnitInfo(_int(iUnit)).getButton()
-		self._model(szName, self._unitArt(_int(iUnit)), button, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate)
+		owner = -1
+		try:
+			owner = _cpe.CyGame().getActivePlayer()
+		except Exception:
+			pass
+		self._model(szName, self._unitArt(_int(iUnit), None, owner), button, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate)
 
 	def addSpecificUnitGraphicGFC(self, szName, pUnit, iX, iY, iWidth, iHeight, eWidgetType=-1, iData1=-1, iData2=-1, fXRot=0, fZRot=0, fScale=1, bAnimate=True):
 		button, art = '', None
@@ -1675,10 +1686,13 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 	if kind == 'bar':
 		start = 0.0
 		for i, (pct, color) in enumerate(w.bars):
-			# stacked: each bar starts where the one before ended (BTS fills food/production this way)
+			# stacked: each bar starts where the one before ended, and its percentage is a share of what the ones before left
+			# empty, not of the whole bar: BTS's CvMainInterface.py gives the second part as e.g. rate / (cost - progress),
+			# and BUG's GP bar as fRate / fThreshold / (1 - fFirst)
+			length = max(0.0, min(1.0, pct)) * max(0.0, 1.0 - start)
 			out.append((base + (i,), 'bar', x, y, x + width, y + height, clip, w.style, u'', '', '', 0, 0, False, True, w.hittest, color,
-				w.wt, w.d1, w.d2, w.opt, w.z, w.seq + i * 0.001, start, pct, i == len(w.bars) - 1))
-			start += pct
+				w.wt, w.d1, w.d2, w.opt, w.z, w.seq + i * 0.001, start, length, i == len(w.bars) - 1))
+			start += length
 		return
 	color = w.color
 	flags = w.flags
