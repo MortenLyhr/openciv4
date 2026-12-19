@@ -327,6 +327,7 @@ namespace oc4::host
 		}
 		// The plots' yields (Ctrl+Y) and the bare map (Ctrl+B), as the game's controls switch them.
 		std::atomic<bool> showYields = false, bareMap = false;
+		std::atomic<bool> foundYields = false; // (a unit that can found a city is selected: the map shows the yields too)
 		bool isShowYields() override { return showYields; }
 		void toggleYieldVisibleMode() override { showYields = !showYields; }
 		bool isBareMapMode() override { return bareMap; }
