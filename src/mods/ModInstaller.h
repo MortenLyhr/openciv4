@@ -60,11 +60,20 @@ namespace oc4::mods
 		std::filesystem::path folder; // the mod's folder (for --mod) when ok
 	};
 
-	// The receipt in a mod folder that lists what was installed into it ("id<TAB>version<TAB>sha256").
+	// The receipt in a mod folder that lists what was installed into it ("id<TAB>version<TAB>sha256";
+	// for a combine entry its parts' checksums in their order, with "+" between them).
 	inline constexpr const char* kReceipt = "openciv4-installed.txt";
 
-	// Whether an entry (this version) is installed under modsRoot.
-	bool isInstalled(const ModEntry& entry, const std::filesystem::path& modsRoot);
+	// Whether an entry is installed under modsRoot: not at all, from other files than the list has now
+	// (another version, or a download with another checksum, as a release's new BULL; for a combine
+	// entry one of its parts', and one whose receipt does not say), or as the list has it.
+	enum class InstallState
+	{
+		None,
+		Old,
+		Current
+	};
+	InstallState installState(const ModEntry& entry, const std::vector<ModEntry>& all, const std::filesystem::path& modsRoot);
 
 	// Downloads, checks and unpacks an entry into modsRoot/target, after the entries it requires
 	// (from `all`, for this platform) that are not installed yet. With `zip`, that file is unpacked

@@ -184,6 +184,8 @@ namespace oc4::scene
 					return;
 				const int index = int(m_model.nodes.size());
 				m_model.nodes.push_back({ obj->name, parent, { obj->rotation, obj->translation, obj->scale }, obj->hidden(), ref });
+				if (const auto* bb = dynamic_cast<const NiBillboardNode*>(obj))
+					m_model.nodes.back().billboard = bb->billboardMode & 7;
 				m_model.nodesByName[obj->name].push_back(index);
 				m_nodeOf[ref] = index;
 				if (const auto* node = dynamic_cast<const NiNode*>(obj))
@@ -246,6 +248,9 @@ namespace oc4::scene
 				p.node = m_nodeOf.at(ref);
 				uint32_t uvSet = 0;
 				p.material = makeMaterial(ps, props, uvSet);
+				if (props.texturing && props.texturing->maps[kTexGlow])
+					if (const auto* src = m_file.get<NiSourceTexture>(props.texturing->maps[kTexGlow]->source); src && named(*src))
+						p.material.glowTexture = src->fileName;
 				p.worldSpace = ps.worldSpace;
 				if (const auto* data = m_file.get<NiPSysData>(ps.data))
 					p.maxParticles = std::clamp<size_t>(data->numVertices, 1, 2000);
@@ -300,6 +305,7 @@ namespace oc4::scene
 						g.axis = { at(2), at(3), at(4) };
 						g.decay = at(5), g.strength = at(6);
 						g.point = at(7) == 1;
+						g.turbulence = at(8); // (at(9), its scale, 0.02 in the one effect where it shows: not used)
 						p.gravity.push_back(g);
 					}
 				}
@@ -350,6 +356,37 @@ namespace oc4::scene
 					}
 					c = o->nextController;
 				}
+				// The material's controllers: its alpha's and its emissive colour's keys.
+				if (props.material)
+					for (Ref c = props.material->controller; c >= 0;)
+					{
+						const auto* o = m_file.get<NiSingleInterpController>(c);
+						if (!o)
+							break;
+						const auto timed = [&](auto& track) {
+							track.start = o->startTime, track.stop = o->stopTime;
+							track.frequency = o->frequency > 0 ? o->frequency : 1;
+							track.loop = ((o->flags >> 1) & 3) != 2; // (cycle: loop, reverse; clamp)
+						};
+						const std::string& type = m_file.typeOf(c);
+						if (type == "NiAlphaController")
+						{
+							Ref keys = o->data;
+							if (const auto* fi = m_file.get<NiFloatInterpolator>(o->interpolator))
+								keys = fi->data;
+							if (const auto* d = m_file.get<NiFloatData>(keys))
+								p.alpha.keys = d->data, timed(p.alpha);
+						}
+						else if (type == "NiMaterialColorController" && o->targetColor == 3) // (3: emissive)
+						{
+							Ref keys = o->data;
+							if (const auto* pi = m_file.get<NiPoint3Interpolator>(o->interpolator))
+								keys = pi->data;
+							if (const auto* d = m_file.get<NiPosData>(keys))
+								p.emissive.keys = d->data, timed(p.emissive);
+						}
+						c = o->nextController;
+					}
 				m_model.particles.push_back(std::move(p));
 			}
 
@@ -458,6 +495,13 @@ namespace oc4::scene
 						m.decalTexture = src->fileName;
 						m.decalUv = toUv(decal);
 						m.decalClamp = static_cast<TexClamp>(std::min<uint32_t>(decal.clampMode, 3));
+						// A vertex keeps one set of coordinates. Over the team colour (one colour,
+						// any coordinates) it is the decal's: the work boat's hull
+						// (Workboat_Ancient.nif) has TeamColor.bmp on set 0 and its picture as the
+						// decal on set 1; on set 0 the picture came out wrong and the hull all
+						// team colour, where in Wine it is red and white.
+						if (m.baseIsTeamColor)
+							uvSet = decal.uvSet;
 					}
 				}
 				if (p.texturing && p.texturing->maps[kTexDark] && p.texturing->maps[kTexDark]->uvSet == uvSet)
@@ -608,6 +652,17 @@ namespace oc4::scene
 						v.uv = (*uvs)[i]; // map transforms are applied at draw time (they animate)
 					if (!data->colors.empty())
 						v.color = packColor(data->colors[i]);
+				}
+
+				// With the vertex colours as the source of ambient and diffuse, the alpha is theirs too and
+				// the material's is not used; without any vertex colours the material's is (Microsoft's
+				// Direct3D 9 pages "Vertex Alpha" and "Diffuse Lighting").  Seen in Wine: the beams over a
+				// great person's birth (material alpha 0.01) and the wind swirl's curls (0.05) are plain
+				// to see.
+				if (item.material.vertexColorMode == 2 && !data->colors.empty())
+				{
+					item.material.vertexAlpha = true;
+					item.material.alpha = 1;
 				}
 
 				// An environment map's gloss map on a set of coordinates of its own: a vertex carries
