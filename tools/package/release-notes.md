@@ -3,6 +3,17 @@ release workflow from commit {COMMIT}. It is temporary: it comes down once the o
 publishes builds for these systems. Report problems with it at https://github.com/{REPO}/issues,
 not upstream.
 
+**New in beta.16.** More from the same new player's list, and messages that got lost.
+
+- A declaration of war that you are in shows at once, in red, also over popups, advisors and talks. It used to wait
+  behind other messages, or never showed. Wars between others wait their turn, as in the original.
+- With BUG, a city's alert (its borders will expand, say) no longer leaves a red "!" standing on the map.
+- City bars are as wide as the original's. With BUG or BULL, whose bar is about a third wider, they were cut off. Growth
+  and production fill the bar as they should, and the text has the original's size.
+- **Cheat mode**, as the original has with `CheatCode = chipotle`: Options, OpenCiv4, at the bottom. Off until you choose
+  it, and never in a network game. Ctrl+Z shows the whole map, Ctrl+D opens the Debug Menu, and Ctrl+U then opens the
+  Unit Debug Menu, which plays a selected unit's animations. Boxes that belong to the original's own engine are grey.
+
 **New in beta.15.** What a new player found different from the original in their first hour:
 
 - Texts showed as `TXT_KEY_...` on a Windows set to Japanese, Chinese or Korean for programs without Unicode, with
