@@ -12,9 +12,9 @@
 // flags, C cities, L city banners, V the active player's view (fog of war), S saves a
 // screenshot; Home the whole map, Esc closes. The minimap (lower right) moves the camera
 // where it is clicked. While playing, clicks on plots and the other keys go to the host:
-// the view's toggles are then only Ctrl+G, F, I, U, V and P (the game has hotkeys on the
-// others: Ctrl+S saves, Ctrl+B bares the map, Home is the next city) and Ctrl+Shift+S the
-// screenshot.
+// the view's toggles are then only Ctrl+I, U, V and P (the game has hotkeys on the
+// others: Ctrl+S saves, Ctrl+B bares the map, Ctrl+G is Go To Type, Ctrl+F builds a fort,
+// Home is the next city) and Ctrl+Shift+S the screenshot.
 
 #include "core/AssetResolver.h"
 #include "render/ButtonArt.h"

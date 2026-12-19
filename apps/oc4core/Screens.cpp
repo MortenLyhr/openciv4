@@ -251,6 +251,13 @@ namespace oc4::host
 		auto host = py::reinterpret_borrow<py::module_>(PyImport_AddModule("oc4host"));
 		Interface& ui = utility.gameInterface();
 
+		// A civilization's unit art style (CIV4CivilizationInfos' UnitArtStyleType), which the SDK
+		// marks "Expose to Python" but does not bind: the Civilopedia draws a unit type in the
+		// active player's style (-1: none).
+		host.def("unit_art_style", [](int civ) {
+			return civ >= 0 && civ < GC.getNumCivilizationInfos() ? GC.getCivilizationInfo(static_cast<CivilizationTypes>(civ)).getUnitArtStyleType() : -1;
+		});
+
 		// dirty bits, what shows
 		host.def("ui_is_dirty", [&ui](int bit) { return ui.isDirty(static_cast<InterfaceDirtyBits>(bit)); });
 		host.def("ui_set_dirty", [&ui](int bit, bool value) { ui.setDirty(static_cast<InterfaceDirtyBits>(bit), value); });
@@ -314,7 +321,7 @@ namespace oc4::host
 				const std::filesystem::path folder = std::filesystem::path(documents) / L"My Games" / L"openciv4";
 				std::error_code ec;
 				std::filesystem::create_directories(folder, ec);
-				path = (folder / L"profile.ini").string();
+				path = utf8Path(folder / L"profile.ini"); // (pybind11 takes the text as UTF-8)
 			}
 			CoTaskMemFree(documents);
 			return path;
@@ -1457,7 +1464,7 @@ if _walls:
 			return;
 		m_mouse = window.mousePosition();
 		// A movie at its end: its screen hears NOTIFY_MOVIE_DONE.
-		constexpr int kMovieDone = 17;
+		constexpr int kMovieDone = 12; // NotifyCode in oc4engine.py
 		// Keys typed into an edit box, and whether one takes them.
 		try
 		{

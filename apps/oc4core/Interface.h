@@ -350,6 +350,7 @@ namespace oc4::host
 		}
 		// The plots' yields (Ctrl+Y) and the bare map (Ctrl+B), as the game's controls switch them.
 		std::atomic<bool> showYields = false, bareMap = false;
+		std::atomic<bool> foundYields = false; // (a unit that can found a city is selected: the map shows the yields too)
 		bool isShowYields() override { return showYields; }
 		void toggleYieldVisibleMode() override { showYields = !showYields; }
 		bool isBareMapMode() override { return bareMap; }
@@ -390,6 +391,9 @@ namespace oc4::host
 		bool selected(const CvUnit* pUnit) const;
 
 		CLinkList<IDInfo> m_selection;
+		// The selected units as one group, when they are not the head unit's own group (made on
+		// first use; shared_ptr since CvSelectionGroup is only declared here).
+		std::shared_ptr<CvSelectionGroup> m_selectionGroup;
 		CvPlot* m_gotoPlot = nullptr;
 		CvUnit* m_lastSelected = nullptr;
 		bool m_endTurnMessage = false, m_hasMovedUnit = false, m_forcePopup = false;

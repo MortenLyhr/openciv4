@@ -326,7 +326,7 @@ namespace
 			{
 				std::vector<scene::Vertex> quads;
 				m_particles.quads(i, world, right, up, quads);
-				m_renderer.drawParticles(*m_gpu, i, m_model.particles[i].material, std::move(quads));
+				m_renderer.drawParticles(*m_gpu, i, m_particles.material(i), std::move(quads));
 			}
 			m_renderer.endFrame();
 		}

@@ -37,9 +37,11 @@ namespace oc4::host
 		{
 			float x = 0, y = 0;
 		};
-		void play(AudioScripts::Table table, int script, std::optional<Place> place = std::nullopt);
+		// message: a message's sound (2D: every one plays, even the same at once); otherwise a
+		// general sound, which a message's same sound just started stands for.
+		void play(AudioScripts::Table table, int script, std::optional<Place> place = std::nullopt, bool message = false);
 		// By tag: AS2D_..., AS3D_... (either table).
-		void play(std::string_view tag, std::optional<Place> place = std::nullopt);
+		void play(std::string_view tag, std::optional<Place> place = std::nullopt, bool message = false);
 		// While set, what is asked for is not played (the game's thread, checking a popup that is
 		// up again: its script's focus sound is for when it comes up).
 		void setQuiet(bool quiet) { m_quiet = quiet; }
