@@ -200,6 +200,13 @@ namespace oc4::host
 		auto host = py::reinterpret_borrow<py::module_>(PyImport_AddModule("oc4host"));
 		Interface& ui = utility.gameInterface();
 
+		// A civilization's unit art style (CIV4CivilizationInfos' UnitArtStyleType), which the SDK
+		// marks "Expose to Python" but does not bind: the Civilopedia draws a unit type in the
+		// active player's style (-1: none).
+		host.def("unit_art_style", [](int civ) {
+			return civ >= 0 && civ < GC.getNumCivilizationInfos() ? GC.getCivilizationInfo(static_cast<CivilizationTypes>(civ)).getUnitArtStyleType() : -1;
+		});
+
 		// dirty bits, what shows
 		host.def("ui_is_dirty", [&ui](int bit) { return ui.isDirty(static_cast<InterfaceDirtyBits>(bit)); });
 		host.def("ui_set_dirty", [&ui](int bit, bool value) { ui.setDirty(static_cast<InterfaceDirtyBits>(bit), value); });
