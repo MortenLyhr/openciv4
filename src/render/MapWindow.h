@@ -12,9 +12,9 @@
 // flags, C cities, L city banners, V the active player's view (fog of war), S saves a
 // screenshot; Home the whole map, Esc closes. The minimap (lower right) moves the camera
 // where it is clicked. While playing, clicks on plots and the other keys go to the host:
-// the view's toggles are then only Ctrl+G, F, I, U, V and P (the game has hotkeys on the
-// others: Ctrl+S saves, Ctrl+B bares the map, Home is the next city) and Ctrl+Shift+S the
-// screenshot.
+// the view's toggles are then only Ctrl+I, U, V and P (the game has hotkeys on the
+// others: Ctrl+S saves, Ctrl+B bares the map, Ctrl+G is Go To Type, Ctrl+F builds a fort,
+// Home is the next city) and Ctrl+Shift+S the screenshot.
 
 #include "core/AssetResolver.h"
 #include "render/ButtonArt.h"
@@ -159,6 +159,16 @@ namespace oc4::render
 			Color color{ 1, 1, 1 };
 		};
 		void setMessages(const std::vector<Message>& messages);
+		// The places of the messages that have one, each with its picture in a bubble on the map
+		// (onScreen: while the plot is in view; offScreen: at the view's edge while it is not).
+		struct MessagePlace
+		{
+			std::string button; // (empty: the game's warning sign)
+			Color color{ 1, 1, 1 };
+			int x = 0, y = 0;
+			bool offScreen = false, onScreen = false;
+		};
+		void setMessagePlaces(std::vector<MessagePlace> places);
 
 		// A popup to answer (the game's own: what to build, what to research, ...), over the
 		// map; while it is up, clicks and keys go to it.
@@ -174,6 +184,11 @@ namespace oc4::render
 				std::string text; // UTF-8, lines (an edit box: what it starts with)
 				std::string icon; // a DDS, or ",<file>,<atlas>,<column>,<row>" (64 pixel cells)
 				int group = 0;    // radio buttons and checkboxes
+				enum class Control : uint8_t
+				{
+					Radio, PullDown, ListBox
+				};
+				Control control = Control::Radio; // what a radio item is one of: a pull down's or list box's entry
 				bool checked = false;
 				float width = 0, height = 0; // a picture: the size it is asked at (0: its own)
 				bool centred = false;        // a button: its text centred on it
@@ -403,6 +418,7 @@ namespace oc4::render
 			int item = -1; // -1: on the screens but on none of their widgets
 			bool right = false, shift = false, ctrl = false, alt = false;
 			int x = -1, y = -1; // where the mouse was (a slider's: where it is set to)
+			bool held = false;  // (the mouse moved with the button held since it was pressed: a slider's)
 			// A scroll bar held: its grip dragged to barTo (how far along what it scrolls, as a part
 			// of all that it holds; -1 not dragged), or a step of a line (barStep +-1, its arrows) or
 			// a page (+-2, its shaft).
@@ -423,7 +439,9 @@ namespace oc4::render
 		int textHeight(const std::string& markup, int width, int font) const;
 		// A table style's row (the theme's): its least height, and the room above and below a
 		// cell's content.
-		std::array<float, 4> tableRow(const std::string& style) const;
+		std::array<float, 8> tableRow(const std::string& style) const;
+		// How much lower than its place a panel without a title is drawn, as the theme has it.
+		std::array<float, 6> panelLayout(const std::string& style) const; // (how much lower without a title; its margins; its title dark)
 		// The interactive item under the mouse, -1 none.
 		int uiHovered() const;
 		// As if the mouse rested on that item (a scripted game's look at its help).
@@ -434,7 +452,7 @@ namespace oc4::render
 		std::pair<int, int> mousePosition() const;
 		// The help for what is under the mouse, in the screens' help area.
 		// fit: a tooltip as wide as its text (up to width), not the help area's width.
-		void setUiHelp(const std::string& text, float x, float y, float width, bool expandRight, bool expandDown, bool framed = false, bool fit = false, bool floating = false);
+		void setUiHelp(const std::string& text, float x, float y, float width, bool expandRight, bool expandDown, bool framed = false, int fit = 0, bool floating = false);
 
 		// The text shown when the mouse rests on a plot (lines; the game's plot help).
 		void setPlotHelp(std::function<std::string(int x, int y)> help);

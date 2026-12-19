@@ -115,6 +115,7 @@ namespace oc4::host
 			int script = -1;
 			std::optional<Place> place;
 			float heard = -1; // (a soundscape's sound: this far from the listener, world units)
+			bool message = false; // (a message's sound)
 		};
 		std::mutex mutex; // (the requests and the talk's music, from any thread)
 		std::vector<Request> queue;
@@ -139,6 +140,7 @@ namespace oc4::host
 		std::vector<Waiting> waiting;
 		std::vector<audio::Device::Voice> effects;
 		std::map<std::pair<int, int>, Clock::time_point> recent;
+		std::map<int, Clock::time_point> recentMessage; // (2D scripts: when a message last played it)
 
 		// Music: one voice at a time; a talk's replaces the era's, fading it out.
 		audio::Device::Voice music = 0, movie = 0;
@@ -439,6 +441,11 @@ namespace oc4::host
 			// The messages' sounds (2D) all play, on top of each other, as the original's: a Stack
 			// Attack's fights each end with their victory or defeat sound in the same update (three
 			// fights: the jingle about 10 dB louder in Wine, three copies).
+			// A general 2D sound that a message has just played is not played again: a captured
+			// city's message and its keep-or-raze popup both ask for AS2D_CITYCAPTURE (CvPlayer::
+			// acquireCity, CvDLLButtonPopup::launchRazeCityPopup), and Wine plays it once, as loud
+			// as one victory jingle (testgames/shots/wine-combat/combat-k.mov, cases k12-k14: one
+			// start, the same level along its 4.7 s). How long "just" lasts is ours (1 s).
 			if (r.table != AudioScripts::Script2D)
 			{
 				auto& last = recent[{ int(r.table), r.script }];
@@ -446,6 +453,10 @@ namespace oc4::host
 					return;
 				last = now;
 			}
+			else if (r.message)
+				recentMessage[r.script] = now;
+			else if (auto m = recentMessage.find(r.script); m != recentMessage.end() && now - m->second < std::chrono::seconds(1))
+				return;
 			const std::string file = fileOf(*s);
 			if (file.empty())
 			{
@@ -638,23 +649,23 @@ namespace oc4::host
 
 	bool Sounds::started() const { return m->started; }
 
-	void Sounds::play(AudioScripts::Table table, int script, std::optional<Place> place)
+	void Sounds::play(AudioScripts::Table table, int script, std::optional<Place> place, bool message)
 	{
 		if (!m->started || script < 0 || m_quiet || (table == AudioScripts::Script3D && !g_worldSounds))
 			return;
 		std::lock_guard lock(m->mutex);
 		if (m->queue.size() < 256)
-			m->queue.push_back({ table, script, place });
+			m->queue.push_back({ table, script, place, -1, message });
 	}
 
-	void Sounds::play(std::string_view tag, std::optional<Place> place)
+	void Sounds::play(std::string_view tag, std::optional<Place> place, bool message)
 	{
 		if (!m->started || tag.empty())
 			return;
 		if (const int i = m->scripts.index(tag, AUDIOTAG_2DSCRIPT); i >= 0)
-			play(AudioScripts::Script2D, i, std::nullopt);
+			play(AudioScripts::Script2D, i, std::nullopt, message);
 		else if (const int j = m->scripts.index(tag, AUDIOTAG_3DSCRIPT); j >= 0)
-			play(AudioScripts::Script3D, j, place);
+			play(AudioScripts::Script3D, j, place, message);
 	}
 
 	void Sounds::setTalkMusic(int intro, int loop)

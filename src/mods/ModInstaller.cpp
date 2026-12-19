@@ -7,6 +7,7 @@
 #include <cctype>
 #include <fstream>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 
@@ -47,7 +48,14 @@ namespace oc4::mods
 			return out;
 		}
 
+		// (names go between paths and texts as UTF-8: path.string() is the ANSI code page on Windows and
+		// throws for a name it does not have)
 		fs::path u8(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
+		std::string text(const fs::path& p)
+		{
+			const std::u8string s = p.u8string();
+			return std::string(s.begin(), s.end());
+		}
 
 		bool isHex64(const std::string& s)
 		{
@@ -237,11 +245,11 @@ namespace oc4::mods
 			return lines;
 		}
 
-		void writeReceipt(const fs::path& folder, const ModEntry& e)
+		void writeReceipt(const fs::path& folder, const ModEntry& e, const std::string& sha256)
 		{
 			std::vector<ReceiptLine> lines = readReceipt(folder);
 			std::erase_if(lines, [&](const ReceiptLine& r) { return r.id == e.id; });
-			lines.push_back({ e.id, e.version, e.sha256 });
+			lines.push_back({ e.id, e.version, sha256 });
 			std::ofstream out(folder / kReceipt, std::ios::trunc);
 			for (const ReceiptLine& r : lines)
 				out << r.id << '\t' << r.version << '\t' << r.sha256 << '\n';
@@ -258,8 +266,21 @@ namespace oc4::mods
 			return last.ends_with(".zip") ? last : std::string();
 		}
 
-		// Copies a folder's files into another, over what is there (but for `skip`, at its top).
-		void copyInto(const fs::path& from, const fs::path& to, const std::vector<fs::path>& skip = {})
+		// The player's own files in a mod's folder: what is in its UserSettings (BUG keeps its options
+		// there), as paths in the folder. A mod installed again leaves them as they are.
+		std::set<fs::path> settingsIn(const fs::path& folder)
+		{
+			std::set<fs::path> files;
+			std::error_code ec;
+			for (auto it = fs::recursive_directory_iterator(folder / "UserSettings", ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+				if (!it->is_directory())
+					files.insert(fs::relative(it->path(), folder));
+			return files;
+		}
+
+		// Copies a folder's files into another, over what is there (but for `skip`, at its top, and the
+		// files in `keep`).
+		void copyInto(const fs::path& from, const fs::path& to, const std::set<fs::path>& keep = {}, const std::vector<fs::path>& skip = {})
 		{
 			fs::create_directories(to);
 			for (auto it = fs::recursive_directory_iterator(from); it != fs::recursive_directory_iterator(); ++it)
@@ -273,7 +294,7 @@ namespace oc4::mods
 				}
 				if (it->is_directory())
 					fs::create_directories(to / rel);
-				else
+				else if (!keep.contains(rel))
 					fs::copy_file(it->path(), to / rel, fs::copy_options::overwrite_existing);
 			}
 		}
@@ -297,12 +318,12 @@ namespace oc4::mods
 		{
 			InstallResult result;
 			std::error_code ec;
-			const fs::path staging = modsRoot / (".unpacking-" + e.id), folder = modsRoot / u8(e.target);
+			const fs::path staging = modsRoot / u8(".unpacking-" + e.id), folder = modsRoot / u8(e.target);
 			try
 			{
 				fs::remove_all(staging, ec);
 				ZipReader(archive).extractAll(staging, e.strip);
-				copyInto(staging, folder);
+				copyInto(staging, folder, settingsIn(folder));
 			}
 			catch (const std::exception& x)
 			{
@@ -312,7 +333,7 @@ namespace oc4::mods
 			}
 			fs::remove_all(staging, ec);
 			writeModIni(folder, e);
-			writeReceipt(folder, e);
+			writeReceipt(folder, e, e.sha256);
 			result.ok = true;
 			result.folder = folder;
 			result.message = labelOf(e) + " installed";
@@ -340,7 +361,7 @@ namespace oc4::mods
 					result.message = label + " needs " + need + ", which the mod list has not for " + thisPlatform();
 					return result;
 				}
-				if (!isInstalled(*it, modsRoot))
+				if (installState(*it, all, modsRoot) != InstallState::Current)
 					if (InstallResult r = installOne(*it, all, modsRoot, fetch, {}, depth + 1); !r.ok)
 						return r;
 			}
@@ -349,12 +370,19 @@ namespace oc4::mods
 			if (e.unpack == "combine")
 			{
 				const fs::path folder = modsRoot / u8(e.target);
+				std::string sums; // (the parts', as they are installed)
 				try
 				{
+					const std::set<fs::path> settings = settingsIn(folder); // (before the first part's are copied)
 					for (const std::string& id : e.parts)
 					{
 						const ModEntry& part = *find(id);
-						copyInto(modsRoot / u8(part.target), folder, { fs::path(kReceipt), u8(part.target + ".ini") });
+						std::string sum;
+						for (const ReceiptLine& r : readReceipt(modsRoot / u8(part.target)))
+							if (r.id == id)
+								sum = r.sha256;
+						sums += (&id == &e.parts.front() ? "" : "+") + sum;
+						copyInto(modsRoot / u8(part.target), folder, settings, { fs::path(kReceipt), u8(part.target + ".ini") });
 					}
 				}
 				catch (const std::exception& x)
@@ -363,7 +391,7 @@ namespace oc4::mods
 					return result;
 				}
 				writeModIni(folder, e);
-				writeReceipt(folder, e);
+				writeReceipt(folder, e, sums);
 				result.ok = true;
 				result.folder = folder;
 				result.message = label + " installed";
@@ -375,7 +403,7 @@ namespace oc4::mods
 				const std::optional<std::string> sum = Sha256::fileHex(zip);
 				if (!sum)
 				{
-					result.message = label + ": cannot read " + zip.string();
+					result.message = label + ": cannot read " + text(zip);
 					return result;
 				}
 				if (!e.sha256.empty() && *sum != e.sha256)
@@ -393,7 +421,7 @@ namespace oc4::mods
 					" with Choose a Zip File..., then try again";
 				return result;
 			}
-			const fs::path downloads = modsRoot / ".downloads", archive = downloads / (e.id + "-" + e.platform + ".zip");
+			const fs::path downloads = modsRoot / ".downloads", archive = downloads / u8(e.id + "-" + e.platform + ".zip");
 			fs::create_directories(downloads, ec);
 			fs::remove(archive, ec);
 			std::string error;
@@ -415,12 +443,34 @@ namespace oc4::mods
 		}
 	}
 
-	bool isInstalled(const ModEntry& e, const fs::path& modsRoot)
+	InstallState installState(const ModEntry& e, const std::vector<ModEntry>& all, const fs::path& modsRoot)
 	{
+		std::vector<std::string> wanted{ e.sha256 };
+		if (e.unpack == "combine")
+		{
+			wanted.clear();
+			const std::vector<ModEntry> here = forThisPlatform(all);
+			for (const std::string& id : e.parts)
+			{
+				const auto it = std::find_if(here.begin(), here.end(), [&](const ModEntry& m) { return m.id == id; });
+				wanted.push_back(it == here.end() ? std::string() : it->sha256);
+			}
+		}
 		for (const ReceiptLine& r : readReceipt(modsRoot / u8(e.target)))
-			if (r.id == e.id && r.version == e.version && (e.sha256.empty() || r.sha256 == e.sha256))
-				return true;
-		return false;
+		{
+			if (r.id != e.id)
+				continue;
+			std::vector<std::string> has;
+			std::istringstream sums(r.sha256);
+			for (std::string sum; std::getline(sums, sum, '+');)
+				has.push_back(sum);
+			has.resize(std::max(has.size(), wanted.size()));
+			bool same = r.version == e.version && has.size() == wanted.size();
+			for (size_t i = 0; same && i < wanted.size(); ++i)
+				same = wanted[i].empty() || has[i] == wanted[i]; // (no checksum in the list: any file)
+			return same ? InstallState::Current : InstallState::Old;
+		}
+		return InstallState::None;
 	}
 
 	InstallResult install(const ModEntry& entry, const std::vector<ModEntry>& all, const fs::path& modsRoot, const Fetch& fetch, const fs::path& zip)
@@ -434,7 +484,7 @@ namespace oc4::mods
 		const std::optional<std::string> sum = Sha256::fileHex(zip);
 		if (!sum)
 		{
-			result.message = "cannot read " + zip.string();
+			result.message = "cannot read " + text(zip);
 			return result;
 		}
 		const Fetch noDownloads = [](const std::string&, const fs::path&, std::string& error) {
@@ -445,11 +495,11 @@ namespace oc4::mods
 			if (e.unpack == "zip" && e.sha256 == *sum)
 				return install(e, all, modsRoot, noDownloads, zip);
 		for (const ModEntry& e : forThisPlatform(all))
-			if (e.unpack == "zip" && e.sha256.empty() && !fileName(e).empty() && fileName(e) == zip.filename().string())
+			if (e.unpack == "zip" && e.sha256.empty() && !fileName(e).empty() && fileName(e) == text(zip.filename()))
 				return install(e, all, modsRoot, noDownloads, zip);
 
 		ModEntry e;
-		e.id = e.section = e.target = zip.stem().string();
+		e.id = e.section = e.target = text(zip.stem());
 		e.sha256 = *sum;
 		try
 		{
@@ -473,7 +523,7 @@ namespace oc4::mods
 				[&](const ZipEntry& z) { return z.name.starts_with(*only + "/Assets/"); });
 			if (!top && !inside)
 			{
-				result.message = zip.filename().string() + " is not a mod: it has no Assets folder at its top";
+				result.message = text(zip.filename()) + " is not a mod: it has no Assets folder at its top";
 				return result;
 			}
 			if (inside)
@@ -484,12 +534,12 @@ namespace oc4::mods
 		}
 		catch (const std::exception& x)
 		{
-			result.message = zip.filename().string() + ": " + x.what();
+			result.message = text(zip.filename()) + ": " + x.what();
 			return result;
 		}
 		if (!safeFolderName(e.target))
 		{
-			result.message = zip.filename().string() + ": no folder can be named " + e.target;
+			result.message = text(zip.filename()) + ": no folder can be named " + e.target;
 			return result;
 		}
 		return unpack(e, zip, modsRoot);
@@ -500,7 +550,7 @@ namespace oc4::mods
 		std::vector<fs::path> out;
 		std::error_code ec;
 		for (const fs::directory_entry& d : fs::directory_iterator(modsRoot, ec))
-			if (const std::string name = d.path().filename().string(); !name.starts_with(".") && fs::is_directory(d.path() / "Assets", ec))
+			if (const std::string name = text(d.path().filename()); !name.starts_with(".") && fs::is_directory(d.path() / "Assets", ec))
 				out.push_back(d.path());
 		std::sort(out.begin(), out.end());
 		return out;

@@ -28,7 +28,10 @@ if (Test-Path $ffmpeg[0]) {
 $redist = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\*\*\VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT" -Directory |
 	Sort-Object FullName -Descending | Select-Object -First 1
 if (-not $redist) { throw "no Visual C++ redistributable found" }
-Copy-Item "$($redist.FullName)\msvcp140.dll", "$($redist.FullName)\vcruntime140.dll", "$($redist.FullName)\vcruntime140_1.dll" $stage
+# (all of its msvcp140*.dll and vcruntime140*.dll: oc4core.exe also needs msvcp140_2.dll and
+# msvcp140_atomic_wait.dll, which a Windows without the redistributable installed lacks: seen
+# 2026-12-13 on a clean Windows 11, "DLL not found")
+Copy-Item "$($redist.FullName)\msvcp140*.dll", "$($redist.FullName)\vcruntime140*.dll" $stage
 
 # Python 2.7's own runtime (Visual C++ 2008), privately beside python27.dll: the version its manifest asks for
 $vc90 = Get-ChildItem "C:\Windows\WinSxS" -Directory -Filter "amd64_microsoft.vc90.crt_1fc8b3b9a1e18e3b_*" | Sort-Object Name -Descending | Select-Object -First 1
