@@ -951,8 +951,12 @@ namespace
 						py::gil_scoped_acquire gil;
 						year = py::module_::import("CvPythonExtensions").attr("CyGame")().attr("getGameTurnYear")().cast<int>();
 					}
-					save(folder, folder / host::autoSaveName(initial, year));
-					for (const fs::path& old : host::autoSavesBeyond(folder, how.kept))
+					// (the original's own autosaves are in this folder too: never deleted, never written over)
+					host::OwnAutoSaves own(documents / L"My Games" / L"openciv4" / L"autosaves.txt", folder);
+					const std::wstring name = own.freeName(host::autoSaveName(initial, year));
+					save(folder, folder / name);
+					own.add(name);
+					for (const fs::path& old : own.beyond(how.kept))
 						fs::remove(old);
 				}
 				catch (const std::exception& e)
