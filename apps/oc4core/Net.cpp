@@ -1188,6 +1188,7 @@ namespace oc4::host
 						closeLink(host.socket);
 					host.socket = reply.link->socket;
 					host.alive = true;
+					host.told = false; // (linked again: the next loss is a new one)
 					m_address = address;
 					m_frames.clear();
 					m_states.clear();
