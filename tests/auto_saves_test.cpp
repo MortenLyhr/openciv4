@@ -67,10 +67,34 @@ int main()
 	}
 	std::ofstream(folder / L"Mine.CivBeyondSwordSave") << 9;
 	fs::last_write_time(folder / L"Mine.CivBeyondSwordSave", now - std::chrono::hours(9));
-	const std::vector<fs::path> beyond = autoSavesBeyond(folder, 2);
-	check(beyond.size() == 1 && beyond[0].filename() == names[1], "the oldest AutoSave_<year> beyond the two kept");
-	check(autoSavesBeyond(folder, 3).empty(), "three kept: none to go, the initial save not counted");
-	check(autoSavesBeyond(folder, 1).size() == 2, "one kept: the two older go, not the initial one nor the player's");
+	// All of them the original's (nothing on openciv4's list): none goes, however few are kept.
+	const fs::path list = folder / "openciv4" / "autosaves.txt";
+	check(OwnAutoSaves(list, folder).beyond(1).empty(), "the original's autosaves: never openciv4's to delete");
+	// A name the original's save has: another for openciv4's.
+	check(OwnAutoSaves(list, folder).freeName(names[3]) == L"AutoSave_BC-3520_openciv4.CivBeyondSwordSave", "a name taken by the original's");
+	check(OwnAutoSaves(list, folder).freeName(L"AutoSave_BC-3360.CivBeyondSwordSave") == L"AutoSave_BC-3360.CivBeyondSwordSave", "a free name as it is");
+	// openciv4's own, each read back from the list: its initial save and three more.
+	const wchar_t* ours[] = { L"AutoSave_Initial_BC-4000_openciv4.CivBeyondSwordSave", L"AutoSave_BC-3360.CivBeyondSwordSave",
+		L"AutoSave_BC-3200.CivBeyondSwordSave", L"AutoSave_BC-3040.CivBeyondSwordSave" };
+	for (int i = 0; i < 4; ++i)
+	{
+		std::ofstream(folder / ours[i]) << "ours " << i;
+		fs::last_write_time(folder / ours[i], now - std::chrono::minutes(40 - i));
+		OwnAutoSaves(list, folder).add(ours[i]);
+	}
+	const OwnAutoSaves own(list, folder);
+	check(own.holds(ours[0]) && own.holds(ours[3]) && !own.holds(names[1]) && !own.holds(L"Mine.CivBeyondSwordSave"), "which are openciv4's");
+	check(own.freeName(ours[3]) == ours[3], "its own it writes over");
+	const std::vector<fs::path> beyond = own.beyond(2);
+	check(beyond.size() == 1 && beyond[0].filename() == ours[1], "openciv4's oldest AutoSave_<year> beyond the two kept");
+	check(own.beyond(3).empty(), "three kept: none to go, the initial save not counted");
+	check(own.beyond(1).size() == 2, "one kept: openciv4's two older go, nothing else");
+	// The original writes over one of them: no longer openciv4's.
+	std::ofstream(folder / ours[1]) << "the original's now";
+	check(!OwnAutoSaves(list, folder).holds(ours[1]) && OwnAutoSaves(list, folder).beyond(1).size() == 1, "one the original wrote over stays");
+	// A damaged list, or one naming a file elsewhere: nothing to delete.
+	std::ofstream(list) << "x\n\n1 2\n5 5 ../Mine.CivBeyondSwordSave\n";
+	check(OwnAutoSaves(list, folder).beyond(1).empty(), "a damaged list deletes nothing");
 	// The shared games' saves: the last of each game kept, another game's and the player's own let be.
 	fs::remove_all(folder);
 	fs::create_directories(folder);
