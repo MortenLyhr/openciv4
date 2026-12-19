@@ -174,6 +174,7 @@ namespace oc4::host
 		std::mutex sending;
 		std::thread reader;
 		std::atomic<bool> alive = true;
+		bool told = false;               // the game knows it is gone (Net::gone, m_mutex held)
 		std::atomic<uint32_t> acked = 0; // frames it has run
 
 		bool send(uint8_t type, const Bytes& payload)
@@ -356,7 +357,15 @@ namespace oc4::host
 	void Net::start()
 	{
 		m_active = true;
-		m_running = true;
+		{
+			// A link can be gone already: the ping is at work from the moment a player joins, and a
+			// player's reader from its own joining. What lose() could not say then is said now.
+			std::lock_guard lock(m_mutex);
+			m_running = true;
+			for (auto& link : m_links)
+				if (!link->alive)
+					gone(*link);
+		}
 		if (!m_host)
 			return;
 		for (auto& link : m_links)
@@ -457,9 +466,21 @@ namespace oc4::host
 			return;
 		shutdown(link.socket, SD_BOTH); // (its reader, waiting in recv, wakes up)
 		std::lock_guard lock(m_mutex);
+		if (m_running)
+			gone(link);
+		if (!m_host)
+			g_welcomed.notify_all();
+	}
+
+	// What a lost link means for the game (m_mutex held; once a link). Before start() there is no
+	// game yet to tell, so start() calls this for the links lost until then.
+	void Net::gone(Link& link)
+	{
+		if (std::exchange(link.told, true))
+			return;
 		if (m_host)
 		{
-			if (m_running && link.seat >= 0)
+			if (link.seat >= 0)
 			{
 				std::printf("  multiplayer: player at seat %d left\n", link.seat);
 				std::fflush(stdout);
@@ -468,13 +489,9 @@ namespace oc4::host
 		}
 		else
 		{
-			if (m_running)
-			{
-				m_problem = "the host has left";
-				std::printf("  multiplayer: the host has left\n");
-				std::fflush(stdout);
-			}
-			g_welcomed.notify_all();
+			m_problem = "the host has left";
+			std::printf("  multiplayer: the host has left\n");
+			std::fflush(stdout);
 		}
 	}
 

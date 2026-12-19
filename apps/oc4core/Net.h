@@ -87,6 +87,7 @@ namespace oc4::host
 		void deliver(Frame frame);
 		void compareChecksums(); // (the host, m_mutex held)
 		void lose(Link& link);
+		void gone(Link& link); // (m_mutex held)
 		void startPinging();
 		void pingLoop();
 
