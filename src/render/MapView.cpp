@@ -640,6 +640,8 @@ float4 PSWater(WaterOut i) : SV_Target
 		std::shared_ptr<GpuImage> flagDecal; // runtime colours; outlives the GPU model's texture references
 		std::unique_ptr<GpuModel> gpu;
 		std::optional<anim::Sequence> idle, run; // event codes 1000, 1010
+		std::string kfmKey;                              // the KFM they are from
+		std::map<uint32_t, anim::Sequence> debugClips; // the Unit Debug Menu's: by event code, once asked for
 		// A flag's medallions (Medallions.kfm): medallion n (1..7) in state s (0 off, 1 can move,
 		// 2 cannot move, 3 "fortify": white, 4 has moved but can go on) at event code 10 n + s.
 		std::map<uint32_t, anim::Sequence> medallions;
@@ -1875,6 +1877,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			const auto loc = assets.locate(kfmKey);
 			if (!loc)
 				return;
+			lm.kfmKey = loc->key;
 			try
 			{
 				const nif::KfmFile file = nif::parseKfm(assets.read(*loc));
@@ -5112,6 +5115,69 @@ float4 PSWater(WaterOut i) : SV_Target
 			}
 		}
 
+		// The Unit Debug Menu's clip (MapView::debugPlay) and how fast its unit's clips run.
+		struct DebugPlay
+		{
+			uint64_t unit = 0;
+			float rate = 1, clock = 0; // (the unit's own time, while it has another rate)
+			bool playing = false, loop = false;
+			int figure = -1;
+			uint32_t code = 0;
+			float start = 0, stagger = 0;
+		};
+		DebugPlay debugPlay;
+
+		// The clip it plays on this figure now, and the time in it; none: as usual.
+		std::pair<const anim::Sequence*, float> debugPose(const Instance& inst) const
+		{
+			if (!debugPlay.playing || inst.unit != debugPlay.unit || inst.role != 0 || (debugPlay.figure >= 0 && inst.figureIndex != debugPlay.figure))
+				return { nullptr, 0.0f };
+			const auto clip = inst.model->debugClips.find(debugPlay.code);
+			if (clip == inst.model->debugClips.end())
+				return { nullptr, 0.0f };
+			const float length = std::max(clip->second.duration(), 0.01f);
+			const float t = debugPlay.clock - debugPlay.start - (debugPlay.figure < 0 ? debugPlay.stagger * length * float(inst.figureIndex) : 0.0f);
+			if (t < 0 || (t > length && !debugPlay.loop))
+				return { nullptr, 0.0f };
+			return { &clip->second, debugPlay.loop ? std::fmod(t, length) : t };
+		}
+
+		// Every clip of the model's KFM, bound to it (once).
+		const std::map<uint32_t, anim::Sequence>& allClips(LoadedModel& lm)
+		{
+			if (!lm.debugClips.empty() || lm.kfmKey.empty())
+				return lm.debugClips;
+			try
+			{
+				const auto loc = assets.locate(lm.kfmKey);
+				if (!loc)
+					return lm.debugClips;
+				for (const auto& a : nif::parseKfm(assets.read(*loc)).animations)
+				{
+					const std::string kfKey = makeAssetKey(folderOf(loc->key) + a.kfFile);
+					auto& kf = kfCache[kfKey];
+					if (!kf)
+						if (const auto kfLoc = assets.locate(kfKey))
+							kf = std::make_shared<nif::File>(nif::parseFile(assets.read(*kfLoc)));
+					if (kf)
+						lm.debugClips.emplace(a.eventCode, anim::Sequence::bind(kf, a.sequenceIndex, lm.model));
+				}
+			}
+			catch (const std::exception& e)
+			{
+				problem(std::format("{}: {}", lm.kfmKey, e.what()));
+			}
+			return lm.debugClips;
+		}
+
+		Instance* unitFigure(uint64_t unit, int figure)
+		{
+			for (Instance& inst : units)
+				if (inst.unit == unit && inst.role == 0 && (figure < 0 || inst.figureIndex == figure))
+					return &inst;
+			return nullptr;
+		}
+
 		// A model's particles under that key, on since it was last drawn (from a while back when
 		// first seen: the smoke already up), as quads facing the camera.
 		void drawParticlesOf(const LoadedModel& lm, uint64_t key, std::span<const Affine> world, std::span<const uint8_t> visible)
@@ -5556,6 +5622,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		}
 
 		// laid: -1 every instance, 1 only those laid on the terrain (Instance::laid), 0 the others.
+		bool hideRoutes = false, hideBonuses = false;
 		int afloatPass = 0; // drawInstances: 1 only the figures afloat, 2 all but those, 0 all
 		void drawInstances(const std::vector<Instance>& list, const Frustum& frustum, bool needsSight = false, int laid = -1)
 		{
@@ -5567,6 +5634,8 @@ float4 PSWater(WaterOut i) : SV_Target
 				if (laid >= 0 && inst.laid != (laid == 1))
 					continue;
 				if (fogged(inst, needsSight))
+					continue;
+				if ((inst.route && hideRoutes) || (inst.bonus && hideBonuses)) // (the Debug Menu)
 					continue;
 				// (afloat: a figure on a water plot, not in the air. Drawn before the sea's water,
 				// drawFrame)
@@ -5658,7 +5727,15 @@ float4 PSWater(WaterOut i) : SV_Target
 					const anim::Sequence* fortified = lm.fortified[kind] ? &*lm.fortified[kind] : lm.fortified[1 - kind] ? &*lm.fortified[1 - kind] : nullptr;
 					const auto since = inst.resting ? restingSince.find(inst.unit) : restingSince.end();
 					const float rested = since != restingSince.end() ? time - since->second : -1;
-					if (battle.clip)
+					// (its own time: the Unit Debug Menu's update rate)
+					const float clipTime = inst.unit && inst.unit == debugPlay.unit ? debugPlay.clock : time;
+					if (const auto [shown, at] = debugPose(inst); shown)
+					{
+						shown->apply(at, pose);
+						if (inst.figureIndex == std::max(debugPlay.figure, 0))
+							clipSounds(inst, *shown, at);
+					}
+					else if (battle.clip)
 					{
 						battle.clip->apply(battle.at, pose);
 						battleSounds(inst, battle);
@@ -5703,7 +5780,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					else if (rested >= 0 && fortify)
 						fortify->apply(fortify->duration(), pose);
 					else if (inst.animated)
-						(inst.sequence ? *inst.sequence : *lm.idle).apply(frozen ? 0 : time + inst.phase, pose);
+						(inst.sequence ? *inst.sequence : *lm.idle).apply(frozen ? 0 : clipTime + inst.phase, pose);
 					if (inst.damage > 0)
 						for (const anim::Sequence& d : lm.damage[inst.damage - 1])
 							d.apply(std::fmod(time + inst.phase, std::max(d.duration(), 0.01f)), pose);
@@ -5915,7 +5992,9 @@ float4 PSWater(WaterOut i) : SV_Target
 
 	void MapView::update(float dt)
 	{
+		dt *= debug.speed;
 		m->time += dt;
+		m->debugPlay.clock += dt * m->debugPlay.rate;
 		if (m->hasMap && !m->pendingBursts.empty())
 			for (const auto& set : std::exchange(m->pendingBursts, {}))
 				set();
@@ -5950,6 +6029,58 @@ float4 PSWater(WaterOut i) : SV_Target
 		drawScene(true);
 		m->showEffects = effects;
 	}
+
+	std::vector<MapView::DebugClip> MapView::debugClips(uint64_t unit, int figure)
+	{
+		std::vector<DebugClip> out;
+		Impl::Instance* inst = m->unitFigure(unit, figure);
+		if (!inst || !inst->model)
+			return out;
+		const auto& clips = m->allClips(*inst->model);
+		try
+		{
+			// (in the KFM's order)
+			const auto loc = m->assets.locate(inst->model->kfmKey);
+			if (!loc)
+				return out;
+			for (const auto& a : nif::parseKfm(m->assets.read(*loc)).animations)
+				if (const auto clip = clips.find(a.eventCode); clip != clips.end())
+				{
+					DebugClip& c = out.emplace_back();
+					// (as the original's list has it: the file's name and "_clone")
+					c.name = a.kfFile.substr(a.kfFile.find_last_of("/\\") + 1) + "_clone";
+					c.code = a.eventCode;
+					c.length = clip->second.duration();
+					for (const auto& [at, text] : clip->second.textKeys())
+						c.textKeys.emplace_back(at, text);
+				}
+		}
+		catch (const std::exception&)
+		{
+		}
+		return out;
+	}
+
+	void MapView::debugPlay(uint64_t unit, int figure, uint32_t code, bool loop, float stagger)
+	{
+		// (each figure's model, when they are not all of one)
+		for (Impl::Instance& inst : m->units)
+			if (inst.unit == unit && inst.model)
+				m->allClips(*inst.model);
+		if (m->debugPlay.unit != unit)
+			m->debugPlay = { .unit = unit, .clock = m->time };
+		auto& d = m->debugPlay;
+		d.playing = true, d.loop = loop, d.figure = figure, d.code = code, d.start = d.clock, d.stagger = std::clamp(stagger, 0.0f, 1.0f);
+	}
+
+	void MapView::debugRate(uint64_t unit, float rate)
+	{
+		if (m->debugPlay.unit != unit)
+			m->debugPlay = { .unit = unit, .clock = m->time };
+		m->debugPlay.rate = std::max(0.0f, rate);
+	}
+
+	void MapView::debugStop() { m->debugPlay = {}; }
 
 	void MapView::drawMinimapGround()
 	{
@@ -5996,11 +6127,14 @@ float4 PSWater(WaterOut i) : SV_Target
 	{
 		if (!m->hasMap)
 			return;
+		static const Debug kNothing;
+		const Debug& hide = inset ? kNothing : debug; // (what the Debug Menu hides)
 		if (!inset)
 		{
-			m->frozen = options.frozen;
-			m->showEffects = options.effects;
+			m->frozen = options.frozen || debug.frozen;
+			m->showEffects = options.effects && !debug.hideEffects;
 		}
+		m->hideRoutes = hide.hideRoutes, m->hideBonuses = hide.hideBonuses;
 		if (m->fog != options.fog)
 		{
 			m->fog = options.fog;
@@ -6013,30 +6147,31 @@ float4 PSWater(WaterOut i) : SV_Target
 			++m->effectFrame;
 			m->effectsThisFrame.clear();
 		}
-		m->drawTerrain(frustum, options);
+		if (!hide.hideTerrain)
+			m->drawTerrain(frustum, options);
 		m->renderer.setFog(options.fog ? m->plotTex.get() : nullptr, m->S(), uint32_t(m->map.width), uint32_t(m->map.height), m->map.wrapX,
 			m->map.wrapY);
 		// The culture borders over the ground and what is laid on it (the original: their line over
 		// a river's water along its bank), under what stands on it (the soft dirt under resources
 		// and improvements blends over the border as over the ground).
-		if (options.improvements)
+		if (options.improvements && !hide.hideImprovements)
 		{
 			m->drawInstances(m->decor, frustum, false, 1);
 			m->renderer.drawGroundBlended();
 		}
-		const bool borders = inset || m->skyShown() <= 0; // (none in the world view)
+		const bool borders = inset || (m->skyShown() <= 0 && !hide.hideCulture); // (none in the world view)
 		if (borders)
 			m->drawBorders(frustum, options, 1);
-		if (options.improvements)
+		if (options.improvements && !hide.hideImprovements)
 		{
 			m->patchesOnly = true;
 			m->drawInstances(m->decor, frustum, false, 0);
 			m->patchesOnly = false;
 			m->renderer.drawGroundBlended();
 		}
-		if (options.features)
+		if (options.features && !hide.hideFeatures)
 			m->drawInstances(m->features, frustum);
-		if (options.improvements)
+		if (options.improvements && !hide.hideImprovements)
 		{
 			m->laidDrawn = true;
 			m->drawInstances(m->decor, frustum, false, 0);
@@ -6052,7 +6187,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		// ua-121-attack-submarine.png, ua-116-destroyer.png): the submarines' hulls pale blue
 		// with the tower clear above, the destroyer's red bottom all but gone, the shadows soft.
 		// Drawn after the water they stood whole and bright on it.
-		const bool unitsDrawn = options.units && !options.cityScreen && !inset && m->skyShown() <= 0;
+		const bool unitsDrawn = options.units && !hide.hideUnits && !options.cityScreen && !inset && m->skyShown() <= 0;
 		if (!inset)
 		{
 			m->figureHits.clear();
@@ -6068,10 +6203,11 @@ float4 PSWater(WaterOut i) : SV_Target
 			m->renderer.setUnitLight(false);
 			m->renderer.setMechLight(false);
 		}
-		m->drawWater(frustum, options);
+		if (!hide.hideWater)
+			m->drawWater(frustum, options);
 		if (borders)
 			m->drawBorders(frustum, options, 2);
-		if (options.cities && (options.globeBuildings || !m->renderer.globe()))
+		if (options.cities && !hide.hideCities && (options.globeBuildings || !m->renderer.globe()))
 			m->drawInstances(m->cities, frustum);
 		if (inset)
 			return;
@@ -6088,14 +6224,14 @@ float4 PSWater(WaterOut i) : SV_Target
 			m->drawPromotionGlows(frustum);
 			m->renderer.drawParticlesNow();
 			// (the selection rings under the units: the figures on them cover them)
-			m->ringsDrawn = m->drawRings();
+			m->ringsDrawn = hide.hideSelection || m->drawRings();
 			m->afloatPass = 2;
 			m->drawInstances(m->units, frustum, true);
 			m->afloatPass = 0;
 			m->drawYieldSymbols(frustum, options, false);
-			if (options.flags && !options.battleZoom)
+			if (options.flags && !hide.hideFlags && !options.battleZoom)
 				m->drawFlags(frustum);
-			if (options.flags && !options.battleZoom && options.healthBars && m->renderer.camera().distance > m->map.cameraMinDistance + 0.5f)
+			if (options.flags && !hide.hideBars && !options.battleZoom && options.healthBars && m->renderer.camera().distance > m->map.cameraMinDistance + 0.5f)
 				m->drawHealthBars(frustum);
 		}
 		else
@@ -6158,7 +6294,7 @@ float4 PSWater(WaterOut i) : SV_Target
 	{
 		// (no bars drawn, none to click: a city's screen hides them where they were)
 		m->cityBars.clear();
-		if (!m->hasMap || !options.banners || !options.cities || options.cityScreen || m->renderer.globe())
+		if (!m->hasMap || !options.banners || debug.hideBillboards || !options.cities || options.cityScreen || m->renderer.globe())
 			return;
 		const float* vp = m->renderer.viewProjection();
 		const float distance = m->renderer.camera().distance / m->S();
@@ -6176,7 +6312,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		const UnitView* bubble = nullptr;
 		std::pair<float, float> bubbleTip;
 		// (none while the camera is in close over a battle: Combat Zoom, as drawFlags)
-		if (options.flags && !options.battleZoom && options.units && m->skyShown() <= 0 && m->renderer.camera().distance > m->map.cameraMinDistance + 0.5f)
+		if (options.flags && !debug.hideUnits && !debug.hideFlags && !options.battleZoom && options.units && m->skyShown() <= 0 && m->renderer.camera().distance > m->map.cameraMinDistance + 0.5f)
 			for (const UnitView& u : m->map.units)
 			{
 				const int plot = u.x + u.y * m->map.width;

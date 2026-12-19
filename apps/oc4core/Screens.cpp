@@ -1,3 +1,4 @@
+#include "render/MapView.h" // (first: the game core's headers bring Windows' min and max)
 #include "Screens.h"
 
 #include "GameFont.h"
@@ -158,6 +159,8 @@ namespace oc4::host
 
 		// The engine's own diplomacy screen (oc4screens.py): its file id, past the scripts' screens.
 		constexpr int kDiplomacyScreen = 9000;
+		render::MapView* g_mapView = nullptr; // the window's, for the debug mode's windows (Screens::frame)
+		uint64_t debugUnitKey(const CvUnit& unit) { return uint64_t(uint32_t(unit.getOwner())) << 32 | uint32_t(unit.getID()); } // (MapView's)
 		constexpr int kTurnLogScreen = 31001; // python/oc4turnlog.py's
 		constexpr int kOptionsScreen = 31002; // python/oc4options.py's
 
@@ -639,6 +642,101 @@ namespace oc4::host
 			utility.engine().autoSave.set({ std::max(0, autoSaveInterval), std::max(1, autoSavesKept), openciv4AutoSaves });
 			utility.engine().maxFrameRate = std::max(0, maxFrameRate);
 		});
+		// The option Cheat mode (the ini's CheatCode = chipotle): the cheat level, when it is switched
+		// (Game Details' own Allow Debug Tools may have set it otherwise since).
+		host.def("set_cheat_mode", [&utility](bool on) {
+			static bool was = false;
+			if (on == was)
+				return;
+			was = on;
+			// (the options are applied before there is a game too; switched off in debug mode, that ends
+			// first, the fog back with it)
+			if (!on && GC.getGamePointer() && GC.getGame().isDebugMode() && utility.getChtLvl() > 0)
+				GC.getGame().toggleDebugMode();
+			utility.setChtLvl(on ? 1 : 0);
+			if (GC.getGamePointer())
+				GC.getGame().updateDebugModeCache();
+		});
+		// The debug mode's windows (oc4debug).
+		host.def("debug_unit", [&ui] {
+			const CvUnit* unit = ui.getHeadSelectedUnit();
+			py::list figures;
+			if (!unit)
+				return py::make_tuple(py::none(), std::wstring(), figures);
+			const EraTypes era = CvPlayerAI::getPlayerNonInl(unit->getOwner()).getCurrentEra();
+			// (its formation's figures, as MapCapture has them)
+			const int size = gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS) ? 1 : std::clamp(unit->getGroupSize(), 1, 12);
+			const int definitions = unit->getGroupDefinitions();
+			std::vector<int> art;
+			for (int d = 0; d < definitions; ++d)
+				for (int r = 0; r < unit->getUnitGroupRequired(d) && int(art.size()) < size; ++r)
+					art.push_back(d);
+			for (int k = int(art.size()); definitions > 0 && k < size; ++k)
+				art.push_back(k % definitions);
+			if (!art.empty())
+				art.resize(size_t(std::clamp(unit->getSubUnitsAlive(), 1, int(art.size()))));
+			for (const int d : art)
+				if (const CvArtInfoUnit* info = unit->getArtInfo(d, era))
+					figures.append(std::string(info->getTag() ? info->getTag() : ""));
+			return py::make_tuple(unit->getID(), std::wstring(unit->getName().GetCString()), figures);
+		});
+		host.def("debug_clips", [&ui](int figure) {
+			py::list out;
+			const CvUnit* unit = ui.getHeadSelectedUnit();
+			if (!unit || !g_mapView)
+				return out;
+			for (const auto& c : g_mapView->debugClips(debugUnitKey(*unit), figure))
+			{
+				py::list keys;
+				for (const auto& [at, text] : c.textKeys)
+					keys.append(py::make_tuple(at, text));
+				out.append(py::make_tuple(c.name, c.code, c.length, keys));
+			}
+			return out;
+		});
+		host.def("debug_play", [&ui](int figure, unsigned code, bool loop, float stagger) {
+			if (const CvUnit* unit = ui.getHeadSelectedUnit(); unit && g_mapView)
+				g_mapView->debugPlay(debugUnitKey(*unit), figure, code, loop, stagger);
+		});
+		host.def("debug_rate", [&ui](float rate) {
+			if (const CvUnit* unit = ui.getHeadSelectedUnit(); unit && g_mapView)
+				g_mapView->debugRate(debugUnitKey(*unit), rate);
+		});
+		host.def("debug_stop", [] {
+			if (g_mapView)
+				g_mapView->debugStop();
+		});
+		host.def("debug_switch", [&ui](const std::string& what, bool on) {
+			if (what == "fog")
+			{
+				CvDLLEngineIFaceBase* engine = gDLL->getEngineIFace();
+				if (on)
+					engine->PushFogOfWar(FOGOFWARMODE_OFF);
+				else
+					engine->PopFogOfWar();
+				engine->setFogOfWarFromStack();
+			}
+			else if (what == "interface")
+				ui.toggleInterface(INTERFACE_HIDE_ALL);
+			if (!g_mapView)
+				return;
+			auto& d = g_mapView->debug;
+			static bool slow = false, superSlow = false, paused = false;
+			if (what == "slow")
+				slow = on;
+			else if (what == "superSlow")
+				superSlow = on;
+			else if (what == "pause")
+				paused = on;
+			d.speed = paused ? 0.0f : superSlow ? 0.1f : slow ? 0.25f : 1.0f;
+			for (const auto& [name, hidden] : { std::pair{ "terrain", &d.hideTerrain }, std::pair{ "water", &d.hideWater }, std::pair{ "culture", &d.hideCulture },
+					 std::pair{ "features", &d.hideFeatures }, std::pair{ "improvements", &d.hideImprovements }, std::pair{ "cities", &d.hideCities },
+					 std::pair{ "units", &d.hideUnits }, std::pair{ "flags", &d.hideFlags }, std::pair{ "bars", &d.hideBars }, std::pair{ "billboards", &d.hideBillboards },
+					 std::pair{ "effects", &d.hideEffects }, std::pair{ "selection", &d.hideSelection }, std::pair{ "frozen", &d.frozen },
+					 std::pair{ "routes", &d.hideRoutes }, std::pair{ "bonuses", &d.hideBonuses } })
+				if (what == name)
+					*hidden = on;
+		});
 		host.def("movie_playable", [&utility](const std::string& file) {
 			const auto at = utility.assets().locate(file);
 			return media::available() && at && !at->file.empty();
@@ -990,6 +1088,9 @@ if _walls:
 			m_utility.gameInterface().techSplash = true;
 			// (the profile's field of view, CivilizationIV.ini's FIELD_OF_VIEW, over GlobalDefines.xml's)
 			py::module_::import("oc4options").attr("gameStarted")(); // (its own errors its own)
+			py::module_::import("oc4debug").attr("newGame")();
+			if (g_mapView)
+				g_mapView->debug = {}, g_mapView->debugStop();
 			m_active = true;
 			m_laidOut = m_seenSize = { width, height };
 			m_nextMainUpdate = {};
@@ -1230,6 +1331,7 @@ if _walls:
 			}
 		}
 		window.setMaxFrameRate(m_utility.engine().maxFrameRate);
+		g_mapView = m_menu ? nullptr : &window.mapView();
 		if (!m_menu) // (the main menu has no map to scroll)
 			window.setEdgeScroll(m_utility.edgeScroll());
 		g_display = window.uiDisplay();
@@ -1326,6 +1428,7 @@ if _walls:
 			case Interface::TurnLog::Refresh: py::module_::import("oc4turnlog").attr("refresh")(); break;
 			default: break;
 			}
+			py::module_::import("oc4debug").attr("tick")(); // (the Unit Debug Menu: the unit selected now)
 			// The screens over it, as the original engine updates them every frame (the replay
 			// plays its turns so, the military advisor's flashing plots end so).
 			const float dt = m_lastUpdate.time_since_epoch().count() ? std::min(std::chrono::duration<float>(now - m_lastUpdate).count(), 0.25f) : 0.0f;
@@ -2166,6 +2269,20 @@ if _walls:
 			printPythonError(e);
 		}
 		return false;
+	}
+
+	void Screens::debugWindow(bool unit)
+	{
+		if (!m_active || m_menu)
+			return;
+		try
+		{
+			py::module_::import("oc4debug").attr(unit ? "toggleUnitMenu" : "toggleMenu")();
+		}
+		catch (py::error_already_set& e)
+		{
+			printPythonError(e);
+		}
 	}
 
 	bool Screens::holdsInput()

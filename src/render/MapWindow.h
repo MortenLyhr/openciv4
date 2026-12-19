@@ -32,6 +32,8 @@
 
 namespace oc4::render
 {
+	class MapView;
+
 	class MapWindow
 	{
 	public:
@@ -226,6 +228,8 @@ namespace oc4::render
 		void setEdgeScroll(bool on);
 		// At most this many frames a second (CivilizationIV.ini's SetMaxFrameRate; 0: no cap).
 		void setMaxFrameRate(int fps);
+		// The map's view, for the debug mode's windows.
+		MapView& mapView();
 		// Each terrain's colour on the minimap (BGRA8), by terrain type; empty before the first map.
 		std::vector<uint32_t> terrainColors() const;
 		// The sounds the units' animations call for (an audio script's tag, where: plot units).

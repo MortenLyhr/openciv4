@@ -104,6 +104,33 @@ namespace oc4::render
 
 		Options options;
 
+		// The debug mode's windows (CheatCode = chipotle: the Debug Menu and the Unit Debug Menu).
+		struct Debug
+		{
+			// What the Debug Menu hides, on top of the options.
+			bool hideTerrain = false, hideWater = false, hideCulture = false, hideFeatures = false, hideImprovements = false, hideCities = false,
+				 hideUnits = false, hideFlags = false, hideBars = false, hideBillboards = false, hideEffects = false, hideSelection = false, hideRoutes = false, hideBonuses = false;
+			bool frozen = false; // (Freeze Entities)
+			float speed = 1;     // the engine's time: slow motion, paused (0)
+		};
+		Debug debug;
+		// The clips of a unit's figure (its owner << 32 | its id; the figure's place in the formation),
+		// in its KFM's order.
+		struct DebugClip
+		{
+			std::string name; // the sequence's
+			uint32_t code = 0;
+			float length = 0;
+			std::vector<std::pair<float, std::string>> textKeys;
+		};
+		std::vector<DebugClip> debugClips(uint64_t unit, int figure);
+		// Plays a clip on it now, once or over and over; figure -1: on all of them, each begun
+		// stagger (0 to 1) of its length after the one before.
+		void debugPlay(uint64_t unit, int figure, uint32_t code, bool loop, float stagger);
+		// How fast the unit's clips run (1: as they are); what was played on another unit ends.
+		void debugRate(uint64_t unit, float rate);
+		void debugStop();
+
 		// World space: plot (x, y) spans [x, x + 1) * plotSize in X and Y, Z is up.
 		float plotSize() const;
 		Vec3 worldSize() const;
