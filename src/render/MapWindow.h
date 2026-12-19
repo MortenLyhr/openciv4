@@ -89,6 +89,8 @@ namespace oc4::render
 		// Ctrl+Shift+W turns it off (only while on: BtS has the key too): takeWasdPanToggle has what it was changed to since last asked.
 		void setWasdPan(bool on);
 		bool wasdPan() const;
+		// The left button alone drags the map while playing (both buttons always do, as the original's).
+		void setLeftDragPan(bool on);
 		std::optional<bool> takeWasdPanToggle();
 		// Idle turns end by themselves (the game's AutoEndTurn): Ctrl+Shift+E changes it, as above.
 		void setAutoEndTurn(bool on);

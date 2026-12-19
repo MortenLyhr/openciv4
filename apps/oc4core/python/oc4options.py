@@ -77,7 +77,7 @@ def _fresh():
 		'clock': False, 'hours24': False,
 		'graphicsLevel': 0, 'renderQuality': 0, 'globeView': 0, 'movieQuality': 0, 'mainMenu': 0, 'antiAliasing': 0, 'uiScale': 0,
 		'speakers': '', 'musicPath': '', 'voice': False, 'captureVolume': 67, 'playbackVolume': 67,
-		'wasdPan': False, 'autoEndTurn': False, 'edgeScroll': True, 'cityOneClick': False, 'keepAttacker': False, 'quickEnemyMoves': False,
+		'wasdPan': False, 'leftDragPan': False, 'autoEndTurn': False, 'edgeScroll': True, 'cityOneClick': False, 'keepAttacker': False, 'quickEnemyMoves': False,
 		'macKeys': sys.platform == 'darwin', # (the option Mac keys: on by default on macOS)
 		'grid': False, 'map': False, 'yields': False, 'scores': True,
 		'language': 0,
@@ -176,7 +176,7 @@ _DEFAULTS_ON = (0, 1, 2)
 # the minimap's toggles). profile.ini keeps the rest, the same whichever profile is loaded:
 # UserProfile=<name> and OpenCiv4's own options (the keys in _GLOBAL; the ini's settings too). A
 # profile.ini from before (every option in it) is the profile "openciv4"'s first file.
-_GLOBAL = ('UserProfile', 'wasdPan', 'autoEndTurn', 'edgeScroll', 'cityOneClick', 'keepAttacker', 'quickEnemyMoves', 'macKeys', 'language') + _INI_FLAGS + tuple(k for k, v in _INI_NUMBERS)
+_GLOBAL = ('UserProfile', 'wasdPan', 'leftDragPan', 'autoEndTurn', 'edgeScroll', 'cityOneClick', 'keepAttacker', 'quickEnemyMoves', 'macKeys', 'language') + _INI_FLAGS + tuple(k for k, v in _INI_NUMBERS)
 _DEFAULT_NAME = 'openciv4'
 _BAD = '\\/:*?"<>|'
 
@@ -272,7 +272,7 @@ def _read(path, which, others=False):
 					_profile['nosound'][parts[1]] = value == '1'
 				elif parts[0] in ('graphic', 'player'):
 					_profile[parts[0]][int(parts[1])] = value == '1'
-				elif parts[0] in ('clock', 'hours24', 'voice', 'wasdPan', 'autoEndTurn', 'edgeScroll', 'cityOneClick', 'keepAttacker', 'quickEnemyMoves', 'macKeys') + _TOGGLES:
+				elif parts[0] in ('clock', 'hours24', 'voice', 'wasdPan', 'leftDragPan', 'autoEndTurn', 'edgeScroll', 'cityOneClick', 'keepAttacker', 'quickEnemyMoves', 'macKeys') + _TOGGLES:
 					_profile[parts[0]] = value == '1'
 				elif parts[0] in ('graphicsLevel', 'renderQuality', 'globeView', 'movieQuality', 'mainMenu', 'antiAliasing', 'uiScale', 'captureVolume', 'playbackVolume'):
 					_profile[parts[0]] = int(value)
@@ -329,7 +329,7 @@ def _lines():
 	lines = []
 	for key in ('name', 'speakers', 'musicPath'):
 		lines.append('%s=%s' % (key, _profile[key]))
-	for key in ('clock', 'hours24', 'voice', 'wasdPan', 'autoEndTurn', 'edgeScroll', 'cityOneClick', 'keepAttacker', 'quickEnemyMoves', 'macKeys') + _TOGGLES:
+	for key in ('clock', 'hours24', 'voice', 'wasdPan', 'leftDragPan', 'autoEndTurn', 'edgeScroll', 'cityOneClick', 'keepAttacker', 'quickEnemyMoves', 'macKeys') + _TOGGLES:
 		lines.append('%s=%d' % (key, 1 if _profile[key] else 0))
 	for key in ('graphicsLevel', 'renderQuality', 'globeView', 'movieQuality', 'mainMenu', 'antiAliasing', 'uiScale', 'captureVolume', 'playbackVolume'):
 		lines.append('%s=%d' % (key, _profile[key]))
@@ -361,7 +361,7 @@ def _applyGraphics():
 			('set_graphic_levels', (_profile['movieQuality'], _AA_SAMPLES[min(max(_profile['antiAliasing'], 0), len(_AA_SAMPLES) - 1)])),
 			('set_wasd_pan', (_profile['wasdPan'],)), ('set_auto_end_turn', (_profile['autoEndTurn'],)),
 			('set_edge_scroll', (_profile['edgeScroll'],)), ('set_city_one_click', (_profile['cityOneClick'],)),
-			('set_keep_attacker', (_profile['keepAttacker'],))):
+			('set_left_drag_pan', (_profile['leftDragPan'],)), ('set_keep_attacker', (_profile['keepAttacker'],))):
 		try:
 			getattr(oc4host, call)(*args)
 		except Exception:
@@ -536,6 +536,29 @@ def _keepAttackerOn():
 		return _profile['keepAttacker']
 
 
+# The left mouse button alone drags the map (openciv4's own option, off by default: the original's
+# map is dragged with both buttons held): its check box on the OpenCiv4 tab.
+LEFT_DRAG_PAN_CHECKBOX = 'Oc4LeftDragPanCheckBox'
+
+
+def handleLeftDragPanClicked(args):
+	on = bool(args[0])
+	_profile['leftDragPan'] = on
+	_save()
+	try:
+		oc4host.set_left_drag_pan(on)
+	except Exception:
+		pass
+	return 1
+
+
+def _leftDragPanOn():
+	try:
+		return bool(oc4host.left_drag_pan())
+	except Exception:
+		return _profile['leftDragPan']
+
+
 # Quick enemy moves (openciv4's own option, off as the original has none): the other civilizations'
 # moves the Show Enemy / Friendly Moves options show come at about half the time, the camera still
 # on each.
@@ -659,7 +682,7 @@ def _applyFieldOfView():
 
 # The OpenCiv4 tab's options: its check boxes with their profile keys, then its number boxes'
 # (Oc4Edit<key>), which Restore Defaults on that tab sets back to a new profile's.
-_OC4_TAB_CHECKBOXES = ((WASD_PAN_CHECKBOX, 'wasdPan'), (AUTO_END_TURN_CHECKBOX, 'autoEndTurn'), (EDGE_SCROLL_CHECKBOX, 'edgeScroll'),
+_OC4_TAB_CHECKBOXES = ((WASD_PAN_CHECKBOX, 'wasdPan'), (LEFT_DRAG_PAN_CHECKBOX, 'leftDragPan'), (AUTO_END_TURN_CHECKBOX, 'autoEndTurn'), (EDGE_SCROLL_CHECKBOX, 'edgeScroll'),
 	(CITY_ONE_CLICK_CHECKBOX, 'cityOneClick'), (KEEP_ATTACKER_CHECKBOX, 'keepAttacker'), (QUICK_ENEMY_MOVES_CHECKBOX, 'quickEnemyMoves'),
 	(NO_TECH_SPLASH_CHECKBOX, 'noTechSplash'), (NO_EVENT_MESSAGES_CHECKBOX, 'noEventMessages'), (OPENCIV4_AUTOSAVES_CHECKBOX, 'openciv4AutoSaves'))
 
@@ -1159,7 +1182,7 @@ class CyGTabCtrl(object):
 	def _attachOpenCiv4Tab(self):
 		"""OpenCiv4's options, none of the original's: W A S D panning, ending idle turns, edge
 		scrolling, opening a city with one click, keeping the camera on an attacker (kept in the profile as
-		wasdPan, autoEndTurn, edgeScroll, cityOneClick, keepAttacker)."""
+		wasdPan, leftDragPan, autoEndTurn, edgeScroll, cityOneClick, keepAttacker)."""
 		self.attachTabItem(OC4_FORM, u'OpenCiv4')
 		self.attachVBox(OC4_FORM, 'Oc4VBox')
 		# (as the game's tabs: the options in a scroll panel, then a line and Restore Defaults and Exit)
@@ -1177,6 +1200,10 @@ class CyGTabCtrl(object):
 		self.setToolTip(WASD_PAN_CHECKBOX, u'Holding W, A, S or D on its own moves the map, as the arrows do. Their own hotkeys '
 			u'(S Sentry, A Automate, W next unit, D destroy) then need the unit\'s buttons; with Shift, Ctrl or Alt they are the '
 			u'game\'s as ever, and in menus and screens they are letters.')
+		self.attachCheckBox(parent, LEFT_DRAG_PAN_CHECKBOX, u'Drag the map with the left mouse button', 'oc4options', 'handleLeftDragPanClicked',
+			LEFT_DRAG_PAN_CHECKBOX, _leftDragPanOn())
+		self.setToolTip(LEFT_DRAG_PAN_CHECKBOX, u'Holding the left mouse button and moving the mouse drags the map; handy on a '
+			u'trackpad. Off, as in the original game, the map is dragged with both mouse buttons held.')
 		self.attachCheckBox(parent, AUTO_END_TURN_CHECKBOX, u'End idle turns automatically (Ctrl+Shift+E)', 'oc4options', 'handleAutoEndTurnClicked',
 			AUTO_END_TURN_CHECKBOX, _autoEndTurnOn())
 		self.setToolTip(AUTO_END_TURN_CHECKBOX, u'When no unit needs orders and nothing is open, the turn ends after 2 seconds '

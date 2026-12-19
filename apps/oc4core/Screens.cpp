@@ -435,6 +435,8 @@ namespace oc4::host
 		host.def("reset_player_options", [&utility] { utility.resetProfilePlayerOptions(); });
 		host.def("player_option_state", [&utility](int option) { return utility.profilePlayerOptionState(option); });
 		host.def("set_keep_attacker", [&utility](bool on) { utility.setKeepAttacker(on); });
+		host.def("set_left_drag_pan", [&utility](bool on) { utility.setLeftDragPan(on); });
+		host.def("left_drag_pan", [&utility] { return utility.leftDragPan(); });
 		host.def("keep_attacker", [&utility] { return utility.keepAttacker(); });
 		host.def("ui_size_at", [](int percent) {
 			const float scale = render::uiScaleFor(percent, g_display.density, g_display.width, g_display.height);
@@ -1200,6 +1202,7 @@ if _walls:
 			}
 		}
 		window.setWasdPan(m_utility.wasdPan());
+		window.setLeftDragPan(m_utility.leftDragPan());
 		render::setMacKeys(m_utility.macKeys());
 		// (Ctrl+Shift+E: the same)
 		if (const auto toggled = window.takeAutoEndTurnToggle())
