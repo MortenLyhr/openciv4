@@ -91,6 +91,14 @@ int main()
 	good("a mod's own message", Order(message, { 3, GAMEMESSAGE_MOD_NET_MESSAGE, 1, 2, 3, 4, -5 }));
 	good("a start bought, away from the map", Order(message, { 3, GAMEMESSAGE_ADVANCED_START_ACTION, ADVANCEDSTARTACTION_TECH, 3, -1, -1, 5 }).flag(1));
 
+	good("a specialist more", Order(message, { 3, GAMEMESSAGE_DO_TASK, 3, 8192, TASK_CHANGE_SPECIALIST, 13, 1 }).flag(0).flag(0).flag(0).flag(0));
+	good("a specialist fewer", Order(message, { 3, GAMEMESSAGE_DO_TASK, 3, 8192, TASK_CHANGE_SPECIALIST, 13, -1 }).flag(0).flag(0).flag(0).flag(0));
+	bad("more specialists than a city has people", Order(message, { 3, GAMEMESSAGE_DO_TASK, 3, 8192, TASK_CHANGE_SPECIALIST, 13, 2000000000 }).flag(0).flag(0).flag(0).flag(0));
+	bad("... or fewer", Order(message, { 3, GAMEMESSAGE_DO_TASK, 3, 8192, TASK_CHANGE_SPECIALIST, 13, -2000000000 }).flag(0).flag(0).flag(0).flag(0));
+	good("a vote chosen", Order(message, { 3, GAMEMESSAGE_CHOOSE_ELECTION, 3, 2, 7 }));
+	good("no vote chosen", Order(message, { 3, GAMEMESSAGE_CHOOSE_ELECTION, 3, -1, 7 }));
+	bad("a choice before the list", Order(message, { 3, GAMEMESSAGE_CHOOSE_ELECTION, 3, -2, 7 }));
+
 	good("a deal", Order(Command::Deal, { 3, 5, 1, TRADE_TECHNOLOGIES, 12, 1, 0, 1, TRADE_GOLD, 200, 1, 0 }));
 	bad("a deal of a tech off the list", Order(Command::Deal, { 3, 5, 1, TRADE_TECHNOLOGIES, 92, 1, 0, 0 }));
 	bad("a deal longer than it is", Order(Command::Deal, { 3, 5, 1000000, TRADE_GOLD, 1, 1, 0, 0 }));
@@ -105,6 +113,15 @@ int main()
 	mod.knownMessages = false;
 	check("a mod's message", Order(message, { 3, 4000, 1, 2, 3 }), true, mod);
 	check("a mod's message of another", Order(message, { 2, 4000, 1, 2, 3 }), false, mod);
+	// (... nor how it numbers its trade items and events: AND2 and CoM have four more before
+	// TRADE_TECHNOLOGIES, so there this is a tech, 95, for gold, and not a team)
+	check("a mod's deal", Order(Command::Deal, { 3, 5, 1, TRADE_PEACE, 95, 1, 0, 1, 4000, 200, 1, 0 }), true, mod);
+	check("a mod's deal with nobody", Order(Command::Deal, { 3, 19, 0, 0 }), false, mod);
+	check("a mod's deal longer than it is", Order(Command::Deal, { 3, 5, 1000000, TRADE_GOLD, 1, 1, 0, 0 }), false, mod);
+	check("a mod's deal of another", Order(Command::Deal, { 2, 5, 0, 0 }), false, mod);
+	check("a mod's talk", Order(Command::DiploEvent, { 3, 5, 4000, 95, -1 }), true, mod);
+	check("a mod's talk with nobody", Order(Command::DiploEvent, { 3, 19, 4000, 95, -1 }), false, mod);
+	check("a mod's talk cut short", Order(Command::DiploEvent, { 3, 5, 4000 }), false, mod);
 
 	if (OrderCheck::problem({}, 3, limits()).empty() || OrderCheck::seatOf({}) != -1)
 	{
