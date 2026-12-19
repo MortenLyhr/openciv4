@@ -415,6 +415,19 @@ target_link_libraries(flag_art_test PRIVATE oc4_options oc4_render)
 add_test(NAME flag_art COMMAND flag_art_test)
 set_target_properties(flag_art_test PROPERTIES FOLDER "tests")
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+	option(OC4_VULKAN_TEST "Run the Vulkan smoke test (requires a display and Vulkan driver)" OFF)
+	if(OC4_VULKAN_TEST)
+		add_executable(vulkan_smoke_test tests/vulkan_smoke_test.cpp)
+		target_link_libraries(vulkan_smoke_test PRIVATE oc4_options oc4_render)
+		set_target_properties(vulkan_smoke_test PROPERTIES FOLDER "tests")
+		add_test(NAME vulkan_smoke COMMAND vulkan_smoke_test)
+		set_tests_properties(vulkan_smoke PROPERTIES TIMEOUT 30
+			ENVIRONMENT "OC4_GPU_DEBUG=1"
+			FAIL_REGULAR_EXPRESSION "Validation Error:")
+	endif()
+endif()
+
 if(WIN32 AND TARGET freetype)
 	add_executable(text_layout_freetype_test tests/text_layout_test.cpp src/render/TextLayout.cpp src/render/FontFreeType.cpp src/render/FontVdmx.cpp)
 	target_include_directories(text_layout_freetype_test PRIVATE src)

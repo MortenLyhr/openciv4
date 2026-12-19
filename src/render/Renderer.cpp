@@ -950,10 +950,10 @@ float4 PSOverlay(Out p) : SV_Target
 	}
 
 	std::shared_ptr<GpuImage> Renderer::createTexture(uint32_t width, uint32_t height, uint32_t layers, uint32_t mips, TextureFormat format,
-		std::span<const std::span<const uint8_t>> subresources)
+		std::span<const std::span<const uint8_t>> subresources, bool array)
 	{
 		SDL_GPUTextureCreateInfo ci{};
-		ci.type = layers > 1 ? SDL_GPU_TEXTURETYPE_2D_ARRAY : SDL_GPU_TEXTURETYPE_2D;
+		ci.type = array || layers > 1 ? SDL_GPU_TEXTURETYPE_2D_ARRAY : SDL_GPU_TEXTURETYPE_2D;
 		ci.format = toSdl(format);
 		ci.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
 		ci.width = width;
