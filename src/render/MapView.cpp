@@ -723,6 +723,26 @@ float4 PSWater(WaterOut i) : SV_Target
 		std::vector<Part> parts;
 	};
 
+	// Where the bar's parts are, in its model's units (x to the right, y up): CityBar.nif's shapes
+	// and text markers by their names. Read from the file, as a mod may bring its own (BUG's is a
+	// third wider, so that long names fit); these are the game's, for a file that lacks a part.
+	// (outside Impl: a nested struct's default values are not there yet for std::optional, with libstdc++)
+	struct CityBarLayout
+	{
+		struct Box
+		{
+			float x0, y0, x1, y1; // (left, top, right, bottom)
+		};
+		Box glow{ -86.68f, 24.76f, 100.28f, -54.63f }, background{ -52.935f, 0, 75.065f, -32 }, outline{ -52.935f, 0, 75.065f, -32 },
+			population{ -85, 16, -21, -48 }, symbol{ 57.885f, 0.502f, 90.627f, -32.24f };
+		Vec3 name{ 18.266f, 0.411f, 0 }, production{ 18.266f, -15.589f, 0 }, icons{ -0.112f, 17.902f, 0 }, size{ -52.935f, -0.958f, 0 };
+		// (The growth and production bars' ends. The file has only an empty node for them,
+		// ProgressBars: from 47.1 units left of it to 73.1 right, times its stretch, as measured on
+		// pictures of the original with food and production at 10 to 99 per cent, plain and BUG's.
+		// BUG's node stands 165 units further left, and the original's bars do not.)
+		float bar0 = -44.7f, bar1 = 75.5f;
+	};
+
 	struct MapView::Impl
 	{
 		Impl(Renderer& r, const AssetResolver& a) : renderer(r), assets(a), flagArt(a) { createPipeline(); }
@@ -921,24 +941,6 @@ float4 PSWater(WaterOut i) : SV_Target
 			int x, y;
 		};
 		std::vector<CityBarPlace> cityBars;
-		// Where the bar's parts are, in its model's units (x to the right, y up): CityBar.nif's shapes
-		// and text markers by their names. Read from the file, as a mod may bring its own (BUG's is a
-		// third wider, so that long names fit); these are the game's, for a file that lacks a part.
-		struct CityBarLayout
-		{
-			struct Box
-			{
-				float x0, y0, x1, y1; // (left, top, right, bottom)
-			};
-			Box glow{ -86.68f, 24.76f, 100.28f, -54.63f }, background{ -52.935f, 0, 75.065f, -32 }, outline{ -52.935f, 0, 75.065f, -32 },
-				population{ -85, 16, -21, -48 }, symbol{ 57.885f, 0.502f, 90.627f, -32.24f };
-			Vec3 name{ 18.266f, 0.411f, 0 }, production{ 18.266f, -15.589f, 0 }, icons{ -0.112f, 17.902f, 0 }, size{ -52.935f, -0.958f, 0 };
-			// (The growth and production bars' ends. The file has only an empty node for them,
-			// ProgressBars: from 47.1 units left of it to 73.1 right, times its stretch, as measured on
-			// pictures of the original with food and production at 10 to 99 per cent, plain and BUG's.
-			// BUG's node stands 165 units further left, and the original's bars do not.)
-			float bar0 = -44.7f, bar1 = 75.5f;
-		};
 		std::optional<CityBarLayout> cityBarLayoutRead;
 		const CityBarLayout& cityBarLayout()
 		{
@@ -6552,7 +6554,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				}
 			return &out;
 		};
-		const Impl::CityBarLayout& bar = m->cityBarLayout();
+		const CityBarLayout& bar = m->cityBarLayout();
 		for (const CityView& c : m->map.cities)
 		{
 			if (options.fog && !m->map.plots[size_t(c.x) + size_t(c.y) * size_t(m->map.width)].revealed)
