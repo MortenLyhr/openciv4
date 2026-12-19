@@ -939,20 +939,18 @@ namespace
 			const float zoom = std::sqrt(std::max(0.0f, look.distance - cameraNearest) * plotSize / 21754.0f);
 			sounds.update({ look.x, look.y, look.distance, zoom, look.eyeX, look.eyeY, look.eyeZ }, era);
 			std::vector<render::MapWindow::Message> lines;
-			// (none over a talk: the leader's face is where they are; the turn log keeps them)
-			if (!utility.diplomacy().active())
-				for (const auto& m : ui.shownMessages())
-					lines.push_back({ host::gameMarkup(m.text.c_str()), { m.color.r, m.color.g, m.color.b } });
+			// (under a talk's window, as the original's: seen on Windows, testgames/shots/pn50-cheat b3 to b5)
+			for (const auto& m : ui.shownMessages())
+				lines.push_back({ host::gameMarkup(m.text.c_str()), { m.color.r, m.color.g, m.color.b } });
 			window.setMessages(std::move(lines));
 			if (!viewports || !busy)
 			{
 				std::vector<render::MapWindow::MessagePlace> places;
-				if (!utility.diplomacy().active())
-					for (auto& p : ui.messagePlaces())
-					{
-						const auto [x, y] = viewports ? host::windowPlot({ p.x, p.y }) : std::pair{ p.x, p.y };
-						places.push_back({ std::move(p.icon), { p.color.r, p.color.g, p.color.b }, x, y, p.offScreen, p.onScreen });
-					}
+				for (auto& p : ui.messagePlaces())
+				{
+					const auto [x, y] = viewports ? host::windowPlot({ p.x, p.y }) : std::pair{ p.x, p.y };
+					places.push_back({ std::move(p.icon), { p.color.r, p.color.g, p.color.b }, x, y, p.offScreen, p.onScreen });
+				}
 				window.setMessagePlaces(std::move(places));
 			}
 			// (and what the game's controls show of the map)
@@ -2949,7 +2947,8 @@ namespace
 			}
 			ui.screensHoldInput = screens.holdsMessages();
 			ui.screenQueued = ui.screenPopupQueued();
-			ui.passMessageTime(ui.screensHoldInput || ui.isPopupUp());
+			ui.messagesCleared = ui.isCityScreenUp();
+			ui.messagesStopped = ui.screensHoldInput || ui.isPopupUp() || ui.messagesCleared || utility.diplomacy().active();
 			// The game: the orders sent (the others' turns after ours: on the worker, below).
 			// (on the worker too: the update that ends our turn does the turn's work, half a
 			// second and more in a big mod; one that takes longer than a frame leaves the window
