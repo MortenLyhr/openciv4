@@ -2568,7 +2568,7 @@ namespace oc4::render
 		void drawMessagePlaces()
 		{
 			const auto& map = view->map();
-			if (messagePlaces.empty() || cityView || map.width <= 0)
+			if (messagePlaces.empty() || map.width <= 0)
 				return;
 			// (how white, from the film: up in a quarter second, down in six tenths, 0.74 at most)
 			static constexpr float kFlash[][2] = { { 0, 0 }, { 0.07f, 0.1f }, { 0.13f, 0.35f }, { 0.23f, 0.98f }, { 0.25f, 1 }, { 0.33f, 0.95f },
