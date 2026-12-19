@@ -3,6 +3,10 @@ release workflow from commit {COMMIT}. It is temporary: it comes down once the o
 publishes builds for these systems. Report problems with it at https://github.com/{REPO}/issues,
 not upstream.
 
+**New in beta.14: a fix for beta.13 on the Mac.** A save played with a mod (BUG + BULL, say) would not load from
+the menu: "This save needs a mod that you did not allow." It happened where the saves folder is spelled
+"beyond the sword" on the disk. Your mods were never gone, and nothing needs to be installed again.
+
 **New in beta.13: an early multiplayer, and it needs testers.** Copies of the game have played each other on a
 Mac and a Windows PC in one home, also through dropped and bad connections. Real people in different homes have not
 played it yet. Please try a few turns with a friend and tell us how it went: see "Playing together" and "Reporting a

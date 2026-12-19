@@ -175,7 +175,33 @@ func (s *starter) askAnew(key, text string) bool {
 
 func inside(path, folder string) bool {
 	rel, err := filepath.Rel(folder, path)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+	if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel) {
+		return true
+	}
+	// Spelled another way: "Beyond the Sword" where the folder is "beyond the sword", as Wine makes it and
+	// macOS and Windows take for the same. Asked of the system, not guessed from the letters.
+	at, err := os.Stat(folder)
+	if err != nil {
+		return false
+	}
+	for p := path; ; p = filepath.Dir(p) {
+		if info, err := os.Stat(p); err == nil && os.SameFile(info, at) {
+			return true
+		}
+		if p == filepath.Dir(p) {
+			return false
+		}
+	}
+}
+
+// The same place, however it is spelled.
+func same(a, b string) bool {
+	if a == b {
+		return true
+	}
+	x, err := os.Stat(a)
+	y, err2 := os.Stat(b)
+	return err == nil && err2 == nil && os.SameFile(x, y)
 }
 
 // A folder a mod may be given to write in: below its own, and with nothing in it that the game or the
@@ -187,7 +213,7 @@ func grantableIn(mod, path string) (string, bool) {
 		return "", false
 	}
 	folder, err := filepath.EvalSymlinks(path)
-	if err != nil || folder == mod || !inside(folder, mod) {
+	if err != nil || same(folder, mod) || !inside(folder, mod) {
 		return "", false
 	}
 	if info, err := os.Stat(folder); err != nil || !info.IsDir() {
@@ -331,7 +357,7 @@ func (s *starter) isMod(mod string) bool {
 		return true
 	}
 	for _, root := range []string{filepath.Join(s.civ4, "Beyond the Sword", "Mods"), filepath.Join(s.own(), "Mods"), filepath.Join(s.original(), "Mods"), filepath.Join(s.original(), "MODS")} {
-		if r := real(root); folder != r && inside(folder, r) {
+		if r := real(root); !same(folder, r) && inside(folder, r) {
 			return true
 		}
 	}

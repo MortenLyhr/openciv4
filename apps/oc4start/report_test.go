@@ -116,3 +116,26 @@ func TestLogElsewhere(t *testing.T) {
 	}
 	none.Close()
 }
+
+// A save named with other letters than its folder has ("Beyond the Sword" in "beyond the sword", as Wine makes it):
+// the same file where the system says so, and only there.
+func TestSaveSpelledAnotherWay(t *testing.T) {
+	s, _ := set(t)
+	saves := filepath.Join(s.original(), "Saves", "single")
+	os.MkdirAll(saves, 0o755)
+	save := filepath.Join(saves, "A.CivBeyondSwordSave")
+	os.WriteFile(save, []byte("x"), 0o644)
+	if !s.isSave(save) {
+		t.Fatal("its own save")
+	}
+	other := filepath.Join(filepath.Dir(s.original()), strings.ToUpper(filepath.Base(s.original())), "Saves", "single", "A.CivBeyondSwordSave")
+	_, err := os.Stat(other)
+	if got := s.isSave(other); got != (err == nil) {
+		t.Errorf("spelled another way: %v, the system finds it: %v", got, err == nil)
+	}
+	outside := filepath.Join(t.TempDir(), "B.CivBeyondSwordSave")
+	os.WriteFile(outside, []byte("x"), 0o644)
+	if s.isSave(outside) {
+		t.Error("a file elsewhere")
+	}
+}
