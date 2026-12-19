@@ -305,6 +305,7 @@ namespace oc4::host
 		std::mutex sending;
 		std::thread reader;
 		std::atomic<bool> alive = true;
+		bool told = false;               // the game knows it is gone (Net::gone, m_mutex held)
 		int refused = 0; // orders left out (the reader's own)
 		std::atomic<uint32_t> acked = 0; // frames it has run
 		std::string address; // (the host's: where this player would host)
@@ -1782,15 +1783,21 @@ namespace oc4::host
 
 	void Net::start()
 	{
-		if (m_host) // (those who left while the game was made ready: awaited, as if they left now)
-			for (const auto& link : m_links)
-				if (!link->alive && link->seat >= 0)
-					m_lostSeats.push_back(link->seat);
 		for (const Knock& k : m_knocks) // (came too late to play)
 			closeLink(SOCKET(k.socket));
 		m_knocks.clear();
 		m_active = true;
-		m_running = true;
+		{
+			// A link can be gone already: the ping is at work from the moment a player joins, and a
+			// player's reader from its own joining. What lose() could not say then is said now: a
+			// player who left while the game was made ready is awaited as if they left now, and a
+			// player whose host left while it loaded looks for the host as any other.
+			std::lock_guard lock(m_mutex);
+			m_running = true;
+			for (auto& link : m_links)
+				if (!link->alive)
+					gone(*link);
+		}
 		m_cancelJoin = false; // (a join given up before this game was hosted)
 		if (!m_host)
 		{
@@ -2119,9 +2126,21 @@ namespace oc4::host
 			return;
 		shutLink(link.socket, SD_BOTH); // (its reader, waiting in recv, wakes up)
 		std::lock_guard lock(m_mutex);
+		if (m_running)
+			gone(link);
+		if (!m_host)
+			g_welcomed.notify_all();
+	}
+
+	// What a lost link means for the game (m_mutex held; once a link). Before start() there is no
+	// game yet to tell, so start() calls this for the links lost until then.
+	void Net::gone(Link& link)
+	{
+		if (std::exchange(link.told, true))
+			return;
 		if (m_host)
 		{
-			if (m_running && link.seat >= 0)
+			if (link.seat >= 0)
 			{
 				std::printf("  multiplayer: player at seat %d left\n", link.seat);
 				std::fflush(stdout);
@@ -2131,16 +2150,12 @@ namespace oc4::host
 		}
 		else
 		{
-			if (m_running)
+			if (!m_away.exchange(true))
 			{
-				if (!m_away.exchange(true))
-				{
-					m_awaySince = std::chrono::steady_clock::now();
-					std::printf("  multiplayer: the host has left\n");
-				}
-				std::fflush(stdout);
+				m_awaySince = std::chrono::steady_clock::now();
+				std::printf("  multiplayer: the host has left\n");
 			}
-			g_welcomed.notify_all();
+			std::fflush(stdout);
 		}
 	}
 

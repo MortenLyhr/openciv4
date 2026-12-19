@@ -331,6 +331,7 @@ namespace oc4::host
 		void pieceFromHost(const Bytes& payload);
 		void writeReport(const std::string& text, int seat) const;
 		void lose(Link& link);
+		void gone(Link& link); // (m_mutex held)
 		void startPinging();
 		void pingLoop();
 		void tellPings();
