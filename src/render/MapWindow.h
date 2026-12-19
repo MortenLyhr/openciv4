@@ -176,6 +176,7 @@ namespace oc4::render
 			bool offScreen = false, onScreen = false;
 		};
 		void setMessagePlaces(std::vector<MessagePlace> places);
+		void setUnitPlaces(std::vector<MessagePlace> places); // (the unit layer's, shown while it is on)
 
 		// A popup to answer (the game's own: what to build, what to research, ...), over the
 		// map; while it is up, clicks and keys go to it.

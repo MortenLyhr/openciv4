@@ -148,6 +148,7 @@ namespace oc4::host
 		bool holdsInput();
 		// ... one that new messages wait for too (all but the Event Log's window).
 		bool holdsMessages();
+		bool onlyTurnLog(); // the Event Log's window up, and no other screen of its own
 		bool diploKey(unsigned key); // a key while a talk is up: the talk's (Enter, 1 to 9, Esc)
 		// A left click on the widget so named (its part `part`, or the first), as from the
 		// window (a scripted game); false if no such widget is shown.
