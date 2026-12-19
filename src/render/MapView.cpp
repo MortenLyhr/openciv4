@@ -3540,12 +3540,21 @@ float4 PSWater(WaterOut i) : SV_Target
 
 		// The units' health bars as the original's billboards: a flat bar facing the camera, as
 		// long as the unit's strength now (UnitView::healthBar: a whole Modern Armor's is
-		// HEALTH_BAR_WIDTH / 2, a unit without strength has none), green from two thirds of its
-		// hit points, yellow from a third, red below (measured in the original: 75 % green,
-		// 66 % and 40 % yellow, 33 % red), as thick at every length (2.6 units times
-		// UNIT_HEALTH_BILLBOARD_SCALE: 13 px of 3200 at the start distance); ending over the
-		// plot's middle and reaching left, behind the unit (UNIT_HEALTH_BILLBOARD_RADIUS) and up the
-		// screen from the ground (..._Z): in the scene, so what stands in front of it hides it.
+		// HEALTH_BAR_WIDTH / 2, a unit without strength has none). Green above 67 % of its hit
+		// points, yellow above 34 %, red at 34 % and below (seen in Wine, testgames/shots/hpbars:
+		// a swordsman at 68 HP green, 67 yellow, 35 yellow, 34 red). Its size is fixed on the
+		// screen, times UNIT_HEALTH_BILLBOARD_SCALE, not by the distance: in Wine a whole
+		// swordsman's bar (7.5 units with the best land strength 40) is 25 x 18 px of a 1800-px-high
+		// view at zoom 0.12 (the fader 3) and 16 x 12 at zoom 0.3 (the fader 2), 1.5 times smaller,
+		// where the distance alone made it 3 times smaller. A whole bar starts a third of its
+		// length left of the plot's middle (in Wine a swordsman at damage 64 started where ours,
+		// ending over the middle, did, and one at full health 4.5 px right of ours), behind the unit (UNIT_HEALTH_BILLBOARD_RADIUS) and straight up from the
+		// ground (..._Z): in the scene, so what stands in front of it hides it. The colour fills it
+		// from its left end (in Wine a column of swordsmen at damage 0 to 90 all start at the same
+		// x), and after the colour comes a dark block where the lost health is: 0.25 of a whole
+		// bar past the colour's end, 0.2 of it wide, cut off at the whole bar's end, the ground
+		// under it 55 % darker (seen in Wine at zooms 0.12 and 0.3, damage 36 to 90; at 35 and
+		// less it falls past the end, and none shows).
 		scene::Model barModel;
 		std::unique_ptr<GpuModel> barGpu;
 		bool barTried = false;
@@ -3576,9 +3585,16 @@ float4 PSWater(WaterOut i) : SV_Target
 			toward = length > 1e-3f ? toward * (1 / length) : Vec3{ 0, -1, 0 };
 			const Vec3 right{ -toward.y, toward.x, 0 }, up = camera.up(), facing = cross(up, right); // (it faces the camera)
 			const float unit = S() / 180; // (the faders are in the original's units: 180 a plot)
-			const float height = 2.6f * fader(map.healthScale, 2) * unit;
+			const float scale = fader(map.healthScale, 2);
+			const Vec3 forward = normalize(camera.target - eye);
+			const float tanHalf = std::tan(camera.fovY / 2);
 			const float radius = fader(map.healthRadius, -60) * unit, z = fader(map.healthZ, 75) * unit;
 			std::vector<scene::Material> material(1, barModel.items[0].material);
+			scene::Material lost = barModel.items[0].material;
+			lost.emissive = { 0, 0, 0 };
+			lost.alphaBlend = true, lost.srcBlend = scene::Blend::SrcAlpha, lost.dstBlend = scene::Blend::InvSrcAlpha;
+			lost.alpha = 0.55f;
+			lost.zWrite = false;
 			for (const UnitView& u : map.units)
 			{
 				const int plot = u.x + u.y * map.width;
@@ -3592,23 +3608,40 @@ float4 PSWater(WaterOut i) : SV_Target
 					at = it->second;
 				at = at + toward * radius;
 				at.z = ground(at.x, at.y);
-				at = at + up * z; // (..._Z along the screen's up, as a billboard is moved)
+				// (..._Z straight up from the ground, not along the screen's up: seen in Wine,
+				// testgames/shots/hpbars, swordsmen at zooms 0.12 and 0.3, the bars along the
+				// screen's up stood 19 and 11 px of 900 too high, straight up within 2 px)
+				at.z += z;
 				at.x += wrapOffset(at.x);
-				if (!frustum.sphere(at, width))
+				// (a part of the view's height at the bar's depth, as world units)
+				const float view = 2 * std::max(dot(at - eye, forward), 1.0f) * tanHalf;
+				const float height = 0.00333f * scale * view, barLength = 0.000617f * u.healthBar * scale * view;
+				// (the whole bar: the unit's strength at full health)
+				const float whole = health > 0.001f ? barLength / health : barLength;
+				if (!frustum.sphere(at, whole))
 					continue;
-				Affine place;
-				place.translation = at;
-				for (int r = 0; r < 3; ++r)
-				{
-					place.rotation.m[size_t(r)][0] = (r == 0 ? right.x : r == 1 ? right.y : right.z) * width;
-					place.rotation.m[size_t(r)][1] = r == 0 ? facing.x : r == 1 ? facing.y : facing.z;
-					place.rotation.m[size_t(r)][2] = (r == 0 ? up.x : r == 1 ? up.y : up.z) * height;
-				}
-				const nif::Color3 colour = health >= 2 / 3.0f ? nif::Color3{ 0, 1, 0 } : health >= 1 / 3.0f ? nif::Color3{ 1, 1, 0 } : nif::Color3{ 1, 0, 0 };
+				// (a piece of the bar, from..to along it from the whole bar's left end, a third of
+				// it left of the plot's middle)
+				constexpr float kStart = 0.33f;
+				const auto piece = [&](float from, float to, const scene::Material& m) {
+					Affine place;
+					place.translation = at + right * (to - kStart * whole);
+					for (int r = 0; r < 3; ++r)
+					{
+						place.rotation.m[size_t(r)][0] = (r == 0 ? right.x : r == 1 ? right.y : right.z) * (to - from);
+						place.rotation.m[size_t(r)][1] = r == 0 ? facing.x : r == 1 ? facing.y : facing.z;
+						place.rotation.m[size_t(r)][2] = (r == 0 ? up.x : r == 1 ? up.y : up.z) * height;
+					}
+					const Affine world[] = { place };
+					const uint8_t visible[] = { 1 };
+					renderer.draw(*barGpu, world, visible, std::span(&m, 1));
+				};
+				const int percent = int(std::lround(health * 100));
+				const nif::Color3 colour = percent > 67 ? nif::Color3{ 0, 1, 0 } : percent > 34 ? nif::Color3{ 1, 1, 0 } : nif::Color3{ 1, 0, 0 };
 				material[0].emissive = colour;
-				const Affine world[] = { place };
-				const uint8_t visible[] = { 1 };
-				renderer.draw(*barGpu, world, visible, material);
+				piece(0, barLength, material[0]);
+				if (const float from = barLength + 0.25f * whole, to = std::min(from + 0.2f * whole, whole); to > from)
+					piece(from, to, lost);
 			}
 		}
 
