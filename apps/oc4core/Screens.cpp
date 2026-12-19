@@ -432,7 +432,7 @@ namespace oc4::host
 				const std::filesystem::path folder = documents / L"My Games" / L"openciv4";
 				std::error_code ec;
 				std::filesystem::create_directories(folder, ec);
-				path = (folder / L"profile.ini").string();
+				path = utf8Path(folder / L"profile.ini"); // (pybind11 takes the text as UTF-8)
 			}
 			return path;
 		});
