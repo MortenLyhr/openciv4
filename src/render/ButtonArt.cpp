@@ -87,9 +87,12 @@ namespace oc4::render
 
 	void ButtonArt::setFontLayout(std::vector<FontGroup> groups)
 	{
+		if (groups == m_fontLayout)
+			return;
 		m_fontLayout = std::move(groups);
 		for (FontSheet& sheet : m_sheets)
 			sheet = {};
+		std::erase_if(m_icons, [](const auto& icon) { return icon.first.starts_with("font:") || icon.first.starts_with("font75:"); });
 	}
 
 	// The game font: rows of cells split by magenta lines and columns (the letters' rows
@@ -176,13 +179,13 @@ namespace oc4::render
 		return font;
 	}
 
-	bool ButtonArt::fontGlyph(int code, Icon& icon)
+	bool ButtonArt::fontGlyph(int code, Icon& icon, bool small)
 	{
-		// (the game font's cell; one it leaves empty from the 75 % font: mods draw some icons only
-		// there, BUG its attitude faces, war and peace, and the original then shows them, as at
-		// 1600x900)
-		for (int sheet = 0; sheet < 2; ++sheet)
+		// (the game font's cell, or the 75 % font's for small text; one it leaves empty from the
+		// other: mods draw some icons only in one, BUG its attitude faces, war and peace in the 75 %)
+		for (int k = 0; k < 2; ++k)
 		{
+			const int sheet = small ? 1 - k : k;
 			const Picture* font = readFont(sheet);
 			if (!font)
 				continue;
@@ -216,9 +219,10 @@ namespace oc4::render
 		if (const auto it = m_icons.find(art); it != m_icons.end())
 			return it->second.width ? &it->second : nullptr;
 		Icon& icon = m_icons[art];
-		if (art.starts_with("font:"))
+		// ("font:8483" a cell of GameFont.tga, "font75:8483" of GameFont_75.tga)
+		if (const bool small = art.starts_with("font75:"); small || art.starts_with("font:"))
 		{
-			if (!fontGlyph(std::atoi(art.c_str() + 5), icon))
+			if (!fontGlyph(std::atoi(art.c_str() + (small ? 7 : 5)), icon, small))
 				icon = {};
 		}
 		const bool opaque = art.starts_with("opaque:");

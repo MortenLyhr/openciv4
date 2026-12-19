@@ -41,6 +41,7 @@ if(NOT WIN32)
 	add_library(oc4_posix STATIC gamecore/compat/posix/oc4_posix.cpp src/posix/oc4_wmain.cpp)
 	target_include_directories(oc4_posix PUBLIC gamecore/compat/posix)
 	target_compile_features(oc4_posix PUBLIC cxx_std_20)
+	target_link_libraries(oc4_posix PUBLIC ${CMAKE_DL_LIBS})
 	target_link_libraries(oc4_options INTERFACE oc4_posix)
 	set(OC4_DIRECTXMATH_DIR "${PROJECT_SOURCE_DIR}/external/DirectXMath" CACHE PATH "DirectXMath (MIT), part of the Windows SDK on Windows")
 	target_include_directories(oc4_options SYSTEM INTERFACE "${OC4_DIRECTXMATH_DIR}/Inc")
@@ -177,6 +178,7 @@ add_library(oc4_render STATIC
 	src/render/ButtonArt.cpp
 	src/render/Cursor.cpp
 	$<IF:$<BOOL:${OC4_FREETYPE}>,src/render/FontFreeType.cpp,src/render/Font.cpp>
+	src/render/FontSmoothing.cpp
 	src/render/FontVdmx.cpp
 	src/render/Input.cpp
 	src/render/Leaderhead.cpp
@@ -355,6 +357,11 @@ target_link_libraries(oc4core PRIVATE oc4_mods)
 
 # ---------------------------------------------------------------- tests
 enable_testing()
+add_executable(asset_paths_test tests/asset_paths_test.cpp)
+target_link_libraries(asset_paths_test PRIVATE oc4_options oc4_core)
+add_test(NAME asset_paths COMMAND asset_paths_test)
+set_target_properties(asset_paths_test PROPERTIES FOLDER "tests")
+
 add_executable(hash_map_test tests/hash_map_test.cpp)
 target_include_directories(hash_map_test PRIVATE gamecore/compat)
 target_link_libraries(hash_map_test PRIVATE oc4_options)
@@ -461,6 +468,24 @@ target_link_libraries(globe_bend_test PRIVATE oc4_options)
 add_test(NAME globe_bend COMMAND globe_bend_test)
 set_target_properties(globe_bend_test PROPERTIES FOLDER "tests")
 
+add_executable(particle_gravity_test tests/particle_gravity_test.cpp src/render/Particles.cpp)
+target_include_directories(particle_gravity_test PRIVATE src)
+target_link_libraries(particle_gravity_test PRIVATE oc4_options)
+add_test(NAME particle_gravity COMMAND particle_gravity_test)
+set_target_properties(particle_gravity_test PROPERTIES FOLDER "tests")
+
+add_executable(save_file_test tests/save_file_test.cpp apps/oc4core/SaveFile.cpp)
+target_include_directories(save_file_test PRIVATE apps/oc4core src)
+target_link_libraries(save_file_test PRIVATE oc4_core oc4_zlib oc4_options)
+if(WIN32)
+	target_link_libraries(save_file_test PRIVATE bcrypt)
+elseif(NOT APPLE)
+	target_link_libraries(save_file_test PRIVATE OpenSSL::Crypto)
+endif()
+set_target_properties(save_file_test PROPERTIES CXX_STANDARD 20)
+add_test(NAME save_file COMMAND save_file_test)
+set_target_properties(save_file_test PROPERTIES FOLDER "tests")
+
 add_executable(theme_combine_test tests/theme_combine_test.cpp)
 target_include_directories(theme_combine_test PRIVATE src)
 target_link_libraries(theme_combine_test PRIVATE oc4_options oc4_render)
@@ -472,6 +497,12 @@ target_include_directories(flag_art_test PRIVATE src)
 target_link_libraries(flag_art_test PRIVATE oc4_options oc4_render)
 add_test(NAME flag_art COMMAND flag_art_test)
 set_target_properties(flag_art_test PROPERTIES FOLDER "tests")
+
+add_executable(font_icons_test tests/font_icons_test.cpp)
+target_include_directories(font_icons_test PRIVATE src)
+target_link_libraries(font_icons_test PRIVATE oc4_options oc4_render)
+add_test(NAME font_icons COMMAND font_icons_test)
+set_target_properties(font_icons_test PROPERTIES FOLDER "tests")
 # The minimap's toggles kept in the player's profile (oc4options.py, with a stand-in host).
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
@@ -495,8 +526,21 @@ target_link_libraries(theme_table_test PRIVATE oc4_options oc4_render)
 add_test(NAME theme_table COMMAND theme_table_test)
 set_target_properties(theme_table_test PROPERTIES FOLDER "tests")
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+	option(OC4_VULKAN_TEST "Run the Vulkan smoke test (requires a display and Vulkan driver)" OFF)
+	if(OC4_VULKAN_TEST)
+		add_executable(vulkan_smoke_test tests/vulkan_smoke_test.cpp)
+		target_link_libraries(vulkan_smoke_test PRIVATE oc4_options oc4_render)
+		set_target_properties(vulkan_smoke_test PROPERTIES FOLDER "tests")
+		add_test(NAME vulkan_smoke COMMAND vulkan_smoke_test)
+		set_tests_properties(vulkan_smoke PROPERTIES TIMEOUT 30
+			ENVIRONMENT "OC4_GPU_DEBUG=1"
+			FAIL_REGULAR_EXPRESSION "Validation Error:")
+	endif()
+endif()
+
 if(WIN32 AND TARGET freetype)
-	add_executable(text_layout_freetype_test tests/text_layout_test.cpp src/render/TextLayout.cpp src/render/FontFreeType.cpp src/render/FontVdmx.cpp)
+	add_executable(text_layout_freetype_test tests/text_layout_test.cpp src/render/TextLayout.cpp src/render/FontFreeType.cpp src/render/FontSmoothing.cpp src/render/FontVdmx.cpp)
 	target_include_directories(text_layout_freetype_test PRIVATE src)
 	target_link_libraries(text_layout_freetype_test PRIVATE oc4_options freetype dwrite)
 	add_test(NAME text_layout_freetype COMMAND text_layout_freetype_test)
@@ -515,6 +559,12 @@ if(WIN32)
 	target_link_libraries(text_layout_test PRIVATE oc4_options oc4_render)
 	add_test(NAME text_layout COMMAND text_layout_test)
 	set_target_properties(text_layout_test PROPERTIES FOLDER "tests")
+
+	add_executable(shader_compile_test tests/shader_compile_test.cpp)
+	target_compile_definitions(shader_compile_test PRIVATE OC4_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+	target_link_libraries(shader_compile_test PRIVATE oc4_options d3dcompiler)
+	add_test(NAME shader_compile COMMAND shader_compile_test)
+	set_target_properties(shader_compile_test PROPERTIES FOLDER "tests")
 endif()
 
 set_target_properties(nifview oc4core PROPERTIES FOLDER "apps")

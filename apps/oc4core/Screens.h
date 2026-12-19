@@ -28,6 +28,7 @@ namespace oc4::host
 
 	// A plot of the window in the game core's coordinates and back: the same but for a mod's
 	// viewport (AND2's), which only its scripts' CyMap translates (getMapXFromViewportX, ...).
+	bool plotsTranslated(); // (a mod's map has viewports: else both are as given)
 	std::pair<int, int> gameCorePlot(std::pair<int, int> window);
 	std::pair<int, int> windowPlot(std::pair<int, int> gameCore);
 	// An effect's art (CvEffectInfo: its NIF and scale), through the scripts' view of the infos
@@ -82,7 +83,9 @@ namespace oc4::host
 		// The game is over: its screens close (the main interface too) and forget their widgets.
 		static void endGame();
 		static void setTextHeight(std::function<int(const std::string& markup, int width, int font)> height);
-		static void setTableRow(std::function<std::array<float, 4>(const std::string& style)> row);
+		// How much lower than its place a panel of a style is drawn when it has no title.
+		static void setPanelLayout(std::function<std::array<float, 6>(const std::string& style)> layout);
+		static void setTableRow(std::function<std::array<float, 8>(const std::string& style)> row);
 		// The main interface up; false if the scripts failed (the host keeps its own then).
 		bool start(int width, int height);
 		bool active() const { return m_active; }
@@ -108,6 +111,8 @@ namespace oc4::host
 		// A screen of its own is up that keeps the map's input (a new tech's splash, an advisor):
 		// the map takes no clicks and the units no keys; Enter closes it, as Esc does.
 		bool holdsInput();
+		// ... one that new messages wait for too (all but the Event Log's window).
+		bool holdsMessages();
 		bool diploKey(unsigned key); // a key while a talk is up: the talk's (Enter, 1 to 9, Esc)
 		// A left click on the widget so named (its part `part`, or the first), as from the
 		// window (a scripted game); false if no such widget is shown.
@@ -120,6 +125,11 @@ namespace oc4::host
 		// A key (InputTypes) as the original engine gives it to the scripts first: the event
 		// manager's kbdEvent, down and up, with the mouse and the plot under it (BUG's shortcuts
 		// are there). True if they took it (it goes no further then).
+		// A key down or up, heard by the script of the screen on top (its handleInput's
+		// NOTIFY_CHARACTER), as the original's screens hear it; the main interface does not.
+		void character(int key, bool down, bool shift, bool ctrl, bool alt);
+		// Shift, Ctrl and Alt as they are held now: their own keys down and up for the same.
+		void modifiers(bool shift, bool ctrl, bool alt);
 		bool keyEvent(int key, bool shift, bool ctrl, bool alt, int mouseX, int mouseY, int plotX, int plotY);
 		// The mouse onto another plot of the map: CvScreensInterface's mouseOverPlot for each screen
 		// shown over the main interface, as the original engine tells them (BUG's dot map editor
@@ -145,7 +155,7 @@ namespace oc4::host
 		void click(const Item& item, bool right, bool shift, bool ctrl, bool alt);
 		void moveOnOff(render::MapWindow& window); // NOTIFY_CURSOR_MOVE_ON/_OFF as the mouse goes onto a widget and off it
 		// The script's handleInput for the item (a NotifyCode, its data).
-		void scriptInput(const Item& item, int notify, int data, int column, bool right, bool shift, bool ctrl, bool alt);
+		void scriptInput(const Item& item, int notify, int data, int column, bool right, bool shift, bool ctrl, bool alt, int id = -1);
 		std::string help(const Item& item) const;
 
 		Utility& m_utility;
@@ -159,8 +169,10 @@ namespace oc4::host
 		std::chrono::steady_clock::time_point m_sizeChanged;
 		std::vector<Item> m_items;
 		int m_hovered = -1;
+		std::array<bool, 3> m_modifiers{}; // Shift, Ctrl and Alt as the screens last heard them
 		std::optional<Item> m_movedOn; // the widget the scripts were told the mouse is on
 		std::pair<int, int> m_mouse{ -1, -1 }; // where the mouse was at the clicks taken
+		bool m_held = false;                   // (and whether it was moved there with the button held)
 		unsigned m_diploVersion = 0;           // the talk the diplomacy screen shows
 		std::vector<std::pair<int, std::wstring>> m_talkAnswers; // the player's answers in it, last frame
 		long long m_minimapVersion = 0;        // the screen minimap the window has

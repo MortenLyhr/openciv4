@@ -232,7 +232,7 @@ namespace oc4::render
 				std::vector<scene::Vertex> quads;
 				m_particles.quads(i, world, right, up, quads);
 				if (!quads.empty())
-					m_renderer.drawParticles(*m_gpu, i, m_model.particles[i].material, std::move(quads));
+					m_renderer.drawParticles(*m_gpu, i, m_particles.material(i), std::move(quads));
 			}
 			m_renderer.endView();
 			return m_renderer.targetImage(m_target);
@@ -301,7 +301,7 @@ namespace oc4::render
 			std::vector<scene::Vertex> quads;
 			m_particles.quads(i, world, right, up, quads);
 			if (!quads.empty())
-				m_renderer.drawParticles(*m_gpu, i, m_model.particles[i].material, std::move(quads));
+				m_renderer.drawParticles(*m_gpu, i, m_particles.material(i), std::move(quads));
 		}
 		m_renderer.endView();
 		return m_renderer.targetImage(m_target);

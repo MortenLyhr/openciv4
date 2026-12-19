@@ -75,6 +75,9 @@ namespace oc4::host
 		// frame by the window's thread. New messages wait for the screen to go (seen in Wine).
 		std::atomic<bool> screensHoldInput = false;
 		std::atomic<bool> screenQueued = false; // (and a script's screen queued, set with it)
+		// Once a frame, on the window's thread: the lines' time goes on, or stands still while a
+		// popup or such a screen is up.
+		void passMessageTime(bool stopped);
 		// The spaceship screen (the scripts' SPACE_SHIP_SCREEN) is shown: Home and End don't
 		// change the city then (CvGame::canDoControl's CONTROL_NEXTCITY, CONTROL_PREVCITY).
 		bool isSpaceshipScreenUp() const override;
@@ -243,6 +246,15 @@ namespace oc4::host
 				m_dirty[eDirtyItem] = bNewValue;
 		}
 		void makeInterfaceDirty() override { m_dirty.set(); }
+		// Which part of the city screen's production buttons comes first: units, buildings or wonders,
+		// by its three tabs or by the last thing ordered (the DLL's CvDLLWidgetData sets it). It stays
+		// from city to city, and setting it redraws the buttons (both seen in Wine).
+		void setCityTabSelectionRow(CityTabTypes eTabType) override
+		{
+			m_cityTab = eTabType;
+			m_dirty[SelectionButtons_DIRTY_BIT] = true;
+		}
+		int cityTab() const { return m_cityTab; }
 		bool anyDirty() const { return m_dirty.any(); }
 		InterfaceVisibility getShowInterface() override { return m_show; }
 		void setShowInterface(InterfaceVisibility eInterfaceVisibility) { m_show = eInterfaceVisibility; } // (CyInterface only)
@@ -391,6 +403,7 @@ namespace oc4::host
 		}
 		// The plots' yields (Ctrl+Y) and the bare map (Ctrl+B), as the game's controls switch them.
 		std::atomic<bool> showYields = false, bareMap = false;
+		std::atomic<bool> foundYields = false; // (a unit that can found a city is selected: the map shows the yields too)
 		bool isShowYields() override { return showYields; }
 		void toggleYieldVisibleMode() override { showYields = !showYields; }
 		bool isBareMapMode() override { return bareMap; }
@@ -413,10 +426,21 @@ namespace oc4::host
 			NiColorA color{ 1, 1, 1, 1 };
 		};
 		std::vector<ShownMessage> shownMessages() const;
+		// The places of the messages up that have one (addMessage's plot, button and arrow flags;
+		// the game core's coordinates), shown on the map for as long as their line. Any thread.
+		struct MessagePlace
+		{
+			std::string icon;
+			NiColorA color{ 1, 1, 1, 1 };
+			int x = -1, y = -1;
+			bool offScreen = false, onScreen = false;
+		};
+		std::vector<MessagePlace> messagePlaces() const;
 		std::vector<uint32_t> minimapTerrainColors;
 
 	private:
-		void show(const std::wstring& text, int seconds, ColorTypes color = NO_COLOR);
+		void show(const std::wstring& text, int seconds, ColorTypes color, MessagePlace place);
+		void show(const std::wstring& text, int seconds, ColorTypes color = NO_COLOR) { show(text, seconds, color, MessagePlace()); }
 		bool m_exiting = false;
 		struct Shown
 		{
@@ -427,19 +451,31 @@ namespace oc4::host
 		};
 		mutable std::mutex m_shownMutex;
 		mutable std::deque<Shown> m_shown;
+		struct ShownPlace
+		{
+			MessagePlace place;
+			std::chrono::steady_clock::time_point until;
+		};
+		mutable std::deque<ShownPlace> m_places;
+		void showPlace(MessagePlace place, std::chrono::steady_clock::time_point until) const; // (m_shownMutex held)
 		struct Waiting
 		{
 			Shown shown;
+			MessagePlace place;
 			int seconds;
 			bool forScreen; // (a screen's popup was queued: waits for that screen to come and go)
 			std::chrono::steady_clock::time_point since;
 		};
 		mutable std::deque<Waiting> m_waiting;
+		std::chrono::steady_clock::time_point m_messageTime = std::chrono::steady_clock::now(); // (passMessageTime's last)
 		static constexpr size_t kShownLines = 6; // (the original's box holds six)
 		mutable std::vector<unsigned char> m_minimapBase;
 		bool selected(const CvUnit* pUnit) const;
 
 		CLinkList<IDInfo> m_selection;
+		// The selected units as one group, when they are not the head unit's own group (made on
+		// first use; shared_ptr since CvSelectionGroup is only declared here).
+		std::shared_ptr<CvSelectionGroup> m_selectionGroup;
 		CvPlot* m_gotoPlot = nullptr;
 		CvUnit* m_lastSelected = nullptr;
 		bool m_endTurnMessage = false, m_hasMovedUnit = false, m_forcePopup = false;
@@ -462,6 +498,7 @@ namespace oc4::host
 		bool m_quietFocus = false; // re-checking the popup up: no camera moves
 		InterfaceModeTypes m_interfaceMode = INTERFACEMODE_SELECTION;
 		std::bitset<kDirtyBits> m_dirty;
+		int m_cityTab = 0;
 		InterfaceVisibility m_show = INTERFACE_SHOW;
 		bool m_worldBuilder = false;
 		InterfaceVisibility m_showBeforeWorldBuilder = INTERFACE_SHOW;
