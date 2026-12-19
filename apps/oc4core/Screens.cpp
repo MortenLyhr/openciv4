@@ -255,6 +255,13 @@ namespace oc4::host
 		auto host = py::reinterpret_borrow<py::module_>(PyImport_AddModule("oc4host"));
 		Interface& ui = utility.gameInterface();
 
+		// A civilization's unit art style (CIV4CivilizationInfos' UnitArtStyleType), which the SDK
+		// marks "Expose to Python" but does not bind: the Civilopedia draws a unit type in the
+		// active player's style (-1: none).
+		host.def("unit_art_style", [](int civ) {
+			return civ >= 0 && civ < GC.getNumCivilizationInfos() ? GC.getCivilizationInfo(static_cast<CivilizationTypes>(civ)).getUnitArtStyleType() : -1;
+		});
+
 		// dirty bits, what shows
 		// The game core's help for a widget type and its data (the World Builder's palette: its
 		// items' help is a unit's, a building's, ..., though a click on them is the palette's).
@@ -346,7 +353,7 @@ namespace oc4::host
 				const std::filesystem::path folder = std::filesystem::path(documents) / L"My Games" / L"openciv4";
 				std::error_code ec;
 				std::filesystem::create_directories(folder, ec);
-				path = (folder / L"profile.ini").string();
+				path = utf8Path(folder / L"profile.ini"); // (pybind11 takes the text as UTF-8)
 			}
 			CoTaskMemFree(documents);
 			return path;

@@ -6,3 +6,4 @@
 /external/
 /mods/
 *.pyc
+__pycache__/

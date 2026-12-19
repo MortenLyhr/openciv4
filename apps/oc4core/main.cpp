@@ -111,6 +111,7 @@ extern char** environ;
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <random>
 #include <set>
 #include <tuple>
 #include <unordered_map>
@@ -362,6 +363,14 @@ namespace
 		}
 		if (argc <= 1)
 			o.menu = true; // (started as a game is: its menu)
+#ifndef _WIN32
+		if (o.mod)
+		{
+			std::string native = utf8Path(*o.mod);
+			std::replace(native.begin(), native.end(), '\\', '/');
+			o.mod = fs::u8path(native);
+		}
+#endif
 		if (o.civ4Root.empty())
 			o.civ4Root = findCiv4();
 		if (o.civ4Root.empty())
@@ -620,7 +629,7 @@ namespace
 				window.setMessagePlaces(std::move(places));
 			}
 			// (and what the game's controls show of the map)
-			window.setLayers({ ui.showYields, utility.engine().resourceLayer, utility.engine().unitLayer, ui.bareMap, utility.engine().grid });
+			window.setLayers({ ui.showYields || ui.foundYields, utility.engine().resourceLayer, utility.engine().unitLayer, ui.bareMap, utility.engine().grid });
 			const auto option = [&](const char* type) {
 				const int i = GC.getInfoTypeForString(type, true);
 				return i >= 0 && utility.getGraphicOption(static_cast<GraphicOptionTypes>(i));
@@ -758,7 +767,6 @@ namespace
 		if (!opt.ownInterface && !screens.start(int(window.width()), int(window.height())))
 			std::printf("  the game's interface did not start: the host's own\n");
 		int preparedTurn = -1;
-		int askedResearch = -1; // the cities the player had at the turn's start, or when research was last asked for
 		uint64_t shownPopup = 0;
 		render::MapWindow::PopupView popupView;
 		std::vector<int> popupItems; // the popup's item for each one the window shows
@@ -1031,8 +1039,12 @@ namespace
 						py::gil_scoped_acquire gil;
 						year = py::module_::import("CvPythonExtensions").attr("CyGame")().attr("getGameTurnYear")().cast<int>();
 					}
-					save(folder, folder / host::autoSaveName(initial, year));
-					for (const fs::path& old : host::autoSavesBeyond(folder, how.kept))
+					// (the original's own autosaves are in this folder too: never deleted, never written over)
+					host::OwnAutoSaves own(documents / L"My Games" / L"openciv4" / L"autosaves.txt", folder);
+					const std::wstring name = own.freeName(host::autoSaveName(initial, year));
+					save(folder, folder / name);
+					own.add(name);
+					for (const fs::path& old : own.beyond(how.kept))
 						fs::remove(old);
 				}
 				catch (const std::exception& e)
@@ -1158,7 +1170,6 @@ namespace
 				if (preparedTurn != game.getGameTurn())
 				{
 					preparedTurn = game.getGameTurn();
-					askedResearch = player.getNumCities();
 					std::printf("  your turn %d: %d cities, %d units\n", game.getGameTurn(), player.getNumCities(), player.getNumUnits());
 					// (for scripted games: which of our units have an enemy next to them)
 					if (playLog)
@@ -1173,9 +1184,9 @@ namespace
 					changed = true;
 				}
 				// As the original's interface does a few times a second: the popups (the DLL's
-				// questions, and what to research when nothing is after a new city: not at a turn's
-				// start, as in the original a scenario begins without asking; the DLL asks at the
-				// turn's end, so the question comes with the next turn); once the units that moved are done, the next one that waits for orders (the
+				// questions; what to research is asked only by the DLL, at the turn's end, so the
+				// question comes with the next turn: as in the original, not at a turn's start nor
+				// after the first city); once the units that moved are done, the next one that waits for orders (the
 				// DLL holds it back with the cycle counter); then whether the turn is over (its "press
 				// Enter", or ending it).
 				// OpenCiv4's option (Keep the camera on a unit after it attacks): the active player's
@@ -1201,13 +1212,6 @@ namespace
 				if (const auto now = Clock::now(); now - ticked > std::chrono::milliseconds(150))
 				{
 					ticked = now;
-					if (const int cities = player.getNumCities(); player.getCurrentResearch() != NO_TECH || cities < askedResearch)
-						askedResearch = cities;
-					else if (cities > askedResearch && !ui.isDiploOrPopupWaiting())
-					{
-						askedResearch = cities;
-						player.chooseTech();
-					}
 					ui.updatePopups(me);
 					// (not while a popup waits, as the game core's own calls: a new city's name is
 					// asked with the camera on the city, not on the next unit; nor while the option keeps
@@ -1220,6 +1224,14 @@ namespace
 						if (ui.getCycleSelectionCounter() == 0)
 							game.updateSelectionList();
 					}
+					// (nothing selected in one's own turn: the next unit that needs orders is picked
+					// at once, whatever emptied the selection. Seen in Wine, the films of backlog #132:
+					// a deselect from the scripts (st06, st14) left nothing selected for one frame, then
+					// the plot's worker was selected, 0.2 s later. The same guards as above, and none
+					// with a city selected or in the World Builder.)
+					else if (ui.getCycleSelectionCounter() == 0 && !ui.getHeadSelectedUnit() && !ui.getHeadSelectedCity() && player.isTurnActive() &&
+						!ui.worldBuilder() && !ui.isDiploOrPopupWaiting() && !keptAttacker && !ui.isCityScreenUp())
+						game.updateSelectionList();
 					if (!ui.isDiploOrPopupWaiting())
 						game.updateTestEndTurn();
 					// Ending idle turns (the option): the "press Enter" lasting, nothing up over the map.
@@ -1801,6 +1813,15 @@ namespace
 				ui.setGotoPlot(target ? GC.getMap().plot(target->first, target->second) : nullptr);
 				window.setPath(target ? findPath(ui, *target) : render::MapWindow::PathView{});
 			}
+			// (development: OC4_MP_MOUSE=<seed> rests the mouse on another plot each frame, as far as the
+			// game core can tell: the plot's help, and the selected units' way there)
+			if (const char* wander = std::getenv("OC4_MP_MOUSE"))
+			{
+				static std::minstd_rand plots(unsigned(std::atoi(wander)) + 1);
+				const int x = int(plots() % unsigned(GC.getMap().getGridWidth())), y = int(plots() % unsigned(GC.getMap().getGridHeight()));
+				capture.plotHelp(x, y);
+				findPath(ui, { x, y });
+			}
 			// The plots the game core colours for what is selected (the city's worked plots, the
 			// recommended city sites, a ranged unit's reach, ...), when it says they changed, as
 			// the original engine asks it for them (CvGame::updateColoredPlots).
@@ -1819,6 +1840,10 @@ namespace
 			if (engine.foundingDirty.exchange(false) || selected != coloredFor)
 			{
 				engine.clear(AREA_BORDER_LAYER_FOUNDING_BORDER, true);
+				// (with a unit that can found a city selected the original shows every plot's
+				// yields, as with the yields toggle on: seen in Wine, the films of backlog #132,
+				// a settler selected and not a warrior or a worker)
+				ui.foundYields = head && head->getOwner() == me && ui.canSelectionListFound();
 				bool founds = false;
 				for (int i = 0; head && head->getOwner() == me && i < GC.getNumActionInfos() && !founds; ++i)
 					// (where it can found now: none next to a city, as in the original)
@@ -2027,9 +2052,10 @@ namespace
 			last = now;
 			// Not our turn: the others move, a tenth of a second of the game at a time (or one of
 			// its updates, however long), then the map is captured again.
-			// (a leader talking to the player holds them until the talk is over, as the original's)
+			// (a leader talking to the player holds them until the talk is over, as the original's; not
+			// in a multiplayer game, where every player's game waits for this one's frames)
 			if (!CvPlayerAI::getPlayerNonInl(game.getActivePlayer()).isTurnActive() && game.getGameState() != GAMESTATE_OVER &&
-				!utility.diplomacy().active())
+				(!utility.diplomacy().active() || host::Net::get().active()))
 			{
 				// (a move shown: the next update a slice after the last, the window live meanwhile)
 				if (Clock::now() >= nextShownMoveUpdate)
@@ -2465,6 +2491,7 @@ int wmain(int argc, wchar_t** argv)
 				modDir = modDir->parent_path();
 			const bool installed = opt.mod->is_relative();
 			modFolder = installed ? opt.mod->lexically_normal().make_preferred().string() : "Mods\\" + modDir->filename().string();
+			std::replace(modFolder.begin(), modFolder.end(), '/', '\\'); // original saves use Windows separators
 			if (!modFolder.ends_with('\\'))
 				modFolder += '\\';
 			dllModFolder = installed ? modFolder : modDir->string() + '\\';
