@@ -1076,6 +1076,19 @@ namespace
 				ui.toggleInterface(k.ctrl ? INTERFACE_HIDE : INTERFACE_HIDE_ALL);
 				return;
 			}
+			// The cheat mode's own keys (CivilizationIV.ini's CheatCode = chipotle; seen in the original on
+			// Windows 11): Ctrl+Z debug mode, Ctrl+D the Debug Menu, in debug mode Ctrl+U the Unit Debug Menu.
+			if (k.ctrl && !k.shift && !k.alt && !screenHolds && utility.getChtLvl() > 0 && !ui.worldBuilder() &&
+				(k.key == 'Z' || k.key == 'D' || (k.key == 'U' && game.isDebugMode())))
+			{
+				if (k.key == 'Z')
+					game.toggleDebugMode();
+				else
+					screens.debugWindow(k.key == 'U');
+				if (log)
+					std::printf("  key %u: the debug mode's\n", k.key);
+				return;
+			}
 			// The numpad's digits move the selected units a plot that way, as the original's do (its
 			// engine's own keys, no action's hotkey; the gamepad's stick flicked sends them, PadMap.h).
 			if (!screenHolds && !k.shift && !k.ctrl && !k.alt && k.key > render::key::Numpad0 && k.key <= render::key::Numpad9 && k.key != render::key::Numpad0 + 5)

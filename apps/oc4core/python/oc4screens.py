@@ -3047,9 +3047,11 @@ def spaceshipScreenUp():
 
 
 def modalUp():
-	"""The host: whether a screen of its own is up over the map (an advisor, a wonder's movie)."""
+	"""The host: whether a screen of its own is up over the map (an advisor, a wonder's movie). Not the
+	debug mode's windows (oc4debug): the flag by the minimap stays beside them in the original."""
+	import oc4options
 	for s in _screens.values():
-		if s.shown and not s.main and s.id != _DIPLO:
+		if s.shown and not s.main and s.id != _DIPLO and not (s.id == oc4options.OPTIONS and s.passInput):
 			return True
 	return False
 

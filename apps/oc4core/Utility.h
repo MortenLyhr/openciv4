@@ -295,8 +295,10 @@ namespace oc4::host
 		bool IsPitbossHost() const override { return false; }
 		bool IsModem() override { return false; } // (the options screen's network settings: no dial-up)
 		// The cheat level: the Game Details popup's "Allow Debug Tools" box sets it (BUTTONPOPUP_ADMIN,
-		// single player only); the game core shows its debug help while it is above 0.
-		int getChtLvl() override { return m_chtLvl; }
+		// single player only), or the option Cheat mode (CivilizationIV.ini's CheatCode = chipotle, with
+		// which it is 1 from the start in the original); the game core shows its debug help while it is
+		// above 0. None in a game with others, whatever is chosen.
+		int getChtLvl() override { return m_chtLvl > 0 && GC.getGamePointer() && !GC.getGame().isGameMultiPlayer() ? m_chtLvl : 0; }
 		void setChtLvl(int iLevel) override { m_chtLvl = iLevel; }
 		// The passwords the game core keeps hashed (CvInitCore's admin and civ passwords): a plain
 		// MD5 in lowercase hex here. (Whether the original's is the same is not known: a password
