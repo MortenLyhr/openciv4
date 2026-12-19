@@ -3,6 +3,21 @@ release workflow from commit {COMMIT}. It is temporary: it comes down once the o
 publishes builds for these systems. Report problems with it at https://github.com/{REPO}/issues,
 not upstream.
 
+**New in beta.17.** Autosaves, and a tester's second list of what differed from the original.
+
+- **Autosaves:** OpenCiv4 deletes only the autosaves it wrote itself. The betas before this one could delete the original
+  game's when they cleared old ones away, as both games share one folder. Autosaves of earlier betas are no longer
+  cleared away by themselves: delete them when you like.
+- The map is dragged with both mouse buttons held, as in the original. On a trackpad, or if you liked the left button
+  alone: Options, OpenCiv4, "Drag the map with the left mouse button".
+- No globe before Calendar or Stonehenge: until then the map stays flat, zoomed all the way out.
+- The unit view of the world has the original's round unit pictures. They were tiny.
+- What another civilization's city builds shows only when your spies can see into it.
+- Ctrl+V no longer shows the whole map. Ctrl+B hides units and city bars, and no longer rivers. G a second time leaves
+  go-to. Ctrl+Tab closes the Event Log too.
+- Clicks on techs, civics, religions, the victory and info screens' tabs and a city's build list have the original's
+  sounds.
+
 **New in beta.16.** More from the same new player's list, and messages that got lost.
 
 - A declaration of war that you are in shows at once, in red, also over popups, advisors and talks. It used to wait
@@ -223,8 +238,8 @@ BUG itself is downloaded from its own site when you ask, not carried here.
 **Known gaps.**
 - Multiplayer: not played by real people in different homes, not with real Tailscale accounts, not on Linux, and not
   with more than four players for long.
-- This beta's Mac and Windows packages were tried before they came out: installing over beta.12, a game alone, hosting
-  and joining. The Linux package ran its tests only.
+- This beta's packages ran their tests and a 100-turn game on the Mac, but were not installed and played by hand.
+  beta.13's Mac and Windows packages were.
 - The new talk window was not tried on small screens.
 - BULL-x64 has been played on macOS only.
 - beta.2's macOS package needs macOS 27.2, whatever its notes say: take this one.
