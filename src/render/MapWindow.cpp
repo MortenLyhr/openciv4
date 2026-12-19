@@ -2100,7 +2100,12 @@ namespace oc4::render
 				drawLayers();
 				// Keep city banners legible over yield icons and resource pins.
 				view->drawOverlay(*overlay);
-				drawMessagePlaces();
+				// The unit layer's bubbles (CvPlayer::getUnitLayerColors' indicators): the same two shapes, not
+				// flashing (seen in the original on Windows).
+				if (layers.units && !layers.bare && !cityView)
+					drawPlaces(unitPlaces, false);
+				if (!cityView)
+					drawPlaces(messagePlaces, true);
 				drawPath();
 			}
 			if (ui.active())
@@ -2554,23 +2559,23 @@ namespace oc4::render
 		// of view (above 52, below 164 from the bottom, past the sides) has its bubble at the nearest
 		// point of that edge, leaning to the screen's middle, if its message has the off-screen flag.
 		// The pin and rim are the message's colour, once a second flashing towards white.
-		std::vector<MessagePlace> messagePlaces;
-		void drawMessagePlaces()
+		std::vector<MessagePlace> messagePlaces, unitPlaces;
+		void drawPlaces(const std::vector<MessagePlace>& places, bool flash)
 		{
 			const auto& map = view->map();
-			if (messagePlaces.empty() || cityView || map.width <= 0)
+			if (places.empty() || map.width <= 0)
 				return;
 			// (how white, from the film: up in a quarter second, down in six tenths, 0.74 at most)
 			static constexpr float kFlash[][2] = { { 0, 0 }, { 0.07f, 0.1f }, { 0.13f, 0.35f }, { 0.23f, 0.98f }, { 0.25f, 1 }, { 0.33f, 0.95f },
 				{ 0.45f, 0.82f }, { 0.57f, 0.63f }, { 0.67f, 0.4f }, { 0.75f, 0.2f }, { 0.83f, 0.05f }, { 0.87f, 0 }, { 1, 0 } };
 			const float at = float(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count() % 1000) / 1000;
 			float white = 0;
-			for (size_t i = 1; i < std::size(kFlash); ++i)
+			for (size_t i = 1; flash && i < std::size(kFlash); ++i)
 				if (at >= kFlash[i - 1][0] && at <= kFlash[i][0])
 					white = 0.74f * (kFlash[i - 1][1] + (kFlash[i][1] - kFlash[i - 1][1]) * (at - kFlash[i - 1][0]) / (kFlash[i][0] - kFlash[i - 1][0]));
 			const XMMATRIX vp = viewProjection();
 			const float W = overlay->screenWidth(), H = overlay->screenHeight(), top = 52, bottom = H - 164;
-			for (const MessagePlace& m : messagePlaces)
+			for (const MessagePlace& m : places)
 			{
 				const ButtonArt::Icon* icon = art.icon(m.button.empty() ? "Art/Interface/PlotPicker/Warning.dds" : m.button);
 				if (!icon)
@@ -2665,13 +2670,13 @@ namespace oc4::render
 		}
 
 		// The game's layers over the plots near the camera: yields grouped into stacks by type,
-		// the resources' bubbles, and the units' icons over their stacks.
+		// and the resources' bubbles (the units' are drawUnitPlaces').
 		void drawLayers()
 		{
-			if (!cityView && !layers.yields && !layers.resources && !layers.units)
+			if (!cityView && (layers.bare || (!layers.yields && !layers.resources)))
 				return;
 			const auto& map = view->map();
-			// (the yields and unit icons only near the ground; the resources' bubbles at every height)
+			// (the yields only near the ground; the resources' bubbles at every height)
 			const bool low = camera.distance <= 32 * plot();
 			if (map.width <= 0 || (!low && !layers.resources))
 				return;
@@ -2751,22 +2756,6 @@ namespace oc4::render
 			// bubbles crowd, the farther and the more easterly one covers its neighbour)
 			for (const Bubble& b : bubbles)
 				drawResourceBubble(b.x, b.y, *b.icon, b.side, b.owner);
-			if (low && layers.units && !cityView)
-				for (const UnitView& u : map.units)
-				{
-					if (u.button.empty() || (view->options.fog && !map.plots[size_t(u.x) + size_t(u.y) * size_t(map.width)].visible))
-						continue;
-					float sx = 0, sy = 0;
-					if (!toScreen((float(u.x) + 0.5f) * plot(), (float(u.y) + 0.5f) * plot(), 0.5f * plot(), sx, sy))
-						continue;
-					if (const ButtonArt::Icon* ic = art.icon(u.button))
-					{
-						const float r = 12 * zoom;
-						const Color c = u.shownOwner >= 0 && size_t(u.shownOwner) < map.players.size() ? map.players[size_t(u.shownOwner)].primary : Color{ 0.5f, 0.5f, 0.5f };
-						overlay->rect(sx - r - 2, sy - r - 2, sx + r + 2, sy + r + 2, c, 0.9f, 3);
-						overlay->image(ic->key, ic->bgra, ic->width, ic->height, 1, sx - r, sy - r, sx + r, sy + r);
-					}
-				}
 		}
 
 		// The way the right button shows, as the original engine draws it (measured in Wine at
@@ -3588,7 +3577,9 @@ namespace oc4::render
 		if (layers.grid != m->layersApplied.grid)
 			m->view->options.grid = layers.grid;
 		if (layers.bare != m->layersApplied.bare)
-			m->view->options.units = m->view->options.improvements = !layers.bare;
+			// (what goes, seen in the original on Windows: the units, the cities' bars and the icons over the
+			// map; the rivers, roads, cities and improvements stay: testgames/shots/pn50-feedback2/k0, k1)
+			m->view->options.units = m->view->options.banners = !layers.bare;
 		m->layersApplied = layers;
 	}
 
@@ -3737,6 +3728,7 @@ namespace oc4::render
 			m->messages.push_back({ widen(message.text), message.color });
 	}
 	void MapWindow::setMessagePlaces(std::vector<MessagePlace> places) { m->messagePlaces = std::move(places); }
+	void MapWindow::setUnitPlaces(std::vector<MessagePlace> places) { m->unitPlaces = std::move(places); }
 	void MapWindow::setPopup(const PopupView* popup) { m->popup.set(popup); }
 	std::optional<MapWindow::PopupAnswer> MapWindow::takePopupAnswer() { return m->popup.takeAnswer(); }
 	void MapWindow::setBusy(bool busy) { m->busy = busy; }

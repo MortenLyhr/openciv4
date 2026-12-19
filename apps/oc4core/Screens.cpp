@@ -2198,6 +2198,21 @@ if _walls:
 		return false;
 	}
 
+	bool Screens::onlyTurnLog()
+	{
+		if (!m_active || m_menu)
+			return false;
+		try
+		{
+			return py::module_::import("oc4screens").attr("onlyTurnLog")().cast<bool>();
+		}
+		catch (py::error_already_set& e)
+		{
+			printPythonError(e);
+		}
+		return false;
+	}
+
 	bool Screens::closeTop()
 	{
 		if (!m_active || m_menu)
