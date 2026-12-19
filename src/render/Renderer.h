@@ -120,7 +120,7 @@ namespace oc4::render
 		};
 
 		std::vector<Mesh> m_meshes;
-		std::vector<const GpuImage*> m_particleTextures; // by scene::Model::particles
+		std::vector<const GpuImage*> m_particleTextures, m_particleGlows; // by scene::Model::particles
 		// The model's nodes' parents and billboard modes (-1: none), if it has a billboard node.
 		std::vector<int> m_parents, m_billboards;
 		RenderStats m_stats;
@@ -429,8 +429,10 @@ float distanceFog(float3 p)
 		struct ParticleDraw
 		{
 			const GpuImage* texture = nullptr;
+			const GpuImage* glow = nullptr;
 			scene::Material material;
 			std::vector<scene::Vertex> vertices;
+			float distance = 0; // from the eye to its middle
 		};
 		std::vector<ParticleDraw> m_particleDraws;
 		std::shared_ptr<GpuBuffer> m_particleVb, m_overlayVb;

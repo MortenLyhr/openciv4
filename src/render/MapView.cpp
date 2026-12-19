@@ -802,6 +802,8 @@ float4 PSWater(WaterOut i) : SV_Target
 			bool projectile = false;
 			Vec3 from, to;
 			float flight = 0, scale = 1, keysLast = -1;
+			// (gone at this time, its particles too: its own time's end)
+			float cut = -1;
 		};
 		std::vector<Burst> bursts;
 		std::vector<std::function<void()>> pendingBursts; // (set off before the map came)
@@ -4333,7 +4335,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				e.particles.quads(i, world, right, up, quads);
 				if (!quads.empty())
 				{
-					scene::Material material = lm.model.particles[i].material;
+					scene::Material material = e.particles.material(i);
 					if (luminous)
 					{
 						// BtS blooms this effect after rendering.  Additive composition gives this
@@ -4450,8 +4452,8 @@ float4 PSWater(WaterOut i) : SV_Target
 			}
 		}
 
-		// An effect shown there for its time: its animation's, else its emitters' (a looping
-		// one: a few seconds).
+		// An effect shown there for its time: its animation's, else its emitters' (a looping one:
+		// once round; in Wine the mining spark, MiningSpark.nif, 0.9 s round, sprays once).
 		void addBurst(LoadedModel* lm, const Affine& place)
 		{
 			if (!lm || bursts.size() >= 48 || !showEffects)
@@ -4463,8 +4465,14 @@ float4 PSWater(WaterOut i) : SV_Target
 			float span = lm->embedded ? lm->embedded->duration() : 0;
 			if (span <= 0)
 				for (const auto& p : lm->model.particles)
-					span = std::max(span, p.loop ? 3.0f : std::min((p.stop - p.start) / p.frequency, 10.0f));
-			b.until = time + std::clamp(span, 0.5f, 10.0f);
+					span = std::max(span, p.stop > p.start ? std::min((p.stop - p.start) / p.frequency, 10.0f) : p.loop ? 3.0f : 0.0f);
+			b.until = time + std::max(span, std::min(0.5f, span));
+			// (then gone at once, its particles too: in the original a burning wreck 10 s after it was
+			// set off, a city's fire 3.3 s, and the smokestack's smoke,
+			// whose emitter goes round in 13.3 s, at 16.3 to 16.9 s: its longest controller, the smoke
+			// texture's turning, is 16.667)
+			if (span > 0)
+				b.cut = b.until;
 			b.particles = Particles(lm->model, uint32_t(bursts.size() * 2654435761u + uint32_t(time * 1000)) | 1);
 			bursts.push_back(std::move(b));
 		}
@@ -4632,10 +4640,10 @@ float4 PSWater(WaterOut i) : SV_Target
 					std::vector<scene::Vertex> quads;
 					b.particles.quads(i, world, right, up, quads);
 					if (!quads.empty())
-						renderer.drawParticles(*lm.gpu, i, lm.model.particles[i].material, std::move(quads));
+						renderer.drawParticles(*lm.gpu, i, b.particles.material(i), std::move(quads));
 				}
 			}
-			std::erase_if(bursts, [&](const Burst& b) { return time >= b.until && (b.particles.alive() == 0 || time > b.until + 20); });
+			std::erase_if(bursts, [&](const Burst& b) { return (b.cut >= 0 && time >= b.cut) || (time >= b.until && (b.particles.alive() == 0 || time > b.until + 20)); });
 			for (const auto& [type, at] : std::exchange(explosions, {}))
 			{
 				const auto art = std::ranges::find_if(map.effects, [&](const auto& a) { return _stricmp(a.type.c_str(), type.c_str()) == 0; });

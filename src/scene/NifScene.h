@@ -85,6 +85,9 @@ namespace oc4::scene
 		// texture in decal 0; the decal's alpha reveals the player colour. Mech
 		// units put a damage atlas there instead, windowed by animated UVs.
 		bool baseIsTeamColor = false;
+		// A particle system's glow map: light of its own, added to the coloured base map (the
+		// flames' light on the smoke over a burning wreck).
+		std::string glowTexture;
 		std::string decalTexture;
 		UvTransform decalUv;
 		TexClamp decalClamp = TexClamp::WrapWrap;
@@ -209,8 +212,20 @@ namespace oc4::scene
 			Vec3 axis{ 0, 0, 1 };
 			float decay = 0, strength = 0;
 			bool point = false;
+			float turbulence = 0; // how hard its particles are pushed about at random
 		};
 		std::vector<Gravity> gravity;
+		// Its material's alpha and emissive colour over the system's time (its NiAlphaController and
+		// NiMaterialColorController: the fireworks' glow dims, their sparks redden), one for all its
+		// particles. No keys: the material's own.
+		template <typename T> struct Track
+		{
+			nif::KeyGroup<T> keys;
+			float start = 0, stop = 0, frequency = 1;
+			bool loop = true;
+		};
+		Track<float> alpha;
+		Track<nif::Vec3> emissive;
 	};
 
 	struct Model

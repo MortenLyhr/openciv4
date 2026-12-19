@@ -326,6 +326,8 @@ float4 PSMain(PSIn i, bool front : SV_IsFrontFace) : SV_Target
 		base.rgb = (flags & 4096) ? base.rgb * decal.rgb : lerp(base.rgb, decal.rgb, decal.a);
 	}
 	c *= base;
+	if (flags & 2097152) // (a particle's glow map: not coloured, faded with it by its alpha)
+		c.rgb += leaderEnv.Sample(baseSampler, uvXform(baseUv, i.uv)).rgb;
 	if ((flags & 2) && !passes(alphaFunc, round(c.a * 255.0), alphaRef))
 		discard;
 	c.rgb *= fogAt(i.world.xy) * distanceFog(i.world);
@@ -1157,7 +1159,10 @@ float4 PSOverlay(Out p) : SV_Target
 			gpu->m_meshes.push_back(std::move(mesh));
 		}
 		for (const auto& p : model.particles)
+		{
 			gpu->m_particleTextures.push_back(p.material.baseTexture.empty() ? nullptr : texture(assets, modelLocation, p.material.baseTexture, &stats));
+			gpu->m_particleGlows.push_back(p.material.glowTexture.empty() ? nullptr : texture(assets, modelLocation, p.material.glowTexture, &stats));
+		}
 		return gpu;
 	}
 
@@ -1419,6 +1424,7 @@ float4 PSOverlay(Out p) : SV_Target
 			return;
 		ParticleDraw d;
 		d.texture = system < model.m_particleTextures.size() ? model.m_particleTextures[system] : nullptr;
+		d.glow = system < model.m_particleGlows.size() ? model.m_particleGlows[system] : nullptr;
 		d.material = material;
 		d.vertices = std::move(vertices);
 		m_particleDraws.push_back(std::move(d));
@@ -1439,6 +1445,24 @@ float4 PSOverlay(Out p) : SV_Target
 
 	void Renderer::endFrame()
 	{
+		// Far to near, as the blended models (by the middle of each cloud): in Wine a burning wreck's
+		// smoke, higher and so nearer the eye, covers its flames.
+		const Vec3 eye = m_inView ? m_viewEye : m_camera.eye();
+		for (auto& p : m_particleDraws)
+		{
+			// (where its particles are, six vertices each, not their sizes: the big turning puffs of
+			// the wreck's dark smoke would shift its middle over and under the lit smoke's)
+			Bounds b;
+			for (size_t i = 0; i + 6 <= p.vertices.size(); i += 6)
+			{
+				Bounds one;
+				for (size_t k = i; k < i + 6; ++k)
+					one.add(p.vertices[k].position);
+				b.add(one.center());
+			}
+			p.distance = length(b.center() - eye);
+		}
+		std::ranges::stable_sort(m_particleDraws, std::greater<>(), &ParticleDraw::distance);
 		// (the particles' vertices first, in one buffer: an upload ends the pass)
 		std::vector<scene::Vertex> particles;
 		for (const auto& p : m_particleDraws)
@@ -1450,14 +1474,11 @@ float4 PSOverlay(Out p) : SV_Target
 				m_particleVb = createBuffer(SDL_GPU_BUFFERUSAGE_VERTEX, nullptr, std::max(bytes * 2, 256u * 1024));
 			upload(m_particleVb->buffer, 0, particles.data(), bytes);
 		}
-		std::ranges::stable_sort(m_deferred, std::greater<>(), &Deferred::distance);
-		for (const auto& d : m_deferred)
-			drawMesh(*d.mesh, m_deferredMaterials[d.material], m_deferredWorlds[d.world], d.teamColor, d.onGround, d.unitLight);
-		m_deferred.clear();
-		// The particles, last: unlit, their texture by their colour, without writing depth.
+		// The particles (unlit, their texture by their colour, without writing depth) and the blended
+		// models, far to near together: in Wine the nuclear explosion's stalk (a model) stands out of
+		// its dust (particles), the dust behind it hidden, some in front.
 		uint32_t first = 0;
-		for (auto& p : m_particleDraws)
-		{
+		const auto drawParticle = [&](const ParticleDraw& p) {
 			reserveSamplers(8);
 			pass();
 			scene::Material m = p.material;
@@ -1476,19 +1497,33 @@ float4 PSOverlay(Out p) : SV_Target
 			oc.emissive = { 1, 1, 1, 1 };
 			oc.teamColor = { 1, 1, 1, 1 };
 			writeRows(Affine{}, oc.world);
-			oc.flags = (p.texture ? 1u : 0u) | (m.alphaTest ? 2u : 0u) | 512u;
+			oc.flags = (p.texture ? 1u : 0u) | (m.alphaTest ? 2u : 0u) | 512u | (p.glow ? 2097152u : 0u);
 			oc.alphaFunc = static_cast<uint32_t>(m.alphaFunc);
 			oc.alphaRef = m.alphaRef;
 			SDL_PushGPUVertexUniformData(m_cmd, 1, &oc, sizeof(oc));
 			SDL_PushGPUFragmentUniformData(m_cmd, 1, &oc, sizeof(oc));
 			if (SDL_GPUGraphicsPipeline* pl = modelPipeline(m, true); pl != m_bound)
 				SDL_BindGPUGraphicsPipeline(m_pass, m_bound = pl);
-			bindModelTextures(p.texture, nullptr, m, nullptr);
+			const GpuImage* const glow[4] = { p.glow };
+			bindModelTextures(p.texture, nullptr, m, p.glow ? glow : nullptr);
 			const SDL_GPUBufferBinding vb{ m_particleVb->buffer, 0 };
 			SDL_BindGPUVertexBuffers(m_pass, 0, &vb, 1);
 			SDL_DrawGPUPrimitives(m_pass, uint32_t(p.vertices.size()), 1, first, 0);
 			first += uint32_t(p.vertices.size());
+		};
+		size_t next = 0;
+		const auto drawParticlesTo = [&](float distance) {
+			while (next < m_particleDraws.size() && m_particleDraws[next].distance >= distance)
+				drawParticle(m_particleDraws[next++]);
+		};
+		std::ranges::stable_sort(m_deferred, std::greater<>(), &Deferred::distance);
+		for (const auto& d : m_deferred)
+		{
+			drawParticlesTo(d.distance);
+			drawMesh(*d.mesh, m_deferredMaterials[d.material], m_deferredWorlds[d.world], d.teamColor, d.onGround, d.unitLight);
 		}
+		m_deferred.clear();
+		drawParticlesTo(-1);
 		m_particleDraws.clear();
 	}
 

@@ -231,6 +231,9 @@ namespace oc4::scene
 				p.node = m_nodeOf.at(ref);
 				uint32_t uvSet = 0;
 				p.material = makeMaterial(ps, props, uvSet);
+				if (props.texturing && props.texturing->maps[kTexGlow])
+					if (const auto* src = m_file.get<NiSourceTexture>(props.texturing->maps[kTexGlow]->source); src && named(*src))
+						p.material.glowTexture = src->fileName;
 				p.worldSpace = ps.worldSpace;
 				if (const auto* data = m_file.get<NiPSysData>(ps.data))
 					p.maxParticles = std::clamp<size_t>(data->numVertices, 1, 2000);
@@ -285,6 +288,7 @@ namespace oc4::scene
 						g.axis = { at(2), at(3), at(4) };
 						g.decay = at(5), g.strength = at(6);
 						g.point = at(7) == 1;
+						g.turbulence = at(8); // (at(9), its scale, 0.02 in the one effect where it shows: not used)
 						p.gravity.push_back(g);
 					}
 				}
@@ -335,6 +339,37 @@ namespace oc4::scene
 					}
 					c = o->nextController;
 				}
+				// The material's controllers: its alpha's and its emissive colour's keys.
+				if (props.material)
+					for (Ref c = props.material->controller; c >= 0;)
+					{
+						const auto* o = m_file.get<NiSingleInterpController>(c);
+						if (!o)
+							break;
+						const auto timed = [&](auto& track) {
+							track.start = o->startTime, track.stop = o->stopTime;
+							track.frequency = o->frequency > 0 ? o->frequency : 1;
+							track.loop = ((o->flags >> 1) & 3) != 2; // (cycle: loop, reverse; clamp)
+						};
+						const std::string& type = m_file.typeOf(c);
+						if (type == "NiAlphaController")
+						{
+							Ref keys = o->data;
+							if (const auto* fi = m_file.get<NiFloatInterpolator>(o->interpolator))
+								keys = fi->data;
+							if (const auto* d = m_file.get<NiFloatData>(keys))
+								p.alpha.keys = d->data, timed(p.alpha);
+						}
+						else if (type == "NiMaterialColorController" && o->targetColor == 3) // (3: emissive)
+						{
+							Ref keys = o->data;
+							if (const auto* pi = m_file.get<NiPoint3Interpolator>(o->interpolator))
+								keys = pi->data;
+							if (const auto* d = m_file.get<NiPosData>(keys))
+								p.emissive.keys = d->data, timed(p.emissive);
+						}
+						c = o->nextController;
+					}
 				m_model.particles.push_back(std::move(p));
 			}
 
