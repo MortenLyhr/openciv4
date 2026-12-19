@@ -112,6 +112,8 @@ namespace oc4::render
 
 		std::vector<Mesh> m_meshes;
 		std::vector<const GpuImage*> m_particleTextures; // by scene::Model::particles
+		// The model's nodes' parents and billboard modes (-1: none), if it has a billboard node.
+		std::vector<int> m_parents, m_billboards;
 		RenderStats m_stats;
 	};
 
