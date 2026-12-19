@@ -52,6 +52,7 @@ int main()
 	CHECK(macKey({ 'G', true, false, false }, false, true) == (Chord{ 'G', true, false, false }));
 	// Insert: Cmd+I.
 	CHECK(macKey({ 'I' }, true, true) == (Chord{ key::Insert }));
+	CHECK(macKey({ 'I', false, true }, false, true) == (Chord{ 'I', false, true })); // (Ctrl+I: the small interface)
 	CHECK(macKey({ 'I' }, false, true) == (Chord{ 'I' })); // (I alone: Farm, Air Patrol)
 	// Option+arrows: the numpad's 8 2 4 6.
 	CHECK(macKey({ key::Up, false, false, true }, false, true) == (Chord{ key::Numpad0 + 8 }));

@@ -791,6 +791,12 @@ namespace oc4::host
 		}
 	}
 
+	void Interface::toggleInterface(InterfaceVisibility eHidden)
+	{
+		m_show = m_show == eHidden ? INTERFACE_SHOW : eHidden;
+		m_dirty.set();
+	}
+
 	CvPlot* Interface::getMouseOverPlot() { return mouseX >= 0 ? GC.getMap().plot(mouseX, mouseY) : nullptr; }
 
 	namespace
