@@ -2117,9 +2117,21 @@ if _walls:
 		try
 		{
 			py::module_ screens = py::module_::import("oc4screens");
-			// (a button's click is heard, as the original's interface plays it)
-			if (it.kind == "button" || it.kind == "imagebutton" || it.kind == "checkbox" || it.kind == "endbutton" || it.kind == "dropdown" || it.kind == "option")
-				m_utility.sounds().play(it.kind == "checkbox" ? "AS2D_IF_CHECKBOX" : "AS2D_IF_SELECT");
+			// What a click sounds like, told from a recording of the original on Windows with its ambience off, each
+			// click matched against the game's SND_IF files (testgames/shots/pn50-feedback2/s25.sh, snd2.m4a): a tech
+			// of the tech advisor, a civic's name, the victory and info advisors' tabs SND_IF_SELECT; a religion, a
+			// check box turned on, SND_IF_TOGGLEON; a unit in the city's list SND_IF_SCREENMULTI. (Their scripts'
+			// names are Audio2DScripts.xml's; that one turned off is TOGGLEOFF follows from the name.)
+			if (!right)
+			{
+				const bool takes = it.widget >= 0 && it.widget != WIDGET_GENERAL;
+				if (it.kind == "checkbox")
+					m_utility.sounds().play(screens.attr("isChecked")(it.screen, it.name).cast<bool>() ? "AS2D_IF_TOGGLEOFF" : "AS2D_IF_TOGGLEON");
+				else if (it.kind == "imagebutton" && it.part >= 0) // (a button list's: addMultiListControlGFC)
+					m_utility.sounds().play("AS2D_IF_MULTIBUTTONCLICK");
+				else if (it.kind == "button" || it.kind == "imagebutton" || it.kind == "endbutton" || it.kind == "dropdown" || it.kind == "option" || it.kind == "text" || (takes && it.kind != "label" && it.kind != "cell"))
+					m_utility.sounds().play("AS2D_IF_SELECT");
+			}
 			// (a click on an edit box types into it; on anything else, into none)
 			screens.attr("focusEdit")(it.kind == "edit" && !right ? it.screen : -1, it.name);
 			if (it.kind == "header")

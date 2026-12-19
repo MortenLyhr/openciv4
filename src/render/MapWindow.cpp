@@ -472,7 +472,12 @@ namespace oc4::render
 		float farthestZoom() const
 		{
 			const Vec3 size = view->worldSize();
-			return std::max(size.y * (view->map().wrapX ? 2.048f : 1.1995f), view->map().cameraTopDistance);
+			// (until Calendar or Stonehenge centres the team's map a wrapping one is not shown as the globe:
+			// flat, and no farther than 1.0915 of its height. Seen in the original on Windows, the camera's
+			// height zoomed all the way out: 10284 on 84x52 and 15757 on 128x80, 19240 and 29525 once
+			// centred; testgames/shots/pn50-feedback2/t1 to t5, globe-84x52.txt, globe-128x80.txt)
+			const float most = !view->map().wrapX ? 1.1995f : view->map().minimapCentered ? 2.048f : 1.0915f;
+			return std::max(size.y * most, view->map().cameraTopDistance);
 		}
 
 		// The globe view is up while the camera is out past DF_GLOBE_TERRAIN's end (6400; seen in
@@ -2247,7 +2252,7 @@ namespace oc4::render
 		{
 			const Vec3 size = view->worldSize();
 			const MapSnapshot& m = view->map();
-			if (!m.wrapX || size.y <= 0)
+			if (!m.wrapX || !m.minimapCentered || size.y <= 0)
 				return {};
 			const float from = m.globeMorphFrom, to = std::max(m.globeMorphTo * farthestZoom(), from + 1);
 			const float morph = std::clamp((camera.distance - from) / (to - from), 0.0f, 1.0f);
