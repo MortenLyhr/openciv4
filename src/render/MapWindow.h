@@ -1,5 +1,6 @@
 #pragma once
 
+#include "render/Input.h"
 #include "audio/Audio.h"
 
 // A window with the map view: the camera (looking north as in the game; drag or arrow keys
@@ -437,7 +438,14 @@ namespace oc4::render
 		void setUiHelp(const std::string& text, float x, float y, float width, bool expandRight, bool expandDown, bool framed = false, bool fit = false, bool floating = false);
 
 		// The text shown when the mouse rests on a plot (lines; the game's plot help).
-		void setPlotHelp(std::function<std::string(int x, int y)> help);
+		// (cityBar: the mouse is on the city's bar there)
+		void setPlotHelp(std::function<std::string(int x, int y, bool cityBar)> help);
+		// The plots of the selected cities: their bars glow.
+		void setSelectedCities(std::vector<std::pair<int, int>> cities);
+		// The whole interface is put away (Alt+I): no help for the plot under the mouse either.
+		void setHelpHidden(bool on);
+		// A talk with a leader is up: the arrows do not scroll the map.
+		void setTalking(bool on);
 		// As if these keys were pressed (letters as above), e.g. for screenshots.
 		void pressKeys(const std::string& keys);
 		// The click a press at that pixel of the window would make on the map (a scripted game).
@@ -445,7 +453,7 @@ namespace oc4::render
 		// A left click at that pixel as the mouse makes it (scripted tests): on a popup, the
 		// screens, the action bar or the map, whichever takes it there; with twice, a double click
 		// (its first click, then the second, as the mouse's).
-		void mouseClick(int x, int y, bool twice = false);
+		void mouseClick(int x, int y, bool twice = false, Modifiers held = {});
 		// The mouse moved to that pixel; a button pressed or let go there (a scripted game's drags).
 		void mouseMove(int x, int y);
 		void mouseButton(int x, int y, bool left, bool down);

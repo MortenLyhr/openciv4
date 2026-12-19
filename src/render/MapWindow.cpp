@@ -221,6 +221,8 @@ namespace oc4::render
 		bool uiTakesKeys = false;   // a menu or a screen over the map has the arrows (after Tab)
 		bool uiTextFocus = false;   // an edit box of the screens has the keys
 		std::wstring uiTyped;       // what was typed into it since takeUiTyped
+		bool helpHidden = false;    // the interface is put away, the plot's help with it
+		bool talking = false;       // a talk with a leader is up: the keys are its, not the map's
 		bool uiMapBehind = true;    // (no map behind it, the main menu: the arrows are its at once)
 		bool wasdPan = false;       // W A S D pan the map too (Ctrl+Shift+W, WasdPan.h)
 		std::optional<bool> wasdToggled; // (Ctrl+Shift+W since asked: the profile's to keep)
@@ -279,7 +281,8 @@ namespace oc4::render
 		int buttonClicks = 1; // the mouse button's clicks in a row (2: a double click)
 		DoubleClick doubleClick; // (counts the left button's presses: DoubleClick.h)
 		std::optional<MapWindow::PlotClick> firstClick; // the map click a double click's second click is on
-		std::function<std::string(int, int)> plotHelp;
+		std::function<std::string(int, int, bool)> plotHelp;
+		std::vector<std::pair<int, int>> selectedCities; // (their bars glow)
 		ButtonArt art;
 		Theme theme;
 		PopupPanel popup;
@@ -351,6 +354,7 @@ namespace oc4::render
 		std::mutex folderMutex; // (the folder dialog answers on a thread of its own)
 		std::optional<std::string> chosenFolder;
 		std::pair<int, int> helpPlot{ -1, -1 };
+		bool helpBar = false; // (plotHelpText is of a city's bar, not of its plot)
 		bool helpCombat = false; // (plotHelpText was asked with the right button held: the odds of an attack there)
 		std::wstring plotHelpText;
 		// (the help of plots the mouse rested on: while the others move it cannot be asked for,
@@ -846,6 +850,12 @@ namespace oc4::render
 			if (const auto bar = view->cityBarAt(float(mouseX), float(mouseY)))
 				return *bar;
 			return plotUnder(mouseX, mouseY);
+		}
+
+		// The mouse on a city's bar, whose help is the city's, not its plot's.
+		bool onCityBar() const
+		{
+			return mouseX >= 0 && !(padMode == PadMode::Cursor && padPlotX >= 0) && view->cityBarAt(float(mouseX), float(mouseY)).has_value();
 		}
 
 		std::pair<int, int> plotUnder(int x, int y) const
@@ -1427,8 +1437,10 @@ namespace oc4::render
 				return;
 			// Playing, the game takes the keys (its hotkeys, Esc too: Ctrl+S saves, Ctrl+B bares the
 			// map, Home goes to the next city); the view's own toggles are on Ctrl with the letters
-			// the game has none for, and Ctrl+Shift+S saves a screenshot.
-			const bool viewKey = ctrl && !alt && (shift ? k == 'S' : std::string_view("GFIUVP").find(char(k)) != std::string_view::npos);
+			// the game has none for, and Ctrl+Shift+S saves a screenshot. Not I or U: Ctrl+I makes the
+			// game's interface small ("Press [CTRL + I] to play with a minimized interface",
+			// CIV4GameText_Strategy.xml), and Ctrl+U is left to the scripts.
+			const bool viewKey = ctrl && !alt && (shift ? k == 'S' : std::string_view("GFVP").find(char(k)) != std::string_view::npos);
 			if (playing && !viewKey)
 			{
 				if (k != key::Shift && k != key::Control && k != key::Menu)
@@ -1500,9 +1512,11 @@ namespace oc4::render
 			updateTitle();
 		}
 
+		Modifiers scriptHeld; // (held by a scripted click, besides the keyboard's)
 		void onButton(bool left, bool down, int x, int y)
 		{
-			const Modifiers mods = heldModifiers();
+			Modifiers mods = heldModifiers();
+			mods.shift |= scriptHeld.shift, mods.ctrl |= scriptHeld.ctrl, mods.alt |= scriptHeld.alt;
 			lastX = x;
 			lastY = y;
 			if (down)
@@ -1749,7 +1763,7 @@ namespace oc4::render
 		WasdState wasdState() const
 		{
 			const auto [shift, ctrl, alt] = heldModifiers();
-			return { wasdPan, popup.active() || uiTakesKeys, shift, ctrl, alt, (SDL_GetModState() & SDL_KMOD_GUI) != 0 };
+			return { wasdPan, popup.active() || uiTakesKeys || talking, shift, ctrl, alt, (SDL_GetModState() & SDL_KMOD_GUI) != 0 };
 		}
 
 		void handleHeldKeys(float dt)
@@ -1762,8 +1776,9 @@ namespace oc4::render
 			Vec3 move{};
 			// (once the keyboard chooses in a menu or a popup, the arrows are its, not the map's)
 			// (with Ctrl they turn the camera: the game's CONTROL_ISOMETRIC_CAMERA_LEFT/RIGHT)
+			// (nor in a talk with a leader: the map holds there, seen in the original on Windows)
 			// (with the option Mac keys, Option+arrows move the units, the numpad's: KeyMap.h)
-			const bool arrows = !(popup.active() && popup.keyboardChoice()) && !uiKeysChoose() && !held(key::Control) && !(macKeys() && held(key::Menu));
+			const bool arrows = !(popup.active() && popup.keyboardChoice()) && !uiKeysChoose() && !held(key::Control) && !(macKeys() && held(key::Menu)) && !talking;
 			if (arrows && held(key::Up))
 				move += forward;
 			if (arrows && held(key::Down))
@@ -1802,7 +1817,9 @@ namespace oc4::render
 				camera.target = camera.target + move * speed;
 				keepOnMap();
 			}
-			if (playing && !held(key::Control)) // (the letters are orders then)
+			// (playing, the letters are the game's, with Ctrl too: Ctrl+E is the espionage screen,
+			// CIV4ControlInfos.xml; the camera turns with Ctrl and the arrows there)
+			if (playing)
 				return;
 			if (const int turn = int(held('Q')) - int(held('E')))
 			{
@@ -2072,6 +2089,8 @@ namespace oc4::render
 				return;
 			if (mapShown)
 			{
+				view->options.selectedBars = selectedCities;
+				view->options.hoveredBar = onCityBar() && !overInterface() && !popup.active() ? hoveredPlot() : std::pair{ -1, -1 };
 				view->drawOverlay(*overlay);
 				drawMarks();
 				drawLayers();
@@ -2865,7 +2884,7 @@ namespace oc4::render
 
 		bool plotHelpWanted(std::pair<int, int> plot)
 		{
-			return plotHelp && plot.first >= 0 && !panning && !orbiting && clock - restingSince >= 0.4 && !overInterface();
+			return plotHelp && !helpHidden && plot.first >= 0 && !panning && !orbiting && clock - restingSince >= 0.4 && !overInterface();
 		}
 
 		// The mouse over the minimap or one of the interface's panels or controls.
@@ -2875,13 +2894,15 @@ namespace oc4::render
 		void askPlotHelp()
 		{
 			const auto plot = hoveredPlot();
-			if (!plotHelpWanted(plot) || (plot == helpPlot && helpCombat == (pathing || goingTo) && clock - helpAsked <= 1.0))
+			const bool bar = onCityBar();
+			if (!plotHelpWanted(plot) || (plot == helpPlot && bar == helpBar && helpCombat == (pathing || goingTo) && clock - helpAsked <= 1.0))
 				return;
 			helpPlot = plot;
+			helpBar = bar;
 			helpCombat = pathing || goingTo;
 			helpAsked = clock;
-			plotHelpText = widen(plotHelp(plot.first, plot.second));
-			if (pathing || goingTo)
+			plotHelpText = widen(plotHelp(plot.first, plot.second, bar));
+			if (pathing || goingTo || bar)
 				return;
 			if (plotHelpSeen.size() > 512)
 				plotHelpSeen.clear();
@@ -2898,16 +2919,17 @@ namespace oc4::render
 			}
 			if (!busy)
 				askPlotHelp();
-			else if (plot != helpPlot && !(pathing || goingTo))
+			else if ((plot != helpPlot || helpBar) && !onCityBar() && !(pathing || goingTo))
 			{
 				if (const auto seen = plotHelpSeen.find(plot); seen != plotHelpSeen.end())
 				{
 					helpPlot = plot;
+					helpBar = false;
 					helpCombat = false;
 					plotHelpText = seen->second;
 				}
 			}
-			if (plot != helpPlot || helpCombat != (pathing || goingTo))
+			if (plot != helpPlot || helpBar != onCityBar() || helpCombat != (pathing || goingTo))
 				return;
 			if (plotHelpText.empty())
 				return;
@@ -3340,7 +3362,7 @@ namespace oc4::render
 		m->updateTitle();
 	}
 	std::pair<int, int> MapWindow::hoveredPlot() const { return m->hoveredPlot(); }
-	void MapWindow::setPlotHelp(std::function<std::string(int x, int y)> help) { m->plotHelp = std::move(help); }
+	void MapWindow::setPlotHelp(std::function<std::string(int x, int y, bool cityBar)> help) { m->plotHelp = std::move(help); }
 	void MapWindow::setPlaying(bool playing)
 	{
 		m->playing = playing;
@@ -3512,8 +3534,9 @@ namespace oc4::render
 		SDL_SetCursor(it->second ? it->second : SDL_GetDefaultCursor());
 	}
 
-	void MapWindow::mouseClick(int x, int y, bool twice)
+	void MapWindow::mouseClick(int x, int y, bool twice, Modifiers held)
 	{
+		m->scriptHeld = held;
 		m->onMouseMove(x, y);
 		for (int n = 1; n <= (twice ? 2 : 1); ++n)
 		{
@@ -3522,6 +3545,7 @@ namespace oc4::render
 			m->onButton(false, false, x, y);
 		}
 		m->buttonClicks = 1;
+		m->scriptHeld = {};
 	}
 
 	void MapWindow::mouseDrag(int x0, int y0, int x1, int y1, int steps)
@@ -3610,6 +3634,9 @@ namespace oc4::render
 		m->uiTakesKeys = takes;
 		m->uiMapBehind = mapBehind;
 	}
+	void MapWindow::setHelpHidden(bool on) { m->helpHidden = on; }
+	void MapWindow::setTalking(bool on) { m->talking = on; }
+	void MapWindow::setSelectedCities(std::vector<std::pair<int, int>> cities) { m->selectedCities = std::move(cities); }
 	void MapWindow::clearKeyChoice() { m->ui.clearKeyChoice(); }
 	void MapWindow::setWasdPan(bool on) { m->wasdPan = on; }
 	bool MapWindow::wasdPan() const { return m->wasdPan; }

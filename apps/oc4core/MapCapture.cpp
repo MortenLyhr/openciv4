@@ -1531,6 +1531,7 @@ namespace oc4::host
 
 	const render::MapSnapshot& MapCapture::capture(const Interface* selection)
 	{
+		const bool citySelected = selection && const_cast<Interface*>(selection)->isCitySelection();
 		if (!m_haveArt)
 			captureArt();
 		render::MapSnapshot& s = m_snapshot;
@@ -1727,7 +1728,7 @@ namespace oc4::host
 				CvUnit* const head = selection ? const_cast<Interface*>(selection)->getHeadSelectedUnit() : nullptr;
 				CvUnit* top = nullptr;
 				for (int u = 0; selection && u < count && !top; ++u)
-					if (CvUnit* unit = plot->getUnitByIndex(u); seen(unit) && selection->isSelected(unit))
+					if (CvUnit* unit = plot->getUnitByIndex(u); seen(unit) && !citySelected && selection->isSelected(unit))
 						top = unit;
 				if (!top)
 					top = plot->getBestDefender(activePlayer, NO_PLAYER, nullptr, false, false, true);
@@ -1792,7 +1793,7 @@ namespace oc4::host
 						u.battle = fight->second.second.first, u.attacking = fight->second.second.second;
 					for (int k = 0; selection && k < count && !u.selected; ++k)
 						if (const CvUnit* any = plot->getUnitByIndex(k))
-							u.selected = selection->isSelected(any);
+							u.selected = !citySelected && selection->isSelected(any); // (no ring while a city is selected, as the original's)
 					if (u.selected)
 						if (const CvUnit* head = const_cast<Interface*>(selection)->getHeadSelectedUnit();
 							head && head->plot() == plot && head->getOwner() == GC.getGame().getActivePlayer())
@@ -2066,12 +2067,19 @@ namespace oc4::host
 		return s;
 	}
 
-	std::string MapCapture::plotHelp(int x, int y) const
+	std::string MapCapture::plotHelp(int x, int y, bool cityBar) const
 	{
 		CvPlot* plot = GC.getMap().plot(x, y);
 		if (!plot)
 			return {};
 		CvWStringBuffer help;
+		// (the mouse on the city's bar: its growth, production and buildings, and how to select it, as
+		// the original's, seen on Windows)
+		if (CvCity* city = cityBar ? plot->getPlotCity() : nullptr)
+		{
+			GAMETEXT.setCityBarHelp(help, city);
+			return gameMarkup(help.getCString());
+		}
 		GAMETEXT.getPlotHelp(plot, nullptr, nullptr, false, help);
 		return gameMarkup(help.getCString());
 	}
