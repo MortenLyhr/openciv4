@@ -1798,6 +1798,9 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 
 	void Renderer::endFrame()
 	{
+		// (a frame nothing was drawn in, the Debug Menu's Hide all: cleared all the same)
+		if (m_clearColor)
+			pass();
 		flushParticles(true);
 	}
 

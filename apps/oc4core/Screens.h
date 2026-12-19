@@ -143,6 +143,8 @@ namespace oc4::host
 		bool closeTop();
 		// A screen of its own is up that keeps the map's input (a new tech's splash, an advisor):
 		// the map takes no clicks and the units no keys; Enter closes it, as Esc does.
+		// The debug mode's windows, opened or closed (oc4debug): the Unit Debug Menu, or the Debug Menu.
+		void debugWindow(bool unit);
 		bool holdsInput();
 		// ... one that new messages wait for too (all but the Event Log's window).
 		bool holdsMessages();
