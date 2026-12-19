@@ -3,6 +3,18 @@ release workflow from commit {COMMIT}. It is temporary: it comes down once the o
 publishes builds for these systems. Report problems with it at https://github.com/{REPO}/issues,
 not upstream.
 
+**New in beta.18.** Fixes for playing together, found in bssth's review. Everyone in a network game needs this same beta.
+
+- **Someone leaves while the game is still being loaded:** with three or more players the computer now takes over for
+  them. The turn could wait for them forever.
+- **The host leaves while you are still loading:** you are told, and the game goes on as after any lost host. You waited
+  for good.
+- **Saves are read more strictly**, with BUG above all: a save made to do harm could still start code through one of BUG's
+  scripts. Only load saves from people you trust, as before.
+- Two more kinds of broken orders from another player's game are refused; one of them could freeze everyone's game.
+- Mods with their own rules library, such as A New Dawn 2 and Caveman2Cosmos: honest trades between players are no longer
+  refused. Not tried with those mods.
+
 **New in beta.17.** Autosaves, and a tester's second list of what differed from the original.
 
 - **Autosaves:** OpenCiv4 deletes only the autosaves it wrote itself. The betas before this one could delete the original
