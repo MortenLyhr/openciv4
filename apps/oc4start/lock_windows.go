@@ -331,7 +331,9 @@ func openFolder(folder string) { show(filepath.Join(os.Getenv("SystemRoot"), "ex
 func systemVersion() string {
 	var major, minor, build uint32
 	syscall.NewLazyDLL("ntdll.dll").NewProc("RtlGetNtVersionNumbers").Call(uintptr(unsafe.Pointer(&major)), uintptr(unsafe.Pointer(&minor)), uintptr(unsafe.Pointer(&build)))
-	return fmt.Sprintf("Windows %d.%d.%d", major, minor, build&0xffff)
+	// (the language for programs without Unicode: the game's text files are read by it, XmlDecode.h)
+	codePage, _, _ := syscall.NewLazyDLL("kernel32.dll").NewProc("GetACP").Call()
+	return fmt.Sprintf("Windows %d.%d.%d, code page %d", major, minor, build&0xffff, codePage)
 }
 
 // Starts a program: in a container (if any) with these keys, handed these files alone, unable to start

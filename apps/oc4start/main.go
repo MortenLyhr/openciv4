@@ -137,12 +137,22 @@ func (s *starter) options(args []string) error {
 		return errors.New("the game did not say where its files are")
 	}
 	s.release = where["release"]
+	say("%s", s.version())
 	// Given to the game at each start: it cannot look for them itself.
 	s.first = without(s.first, "--civ4", "--python-home")
 	if len(s.first) == 0 {
 		s.first = s.plainStart()
 	}
 	return nil
+}
+
+// Which OpenCiv4 this is and on what system: near the top of the log, so that a log sent to us says it.
+func (s *starter) version() string {
+	release := s.release
+	if release == "" {
+		release = "built from source"
+	}
+	return fmt.Sprintf("OpenCiv4 %s on %s %s, %s", release, runtime.GOOS, runtime.GOARCH, systemVersion())
 }
 
 // The game's program, in the folder of this one.
