@@ -1898,7 +1898,6 @@ float4 PSWater(WaterOut i) : SV_Target
 			float h = b0 + (b1 - b0) * fy;
 
 			const int ox = int(std::floor(px)), oy = int(std::floor(py));
-			loadRelief();
 			if (relief.ok)
 			{
 				// (between the 1/16-plot points, straight lines: bilinear)
@@ -1951,6 +1950,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			gridH = H * kSub + 1;
 			const float step = S() / kSub;
 			heights.assign(size_t(gridW) * gridH, 0);
+			loadRelief(); // (before the threads: terrainHeight only reads the tiles)
 			sharedOut(size_t(gridH), [&](size_t j) {
 				for (int i = 0; i < gridW; ++i)
 					heights[j * size_t(gridW) + size_t(i)] = terrainHeight(float(i) * step, float(j) * step);
@@ -2032,6 +2032,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			if (indices.empty())
 				return;
 			constexpr size_t kAtOnce = 1024;
+			loadRelief();
 			sharedOut((vertices.size() + kAtOnce - 1) / kAtOnce, [&](size_t part) {
 				for (size_t i = part * kAtOnce; i < std::min(vertices.size(), (part + 1) * kAtOnce); ++i)
 				{
