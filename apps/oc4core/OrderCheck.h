@@ -39,13 +39,18 @@ namespace oc4::host
 		int techs = -1, units = -1, buildings = -1, projects = -1, processes = -1, religions = -1, corporations = -1, victories = -1;
 		int events = -1, specialists = -1, hurries = -1, emphasizes = -1, promotions = -1, automates = -1, builds = -1;
 		int espionageMissions = -1, civics = -1, civicOptions = -1, bonuses = -1, options = -1, improvements = -1, routes = -1;
-		// (a mod's own game core may have laid its messages out otherwise: only the sender then)
+		// (a mod's own game core may have laid its messages out otherwise, and numbers its trade items
+		// and talk events otherwise: AND2 and CoM have four more trade items before
+		// TRADE_TECHNOLOGIES. Then only the sender, the players named and the lengths are checked.)
 		bool knownMessages = true;
 	};
 
 	class OrderCheck
 	{
 	public:
+		// The most specialists one order may add to or take from a city.
+		static constexpr int kMostCitizens = 1000;
+
 		// Why the order may not run ("" it may). `seat`: the player it must be from.
 		static std::string_view problem(std::span<const std::byte> order, int seat, const OrderLimits& limits)
 		{
@@ -89,8 +94,10 @@ namespace oc4::host
 			{
 				need(i32(), m_n.players, "no such player");
 				const int event = i32(), a = i32(), b = i32();
-				need(event, NUM_DIPLOEVENT_TYPES, "no such event");
 				(void)b;
+				if (!m_n.knownMessages)
+					return end();
+				need(event, NUM_DIPLOEVENT_TYPES, "no such event");
 				if (event == DIPLOEVENT_JOIN_WAR || event == DIPLOEVENT_STOP_TRADING)
 					need(a, m_n.teams, "no such team");
 				else if (event == DIPLOEVENT_RESEARCH_TECH)
@@ -127,6 +134,8 @@ namespace oc4::host
 				const int item = i32(), data = i32();
 				i32();
 				i32();
+				if (!m_n.knownMessages)
+					continue;
 				switch (item)
 				{
 				case TRADE_TECHNOLOGIES: need(data, m_n.techs, "no such tech"); break;
@@ -177,7 +186,13 @@ namespace oc4::host
 				{
 				case TASK_GIFT: need(a, m_n.players, "no such player"); break;
 				case TASK_SET_EMPHASIZE: need(a, m_n.emphasizes, "no such emphasis"); break;
-				case TASK_CHANGE_SPECIALIST: need(a, m_n.specialists, "no such specialist"); break;
+				case TASK_CHANGE_SPECIALIST:
+					// (CvCity::alterSpecialistCount does one round of its loop for each: one order with
+					// a huge count would stop every game. No city has kMostCitizens people.)
+					need(a, m_n.specialists, "no such specialist");
+					if (b < -kMostCitizens || b > kMostCitizens)
+						fail("more specialists than a city has people");
+					break;
 				case TASK_CHANGE_WORKING_PLOT: case TASK_CLEAR_WORKING_OVERRIDE: need(a, NUM_CITY_PLOTS, "no such plot of the city"); break;
 				case TASK_HURRY: need(a, m_n.hurries, "no such hurry"); break;
 				case TASK_RALLY_PLOT: plot(a, b); break;
@@ -280,7 +295,10 @@ namespace oc4::host
 				flags(2);
 				break;
 			case GAMEMESSAGE_CHOOSE_ELECTION:
-				i32();
+				// (the choice: -1 is none. CvGame::addVoteTriggered refuses -1 and numbers too large,
+				// and reads aVoteOptions with any other, so a smaller one reads before its start.)
+				if (i32() < -1)
+					fail("no such choice");
 				i32();
 				break;
 			case GAMEMESSAGE_DIPLO_VOTE:
