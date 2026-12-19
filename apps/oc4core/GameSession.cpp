@@ -407,6 +407,15 @@ namespace oc4::host
 				if (const CvWString t = text(4); !t.empty())
 					ic.setFlagDecal(id, t);
 			}
+			// A scenario that names neither the leader nor the civilization: the original then keeps
+			// their texts as the player's own name and civilization description (not the short
+			// description or the adjective). Seen in the WorldBuilder save the original writes of
+			// such a scenario after Custom Scenario: "LeaderName=Julius Caesar", "CivDesc=Roman
+			// Empire", but "CivShortDesc=TXT_KEY_CIV_ROME_SHORT_DESC" (testgames/shots/wbsave).
+			if (ic.getLeaderName(id).empty())
+				ic.setLeaderName(id, GC.getLeaderHeadInfo(static_cast<LeaderHeadTypes>(leader)).getDescription());
+			if (ic.getCivDescription(id).empty())
+				ic.setCivDescription(id, GC.getCivilizationInfo(static_cast<CivilizationTypes>(civ)).getDescription());
 		}
 		const auto barbCiv = static_cast<CivilizationTypes>(GC.getDefineINT("BARBARIAN_CIVILIZATION"));
 		ic.setSlotStatus(barbarianPlayer(), SS_COMPUTER);
@@ -420,6 +429,7 @@ namespace oc4::host
 
 	void GameSession::startScenario(const NewGameSettings& settings)
 	{
+		m_engineData.clear();
 		m_utility.setGameInitializing(true);
 		m_utility.setProfileOptionsFromPlayer(NO_PLAYER);
 		m_python.run(std::format("import random\nrandom.seed({})\n", settings.seed));
@@ -439,15 +449,17 @@ namespace oc4::host
 			player(p).init(static_cast<PlayerTypes>(p));
 		game.initDiplomacy();
 
-		// As the original engine plays a scenario: its map, its starting plots, the era's
-		// free units (where none are), then its own items. CvGame::setInitialItems without
-		// initFreeState: a scenario's teams have only the techs it lists (no civilization,
-		// handicap or era free techs) and its players the gold it gives them.
+		// As the original engine plays a scenario: its map, its starting plots, then the scenario's
+		// own items (units, cities, its gold), and only then free units, for players the scenario
+		// left without units or cities. No initFreeState: a scenario's teams have only the techs it
+		// lists (no civilization, handicap or era free techs). CvGame::setInitialItems would give
+		// free units before the scenario's are placed, so every player would get them.
 		if (wb.attr("applyMapDesc")().cast<int>() < 0)
 			throw std::runtime_error("cannot apply the scenario's map");
 		wb.attr("getAssignedStartingPlots")();
 		game.assignStartingPlots();
 		game.normalizeStartingPlots();
+		wb.attr("applyInitialItems")();
 		game.initFreeUnits();
 		// (CvPlayerAI::AI_updateFoundValues isn't exported: through its Python binding)
 		if (!m_python.run("import CvPythonExtensions\n"
@@ -457,7 +469,6 @@ namespace oc4::host
 						  "        _gc.getPlayer(_p).AI_updateFoundValues(False)\n"
 						  "del _gc, _p\n"))
 			throw std::runtime_error("CyPlayer.AI_updateFoundValues failed");
-		wb.attr("applyInitialItems")();
 		game.initScoreCalculation();
 		game.setFinalInitialized(true);
 		game.initEvents();
@@ -476,6 +487,7 @@ namespace oc4::host
 			startScenario(settings);
 			return;
 		}
+		m_engineData.clear();
 		m_utility.setGameInitializing(true);
 		m_utility.setProfileOptionsFromPlayer(NO_PLAYER);
 		setupInitCore(settings);
@@ -572,7 +584,7 @@ namespace oc4::host
 				{
 					std::fprintf(f, "frame %u turn %d slice %d", frame.number, GC.getGame().getGameTurn(), GC.getGame().getTurnSlice());
 					if (check)
-						std::fprintf(f, " checksum %08X", unsigned(GC.getGame().calculateSyncChecksum()));
+						std::fprintf(f, " checksum %08X (%s)", unsigned(GC.getGame().calculateSyncChecksum()), net.status().c_str());
 					for (const auto& command : frame.commands)
 						std::fprintf(f, " [kind %d, %zu bytes]", int(command.empty() ? 0 : uint8_t(command[0])), command.size());
 					std::fprintf(f, "\n");
@@ -747,6 +759,7 @@ namespace oc4::host
 		if (m_python.callFunction("CvAppInterface", "onSave", nullptr, &pickled))
 			save.pythonData.assign(reinterpret_cast<const char*>(pickled.data()), pickled.size());
 
+		save.engineData = m_engineData;
 		save.write(path);
 	}
 
@@ -831,6 +844,7 @@ namespace oc4::host
 		m_python.callFunction("CvAppInterface", "onLoad", m_python.MakeFunctionArgs(args, 1));
 		m_python.callFunction("CvAppInterface", "preGameStart", nullptr); // after "OnLoad", as the original engine
 
+		m_engineData = save.engineData;
 		m_utility.setGameInitializing(false);
 		m_utility.setGameActive(true);
 	}
