@@ -1166,19 +1166,19 @@ float4 PSOverlay(Out p) : SV_Target
 		return gpu;
 	}
 
-	void Renderer::bindModelTextures(const GpuImage* base, const GpuImage* decal, const scene::Material& m, const GpuImage* const* leader,
-		bool onGround)
+	void Renderer::bindModelTextures(const GpuImage* base, const GpuImage* decal, const scene::Material& m, const GpuImage* const* leader)
 	{
-		// A piece laid on the ground (a road, a river) is sampled as its file asks: the road
-		// pieces' trilinear, without anisotropy. Their texture runs along the road, squeezed 4:1
-		// across it, and its hand-painted mips go darker and yellower: the original, sampling
-		// without anisotropy, shows those mips, an olive road with soft edges; anisotropic
-		// sampling showed the top level, a pale grey road with a black outline.
-		SDL_GPUSampler* baseSampler = onGround && m.baseFilter != 6 ? m_trilinearSamplers[int(m.baseClamp)] : sampler(int(m.baseClamp));
+		// Trilinear, without anisotropy, as every sampler in the game's shaders is, and as its
+		// models' files ask (NiTexturingProperty's filter mode: of their base textures 8,437 ask
+		// for trilinear, 119 for bilinear or nearest, which are drawn trilinear too, none for
+		// anisotropic). A texture seen at a slant so shows a smaller mip than with anisotropy:
+		// the road pieces' hand-painted mips, for one, go darker and yellower, an olive road with
+		// soft edges. A file that does ask for anisotropic filtering (6) gets it.
+		SDL_GPUSampler* baseSampler = m.baseFilter == 6 ? sampler(int(m.baseClamp)) : m_trilinearSamplers[int(m.baseClamp)];
 		const auto tex = [&](const GpuImage* i) { return (i ? i : m_white.get())->texture; };
 		const SDL_GPUTextureSamplerBinding fragment[7] = {
 			{ tex(base), baseSampler },
-			{ tex(decal), sampler(int(m.decalClamp)) },
+			{ tex(decal), m_trilinearSamplers[int(m.decalClamp)] }, // (decals: trilinear or bilinear in their files)
 			{ (m_fog ? m_fog : m_noPlots.get())->texture, m_linearClamp },
 			{ tex(leader ? leader[0] : nullptr), baseSampler },
 			{ tex(leader ? leader[1] : nullptr), baseSampler },
@@ -1228,7 +1228,7 @@ float4 PSOverlay(Out p) : SV_Target
 		}
 		if (SDL_GPUGraphicsPipeline* p = modelPipeline(m); p != m_bound)
 			SDL_BindGPUGraphicsPipeline(m_pass, m_bound = p);
-		bindModelTextures(mesh.texture, mesh.decal, m, mesh.leader[0] ? mesh.leader : nullptr, onGround);
+		bindModelTextures(mesh.texture, mesh.decal, m, mesh.leader[0] ? mesh.leader : nullptr);
 		const SDL_GPUBufferBinding vb{ mesh.vb.buffer->buffer, mesh.vb.at }, ib{ mesh.ib.buffer->buffer, mesh.ib.at };
 		SDL_BindGPUVertexBuffers(m_pass, 0, &vb, 1);
 		SDL_BindGPUIndexBuffer(m_pass, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);

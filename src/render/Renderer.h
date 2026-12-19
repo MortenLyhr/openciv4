@@ -363,8 +363,7 @@ float distanceFog(float3 p)
 		using Share = BufferShare;
 		Share share(SDL_GPUBufferUsageFlags usage, const void* data, uint32_t bytes);
 		void drawMesh(const GpuModel::Mesh& mesh, const scene::Material& material, std::span<const Affine> world, Vec3 teamColor, bool onGround, bool unitLight);
-		void bindModelTextures(const GpuImage* base, const GpuImage* decal, const scene::Material& m, const GpuImage* const* leader,
-			bool onGround = false);
+		void bindModelTextures(const GpuImage* base, const GpuImage* decal, const scene::Material& m, const GpuImage* const* leader);
 		SDL_GPUSampler* sampler(int clamp) const { return m_samplers[clamp]; }
 
 		SDL_Window* m_window = nullptr;
