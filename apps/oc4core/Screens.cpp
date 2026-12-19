@@ -1,5 +1,5 @@
+#include "render/MapView.h" // (first: the game core's headers bring Windows' min and max)
 #include "Screens.h"
-#include "render/MapView.h"
 
 #include "GameFont.h"
 #include "Interface.h"
