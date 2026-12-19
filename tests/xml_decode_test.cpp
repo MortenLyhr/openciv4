@@ -80,6 +80,14 @@ int main()
 	check(xmlDocumentText(bytes("<a>\x96</a>")) == "<a>\xE2\x80\x93</a>", "undeclared Windows-1252");
 #endif
 	check(xmlDocumentText(bytes("")).empty(), "empty file");
+#ifdef _WIN32
+	// Windows set to Japanese, Chinese, Korean or UTF-8: a lone accented letter does not take the
+	// "<" after it (the French of CIV4GameText_BTS.xml), and text of that code page still reads.
+	for (const unsigned codePage : { 932u, 936u, 949u, 950u, 65001u })
+		check(xmlDocumentText(bytes("<F>unit\xE9</F>"), codePage) == "<F>unit\xC3\xA9</F>", "lone accented letter, multi-byte code page");
+	check(xmlDocumentText(bytes("<J>\x93\xFA\x96\x7B</J>"), 932) == "<J>\xE6\x97\xA5\xE6\x9C\xAC</J>", "Japanese text");
+	check(xmlDocumentText(bytes("<R>\xC4\xE0</R>"), 1251) == "<R>\xD0\x94\xD0\xB0</R>", "Russian text");
+#endif
 
 	// A UTF-8 byte order mark: the rest is UTF-8, which the original could not load at all.
 	check(xmlDocumentText(bytes("\xEF\xBB\xBF<a>\xC3\xA4</a>")) == "<a>\xC3\xA4</a>", "byte order mark");

@@ -85,6 +85,9 @@ namespace oc4::scene
 		// texture in decal 0; the decal's alpha reveals the player colour. Mech
 		// units put a damage atlas there instead, windowed by animated UVs.
 		bool baseIsTeamColor = false;
+		// A particle system's glow map: light of its own, added to the coloured base map (the
+		// flames' light on the smoke over a burning wreck).
+		std::string glowTexture;
 		std::string decalTexture;
 		UvTransform decalUv;
 		TexClamp decalClamp = TexClamp::WrapWrap;
@@ -115,6 +118,8 @@ namespace oc4::scene
 
 		// NiVertexColorProperty: 0 ignore, 1 emissive, 2 ambient+diffuse
 		uint32_t vertexColorMode = 0;
+		// Its alpha is the vertex colours' alone, not the material's or its animation's.
+		bool vertexAlpha = false;
 		// 0: emissive only (unlit), 1: emissive + ambient + diffuse
 		uint32_t lightingMode = 1;
 
@@ -131,6 +136,7 @@ namespace oc4::scene
 		Affine local;    // bind (file) transform
 		bool hidden = false; // APP_CULLED flag in the file; animations may toggle it
 		nif::Ref block = nif::kNoRef;
+		int billboard = -1; // an NiBillboardNode's mode (its low three bits), turned to the camera as it is drawn
 	};
 
 	struct DrawItem
@@ -206,8 +212,20 @@ namespace oc4::scene
 			Vec3 axis{ 0, 0, 1 };
 			float decay = 0, strength = 0;
 			bool point = false;
+			float turbulence = 0; // how hard its particles are pushed about at random
 		};
 		std::vector<Gravity> gravity;
+		// Its material's alpha and emissive colour over the system's time (its NiAlphaController and
+		// NiMaterialColorController: the fireworks' glow dims, their sparks redden), one for all its
+		// particles. No keys: the material's own.
+		template <typename T> struct Track
+		{
+			nif::KeyGroup<T> keys;
+			float start = 0, stop = 0, frequency = 1;
+			bool loop = true;
+		};
+		Track<float> alpha;
+		Track<nif::Vec3> emissive;
 	};
 
 	struct Model
