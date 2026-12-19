@@ -15,6 +15,7 @@
 #include <DirectXMath.h>
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <span>
@@ -86,6 +87,13 @@ namespace oc4::render
 		uint32_t size;
 	};
 
+	// A mesh's part of a buffer that many meshes share.
+	struct BufferShare
+	{
+		std::shared_ptr<GpuBuffer> buffer;
+		uint32_t at = 0;
+	};
+
 	// A model's draw items on the GPU.
 	class GpuModel
 	{
@@ -97,7 +105,7 @@ namespace oc4::render
 
 		struct Mesh
 		{
-			std::shared_ptr<GpuBuffer> vb, ib;
+			BufferShare vb, ib;
 			uint32_t indexCount = 0;
 			scene::Material material;
 			const GpuImage* texture = nullptr; // owned by the renderer's texture cache
@@ -343,9 +351,17 @@ float distanceFog(float3 p)
 		void beginTarget(const Target& target, const float* clearColor, bool clearDepth);
 		void pushFrameConstants();
 		void uploadFrameConstants();
-		void upload(SDL_GPUTexture* texture, uint32_t layer, uint32_t mip, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void* data,
-			uint32_t bytes);
+		void upload(SDL_GPUTexture* texture, uint32_t layer, uint32_t mip, uint32_t x, uint32_t y, uint32_t w, uint32_t h,
+			SDL_GPUTextureFormat format, const void* data);
 		void upload(SDL_GPUBuffer* buffer, uint32_t offset, const void* data, uint32_t bytes);
+		SDL_GPUTransferBufferLocation stage(uint32_t bytes, const std::function<void(uint8_t*)>& write);
+		struct Rows
+		{
+			uint32_t count, bytes, pitch, pixels; // how many, a row's own bytes, the bytes to the next, those as pixels
+		};
+		Rows rowsOf(SDL_GPUTextureFormat format, uint32_t width, uint32_t height) const;
+		using Share = BufferShare;
+		Share share(SDL_GPUBufferUsageFlags usage, const void* data, uint32_t bytes);
 		void drawMesh(const GpuModel::Mesh& mesh, const scene::Material& material, std::span<const Affine> world, Vec3 teamColor, bool onGround, bool unitLight);
 		void bindModelTextures(const GpuImage* base, const GpuImage* decal, const scene::Material& m, const GpuImage* const* leader,
 			bool onGround = false);
@@ -375,6 +391,9 @@ float distanceFog(float3 p)
 		SDL_GPUSampler* m_trilinearSamplers[4]{}; // the same without anisotropy
 		SDL_GPUSampler* m_linearClamp = nullptr;
 		std::shared_ptr<GpuImage> m_white, m_noHeights, m_noPlots;
+		SDL_GPUTransferBuffer* m_stage = nullptr; // (stage()'s area, and how much of it is used)
+		uint32_t m_stageUsed = 0, m_rowAlign = 1;
+		Share m_meshVertices, m_meshIndices; // (share()'s buffers with room left)
 		const GpuImage* m_ground = nullptr;
 		float m_groundCell = 1, m_groundWrap = 0;
 		uint32_t m_groundColumns = 0, m_groundRows = 0;

@@ -359,9 +359,10 @@ namespace oc4::render
 
 		const PlotView* plot(int x, int y) const
 		{
-			if (wrapX)
+			// (most are on the map: the divisions only for those that are not)
+			if (wrapX && (x < 0 || x >= width))
 				x = (x % width + width) % width;
-			if (wrapY)
+			if (wrapY && (y < 0 || y >= height))
 				y = (y % height + height) % height;
 			if (x < 0 || y < 0 || x >= width || y >= height)
 				return nullptr;
