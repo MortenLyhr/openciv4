@@ -76,6 +76,7 @@ with socket.create_connection((s.getpeername()[0], s.getpeername()[1])) as other
 
 # (GameMessageTypes: CvEnums.h)
 TURN_COMPLETE, PUSH_MISSION, DO_COMMAND, PUSH_ORDER, DO_TASK, RESEARCH, CONVERT, CHANGE_WAR = 36, 38, 40, 41, 43, 44, 47, 67
+CHOOSE_ELECTION, TASK_CHANGE_SPECIALIST = 69, 6  # (TaskTypes: CvEnums.h)
 FLAG = b'\1'
 BIG = 0x7FFFFFF0
 orders = {
@@ -98,6 +99,8 @@ orders = {
     'a deal of a million things': b'\3' + i32(seat, 0, 1000000, 9, 1, 1, 0),
     'a talk with nobody': b'\2' + i32(seat, -5, 12, 3, 0),
     'a heal, the host\'s alone': b'\7' + i32(seat),
+    'a vote chosen before the list': b'\1' + i32(seat, CHOOSE_ELECTION, seat, -2, 0),
+    'a thousand million specialists': b'\1' + i32(seat, DO_TASK, seat, 8192, TASK_CHANGE_SPECIALIST, 0, 1000000000) + b'\0' * 4,
     'an option off the list': b'\5' + i32(seat, 123456, 1),
 }
 waiting = list(orders.items())
