@@ -3046,6 +3046,13 @@ def spaceshipScreenUp():
 	return bool(s and s.shown)
 
 
+def onlyTurnLog():
+	"""The host: whether the Event Log's window is up and no other screen of its own."""
+	import oc4turnlog
+	up = [s.id for s in _screens.values() if s.shown and not s.main and s.id != _DIPLO]
+	return up == [oc4turnlog.TURN_LOG]
+
+
 def modalUp():
 	"""The host: whether a screen of its own is up over the map (an advisor, a wonder's movie). Not the
 	debug mode's windows (oc4debug): the flag by the minimap stays beside them in the original."""

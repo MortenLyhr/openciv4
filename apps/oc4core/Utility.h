@@ -80,7 +80,15 @@ namespace oc4::host
 		std::atomic<bool> resourceLayer = false, unitLayer = false, grid = false;
 		void toggleResourceLayer() override { resourceLayer = !resourceLayer; }
 		void setResourceLayer(bool bOn) override { resourceLayer = bOn; }
-		void toggleUnitLayer() override { unitLayer = !unitLayer; }
+		void toggleUnitLayer() override
+		{
+			unitLayer = !unitLayer;
+			globeOption = unitLayer ? unitOption.load() : 0;
+			++globeVersion;
+		}
+		// Which units the unit layer shows (GlobeLayerUnitOptionTypes), as last chosen: at first those of
+		// the enemies in one's own land, as the original has it (testgames/shots/pn50-feedback2/j3).
+		std::atomic<int> unitOption = SHOW_ENEMIES_IN_TERRITORY;
 
 		// The globe view (CONTROL_GLOBELAYER toggles it: the camera back over the whole map) and
 		// the globe's layer shown (CvGame::getGlobeLayers' index, -1 none) with its option: the
