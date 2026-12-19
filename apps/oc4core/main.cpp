@@ -117,6 +117,7 @@ extern char** environ;
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <random>
 #include <set>
 #include <tuple>
 #include <unordered_map>
@@ -447,6 +448,14 @@ namespace
 		if (argc <= 1)
 			o.menu = true; // (started as a game is: its menu)
 		std::string hint;
+#ifndef _WIN32
+		if (o.mod)
+		{
+			std::string native = utf8Path(*o.mod);
+			std::replace(native.begin(), native.end(), '\\', '/');
+			o.mod = fs::u8path(native);
+		}
+#endif
 		if (o.civ4Root.empty())
 			o.civ4Root = findCiv4(hint);
 		if (o.civ4Root.empty() && o.installMod.empty())
@@ -745,7 +754,10 @@ namespace
 		};
 		const float cameraNearest = cameraPlots("CAMERA_MIN_DISTANCE", 700), cameraStart = cameraPlots("CAMERA_START_DISTANCE", 2200),
 			cameraTop = std::max(cameraPlots("CAMERA_SMALLEST_MAX_DISTANCE", 7000), cameraNearest + 1);
-		const auto hear = [&] {
+		// (busy: the game and Python are the worker's. Only a map with viewports of a mod's own needs Python for
+		// a plot's place in the window: its pictures then stay as they were until the worker is done.)
+		const bool viewports = host::plotsTranslated();
+		const auto hear = [&](bool busy) {
 			const auto look = window.look();
 			ui.cameraPlotX = static_cast<int>(std::floor(look.x)); // (for Home and End with no city selected)
 			ui.cameraPlotY = static_cast<int>(std::floor(look.y));
@@ -757,8 +769,19 @@ namespace
 				for (const auto& m : ui.shownMessages())
 					lines.push_back({ host::gameMarkup(m.text.c_str()), { m.color.r, m.color.g, m.color.b } });
 			window.setMessages(std::move(lines));
+			if (!viewports || !busy)
+			{
+				std::vector<render::MapWindow::MessagePlace> places;
+				if (!utility.diplomacy().active())
+					for (auto& p : ui.messagePlaces())
+					{
+						const auto [x, y] = viewports ? host::windowPlot({ p.x, p.y }) : std::pair{ p.x, p.y };
+						places.push_back({ std::move(p.icon), { p.color.r, p.color.g, p.color.b }, x, y, p.offScreen, p.onScreen });
+					}
+				window.setMessagePlaces(std::move(places));
+			}
 			// (and what the game's controls show of the map)
-			window.setLayers({ ui.showYields, utility.engine().resourceLayer, utility.engine().unitLayer, ui.bareMap, utility.engine().grid });
+			window.setLayers({ ui.showYields || ui.foundYields, utility.engine().resourceLayer, utility.engine().unitLayer, ui.bareMap, utility.engine().grid });
 			const auto option = [&](const char* type) {
 				const int i = GC.getInfoTypeForString(type, true);
 				return i >= 0 && utility.getGraphicOption(static_cast<GraphicOptionTypes>(i));
@@ -872,6 +895,7 @@ namespace
 		host::Screens::setTextWidth([&window](const std::string& markup, int font) { return window.textWidth(markup, font); });
 		host::Screens::setTextHeight([&window](const std::string& markup, int width, int font) { return window.textHeight(markup, width, font); });
 		host::Screens::setTableRow([&window](const std::string& style) { return window.tableRow(style); });
+		host::Screens::setPanelLayout([&window](const std::string& style) { return window.panelLayout(style); });
 		window.setUiWheel([&screens](int x, int y, int delta) { return screens.wheel(x, y, delta); });
 		struct ForgetWheel
 		{
@@ -895,7 +919,6 @@ namespace
 		if (!opt.ownInterface && !screens.start(int(window.width()), int(window.height())))
 			std::printf("  the game's interface did not start: the host's own\n");
 		int preparedTurn = -1;
-		int askedResearch = -1; // the cities the player had at the turn's start, or when research was last asked for
 		uint64_t shownPopup = 0;
 		render::MapWindow::PopupView popupView;
 		std::vector<int> popupItems; // the popup's item for each one the window shows
@@ -990,6 +1013,10 @@ namespace
 			return best;
 		};
 		const auto press = [&](const render::MapWindow::KeyPress& k) {
+			// (the screen on top hears it first, down and up: the Civilopedia's leaders move at 1 to 7)
+			const int heard = gameKey(k.key);
+			screens.character(heard, true, k.shift, k.ctrl, k.alt);
+			screens.character(heard, false, k.shift, k.ctrl, k.alt);
 			// In a talk the advisors' and the Civilopedia's keys still open them, over it, as the
 			// original's do (seen in Wine: F1, F5, F6, F8, F9, F12 from an AI's talk); the talk
 			// stays under them and has its keys back when they close.
@@ -1167,8 +1194,12 @@ namespace
 						py::gil_scoped_acquire gil;
 						year = py::module_::import("CvPythonExtensions").attr("CyGame")().attr("getGameTurnYear")().cast<int>();
 					}
-					save(folder, folder / host::autoSaveName(initial, year));
-					for (const fs::path& old : host::autoSavesBeyond(folder, how.kept))
+					// (the original's own autosaves are in this folder too: never deleted, never written over)
+					host::OwnAutoSaves own(documents / L"My Games" / L"openciv4" / L"autosaves.txt", folder);
+					const std::wstring name = own.freeName(host::autoSaveName(initial, year));
+					save(folder, folder / name);
+					own.add(name);
+					for (const fs::path& old : own.beyond(how.kept))
 						fs::remove(old);
 				}
 				catch (const std::exception& e)
@@ -1254,7 +1285,7 @@ namespace
 				if (!worker.finish())
 				{
 					const auto now = Clock::now();
-					hear();
+					hear(true);
 					window.frame(std::min(std::chrono::duration<float>(now - last).count(), 0.1f));
 					last = now;
 					continue;
@@ -1294,7 +1325,6 @@ namespace
 				if (preparedTurn != game.getGameTurn())
 				{
 					preparedTurn = game.getGameTurn();
-					askedResearch = player.getNumCities();
 					std::printf("  your turn %d: %d cities, %d units\n", game.getGameTurn(), player.getNumCities(), player.getNumUnits());
 					// (for scripted games: which of our units have an enemy next to them)
 					if (playLog)
@@ -1309,9 +1339,9 @@ namespace
 					changed = true;
 				}
 				// As the original's interface does a few times a second: the popups (the DLL's
-				// questions, and what to research when nothing is after a new city: not at a turn's
-				// start, as in the original a scenario begins without asking; the DLL asks at the
-				// turn's end, so the question comes with the next turn); once the units that moved are done, the next one that waits for orders (the
+				// questions; what to research is asked only by the DLL, at the turn's end, so the
+				// question comes with the next turn: as in the original, not at a turn's start nor
+				// after the first city); once the units that moved are done, the next one that waits for orders (the
 				// DLL holds it back with the cycle counter); then whether the turn is over (its "press
 				// Enter", or ending it).
 				// OpenCiv4's option (Keep the camera on a unit after it attacks): the active player's
@@ -1337,13 +1367,6 @@ namespace
 				if (const auto now = Clock::now(); now - ticked > std::chrono::milliseconds(150))
 				{
 					ticked = now;
-					if (const int cities = player.getNumCities(); player.getCurrentResearch() != NO_TECH || cities < askedResearch)
-						askedResearch = cities;
-					else if (cities > askedResearch && !ui.isDiploOrPopupWaiting())
-					{
-						askedResearch = cities;
-						player.chooseTech();
-					}
 					ui.updatePopups(me);
 					// (not while a popup waits, as the game core's own calls: a new city's name is
 					// asked with the camera on the city, not on the next unit; nor while the option keeps
@@ -1356,6 +1379,14 @@ namespace
 						if (ui.getCycleSelectionCounter() == 0)
 							game.updateSelectionList();
 					}
+					// (nothing selected in one's own turn: the next unit that needs orders is picked
+					// at once, whatever emptied the selection. Seen in Wine, the films of backlog #132:
+					// a deselect from the scripts (st06, st14) left nothing selected for one frame, then
+					// the plot's worker was selected, 0.2 s later. The same guards as above, and none
+					// with a city selected or in the World Builder.)
+					else if (ui.getCycleSelectionCounter() == 0 && !ui.getHeadSelectedUnit() && !ui.getHeadSelectedCity() && player.isTurnActive() &&
+						!ui.worldBuilder() && !ui.isDiploOrPopupWaiting() && !keptAttacker && !ui.isCityScreenUp())
+						game.updateSelectionList();
 					if (!ui.isDiploOrPopupWaiting())
 						game.updateTestEndTurn();
 					// Ending idle turns (the option): the "press Enter" lasting, nothing up over the map.
@@ -1984,6 +2015,15 @@ namespace
 					pathMission = std::move(key);
 					window.setPath(missionPath(ui, pathMission));
 				}
+			// (development: OC4_MP_MOUSE=<seed> rests the mouse on another plot each frame, as far as the
+			// game core can tell: the plot's help, and the selected units' way there)
+			if (const char* wander = std::getenv("OC4_MP_MOUSE"))
+			{
+				static std::minstd_rand plots(unsigned(std::atoi(wander)) + 1);
+				const int x = int(plots() % unsigned(GC.getMap().getGridWidth())), y = int(plots() % unsigned(GC.getMap().getGridHeight()));
+				capture.plotHelp(x, y);
+				findPath(ui, { x, y });
+			}
 			// The plots the game core colours for what is selected (the city's worked plots, the
 			// recommended city sites, a ranged unit's reach, ...), when it says they changed, as
 			// the original engine asks it for them (CvGame::updateColoredPlots).
@@ -2002,6 +2042,10 @@ namespace
 			if (engine.foundingDirty.exchange(false) || selected != coloredFor)
 			{
 				engine.clear(AREA_BORDER_LAYER_FOUNDING_BORDER, true);
+				// (with a unit that can found a city selected the original shows every plot's
+				// yields, as with the yields toggle on: seen in Wine, the films of backlog #132,
+				// a settler selected and not a warrior or a worker)
+				ui.foundYields = head && head->getOwner() == me && ui.canSelectionListFound();
 				bool founds = false;
 				for (int i = 0; head && head->getOwner() == me && i < GC.getNumActionInfos() && !founds; ++i)
 					// (where it can found now: none next to a city, as in the original)
@@ -2108,9 +2152,15 @@ namespace
 			screens.input(window);
 			screens.frame(window, int(window.width()), int(window.height()));
 			// (asked here, on this thread, once a frame: the game core asks isFocused on the worker too)
-			ui.screenFocus = ui.screenUp && ui.screenUp();
-			ui.screensHoldInput = screens.holdsInput();
+			if (const bool focus = ui.screenUp && ui.screenUp(); focus != ui.screenFocus)
+			{
+				// (the flag, the help and the menu button go while a screen is up: seen in Wine)
+				ui.screenFocus = focus;
+				ui.setDirty(MiscButtons_DIRTY_BIT, true);
+			}
+			ui.screensHoldInput = screens.holdsMessages();
 			ui.screenQueued = ui.screenPopupQueued();
+			ui.passMessageTime(ui.screensHoldInput || ui.isPopupUp());
 			// The game: the orders sent (the others' turns after ours: on the worker, below).
 			// (on the worker too: the update that ends our turn does the turn's work, half a
 			// second and more in a big mod; one that takes longer than a frame leaves the window
@@ -2227,14 +2277,15 @@ namespace
 				}
 				captured = now;
 			}
-			hear();
+			hear(false);
 			window.frame(std::min(std::chrono::duration<float>(now - last).count(), 0.1f));
 			last = now;
 			// Not our turn: the others move, a tenth of a second of the game at a time (or one of
 			// its updates, however long), then the map is captured again.
-			// (a leader talking to the player holds them until the talk is over, as the original's)
+			// (a leader talking to the player holds them until the talk is over, as the original's; not
+			// in a multiplayer game, where every player's game waits for this one's frames)
 			if (!CvPlayerAI::getPlayerNonInl(game.getActivePlayer()).isTurnActive() && game.getGameState() != GAMESTATE_OVER &&
-				!utility.diplomacy().active())
+				(!utility.diplomacy().active() || host::Net::get().active()))
 			{
 				// (a move shown: the next update a slice after the last, the window live meanwhile)
 				if (Clock::now() >= nextShownMoveUpdate)
@@ -2353,7 +2404,8 @@ namespace
 		const fs::path root = installedModsFolder();
 		for (const mods::ModEntry& e : mods::forThisPlatform(modList()))
 		{
-			const char* state = mods::isInstalled(e, root) ? "installed" : e.unpack == "zip" && e.sha256.empty() ? "zip" : "ready";
+			const mods::InstallState is = mods::installState(e, modList(), root);
+			const char* state = is == mods::InstallState::Current ? "installed" : is == mods::InstallState::Old ? "old" : e.unpack == "zip" && e.sha256.empty() ? "zip" : "ready";
 			// (where it comes from: the download's site, or the mods it is made of)
 			std::string from;
 			if (e.unpack == "combine")
@@ -2535,6 +2587,7 @@ namespace
 		host::Screens::setTextWidth([&window](const std::string& markup, int font) { return window.textWidth(markup, font); });
 		host::Screens::setTextHeight([&window](const std::string& markup, int width, int font) { return window.textHeight(markup, width, font); });
 		host::Screens::setTableRow([&window](const std::string& style) { return window.tableRow(style); });
+		host::Screens::setPanelLayout([&window](const std::string& style) { return window.panelLayout(style); });
 		window.setUiWheel([&screens](int x, int y, int delta) { return screens.wheel(x, y, delta); });
 		std::vector<std::pair<fs::path, std::string>> saveFolders;
 		if (const fs::path documents = documentsFolder(); !documents.empty())
@@ -2635,6 +2688,16 @@ namespace
 		return choice;
 	}
 
+	// The game font's icons, from the game core's groups: before anything in the window measures a text
+	// with one (BUG's scoreboard does as a game loads, for the widths of its columns).
+	void giveFontLayout(render::MapWindow& window)
+	{
+		std::vector<render::ButtonArt::FontGroup> groups;
+		for (const auto& [codes, rows] : host::fontSymbolGroups())
+			groups.push_back({ codes, rows });
+		window.setGameFontLayout(std::move(groups));
+	}
+
 	// The map in a window while the AI plays, or rendered into a file.
 	void runMapView(Options& opt, const AssetResolver& assets, host::GameSession& session, host::Utility& utility, render::MapWindow* menuWindow = nullptr)
 	{
@@ -2645,12 +2708,7 @@ namespace
 		// (the menu's window goes on with the game chosen there)
 		std::optional<render::MapWindow> ownWindow;
 		render::MapWindow& window = menuWindow ? *menuWindow : ownWindow.emplace(assets, opt.viewWidth, opt.viewHeight, offscreen);
-		{
-			std::vector<render::ButtonArt::FontGroup> groups;
-			for (const auto& [codes, rows] : host::fontSymbolGroups())
-				groups.push_back({ codes, rows });
-			window.setGameFontLayout(std::move(groups));
-		}
+		giveFontLayout(window);
 		host::MapCapture capture(assets);
 		const auto t0 = Clock::now();
 		const render::MapSnapshot& first = capture.capture();
@@ -2796,6 +2854,7 @@ int wmain(int argc, wchar_t** argv)
 				modDir = modDir->parent_path();
 			const bool installed = opt.mod->is_relative();
 			modFolder = installed ? opt.mod->lexically_normal().make_preferred().string() : "Mods\\" + modDir->filename().string();
+			std::replace(modFolder.begin(), modFolder.end(), '/', '\\'); // original saves use Windows separators
 			if (!modFolder.ends_with('\\'))
 				modFolder += '\\';
 			dllModFolder = installed ? modFolder : modDir->string() + '\\';
@@ -3013,7 +3072,7 @@ int wmain(int argc, wchar_t** argv)
 				if (played.menu)
 				{
 					if (!menuWindow)
-						menuWindow.emplace(assets, opt.viewWidth, opt.viewHeight, !opt.screenshot.empty());
+						giveFontLayout(menuWindow.emplace(assets, opt.viewWidth, opt.viewHeight, !opt.screenshot.empty()));
 					std::vector<std::string> maps;
 					std::set<std::string> seen;
 					for (const fs::path& dir : mapDirs)
@@ -3186,7 +3245,7 @@ int wmain(int argc, wchar_t** argv)
 					std::fflush(stdout);
 					// (the window up and live meanwhile, saying who has come; closing it gives up)
 					if (!menuWindow && played.view)
-						menuWindow.emplace(assets, opt.viewWidth, opt.viewHeight, !opt.screenshot.empty());
+						giveFontLayout(menuWindow.emplace(assets, opt.viewWidth, opt.viewHeight, !opt.screenshot.empty()));
 					net.acceptPlayers(int(humans.size()) - 1, [&](int joined) {
 						if (!menuWindow)
 							return true;
@@ -3232,7 +3291,7 @@ int wmain(int argc, wchar_t** argv)
 				{
 					// (the window stays for the games after this one)
 					if (!menuWindow)
-						menuWindow.emplace(assets, opt.viewWidth, opt.viewHeight, !opt.screenshot.empty());
+						giveFontLayout(menuWindow.emplace(assets, opt.viewWidth, opt.viewHeight, !opt.screenshot.empty()));
 					runMapView(played, assets, session, utility, &*menuWindow);
 				}
 				if (!g_next)

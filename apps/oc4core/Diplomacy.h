@@ -57,7 +57,7 @@ namespace oc4::host
 		void ask(CvDiploParameters* params, PlayerTypes player);
 		// The next talk waiting for the active player, when nothing is up; true if one began
 		// (its comment and arguments are then the script's to answer: comment(), commentArgs()).
-		bool next(bool popupUp);
+		bool next(bool busy);
 		bool active() const { return m_params != nullptr; }
 	private:
 		std::vector<std::pair<CvDiploParameters*, PlayerTypes>> m_asked;
