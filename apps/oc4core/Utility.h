@@ -395,6 +395,9 @@ namespace oc4::host
 		void chooseEdgeScroll(bool on) { m_edgeScroll.choose(on); }
 		// After the active player's unit attacks, the camera and the selection stay on it until the
 		// player clicks or types (OpenCiv4's option, off: the original selects the next unit).
+		// The left mouse button alone drags the map (an option, off: the original's needs both buttons).
+		bool leftDragPan() const { return m_leftDragPan; }
+		void setLeftDragPan(bool on) { m_leftDragPan = on; }
 		bool keepAttacker() const { return m_keepAttacker; }
 		void setKeepAttacker(bool on) { m_keepAttacker = on; }
 		void resetGraphicOptions()
@@ -602,6 +605,7 @@ namespace oc4::host
 #endif
 		render::EdgeScrollOption m_edgeScroll;
 		bool m_keepAttacker = false;
+		bool m_leftDragPan = false;
 		std::array<std::atomic<int8_t>, 64> m_graphicOptions{}; // 0 the XML's default, 1 off, 2 on (set by the window's thread, read by the game's)
 		AudioScripts m_audio{ m_assets };
 		Sounds m_sounds{ m_assets, m_audio };
