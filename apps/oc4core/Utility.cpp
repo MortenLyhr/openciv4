@@ -307,6 +307,21 @@ namespace oc4::host
 		m_messages.push_back(pData);
 	}
 
+	// The language of the texts (CyGame.setCurrentLanguage: the options' list, or a script). As in
+	// the original the texts change at once: the game core reads them again and forgets the names
+	// its infos keep. Before the texts are first read (the profile's, at the start) it is only kept.
+	void Utility::setCurrentLanguage(int iNewLanguage)
+	{
+		if (iNewLanguage == m_language)
+			return;
+		m_language = iNewLanguage;
+		if (m_text.size() == 0)
+			return;
+		GAMETEXT.Reset();
+		GC.infosReset();
+		m_interface.makeInterfaceDirty();
+	}
+
 	char* Utility::md5String(char* szString)
 	{
 		m_md5 = szString ? md5Hex(szString, std::strlen(szString)) : std::string();

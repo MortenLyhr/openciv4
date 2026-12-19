@@ -3,6 +3,7 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include FT_ADVANCES_H
+#include FT_MODULE_H
 #include FT_OUTLINE_H
 #include FT_SYNTHESIS_H
 #include FT_TRUETYPE_TABLES_H
@@ -10,6 +11,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstring>
 #include <cstdlib>
 #include <cwctype>
@@ -220,6 +222,15 @@ namespace oc4::render
 			std::vector<int> fallbacks;
 			bool fallbacksMade = false;
 			float sizeSet = 0;
+			std::unordered_map<uint32_t, int> pixelAdvances; // (by size and glyph)
+
+			void setSize(float size)
+			{
+				if (sizeSet == size)
+					return;
+				FT_Set_Char_Size(face, 0, FT_F26Dot6(size * 64 + 0.5f), 72, 72);
+				sizeSet = size;
+			}
 		};
 		std::vector<Face> faces;
 		std::map<std::tuple<std::wstring, bool, bool>, int> byName;
@@ -252,6 +263,14 @@ namespace oc4::render
 				{
 					if (FT_New_Face(library, it->path().string().c_str(), i, &f) != 0)
 						continue;
+					// (Sylfaen in its regular style only, as Windows has it: the game's folder holds a bold and an
+					// italic of its own too, sylfaenb.ttf and sylfaeni.ttf, and the original does not draw with
+					// them: its bold text has the regular's widths and 1 px, CyInterface.determineWidth in Wine)
+					if (f->family_name && (f->style_flags & (FT_STYLE_FLAG_BOLD | FT_STYLE_FLAG_ITALIC)) && lower(widenAscii(f->family_name)) == L"sylfaen")
+					{
+						FT_Done_Face(f);
+						continue;
+					}
 					if (f->family_name)
 						files.emplace(lower(widenAscii(f->family_name)),
 							File{ it->path(), i, (f->style_flags & FT_STYLE_FLAG_BOLD) != 0, (f->style_flags & FT_STYLE_FLAG_ITALIC) != 0 });
@@ -332,17 +351,15 @@ namespace oc4::render
 			const FT_UInt index = FT_Get_Char_Index(f.face, FT_ULong(c));
 			if (index == 0)
 				return false;
-			g = { face, uint16_t(index), advance(f, index, c) };
+			g = { face, uint16_t(index), advance(f, index), f.emboldened };
 			return true;
 		}
 
-		float advance(const Face& f, FT_UInt index, char32_t c)
+		float advance(const Face& f, FT_UInt index)
 		{
 			FT_Fixed a = 0;
 			FT_Get_Advance(f.face, index, FT_LOAD_NO_SCALE, &a);
-			// (as DirectWrite simulates bold: each glyph but the blank ones an em / 50 wider)
-			const bool blank = c == U' ' || c == 0xA0 || c == 0x3000 || c == U'\t';
-			return float(a) / f.unitsPerEm + (f.emboldened && !blank ? 0.02f : 0.0f);
+			return float(a) / f.unitsPerEm;
 		}
 	};
 
@@ -350,6 +367,9 @@ namespace oc4::render
 	{
 		if (FT_Init_FreeType(&m->library) != 0)
 			throw std::runtime_error("FreeType is unavailable");
+		// (a TrueType font's instructions obeyed across too, as GDI does, not only down: rasterize, pixelAdvance)
+		FT_UInt version = 35;
+		FT_Property_Set(m->library, "truetype", "interpreter-version", &version);
 	}
 
 	Fonts::~Fonts()
@@ -402,9 +422,30 @@ namespace oc4::render
 				if ((found = m->find(f, c, g)))
 					break;
 			if (!found)
-				g = { face, 0, m->advance(m->faces[size_t(face)], 0, c) };
+				g = { face, 0, m->advance(m->faces[size_t(face)], 0), m->faces[size_t(face)].emboldened };
 		}
 		return m->faces[size_t(face)].glyphs[c] = g;
+	}
+
+	int Fonts::pixelAdvance(int face, uint16_t glyph, int pixels)
+	{
+		Impl::Face& f = m->faces[size_t(face)];
+		const uint32_t key = uint32_t(pixels) << 16 | glyph;
+		if (const auto it = f.pixelAdvances.find(key); it != f.pixelAdvances.end())
+			return it->second;
+		f.setSize(float(pixels));
+		// (hinted for black and white: FreeType then runs the instructions across as well as down, as GDI
+		// does. The same as GDI on Windows 11 for each of 504 characters of the game's Sylfaen at 8 to 40 px)
+		int width = 0;
+		if (FT_Load_Glyph(f.face, glyph, FT_LOAD_NO_BITMAP | FT_LOAD_TARGET_MONO) == 0)
+			width = int((f.face->glyph->advance.x + 32) >> 6);
+		else
+		{
+			FT_Fixed a = 0;
+			FT_Get_Advance(f.face, glyph, FT_LOAD_NO_SCALE, &a);
+			width = int(std::lround(float(a) / f.unitsPerEm * float(pixels)));
+		}
+		return f.pixelAdvances[key] = width;
 	}
 
 	float Fonts::kerning(int face, uint16_t left, uint16_t right)
@@ -438,15 +479,34 @@ namespace oc4::render
 		return f.pairs[key] = units / f.unitsPerEm;
 	}
 
-	Fonts::Bitmap Fonts::rasterize(int face, uint16_t glyph, float size, float subpixelX)
+	Fonts::Bitmap Fonts::rasterize(int face, uint16_t glyph, float size, float subpixelX, bool asOriginal)
 	{
 		Impl::Face& f = m->faces[size_t(face)];
 		Bitmap b;
-		if (f.sizeSet != size)
+		if (asOriginal && !f.oblique)
 		{
-			FT_Set_Char_Size(f.face, 0, FT_F26Dot6(size * 64 + 0.5f), 72, 72);
-			f.sizeSet = size;
+			f.setSize(std::round(size));
+			FT_GlyphSlot slot = f.face->glyph;
+			if (FT_Load_Glyph(f.face, glyph, FT_LOAD_NO_BITMAP | FT_LOAD_TARGET_NORMAL) != 0 || slot->format != FT_GLYPH_FORMAT_OUTLINE)
+				return b;
+			// (four times as large in black and white: 98.4% of the pixels of 1134 letters of Sylfaen, at 12
+			// to 24 px, have the step GDI gives them on Windows 11)
+			const FT_Matrix four{ 4 << 16, 0, 0, 4 << 16 };
+			FT_Outline_Transform(&slot->outline, &four);
+			slot->outline.flags = (slot->outline.flags & ~FT_OUTLINE_IGNORE_DROPOUTS) | FT_OUTLINE_HIGH_PRECISION;
+			if (FT_Render_Glyph(slot, FT_RENDER_MODE_MONO) != 0 || slot->bitmap.width == 0 || slot->bitmap.rows == 0)
+				return b;
+			const int x0 = slot->bitmap_left, y0 = -slot->bitmap_top, x1 = x0 + int(slot->bitmap.width), y1 = y0 + int(slot->bitmap.rows);
+			Samples s{ x0 >> 2, y0 >> 2 }; // (rounded down)
+			s.width = ((x1 + 3) >> 2) - s.left, s.height = ((y1 + 3) >> 2) - s.top;
+			s.counts.resize(size_t(s.width) * size_t(s.height));
+			for (int y = y0; y < y1; ++y)
+				for (int x = x0; x < x1; ++x)
+					if (slot->bitmap.buffer[(y - y0) * slot->bitmap.pitch + (x - x0) / 8] >> (7 - (x - x0) % 8) & 1)
+						++s.counts[size_t((y >> 2) - s.top) * size_t(s.width) + size_t((x >> 2) - s.left)];
+			return smoothed(s, f.emboldened);
 		}
+		f.setSize(size);
 		if (FT_Load_Glyph(f.face, glyph, FT_LOAD_NO_BITMAP | FT_LOAD_TARGET_LIGHT) != 0)
 			return b;
 		FT_GlyphSlot slot = f.face->glyph;

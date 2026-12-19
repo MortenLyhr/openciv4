@@ -15,9 +15,16 @@ namespace oc4::mods
 		uint16_t u16(const uint8_t* p) { return uint16_t(p[0] | p[1] << 8); }
 		uint32_t u32(const uint8_t* p) { return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24; }
 
+		// (UTF-8: path.string() throws on Windows for a name the ANSI code page does not have)
+		std::string text(const fs::path& p)
+		{
+			const std::u8string s = p.u8string();
+			return std::string(s.begin(), s.end());
+		}
+
 		[[noreturn]] void bad(const fs::path& file, const std::string& why)
 		{
-			throw std::runtime_error(file.filename().string() + ": " + why);
+			throw std::runtime_error(text(file.filename()) + ": " + why);
 		}
 	}
 
@@ -160,7 +167,7 @@ namespace oc4::mods
 			std::ofstream out(target, std::ios::binary | std::ios::trunc);
 			out.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
 			if (!out)
-				throw std::runtime_error("cannot write " + target.string());
+				throw std::runtime_error("cannot write " + text(target));
 			written.push_back(target);
 		}
 		return written;

@@ -6,6 +6,7 @@
 // the game's theme has their styles; one it does not know has a plain look of its own.
 
 #include "render/ButtonArt.h"
+#include "render/Controls.h"
 #include "render/KeyNav.h"
 #include "render/MapWindow.h"
 #include "render/Overlay.h"
@@ -77,8 +78,9 @@ namespace oc4::render
 
 		// framed: the help area has art of its own (the city screen's), in the theme's tooltip;
 		// else the main interface's see-through box (PANEL_STYLE_HUD_HELP).
-		// fit: as wide as its text, up to width (a tooltip at the widget, the World Builder's).
-		void setHelp(const std::string& text, float x, float y, float width, bool expandRight, bool expandDown, bool framed = false, bool fit = false, bool floating = false);
+		// fit: as wide as its text, up to width: 1 a tooltip at the widget (the World Builder's
+		// buttons), 2 one under the mouse, in the theme's normal letters; it stays where it came up.
+		void setHelp(const std::string& text, float x, float y, float width, bool expandRight, bool expandDown, bool framed = false, int fit = 0, bool floating = false);
 		// The size of a widget's font (FontTypes) as the screens draw it.
 		float textSize(int font) const { return fontSize(font); }
 		// The plot's help where the screens show theirs, in the same box (the game's look).
@@ -98,6 +100,7 @@ namespace oc4::render
 		{
 			bool down = true; // (up and down; else across)
 			float a0 = 0, t0 = 0, t1 = 0, a1 = 0, g0 = 0, g1 = 0;
+			float r0 = 0, r1 = 0; // (where its grip can go: a little into the arrows)
 		};
 		static BarParts barParts(const Item& it);
 		BarPart barPartAt(const Item& it, int x, int y) const;
@@ -117,20 +120,22 @@ namespace oc4::render
 
 		ButtonArt& m_art;
 		Theme& m_theme;
-		std::map<std::string, Theme::Skin, std::less<>> m_namedSkins; // panels styled "@style|property": that skin of the theme
+		std::map<std::string, std::array<Theme::Skin, 2>, std::less<>> m_namedSkins; // panels and buttons styled "@style|property|property under the mouse": those skins of the theme
 		bool m_fontsRead = false;
 		Theme::Skin m_tooltip; // the theme's (the framed help's box)
 		Theme::Skin m_hudHelp; // the main interface's help box (PANEL_STYLE_HUD_HELP: see-through)
 		// A multi list's button (the unit's actions, the city's builds): the theme's MultiList_Item
 		// skins over its picture: its ring (HUDBorder), the glow under the mouse (added), its fill
 		// when pressed, darker when disabled, and the glow round a pulsing one.
+		Theme::Skin m_listThinBorder; // round the World Builder palettes' pictures
 		Theme::Skin m_listBorder, m_listBorderGlow, m_listFill, m_listFillGlow, m_listDisable;
+		Theme::Skin m_treeBox[2]; // a tree's box before a group, closed and open
 		Theme::Skin m_listPress, m_pulseInside, m_pulseDeep, m_pulseLight, m_pulseHalo;
 		void drawListButton(Overlay& o, const Item& it, bool hot, bool pressed, double clock);
 		// The theme's pull down (GFC_Control_StandardComboBox_Style): its box and its button, plain
 		// and under the mouse; its open list's box, frame and chosen item.
-		std::array<Theme::Skin, 2> m_comboBox, m_comboButton;
-		Theme::Skin m_dropInner, m_dropBorder, m_dropSelect;
+		ComboLook m_combo;
+		EditLook m_edit;
 		// The theme's scroll bars (GFC_Control_StandardScroll_Style): the shaft, up and down and
 		// across, and the grip, plain and under the mouse.
 		// The theme's sliders (GFC_Control_StandardSlider_Style), up and down [0] and across [1]:
@@ -140,14 +145,15 @@ namespace oc4::render
 		std::array<std::array<Theme::Skin, 4>, 2> m_sliderGrip;
 		// Its arrows (up, down, left, right) plain, under the mouse and pressed. The open pull
 		// down's list has the combo box's own (SF_CtrlTheme_Civ4_Control_ComboBox_Standard_Scroll_Style):
-		// look 1. Shaft: plain and pressed, up and across; grip: plain, under the mouse and pressed.
+		// look 1; a tool window's list the narrow one (SF_CtrlTheme_Civ4_Control_AltTable_Standard_
+		// Scroll_Style): look 2. Shaft: plain and pressed, up and across; grip: plain, under the mouse and pressed.
 		struct BarLook
 		{
 			std::array<std::array<Theme::Skin, 2>, 2> shaft;
 			std::array<std::array<Theme::Skin, 3>, 2> grip;
 			std::array<std::array<Theme::Skin, 3>, 4> arrow;
 		};
-		std::array<BarLook, 2> m_bar;
+		std::array<BarLook, 4> m_bar; // (the standard one, a pull down list's, the narrow one, a standard table's)
 		BarPart m_barPart = BarPart::None;
 		float m_barGrab = 0; // (where along the grip it was taken)
 		std::optional<MapWindow::UiClick> m_barClick;
@@ -163,11 +169,15 @@ namespace oc4::render
 		bool m_pressedRight = false;
 		std::wstring m_help;
 		float m_helpX = 0, m_helpY = 0, m_helpWidth = 350;
-		bool m_helpRight = true, m_helpDown = false, m_helpFramed = false, m_helpFit = false;
+		bool m_helpRight = true, m_helpDown = false, m_helpFramed = false;
+		int m_helpFit = 0;
 		bool m_helpFloating = false; // (the help area floats: the help goes beside the widget under the mouse)
 		// A help in the help area: its box, then its text.
 		void drawHelp(Overlay& o, const std::wstring& text);
-		std::wstring m_besideFor; // (the help m_besideWidth was measured for)
+		// How wide a help beside a widget is: its widest line.
+		float besideWidth(Overlay& o, const std::wstring& text, float size, float wrap = 240);
+		std::wstring m_besideFor; // (the help m_besideWidth was measured for, its letters and where it wraps)
+		float m_besideSize = 0, m_besideWrap = 0;
 		float m_besideWidth = 0;
 	};
 }

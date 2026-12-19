@@ -35,6 +35,8 @@ _citySelection = [()]   # the cities a table's rows selected last
 _drop = [None, 0]       # the pull down whose list is open (file id, name), and how far that list is scrolled
 _areas = []             # what scrolls under the mouse, back to front: (x0, y0, x1, y1, file id, name, step, down, sideways)
 _bars = {}              # the scroll bars: (file id, name, part) -> (x0, y0, x1, y1, a line's step)
+_windows = {}           # the windows that can be dragged: (file id, key) -> [rectangle, smallest size, what to call]
+_dragged = [None]       # (the drag under way: rectangle at its start, where it was pressed)
 _sliders = {}           # the sliders: (file id, name) -> (x0, y0, x1, y1)
 _dropRects = {}         # where each pull down is: (file id, name) -> (x0, y0, x1, y1)
 _editFocus = [None]     # the edit box typed into: (file id, name), or None
@@ -78,6 +80,8 @@ def _log(what):
 		oc4host.unimplemented(what)
 
 
+_links = __import__('re').compile(r'(?i)</?link[^>]*>')
+
 def _text(value):
 	if value is None:
 		return u''
@@ -115,20 +119,23 @@ def _int(value, default=-1):
 
 
 class _Widget(object):
-	__slots__ = ('name', 'kind', 'parent', 'mode', 'x', 'y', 'z', 'w', 'h', 'style', 'pstyle', 'text', 'help', 'tex', 'tex2',
+	__slots__ = ('name', 'freshRow', 'reveal', 'kind', 'parent', 'mode', 'x', 'y', 'z', 'w', 'h', 'style', 'pstyle', 'text', 'help', 'tex', 'tex2',
 		'wt', 'd1', 'd2', 'opt', 'flags', 'font', 'shown', 'enabled', 'state', 'hittest', 'seq',
 		'vertical', 'scroll', 'clipRect', 'children', 'sideways',
 		'bars', 'lists', 'columns', 'rows', 'headers', 'iconw', 'iconh', 'items', 'selected', 'color', 'size', 'defw', 'defh', 'points',
 		'offset', 'extent', 'picked', 'hoffset', 'hextent', 'cells', 'sort', 'inset', 'maxChars',
 		'allowed', 'minimum', 'maximum', 'value', 'upright', 'fill', 'grow', 'grid', 'helpWidget',
-		'selectable', 'rowHeight', 'hoverLight', 'wrap')
+		'selectable', 'rowHeight', 'hoverLight', 'wrap', 'below', 'bar', 'own', 'view', 'tree')
 
 	def __init__(self, name, kind):
 		self.name = name
 		self.kind = kind
 		self.hoverLight = False # (lit under the mouse, the World Builder palette's pictures)
+		self.view = False      # scroll panels: what they hold seen inside their margin (addScrollPanel)
+		self.own = False        # (one of the host's own windows' panels: drawn exactly where it is put)
 		self.parent = None
 		self.mode = 'abs'      # abs / rel (to the parent) / flow (in the parent's layout)
+		self.tree = None       # a table's rows' own (height, indent, a group's box open or not), the trade table's
 		self.wrap = False      # a list box's long lines wrapped, each row as tall as its text (the host's own: oc4turnlog)
 		self.rowHeight = 0     # a list box's rows, 0 for the usual
 		self.x = self.y = self.w = self.h = 0
@@ -159,6 +166,8 @@ class _Widget(object):
 		self.lists = None      # multi lists: [[(texture, wt, d1, d2, option, disabledTexture), ...], ...]
 		self.columns = None    # tables: [[header, width, right], ...]
 		self.grid = False      # ... drawn with the theme's grid (bDrawGrid)
+		self.reveal = False
+		self.freshRow = False  # a table nothing was appended to yet: its first row is there
 		self.rows = None       # tables: [{column: (text, icon, wt, d1, d2, justify)}, ...]
 		self.headers = True
 		self.iconw = self.iconh = 0
@@ -175,8 +184,10 @@ class _Widget(object):
 		self.points = None     # lines
 		self.cells = None      # tables: {(row, column): the name of the control attached there}
 		self.sort = None       # tables that sort: (column, descending) the rows are shown by, or (-1, False)
-		self.selectable = False  # tables: enableSelect(True): with no row selected, the first shown has the selected look
+		self.selectable = None   # enableSelect: a table's True, with no row selected the first shown has the selected look; a list box's False, none has it
 		self.inset = 0         # scroll panels (addScrollPanel): where what is placed in them (attach...At) starts
+		self.below = 0         # scroll panels: room under what they hold, when it overflows, no part of their page to the scroll bar
+		self.bar = ''          # scroll panels: their scroll bar's look ('__narrow': a tool window's)
 		self.grow = 0          # panels in a vertical panel's flow: higher by this, their share of its free height
 
 
@@ -194,6 +205,7 @@ class _Screen(object):
 		self.helpText = u''
 		self.minimap = None
 		self.mm = None         # its own minimap's layers (not the main interface's): see _Minimap
+		self.covered = 0       # the place of the last widget made that is not a label (toTop)
 		self.mmSeq = 0         # its own minimap's place among its widgets (initMinimap, bringMinimapToFront)
 		self.hideLists = {}
 		self.endTurn = None    # (text, shown)
@@ -209,41 +221,41 @@ class _Screen(object):
 			# headings, the foreign advisor's leader buttons)
 			self.seq += 1
 			name = '\x01%d' % self.seq
-		old = self.widgets.get(name)
-		place = None
-		if old is not None:
-			# (made again under its name: it keeps its place among the others, before and after
-			# it, as the engine changes a widget it has; the tech screen's title, a label kept
-			# as it is, stays over its top bar, a panel made again)
-			siblings = self.widgets[old.parent].children if old.parent in self.widgets else self.order
-			place = (old.seq, old.parent, siblings.index(name) if name in siblings else None)
-			self.remove(name)
+		# (made again under its name it comes after all the others, over them, and last in its panel, as
+		# one made for the first time: seen in Wine for fourteen kinds of widget and for those
+		# attached in a panel, testgames/shots/adv-select)
+		self.remove(name)
 		w = _Widget(name, kind)
-		if place is None:
-			self.seq += 1
-			w.seq = self.seq
-		else:
-			w.seq = place[0]
+		self.seq += 1
+		w.seq = self.seq
+		if kind not in ('label', 'text'):
+			self.covered = self.seq
 		parent = _str(parent) if parent else None
 		if parent in (None, '', 'Background') or parent not in self.widgets:
 			w.parent = None
-			if place is not None and place[1] is None and place[2] is not None:
-				self.order.insert(place[2], name)
-			else:
-				self.order.append(name)
+			self.order.append(name)
 			if mode == 'flow':
 				mode = 'abs'
 		else:
 			w.parent = parent
-			children = self.widgets[parent].children
-			if place is not None and place[1] == parent and place[2] is not None:
-				children.insert(place[2], name)
-			else:
-				children.append(name)
+			self.widgets[parent].children.append(name)
 		w.mode = mode
 		self.widgets[name] = w
 		_changed()
 		return w
+
+	def toTop(self, w):
+		"""A label set again comes over the others too; moved only when something else than a label
+		was made since, as the main interface sets its labels again all the time."""
+		if w.seq > self.covered:
+			return
+		among = self.widgets[w.parent].children if w.parent in self.widgets else self.order
+		if w.name in among:
+			among.remove(w.name)
+			among.append(w.name)
+		self.seq += 1
+		w.seq = self.seq
+		_changed()
 
 	def remove(self, name):
 		w = self.widgets.pop(name, None)
@@ -660,6 +672,11 @@ class CyGInterfaceScreen(object):
 		# leader list shows no sideways scroll bar though its icons reach past the rows' right edge)
 		w.sideways = not w.vertical
 
+	def addOwnPanel(self, szName, *args):
+		"""addPanel for the host's own windows, placed where their boxes are seen in the original."""
+		self.addPanel(szName, *args)
+		self._s.get(szName).own = True
+
 	def addScrollPanel(self, szName, title, iX, iY, iWidth, iHeight, eStyle):
 		w = self._s.add(szName, 'panel')
 		w.text, w.scroll = _text(title), True
@@ -671,6 +688,7 @@ class CyGInterfaceScreen(object):
 		# WorldBuilder's load/save buttons, at 0 in their panel at 70, line up with its landmark and
 		# erase buttons at 8 and 43; the city screen's resource names fit their columns)
 		w.inset = 8
+		w.view = True
 
 	def attachPanel(self, szAttachTo, szName, title, helpText, bVerticalLayout, bScrollable, eStyle):
 		w = self._s.add(szName, 'panel', szAttachTo, 'flow')
@@ -740,9 +758,11 @@ class CyGInterfaceScreen(object):
 		size = {0: 46, 1: 32, 2: 24, 3: 16}.get(_int(eSize, 1), 32)
 		w = self._image('imagebutton', szName, szAttachTo, szTexture, 0, 0, size, size, eWidgetType, iData1, iData2, 'flow')
 		w.opt = bool(bOption)
-		# (BUTTON_SIZE_CUSTOM: as high as the row it is in, square; the foreign advisor's ACTIVE tab
-		# leaders, 58 in a row of 66)
-		w.size = -1 if _int(eSize, 1) == 4 else 0
+		# (BUTTON_SIZE_CUSTOM: its picture's own size, 64 for every button's the scripts give it,
+		# no higher than its row: the foreign advisor's leaders and the Civilopedia's, seen in Wine)
+		w.size = 0
+		if _int(eSize, 1) == 4:
+			w.size, w.w, w.h = -1, 64, 64
 
 	def setButtonGFC(self, szName, szText, szTexture, iX, iY, iWidth, iHeight, eWidgetType=-1, iData1=-1, iData2=-1, eStyle=0):
 		w = self._image('button', szName, None, szTexture, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, 'abs')
@@ -804,15 +824,21 @@ class CyGInterfaceScreen(object):
 		w.text = u'%g %g %g %d|%s' % (float(fXRot), float(fZRot), float(fScale), 1 if bAnimate else 0, _str(button))
 		return w
 
-	def _unitArt(self, iUnit, pUnit=None):
+	def _unitArt(self, iUnit, pUnit=None, iPlayer=-1):
+		# A unit's art is its owner's era and art style; a unit type with no unit (the
+		# Civilopedia) takes the active player's: seen on Windows, the Civilopedia's workboat is
+		# the modern boat for a player in the Industrial era (CvUnitInfo::getArtInfo: late art past
+		# half the eras) and the warrior Rome's Greco-Roman one.
 		gc = _cpe.CyGlobalContext()
 		info = gc.getUnitInfo(iUnit)
 		era, style = -1, -1
 		try:
 			if pUnit is not None:
-				owner = gc.getPlayer(pUnit.getOwner())
+				iPlayer = pUnit.getOwner()
+			if _int(iPlayer, -1) >= 0:
+				owner = gc.getPlayer(_int(iPlayer))
 				era = owner.getCurrentEra()
-				style = gc.getCivilizationInfo(owner.getCivilizationType()).getUnitArtStyleType()
+				style = oc4host.unit_art_style(owner.getCivilizationType())
 		except Exception:
 			pass
 		try:
@@ -824,7 +850,12 @@ class CyGInterfaceScreen(object):
 		if _int(iUnit) < 0:
 			return self._graphic(szName, None, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, '')
 		button = _cpe.CyGlobalContext().getUnitInfo(_int(iUnit)).getButton()
-		self._model(szName, self._unitArt(_int(iUnit)), button, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate)
+		owner = -1
+		try:
+			owner = _cpe.CyGame().getActivePlayer()
+		except Exception:
+			pass
+		self._model(szName, self._unitArt(_int(iUnit), None, owner), button, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate)
 
 	def addSpecificUnitGraphicGFC(self, szName, pUnit, iX, iY, iWidth, iHeight, eWidgetType=-1, iData1=-1, iData2=-1, fXRot=0, fZRot=0, fScale=1, bAnimate=True):
 		button, art = '', None
@@ -929,6 +960,8 @@ class CyGInterfaceScreen(object):
 	def _label(self, kind, szName, szAttachTo, szText, uiFlags, fX, fY, fZ, eFont, eType, iData1, iData2, mode):
 		w = self._s.get(szName)
 		text, flags, font = _text(szText), _int(uiFlags, _FONT_LEFT), _int(eFont, 1)
+		if kind == 'label':
+			font = 1 # (in the theme's size 2 whatever font it names: each of the five tried in Wine)
 		if w is not None and w.kind == kind and (w.parent or None) == (_str(szAttachTo) if szAttachTo and _str(szAttachTo) in self._s.widgets else None):
 			# (the same label again, as updates do every frame: only what changed)
 			new = (text, flags, int(fX), int(fY), float(fZ), font, _int(eType), _int(iData1), _int(iData2))
@@ -936,6 +969,7 @@ class CyGInterfaceScreen(object):
 				w.text, w.flags, w.x, w.y, w.z, w.font, w.wt, w.d1, w.d2 = new
 				_changed()
 			w.mode = mode if w.parent else 'abs'
+			self._s.toTop(w)
 			# (set again it is shown again: the interface hides its labels, then sets the ones it wants)
 			if not w.shown:
 				w.shown = True
@@ -957,6 +991,11 @@ class CyGInterfaceScreen(object):
 		self._label('text', szName, szAttachTo, szText, uiFlags, fX, fY, fZ, eFont, eType, iData1, iData2, 'abs')
 
 	def setTextAt(self, szName, szAttachTo, szText, uiFlags, fX, fY, fZ, eFont=1, eType=-1, iData1=-1, iData2=-1):
+		# (in the theme's size 2 where its text names none, whatever font the call names: the foreign
+		# advisor's GLANCE, its "None", seen in Wine)
+		szText = _text(szText)
+		if not szText.lstrip().lower().startswith(u'<font='):
+			szText = u'<font=2>' + szText + u'</font>'
 		self._label('text', szName, szAttachTo, szText, uiFlags, fX, fY, fZ, eFont, eType, iData1, iData2, 'rel')
 
 	def setHelpLabel(self, szName, szAttachTo, szText, uiFlags, fX, fY, fZ, eFont, szHelpText):
@@ -984,12 +1023,12 @@ class CyGInterfaceScreen(object):
 	# is 16 px in the original.
 	def addMultilineText(self, szName, szText, iX, iY, iWidth, iHeight, eType=-1, iData1=-1, iData2=-1, iJustify=_FONT_LEFT):
 		w = self._s.add(szName, 'multiline')
-		w.text, w.x, w.y, w.w, w.h = _linksUnderlined(_text(szText)), int(iX), int(iY), int(iWidth), int(iHeight)
+		w.text, w.x, w.y, w.w, w.h = _text(szText), int(iX), int(iY), int(iWidth), int(iHeight)
 		w.wt, w.d1, w.d2, w.flags, w.font = _int(eType), _int(iData1), _int(iData2), _int(iJustify, _FONT_LEFT), 3
 
 	def attachMultilineText(self, szAttachTo, szName, szText, eType=-1, iData1=-1, iData2=-1, iJustify=_FONT_LEFT):
 		w = self._s.add(szName, 'multiline', szAttachTo, 'flow')
-		w.text, w.wt, w.d1, w.d2, w.flags, w.font = _linksUnderlined(_text(szText)), _int(eType), _int(iData1), _int(iData2), _int(iJustify, _FONT_LEFT), 3
+		w.text, w.wt, w.d1, w.d2, w.flags, w.font = _text(szText), _int(eType), _int(iData1), _int(iData2), _int(iJustify, _FONT_LEFT), 3
 
 	# The engine's own: the end of turn message ("EndTurnText") and the end turn button
 	# ("EndTurnButton", its state "Red" or "Green").
@@ -1026,13 +1065,13 @@ class CyGInterfaceScreen(object):
 	def addStackedBarGFC(self, szName, iX, iY, iWidth, iHeight, iNumBars, eWidgetType=-1, iData1=-1, iData2=-1):
 		w = self._s.add(szName, 'bar')
 		w.x, w.y, w.w, w.h = int(iX), int(iY), int(iWidth), int(iHeight)
-		w.bars = [[0.0, (0.5, 0.5, 0.5, 1.0)] for _ in range(max(1, int(iNumBars)))]
+		w.bars = [[0.0, _NO_COLOUR] for _ in range(max(1, int(iNumBars)))]
 		w.wt, w.d1, w.d2 = _int(eWidgetType), _int(iData1), _int(iData2)
 
 	def addStackedBarGFCAt(self, szName, szAttachTo, iX, iY, iWidth, iHeight, iNumBars, eWidgetType=-1, iData1=-1, iData2=-1):
 		w = self._s.add(szName, 'bar', szAttachTo, 'rel')
 		w.x, w.y, w.w, w.h = int(iX), int(iY), int(iWidth), int(iHeight)
-		w.bars = [[0.0, (0.5, 0.5, 0.5, 1.0)] for _ in range(max(1, int(iNumBars)))]
+		w.bars = [[0.0, _NO_COLOUR] for _ in range(max(1, int(iNumBars)))]
 		w.wt, w.d1, w.d2 = _int(eWidgetType), _int(iData1), _int(iData2)
 
 	def _bar(self, szName, iBar):
@@ -1111,7 +1150,13 @@ class CyGInterfaceScreen(object):
 		except (AttributeError, IndexError, TypeError):
 			pass
 
-	def selectMultiList(self, szName, iListID): pass
+	def selectMultiList(self, szName, iListID):
+		"""The list is scrolled so that its part iListID comes first (the city screen's units,
+		buildings and wonders by its three tabs: seen in Wine, testgames/shots/adv-select)."""
+		w = self._s.get(szName)
+		if w is not None and w.lists is not None:
+			w.selected, w.reveal = int(iListID), True
+			_changed()
 
 	def enableMultiListPulse(self, szName, bEnable, listId, iIndexId):
 		"""The button glows on and off (the main interface's: the action recommended for the unit
@@ -1131,7 +1176,9 @@ class CyGInterfaceScreen(object):
 		w = self._s.add(szName, 'table')
 		w.x, w.y, w.w, w.h = int(iX), int(iY), int(iWidth), int(iHeight)
 		w.columns = [[u'', 0, False] for _ in range(max(1, int(numColumns)))]
-		w.rows = []
+		# (it starts with a row, which the first appendTableRow gives: the column titles of the foreign
+		# advisor's grids are written into it; printed from the original's Python)
+		w.rows, w.freshRow = [{}], True
 		w.headers, w.iconw, w.iconh, w.pstyle = bool(bIncludeHeaders), int(iconWidth), int(iconHeight), _style(_cpe.TableStyles, style)
 		w.grid = bool(bDrawGrid)
 
@@ -1146,6 +1193,7 @@ class CyGInterfaceScreen(object):
 		self._s.order.remove(w.name)
 		v = self._s.add(szName, 'table', szAttachTo, 'flow')
 		v.columns, v.rows, v.headers, v.iconw, v.iconh, v.pstyle = w.columns, w.rows, w.headers, w.iconw, w.iconh, w.pstyle
+		v.freshRow = True
 
 	def setTableColumnHeader(self, szName, iColumn, header, iWidth):
 		w = self._s.get(szName)
@@ -1164,6 +1212,9 @@ class CyGInterfaceScreen(object):
 		w = self._s.get(szName)
 		if w is None or w.rows is None:
 			return 0
+		if w.freshRow and len(w.rows) == 1:
+			w.freshRow = False
+			return 0
 		w.rows.append({})
 		_changed()
 		return len(w.rows) - 1
@@ -1172,6 +1223,7 @@ class CyGInterfaceScreen(object):
 		w = self._s.get(szName)
 		if w is not None and w.rows is not None:
 			n = int(numRows)
+			w.freshRow = False
 			w.rows = w.rows[:n] + [{} for _ in range(max(0, n - len(w.rows)))]
 			_changed()
 
@@ -1190,6 +1242,10 @@ class CyGInterfaceScreen(object):
 		if w is None or w.rows is None or not 0 <= int(iRow) < len(w.rows):
 			return
 		w.rows[int(iRow)][int(iColumn)] = (_text(text), _str(szIcon), _int(eWidgetType), _int(iData1), _int(iData2), _int(iJustify, _FONT_LEFT))
+		# (a cell written into a sorted table: it is not sorted any more, its header's arrow gone, as
+		# in the original: its Domestic Advisor's rows are back in the cities' order after a build click)
+		if w.sort is not None and w.sort[0] >= 0:
+			w.sort = (-1, False)
 		_changed()
 
 	def setTableInt(self, szName, iColumn, iRow, text, szIcon='', eWidgetType=-1, iData1=-1, iData2=-1, iJustify=_FONT_LEFT):
@@ -1223,7 +1279,7 @@ class CyGInterfaceScreen(object):
 			_changed()
 	def enableSelect(self, szName, bSelect):
 		w = self._s.get(szName)
-		if w is not None and w.rows is not None and w.selectable != bool(bSelect):
+		if w is not None and w.selectable != bool(bSelect):
 			w.selectable = bool(bSelect)
 			_changed()
 	def enableGridlines(self, *args): pass
@@ -1236,6 +1292,7 @@ class CyGInterfaceScreen(object):
 			picked = set(w.picked)
 			if bSelected:
 				picked.add(int(iRow))
+				_set(w, 'selected', int(iRow)) # (the row a Shift click starts from: seen in Wine, the advisor drawn anew)
 			else:
 				picked.discard(int(iRow))
 			_set(w, 'picked', frozenset(picked))
@@ -1263,7 +1320,7 @@ class CyGInterfaceScreen(object):
 	def appendListBoxString(self, szAttachTo, item, eType=-1, iData1=-1, iData2=-1, iJustify=_FONT_LEFT):
 		w = self._s.get(szAttachTo)
 		if w is not None and w.items is not None:
-			w.items.append((_text(item), _int(eType), _int(iData1), _int(iData2), _int(iJustify, _FONT_LEFT)))
+			w.items.append((_links.sub(u'', _text(item)), _int(eType), _int(iData1), _int(iData2), _int(iJustify, _FONT_LEFT)))
 			_changed()
 
 	appendListBoxStringNoUpdate = appendListBoxString
@@ -1271,19 +1328,20 @@ class CyGInterfaceScreen(object):
 	def prependListBoxString(self, szAttachTo, item, eType=-1, iData1=-1, iData2=-1, iJustify=_FONT_LEFT):
 		w = self._s.get(szAttachTo)
 		if w is not None and w.items is not None:
-			w.items.insert(0, (_text(item), _int(eType), _int(iData1), _int(iData2), _int(iJustify, _FONT_LEFT)))
+			w.items.insert(0, (_links.sub(u'', _text(item)), _int(eType), _int(iData1), _int(iData2), _int(iJustify, _FONT_LEFT)))
 			_changed()
 
 	def setListBoxStringGFC(self, szName, iIndex, item, eType=-1, iData1=-1, iData2=-1, iJustify=_FONT_LEFT):
 		w = self._s.get(szName)
 		if w is not None and w.items is not None and 0 <= int(iIndex) < len(w.items):
-			w.items[int(iIndex)] = (_text(item), _int(eType), _int(iData1), _int(iData2), _int(iJustify, _FONT_LEFT))
+			w.items[int(iIndex)] = (_links.sub(u'', _text(item)), _int(eType), _int(iData1), _int(iData2), _int(iJustify, _FONT_LEFT))
 			_changed()
 
 	def setSelectedListBoxStringGFC(self, szName, iIndex):
 		w = self._s.get(szName)
 		if w is not None:
 			_set(w, 'selected', int(iIndex))
+			w.reveal = True
 
 	def clearListBoxGFC(self, szName):
 		w = self._s.get(szName)
@@ -1372,12 +1430,14 @@ class CyGInterfaceScreen(object):
 	# ---------------------------------------------------------------- lines
 
 	def addLineGFC(self, szDrawCtrlName, szName, iStartX, iStartY, iEndX, iEndY, eColor):
-		w = self._s.add(szName, 'line', szDrawCtrlName, 'rel')
+		# (a line's name is its draw control's own: the info screen removes its graph's lines by the
+		# names its legend's have too, and those stay in Wine)
+		w = self._s.add(_str(szDrawCtrlName) + '\x02' + _str(szName), 'line', szDrawCtrlName, 'rel')
 		w.points = (int(iStartX), int(iStartY), int(iEndX), int(iEndY))
 		w.color = _color(eColor, 1.0)
 
 	def removeLineGFC(self, szDrawCtrlName, szName):
-		self._s.remove(_str(szName))
+		self._s.remove(_str(szDrawCtrlName) + '\x02' + _str(szName))
 
 	# ---------------------------------------------------------------- the minimap
 
@@ -1467,9 +1527,10 @@ class CyGInterfaceScreen(object):
 
 	def updateAppropriateCitySelection(self, szName='', iNumRows=0, iColumn=1):
 		"""The interface's selected cities become the cities of the table's selected rows (a row's
-		city: its WIDGET_ZOOM_CITY cell, else the city named in that column)."""
+		city: its WIDGET_ZOOM_CITY cell, else the city named in that column), none with no row
+		selected (seen in Wine: the advisor opened, or its last row taken out with Ctrl)."""
 		w = self._s.get(szName)
-		if w is None or w.rows is None or not w.picked:
+		if w is None or w.rows is None:
 			return
 		game = _cpe.CyGame()
 		player = _cpe.CyGlobalContext().getPlayer(game.getActivePlayer())
@@ -1493,7 +1554,11 @@ class CyGInterfaceScreen(object):
 					(loop, it) = player.nextCity(it, False)
 			if city is not None and not city.isNone():
 				cities.append((city.getOwner(), city.getID()))
-		if not cities or tuple(cities) == _citySelection[0] and all(oc4host.ui_city_selected(o, i) for o, i in cities):
+		if not cities:
+			_citySelection[0] = ()
+			oc4host.ui_clear_cities()
+			return
+		if tuple(cities) == _citySelection[0] and all(oc4host.ui_city_selected(o, i) for o, i in cities):
 			return
 		_citySelection[0] = tuple(cities)
 		oc4host.ui_clear_cities()
@@ -1511,6 +1576,8 @@ def _color(eColor, fAlpha):
 
 # -------------------------------------------------------------------- the host's side
 
+_TEXT_ROOM = 2    # round a text one clicks (setText): GFC_Control_LabelButton_Style's Size_BorderMargin
+_NO_COLOUR = (0.0, 0.0, 0.0, 0.04) # (a stacked bar's part no colour was set for: hardly seen in Wine)
 _TEXT_HEIGHT = {0: 22, 1: 18, 2: 16, 3: 18, 4: 18}  # by FontTypes (TITLE, GAME, SMALL, MENU, MENU_HIGHLIGHT)
 
 
@@ -1541,10 +1608,13 @@ def version():
 _CELL_WRAP = 1 << 5 # (a cell's flag of the host's own: its text wrapped at its width, not cut)
 _LIST_ROW = 20   # a step of the wheel in what scrolls by pixels
 _LIST_GAP = 2    # between a multi list's buttons, across and down (the original's)
-_DROP_ROW = 22   # a row of a pull down's open list
+# A row of a pull down's open list, the room round its rows (ComboLook, src/render/Controls.h: the theme's
+# measures, as in Wine; the list 1 under the box), and what a row has beside its text.
+_DROP_ROW, _DROP_EDGE, _DROP_ROOM = 26, 6, 22
+_DROP_ROWS = 8    # its most rows: longer ones scroll (the original's: lists of 5, 8, 9, 12 and 30 opened there)
 _DROP_BAR = 18   # its scroll bar's width (the combo box's: a 7 wide rail in the middle)
 _heights = {}    # (text, width, font) -> how high it is
-_tableRows = {}  # a table style -> (least row height, room above, room below a cell's content, header height), the theme's
+_tableRows = {}  # a table style -> (least row height, room above, room below a cell's content, header height, its border's room: left, top, right, bottom), the theme's
 
 
 def _tableRow(style):
@@ -1553,7 +1623,7 @@ def _tableRow(style):
 		try:
 			row = tuple(oc4host.ui_table_row(style))
 		except Exception:
-			row = (24, 2, 2, 22)
+			row = (24, 2, 2, 22, 0, 0, 0, 0)
 		_tableRows[style] = row
 	return row
 
@@ -1574,6 +1644,23 @@ def _rowHeight(style, size, least=0):
 	return int(max(row[0], least, line + row[1] + row[2]))
 
 
+def _tableBorder(base, x, y, width, height, clip, style, w, out):
+	"""The line round a table or list box (the theme's outer border, none for the Empty styles);
+	returns the box inside it, where its headers and rows are."""
+	left, top, right, bottom = [int(v) for v in (_tableRow(style) + (0,) * 8)[4:8]]
+	if not (left or top or right or bottom) or width <= left + right:
+		return x, y, width, height
+	if height:
+		out.append((base + (-198,), 'row', x, y, x + width, y + height, clip, style, u'', '', '', 0, 8, False, True, 0, None, -1, -1, -1, False, w.z, w.seq))
+	return x + left, y + top, width - left - right, max(1, height - top - bottom) if height else 0
+
+
+def _tableShade(base, x, y, width, height, clip, style, w, out):
+	"""What the theme draws over the edges of a table's rows (its inner border: the shade under
+	its headers)."""
+	out.append((base + (-197,), 'row', x, y, x + width, y + height, clip, style, u'', '', '', 0, 16, False, True, 0, None, -1, -1, -1, False, w.z, w.seq))
+
+
 def _tableInner(base, x, y, width, height, clip, style, w, out):
 	"""A table's or list box's own background under its rows (the theme's Inner skin: the standard
 	table's blue gradient; none for the Empty styles)."""
@@ -1590,34 +1677,20 @@ def _origin(s):
 	return (max(0, min(x, _resolution[0] - w)), max(0, min(y, _resolution[1] - h)))
 
 
+def _screenClip(s):
+	"""What of a screen is seen: its window's (the victory screen's panel is 6 wider than that, and
+	ends at its edge in Wine); None: all."""
+	if s.dims is None or s.dims[2] <= 0 or s.dims[3] <= 0:
+		return None
+	x, y = _origin(s)
+	return (x, y, x + s.dims[2], y + s.dims[3])
+
+
 def _clipTo(clip, rect):
 	"""The part of a rectangle inside a clip (None: no clip)."""
 	if clip is not None:
 		rect = (max(rect[0], clip[0]), max(rect[1], clip[1]), min(rect[2], clip[2]), min(rect[3], clip[3]))
 	return (rect[0], rect[1], max(rect[0], rect[2]), max(rect[1], rect[3]))
-
-
-def _linksUnderlined(text):
-	"""A multiline text's links ([LINK=...] in the game's text) underlined as well as coloured,
-	as the original draws them there: seen in Wine, the tech window's Special Abilities
-	(CvTechSplashScreen, getTechHelp: "Enables Caste System", wine-films/fm-rl01-confucianism-hold36
-	at 4 s). A one-line text's are only coloured (the religion advisor's "Cannot Convert to
-	Buddhism", wine-religion/rel-founded-popup.png)."""
-	if u'<link=' not in text:
-		return text
-	out, at = [], 0
-	while True:
-		i = text.find(u'<link=', at)
-		close = text.find(u'>', i) if i >= 0 else -1
-		if close < 0:
-			break
-		end = text.find(u'</link>', close)
-		if end < 0:
-			break
-		out.append(text[at:close + 1] + u'<u>' + text[close + 1:end] + u'</u></link>')
-		at = end + 7
-	out.append(text[at:])
-	return u''.join(out)
 
 
 def _textHeight(text, width, font=1):
@@ -1636,6 +1709,44 @@ def _textHeight(text, width, font=1):
 
 
 _BAR = 16   # a scroll bar's width
+# (the narrow one's, SF_CtrlTheme_Civ4_Control_AltTable_Standard_Scroll_Style, is as wide, its pictures 5
+# in from each side: Indent in Civ4Theme_Custom.thm, and 5 to 11 from the edge in Wine's Civilopedia)
+
+# The scroll bars of the tables' styles (their HScroll and VScroll, Civ4Theme_Table.thm and
+# Civ4Theme_Custom.thm): the standard table's own, with square ends; the city screen's narrow one;
+# the others have the standard bar.
+_TABLE_BARS = {'': '__table', 'Table_StandardCiv_Style': '__table', 'TABLE_STYLE_STANDARD': '__table', 'TABLE_STYLE_CITY': '__narrow', 'Table_City_Style': '__narrow',
+	'Table_EmptyScroll_Style': '__narrow', 'Table_AltEmptyScroll_Style': '__narrow'}
+
+
+def _barOf(w):
+	"""A widget's scroll bar: its look, how wide it is, and how far in from its right edge."""
+	if w.bar:
+		return w.bar, _BAR, 0
+	if w.kind == 'multilist':
+		# (the city screen's production list, seen in Wine)
+		return '__narrow', _BAR, 0
+	if w.kind == 'multiline':
+		# (SF_CtrlTheme_Civ4_Control_Edit_StaticEdit_Style's, Civ4Theme_Custom.thm)
+		return '__narrow', _BAR, 0
+	if w.kind in ('table', 'listbox'):
+		look = _TABLE_BARS.get(w.style or w.pstyle, '')
+		return look, _BAR, 0
+	return '', _BAR, 0
+
+
+_MULTILIST_ROOM = 12   # beside a multi list's buttons, for its bar
+# A multiline text: the theme's static edit, its text 4 in from the sides and 1 from top and bottom
+# (Size_ViewMargin, Civ4Theme_Edit.thm).
+_EDIT_X, _EDIT_Y = 4, 1
+
+
+def _besideBar(w, box, right, high):
+	"""Where a table's or list box's rows show: not under its scroll bar, when it has one."""
+	if not high or w.extent <= high or box is None:
+		return box
+	look, wide, edge = _barOf(w)
+	return _clipTo(box, (box[0], box[1], right - wide - edge, box[3]))
 
 
 def _scrolls(w, x0, y0, x1, y1, fileId, step, out, sideways=False):
@@ -1649,17 +1760,18 @@ def _scrolls(w, x0, y0, x1, y1, fileId, step, out, sideways=False):
 		w.offset, w.hoffset = offset, hoffset
 		_changed()
 	down, across = w.extent > high > 0, sideways and w.hextent > wide > 0
+	look, bar, edge = _barOf(w)
 	if down or across:
 		_areas.append((x0, y0, x1, y1, fileId, w.name, step, down, across))
 	# (over what the widget holds: nearer than anything of its screen)
 	if down:
-		_bars[(fileId, w.name, -2)] = (x1 - _BAR, y0, x1, y1, step)
-		out.append(((fileId, w.name, -2), 'scrollbar', x1 - _BAR, y0, x1, y1, None, '', u'', '', '', 0, 0, False, True, 0, None, -1, -1, -1, False,
-			-1000.0, w.seq, float(offset) / w.extent, float(high) / w.extent))
+		_bars[(fileId, w.name, -2)] = (x1 - edge - bar, y0, x1 - edge, y1, step)
+		out.append(((fileId, w.name, -2), 'scrollbar', x1 - edge - bar, y0, x1 - edge, y1, None, look, u'', '', '', 0, 0, False, True, 0, None, -1, -1, -1, False,
+			-1000.0, w.seq, float(offset) / (w.extent - w.below), float(high - w.below) / (w.extent - w.below)))
 	if across:
-		right = x1 - (_BAR if down else 0)
-		_bars[(fileId, w.name, -3)] = (x0, y1 - _BAR, right, y1, step)
-		out.append(((fileId, w.name, -3), 'scrollbar', x0, y1 - _BAR, right, y1, None, '', u'', '', '', 0, 0, False, True, 0, None, -1, -1, -1, False,
+		right = x1 - (edge + bar if down else 0)
+		_bars[(fileId, w.name, -3)] = (x0, y1 - bar, right, y1, step)
+		out.append(((fileId, w.name, -3), 'scrollbar', x0, y1 - bar, right, y1, None, look, u'', '', '', 0, 0, False, True, 0, None, -1, -1, -1, False,
 			-1000.0, w.seq, float(hoffset) / w.hextent, float(wide) / w.hextent))
 
 
@@ -1668,11 +1780,16 @@ def _size(s, w):
 	if w.mode == 'full':
 		return _resolution[0], _resolution[1]
 	if w.kind in ('label', 'text'):
-		# (a text, setText, is in the theme's size 3 whatever font it names; a label in its own;
+		# (a text, setText, is in the theme's size 3 whatever font it names; a label in 2;
 		# one of spaces as wide as they are: the foreign advisor's "   " before a leader)
 		width = _textWidth(w.text, 3 if w.kind == 'text' else w.font)
 		if not width and w.text and not w.text.strip():
 			width = len(w.text) * _SPACE
+		if w.mode == 'flow':
+			# (its line, as high as its own letters: each size on one middle line in a row, Wine,
+			# testgames/shots/adv-select/at.py)
+			# (a symbol alone in a line as high as a letter's)
+			return max(w.w, width), _textHeight(w.text if len(w.text) > 1 else w.text + u'X', 4096, 3 if w.kind == 'text' else 1)
 		return max(w.w, width), _TEXT_HEIGHT.get(w.font, 18)
 	if w.kind == 'multiline':
 		# (one placed with a height, addMultilineText, is that high: a longer text scrolls in it)
@@ -1687,29 +1804,86 @@ def _size(s, w):
 		# (what flows in it: one under the other, or side by side in a horizontal one; what is
 		# placed in it, attachXAt, down to its lowest)
 		held = [cw for cw in [s.widgets.get(c) for c in w.children] if cw is not None and cw.shown]
-		heights = [_size(s, cw)[1] for cw in held if cw.mode == 'flow']
-		if [cw for cw in held if cw.kind == 'separator' and cw.mode == 'flow']:
-			# (a separator sets the height of the panel it is in: the espionage advisor's leader
-			# rows, a separator 30 long and the leader's texts placed in it, are 32 high in the
-			# original, 34 apart; what is placed in it doesn't make it higher)
-			return w.w, 2 + (sum(heights) + 2 * (len(heights) - 1) if w.vertical else max(heights))
-		height = 8 + (sum([h + 2 for h in heights]) if w.vertical else max(heights + [0]))
-		for cw in held:
-			if cw.mode == 'rel':
-				height = max(height, cw.y + _size(s, cw)[1] + 4)
-		return w.w, height + _title(w) + w.grow
+		heights = [_cell(cw, *_size(s, cw))[1] for cw in held if cw.mode == 'flow']
+		height = (sum(heights) if w.vertical else max(heights + [0]))
+		# (what is placed in it, attachXAt, doesn't make it higher: the foreign advisor's GLANCE
+		# header, seen in Wine; one that holds only such goes down to its lowest)
+		if not heights:
+			for cw in held:
+				height = max(height, cw.y + _size(s, cw)[1])
+		margins = _margins(s, w)
+		return w.w, height + margins[1] + margins[3] + (_title(w) or _untitled(w)) + w.grow
 	if w.kind == 'button' and not w.w:
 		return len(w.text) * 8 + 16, w.h or 24
 	return w.w, w.h
 
 
 _SPACE = 4    # a space's width in the theme's normal font
-_TITLE = 28   # a panel's title: over its box, in a strip this high (the original's panels with a title)
+# A panel's title, over its box, in a strip this high: one through the middle of its border (the
+# foreign advisor's) and one outside it (the Civilopedia's, 2 over and 4 under); seen in Wine.
+_TITLE, _TITLE_OUTSIDE = 24, 28
+# Around a button or a text attached to a row (the theme's Size_BorderMargin), and the least such a
+# one takes (its Size_Default, 64 x 31: Civ4Theme_Button.thm).
+_CELL, _CELL_PLAIN, _CELL_WIDTH, _CELL_HEIGHT = 2, 6, 64, 31
 
 
 def _title(w):
 	"""How much higher than its box a panel is for its title."""
-	return _TITLE if w.kind == 'panel' and w.text else 0
+	if w.kind != 'panel' or not w.text:
+		return 0
+	return _TITLE_OUTSIDE if _layout(w)[5] else _TITLE
+
+
+_layouts = {}  # a panel's style -> its (room of an empty title, margins: left, top, right, bottom, dark title)
+
+
+def _layout(w):
+	style = w.style or w.pstyle
+	layout = _layouts.get(style)
+	if layout is None:
+		try:
+			layout = tuple(oc4host.ui_panel_layout(style))
+		except Exception:
+			layout = (2, 0, 0, 0, 0, False)
+		_layouts[style] = layout
+	return layout
+
+
+def _margins(s, w):
+	"""What a panel keeps free round what flows in it: its border's margins; half of them over and
+	under a separator (the espionage advisor's rows: 30 long ones, 32 high, seen in Wine)."""
+	left, top, right, bottom = _layout(w)[1:5]
+	if [c for c in w.children if getattr(s.widgets.get(c), 'kind', '') == 'separator']:
+		top, bottom = top / 2, bottom / 2
+	return left, top, right, bottom
+
+
+def _cell(w, width, height):
+	"""The room a widget takes in the row or column it is attached to: a button's or a text's is
+	its own and a margin round it, and at least the theme's button size."""
+	if w.kind == 'checkbox' and not w.tex:
+		return max(_CELL_WIDTH, width + 2 * _CELL_PLAIN), max(_CELL_HEIGHT, height + 2 * _CELL_PLAIN)
+	if w.kind == 'checkbox':
+		return max(_CELL_WIDTH, width + 2), max(_CELL_HEIGHT, height + 2)
+	if w.kind in ('imagebutton', 'text'):
+		return max(_CELL_WIDTH, width + 2 * _CELL), max(_CELL_HEIGHT, height + 2 * _CELL)
+	return width, height
+
+
+# How much higher than it is told a scroll panel is: the tech advisor's, 626 high at 64, has its
+# bar end at 712, 8 over its bottom (seen in Wine; nothing in the scripts or the theme says why).
+_SCROLL_PANEL_MORE = 30
+
+
+def _untitled(w):
+	"""How much lower than its place the box of a panel without a title is drawn: its title's line
+	still goes through the middle of the empty title, which is as high as its inset (the theme's
+	Flag_Title_Pos and TitleInsetMargin): 2 for most of the advisors' and the main interface's, 6
+	for the victory screen's, none for a thick border, a title inside or no border; its bottom is
+	where it is set. All seen in Wine."""
+	if w.own or w.text:
+		return 0
+	return _layout(w)[0]
 
 
 # The theme's grid of a table drawn with one (bDrawGrid): SF_CtrlTheme_Civ4_Control_Color's Grid,
@@ -1736,6 +1910,7 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 		return
 	if w.clipRect is not None:
 		clip = _clipTo(clip, w.clipRect)
+	whole = False
 	if cell is not None:
 		x, y = cell
 	elif w.mode == 'abs':
@@ -1744,6 +1919,17 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 		x, y = w.x + sx, w.y + sy
 	elif w.mode == 'rel':
 		x, y = ox + w.x, oy + w.y
+		# (2 down in an empty panel of its own place, and cut where the panel ends: the main
+		# interface's unit buttons, whose health bars show 3 of their 11; seen on Windows)
+		owner = s.widgets.get(w.parent)
+		if owner is not None and owner.kind == 'panel' and owner.mode == 'abs' and owner.pstyle == 'PANEL_STYLE_EMPTY' and not owner.scroll:
+			clip = _clipTo(clip, (ox, oy, ox + owner.w, oy + owner.h))
+			y += 2
+			# (and its pictures at their full size, their outer 2 left out, 1 with the selection's frame)
+			whole = True
+			if w.kind == 'checkbox':
+				edge = 1 if w.state else 2
+				clip = _clipTo(clip, (x + edge, y + edge, x + w.w - edge, y + w.h - edge))
 	elif w.mode == 'full':
 		x, y = 0, 0
 	else:
@@ -1753,26 +1939,40 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 		# (one of no width of its own takes the rest of its parent's; a text then wraps there; a
 		# label or text is as wide as it is)
 		if w.kind == 'imagebutton' and w.size == -1 and len(flow) > 5 and flow[5] > 0:
-			width = height = flow[5]
+			width = height = min(width, flow[5])
 		if not width and w.kind not in ('label', 'text'):
 			width = max(0, flow[3] - (x - flow[4]))
 		if w.kind == 'multiline' and width:
-			height = max(w.h, _textHeight(w.text, width, w.font))
-		if not flow[2] and len(flow) > 5 and flow[5] > height and w.kind != 'panel':
-			# (in a row as high as its panel, in the middle of its height, as the original's: the
-			# foreign advisor's INFO rows, their leaders, civics and numbers)
-			y += (flow[5] - height) / 2
+			# (the rest of its panel, where it scrolls by itself: the Civilopedia's, seen in Wine)
+			height = max(w.h, flow[6] - y) if flow[2] and len(flow) > 6 and flow[6] > y else max(w.h, _textHeight(w.text, width, w.font))
+		# (one after the other with nothing between, each in the middle of its cell, and in a row in
+		# the middle of its height; all seen in Wine: the foreign advisor's tabs, the Civilopedia)
+		room, high = _cell(w, width, height)
+		if not flow[2] and len(flow) > 5:
+			high = max(high, flow[5])
+			if w.kind == 'panel':
+				height = high
+		if w.kind not in ('imagebutton', 'checkbox', 'text', 'label'):
+			high = height if flow[2] else high
+		if w.kind == 'checkbox' and not w.tex:
+			width, height = room, _cell(w, width, height)[1]
+		if w.kind == 'label' and not flow[2] and flow[-1] == 'label':
+			x -= 4 # (two labels side by side have nothing between: Wine, testgames/shots/adv-select)
+		elif w.kind in ('imagebutton', 'text') and flow[2] and flow[3] > room:
+			x += (flow[3] - room) / 2 # (in the middle of a vertical panel: the same)
+		if w.kind == 'text':
+			x += (room - width) & 1
+		x, y = x + (room - width) / 2, y + (high - height - (2 if w.kind in ('text', 'label') else 0)) / 2
+		if w.kind == 'checkbox' and not w.tex and int(high - height) & 1:
+			y = int(y) + 1 # (the odd pixel over it: GLANCE's + in Wine)
 		if flow[2]:
-			flow[1] += height + 2
-		elif w.kind == 'text' or (w.kind == 'imagebutton' and w.size != -1 and width == 46):
-			# (in a row, attachTextGFC's texts and the 46 pixel buttons each in a cell at least 46
-			# wide, a text in its middle, 18 apart: the foreign advisor's INFO tab, its columns under
-			# their headers, measured in the original)
-			cell = max(width, 46)
-			x += (cell - width) / 2
-			flow[0] += cell + 18
+			flow[1] += high
 		else:
-			flow[0] += width + 4
+			# (a label 4 before the next: the Civilopedia's "or" between two buttons, seen in Wine)
+			gap = 4 if w.kind == 'label' and w.text.strip() else 0
+			flow[0] = flow[0] + room + gap - (4 if w.kind == 'label' and flow[-1] == 'label' else 0)
+			if len(flow) > 7:
+				flow[7] = 'label' if gap else ''
 	# (a text attached at a place in its parent, setTextAt, starts there whatever its justification:
 	# AND2's civics screen puts its centred headings and strategy lines where their left is meant)
 	if w.kind in ('label', 'text', 'endturn') and not (w.kind == 'text' and w.mode == 'rel'):
@@ -1780,27 +1980,59 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 			x -= width
 		elif w.flags & _FONT_CENTER:
 			x -= width / 2
+	if w.mode == 'rel' and w.kind == 'text':
+		# (its 2 round it, as below: the tech advisor's names, seen in Wine; a pixel up in a list's
+		# row: the foreign advisor's GLANCE)
+		owner = s.widgets.get(w.parent)
+		x, y = x + _TEXT_ROOM, y + _TEXT_ROOM - (1 if owner is not None and owner.mode == 'flow' else 0)
+	if w.mode == 'rel' and w.kind == 'label':
+		# (a pixel up in a list's row, the espionage advisor's leaders; a pixel down on a panel of its
+		# own place, the religion and corporation advisors' tables: both seen in Wine)
+		owner = s.widgets.get(w.parent)
+		y += -1 if owner is not None and owner.mode == 'flow' else 1
+	if w.mode == 'rel' and w.kind in ('imagebutton', 'checkbox') and w.tex and width > 4 and height > 4 and not whole:
+		# (its picture a pixel in from its sides: the espionage advisor's leaders and its + and -)
+		x, y, width, height = x + 1, y + 1, width - 2, height - 2
+	if w.mode == 'abs' and w.kind in ('label', 'text'):
+		# (a label's line starts a pixel over its place, seen in Wine on every advisor; a text is the
+		# theme's GFC_Control_LabelButton_Style, with 2 round it: in from the side it is set to)
+		y -= 1
+		if w.kind == 'text':
+			y += _TEXT_ROOM
+			if w.flags & _FONT_RIGHT:
+				x -= _TEXT_ROOM
+			elif not w.flags & _FONT_CENTER:
+				x += _TEXT_ROOM
 	base = (s.id, w.name)
 	kind = w.kind
 	if kind == 'multilist':
 		bw, bh = max(1, w.defw), max(1, w.defh)
 		# (the original's buttons are 2 apart, across and down: 48 wide, one every 50, measured in Wine)
 		pw, ph = bw + _LIST_GAP, bh + _LIST_GAP
-		row = 0
-		placed = []
-		for listId, buttons in enumerate(w.lists or []):
-			col = 0
-			for index, b in enumerate(buttons):
-				if width and col and col * pw + bw > width:
-					col, row = 0, row + 1
-				placed.append((listId, index, b, col * pw, row * ph))
-				col += 1
-			if buttons:
-				row += 1
+		for room in (0, _MULTILIST_ROOM):
+			# (and beside its scroll bar once it has one: 18 of the city screen's buttons in a row, not 19)
+			row = 0
+			placed = []
+			for listId, buttons in enumerate(w.lists or []):
+				col = 0
+				for index, b in enumerate(buttons):
+					if width and col and col * pw + bw > width - room:
+						col, row = 0, row + 1
+					placed.append((listId, index, b, col * pw, row * ph))
+					col += 1
+				if buttons:
+					row += 1
+			if not height or row * ph - _LIST_GAP <= height:
+				break
 		box, top = clip, y
 		if height:
 			box = _clipTo(clip, (x, y, x + width, y + height))
 			w.extent = row * ph
+			if w.reveal:
+				first = [p[4] for p in placed if p[0] == w.selected]
+				if first:
+					w.offset = max(0, min(first[0], w.extent - height))
+				w.reveal = False
 			# (a row a notch of the wheel)
 			_scrolls(w, x, y, x + width, y + height, s.id, max(1, ph / 3), out)
 			top = y - w.offset
@@ -1816,14 +2048,22 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 		pictures = [1 for row in w.rows for cell in row.values() if cell and cell[1]]
 		style = w.style or w.pstyle
 		rowHeight = _rowHeight(style, 2, w.iconh if pictures else 0)
+		x, y, width, height = _tableBorder(base, x, y, width, height, clip, style, w, out)
 		# (its rows scroll under its headers, in its box)
 		box = _clipTo(clip, (x, y, x + width, y + height)) if height else clip
 		headerHeight = _headerHeight(style, rowHeight) if w.headers else 0
-		_tableInner(base, x, y, width, height or len(w.rows) * rowHeight + headerHeight, box, style, w, out)
+		# (its background starts under its headers: the standard table's light top, 32 high, is there in Wine)
+		_tableInner(base, x, y + headerHeight, width, height - headerHeight if height else len(w.rows) * rowHeight, box, style, w, out)
 		top = y
+		# (a table whose columns were never given a width: they share it, the Civilopedia's "Available
+		# To"; beside columns with one, those without are not seen: BUG's religion advisor, whose
+		# religions not yet founded have none, in Wine)
+		columns = w.columns
+		if width > 0 and not [c for c in columns if c[1] > 0]:
+			columns = [[c[0], width / len(columns), c[2]] for c in columns]
 		if w.headers:
 			cx = x
-			for ci, c in enumerate(w.columns):
+			for ci, c in enumerate(columns):
 				# (a table that sorts: each header a part of its own, -100 - column, that a click sorts by)
 				sortFlags = 0
 				if w.sort is not None and w.sort[0] == ci:
@@ -1831,42 +2071,57 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 				out.append((base + (-100 - ci if w.sort is not None else -1,), 'header', cx, top, cx + c[1], top + headerHeight, box, style, c[0], '', '', 2, (_FONT_RIGHT if c[2] else _FONT_LEFT) | sortFlags,
 					False, True, 0, None, -1, -1, -1, False, w.z, w.seq))
 				cx += c[1]
+			if cx < x + width:
+				# (the header's stone goes on to the table's end)
+				out.append((base + (-99,), 'header', cx, top, x + width, top + headerHeight, box, style, u'', '', '', 2, _FONT_LEFT, False, True, 0, None, -1, -1, -1, False, w.z, w.seq))
 			top += headerHeight
 		body = _clipTo(box, (x, top, x + width, y + height)) if height else box
-		w.extent = len(w.rows) * rowHeight
+		w.extent = sum([t[0] for t in w.tree]) if w.tree else len(w.rows) * rowHeight
 		_scrolls(w, x, top, x + width, y + height if height else top + w.extent, s.id, rowHeight, out)
+		body = _besideBar(w, body, x + width, y + height - top if height else 0)
 		cy = top - w.offset
-		order = range(len(w.rows))
-		if w.sort is not None and w.sort[0] >= 0:
-			column = w.sort[0]
-			order.sort(key=lambda ri: _sortKey(w.rows[ri].get(column)), reverse=w.sort[1])
-		for at, ri in enumerate(order):
-			r = w.rows[ri]
+		for ri, r in enumerate(w.rows):
+			indent = 0
+			if w.tree:
+				rowHeight, indent, opened = w.tree[ri]
 			if height and (cy + rowHeight <= top or cy >= y + height):
 				cy += rowHeight
 				continue
 			# (the row's look under its cells: every other one the theme's Alt_, selected; as wide
 			# as its columns, as in the original: BUG's domestic advisor's rows end with its last)
-			# (a table one selects rows of shows its first row selected while none is, as the original's
-			# GTable its current row: BUG's Domestic Advisor opens with its first city lit)
-			lit = ri in w.picked or (w.selectable and not w.picked and at == 0)
-			out.append((base + (-200 - ri,), 'row', x, cy, x + (sum(c[1] for c in w.columns) or width), cy + rowHeight, body, style, u'', '', '', 0, at & 1, lit, True, 0, None,
+			# (a table one selects rows of has a current row, the last one clicked and the first before
+			# that, always in the theme's Select, whether it is selected or not; the other selected
+			# rows are in its fainter Multiselect: seen in Wine, the colours from Civ4Theme_Common.thm)
+			current = w.selectable and ri == max(w.selected, 0)
+			lit = current or ri in w.picked
+			out.append((base + (-200 - ri,), 'row', x, cy, x + (sum(c[1] for c in columns) or width), cy + rowHeight, body, style, u'', '', '', 0, ri & 1 | (4 if lit and w.selectable and not current else 0) | (32 if w.selectable is False else 0), lit, True, 0, None,
 				-1, -1, -1, False, w.z, w.seq))
 			cx = x
-			for ci, c in enumerate(w.columns):
+			for ci, c in enumerate(columns):
 				cell = r.get(ci)
 				if cell is not None:
 					flags = _FONT_RIGHT if c[2] else cell[5]
-					out.append((base + ((ri << 8) | ci,), 'cell', cx, cy, cx + c[1], cy + rowHeight, body, style, cell[0], cell[1], '', 2, flags,
+					out.append((base + ((ri << 8) | ci,), 'cell', cx + indent, cy, cx + c[1], cy + rowHeight, body, style, cell[0], cell[1], '', 2, flags | (64 if w.tree else 0) | (w.iconw or 24) << 8 | (w.iconh or 24) << 16,
 						ri in w.picked, True, 0, None, cell[2], cell[3], cell[4], len(cell) > 6 and cell[6], w.z, w.seq))
 				# (a control attached to the cell: there, scrolling with its row)
 				control = s.widgets.get(w.cells.get((ri, ci))) if w.cells else None
 				if control is not None:
+					if control.kind == 'button':
+						# (as big as its cell, whatever its own size: the victory screen's View button,
+						# made 15 by 10, fills its 80 by 24 cell in Wine)
+						control.w, control.h = c[1], rowHeight
 					_display_widget(s, control, cx, cy, body, [cx, cy, True, c[1], cx], out, (cx, cy))
 				cx += c[1]
+			if w.tree and opened is not None:
+				# (a group's box, 10 x 10, its part's column 128)
+				top10 = cy + (rowHeight - 10) / 2
+				out.append((base + ((ri << 8) | 128,), 'cell', x + 7, top10, x + 17, top10 + 10, body, '__treebox', u'', '', '', 2, 0,
+					opened, True, 0, None, -1, -1, -1, False, w.z, w.seq))
 			if w.grid:
-				_gridLines(base, ri, x, cy, w.columns, rowHeight, body, w, out)
+				_gridLines(base, ri, x, cy, columns, rowHeight, body, w, out)
 			cy += rowHeight
+		if height:
+			_tableShade(base, x, top, width, y + height - top, body, style, w, out)
 		return
 	if kind == 'listbox':
 		box = _clipTo(clip, (x, y, x + width, y + height)) if height else clip
@@ -1874,31 +2129,64 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 		# (a list box's text is in the theme's normal font, size 3: a row of BUG's military
 		# advisor's list is 25 high, a table's text size 2)
 		style = w.style or w.pstyle
+		x, y, width, height = _tableBorder(base, x, y, width, height, clip, style, w, out)
+		box = _clipTo(clip, (x, y, x + width, y + height)) if height else clip
 		rowHeight = w.rowHeight or _rowHeight(style, 3)  # (the host's own lists set theirs: oc4flyout)
-		heights = [rowHeight] * len(items)
+		# (a row of larger letters taller by its line: the Civilopedia's "STRENGTH: 2" ones 30 in Wine)
+		pad = _tableRow(style)
+		pad = pad[1] + pad[2]
+		heights = [max(rowHeight, _textHeight(item[0], 4096, 3) + pad) if u'<font=' in item[0] and not w.rowHeight else rowHeight for item in items]
+		room = 0
 		if w.wrap:
 			# (a row a line taller for each line its text wraps to, at the cell's width less its
 			# room at the sides, 4 and 4)
 			line = _textHeight(u'<font=3>Ag</font>', 4096)
-			heights = [rowHeight + max(0, _textHeight(u'<font=3>' + item[0] + u'</font>', width - 12) - line) for item in items]
+			for room in (0, _barOf(w)[1]):
+				# (and beside its scroll bar once it has one)
+				heights = [rowHeight + max(0, _textHeight(u'<font=3>' + item[0] + u'</font>', width - room - 12) - line) for item in items]
+				if not height or sum(heights) <= height:
+					break
 		w.extent = sum(heights)
+		if w.reveal and height and 0 <= w.selected < len(heights):
+			# (the row a script selects is scrolled to: the last whole one at the bottom, the rows
+			# still from the top: the Civilopedia's Lighthouse in Wine)
+			above = sum(heights[:w.selected])
+			if above < w.offset:
+				w.offset = above
+			else:
+				first = 0
+				while above + heights[w.selected] - w.offset > height and first < len(heights):
+					first += 1
+					w.offset = max(w.offset, sum(heights[:first]))
+		w.reveal = False
 		_tableInner(base, x, y, width, height or w.extent, box, style, w, out)
 		_scrolls(w, x, y, x + width, y + height if height else y + w.extent, s.id, rowHeight, out)
+		box = _besideBar(w, box, x + width, height)
 		cy = y - w.offset
+		# (its first row has the selected look until another is chosen, unless the script turned
+		# selecting off; 32: then no look for a row under the mouse either: both seen in Wine,
+		# testgames/shots/adv-select)
 		for i, item in enumerate(items):
 			rh = heights[i]
 			if not height or (cy + rh > y and cy < y + height):
-				out.append((base + (-200 - i,), 'row', x, cy, x + width, cy + rh, box, style, u'', '', '', 0, i & 1, w.selected == i, True, 0, None,
+				out.append((base + (-200 - i,), 'row', x, cy, x + width, cy + rh, box, style, u'', '', '', 0, i & 1 | (32 if w.selectable is False else 0), i == max(w.selected, 0) and w.selectable is not False, True, 0, None,
 					-1, -1, -1, False, w.z, w.seq))
-				out.append((base + (i,), 'cell', x, cy, x + width, cy + rh, box, style, item[0], '', '', 3, item[4] | (_CELL_WRAP if w.wrap else 0),
+				out.append((base + (i,), 'cell', x, cy, x + width - room, cy + rh, box, style, item[0], '', '', 3, item[4] | (_CELL_WRAP if w.wrap else 0),
 					w.selected == i, True, 0, None, item[1], item[2], item[3], False, w.z, w.seq))
 			cy += rh
 		return
-	if kind == 'multiline' and w.mode != 'flow' and width > 0 and height > 0:
+	if kind == 'multiline' and width > 0 and height > 0:
 		# (in a box of its own: clipped there, and it scrolls when it is longer)
-		w.extent = _textHeight(w.text, width, w.font)
+		# (a line ends 5 to 7 from the right edge, beside its bar 16 to 17: from where Wine's Civilopedia
+		# breaks the lines of the pages of Standard Ethanol, SDI and Babylon; 6 and 17 taken)
+		room = max(20, width - 2 * _EDIT_X - 2)
+		w.extent = _textHeight(w.text, room, w.font) + 2 * _EDIT_Y
+		if w.extent > height:
+			room = max(20, width - _EDIT_X - _BAR - 1)
+			w.extent = _textHeight(w.text, room, w.font) + 2 * _EDIT_Y
 		_scrolls(w, x, y, x + width, y + height, s.id, _LIST_ROW, out)
-		out.append((base + (-1,), kind, x, y - w.offset, x + width, y - w.offset + max(height, w.extent), _clipTo(clip, (x, y, x + width, y + height)),
+		out.append((base + (-1,), kind, x + _EDIT_X, y + _EDIT_Y - w.offset, x + _EDIT_X + room, y + height,
+			_clipTo(clip, (x, y, x + width, y + height)),
 			w.style if w.style else w.pstyle, w.text, w.tex, w.tex2, w.font, w.flags, w.state, w.enabled, w.hittest, w.color, w.wt, w.d1, w.d2, w.opt,
 			w.z, w.seq))
 		return
@@ -1914,7 +2202,10 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 		x0, y0, x1, y1 = w.points
 		owner = s.widgets.get(w.parent) if w.parent else None
 		z, seq = (owner.z, owner.seq + w.seq * 1e-7) if owner is not None else (w.z, w.seq)
-		out.append((base + (-1,), 'line', ox + x0, oy + y0, ox + x1, oy + y1, clip, '', u'', '', '', 0, 0, False, True, 4, w.color, -1, -1, -1, False,
+		# (through the middle of its pixels, its first and its last whole: the info screen's legend)
+		length = max(1.0, ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5)
+		dx, dy = 0.5 * (x1 - x0) / length, 0.5 * (y1 - y0) / length
+		out.append((base + (-1,), 'line', ox + x0 + 0.5 - dx, oy + y0 + 0.5 - dy, ox + x1 + 0.5 + dx, oy + y1 + 0.5 + dy, clip, '', u'', '', '', 0, 0, False, True, 4, w.color, -1, -1, -1, False,
 			z, seq))
 		return
 	if kind == 'slider':
@@ -1922,46 +2213,59 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 		_sliders[(s.id, w.name)] = (x, y, x + width, y + height)
 		span = max(1, w.maximum - w.minimum)
 		at = float(max(w.minimum, min(w.maximum, w.value)) - w.minimum) / span
-		out.append((base + (-1,), 'slider', x, y, x + width, y + height, clip, ('v ' if w.upright else 'h ') + w.fill, u'', '', '', 0, 0, False,
+		out.append((base + (-1,), 'slider', x, y, x + width, y + height, clip, 'drag' if w.fill == 'drag' else ('v ' if w.upright else 'h ') + w.fill, u'', '', '', 0, 0, False,
 			w.enabled, w.hittest, None, w.wt, w.d1, w.d2, w.opt, w.z, w.seq, at, 0.0))
 		return
 	if kind == 'bar':
 		start = 0.0
 		for i, (pct, color) in enumerate(w.bars):
-			# stacked: each bar starts where the one before ended (BTS fills food/production this way)
+			# stacked: each bar starts where the one before ended, and its percentage is a share of what the ones before left
+			# empty, not of the whole bar: BTS's CvMainInterface.py gives the second part as e.g. rate / (cost - progress),
+			# and BUG's GP bar as fRate / fThreshold / (1 - fFirst)
+			length = max(0.0, min(1.0, pct)) * max(0.0, 1.0 - start)
 			out.append((base + (i,), 'bar', x, y, x + width, y + height, clip, w.style, u'', '', '', 0, 0, False, True, w.hittest, color,
-				w.wt, w.d1, w.d2, w.opt, w.z, w.seq + i * 0.001, start, pct, i == len(w.bars) - 1))
-			start += pct
+				w.wt, w.d1, w.d2, w.opt, w.z, w.seq + i * 0.001, start, length, i == len(w.bars) - 1))
+			start += length
 		return
 	color = w.color
 	flags = w.flags
 	if kind == 'text' and w.mode == 'rel':
 		flags = (flags & ~(_FONT_CENTER | _FONT_RIGHT)) | _FONT_LEFT
-	text = w.text
+	text, focused = w.text, False
 	if kind == 'edit' and _editFocus[0] == (s.id, w.name):
 		text = text + u'|' # (the caret: typed into)
+		focused = True
 	title = _title(w)
 	if title:
 		# (a panel's title over its box, at its left, in the theme's normal font: the foreign
 		# advisor's "Surplus Resources", its ACTIVE tab's leaders' names; measured in the original
 		# at 11 right of the box's edge, the box 28 down)
-		out.append((base + (-2,), 'text', x + 11, y + 3, x + 11 + _textWidth(text, 3), y + 3 + 18, clip, '', text, '', '', 1, _FONT_LEFT,
-			False, True, 0, None, -1, -1, -1, False, w.z, w.seq))
+		if _layout(w)[5]:
+			ty = y + 1
+			out.append((base + (-2,), 'label', x + 1, ty, x + 1 + _textWidth(text, 3), ty + 18, clip, '__title', text, '', '', 0, _FONT_LEFT,
+				False, True, 0, None, -1, -1, -1, False, w.z, w.seq))
+		else:
+			out.append((base + (-2,), 'text', x + 10, y + 1, x + 10 + _textWidth(text, 3), y + 1 + 18, clip, '', text, '', '', 1, _FONT_LEFT,
+				False, True, 0, None, -1, -1, -1, False, w.z, w.seq))
 		text = u''
 	owner = s.widgets.get(w.parent) if w.parent else None
 	if not (kind == 'panel' and w.mode == 'rel' and owner is not None and owner.mode == 'flow'):
 		# (a panel placed in a row of a list (attachPanelAt in an attachPanel's) isn't seen and
 		# takes no clicks: the espionage advisor's leader names' panels, made after the leaders'
 		# buttons, show nothing in the original, and the buttons are clicked)
-		out.append((base + (-1,), kind, x, y + title, x + width, y + height, clip, w.style if w.style else w.pstyle, text, w.tex, w.tex2, w.font, flags,
-			w.state, w.enabled, w.hittest, color, w.wt, w.d1, w.d2, w.opt, w.z, w.seq) +
+		out.append((base + (-1,), kind, x, y + (title + _untitled(w) if kind == 'panel' else 0), x + width, y + height, clip, w.style if w.style else w.pstyle, text, w.tex, w.tex2, w.font, flags,
+			w.state or focused or (kind == 'dropdown' and _drop[0] == (s.id, w.name)), w.enabled, w.hittest, color, w.wt, w.d1, w.d2, w.opt, w.z, w.seq) +
 			((False, False, True) if w.hoverLight and kind in ('imagebutton', 'checkbox') else ()))
 	if w.children:
 		inner, left, top = clip, x, y
 		scrolls = kind == 'panel' and w.scroll and width > 0 and height > 0
+		view = (x, y, x + width, y + height)
+		if scrolls and w.view:
+			view = (x + w.inset, y + w.inset, x + width - w.inset, y + height + _SCROLL_PANEL_MORE - w.inset)
 		if scrolls:
-			inner, left, top = _clipTo(clip, (x, y, x + width, y + height)), x - w.hoffset, y - w.offset
+			inner, left, top = _clipTo(clip, view), x - w.hoffset, y - w.offset
 		first = len(out)
+		margins, head = _margins(s, w), title or _untitled(w)
 		held = [cw for cw in [s.widgets.get(c) for c in w.children] if cw is not None and cw.shown and cw.mode == 'flow']
 		if kind == 'panel' and w.vertical:
 			# (the panels in a vertical panel's flow share what is left of its height, as the
@@ -1970,14 +2274,17 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 				cw.grow = 0
 			grow = [cw for cw in held if cw.kind == 'panel' and not cw.h]
 			if grow and height > 0:
-				free = height - title - 8 - sum([_size(s, cw)[1] + 2 for cw in held])
-				for cw in grow:
-					cw.grow = max(0, free / len(grow))
-		# (and the rows of a horizontal one: as high as it is, inside its margins; a custom sized
-		# button is that high)
-		# (in a row a separator sets, 1 in: the espionage advisor's rows, 32 high)
-		edge = 1 if [cw for cw in held if cw.kind == 'separator'] else 4
-		childFlow = [left + edge, top + edge + title, w.vertical, max(0, width - 2 * edge), left + edge, 0 if w.vertical else max(0, height - title - 2 * edge)]
+				# (evenly, in whole pixels, what is over with the first)
+				free = height - head - margins[1] - margins[3] - sum([_cell(cw, *_size(s, cw))[1] for cw in held])
+				if free > 0:
+					for cw in grow:
+						cw.grow = free / len(grow)
+					grow[0].grow += free % len(grow)
+		# (a row as high as its panel, inside its margins)
+		childFlow = [left + margins[0], top + head + margins[1], w.vertical, max(0, width - margins[0] - margins[2]), left + margins[0],
+			0 if w.vertical else max(0, height - head - margins[1] - margins[3]), y + height - margins[3] if height else 0, '']
+		if w.mode == 'flow':
+			left, top = left + margins[0], top + head
 		for c in w.children:
 			cw = s.widgets.get(c)
 			if cw is not None:
@@ -1986,11 +2293,19 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 			held = [i for i in out[first:] if i[1] != 'scrollbar']
 			# (the margin below and right of what it holds only once that overflows: a strip of
 			# buttons as big as its panel, the WorldBuilder's load/save one, has no scroll bars)
-			# (the gap after the last of a top to bottom flow isn't held: the espionage advisor's
-			# 17 rows end at its list's bottom edge, with no scroll bar in the original)
-			extent = max([i[5] for i in held] + [childFlow[1] - (2 if w.vertical and childFlow[1] > top + 4 else 0)]) - top
+			extent = max([i[5] for i in held] + [childFlow[1]]) - top
 			hextent = max([i[4] for i in held] + [left]) - left
-			w.extent = extent + 4 if extent > height else extent
+			if w.view:
+				# (what it holds and the bars inside its margin: the tech advisor's bar runs from 8 in to 8 in)
+				high, wide = view[3] - view[1], view[2] - view[0]
+				extent, hextent = extent - w.inset, hextent - w.inset
+				if hextent > wide and w.sideways:
+					high -= _BAR
+				w.extent = extent + (_BAR if hextent > wide and w.sideways and extent > high else 0)
+				w.hextent = hextent
+				_scrolls(w, view[0], view[1], view[2], view[3], s.id, _LIST_ROW, out, w.sideways)
+				return
+			w.extent = extent + (w.below or 4) if extent > height else extent
 			w.hextent = hextent + 4 if hextent > width else hextent
 			_scrolls(w, x, y, x + width, y + height, s.id, _LIST_ROW, out, w.sideways)
 
@@ -2034,7 +2349,7 @@ def display():
 		for name in s.order:
 			w = s.widgets.get(name)
 			if w is not None:
-				_display_widget(s, w, ox, oy, None, [ox, oy, True, 0, 0], items)
+				_display_widget(s, w, ox, oy, _screenClip(s), [ox, oy, True, 0, 0], items)
 		# (a screen's own minimap, the military advisor's, the replay's: among its widgets, in the
 		# order it was placed (_placeMinimap), from the screen's corner as they are; a panel made
 		# after it that covers it whole hides it and takes its clicks: BUG's SIT-REP and STRATEGIC
@@ -2068,17 +2383,18 @@ def _dropList(out):
 		_drop[0] = None
 		return
 	n = len(w.items)
-	below, above = _resolution[1] - r[3] - 12, r[1] - 12
-	rows = min(n, max(1, max(below, above) // _DROP_ROW))
+	below, above = _resolution[1] - r[3] - 2 * _DROP_EDGE - 1, r[1] - 2 * _DROP_EDGE - 1
+	rows = min(n, _DROP_ROWS, max(1, max(below, above) // _DROP_ROW))
 	bar = _DROP_BAR if n > rows else 0
 	width = r[2] - r[0]
 	for item in w.items:
-		width = max(width, _textWidth(item[0]) + 24 + bar)
-	height = rows * _DROP_ROW + 8
-	y0 = r[3] if below >= height or below >= above else r[1] - height
+		width = max(width, _textWidth(item[0], 3) + _DROP_ROOM + 2 * _DROP_EDGE + bar)
+	height = rows * _DROP_ROW + 2 * _DROP_EDGE
+	# (right under the pull down, measured in Wine on the World Builder's brush)
+	y0 = r[3] if below >= rows * _DROP_ROW or below >= above else r[1] - 1 - height
 	x0 = max(0, min(r[0], _resolution[0] - width))
-	top = y0 + 4
-	box = (x0, top, x0 + width, top + rows * _DROP_ROW)
+	top = y0 + _DROP_EDGE
+	box = (x0 + _DROP_EDGE, top, x0 + width - _DROP_EDGE, top + rows * _DROP_ROW)
 	_drop[1] = max(0, min(_drop[1], (n - rows) * _DROP_ROW))
 	if n > rows:
 		_areas.append(box + (-1, '', _DROP_ROW, True, False))
@@ -2087,13 +2403,13 @@ def _dropList(out):
 	cy = top - _drop[1]
 	for i, item in enumerate(w.items):
 		if cy + _DROP_ROW > top and cy < box[3]:
-			out.append(((s.id, w.name, i), 'option', x0, cy, x0 + width - bar, cy + _DROP_ROW, box, '__option', item[0], '', '', 2, _FONT_LEFT,
+			out.append(((s.id, w.name, i), 'option', box[0], cy, box[2] - bar, cy + _DROP_ROW, box, '__option', item[0], '', '', 3, _FONT_LEFT,
 				i == w.selected, True, 0, None, -1, -1, -1, False, 0, 0))
 		cy += _DROP_ROW
 	if bar:
 		# (its scroll bar, the combo box's own: inside the list on its right, as the original's)
 		whole = n * _DROP_ROW
-		out.append(((s.id, w.name, -4), 'scrollbar', x0 + width - bar, top, x0 + width, box[3], None, '__combo', u'', '', '', 0, 0, False, True, 0,
+		out.append(((s.id, w.name, -4), 'scrollbar', box[2] - bar, top, box[2], box[3], None, '__combo', u'', '', '', 0, 0, False, True, 0,
 			None, -1, -1, -1, False, 0, 0, float(_drop[1]) / whole, float(rows * _DROP_ROW) / whole))
 
 
@@ -2170,6 +2486,56 @@ def sliderTo(fileId, name, x, y):
 	return stop
 
 
+# A window's title bar moves it, its corner grip and its four edges resize it (seen in Wine on
+# BUG's options window, its left, right and bottom edges and its grip, which goes down to about
+# 166 x 110 there). The names: OC4Drag, the sides it moves (m all: the bar), the window's key.
+_EDGE, _GRIP_W, _GRIP_H = 4, 32, 12
+
+def windowDrags(screen, key, x, y, w, h, bar, smallest, call):
+	"""A window's parts to drag, over it: `call` hears its new rectangle, and draws it again."""
+	_windows[(screen._s.id, key)] = [(x, y, w, h), smallest, call]
+	parts = [('m', x, y, w, bar)]
+	if smallest is not None:
+		parts += [('t', x, y, w, _EDGE), ('l', x, y, _EDGE, h), ('r', x + w - _EDGE, y, _EDGE, h), ('b', x, y + h - _EDGE, w, _EDGE),
+			('rb', x + w - _GRIP_W, y + h - _GRIP_H, _GRIP_W, _GRIP_H)]
+	for sides, px, py, pw, ph in parts:
+		name = 'OC4Drag_%s_%s' % (sides, key)
+		screen.addSlider(name, px, py, pw, ph, 0, 0, 1)
+		screen.setSliderFill(name, 'drag')
+
+
+def windowDrag(fileId, name, x, y, held):
+	"""A window's bar or edge pressed (not held) or dragged to a place."""
+	sides, key = _str(name).split('_', 2)[1:]
+	window = _windows.get((int(fileId), key))
+	if window is None:
+		return
+	if not held:
+		_dragged[0] = (window[0], int(x), int(y))
+		return
+	if _dragged[0] is None:
+		return
+	(x0, y0, w, h), px, py = _dragged[0]
+	dx, dy = int(x) - px, int(y) - py
+	if sides == 'm':
+		x0, y0 = x0 + dx, y0 + dy
+	else:
+		least = window[1]
+		if 'r' in sides:
+			w = max(least[0], w + dx)
+		if 'b' in sides:
+			h = max(least[1], h + dy)
+		if 'l' in sides:
+			dx = min(dx, w - least[0])
+			x0, w = x0 + dx, w - dx
+		if 't' in sides:
+			dy = min(dy, h - least[1])
+			y0, h = y0 + dy, h - dy
+	if (x0, y0, w, h) != window[0]:
+		window[0] = (x0, y0, w, h)
+		window[2]((x0, y0, w, h))
+
+
 def scrollBar(fileId, name, part, to, step):
 	"""A scroll bar held: what it scrolls is put where its grip was dragged (`to`, how far along,
 	as a part of all it holds), or moved a line (`step` -1 back, 1 on: its arrows) or a page (-2,
@@ -2194,7 +2560,7 @@ def scrollBar(fileId, name, part, to, step):
 	if r is None or w is None:
 		return
 	if part == -2:
-		key, shown, whole = 'offset', r[3] - r[1], w.extent
+		key, shown, whole = 'offset', r[3] - r[1] - w.below, w.extent - w.below
 	else:
 		key, shown, whole = 'hoffset', r[2] - r[0], w.hextent
 	if to >= 0:
@@ -2331,12 +2697,25 @@ def sortBy(fileId, name, part):
 		return
 	column = -100 - int(part)
 	w.sort = (column, not w.sort[1]) if w.sort[0] == column else (column, False)
+	# (the rows themselves change places, so the scripts' row numbers are the places shown; what is
+	# selected stays by its place, and the current row goes along with its cells and is selected
+	# there too: the original's, from its own isRowSelected and getTableText in Wine)
+	order = range(len(w.rows))
+	order.sort(key=lambda ri: _sortKey(w.rows[ri].get(column)), reverse=w.sort[1])
+	w.rows = [w.rows[ri] for ri in order]
+	if w.cells:
+		w.cells = dict(((order.index(ri), ci), name) for (ri, ci), name in w.cells.items() if ri < len(order))
+	if w.selectable and order:
+		w.selected = order.index(min(max(w.selected, 0), len(order) - 1))
+		w.picked = frozenset(w.picked | set([w.selected]))
 	_changed()
 
 
 def rowClicked(fileId, name, part, shift, ctrl):
-	"""A click on a row of a table or a list box selects it (a table's: Ctrl adds or takes it,
-	Shift a range); the (row, column) the script hears of, or None."""
+	"""A click on a row of a table or a list box selects it (a table's: Ctrl adds or takes it; Shift,
+	with or without Ctrl, gives the rows from the current one to it the current one's state, the
+	others staying as they are: seen in Wine, testgames/shots/adv-select); the (row, column) the
+	script hears of, or None."""
 	s = _screens.get(int(fileId))
 	w = s.get(name) if s is not None else None
 	if w is None:
@@ -2344,14 +2723,15 @@ def rowClicked(fileId, name, part, shift, ctrl):
 	part = int(part)
 	if w.kind == 'table':
 		row, column = part >> 8, part & 0xFF
-		if ctrl:
-			picked = set(w.picked) ^ set([row])
-		elif shift and w.selected >= 0:
-			picked = set(range(min(row, w.selected), max(row, w.selected) + 1))
+		current = max(w.selected, 0)
+		if shift:
+			between = set(range(min(row, current), max(row, current) + 1))
+			picked = w.picked | between if current in w.picked else w.picked - between
+		elif ctrl:
+			picked = w.picked ^ set([row])
 		else:
 			picked = set([row])
-		if not shift:
-			w.selected = row
+		w.selected = row
 		_set(w, 'picked', frozenset(picked))
 		return (row, column)
 	if w.kind == 'listbox':
@@ -2369,28 +2749,35 @@ def helpArea():
 
 
 def tooltipPlace(fileId, name, x0, y0, x1, y1, mx, my, width):
-	"""Where a widget's help goes when it is a tooltip, as the original's, or None (the help area):
-	(x, y, max width, expand right, expand down). In the World Builder the main interface and its
-	help area are hidden and the help is a small box at the widget: under the mouse in its tool
-	window (oc4wb's OC4WB... widgets: 12 px left of the mouse, 31 under it), else beside the
-	widget, on the side away from the screen's edge (the top right buttons': 3 px left of it,
-	3 down). Measured in Wine (BtS 3.19, BUG + BULL, 1600x900).
-	In a talk the trade lists' items have theirs under the mouse (what the item does, and the
-	leader's reason when it is red), its corner 1 px left of the mouse, 33 under it (seen in Wine,
-	2026-11-27, testgames/shots/wine-diplo-trade/w03-w05, x04)."""
-	if _str(name) in ('DiploTheirItems', 'DiploOurItems'):
-		return (mx - 1, my + 33, 400, True, True)
+	"""Where a widget's help goes when it is a tooltip, as the original's, or None (the help area, or
+	beside a screen's widget): (x, y, max width, expand right, expand down, larger letters).
+	A help text the script gave the control (addTableControlGFCWithHelp: BUG's espionage missions),
+	a talk's trade lists and the World Builder's tool windows (oc4wb's OC4WB... widgets) come up
+	under the mouse, its edge 49 px straight
+	below where the mouse came to the widget (the tooltip's skin begins 1 px left and 2 over it), in the theme's normal letters (size 3) and not
+	wrapped. The World Builder's buttons (the main interface and its help area are hidden there)
+	have a small box beside them, on the side away from the screen's edge (the top right ones': 3 px
+	left, 1 down, as drawn). Measured in Wine (BtS 3.19, BUG + BULL, 1600x900: testgames/shots/wine-adv-select/hv2,
+	wine-diplo-trade/w03-w05, x04, wine-wb/hv-*; the mouse tool comes to a point from 6 px left
+	and 3 above it, where the box then stays). The 49 px are from the game on Windows 11
+	(testgames/shots/pn50-text2: two palettes, two trade items); Wine has 33."""
+	s = _screens.get(fileId)
+	w = s.get(name) if s is not None else None
+	name = _str(name)
+	if name in ('DiploTheirItems', 'DiploOurItems') or name.startswith('OC4WB') or (w is not None and w.help and w.kind in ('table', 'listbox', 'panel')):
+		return (mx - 1, my + 47, 1600, True, True, True)
+	if name.startswith('OptW'):
+		# (an options window's box: the same, wrapped at Civ4Theme_ToolTip.thm's MaxWidth of 500;
+		# seen on Windows 11, testgames/shots/pn50-tips)
+		return (mx - 1, my + 47, 500, True, True, True)
 	try:
 		if not oc4host.ui_world_builder():
 			return None
 	except Exception:
 		return None
-	name = _str(name)
-	if name.startswith('OC4WB'):
-		return (mx - 12, my + 31, 400, True, True)
 	if (x0 + x1) / 2.0 > width / 2.0:
-		return (x0 - 3, y0 + 3, 400, False, True)
-	return (x1 + 3, y0 + 3, 400, True, True)
+		return (x0 - 2, y0, 400, False, True, False)
+	return (x1 + 2, y0, 400, True, True, False)
 
 
 def widgetText(fileId, name, widget=-1, data1=-1, data2=-1, option=False):
@@ -2538,6 +2925,15 @@ def holdsInput():
 	bPassInput: a new tech's splash, an advisor): the map takes no clicks and the units no keys."""
 	for s in _screens.values():
 		if s.shown and not s.main and s.id != _DIPLO and not s.passInput:
+			return True
+	return False
+
+def holdsMessages():
+	"""The host: whether such a screen is up that new messages wait for too: not the Event Log's
+	window, over which they come and go as ever (seen in Wine, wine-films/fm-ev01-eventlog)."""
+	import oc4turnlog
+	for s in _screens.values():
+		if s.shown and not s.main and s.id not in (_DIPLO, oc4turnlog.TURN_LOG) and not s.passInput:
 			return True
 	return False
 
@@ -2730,8 +3126,8 @@ class CyInterface(object):
 	# host's, which the DLL's clicks on it go by).
 	def getPlotListOffset(self): return oc4host.ui_plot_list_offset()
 
-	def getCityTabSelectionRow(self): return getattr(self.__class__, '_cityTab', 0)
-	def setCityTabSelectionRow(self, eIndex): self.__class__._cityTab = int(eIndex)
+	def getCityTabSelectionRow(self): return oc4host.ui_city_tab()
+	def setCityTabSelectionRow(self, eIndex): oc4host.ui_set_city_tab(int(eIndex))
 
 	def getHelpString(self): return oc4host.ui_help_string()
 	# (the original measures untagged text at the size setText draws it, whatever its FontTypes:
@@ -2745,7 +3141,7 @@ class CyInterface(object):
 	def shouldDisplayWaitingOthers(self): return not oc4host.ui_turn_active()
 	def shouldDisplayWaitingYou(self): return False
 	def shouldDisplayReturn(self): return False
-	def shouldDisplayFlag(self): return oc4host.ui_display_flag()
+	def shouldDisplayFlag(self): return oc4host.ui_display_flag() and not self.isFocused()
 	def shouldDisplayUnitModel(self): return oc4host.ui_display_unit_model() and oc4host.ui_head_unit()[0] >= 0 and not oc4host.ui_city_screen_up()
 	def shouldShowSelectionButtons(self): return True
 	def shouldShowResearchButtons(self): return oc4host.ui_should_show_research()
@@ -2766,7 +3162,7 @@ class CyInterface(object):
 	def isYieldVisibleMode(self): return bool(oc4host.map_toggles()[2])
 	def toggleYieldVisibleMode(self): _setToggle(2)
 	def toggleBareMapMode(self): _setToggle(1)
-	def isFocused(self): return False
+	def isFocused(self): return oc4host.ui_focused()
 	def isFocusedWidget(self): return False
 	def isInAdvancedStart(self): return False
 	def isInMainMenu(self): return False
@@ -3379,13 +3775,14 @@ def _art(name):
 
 
 _diploOpen = set()  # the item lists the player opened in this talk ('their', 'our')
+_diploFolded = set()  # the groups the player folded in them: (whether the leader's, the heading)
 _diploSel = [-1, None]  # the highlighted answer and the menu it is of
-# The original's frame (DIPLOMACY_NEW_BACKGROUND, 512 x 1024): what of it shows, its title bar,
-# the leader's window between its posts, the box of what the leader says, the answers' box.
-_FRAME_LEFT, _FRAME_TOP, _FRAME_RIGHT, _FRAME_BOTTOM, _FRAME_W, _FRAME_H = 12, 15, 500, 1010, 512, 1024
-_FRAME_WINDOW = (76, 70, 436, 680)
-_FRAME_SPEECH, _FRAME_ANSWERS = (695, 825), (830, 1005)
-_FRAME_SHOWN_H = 734   # its height on screen, in pixels (Wine, 1600 x 900)
+# The middle column's parts, down from its top at 1600 x 900 (measured in Wine): the title bar, the
+# leader between the posts, the panel of what the leader says and the answers.
+_TALK_W = 481
+_TALK_BAR, _TALK_POSTS, _TALK_LEADER, _TALK_FOOT = (0, 43), (43, 505), (48, 501), 505
+_TALK_SPEECH, _TALK_ANSWERS = (513, 595), (597, 726)
+_TALK_H = 736   # (its height, kept whole on the display)
 
 
 def _diploList(screen, name, header, items, theirs, offered, x, y, w, h, root=None, opened=True):
@@ -3393,35 +3790,47 @@ def _diploList(screen, name, header, items, theirs, offered, x, y, w, h, root=No
 	header strips): a player's items, a tree under "Tradeable Items" (open or closed), or an
 	offer. An item its owner will not give is red (its help says why)."""
 	WidgetTypes = _cpe.WidgetTypes
-	screen.addPanel(name + 'Panel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	# (measured in Wine at 1600 x 900: the heading's strip 28 high, its words dark on the stone, the
+	# rows 2 in, 25 high and those with a picture 32, every other one lit as the city screen's tables:
+	# Civ4Theme_Custom.thm's "Diplomacy table")
+	screen.addOwnPanel(name + 'Panel', u'', u'', True, False, x, y + 28, w, h - 28, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 	screen.setStyle(name + 'Panel', 'Panel_Dip_Bottom_Style' if offered else 'Panel_Dip_Top_Style')
-	screen.addPanel(name + 'Header', u'', u'', True, False, x, y, w, 24, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	screen.addOwnPanel(name + 'Header', u'', u'', True, False, x, y, w, 28, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 	screen.setStyle(name + 'Header', 'Panel_Dip_SidesHeaderBottom_Style' if offered else 'Panel_Dip_SidesHeaderTop_Style')
-	screen.setLabel(name + 'Title', 'Background', u'<font=2b>' + _text(header) + u'</font>', _FONT_CENTER, x + w / 2, y + 4, -0.1,
+	screen.setLabel(name + 'Title', 'Background', u'<font=3>' + _text(header) + u'</font>', _FONT_CENTER, x + w / 2, y + 3, -0.1,
 		_cpe.FontTypes.GAME_FONT, WidgetTypes.WIDGET_GENERAL, -1, -1)
-	screen.addTableControlGFC(name, 1, x + 4, y + 28, w - 8, h - 32, False, False, 24, 24, _cpe.TableStyles.TABLE_STYLE_EMPTY)
-	screen.setTableColumnHeader(name, 0, u'', w - 8)
+	screen.setStyle(name + 'Title', '__stone')
+	screen.addTableControlGFC(name, 1, x + 2, y + 28, w - 4, h - 30, False, False, 32, 32, _cpe.TableStyles.TABLE_STYLE_CITY)
+	screen.setTableColumnHeader(name, 0, u'', w - 4)
 	table = screen._s.get(name)
 	rows = []
+	tree = table.tree = []
 	if root is not None:
 		row = screen.appendTableRow(name)
-		screen.setTableText(name, 0, row, _text(root), '', WidgetTypes.WIDGET_GENERAL, -1, -1, _FONT_LEFT)
+		screen.setTableText(name, 0, row, u'<font=3>' + _text(root) + u'</font>', '', WidgetTypes.WIDGET_GENERAL, -1, -1, _FONT_LEFT)
+		tree.append((25, -2, None))
 		rows.append(('root', theirs))
 	if opened:
-		under = False
+		under, group = False, None
 		for (itemType, data, text, icon, heading, denied) in items:
+			if heading:
+				group = (bool(theirs), text)
+			elif group in _diploFolded and root is not None:
+				continue
 			row = screen.appendTableRow(name)
 			# (in the tree: headings under its root, their items under them)
-			indent = u'' if root is None else (u'   ' if heading or not under else u'      ')
 			if heading:
 				under = True
-				cell = indent + u'<font=2b>' + text + u'</font>'
+				cell = u'<font=3>' + text + u'</font>'
 			elif denied:
-				cell = indent + u'<color=255,96,96,255>' + text + u'</color>'
+				cell = u'<font=3><color=255,0,0,255>' + text + u'</color></font>'
 			else:
-				cell = indent + text
+				cell = u'<font=3>' + text + u'</font>'
 			widget = WidgetTypes.WIDGET_GENERAL if heading else WidgetTypes.WIDGET_TRADE_ITEM
 			screen.setTableText(name, 0, row, cell, icon, widget, itemType, data, _FONT_LEFT)
+			# (24 a level, Civ4Theme_Tree.thm's IndentWidth; a picture's 2 further left)
+			tree.append((32 if icon else 25, (0 if root is None else 24 if heading or not under else 48) - (4 if icon else 2),
+				group not in _diploFolded if heading and root is not None else None))
 			if theirs and not heading:
 				# (the leader's item: the help says what it is to the player, bOption)
 				table.rows[row][0] = table.rows[row][0] + (True,)
@@ -3443,6 +3852,7 @@ def diploShow():
 	who = oc4host.diplo_who()
 	if who < 0:
 		_diploOpen.clear()
+		_diploFolded.clear()
 		_heads.pop('DiploLeader', None)
 		hide(_DIPLO)
 		oc4host.audio_talk_music(-1, -1)
@@ -3466,27 +3876,30 @@ def diploShow():
 	screen.setDimensions(0, 0, W, H)
 	screen.showWindowBackground(False)
 	# (the talk takes every click; the map and the interface show through)
-	screen.addPanel('DiploCover', u'', u'', True, False, 0, 0, W, H, PanelStyles.PANEL_STYLE_EMPTY)
+	screen.addOwnPanel('DiploCover', u'', u'', True, False, 0, 0, W, H, PanelStyles.PANEL_STYLE_EMPTY)
 
-	# The middle column, the original's frame stretched over it: 480 x 734 in the middle of the
-	# screen, as the original draws it (measured in Wine at 1600 x 900: 478 x 734 from y 84), the
-	# map and the interface round it.
-	CW, CH = 480, min(_FRAME_SHOWN_H, H)
-	cx, cy = W / 2 - CW / 2, (H - CH) / 2
-	sx = float(CW) / (_FRAME_RIGHT - _FRAME_LEFT)
-	sy = float(CH) / (_FRAME_BOTTOM - _FRAME_TOP)
-	fx = lambda u: int(cx + (u - _FRAME_LEFT) * sx)
-	fy = lambda v: int(cy + (v - _FRAME_TOP) * sy)
+	# The middle column: the theme's own panels for it (Civ4Theme_Custom.thm's "Diplomacy panel center
+	# middle", "bottom", "sides top"), 478 x 736 of them seen in the middle of the screen (Wine, 1600 x 900,
+	# from 561, 84), the map and the interface round it.
+	CW, CH = _TALK_W, min(_TALK_H, H)
+	cx, cy = (W - CW) / 2, (H - CH) / 2 + 2
+	fy = lambda v: cy + v * CH / _TALK_H
 
-	# the leader, under the frame's posts
-	wx0, wy0, wx1, wy1 = fx(_FRAME_WINDOW[0]), fy(_FRAME_WINDOW[1]), fx(_FRAME_WINDOW[2]), fy(_FRAME_WINDOW[3])
+	def part(name, style, x, y0, y1, w):
+		screen.addOwnPanel(name, u'', u'', True, False, x, fy(y0), w, fy(y1) - fy(y0), PanelStyles.PANEL_STYLE_MAIN)
+		screen.setStyle(name, style)
+
+	# the leader, between the posts (over their panel, whose middle is not quite clear)
+	part('DiploPosts', 'Panel_Dip_CenterMiddle_Style', cx, _TALK_POSTS[0], _TALK_POSTS[1], CW)
 	try:
 		mood = int(them.AI_getAttitude(me))
 	except Exception:
 		mood = -1
-	screen.addLeaderheadGFC('DiploLeader', them.getLeaderType(), mood, wx0, wy0, wx1 - wx0, wy1 - wy0, WidgetTypes.WIDGET_LEADERHEAD, who, me)
-	screen.addDDSGFC('DiploFrame', _art('DIPLOMACY_NEW_BACKGROUND'), fx(0), fy(0), int(_FRAME_W * sx), int(_FRAME_H * sy),
-		WidgetTypes.WIDGET_GENERAL, -1, -1)
+	screen.addLeaderheadGFC('DiploLeader', them.getLeaderType(), mood, cx + 64, fy(_TALK_LEADER[0]), CW - 127, fy(_TALK_LEADER[1]) - fy(_TALK_LEADER[0]),
+		WidgetTypes.WIDGET_LEADERHEAD, who, me)
+	part('DiploFoot', 'Panel_Dip_Bottom_Style', cx, _TALK_FOOT, _TALK_H, CW)
+	part('DiploBar', 'Panel_Dip_Top_Style', cx, _TALK_BAR[0], _TALK_BAR[1], CW)
+	part('DiploSpeech', 'Panel_Tan15_Style', cx + 8, _TALK_SPEECH[0], _TALK_SPEECH[1], CW - 16)
 
 	# its title bar: the leader, the civilization, its attitude
 	try:
@@ -3496,18 +3909,30 @@ def diploShow():
 	title = u'%s - %s' % (them.getName(), them.getCivilizationDescription(0))
 	if attitude:
 		title += u' (%s)' % attitude
-	screen.setText('DiploTitle', 'Background', u'<font=3b>' + title + u'</font>', _FONT_LEFT, cx + 8, fy(_FRAME_TOP) + (fy(_FRAME_WINDOW[1]) - fy(_FRAME_TOP) - 22) / 2,
+	# (its state religion's symbol before it, its civics at the bar's right, each one's name under the
+	# mouse and nothing on a click: seen in Wine)
+	if them.getStateReligion() >= 0:
+		title = u'%c ' % gc.getReligionInfo(them.getStateReligion()).getChar() + title
+	for i in range(gc.getNumCivicOptionInfos()):
+		civic = gc.getCivicInfo(them.getCivics(i))
+		name = 'DiploCivic%d' % i
+		screen.addDDSGFC(name, civic.getButton(), cx + CW - 6 - 27 * (gc.getNumCivicOptionInfos() - i), fy(_TALK_BAR[0]) + 10, 20, 20,
+			WidgetTypes.WIDGET_GENERAL, -1, -1)
+		screen._s.get(name).help = civic.getDescription()
+	screen.setText('DiploTitle', 'Background', u'<font=3b>' + title + u'</font>', _FONT_LEFT, cx + 6, fy(_TALK_BAR[0]) + 8,
 		-0.1, FontTypes.TITLE_FONT, WidgetTypes.WIDGET_LEADERHEAD, who, me)
 
 	# what the leader says
-	sy0, sy1 = fy(_FRAME_SPEECH[0]), fy(_FRAME_SPEECH[1])
-	screen.addMultilineText('DiploAIText', u'<font=3>' + oc4host.diplo_ai_text() + u'</font>', cx + 16, sy0 + 14, CW - 32, sy1 - sy0 - 20,
+	sy0, sy1 = fy(_TALK_SPEECH[0]), fy(_TALK_SPEECH[1])
+	screen.addMultilineText('DiploAIText', u'<font=3>' + oc4host.diplo_ai_text() + u'</font>', cx + 13, sy0 + 6, CW - 26, sy1 - sy0 - 13,
 		WidgetTypes.WIDGET_GENERAL, -1, -1, _FONT_LEFT)
 
 	# the answers, one under the other in the middle (gold under the mouse); they scroll when many
-	ay0, ay1 = fy(_FRAME_ANSWERS[0]) + 8, fy(_FRAME_ANSWERS[1])
+	ay0, ay1 = fy(_TALK_ANSWERS[0]), fy(_TALK_ANSWERS[1])
 	# (as wide as the frame: inside its 8 px margins 464 px, where Wine has some 460 for an answer)
 	screen.addScrollPanel('DiploAnswers', u'', cx, ay0, CW, ay1 - ay0, PanelStyles.PANEL_STYLE_EMPTY)
+	if screen._s.get('DiploAnswers') is not None:
+		screen._s.get('DiploAnswers').view = False # (its own measures, below)
 	answers = []
 	# (an answer wider than the panel wraps, its lines from x 583, 23 px into the frame, each
 	# further line 21 px lower, as Wine draws "I agree. We will convert to Confucianism immediately. (Convert
@@ -3541,9 +3966,9 @@ def diploShow():
 	# endTrade): a greeting, a first contact, the talk's menu show the leader alone, as in the
 	# original.
 	if trading:
-		SW = 254
-		lx, rx = cx - 9 - SW, cx + CW + 8
-		top, bottom, split = fy(_FRAME_TOP), fy(_FRAME_BOTTOM), fy(_FRAME_SPEECH[0])
+		SW = 258
+		lx, rx = cx - 264, cx + CW + 6
+		top, bottom, split = fy(0), fy(_TALK_H), fy(_TALK_FOOT)
 		theirName, root = them.getName().upper(), translator.getText('TXT_KEY_TRADEABLE_ITEMS', ())
 		listsOpen = showAll and not current
 		_diploList(screen, 'DiploTheirItems', translator.getText('TXT_KEY_TRADE_PLAYER_HAS', (theirName,)).upper(), oc4host.diplo_items(True, False),
@@ -3551,9 +3976,9 @@ def diploShow():
 		_diploList(screen, 'DiploOurItems', translator.getText('TXT_KEY_TRADE_YOU_HAVE', ()).upper(), oc4host.diplo_items(False, False),
 			False, False, rx, top, SW, split - top, root, listsOpen or 'our' in _diploOpen)
 		_diploList(screen, 'DiploTheirOffer', translator.getText('TXT_KEY_TRADE_PLAYER_OFFERS', (theirName,)).upper(), oc4host.diplo_items(True, True),
-			True, True, lx, split + 8, SW, bottom - split - 8)
+			True, True, lx, split, SW, bottom - split)
 		_diploList(screen, 'DiploOurOffer', translator.getText('TXT_KEY_TRADE_YOU_OFFER', ()).upper(), oc4host.diplo_items(False, True),
-			False, True, rx, split + 8, SW, bottom - split - 8)
+			False, True, rx, split, SW, bottom - split)
 		# (under each offer with something on it, once the player changed the table, a CLEAR TABLE
 		# button that takes it all off: seen in Wine, TXT_KEY_TRADE_CLEAR_TABLE, 117 x 26 at the
 		# offer's foot; none on an AI's offer, renegotiated or not, until an item is clicked)
@@ -3709,6 +4134,11 @@ def diploClick(name, part, right=False, shift=False):
 		diploShow()
 		return
 	kind, theirs, offered, itemType, data, heading, denied, text = rows[row]
+	if heading and int(part) & 255 == 128:
+		# (a group's box folds it and opens it)
+		_diploFolded.symmetric_difference_update([(bool(theirs), text)])
+		diploShow()
+		return
 	if heading or (denied and not offered):
 		return
 	# (the current deals shown: a click on an item of one asks whether to cancel its deal)
