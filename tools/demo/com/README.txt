@@ -65,7 +65,7 @@ Third-party files in this folder
 --------------------------------
 - python27.dll and python\: Python 2.7.18, (c) Python Software Foundation, under the PSF
   License (python\LICENSE.txt).
-- msvcp140.dll, vcruntime140*.dll and Microsoft.VC90.CRT\: the Microsoft Visual C++
+- msvcp140*.dll, vcruntime140*.dll and Microsoft.VC90.CRT\: the Microsoft Visual C++
   runtime, redistributable.
 - CvGameCoreDLL-x64.dll: the game core of Chronicles of Mankind (its authors' work, on
   AND2 and the Civilization IV SDK by Firaxis Games), compiled as 64-bit.
