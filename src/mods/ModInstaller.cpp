@@ -48,7 +48,14 @@ namespace oc4::mods
 			return out;
 		}
 
+		// (names go between paths and texts as UTF-8: path.string() is the ANSI code page on Windows and
+		// throws for a name it does not have)
 		fs::path u8(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
+		std::string text(const fs::path& p)
+		{
+			const std::u8string s = p.u8string();
+			return std::string(s.begin(), s.end());
+		}
 
 		bool isHex64(const std::string& s)
 		{
@@ -311,7 +318,7 @@ namespace oc4::mods
 		{
 			InstallResult result;
 			std::error_code ec;
-			const fs::path staging = modsRoot / (".unpacking-" + e.id), folder = modsRoot / u8(e.target);
+			const fs::path staging = modsRoot / u8(".unpacking-" + e.id), folder = modsRoot / u8(e.target);
 			try
 			{
 				fs::remove_all(staging, ec);
@@ -396,7 +403,7 @@ namespace oc4::mods
 				const std::optional<std::string> sum = Sha256::fileHex(zip);
 				if (!sum)
 				{
-					result.message = label + ": cannot read " + zip.string();
+					result.message = label + ": cannot read " + text(zip);
 					return result;
 				}
 				if (!e.sha256.empty() && *sum != e.sha256)
@@ -414,7 +421,7 @@ namespace oc4::mods
 					" with Choose a Zip File..., then try again";
 				return result;
 			}
-			const fs::path downloads = modsRoot / ".downloads", archive = downloads / (e.id + "-" + e.platform + ".zip");
+			const fs::path downloads = modsRoot / ".downloads", archive = downloads / u8(e.id + "-" + e.platform + ".zip");
 			fs::create_directories(downloads, ec);
 			fs::remove(archive, ec);
 			std::string error;
@@ -477,7 +484,7 @@ namespace oc4::mods
 		const std::optional<std::string> sum = Sha256::fileHex(zip);
 		if (!sum)
 		{
-			result.message = "cannot read " + zip.string();
+			result.message = "cannot read " + text(zip);
 			return result;
 		}
 		const Fetch noDownloads = [](const std::string&, const fs::path&, std::string& error) {
@@ -488,11 +495,11 @@ namespace oc4::mods
 			if (e.unpack == "zip" && e.sha256 == *sum)
 				return install(e, all, modsRoot, noDownloads, zip);
 		for (const ModEntry& e : forThisPlatform(all))
-			if (e.unpack == "zip" && e.sha256.empty() && !fileName(e).empty() && fileName(e) == zip.filename().string())
+			if (e.unpack == "zip" && e.sha256.empty() && !fileName(e).empty() && fileName(e) == text(zip.filename()))
 				return install(e, all, modsRoot, noDownloads, zip);
 
 		ModEntry e;
-		e.id = e.section = e.target = zip.stem().string();
+		e.id = e.section = e.target = text(zip.stem());
 		e.sha256 = *sum;
 		try
 		{
@@ -516,7 +523,7 @@ namespace oc4::mods
 				[&](const ZipEntry& z) { return z.name.starts_with(*only + "/Assets/"); });
 			if (!top && !inside)
 			{
-				result.message = zip.filename().string() + " is not a mod: it has no Assets folder at its top";
+				result.message = text(zip.filename()) + " is not a mod: it has no Assets folder at its top";
 				return result;
 			}
 			if (inside)
@@ -527,12 +534,12 @@ namespace oc4::mods
 		}
 		catch (const std::exception& x)
 		{
-			result.message = zip.filename().string() + ": " + x.what();
+			result.message = text(zip.filename()) + ": " + x.what();
 			return result;
 		}
 		if (!safeFolderName(e.target))
 		{
-			result.message = zip.filename().string() + ": no folder can be named " + e.target;
+			result.message = text(zip.filename()) + ": no folder can be named " + e.target;
 			return result;
 		}
 		return unpack(e, zip, modsRoot);
@@ -543,7 +550,7 @@ namespace oc4::mods
 		std::vector<fs::path> out;
 		std::error_code ec;
 		for (const fs::directory_entry& d : fs::directory_iterator(modsRoot, ec))
-			if (const std::string name = d.path().filename().string(); !name.starts_with(".") && fs::is_directory(d.path() / "Assets", ec))
+			if (const std::string name = text(d.path().filename()); !name.starts_with(".") && fs::is_directory(d.path() / "Assets", ec))
 				out.push_back(d.path());
 		std::sort(out.begin(), out.end());
 		return out;

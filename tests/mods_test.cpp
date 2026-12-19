@@ -377,6 +377,14 @@ target = Base Mod
 
 		const auto folders = modFolders(root / "Picked");
 		check(folders.size() == 4, "four mod folders listed");
+		// (no Windows code page has all of these letters)
+		const fs::path odd(u8"M\u00f6d \u65e5\u672c \u0416");
+		const fs::path oddZip = root / "picked" / (odd.native() + fs::path(".zip").native());
+		writeFile(oddZip, makeZip({ { "Assets/x.xml", "x" } }));
+		check(installZip(oddZip, all, root / "Picked").ok && fs::exists(root / "Picked" / odd / "Assets" / "x.xml"), "a zip named outside the code page");
+		writeFile(oddZip, makeZip({ { "readme.txt", "r" } }));
+		check(!installZip(oddZip, all, root / "Picked").ok, "and one that is not a mod: a message");
+		check(modFolders(root / "Picked").size() == 5, "its folder is listed");
 		check(!needs64BitCore(mods / "Bull", "libcore.dylib"), "a mod with this system's core");
 		check(needs64BitCore(mods / "Bull", "other.so"), "a mod with only the 32-bit core");
 		check(!needs64BitCore(mods / "Bug", "libcore.dylib"), "a mod with no core");
