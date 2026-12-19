@@ -1,0 +1,337 @@
+# For tools/mp-two-copies.sh: plays this copy's own player, as OC4_MP_CHECK_SCRIPT (run at every
+# check, every 31 frames, between frames). Every order goes the way the interface sends it (a
+# selection's or CyMessageControl's net message), so it reaches the games in the host's frames:
+# each copy decides for its own player only, and only the frames can make the games the same.
+#
+# OC4_PLAY_SEED   what this copy's choices are drawn from (its own generator: Python's random
+#                 module is the mods', the same in every game)
+# OC4_PLAY_BREAK  a turn: from it on this copy gets 1 gold a check, behind the others' backs (the
+#                 counter-test: the checksums must part)
+# OC4_PLAY_FACTS  a file for what the game is at each check: every player's gold, power, research,
+#                 cities and units. (The game's own checksum looks at one of four parts at each
+#                 check, so it may notice a difference some checks later than these do.)
+# OC4_PLAY_LOG2   a file for what was ordered
+# OC4_PLAY_HARD   1: the harder game. Every copy first gives the players the same armies (each
+#                 human's next to the other's start, again every 8 turns; guards in their cities
+#                 each turn), techs and gold. The humans go to war by the game's own question and
+#                 attack each other at the same moments; they trade with the computer players in
+#                 the diplomacy screen's own talks, change civics, promote, hurry
+# OC4_PLAY_RANKS  1: the player who joins asks for the cities' rankings at each check, which the
+#                 game core then remembers in this copy alone (the interface does so too), and logs
+#                 one that is no longer true as an ERROR
+import os, sys
+import random as _random
+from CvPythonExtensions import *
+
+def _facts(gc, game):
+	f = open(os.environ["OC4_PLAY_FACTS"], "a")
+	out = ["rand %d" % game.getSorenRand().getSeed()] if hasattr(game.getSorenRand(), "getSeed") else []
+	for p in range(gc.getMAX_PLAYERS()):
+		pl = gc.getPlayer(p)
+		if not pl.isEverAlive():
+			continue
+		t = pl.getCurrentResearch()
+		out.append("p%d gold %d assets %d power %d score %d research %d/%d pop %d land %d" % (p, pl.getGold(), pl.getAssets(), pl.getPower(),
+			game.getPlayerScore(p), t, t >= 0 and gc.getTeam(pl.getTeam()).getResearchProgress(t) or 0, pl.getTotalPopulation(), pl.getTotalLand()))
+		(city, it) = pl.firstCity(False)
+		while city:
+			out.append("city %d at %d,%d pop %d food %d production %d culture %d buildings %d" % (city.getID(), city.getX(), city.getY(), city.getPopulation(),
+				city.getFood(), city.getProduction(), city.getCulture(p), city.getNumBuildings()))
+			(city, it) = pl.nextCity(it, False)
+		tm = gc.getTeam(pl.getTeam())
+		out.append("techs %d wars %s civics %s deals %d" % (len([1 for k in range(gc.getNumTechInfos()) if tm.isHasTech(k)]),
+			[k for k in range(gc.getMAX_TEAMS()) if tm.isAtWar(k)], [pl.getCivics(k) for k in range(gc.getNumCivicOptionInfos())], game.getNumDeals()))
+		(unit, it) = pl.firstUnit(False)
+		while unit:
+			out.append("unit %d type %d at %d,%d damage %d exp %d moves %d" % (unit.getID(), unit.getUnitType(), unit.getX(), unit.getY(), unit.getDamage(),
+				unit.getExperience(), unit.getMoves()))
+			(unit, it) = pl.nextUnit(it, False)
+	f.write("slice %d turn %d: %s\n" % (game.getTurnSlice(), game.getGameTurn(), "; ".join(out)))
+	f.close()
+
+# The cities' rankings (by population, yields, commerce) as remembered, against counted anew.
+def _ranks(gc, done):
+	for p in range(gc.getMAX_PLAYERS()):
+		(city, it) = gc.getPlayer(p).firstCity(False)
+		cities = []
+		while city:
+			cities.append(city)
+			(city, it) = gc.getPlayer(p).nextCity(it, False)
+		asked = [("population", lambda c: c.findPopulationRank(), lambda c: c.getPopulation())]
+		for y in range(YieldTypes.NUM_YIELD_TYPES):
+			asked.append(("base yield %d" % y, lambda c, y=y: c.findBaseYieldRateRank(y), lambda c, y=y: c.getBaseYieldRate(y)))
+			asked.append(("yield %d" % y, lambda c, y=y: c.findYieldRateRank(y), lambda c, y=y: c.getYieldRate(y)))
+		for k in range(CommerceTypes.NUM_COMMERCE_TYPES):
+			asked.append(("commerce %d" % k, lambda c, k=k: c.findCommerceRateRank(k), lambda c, k=k: c.getCommerceRateTimes100(k)))
+		for (what, rank, value) in asked:
+			for c in cities:
+				true = 1 + len([d for d in cities if value(d) > value(c) or (value(d) == value(c) and d.getID() < c.getID())])
+				if rank(c) != true:
+					done.append("ERROR-stale player %d city %d %s: %d, is %d" % (p, c.getID(), what, rank(c), true))
+
+# The harder game's start and its reinforcements: run in every copy at the same check, drawing
+# only from what is the same in them all.
+def _arena(gc, game, humans):
+	turn, map = game.getGameTurn(), CyMap()
+	rng = _random.Random(1000 + turn)
+	if turn == game.getStartTurn():
+		alive = [p for p in range(gc.getMAX_CIV_PLAYERS()) if gc.getPlayer(p).isAlive()]
+		old = [t for t in range(gc.getNumTechInfos()) if gc.getTechInfo(t).getEra() <= 1]
+		needed = ("TECH_ALPHABET", "TECH_WRITING", "TECH_CURRENCY")
+		for p in alive:
+			team = gc.getTeam(gc.getPlayer(p).getTeam())
+			for q in alive:
+				if q != p:
+					team.meet(gc.getPlayer(q).getTeam(), False)
+			for t in old:
+				if gc.getTechInfo(t).getType() in needed or rng.random() < 0.5:
+					team.setHasTech(t, True, p, False, False)
+			gc.getPlayer(p).changeGold(300)
+	kinds = [gc.getInfoTypeForString("UNIT_" + u) for u in ("AXEMAN", "SPEARMAN", "SWORDSMAN", "ARCHER", "HORSE_ARCHER", "CATAPULT")]
+	for (p, q) in (turn - game.getStartTurn()) % 8 == 0 and zip(humans, humans[1:] + humans[:1]) or []:
+		home = gc.getPlayer(q).getStartingPlot()
+		near = []
+		for dx in range(-4, 5):
+			for dy in range(-4, 5):
+				plot = map.plot(home.getX() + dx, home.getY() + dy)
+				if max(abs(dx), abs(dy)) >= 2 and plot and not plot.isNone() and not plot.isWater() and not plot.isPeak() and not plot.isCity() and plot.getArea() == home.getArea() \
+					and (not plot.isUnit() or plot.getUnit(0).getOwner() == p):
+					near.append(plot)
+		if gc.getPlayer(p).isAlive() and near:
+			for k in rng.sample(kinds, 4):
+				plot = rng.choice(near)
+				gc.getPlayer(p).initUnit(k, plot.getX(), plot.getY(), UnitAITypes.UNITAI_ATTACK, DirectionTypes.NO_DIRECTION)
+	# (and each turn a human's cities get their guard back, so that the war lasts the game)
+	for p in humans:
+		player = gc.getPlayer(p)
+		if not player.isAlive():
+			continue
+		plots = []
+		(city, it) = player.firstCity(False)
+		while city:
+			plots.append(city.plot())
+			(city, it) = player.nextCity(it, False)
+		if turn == game.getStartTurn():
+			plots = [player.getStartingPlot()]
+			for u in ("UNIT_SETTLER", "UNIT_SETTLER", "UNIT_WORKER", "UNIT_WORKER"):
+				player.initUnit(gc.getInfoTypeForString(u), plots[0].getX(), plots[0].getY(), UnitAITypes.NO_UNITAI, DirectionTypes.NO_DIRECTION)
+		for plot in plots:
+			for n in range(plot.getNumDefenders(p), 6):
+				player.initUnit(kinds[(1, 3)[n % 2]], plot.getX(), plot.getY(), UnitAITypes.UNITAI_CITY_DEFENSE, DirectionTypes.NO_DIRECTION)
+
+# The diplomacy screen's talk, when one is up: an item of each side's offered (the leader accepts
+# or not), a deal of old ended, a computer player's own offer taken, or war.
+def _talk(rng):
+	import oc4host
+	if oc4host.diplo_who() < 0:
+		return []
+	did = []
+	if oc4host.diplo_is_ai_offer():
+		if rng.random() < 0.7:
+			oc4host.diplo_implement()
+			did.append("took-offer")
+		else:
+			did.append("declined-offer")
+	elif oc4host.diplo_at_war():
+		did.append("talk-at-war")
+	elif rng.random() < 0.03:
+		oc4host.diplo_declare_war()
+		did.append("war-on-ai")
+	else:
+		if rng.random() < 0.2 and oc4host.diplo_annual():
+			oc4host.diplo_start_trade(True)
+			for i in oc4host.diplo_items(False, True) + oc4host.diplo_items(True, True):
+				if not i[4] and oc4host.diplo_cancel(i[0], i[1])[0]:
+					did.append("ended-deal")
+					break
+			oc4host.diplo_end_trade()
+		for i in range(4):
+			oc4host.diplo_start_trade(False)
+			for theirs in (True, False):
+				items = [i for i in oc4host.diplo_items(theirs, False) if not i[4] and not i[5]]
+				if items and rng.random() < 0.8:
+					item = rng.choice(items)
+					oc4host.diplo_toggle(theirs, False, item[0], item[1], max(1, oc4host.diplo_max_gold(theirs, False) // 2))
+			if oc4host.diplo_offer() or (oc4host.diplo_counter() and oc4host.diplo_offer()):
+				did.append("traded")
+				break
+			did.append("refused")
+			oc4host.diplo_end_trade()
+	oc4host.diplo_close()
+	return did
+
+# What else a player does in the harder game: the war (its question is answered by the window's
+# scripted keys: the first button), civics, espionage, and a talk for the next check.
+def _statecraft(gc, game, ui, net, player, humans, rng, done):
+	me, team = player.getID(), gc.getTeam(player.getTeam())
+	for p in humans:
+		other = gc.getPlayer(p)
+		if p != me and other.isAlive() and not team.isAtWar(other.getTeam()) and team.canDeclareWar(other.getTeam()):
+			info = CyPopupInfo()
+			info.setButtonPopupType(ButtonPopupTypes.BUTTONPOPUP_DECLAREWARMOVE)
+			info.setData1(other.getTeam())
+			info.setFlags(1) # (the war alone, no move with it)
+			info.addPopup(me)
+			done.append("ask-war")
+	if rng.random() < 0.15 and player.canRevolution(0):
+		civics = [player.getCivics(k) for k in range(gc.getNumCivicOptionInfos())]
+		can = [c for c in range(gc.getNumCivicInfos()) if player.canDoCivics(c) and c not in civics]
+		if can:
+			c = rng.choice(can)
+			civics[gc.getCivicInfo(c).getCivicOptionType()] = c
+			net.sendUpdateCivics(civics)
+			done.append("civics")
+	others = [p for p in range(gc.getMAX_CIV_PLAYERS()) if p not in humans and gc.getPlayer(p).isAlive() and player.canContact(p)]
+	if others:
+		if rng.random() < 0.1:
+			net.sendEspionageSpendingWeightChange(gc.getPlayer(rng.choice(others)).getTeam(), 1)
+			done.append("espionage")
+		if rng.random() < 0.6:
+			player.contact(rng.choice(others))
+			done.append("contact")
+
+# An enemy to go for: the nearest unit or city of a human at war with us.
+def _target(gc, player, humans, unit):
+	best, team = None, gc.getTeam(player.getTeam())
+	for p in humans:
+		other = gc.getPlayer(p)
+		if p == player.getID() or not team.isAtWar(other.getTeam()):
+			continue
+		(u, it) = other.firstUnit(False)
+		while u:
+			d = (plotDistance(unit.getX(), unit.getY(), u.getX(), u.getY()), u.getX(), u.getY())
+			if best is None or d < best:
+				best = d
+			(u, it) = other.nextUnit(it, False)
+		(c, it) = other.firstCity(False)
+		while c:
+			d = (plotDistance(unit.getX(), unit.getY(), c.getX(), c.getY()), c.getX(), c.getY())
+			if best is None or d < best:
+				best = d
+			(c, it) = other.nextCity(it, False)
+	return best
+
+def _play():
+	st = sys.__dict__.setdefault("_mpplay", {"turn": -1, "rng": _random.Random(int(os.environ.get("OC4_PLAY_SEED", "1")))})
+	gc, game, ui, net = CyGlobalContext(), CyGame(), CyInterface(), CyMessageControl()
+	turn, me = game.getGameTurn(), game.getActivePlayer()
+	player, rng = gc.getPlayer(me), st["rng"]
+	done = []
+
+	if int(os.environ.get("OC4_PLAY_BREAK", "-1")) >= 0 and turn >= int(os.environ["OC4_PLAY_BREAK"]):
+		player.changeGold(1)
+
+	if os.environ.get("OC4_PLAY_FACTS"):
+		_facts(gc, game)
+	hard = os.environ.get("OC4_PLAY_HARD") == "1"
+	humans = [p for p in range(gc.getMAX_CIV_PLAYERS()) if gc.getPlayer(p).isHuman()]
+	if hard and st.get("arena") != turn:
+		st["arena"] = turn
+		_arena(gc, game, humans)
+	if os.environ.get("OC4_PLAY_RANKS") == "1" and me != humans[0]:
+		stale = []
+		_ranks(gc, stale)
+		if stale:
+			f = open(os.environ["OC4_PLAY_LOG2"], "a")
+			f.write("".join(["%s (turn %d)\n" % (x, turn) for x in stale]))
+			f.close()
+	if not player.isAlive() or not player.isTurnActive():
+		return
+	def log():
+		if os.environ.get("OC4_PLAY_LOG2"):
+			f = open(os.environ["OC4_PLAY_LOG2"], "a")
+			f.write("turn %d player %d: %s\n" % (turn, me, " ".join(done)))
+			f.close()
+	if st["turn"] == turn:
+		# (a check after the orders: they have been run by now)
+		if hard:
+			done = _talk(rng)
+			if done:
+				log()
+		net.sendTurnComplete()
+		return
+	st["turn"] = turn
+
+	def selected(message, a, b, c):
+		game.selectionListGameNetMessage(message, a, b, c, 0, False, False)
+
+	(unit, it) = player.firstUnit(False)
+	units = []
+	while unit:
+		units.append(unit.getID())
+		(unit, it) = player.nextUnit(it, False)
+	for i in units:
+		unit = player.getUnit(i)
+		if unit.isNone() or unit.isAutomated() or not unit.canMove():
+			continue
+		ui.selectUnit(unit, True, False, False)
+		if hard and unit.isPromotionReady():
+			can = [k for k in range(gc.getNumPromotionInfos()) if unit.canPromote(k, -1)]
+			if can:
+				selected(GameMessageTypes.GAMEMESSAGE_DO_COMMAND, CommandTypes.COMMAND_PROMOTION, rng.choice(can), -1)
+				done.append("promote")
+		at = None
+		if hard and unit.canAttack():
+			at = _target(gc, player, humans, unit)
+			if unit.plot().isCity() and at and at[0] > 1 and rng.random() < 0.9:
+				continue # (the city's guard)
+		if unit.canFound(unit.plot(), False):
+			selected(GameMessageTypes.GAMEMESSAGE_PUSH_MISSION, MissionTypes.MISSION_FOUND, -1, -1)
+			done.append("found")
+		elif at and at[0] <= 12:
+			selected(GameMessageTypes.GAMEMESSAGE_PUSH_MISSION, MissionTypes.MISSION_MOVE_TO, at[1], at[2])
+			if at[0] <= 1:
+				done.append("attack")
+			else:
+				done.append("advance")
+		elif unit.canAutomate(AutomateTypes.AUTOMATE_BUILD):
+			selected(GameMessageTypes.GAMEMESSAGE_DO_COMMAND, CommandTypes.COMMAND_AUTOMATE, AutomateTypes.AUTOMATE_BUILD, -1)
+			done.append("work")
+		elif unit.canAutomate(AutomateTypes.AUTOMATE_EXPLORE) and rng.random() < 0.1:
+			selected(GameMessageTypes.GAMEMESSAGE_DO_COMMAND, CommandTypes.COMMAND_AUTOMATE, AutomateTypes.AUTOMATE_EXPLORE, -1)
+			done.append("explore")
+		else:
+			# a walk to a plot nearby (an enemy there is attacked)
+			x, y = unit.getX() + rng.randint(-2, 2), unit.getY() + rng.randint(-2, 2)
+			plot = CyMap().plot(x, y)
+			if plot and not plot.isNone() and (unit.canMoveInto(plot, False, False, False) or unit.canMoveInto(plot, True, False, False)):
+				selected(GameMessageTypes.GAMEMESSAGE_PUSH_MISSION, MissionTypes.MISSION_MOVE_TO, plot.getX(), plot.getY())
+				done.append("move")
+
+	(city, it) = player.firstCity(False)
+	while city:
+		if not city.isProduction():
+			can = [(OrderTypes.ORDER_TRAIN, u) for u in range(gc.getNumUnitInfos()) if city.canTrain(u, False, False)]
+			can += [(OrderTypes.ORDER_CONSTRUCT, b) for b in range(gc.getNumBuildingInfos()) if city.canConstruct(b, False, False, False)]
+			if can:
+				(order, what) = rng.choice(can)
+				net.sendPushOrder(city.getID(), order, what, False, False, False)
+				done.append("produce")
+		if hard and rng.random() < 0.1:
+			for h in range(gc.getNumHurryInfos()):
+				if city.canHurry(h, False):
+					net.sendDoTask(city.getID(), TaskTypes.TASK_HURRY, h, -1, False, False, False, False)
+					done.append("hurry")
+					break
+		if rng.random() < 0.1:
+			net.sendDoTask(city.getID(), TaskTypes.TASK_SET_EMPHASIZE, rng.randint(0, gc.getNumEmphasizeInfos() - 1), -1, True, False, False, False)
+			done.append("emphasize")
+		(city, it) = player.nextCity(it, False)
+
+	if player.getCurrentResearch() == -1:
+		can = [t for t in range(gc.getNumTechInfos()) if player.canResearch(t, False)]
+		if can:
+			net.sendResearch(rng.choice(can), False)
+			done.append("research")
+
+	if hard:
+		_statecraft(gc, game, ui, net, player, humans, rng, done)
+	log()
+
+try:
+	_play()
+except:
+	import traceback
+	f = open(os.environ.get("OC4_PLAY_LOG2") or os.devnull, "a")
+	f.write("ERROR " + traceback.format_exc() + "\n")
+	f.close()

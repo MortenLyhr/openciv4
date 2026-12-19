@@ -10,6 +10,9 @@
 #include <filesystem>
 #include <functional>
 #include <string>
+#include <vector>
+
+#include "NewGameSettings.h"
 
 class CvDLLFAStarIFaceBase;
 
@@ -18,20 +21,6 @@ namespace oc4::host
 	class PythonHost;
 	struct SaveFile;
 	class Utility;
-
-	struct NewGameSettings
-	{
-		std::string mapScript = "Continents"; // module name of a PublicMaps script
-		std::string worldSize = "WORLDSIZE_SMALL";
-		std::string climate = "CLIMATE_TEMPERATE";
-		std::string seaLevel = "SEALEVEL_MEDIUM";
-		std::string era = "ERA_ANCIENT";
-		std::string gameSpeed = "GAMESPEED_NORMAL";
-		std::string handicap = "HANDICAP_NOBLE";
-		std::string civilization, leader; // the human's (CIVILIZATION_..., LEADER_...); empty: as the others, at random
-		int players = 0; // 0: the world size's default
-		unsigned int seed = 1;
-	};
 
 	class GameSession
 	{
@@ -42,6 +31,9 @@ namespace oc4::host
 		void initEngine();
 
 		void startNewGame(const NewGameSettings& settings);
+		// Throws what startNewGame would for settings it cannot start a game from (too few
+		// civilizations, a leader of another civilization); it leaves the init core set up.
+		void checkNewGame(const NewGameSettings& settings);
 		// A scenario (mapScript a WorldBuilder save, .CivBeyondSwordWBSave): its game, players,
 		// map and their things, as CvWBInterface reads them; the human the one of
 		// settings.civilization (else the first playable).
@@ -82,6 +74,9 @@ namespace oc4::host
 		Utility& m_utility;
 		PythonHost& m_python;
 		std::string m_modFolder;
+		// The engine's section of the save this game was loaded from (its signs and Great Wall lines,
+		// see SaveFile.h), written back as it was by saveGame; empty for a new game (33 zeros).
+		std::vector<std::byte> m_engineData;
 
 		struct AutoPlay
 		{

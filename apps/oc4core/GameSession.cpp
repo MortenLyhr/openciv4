@@ -14,6 +14,7 @@
 #include "CvGlobals.h"
 #include "CvInfos.h"
 #include "CvInitCore.h"
+#include "CyArgsList.h"
 #include "CvMap.h"
 #include "CvMapGenerator.h"
 #include "CvPlayerAI.h"
@@ -139,15 +140,47 @@ namespace oc4::host
 		ic.setTurnTimer(static_cast<TurnTimerTypes>(GC.getDefineINT("STANDARD_TURNTIMER")));
 		ic.setCalendar(static_cast<CalendarTypes>(GC.getDefineINT("STANDARD_CALENDAR")));
 
+		// The map script's options, after setMapScriptName gave them their defaults.
+		for (const auto& [option, value] : s.mapOptions)
+		{
+			if (option < 0 || option >= ic.getNumCustomMapOptions())
+				throw std::runtime_error(std::format("{} has {} map options, not option {}", s.mapScript, ic.getNumCustomMapOptions(), option));
+			CyArgsList args;
+			args.add(option);
+			long values = 0;
+			if (m_python.callFunction(s.mapScript.c_str(), "getNumCustomMapOptionValues", args.makeFunctionArgs(), &values) &&
+				(value < 0 || value >= values))
+				throw std::runtime_error(std::format("{}'s map option {} has {} values, not value {}", s.mapScript, option, values, value));
+			ic.setCustomMapOption(option, static_cast<CustomMapOptionTypes>(value));
+		}
+
+		for (const auto& [name, on] : s.options)
+			ic.setOption(static_cast<GameOptionTypes>(infoType(name)), on);
+		if (ic.getOption(GAMEOPTION_ADVANCED_START))
+			ic.setNumAdvancedStartPoints(s.advancedStartPoints >= 0 ? s.advancedStartPoints : 600);
+
 		const int numVictories = GC.getNumVictoryInfos();
 		std::unique_ptr<bool[]> victories(new bool[size_t(numVictories)]);
-		std::fill_n(victories.get(), numVictories, true);
+		std::fill_n(victories.get(), numVictories, s.victories.empty());
+		for (const std::string& name : s.victories)
+			if (name != "NONE")
+				victories[size_t(infoType(name))] = true;
 		ic.setVictories(numVictories, victories.get());
 
 		ic.setSyncRandSeed(s.seed);
 		ic.setMapRandSeed(s.seed * 7919u + 13u);
 
-		// Players: 0 is the (watching) human, the rest AI with distinct playable civs.
+		// Players: 0 is the (watching) human, the rest AI with distinct playable civs; the
+		// slots asked for differ from that (closed, a civilization, leader or team of their own).
+		for (const auto& [slot, set] : s.slots)
+		{
+			if (slot < 0 || slot >= maxCivPlayers())
+				throw std::runtime_error(std::format("slot {} is not one of 0 to {}", slot, maxCivPlayers() - 1));
+			if ((slot == 0) != (set.status == SlotSetting::Status::Human))
+				throw std::runtime_error(std::format("slot {}: the human plays slot 0, the others are AI or closed", slot));
+			if (set.team >= maxCivPlayers())
+				throw std::runtime_error(std::format("slot {}: team {} is not one of 0 to {}", slot, set.team, maxCivPlayers() - 1));
+		}
 		SetupRandom rng(s.seed);
 		const int barbarianCiv = GC.getDefineINT("BARBARIAN_CIVILIZATION");
 		std::vector<int> civs;
@@ -156,35 +189,105 @@ namespace oc4::host
 				civs.push_back(c);
 		for (size_t i = civs.size(); i > 1; --i)
 			std::swap(civs[i - 1], civs[size_t(rng.next(int(i)))]);
-		// (a civilization chosen: the human's, the others as they came)
-		const int chosenCiv = s.civilization.empty() ? -1 : infoType(s.civilization);
-		const int chosenLeader = s.leader.empty() ? -1 : infoType(s.leader);
-		if (chosenCiv >= 0)
-		{
-			std::erase(civs, chosenCiv);
-			civs.insert(civs.begin(), chosenCiv);
-		}
+		const auto slotSetting = [&](int p) -> const SlotSetting* {
+			const auto it = s.slots.find(p);
+			return it == s.slots.end() ? nullptr : &it->second;
+		};
+		// (the civilizations chosen leave the random ones; the human's from --civ unless its slot says)
+		std::vector<int> chosenCivs(size_t(maxCivPlayers()), -1);
+		chosenCivs[0] = s.civilization.empty() ? -1 : infoType(s.civilization);
+		for (const auto& [slot, set] : s.slots)
+			if (!set.civilization.empty())
+				chosenCivs[size_t(slot)] = infoType(set.civilization);
+		for (const int civ : chosenCivs)
+			if (civ >= 0)
+				std::erase(civs, civ);
 
 		const WorldSizeTypes worldSize = ic.getWorldSize();
 		int numPlayers = s.players > 0 ? s.players : GC.getWorldInfo(worldSize).getDefaultPlayers();
-		numPlayers = std::clamp(numPlayers, 2, std::min<int>(maxCivPlayers(), int(civs.size())));
+		// (the slots: the usual ones, and beyond them those asked to be AI)
+		int numSlots = numPlayers;
+		for (const auto& [slot, set] : s.slots)
+			if (set.status != SlotSetting::Status::Closed)
+				numSlots = std::max(numSlots, slot + 1);
+		const auto isOpen = [&](int p) {
+			const SlotSetting* set = slotSetting(p);
+			return set ? set->status != SlotSetting::Status::Closed : p < numPlayers;
+		};
+		int randomNeeded = 0, open = 0;
+		for (int p = 0; p < numSlots; ++p)
+			if (isOpen(p))
+				++open, randomNeeded += chosenCivs[size_t(p)] < 0;
+		if (s.slots.empty())
+		{
+			// (as many as there are civilizations, at least two)
+			const int available = int(civs.size()) + (chosenCivs[0] >= 0 ? 1 : 0);
+			numPlayers = numSlots = std::clamp(numPlayers, 2, std::min<int>(maxCivPlayers(), available));
+		}
+		else
+		{
+			if (numSlots > maxCivPlayers())
+				throw std::runtime_error(std::format("{} players, but there are {} slots", numSlots, maxCivPlayers()));
+			if (open < 2)
+				throw std::runtime_error("a game needs the human and at least one AI");
+			if (randomNeeded > int(civs.size()))
+				throw std::runtime_error(std::format("{} random civilizations wanted, {} left to choose from", randomNeeded, civs.size()));
+		}
 
+		const bool leadAnyCiv = ic.getOption(GAMEOPTION_LEAD_ANY_CIV);
+		const int barbarianLeader = GC.getDefineINT("BARBARIAN_LEADER");
 		const HandicapTypes humanHandicap = static_cast<HandicapTypes>(infoTypeOrStandard(s.handicap, NewGameSettings{}.handicap, "STANDARD_HANDICAP"));
 		const HandicapTypes aiHandicap = static_cast<HandicapTypes>(GC.getDefineINT("AI_HANDICAP"));
-		for (int p = 0; p < numPlayers; ++p)
+		// (the leaders already taken: the ones chosen, and those drawn so far, so a random leader
+		// is not another player's unless the civilization has no other)
+		std::vector<int> takenLeaders;
+		for (int p = 0; p < numSlots; ++p)
+			if (const SlotSetting* set = slotSetting(p); isOpen(p) && set && !set->leader.empty())
+				takenLeaders.push_back(infoType(set->leader));
+		if (!s.leader.empty() && !(slotSetting(0) && !slotSetting(0)->leader.empty()))
+			takenLeaders.push_back(infoType(s.leader));
+		// (the open slots become players 0, 1, 2... in their order, as the original's setup screen
+		// hands them over: map scripts count the players as the first ones, so a closed slot
+		// between open ones would leave one of them out)
+		std::vector<int> openSlots;
+		for (int p = 0; p < numSlots; ++p)
+			if (isOpen(p))
+				openSlots.push_back(p);
+		size_t nextCiv = 0;
+		for (int i = 0; i < numSlots; ++i)
 		{
-			const auto civ = static_cast<CivilizationTypes>(civs[size_t(p)]);
+			const PlayerTypes id = static_cast<PlayerTypes>(i);
+			if (size_t(i) >= openSlots.size())
+			{
+				ic.setSlotStatus(id, SS_CLOSED);
+				continue;
+			}
+			const int p = openSlots[size_t(i)];
+			const SlotSetting* set = slotSetting(p);
+			const auto civ = static_cast<CivilizationTypes>(chosenCivs[size_t(p)] >= 0 ? chosenCivs[size_t(p)] : civs[nextCiv++]);
 			const CvCivilizationInfo& civInfo = GC.getCivilizationInfo(civ);
 			std::vector<int> leaders;
 			for (int l = 0; l < GC.getNumLeaderHeadInfos(); ++l)
-				if (civInfo.isLeaders(l))
+				if (leadAnyCiv ? l != barbarianLeader : civInfo.isLeaders(l))
 					leaders.push_back(l);
-			const PlayerTypes id = static_cast<PlayerTypes>(p);
+			const std::string& leaderName = set && !set->leader.empty() ? set->leader : p == 0 ? s.leader : std::string();
+			const int chosenLeader = leaderName.empty() ? -1 : infoType(leaderName);
+			if (set && !set->leader.empty() && std::ranges::find(leaders, chosenLeader) == leaders.end())
+				throw std::runtime_error(std::format("slot {}: {} does not lead {}", p, set->leader, civInfo.getType()));
 			ic.setSlotStatus(id, p == 0 ? SS_TAKEN : SS_COMPUTER);
 			ic.setCiv(id, civ);
-			const bool chosen = p == 0 && chosenLeader >= 0 && std::ranges::find(leaders, chosenLeader) != leaders.end();
-			ic.setLeader(id, static_cast<LeaderHeadTypes>(chosen ? chosenLeader : leaders.empty() ? 0 : leaders[size_t(rng.next(int(leaders.size())))]));
-			ic.setTeam(id, static_cast<TeamTypes>(p));
+			const bool chosen = chosenLeader >= 0 && std::ranges::find(leaders, chosenLeader) != leaders.end();
+			int leader = chosenLeader;
+			if (!chosen)
+			{
+				std::vector<int> free;
+				std::ranges::copy_if(leaders, std::back_inserter(free), [&](int l) { return std::ranges::find(takenLeaders, l) == takenLeaders.end(); });
+				const std::vector<int>& from = free.empty() ? leaders : free;
+				leader = from.empty() ? 0 : from[size_t(rng.next(int(from.size())))];
+				takenLeaders.push_back(leader);
+			}
+			ic.setLeader(id, static_cast<LeaderHeadTypes>(leader));
+			ic.setTeam(id, static_cast<TeamTypes>(set && set->team >= 0 ? set->team : i));
 			ic.setHandicap(id, p == 0 ? humanHandicap : aiHandicap);
 			ic.setColor(id, static_cast<PlayerColorTypes>(civInfo.getDefaultPlayerColor()));
 			ic.setPlayableCiv(id, civInfo.isPlayable());
@@ -304,6 +407,15 @@ namespace oc4::host
 				if (const CvWString t = text(4); !t.empty())
 					ic.setFlagDecal(id, t);
 			}
+			// A scenario that names neither the leader nor the civilization: the original then keeps
+			// their texts as the player's own name and civilization description (not the short
+			// description or the adjective). Seen in the WorldBuilder save the original writes of
+			// such a scenario after Custom Scenario: "LeaderName=Julius Caesar", "CivDesc=Roman
+			// Empire", but "CivShortDesc=TXT_KEY_CIV_ROME_SHORT_DESC" (testgames/shots/wbsave).
+			if (ic.getLeaderName(id).empty())
+				ic.setLeaderName(id, GC.getLeaderHeadInfo(static_cast<LeaderHeadTypes>(leader)).getDescription());
+			if (ic.getCivDescription(id).empty())
+				ic.setCivDescription(id, GC.getCivilizationInfo(static_cast<CivilizationTypes>(civ)).getDescription());
 		}
 		const auto barbCiv = static_cast<CivilizationTypes>(GC.getDefineINT("BARBARIAN_CIVILIZATION"));
 		ic.setSlotStatus(barbarianPlayer(), SS_COMPUTER);
@@ -317,6 +429,7 @@ namespace oc4::host
 
 	void GameSession::startScenario(const NewGameSettings& settings)
 	{
+		m_engineData.clear();
 		m_utility.setGameInitializing(true);
 		m_utility.setProfileOptionsFromPlayer(NO_PLAYER);
 		m_python.run(std::format("import random\nrandom.seed({})\n", settings.seed));
@@ -336,13 +449,26 @@ namespace oc4::host
 			player(p).init(static_cast<PlayerTypes>(p));
 		game.initDiplomacy();
 
-		// As the original engine plays a scenario: its map, its starting plots, the era's
-		// free things (CvGame::setInitialItems: units where none are), then its own.
+		// As the original engine plays a scenario: its map, its starting plots, then the scenario's
+		// own items (units, cities, its gold), and only then free units, for players the scenario
+		// left without units or cities. No initFreeState: a scenario's teams have only the techs it
+		// lists (no civilization, handicap or era free techs). CvGame::setInitialItems would give
+		// free units before the scenario's are placed, so every player would get them.
 		if (wb.attr("applyMapDesc")().cast<int>() < 0)
 			throw std::runtime_error("cannot apply the scenario's map");
 		wb.attr("getAssignedStartingPlots")();
-		game.setInitialItems();
+		game.assignStartingPlots();
+		game.normalizeStartingPlots();
 		wb.attr("applyInitialItems")();
+		game.initFreeUnits();
+		// (CvPlayerAI::AI_updateFoundValues isn't exported: through its Python binding)
+		if (!m_python.run("import CvPythonExtensions\n"
+						  "_gc = CvPythonExtensions.CyGlobalContext()\n"
+						  "for _p in range(_gc.getMAX_PLAYERS()):\n"
+						  "    if _gc.getPlayer(_p).isAlive():\n"
+						  "        _gc.getPlayer(_p).AI_updateFoundValues(False)\n"
+						  "del _gc, _p\n"))
+			throw std::runtime_error("CyPlayer.AI_updateFoundValues failed");
 		game.initScoreCalculation();
 		game.setFinalInitialized(true);
 		game.initEvents();
@@ -361,6 +487,7 @@ namespace oc4::host
 			startScenario(settings);
 			return;
 		}
+		m_engineData.clear();
 		m_utility.setGameInitializing(true);
 		m_utility.setProfileOptionsFromPlayer(NO_PLAYER);
 		setupInitCore(settings);
@@ -457,7 +584,7 @@ namespace oc4::host
 				{
 					std::fprintf(f, "frame %u turn %d slice %d", frame.number, GC.getGame().getGameTurn(), GC.getGame().getTurnSlice());
 					if (check)
-						std::fprintf(f, " checksum %08X", unsigned(GC.getGame().calculateSyncChecksum()));
+						std::fprintf(f, " checksum %08X (%s)", unsigned(GC.getGame().calculateSyncChecksum()), net.status().c_str());
 					for (const auto& command : frame.commands)
 						std::fprintf(f, " [kind %d, %zu bytes]", int(command.empty() ? 0 : uint8_t(command[0])), command.size());
 					std::fprintf(f, "\n");
@@ -632,6 +759,7 @@ namespace oc4::host
 		if (m_python.callFunction("CvAppInterface", "onSave", nullptr, &pickled))
 			save.pythonData.assign(reinterpret_cast<const char*>(pickled.data()), pickled.size());
 
+		save.engineData = m_engineData;
 		save.write(path);
 	}
 
@@ -646,6 +774,12 @@ namespace oc4::host
 					(save.modFolder.empty() ? std::string("the unmodded game") : "mod \"" + save.modFolder + "\"") + ", running " +
 					(modFolder.empty() ? std::string("without a mod") : "mod \"" + modFolder + "\""));
 		}
+	}
+
+	void GameSession::checkNewGame(const NewGameSettings& settings)
+	{
+		if (!m_utility.isDescFileName(settings.mapScript.c_str()))
+			setupInitCore(settings);
 	}
 
 	void GameSession::checkSave(const std::filesystem::path& path) const { checkMod(path, SaveFile::read(path), m_modFolder); }
@@ -710,6 +844,7 @@ namespace oc4::host
 		m_python.callFunction("CvAppInterface", "onLoad", m_python.MakeFunctionArgs(args, 1));
 		m_python.callFunction("CvAppInterface", "preGameStart", nullptr); // after "OnLoad", as the original engine
 
+		m_engineData = save.engineData;
 		m_utility.setGameInitializing(false);
 		m_utility.setGameActive(true);
 	}

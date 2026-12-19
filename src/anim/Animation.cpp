@@ -360,7 +360,7 @@ namespace oc4::anim
 			const MaterialOverride& o = pose.materials[size_t(item.materialOwner)];
 			if (o.any)
 			{
-				if (isSet(o.alpha))
+				if (isSet(o.alpha) && !m.vertexAlpha)
 				{
 					m.alpha = o.alpha;
 					m.alphaAnimated = true;
@@ -579,6 +579,11 @@ namespace oc4::anim
 		default:
 			return m_startTime + std::fmod(std::max(t, 0.0f), span);
 		}
+	}
+
+	bool Sequence::drivesVisibility(int node) const
+	{
+		return std::ranges::any_of(m_visibility, [&](const VisibilityChannel& v) { return v.node == node; });
 	}
 
 	void Sequence::apply(float time, Pose& pose) const
