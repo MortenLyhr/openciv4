@@ -200,6 +200,13 @@ namespace oc4::host
 		auto host = py::reinterpret_borrow<py::module_>(PyImport_AddModule("oc4host"));
 		Interface& ui = utility.gameInterface();
 
+		// A civilization's unit art style (CIV4CivilizationInfos' UnitArtStyleType), which the SDK
+		// marks "Expose to Python" but does not bind: the Civilopedia draws a unit type in the
+		// active player's style (-1: none).
+		host.def("unit_art_style", [](int civ) {
+			return civ >= 0 && civ < GC.getNumCivilizationInfos() ? GC.getCivilizationInfo(static_cast<CivilizationTypes>(civ)).getUnitArtStyleType() : -1;
+		});
+
 		// dirty bits, what shows
 		host.def("ui_is_dirty", [&ui](int bit) { return ui.isDirty(static_cast<InterfaceDirtyBits>(bit)); });
 		host.def("ui_set_dirty", [&ui](int bit, bool value) { ui.setDirty(static_cast<InterfaceDirtyBits>(bit), value); });
@@ -1574,19 +1581,12 @@ if _walls:
 				return true;
 			if (m_menu)
 				return py::module_::import("oc4menu").attr("escape")().cast<bool>();
-			// (a talk: its way out, when it has one)
+			// (a talk: its way out, when it has one, even with an advisor opened over it: the
+			// original's Esc answers the talk under it, seen in Wine)
 			if (m_utility.diplomacy().active())
 				return screens.attr("diploEscape")().cast<bool>();
-			for (auto entry : py::reinterpret_borrow<py::dict>(screens.attr("_screens")))
-			{
-				const int id = entry.first.cast<int>();
-				if (screens.attr("closeOnEscape")(id).cast<bool>())
-				{
-					screens.attr("hide")(id);
-					py::module_::import("CvScreensInterface").attr("onClose")(py::make_tuple(id));
-					return true;
-				}
-			}
+			// The newest screen up that closes so (the Civilopedia over an advisor: back to it).
+			return screens.attr("escapeTop")().cast<bool>();
 		}
 		catch (py::error_already_set& e)
 		{

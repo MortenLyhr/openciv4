@@ -10,6 +10,7 @@
 #include "CvPopupInfo.h"
 #include "CvPopupReturn.h"
 #include "CvSelectionGroup.h"
+#include "CvSelectionGroupAI.h"
 #include "CvTalkingHeadMessage.h"
 #include "CvUnit.h"
 
@@ -217,7 +218,7 @@ namespace oc4::host
 			return;
 		show(szString.c_str(), iLength);
 		if (sounds && pszSound && *pszSound)
-			sounds->play(pszSound);
+			sounds->play(pszSound, std::nullopt, true);
 	}
 
 	void Interface::addCombatMessage(PlayerTypes ePlayer, CvWString szString)
@@ -296,13 +297,21 @@ namespace oc4::host
 	{
 		if (bSound && (bClear || m_selection.getLength() == 0)) // (once for a group, inserted unit by unit)
 			unitSound(pUnit, false);
+		bool changed = bClear && m_selection.getLength() > 0;
 		if (bClear)
 			m_selection.clear();
 		if (!pUnit)
+		{
+			if (changed)
+				leaveInterfaceMode();
 			return;
+		}
 		const auto insert = [&](CvUnit* u) {
 			if (!selected(u))
+			{
 				m_selection.insertAtEnd(u->getIDInfo());
+				changed = true;
+			}
 			else if (bToggle)
 				removeFromSelectionList(u);
 		};
@@ -317,6 +326,8 @@ namespace oc4::host
 			insert(pUnit);
 		m_lastSelected = pUnit;
 		selectionChanged();
+		if (changed)
+			leaveInterfaceMode();
 	}
 
 	// The game decides: a unit of another group brings its whole group, alt and ctrl the units on the plot that can still move.
@@ -334,6 +345,8 @@ namespace oc4::host
 
 	void Interface::selectAll(CvPlot* pPlot)
 	{
+		if (m_selection.getLength() > 0)
+			leaveInterfaceMode();
 		m_selection.clear();
 		for (int i = 0; pPlot && i < pPlot->getNumUnits(); ++i)
 			if (CvUnit* u = pPlot->getUnitByIndex(i); u && u->getOwner() == GC.getGame().getActivePlayer())
@@ -347,6 +360,7 @@ namespace oc4::host
 			{
 				m_selection.deleteNode(n);
 				selectionChanged();
+				leaveInterfaceMode();
 				return true;
 			}
 		return false;
@@ -365,10 +379,30 @@ namespace oc4::host
 		return true;
 	}
 
+	// The selected units as a group, which the game core asks what they can do (CvGame::
+	// canHandleAction: the action buttons; the lead and load popups, the attack odds, the path).
+	// When they are the head unit's group, that group; otherwise a group of the selected units
+	// that belongs to no one, as the SDK expects the interface's list to be (CvSelectionGroup::
+	// addUnit and deleteUnitNode, isHuman and AI_compareStacks all allow for an ownerless group).
+	// With the head's group only, a Great General selected with a Chariot under it offered no
+	// Lead button: only the Chariot's group was asked.
 	CvSelectionGroup* Interface::getSelectionList()
 	{
 		CvUnit* head = getHeadSelectedUnit();
-		return head ? head->getGroup() : nullptr;
+		if (!head || mirrorsSelectionGroup())
+			return head ? head->getGroup() : nullptr;
+		if (!m_selectionGroup)
+		{
+			m_selectionGroup = std::make_shared<CvSelectionGroupAI>();
+			m_selectionGroup->init(FFreeList::INVALID_INDEX, NO_PLAYER);
+		}
+		CvSelectionGroup& list = *m_selectionGroup;
+		list.clearUnits();
+		list.addUnit(head, true);
+		for (CLLNode<IDInfo>* n = m_selection.head(); n; n = m_selection.next(n))
+			if (CvUnit* u = unitOf(n->m_data); u && u != head)
+				list.addUnit(u, true);
+		return &list;
 	}
 
 	bool Interface::canSelectionListFound()
@@ -778,8 +812,11 @@ namespace oc4::host
 					c->updateSelectedCity(true);
 			m_citiesShown.clear();
 		}
+		// (the coloured plots too: the city's worked plots are circled only while its screen is up,
+		// and the city may have been selected already, by the first click of a double click on its
+		// bar, so the selection alone does not say they changed)
 		if (isCityScreenUp() != wasUp)
-			for (const InterfaceDirtyBits bit : { PercentButtons_DIRTY_BIT, ResearchButtons_DIRTY_BIT, GameData_DIRTY_BIT, Score_DIRTY_BIT })
+			for (const InterfaceDirtyBits bit : { PercentButtons_DIRTY_BIT, ResearchButtons_DIRTY_BIT, GameData_DIRTY_BIT, Score_DIRTY_BIT, ColoredPlots_DIRTY_BIT })
 				m_dirty[bit] = true;
 	}
 
@@ -791,6 +828,7 @@ namespace oc4::host
 		m_cities.clear();
 		if (pNewValue)
 		{
+			leaveInterfaceMode(); // (as the original's: a city selected ends Go To)
 			m_cities.insertAtEnd(pNewValue->getIDInfo());
 			m_cityScreen = true;
 			lookAtX = pNewValue->getX();

@@ -146,6 +146,12 @@ Files are found whatever case the game asks for them in. Saves and settings go t
 The Linux build plays the same games as the Windows x64 one: AI games from the same seed give
 the same sync checksums turn by turn, and saves load on either.
 
+Configure with `-DOC4_VULKAN_TEST=ON` to include the asset-free graphics smoke test. Run
+`ctest --test-dir build/linux -R vulkan_smoke --output-on-failure` with a display and a
+Vulkan driver. For a software-only run, use `xvfb-run -a` with Mesa lavapipe selected
+through `VK_ICD_FILENAMES`. Install the Khronos validation layer to check Vulkan API usage
+alongside the pixel checks.
+
 ## Command line
 
 `<Civ4>` is the install folder with `Assets`, `Warlords` and `Beyond the Sword`; without

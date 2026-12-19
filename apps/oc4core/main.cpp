@@ -106,6 +106,7 @@ extern char** environ;
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <random>
 #include <set>
 #include <unordered_map>
 #include <string>
@@ -379,6 +380,11 @@ namespace
 	// The game's code (FInputDevice::KB_..., as its hotkeys have it) of a Windows key; -1 none.
 	unsigned scriptedKey(char c)
 	{
+		// ("%1" ... "%9", "%0", "%=": F1 ... F10, F12, the advisors' keys)
+		if (c >= '1' && c <= '9')
+			return render::key::F1 + unsigned(c - '1');
+		if (c == '0' || c == '=')
+			return render::key::F1 + (c == '0' ? 9u : 11u);
 		switch (c)
 		{
 		case 'u': return render::key::Up;
@@ -452,6 +458,29 @@ namespace
 
 	// Of the game's controls, those the host can do: all but the multiplayer game's (chat,
 	// pings, its administration) and the map's signs.
+	// The controls that open a screen of the game's: the advisors, the Civilopedia, Victory, Info.
+	bool screenControl(int control)
+	{
+		switch (control)
+		{
+		case CONTROL_DOMESTIC_SCREEN:
+		case CONTROL_FINANCIAL_SCREEN:
+		case CONTROL_CIVICS_SCREEN:
+		case CONTROL_FOREIGN_SCREEN:
+		case CONTROL_MILITARY_SCREEN:
+		case CONTROL_TECH_CHOOSER:
+		case CONTROL_RELIGION_SCREEN:
+		case CONTROL_CORPORATION_SCREEN:
+		case CONTROL_ESPIONAGE_SCREEN:
+		case CONTROL_VICTORY_SCREEN:
+		case CONTROL_INFO:
+		case CONTROL_CIVILOPEDIA:
+			return true;
+		default:
+			return false;
+		}
+	}
+
 	bool playableControl(int control)
 	{
 		switch (control)
@@ -564,7 +593,7 @@ namespace
 					lines.push_back({ host::gameMarkup(m.text.c_str()), m.alpha });
 			window.setMessages(std::move(lines));
 			// (and what the game's controls show of the map)
-			window.setLayers({ ui.showYields, utility.engine().resourceLayer, utility.engine().unitLayer, ui.bareMap, utility.engine().grid });
+			window.setLayers({ ui.showYields || ui.foundYields, utility.engine().resourceLayer, utility.engine().unitLayer, ui.bareMap, utility.engine().grid });
 			const auto option = [&](const char* type) {
 				const int i = GC.getInfoTypeForString(type, true);
 				return i >= 0 && utility.getGraphicOption(static_cast<GraphicOptionTypes>(i));
@@ -699,7 +728,6 @@ namespace
 		if (!opt.ownInterface && !screens.start(int(window.width()), int(window.height())))
 			std::printf("  the game's interface did not start: the host's own\n");
 		int preparedTurn = -1;
-		int askedResearch = -1; // the cities the player had when research was last asked for (no city, no research)
 		uint64_t shownPopup = 0;
 		render::MapWindow::PopupView popupView;
 		std::vector<int> popupItems; // the popup's item for each one the window shows
@@ -761,7 +789,40 @@ namespace
 		};
 		// A key: the action it is the hotkey of that can be done now (the highest priority of
 		// them); Esc leaves the interface mode, the city screen or the screen on top.
+		// The action a key is the hotkey of that can be done now (the highest priority of them), -1
+		// none; only the screens' (the advisors, the Civilopedia) when asked.
+		const auto hotkeyAction = [&](const render::MapWindow::KeyPress& k, int code, bool screensOnly) {
+			int best = -1, bestPriority = 0;
+			utility.setModifierKeys(k.shift, k.ctrl, k.alt);
+			for (int i = 0; code >= 0 && i < GC.getNumActionInfos(); ++i)
+			{
+				const CvActionInfo& a = GC.getActionInfo(i);
+				if (screensOnly && !screenControl(a.getControlType()))
+					continue;
+				const bool first = a.getHotKeyVal() == code && a.isShiftDown() == k.shift && a.isCtrlDown() == k.ctrl && a.isAltDown() == k.alt;
+				const bool second = a.getHotKeyValAlt() == code && a.isShiftDownAlt() == k.shift && a.isCtrlDownAlt() == k.ctrl && a.isAltDownAlt() == k.alt;
+				const int priority = first ? a.getHotKeyPriority() : a.getHotKeyPriorityAlt();
+				if ((first || second) && (best < 0 || priority > bestPriority) && usable(i))
+				{
+					best = i;
+					bestPriority = priority;
+				}
+			}
+			utility.setModifierKeys(false, false, false);
+			return best;
+		};
 		const auto press = [&](const render::MapWindow::KeyPress& k) {
+			// In a talk the advisors' and the Civilopedia's keys still open them, over it, as the
+			// original's do (seen in Wine: F1, F5, F6, F8, F9, F12 from an AI's talk); the talk
+			// stays under them and has its keys back when they close.
+			if (utility.diplomacy().active() && k.key != render::key::Escape && k.key != render::key::Return)
+				if (const int a = hotkeyAction(k, gameKey(k.key), true); a >= 0)
+				{
+					if (log)
+						std::printf("  key %u: screen action %d in a talk\n", k.key, a);
+					act(a, k.shift, k.ctrl, k.alt);
+					return;
+				}
 			if (screens.diploKey(k.key))
 				return;
 			if (k.key == render::key::Escape)
@@ -804,21 +865,7 @@ namespace
 					}
 					return;
 				}
-			int best = -1, bestPriority = 0;
-			utility.setModifierKeys(k.shift, k.ctrl, k.alt);
-			for (int i = 0; code >= 0 && i < GC.getNumActionInfos(); ++i)
-			{
-				const CvActionInfo& a = GC.getActionInfo(i);
-				const bool first = a.getHotKeyVal() == code && a.isShiftDown() == k.shift && a.isCtrlDown() == k.ctrl && a.isAltDown() == k.alt;
-				const bool second = a.getHotKeyValAlt() == code && a.isShiftDownAlt() == k.shift && a.isCtrlDownAlt() == k.ctrl && a.isAltDownAlt() == k.alt;
-				const int priority = first ? a.getHotKeyPriority() : a.getHotKeyPriorityAlt();
-				if ((first || second) && (best < 0 || priority > bestPriority) && usable(i))
-				{
-					best = i;
-					bestPriority = priority;
-				}
-			}
-			utility.setModifierKeys(false, false, false);
+			const int best = hotkeyAction(k, code, false);
 			if (log)
 				std::printf("  key %u%s%s%s: action %d %s\n", k.key, k.shift ? "+shift" : "", k.ctrl ? "+ctrl" : "", k.alt ? "+alt" : "", best,
 					best >= 0 ? host::gameText(GC.getActionInfo(best).getDescription()).c_str() : "(none)");
@@ -1002,7 +1049,6 @@ namespace
 				if (preparedTurn != game.getGameTurn())
 				{
 					preparedTurn = game.getGameTurn();
-					askedResearch = -1;
 					std::printf("  your turn %d: %d cities, %d units\n", game.getGameTurn(), player.getNumCities(), player.getNumUnits());
 					// (for scripted games: which of our units have an enemy next to them)
 					if (playLog)
@@ -1017,8 +1063,9 @@ namespace
 					changed = true;
 				}
 				// As the original's interface does a few times a second: the popups (the DLL's
-				// questions, and what to research when nothing is: once a turn, and again after a new
-				// city); once the units that moved are done, the next one that waits for orders (the
+				// questions; what to research is asked only by the DLL, at the turn's end, so the
+				// question comes with the next turn: as in the original, not at a turn's start nor
+				// after the first city); once the units that moved are done, the next one that waits for orders (the
 				// DLL holds it back with the cycle counter); then whether the turn is over (its "press
 				// Enter", or ending it).
 				// OpenCiv4's option (Keep the camera on a unit after it attacks): the active player's
@@ -1044,9 +1091,6 @@ namespace
 				if (const auto now = Clock::now(); now - ticked > std::chrono::milliseconds(150))
 				{
 					ticked = now;
-					if (!ui.isDiploOrPopupWaiting() && player.getCurrentResearch() == NO_TECH &&
-						std::exchange(askedResearch, player.getNumCities()) != player.getNumCities())
-						player.chooseTech();
 					ui.updatePopups(me);
 					// (not while a popup waits, as the game core's own calls: a new city's name is
 					// asked with the camera on the city, not on the next unit; nor while the option keeps
@@ -1059,6 +1103,14 @@ namespace
 						if (ui.getCycleSelectionCounter() == 0)
 							game.updateSelectionList();
 					}
+					// (nothing selected in one's own turn: the next unit that needs orders is picked
+					// at once, whatever emptied the selection. Seen in Wine, the films of backlog #132:
+					// a deselect from the scripts (st06, st14) left nothing selected for one frame, then
+					// the plot's worker was selected, 0.2 s later. The same guards as above, and none
+					// with a city selected or in the World Builder.)
+					else if (ui.getCycleSelectionCounter() == 0 && !ui.getHeadSelectedUnit() && !ui.getHeadSelectedCity() && player.isTurnActive() &&
+						!ui.worldBuilder() && !ui.isDiploOrPopupWaiting() && !keptAttacker && !ui.isCityScreenUp())
+						game.updateSelectionList();
 					if (!ui.isDiploOrPopupWaiting())
 						game.updateTestEndTurn();
 					// Ending idle turns (the option): the "press Enter" lasting, nothing up over the map.
@@ -1399,7 +1451,10 @@ namespace
 				else if (ui.getHeadSelectedUnit())
 				{
 					utility.setModifierKeys(click.shift, click.ctrl, click.alt);
-					ui.unitSound(ui.getHeadSelectedUnit(), true); // (the order's: moves have none of the DLL's)
+					// (the order's: moves have none of the DLL's; none for the units' own plot, where
+					// they go nowhere, as the original's: a right button let go back on it is silent)
+					if (const CvUnit* head = ui.getHeadSelectedUnit(); head->plot() != plot)
+						ui.unitSound(head, true);
 					game.selectionListMove(plot, click.alt, click.shift, click.ctrl);
 					utility.setModifierKeys(false, false, false);
 				}
@@ -1423,16 +1478,28 @@ namespace
 			// shows it (the game core's interface pathfinder, the turns each plot is reached in).
 			const CvUnit* pathHead = ui.getHeadSelectedUnit();
 			const std::pair<const void*, int> from{ pathHead, pathHead ? pathHead->getX() * 4096 + pathHead->getY() : -1 };
-			// The go-to mode (G) shows it for the plot under the mouse without the button, as the
-			// original does. (none in the WorldBuilder, where the right button takes away what is on a plot)
+			// The go-to modes (G, a worker's road to there: Alt+R, ...: those the XML marks bGotoPlot)
+			// show it for the plot under the mouse without the button, as the original does. (none in
+			// the WorldBuilder, where the right button takes away what is on a plot)
 			const bool playing = player.isTurnActive() && !ui.worldBuilder();
-			window.setGoingTo(playing && ui.getInterfaceMode() == INTERFACEMODE_GO_TO && pathHead && pathHead->getOwner() == me);
+			const InterfaceModeTypes pathMode = ui.getInterfaceMode();
+			window.setGoingTo(playing && pathMode > NO_INTERFACEMODE && pathMode < NUM_INTERFACEMODE_TYPES && GC.getInterfaceModeInfo(pathMode).getGotoPlot() &&
+				pathHead && pathHead->getOwner() == me);
 			if (const auto target = playing ? window.pathTarget() : std::nullopt; target != pathShown || (target && from != pathFrom))
 			{
 				pathShown = target;
 				pathFrom = from;
 				ui.setGotoPlot(target ? GC.getMap().plot(target->first, target->second) : nullptr);
 				window.setPath(target ? findPath(ui, *target) : render::MapWindow::PathView{});
+			}
+			// (development: OC4_MP_MOUSE=<seed> rests the mouse on another plot each frame, as far as the
+			// game core can tell: the plot's help, and the selected units' way there)
+			if (const char* wander = std::getenv("OC4_MP_MOUSE"))
+			{
+				static std::minstd_rand plots(unsigned(std::atoi(wander)) + 1);
+				const int x = int(plots() % unsigned(GC.getMap().getGridWidth())), y = int(plots() % unsigned(GC.getMap().getGridHeight()));
+				capture.plotHelp(x, y);
+				findPath(ui, { x, y });
 			}
 			// The plots the game core colours for what is selected (the city's worked plots, the
 			// recommended city sites, a ranged unit's reach, ...), when it says they changed, as
@@ -1452,6 +1519,10 @@ namespace
 			if (engine.foundingDirty.exchange(false) || selected != coloredFor)
 			{
 				engine.clear(AREA_BORDER_LAYER_FOUNDING_BORDER, true);
+				// (with a unit that can found a city selected the original shows every plot's
+				// yields, as with the yields toggle on: seen in Wine, the films of backlog #132,
+				// a settler selected and not a warrior or a worker)
+				ui.foundYields = head && head->getOwner() == me && ui.canSelectionListFound();
 				bool founds = false;
 				for (int i = 0; head && head->getOwner() == me && i < GC.getNumActionInfos() && !founds; ++i)
 					// (where it can found now: none next to a city, as in the original)
@@ -1649,9 +1720,10 @@ namespace
 			last = now;
 			// Not our turn: the others move, a tenth of a second of the game at a time (or one of
 			// its updates, however long), then the map is captured again.
-			// (a leader talking to the player holds them until the talk is over, as the original's)
+			// (a leader talking to the player holds them until the talk is over, as the original's; not
+			// in a multiplayer game, where every player's game waits for this one's frames)
 			if (!CvPlayerAI::getPlayerNonInl(game.getActivePlayer()).isTurnActive() && game.getGameState() != GAMESTATE_OVER &&
-				!utility.diplomacy().active())
+				(!utility.diplomacy().active() || host::Net::get().active()))
 			{
 				// (a move shown: the next update a slice after the last, the window live meanwhile)
 				if (Clock::now() >= nextShownMoveUpdate)

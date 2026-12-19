@@ -53,6 +53,22 @@ namespace oc4::render
 			return on;
 		}
 
+		// How long, in the controller's time, its emitter is on between a and b (a <= b).
+		float onTime(const nif::KeyGroup<uint8_t>& g, float a, float b)
+		{
+			bool on = step(g, a);
+			float from = a, sum = 0;
+			for (const auto& k : g.keys)
+				if (k.time > a && k.time <= b)
+				{
+					if (on)
+						sum += k.time - from;
+					from = k.time;
+					on = k.value != 0;
+				}
+			return on ? sum + (b - from) : sum;
+		}
+
 		Affine inverse(const Affine& a)
 		{
 			Affine i;
@@ -142,14 +158,31 @@ namespace oc4::render
 			for (const auto& k : d.activeKeys.keys)
 				if (k.value && (s.last < t ? k.time > s.last && k.time <= t : k.time <= t || k.time > s.last))
 					burst = true;
+			// As many as its rate for the time it was on in this step: the rifle blast's big flash
+			// (fx_rifleblast_modern.nif, 'pss blast': 30 a second, on 0.033 to 0.100 s) makes two, not a
+			// second's worth; only an "on" lasting no time at all still bursts a second's worth.
+			float on = 0;
+			if (!d.activeKeys.keys.empty())
+			{
+				if (s.last <= t)
+					on = onTime(d.activeKeys, std::max(s.last, d.start), t);
+				else
+					on = onTime(d.activeKeys, s.last, d.stop) + onTime(d.activeKeys, d.start, t);
+			}
 			s.last = t;
-			const bool emits = !m_stopped && shown && (d.activeKeys.keys.empty() || step(d.activeKeys, t) || burst);
-			const float rate = d.birthRateKeys.keys.empty() ? d.birthRate : sample(d.birthRateKeys, t);
-			s.toBirth = emits ? std::min(s.toBirth + std::max(rate, 0.0f) * std::max(dt, burst ? 1.0f : 0.0f), float(d.maxParticles) + 1) : 0;
+			const float rate = std::max(d.birthRateKeys.keys.empty() ? d.birthRate : sample(d.birthRateKeys, t), 0.0f);
+			const float seconds = d.activeKeys.keys.empty() ? dt : burst && on <= 0 ? 1.0f : on / std::max(d.frequency, 1e-6f);
+			const bool emits = !m_stopped && shown && (d.activeKeys.keys.empty() || on > 0 || burst);
+			s.toBirth = emits ? std::min(s.toBirth + rate * seconds, float(d.maxParticles) + 1) : 0;
 			const Affine emitter = nodeWorld(d.emitterNode >= 0 ? d.emitterNode : d.node);
+			// (born through the step, not all at its end: a moving stream stays a line, the rifle
+			// blast's stars, rather than one clump a frame)
+			const int born = int(s.toBirth);
+			int bornIndex = 0;
 			while (s.toBirth >= 1)
 			{
 				s.toBirth -= 1;
+				const float early = d.activeKeys.keys.empty() || !(burst && on <= 0) ? std::min(dt, 0.1f) * (float(born - ++bornIndex) + 0.5f) / float(std::max(born, 1)) : 0;
 				if (s.particles.size() >= d.maxParticles)
 					continue;
 				Vec3 local;
@@ -186,6 +219,8 @@ namespace oc4::render
 					p.velocity = toFrame.vector(p.velocity) * toFrame.scale;
 				}
 				p.life = std::max(0.05f, d.lifeSpan + (random() - 0.5f) * d.lifeSpanVariation);
+				p.age = early;
+				p.position = p.position + p.velocity * early;
 				p.radius = std::max(0.0f, d.radius + (random() - 0.5f) * d.radiusVariation) * (d.worldSpace ? emitter.scale : 1);
 				if (d.spins)
 				{
@@ -219,7 +254,19 @@ namespace oc4::render
 			if (r <= 0)
 				continue;
 			const Vec3 at = d.worldSpace ? p.position : frame.point(p.position);
-			const nif::Color4 c = d.colorKeys.keys.empty() ? d.color : sample(d.colorKeys, p.age / p.life);
+			nif::Color4 c = d.colorKeys.keys.empty() ? d.color : sample(d.colorKeys, p.age / p.life);
+			// Lit with its colour as the material's ambient and diffuse (NiVertexColorProperty: source
+			// AMB_DIFF, lighting E_A_D), a particle is emissive + light * colour, cut at 1.  In Wine
+			// the light counts as 1: the great people's highlights add emissive + colour track (the
+			// prophet's, emissive 1 1 1, the same light to red, green and blue though its track's
+			// blue falls to 0.6; the scientist's, emissive 0 0.71 1, as much green as blue; the
+			// merchant's, emissive 1 1 0, a quarter as much blue as red).
+			if (d.material.vertexColorMode == 2 && d.material.lightingMode == 1)
+			{
+				c.r = std::min(1.0f, d.material.emissive.r + c.r);
+				c.g = std::min(1.0f, d.material.emissive.g + c.g);
+				c.b = std::min(1.0f, d.material.emissive.b + c.b);
+			}
 			const uint32_t color = pack(c.r, c.g, c.b, c.a);
 			const float cs = std::cos(p.spin), sn = std::sin(p.spin);
 			const Vec3 rx = (right * cs + up * sn) * r, uy = (up * cs - right * sn) * r;

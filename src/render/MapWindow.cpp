@@ -292,7 +292,6 @@ namespace oc4::render
 		bool globeView = false;
 		Vec3 globeFrom;           // (the camera's before the globe view)
 		float globeFromDistance = 0, globeFromTilt = 0;
-		double restingSince = 0; // when the mouse last moved (seconds of the window's clock)
 		double clock = 0;
 		float minimapRect[4]{}; // where the minimap was drawn (x0, y0, x1, y1)
 		Vec3 anchor;
@@ -1070,7 +1069,6 @@ namespace oc4::render
 					{
 						const auto [dx, dy] = padDigitStep(padTileFlick.digit);
 						padPlaceCursor(padPlotX + dx, padPlotY + dy);
-						restingSince = clock;
 					}
 				}
 				const auto [cx, cy] = padPinTarget();
@@ -1094,13 +1092,13 @@ namespace oc4::render
 					if (padMode == PadMode::Reticle)
 						pan.x += left.x, pan.y += left.y;
 					else
-						for (int i = padFlickSteps(padTileFlick, leftWay, dt, true); i > 0; --i)
+						// (the city screen's camera holds: no plot steps there either)
+					for (int i = padFlickSteps(padTileFlick, leftWay, dt, true); i > 0 && !cityView; --i)
 						{
 							const auto [dx, dy] = padDigitStep(padTileFlick.digit);
 							const auto centred = [&](float v, int d) { return (std::floor(v / plot()) + float(d) + 0.5f) * plot(); };
 							camera.target.x = centred(camera.target.x, dx), camera.target.y = centred(camera.target.y, dy);
 							keepOnMap();
-							restingSince = clock;
 						}
 				}
 			}
@@ -1127,14 +1125,11 @@ namespace oc4::render
 			}
 			else
 				padScroll = 0;
-			if (pan.x != 0 || pan.y != 0)
+			if ((pan.x != 0 || pan.y != 0) && !cityView) // (the city screen's camera holds)
 			{
 				const Vec3 forward{ -std::cos(camera.yaw), -std::sin(camera.yaw), 0 }, side{ -std::sin(camera.yaw), std::cos(camera.yaw), 0 };
 				camera.target = camera.target + (forward * -pan.y + side * pan.x) * (camera.distance * 0.9f * dt);
 				keepOnMap();
-				// (the map moved under a pointer that did not: what it is over is another plot)
-				if (padPointer && mouseX >= 0)
-					restingSince = clock;
 			}
 			// The triggers zoom: ZR in, ZL out.
 			if (const int zoom = int(padTriggerHeld(padAxis[SDL_GAMEPAD_AXIS_RIGHT_TRIGGER])) - int(padTriggerHeld(padAxis[SDL_GAMEPAD_AXIS_LEFT_TRIGGER])))
@@ -1259,8 +1254,11 @@ namespace oc4::render
 				return;
 			// Playing, the game takes the keys (its hotkeys, Esc too: Ctrl+S saves, Ctrl+B bares the
 			// map, Home goes to the next city); the view's own toggles are on Ctrl with the letters
-			// the game has none for, and Ctrl+Shift+S saves a screenshot.
-			const bool viewKey = ctrl && !alt && (shift ? k == 'S' : std::string_view("GFIUVP").find(char(k)) != std::string_view::npos);
+			// the game has none for, and Ctrl+Shift+S saves a screenshot. Not G or F: BtS binds Ctrl+G to
+			// Go To Type (CIV4InterfaceModeInfos.xml, INTERFACEMODE_GO_TO_TYPE) and Ctrl+F to Build Fort
+			// (CIV4BuildInfos.xml, BUILD_FORT); the window's grid and feature toggles keep them only when
+			// not playing.
+			const bool viewKey = ctrl && !alt && (shift ? k == 'S' : std::string_view("IUVP").find(char(k)) != std::string_view::npos);
 			if (playing && !viewKey)
 			{
 				if (k != key::Shift && k != key::Control && k != key::Menu)
@@ -1296,8 +1294,6 @@ namespace oc4::render
 
 		void onMouseMove(int x, int y)
 		{
-			if (x != mouseX || y != mouseY)
-				restingSince = clock;
 			mouseX = x;
 			mouseY = y;
 			popup.hover(x, y);
@@ -1312,7 +1308,7 @@ namespace oc4::render
 					keepOnMap();
 				}
 			}
-			else if (orbiting)
+			else if (orbiting && !cityView) // (the city screen's camera holds)
 			{
 				yaw -= float(x - lastX) * 0.005f;
 				tilt += float(y - lastY) * 0.005f;
@@ -1395,6 +1391,10 @@ namespace oc4::render
 				path = {};
 				return;
 			}
+			// On the city screen the camera holds, as the original's: a left drag there is a click
+			// where it was pressed (its plot is worked or let go, as the original's).
+			if (!down && cityView && downLeft)
+				x = downX, y = downY;
 			if (!down && playing && !popup.active() && std::abs(x - downX) + std::abs(y - downY) < 5 && !onMinimap(x, y))
 			{
 				// A click, not a drag: the plot under it is the host's.
@@ -1415,7 +1415,8 @@ namespace oc4::render
 				}
 				else if (left)
 				{
-					const auto g = groundAt(x, y, camera.target.z);
+					// (the city screen's camera holds: no pan there, as the original's)
+					const auto g = cityView ? std::optional<Vec3>{} : groundAt(x, y, camera.target.z);
 					panning = g.has_value();
 					if (g)
 						anchor = *g;
@@ -1423,7 +1424,7 @@ namespace oc4::render
 				else if (playing && !mods.ctrl)
 					pathing = true;
 				else
-					orbiting = true;
+					orbiting = !cityView;
 			}
 			else
 			{
@@ -1446,6 +1447,8 @@ namespace oc4::render
 		// (the camera glides there, as the game's does: easeZoom each frame)
 		void zoomBy(float notches)
 		{
+			if (cityView)
+				return; // (the city screen's camera holds: the wheel does not zoom there, as the original's)
 			const float from = zoomTo > 0 ? zoomTo : camera.distance;
 			zoomTo = std::clamp(from * std::pow(0.85f, notches), closestZoom(), farthestZoom());
 		}
@@ -1469,7 +1472,9 @@ namespace oc4::render
 
 		void handleHeldKeys(float dt)
 		{
-			if (!window || SDL_GetKeyboardFocus() != window)
+			// (the city screen's camera holds: no arrows, edge or turn there, as the original's; the
+			// arrows are the game's keys there, Left and Right the previous and next city)
+			if (!window || SDL_GetKeyboardFocus() != window || cityView)
 				return;
 			const auto held = keyHeld;
 			const float speed = camera.distance * 0.9f * dt;
@@ -1687,9 +1692,10 @@ namespace oc4::render
 			renderHeads();
 			if (!overlay->begin())
 				return;
-			view->drawOverlay(*overlay);
 			drawMarks();
 			drawLayers();
+			// Keep city banners legible over yield icons and resource pins.
+			view->drawOverlay(*overlay);
 			drawPath();
 			if (ui.active())
 			{
@@ -1777,7 +1783,8 @@ namespace oc4::render
 
 		// A point of the map's ground on the screen (the copy nearest the camera on a wrapping
 		// map, or where the globe bends it); false behind the camera or round the globe's far side.
-		bool groundToScreen(float wx, float wy, float lift, float& sx, float& sy) const
+		// depth, if given, is the point's distance in front of the camera (along its view).
+		bool groundToScreen(float wx, float wy, float lift, float& sx, float& sy, float* depth = nullptr) const
 		{
 			const GlobeShape g = globeShape();
 			if (const Vec3 size = view->worldSize(); g.radius <= 0 && view->map().wrapX && size.x > 0)
@@ -1797,6 +1804,8 @@ namespace oc4::render
 				return false;
 			sx = (c.x / c.w * 0.5f + 0.5f) * overlay->screenWidth();
 			sy = (0.5f - c.y / c.w * 0.5f) * overlay->screenHeight();
+			if (depth)
+				*depth = c.w;
 			return true;
 		}
 
@@ -1815,13 +1824,23 @@ namespace oc4::render
 			};
 			// (exposed edges: south, east, north, west; v = 0 is the south edge)
 			const bool south = !in(0, -1), east = !in(1, 0), north = !in(0, 1), west = !in(-1, 0);
-			constexpr float kInset = 0.05f, kRadius = 0.16f, kGlow = 0.05f;
+			// (the original's AREA_BORDER_TEXTURE, Art/Terrain/PlotTextures/AreaBorder.dds, measured, 128
+			// texels a plot: white, its alpha the pattern. The bright line 3 texels wide at alpha 0.82, 2
+			// texels in from the plot's edge; inside it a glow from 0.22; the corners rounded with a radius
+			// of about 30 texels; the stripes every 18.5 texels along a row, alpha 0.31 at their middle,
+			// about 3 texels wide.)
+			constexpr float kTexel = 1.0f / 128;
+			constexpr float kInset = 2 * kTexel, kRadius = 30 * kTexel, kGlow = 6 * kTexel;
 			const float L = west ? kInset : 0, R = east ? 1 - kInset : 1, B = south ? kInset : 0, T = north ? 1 - kInset : 1;
 			// (the corners' radii: rounded where both its edges show)
 			const float rSW = south && west ? kRadius : 0, rSE = south && east ? kRadius : 0, rNE = north && east ? kRadius : 0, rNW = north && west ? kRadius : 0;
 			const auto project = [&](float u, float v, float& sx, float& sy) {
 				return groundToScreen((float(m.x) + u) * S, (float(m.y) + v) * S, 3, sx, sy);
 			};
+			float perPlot = 0; // (pixels a plot across, near its middle)
+			if (float cx = 0, cy = 0, ex = 0, ey = 0; project(0.5f, 0.5f, cx, cy) && project(0.6f, 0.5f, ex, ey))
+				perPlot = 10 * std::hypot(ex - cx, ey - cy);
+			const auto tx = [&](float texels) { return std::max(1.0f, texels * kTexel * perPlot); };
 			const auto inside = [&](float u, float v) {
 				if (u < L || u > R || v < B || v > T)
 					return false;
@@ -1862,9 +1881,12 @@ namespace oc4::render
 				if (ok)
 					overlay->quad(px, py, m.color, 0.10f * m.alpha);
 			}
-			// the diagonal lines, inside the rounded outline
+			// the diagonal lines, inside the rounded outline: pale, the colour 0.4 of the way to white (the
+			// texture is white; seen in Wine, the films of backlog #132: a stripe over grass (115, 135, 55)
+			// is (185, 146, 142) in the purple player's area, about 3 px wide at zoom 0.2)
+			const Color pale{ m.color.r + (1 - m.color.r) * 0.4f, m.color.g + (1 - m.color.g) * 0.4f, m.color.b + (1 - m.color.b) * 0.4f };
 			constexpr int kSamples = 24;
-			for (float c = -1.0f; c < 1.0f; c += 0.075f)
+			for (float c = -1.0f; c < 1.0f; c += 18.5f * kTexel)
 			{
 				// (the line u - v = c across the plot)
 				float px = 0, py = 0;
@@ -1875,7 +1897,7 @@ namespace oc4::render
 					float sx = 0, sy = 0;
 					const bool ok = v >= 0 && v <= 1 && inside(u, v) && project(u, v, sx, sy);
 					if (ok && had)
-						overlay->line(px, py, sx, sy, m.color, 0.30f * m.alpha, 1.25f);
+						overlay->line(px, py, sx, sy, pale, 0.28f * m.alpha, tx(2));
 					px = sx, py = sy, had = ok;
 				}
 			}
@@ -1899,13 +1921,17 @@ namespace oc4::render
 				arc(r - ne, t - ne, ne, 0);
 				arc(l + nw, t - nw, nw, 0.5f * pi);
 			};
-			edges(kGlow, m.color, 0.18f * m.alpha, 7);
-			edges(0, { 0, 0, 0 }, 0.35f * m.alpha, 5);
-			edges(0, m.color, std::min(1.0f, m.alpha + 0.1f), 3);
+			edges(kGlow, m.color, 0.20f * m.alpha, tx(12));
+			edges(0, { 0, 0, 0 }, 0.35f * m.alpha, tx(3) + 2);
+			edges(0, m.color, std::min(1.0f, 0.82f * m.alpha + 0.1f), tx(3));
 		}
 
-		// The marked plots: circles; the outline of each layer's and colour's set of plots, its
-		// edges where the next plot is not of it; the signs' captions.
+		// A marked plot the scene draws, on the ground under the units (MapView::setGroundCircles):
+		// a circle, the original's PLOT_STYLE_CIRCLE.
+		static bool onGround(const MapWindow::PlotMarks::Mark& m) { return !m.fill && !m.border; }
+
+		// The marked plots: the outline of each layer's and colour's set of plots, its edges where
+		// the next plot is not of it; the signs' captions. (The circles are the scene's.)
 		void drawMarks()
 		{
 			const auto& map = view->map();
@@ -1934,11 +1960,11 @@ namespace oc4::render
 					sets[key(m)].insert({ m.x, m.y });
 			for (const auto& m : plotMarks.marks)
 			{
-				if (m.fill)
+				if (m.fill || onGround(m))
 					continue;
 				if (m.border && m.hatched)
 					drawHatched(m, sets[key(m)], S);
-				else if (m.border)
+				else
 				{
 					const auto& set = sets[key(m)];
 					// (the plot's edges: south, east, north, west, and the plot beyond each)
@@ -1959,27 +1985,53 @@ namespace oc4::render
 						}
 					}
 				}
-				else
-				{
-					float cx = 0, cy = 0, ex = 0, ey = 0;
-					if (groundToScreen((float(m.x) + 0.5f) * S, (float(m.y) + 0.5f) * S, 3, cx, cy) &&
-						groundToScreen((float(m.x) + 0.85f) * S, (float(m.y) + 0.5f) * S, 3, ex, ey))
-					{
-						const float rx = std::abs(ex - cx), ry = rx * 0.6f;
-						overlay->ellipse(cx, cy, rx, ry, { 0, 0, 0 }, 0.4f * m.alpha, 5);
-						overlay->ellipse(cx, cy, rx, ry, m.color, std::min(1.0f, m.alpha + 0.2f), 2.5f);
-					}
-				}
 			}
 			for (const auto& s : plotMarks.signs)
 			{
-				float sx = 0, sy = 0;
-				if (!groundToScreen((float(s.x) + 0.5f) * S, (float(s.y) + 0.5f) * S, 0.4f * S, sx, sy) || s.caption.empty())
+				float sx = 0, sy = 0, depth = 0;
+				// (its pointer's tip on the plot's middle, on the ground: seen in Wine, the unit gallery's
+				// signs among the units and in the city view keep their distance from the figures round
+				// them with no lift; 0.4 of a plot up, they stood about 50 px of 900 too high)
+				if (!groundToScreen((float(s.x) + 0.5f) * S, (float(s.y) + 0.5f) * S, 0, sx, sy, &depth) || s.caption.empty())
 					continue;
+				// The original's plaque (measured in its pictures at 1600x900): the ground seen through
+				// it ~40% darker, a black rim (2 px, the top's lighter), the caption in white, and a
+				// black pointer under its middle (16 px wide, 17 tall) whose tip is on the plot. The
+				// caption is the theme's face, bold, 13 px (Wine at 1600x900, TestMap's signs at the
+				// start zoom: its captions' ink 19-44 px wide and 10 high, Sylfaen bold 13's within a
+				// pixel), and the plaque 18 px high from rim to rim.
+				// Its size and width (seen in Wine, backlog #7, the short signs of TestMap at the zooms
+				// 0.15, 0.263 (start), 0.3, 0.526 and 0.7, eye-to-target 6.7, 12.3, 14.9, 37.5 and 63.2
+				// plots): a sign nearer the camera than the start distance grows as the ground does
+				// (all of it, caption, rim and pointer: about twice its size at zoom 0.15); farther, it
+				// keeps that size. And a plaque is never narrower than a width that shrinks with the
+				// logarithm of the camera's distance, whatever its caption: 145 px at the start
+				// distance, 137 at 14.9 plots, 96 at 37.5, 72 at 63.2 (all short captions the same);
+				// nearer than the start it stays 145 and grows with the rest (Iron 313 px at 0.15).
+				const float start = view->map().cameraStartDistance;
+				// (none nearer the eye than the near plane, which clips the scene there: a sign's plot
+				// off the screen beside or under the camera can lie just in front of the eye, and its
+				// caption came out thousands of pixels tall, laid out and rasterised every frame)
+				if (depth < std::max(0.01f, camera.distance * 0.01f))
+					continue;
+				const float k = std::max(1.0f, start / std::max(depth, 1.0f));
+				const float least = std::max(0.0f, 137 - 44.5f * std::log(std::max(camera.distance, start) / plot() / 14.85f));
 				const std::wstring text = widen(s.caption);
-				const float w = overlay->width(text, 12, true) + 12;
-				overlay->rect(sx - w / 2, sy - 10, sx + w / 2, sy + 10, { 0.05f, 0.06f, 0.08f }, 0.75f, 4);
-				overlay->text(text, sx, sy - 8, 12, s.color, 1, true, Overlay::Align::Center);
+				constexpr float kHeight = 18, kPad = 10, kTipW = 16, kTipH = 17, kSize = 13, kTextY = -1;
+				const float w = k * std::max(overlay->width(text, kSize, true) + 2 * kPad, least);
+				const float r = std::round(2 * k), tipW = kTipW * k, tipH = std::round(kTipH * k);
+				const float x0 = std::round(sx - w / 2), x1 = x0 + std::round(w), y1 = std::round(sy - tipH), y0 = y1 - std::round(kHeight * k);
+				if (x1 < 0 || x0 > overlay->screenWidth() || y0 > overlay->screenHeight() || y1 + tipH < 0)
+					continue; // (all of it off the screen)
+				overlay->rect(x0, y0, x1, y1, { 0, 0, 0 }, 0.38f);
+				overlay->rect(x0, y0, x1, y0 + r, { 0, 0, 0 }, 0.7f);
+				overlay->rect(x0, y1 - r, x1, y1, { 0, 0, 0 }, 1);
+				overlay->rect(x0, y0 + r, x0 + r, y1 - r, { 0, 0, 0 }, 1);
+				overlay->rect(x1 - r, y0 + r, x1, y1 - r, { 0, 0, 0 }, 1);
+				const float tx[4] = { sx - tipW / 2, sx + tipW / 2, sx, sx }, ty[4] = { y1, y1, y1 + tipH, y1 + tipH };
+				overlay->quad(tx, ty, { 0, 0, 0 }, 1);
+				// (its ink 2 px under the top rim and 3 over the bottom one, as the original's)
+				overlay->text(text, sx, y0 + kTextY * k, kSize * k, { 0.92f, 0.93f, 0.9f }, 1, true, Overlay::Align::Center);
 			}
 		}
 
@@ -1987,14 +2039,14 @@ namespace oc4::render
 		// black disc with a bevelled rim, on a pin whose tip is the plot. The bubble keeps its size
 		// at every zoom and stands up and away from the middle of the screen: left of the plot on
 		// the left half, right of it on the right half (side: -1 left, 1 right).
-		void drawResourceBubble(float tipX, float tipY, const ButtonArt::Icon& icon, float side)
+		void drawResourceBubble(float tipX, float tipY, const ButtonArt::Icon& icon, float side, Color rim)
 		{
 			constexpr float r = 25.5f, offX = 29, offY = 31;
 			const float cx = tipX + side * offX, cy = tipY - offY;
 			// The pin: from the disc's lower edge down to the plot.
 			const float px[4] = { cx - side * 2.5f, cx - side * 24, tipX, tipX };
 			const float py[4] = { cy + 25, cy + 11, tipY, tipY };
-			overlay->quad(px, py, { 0.86f, 0.86f, 0.9f }, 0.9f);
+			overlay->quad(px, py, rim, 0.9f);
 			overlay->line(px[1], py[1], tipX, tipY, { 0.2f, 0.2f, 0.22f }, 0.7f, 1);
 			overlay->line(px[0], py[0], tipX, tipY, { 0.2f, 0.2f, 0.22f }, 0.7f, 1);
 			overlay->circle(cx, cy, r, { 0, 0, 0 }, 1);
@@ -2002,7 +2054,7 @@ namespace oc4::render
 			const ButtonArt::Icon& round = roundIcon(icon);
 			const float ir = (r - 2) / kRoundIconCut;
 			overlay->image(round.key, round.bgra, round.width, round.height, 1, cx - ir, cy - ir, cx + ir, cy + ir);
-			overlay->ellipse(cx, cy, r - 1.5f, r - 1.5f, { 0.78f, 0.78f, 0.8f }, 1, 3);
+			overlay->ellipse(cx, cy, r - 1.5f, r - 1.5f, rim, 1, 3);
 			overlay->ellipse(cx, cy, r, r, { 0.1f, 0.1f, 0.1f }, 0.8f, 1);
 		}
 
@@ -2076,7 +2128,7 @@ namespace oc4::render
 				return sx > -40 && sy > -40 && sx < overlay->screenWidth() + 40 && sy < overlay->screenHeight() + 40;
 			};
 			const float zoom = std::clamp(12 * plot() / camera.distance, 0.6f, 1.4f);
-			struct Bubble { float x, y; const ButtonArt::Icon* icon; float side; };
+			struct Bubble { float x, y; const ButtonArt::Icon* icon; float side; Color rim; };
 			std::vector<Bubble> bubbles;
 			if (bubbleSides.size() != map.plots.size())
 				bubbleSides.assign(map.plots.size(), 0);
@@ -2092,7 +2144,12 @@ namespace oc4::render
 					// (on a city's screen the original shows no resources' bubbles, nor units' icons)
 					if (layers.resources && !cityView && p.bonus >= 0 && size_t(p.bonus) < map.bonusButtons.size())
 						if (const ButtonArt::Icon* ic = art.icon(map.bonusButtons[size_t(p.bonus)]))
-							bubbles.push_back({ sx, sy, ic, bubbleSide(size_t(x) + size_t(y) * size_t(map.width), sx) });
+						{
+							// The snapshot gives the owner as known to the active team.
+							const Color rim = p.owner >= 0 && size_t(p.owner) < map.players.size()
+								? map.players[size_t(p.owner)].primary : Color{ 0.80f, 0.80f, 0.80f };
+							bubbles.push_back({ sx, sy, ic, bubbleSide(size_t(x) + size_t(y) * size_t(map.width), sx), rim });
+						}
 					if (low && layers.yields)
 					{
 						// (a row a yield, as many of its symbol as it gives: five and more as a number)
@@ -2119,7 +2176,7 @@ namespace oc4::render
 			// (in the plots' order, south to north and west to east, as the original draws them: where
 			// bubbles crowd, the farther and the more easterly one covers its neighbour)
 			for (const Bubble& b : bubbles)
-				drawResourceBubble(b.x, b.y, *b.icon, b.side);
+				drawResourceBubble(b.x, b.y, *b.icon, b.side, b.rim);
 			if (low && layers.units && !cityView)
 				for (const UnitView& u : map.units)
 				{
@@ -2281,7 +2338,7 @@ namespace oc4::render
 
 		bool plotHelpWanted(std::pair<int, int> plot)
 		{
-			return plotHelp && plot.first >= 0 && !panning && !orbiting && clock - restingSince >= 0.4 && !overInterface();
+			return plotHelp && plot.first >= 0 && !panning && !orbiting && !overInterface();
 		}
 
 		// The mouse over the minimap or one of the interface's panels or controls.
@@ -2561,12 +2618,13 @@ namespace oc4::render
 			{
 				const bool down = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
 				const int x = px(e.button.x), y = px(e.button.y);
-				// (the middle button held turns the camera, as Ctrl with the right one)
+				// (the middle button held turns the camera, as Ctrl with the right one, but not on the
+				// city screen, whose camera holds)
 				if (e.button.button == SDL_BUTTON_MIDDLE)
 				{
 					SDL_CaptureMouse(down);
 					lastX = x, lastY = y;
-					orbiting = down;
+					orbiting = down && !cityView;
 				}
 				else if (e.button.button == SDL_BUTTON_LEFT || e.button.button == SDL_BUTTON_RIGHT)
 				{
@@ -2711,7 +2769,17 @@ namespace oc4::render
 			m->view->triggerEffect(nif, x, y, fx, fy, degrees, scale);
 	}
 
-	void MapWindow::setPlotMarks(PlotMarks marks) { m->plotMarks = std::move(marks); }
+	void MapWindow::setPlotMarks(PlotMarks marks)
+	{
+		// (the circles are laid on the ground in the scene, under the units, as the original's)
+		std::vector<MapView::GroundCircle> circles;
+		for (const auto& k : marks.marks)
+			if (Impl::onGround(k))
+				circles.push_back({ k.x, k.y, k.color, k.alpha });
+		if (m->view)
+			m->view->setGroundCircles(std::move(circles));
+		m->plotMarks = std::move(marks);
+	}
 
 	void MapWindow::setLayers(Layers layers)
 	{

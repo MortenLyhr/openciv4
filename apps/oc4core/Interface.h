@@ -40,6 +40,7 @@ namespace oc4::host
 		{
 			m_selection.clear();
 			selectionChanged();
+			leaveInterfaceMode();
 		}
 		void insertIntoSelectionList(CvUnit* pUnit, bool bClear, bool bToggle, bool bGroup, bool bSound, bool bMinimalChange) override;
 		CLLNode<IDInfo>* deleteSelectionListNode(CLLNode<IDInfo>* pNode) override { return m_selection.deleteNode(pNode); }
@@ -87,8 +88,21 @@ namespace oc4::host
 		// to, air strike, ...: the host takes the click).
 		bool canHandleAction(int iAction, CvPlot* pPlot, bool bTestVisible) override;
 		bool canDoInterfaceMode(InterfaceModeTypes eInterfaceMode, CvSelectionGroup* pSelectionGroup) override;
-		void setInterfaceMode(InterfaceModeTypes eNewValue) override { m_interfaceMode = eNewValue; }
+		// (the action buttons again: the main interface shows none in a mode that picks a plot, Route To, Go To, ...)
+		void setInterfaceMode(InterfaceModeTypes eNewValue) override
+		{
+			if (std::exchange(m_interfaceMode, eNewValue) != eNewValue)
+				m_dirty[SelectionButtons_DIRTY_BIT] = true;
+		}
 		InterfaceModeTypes getInterfaceMode() override { return m_interfaceMode; }
+		// The selection changed (a unit selected, even the same one again, one let go, the list
+		// cleared, a city selected): out of the interface mode, as the original's Go To, Route To,
+		// Ping, ... end when W selects the next unit or the unit bar another.
+		void leaveInterfaceMode()
+		{
+			if (m_interfaceMode != INTERFACEMODE_SELECTION)
+				setInterfaceMode(INTERFACEMODE_SELECTION);
+		}
 
 		// Popups as the original's interface runs them: the DLL queues them (addPopup, or the
 		// player's own list the host pulls with CvPlayer::popFrontPopup); the next one is launched
@@ -313,6 +327,7 @@ namespace oc4::host
 		}
 		// The plots' yields (Ctrl+Y) and the bare map (Ctrl+B), as the game's controls switch them.
 		std::atomic<bool> showYields = false, bareMap = false;
+		std::atomic<bool> foundYields = false; // (a unit that can found a city is selected: the map shows the yields too)
 		bool isShowYields() override { return showYields; }
 		void toggleYieldVisibleMode() override { showYields = !showYields; }
 		bool isBareMapMode() override { return bareMap; }
@@ -351,6 +366,9 @@ namespace oc4::host
 		bool selected(const CvUnit* pUnit) const;
 
 		CLinkList<IDInfo> m_selection;
+		// The selected units as one group, when they are not the head unit's own group (made on
+		// first use; shared_ptr since CvSelectionGroup is only declared here).
+		std::shared_ptr<CvSelectionGroup> m_selectionGroup;
 		CvPlot* m_gotoPlot = nullptr;
 		CvUnit* m_lastSelected = nullptr;
 		bool m_endTurnMessage = false, m_hasMovedUnit = false, m_forcePopup = false;
