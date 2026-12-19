@@ -652,6 +652,7 @@ def _setupParent(screen, name, panel):
 
 def _setupField(screen, panel, name, x, y, width, choices, selected, items):
 	_pullDown(screen, name, x, y, width, choices, selected)
+	screen._s.get(name).h = 24  # (its rows are made for it: the theme's is 31)
 	_setupParent(screen, name, panel)
 	screen.setStyle(name, '__setupField')
 	items[name] = [data for text, data in choices]
