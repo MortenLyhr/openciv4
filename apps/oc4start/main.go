@@ -75,15 +75,20 @@ func main() {
 	say("OpenCiv4 starts, %s", time.Now().Format("2006-01-02 15:04:05 -0700"))
 	if err := s.options(os.Args[1:]); err != nil {
 		say("%v", err)
-		tell("OpenCiv4 did not start.\n\n" + err.Error())
+		tell(notStarted(err))
 		os.Exit(2)
 	}
 	code, err := s.run()
 	if err != nil {
 		say("%v", err)
-		tell("OpenCiv4 did not start.\n\n" + err.Error())
+		tell(notStarted(err))
 	}
 	os.Exit(code)
+}
+
+// What the player is told when no window comes: the menu's Report a Problem cannot be reached then.
+func notStarted(err error) string {
+	return "OpenCiv4 did not start.\n\n" + clean(err.Error()) + "\n\nPlease tell us, with this text. What it wrote down is in:\n" + clean(ownFolder("Logs"))
 }
 
 func (s *starter) options(args []string) error {

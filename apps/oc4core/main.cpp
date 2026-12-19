@@ -3492,7 +3492,10 @@ namespace
 		bool frame()
 		{
 			if (!m_window.pump())
+			{
+				m_closed = true;
 				return false;
+			}
 			const auto now = std::chrono::steady_clock::now();
 			m_screens.frame(m_window, int(m_window.width()), int(m_window.height()));
 			m_screens.input(m_window);
@@ -3514,7 +3517,11 @@ namespace
 			return !cancelled;
 		}
 
+		// The player closed the window (not the page's Cancel): OpenCiv4 ends, no menu again.
+		bool closed() const { return m_closed; }
+
 	private:
+		bool m_closed = false;
 		const Options& m_opt;
 		render::MapWindow& m_window;
 		host::Utility& m_utility;
@@ -4484,17 +4491,19 @@ int wmain(int argc, wchar_t** argv)
 							if (!gaveUp)
 								throw;
 						}
+					const bool windowClosed = room && room->closed();
 					room.reset();
 					if (gaveUp)
 					{
-						// (the menu again, on its multiplayer page)
+						// (the menu again, on its multiplayer page; not when the window was closed)
 						std::printf("  multiplayer: the host gave up waiting for the others\n");
 						wayIn.close();
 						if (!friendsName.empty())
 							host::TailLink::unhost();
 						net.stop();
 						forgetMultiplayerFile(played.load);
-						g_relaunch = std::vector<std::wstring>{ L"--menu", L"--menu-page", L"multi" };
+						if (!windowClosed)
+							g_relaunch = std::vector<std::wstring>{ L"--menu", L"--menu-page", L"multi" };
 						played.view = false;
 					}
 					else
