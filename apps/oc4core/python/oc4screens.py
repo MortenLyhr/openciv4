@@ -2888,6 +2888,13 @@ def toggle(fileId, name):
 		_changed()
 
 
+def isChecked(fileId, name):
+	"""The host: whether a checkbox is on (before the click on it turns it)."""
+	s = _screens.get(fileId)
+	w = s.get(name) if s is not None else None
+	return bool(w is not None and w.kind == 'checkbox' and w.state)
+
+
 def closeOnEscape(fileId):
 	s = _screens.get(fileId)
 	return s is not None and s.shown and not s.main and s.closeOnEscape
