@@ -82,6 +82,12 @@ namespace oc4::host
 		std::array<int, 2> at = start;
 		int d = 3;
 		const size_t limit = size_t(map.numPlots()) * 4 + 4;
+		// (the corners are not wrapped, so that a wall over the map's edge stays in one piece; a border
+		// that goes round the world comes back to its start a map's width, or height, away)
+		const auto backAtStart = [&] {
+			const int x = at[0] - start[0], y = at[1] - start[1];
+			return (map.isWrapX() ? x % map.getGridWidth() : x) == 0 && (map.isWrapY() ? y % map.getGridHeight() : y) == 0;
+		};
 		do
 		{
 			const std::array<int, 2> to{ at[0] + dx[d], at[1] + dy[d] };
@@ -94,7 +100,8 @@ namespace oc4::host
 				d = (d + 1) % 4;
 			else if (in(fl[0], fl[1]))
 				d = (d + 3) % 4;
-		} while ((at != start || d != 3) && edges.size() < limit);
+		} while ((!backAtStart() || d != 3) && edges.size() < limit);
+		const std::array<int, 2> round{ at[0] - start[0], at[1] - start[1] }; // (0, 0 unless it went round the world)
 
 		// A closed loop starts where the first edge ends; pieces start after a gap.
 		size_t first = 0;
@@ -108,7 +115,9 @@ namespace oc4::host
 		if (all)
 		{
 			GreatWallChain& c = wall.chains.emplace_back();
-			c.closed = true;
+			c.closed = round == std::array<int, 2>{ 0, 0 };
+			if (!c.closed)
+				c.corners.push_back(edges.front().from);
 			for (size_t i = 0; i < edges.size(); ++i)
 				c.corners.push_back(edges[i].to);
 			return wall;
@@ -116,7 +125,10 @@ namespace oc4::host
 		GreatWallChain* piece = nullptr;
 		for (size_t k = 0; k < edges.size(); ++k)
 		{
-			const Edge& e = edges[(first + k) % edges.size()];
+			Edge e = edges[(first + k) % edges.size()];
+			if (first + k >= edges.size())
+				for (std::array<int, 2>* corner : { &e.from, &e.to })
+					*corner = { (*corner)[0] + round[0], (*corner)[1] + round[1] };
 			if (!e.walled)
 			{
 				piece = nullptr;

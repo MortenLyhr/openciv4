@@ -43,7 +43,9 @@ namespace oc4::render
 		{
 			std::vector<int> codes;
 			int rows = 0;
+			bool operator==(const FontGroup&) const = default;
 		};
+		// (the font's icons asked for before are looked up again: there were none without it)
 		void setFontLayout(std::vector<FontGroup> groups);
 
 	private:
@@ -54,7 +56,7 @@ namespace oc4::render
 		};
 		const Picture* picture(const std::string& file);
 		// The game font's cell of the character: false without one.
-		bool fontGlyph(int code, Icon& icon);
+		bool fontGlyph(int code, Icon& icon, bool small);
 		// (sheet 0: GameFont.tga; 1: GameFont_75.tga)
 		const Picture* readFont(int sheet);
 

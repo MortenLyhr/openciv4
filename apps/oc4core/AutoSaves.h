@@ -4,13 +4,15 @@
 // (interval 2, 3 kept, Saves\single\auto listed at each of 16 turns): the game's first
 // turn as AutoSave_Initial_BC-4000, then at the start of every interval's turn (2, 4, 6, ...)
 // AutoSave_<year> (AutoSave_BC-3920); when one more than the number kept is written, the oldest
-// AutoSave_<year> goes. The initial save doesn't count and stays. Interval 0: none, as the ini's
+// AutoSave_<year> goes. The initial save doesn't count and stays. openciv4 counts and
+// deletes only those it wrote itself (OwnAutoSaves): the original's, in the same folder, stay. Interval 0: none, as the ini's
 // comment says. Or openciv4's own way: each game its own files, the kept ones in turn.
 
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -73,20 +75,96 @@ namespace oc4::host
 		return turn > 0 && turn / 25 != (turn - every) / 25;
 	}
 
-	// The AutoSave_<year> saves in the folder beyond the newest kept ones (the oldest first to go);
-	// not the initial save, nor any other file.
-	inline std::vector<std::filesystem::path> autoSavesBeyond(const std::filesystem::path& folder, int kept)
+	// The autosaves openciv4 itself wrote into the original's folder, which the original's own share
+	// by name: a list beside openciv4's profile (the save itself cannot say who wrote it: its form is
+	// the original's), each as "<size> <write time> <file name>". Only a file that is still as openciv4
+	// left it counts; one the original wrote, or wrote over, is never deleted or written over.
+	class OwnAutoSaves
 	{
-		std::vector<std::pair<std::filesystem::file_time_type, std::filesystem::path>> saves;
-		std::error_code ec;
-		for (const auto& e : std::filesystem::directory_iterator(folder, ec))
-			if (const std::wstring name = e.path().filename().wstring();
-				e.is_regular_file() && name.starts_with(L"AutoSave_") && !name.starts_with(L"AutoSave_Initial_"))
-				saves.push_back({ e.last_write_time(), e.path() });
-		std::ranges::sort(saves, std::greater{});
-		std::vector<std::filesystem::path> out;
-		for (size_t i = size_t(std::max(1, kept)); i < saves.size(); ++i)
-			out.push_back(saves[i].second);
-		return out;
-	}
+	public:
+		OwnAutoSaves(std::filesystem::path list, std::filesystem::path folder) : m_list(std::move(list)), m_folder(std::move(folder))
+		{
+			std::ifstream in(m_list, std::ios::binary);
+			std::string line;
+			while (std::getline(in, line))
+			{
+				const size_t a = line.find(' '), b = a == std::string::npos ? a : line.find(' ', a + 1);
+				if (b == std::string::npos || b + 1 >= line.size())
+					continue;
+				const std::string name = line.substr(b + 1);
+				if (const std::filesystem::path file(std::u8string(name.begin(), name.end())); file == file.filename())
+					m_saves.push_back({ file, line.substr(0, b) });
+			}
+		}
+
+		bool holds(const std::filesystem::path& name) const
+		{
+			const std::string now = state(m_folder / name);
+			return !now.empty() && std::ranges::any_of(m_saves, [&](const Save& s) { return s.name == name && s.state == now; });
+		}
+
+		// The name to save under: the original's; taken by a file that is not openciv4's, one beside it.
+		std::wstring freeName(const std::wstring& name) const
+		{
+			const std::filesystem::path wanted(name);
+			std::filesystem::path out = wanted;
+			std::error_code ec;
+			for (int n = 1; std::filesystem::exists(m_folder / out, ec) && !holds(out); ++n)
+				out = wanted.stem().wstring() + (n == 1 ? std::wstring(L"_openciv4") : std::format(L"_openciv4-{}", n)) + wanted.extension().wstring();
+			return out.wstring();
+		}
+
+		// A save just written: on the list (those gone or changed since come off it).
+		void add(const std::filesystem::path& name)
+		{
+			std::erase_if(m_saves, [&](const Save& s) { return s.name == name || state(m_folder / s.name) != s.state; });
+			m_saves.push_back({ name, state(m_folder / name) });
+			std::filesystem::create_directories(m_list.parent_path());
+			std::filesystem::path beside = m_list;
+			beside += L".tmp";
+			{
+				std::ofstream out(beside, std::ios::binary | std::ios::trunc);
+				for (const Save& s : m_saves)
+				{
+					const std::u8string text = s.name.u8string();
+					out << s.state << ' ' << std::string(text.begin(), text.end()) << '\n';
+				}
+			}
+			std::filesystem::rename(beside, m_list);
+		}
+
+		// openciv4's AutoSave_<year> saves beyond the newest kept ones; not the initial saves.
+		std::vector<std::filesystem::path> beyond(int kept) const
+		{
+			std::vector<std::pair<std::filesystem::file_time_type, std::filesystem::path>> saves;
+			std::error_code ec;
+			for (const Save& s : m_saves)
+				if (!s.name.wstring().starts_with(L"AutoSave_Initial_") && holds(s.name))
+					saves.push_back({ std::filesystem::last_write_time(m_folder / s.name, ec), m_folder / s.name });
+			std::ranges::sort(saves, std::greater{});
+			std::vector<std::filesystem::path> out;
+			for (size_t i = size_t(std::max(1, kept)); i < saves.size(); ++i)
+				out.push_back(saves[i].second);
+			return out;
+		}
+
+	private:
+		struct Save
+		{
+			std::filesystem::path name;
+			std::string state; // ("<size> <write time>")
+		};
+		static std::string state(const std::filesystem::path& file)
+		{
+			std::error_code ec;
+			const auto size = std::filesystem::file_size(file, ec);
+			if (ec)
+				return {};
+			const auto time = std::filesystem::last_write_time(file, ec);
+			return ec ? std::string() : std::to_string(size) + ' ' + std::to_string(static_cast<long long>(time.time_since_epoch().count()));
+		}
+
+		std::filesystem::path m_list, m_folder;
+		std::vector<Save> m_saves;
+	};
 }

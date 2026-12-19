@@ -83,6 +83,23 @@ def main():
 		check(host.ini == (True, True, 1, 10, True, 30), "after a restart: %s" % (host.ini,))
 		check(defines['FIELD_OF_VIEW'] == 60.0, "after a restart, the field of view: %s" % defines['FIELD_OF_VIEW'])
 
+		# The language: English at first; a choice on the Game tab is kept, and the host has it at
+		# the next start (as the module loads, before the game core reads its texts).
+		check('language=0' in po.profileLines(folder), "English until chosen")
+		sys.modules['optionscallbacks'].handleLanguagesDropdownBoxInput = lambda args: 1
+		ctrl = po.optionsScreen(options)
+		ctrl.attachDropDown('LangHBox', 'LanguagesDropdownBox', '', ('English', 'Francais', 'Deutsch'), 'optionscallbacks',
+			'handleLanguagesDropdownBoxInput', 'LanguagesDropdownBox', 0)
+		options._call(ctrl._byName['LanguagesDropdownBox'], (2, 'LanguagesDropdownBox'))
+		check('language=2' in po.profileLines(folder), "the language in profile.ini at once")
+		set_ = []
+		po.Host.set_language = lambda self, language: set_.append(language)
+		try:
+			host, options, defines = start(folder)
+		finally:
+			del po.Host.set_language
+		check(set_ == [2], "the language to the host at the start: %s" % set_)
+
 		# An empty box is 0: no autosaves; the field of view the XML's again.
 		ctrl = po.optionsScreen(options)
 		typed(options, ctrl, 'autoSaveInterval', u'')

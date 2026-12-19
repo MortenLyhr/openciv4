@@ -22,6 +22,10 @@
 
 namespace oc4::render
 {
+	// A help text as the original's boxes show it: its links are plain text, in the colour round them
+	// and with no line (seen in Wine: the city screen's, the tech tree's and the World Builder's).
+	std::wstring helpText(std::wstring text);
+
 	class Overlay
 	{
 	public:
@@ -89,7 +93,7 @@ namespace oc4::render
 
 		// The colour of the text's shadow (one pixel down and right) until changed again; black by default.
 		void setShadow(Color colour, float alpha) { m_shadow = colour; m_shadowAlpha = alpha; }
-		void resetShadow() { setShadow({ 0, 0, 0 }, 0.8f); }
+		void resetShadow() { setShadow({ 0, 0, 0 }, 1); }
 		// The face for all text, and the pixel sizes of the markup's <font=0..4> (the theme's).
 		void setFonts(std::wstring family, const std::array<float, 5>& sizes);
 		// Folders whose fonts count as installed (the game's own, Wine's): Fonts::addFolders.
@@ -150,7 +154,7 @@ namespace oc4::render
 		uint64_t m_batch = 0; // (the draws not yet given to the renderer)
 		std::wstring m_family = L"Segoe UI";
 		Color m_shadow{ 0, 0, 0 };
-		float m_shadowAlpha = 0.8f;
+		float m_shadowAlpha = 1;
 		std::array<float, 5> m_sizes{ 10, 12, 14, 16, 22 };
 		std::map<std::tuple<std::wstring, int, bool, int, bool>, Layout> m_layouts;
 		uint64_t m_frame = 0;
