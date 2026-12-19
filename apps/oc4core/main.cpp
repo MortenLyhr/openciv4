@@ -972,7 +972,7 @@ namespace
 				for (const CvPlotIndicatorData& i : indicators)
 				{
 					const CvPlot* at = i.m_pUnit ? i.m_pUnit->plot() : nullptr;
-					if (!at || (i.m_bTestEnemyVisibility && !(at->getTeam() == us.getTeam() && CvTeamAI::getTeamNonInl(us.getTeam()).isAtWar(i.m_pUnit->getTeam()))))
+					if (!at || (i.m_bTestEnemyVisibility && !(at->getOwner() != NO_PLAYER && CvPlayerAI::getPlayerNonInl(at->getOwner()).getTeam() == us.getTeam() && CvTeamAI::getTeamNonInl(us.getTeam()).isAtWar(i.m_pUnit->getTeam()))))
 						continue;
 					const auto [x, y] = host::windowPlot({ at->getX(), at->getY() });
 					NiColor color = i.m_kColor;
