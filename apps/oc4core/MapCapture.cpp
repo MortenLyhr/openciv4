@@ -422,6 +422,30 @@ namespace oc4::host
 			stack.pop_back();
 			for (const auto& c : n->children)
 				stack.push_back(c.get());
+			// (the paving of the 2x2 lots: Node_2x2's productions' decorations, by era)
+			if (n->type == XmlNode::Type::Element && n->name == "LProduction")
+			{
+				const std::wstring* from = n->attribute("From");
+				if (!from || *from != L"Node_2x2")
+					continue;
+				for (const auto& ref : n->children)
+				{
+					const std::wstring* name = ref->type == XmlNode::Type::Element && ref->name == "ArtRef" ? ref->attribute("Name") : nullptr;
+					if (!name || name->rfind(L"decoration:", 0) != 0)
+						continue;
+					const std::string value = narrow(name->substr(11));
+					const size_t sep = value.find("::");
+					LSystemHouse paving;
+					paving.art = int(m_snapshot.cityHouses.size());
+					m_snapshot.cityHouses.push_back({ "Art/Structures/Cities/" + value.substr(0, sep), sep == std::string::npos ? "" : value.substr(sep + 2), 2, 2 });
+					for (const auto& a : ref->children)
+						if (const std::wstring* cls = a->type == XmlNode::Type::Element && a->name == "Attribute" ? a->attribute("Class") : nullptr)
+							if (*cls == L"Era")
+								paving.eras = list(a->text);
+					m_lotPavings.push_back(std::move(paving));
+				}
+				continue;
+			}
 			if (n->type != XmlNode::Type::Element || n->name != "LNode")
 				continue;
 			int width = 1, height = 1;
@@ -1132,6 +1156,16 @@ namespace oc4::host
 		std::copy(yields, yields + 3, shown.yields.begin());
 	}
 
+	// The paving under a city's lots in its era (none: -1).
+	int MapCapture::lotPaving(int era) const
+	{
+		const std::string eraName = era >= 0 && era < GC.getNumEraInfos() ? text(GC.getEraInfo(static_cast<EraTypes>(era)).getType()) : "";
+		for (const LSystemHouse& p : m_lotPavings)
+			if (p.eras.empty() || std::ranges::find(p.eras, eraName) != p.eras.end() || std::ranges::find(p.eras, std::string("ERA_ALL")) != p.eras.end())
+				return p.art;
+		return -1;
+	}
+
 	const render::MapSnapshot& MapCapture::capture(const Interface* selection)
 	{
 		if (!m_haveArt)
@@ -1369,9 +1403,15 @@ namespace oc4::host
 							u.actionEffect = a.effect;
 						}
 					u.count = seenCount;
+					// (the flag's medallions, one a unit: the active player's units by how they can
+					// move, selected or not, white for one that waits (fortified, asleep, on
+					// sentry: CvUnit::isWaiting) and for every other player's unit. Seen in Wine,
+					// the films of backlog #132: a joined stack of nine all green with one of them
+					// selected and before any is, white for the one that fortified, white for a
+					// foreign stack.)
 					for (int k = 0; k < count && u.medallions.size() < 7; ++k)
 						if (const CvUnit* any = plot->getUnitByIndex(k); seen(any))
-							u.medallions.push_back(!selection || !selection->isSelected(any) || any->getOwner() != GC.getGame().getActivePlayer() ? 3
+							u.medallions.push_back(!selection || any->getOwner() != GC.getGame().getActivePlayer() || any->isWaiting() ? 3
 								: !any->canMove() ? 2 : any->hasMoved() ? 4 : 1);
 					u.health = shown->maxHitPoints() > 0 ? float(shown->currHitPoints()) / float(shown->maxHitPoints()) : 1.0f;
 					// (the health bar's length, as the engine asks the DLL for it: the unit's strength
@@ -1515,18 +1555,26 @@ namespace oc4::host
 								const int era = player(c.owner).getCurrentEra();
 								const std::string kind = era >= 2 ? "med" : "an";
 								const std::string folder = "Art/Structures/Buildings/Walls/";
-								render::CityWallView walls{ wall->second.first, wall->second.second, {} };
+								render::CityWallView walls{ wall->second.first, wall->second.second };
 								if (walls.post.empty())
 									walls.post = folder + "post01_eu_" + kind + ".nif";
 								if (walls.wall.empty())
-								{
 									walls.wall = folder + "wall%1_eu_" + kind + ".nif";
-									walls.gate = folder + "gate01_eu_" + kind + ".nif";
-								}
 								c.walls.push_back(std::move(walls));
 							}
 						}
 					c.houseSet = c.owner >= 0 ? houseSet(player(c.owner).getCurrentEra(), city->getArtStyleType()) : -1;
+					c.paving = c.owner >= 0 ? lotPaving(player(c.owner).getCurrentEra()) : -1;
+				}
+				// The effects over it, as the original engine asks for them: at the detail zoom
+				// while the city screen is up.
+				{
+					std::vector<const TCHAR*> names;
+					city->getVisibleEffects(selection && const_cast<Interface*>(selection)->isCityScreenUp() ? ZOOM_DETAIL : ZOOM_NORMAL, names);
+					c.effects.clear();
+					for (const TCHAR* n : names)
+						if (n)
+							c.effects.emplace_back(n);
 				}
 				s.cities.push_back(c);
 			}
@@ -1639,11 +1687,12 @@ namespace oc4::host
 
 	std::string MapCapture::caption() const
 	{
+		// (nothing the player can't know: no count of the map's cities or unit stacks, which take in the
+		// unseen ones; the civilizations still in the game, the barbarians not counted)
 		int alive = 0;
-		for (const auto& p : m_snapshot.players)
-			alive += p.alive;
+		for (size_t p = 0; p < m_snapshot.players.size() && p < size_t(MAX_CIV_PLAYERS); ++p)
+			alive += m_snapshot.players[p].alive;
 		return "turn " + std::to_string(m_snapshot.turn) + (m_snapshot.date.empty() ? "" : " (" + m_snapshot.date + ")") + ", " +
-			std::to_string(m_snapshot.cities.size()) + " cities, " +
-			std::to_string(m_snapshot.units.size()) + " unit stacks, " + std::to_string(alive) + " players";
+			std::to_string(alive) + " civilizations";
 	}
 }

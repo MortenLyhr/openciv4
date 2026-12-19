@@ -6,7 +6,9 @@
 
 An experimental, clean-room, 64-bit engine for *Sid Meier's Civilization IV: Beyond the Sword*
 that runs on the original game's assets. Nothing from the game is included in this
-repository: you need your own installed copy (3.19, Steam, GOG or disc).
+repository: you need your own installed copy (3.19, Steam, GOG or disc). It is written without
+looking inside the original's executables, from the SDK, the game's own data files and what the
+running game shows; see [Clean room](CONTRIBUTING.md#clean-room).
 
 The game's own game core (`CvGameCoreDLL`, from the SDK Firaxis released, rebuilt as 64-bit)
 and its Python scripts run as they are; openciv4 does the rest: the map, the interface, the
@@ -16,6 +18,9 @@ is rebuilt for x64.
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/V7V51ZQ1RH)
 
 Discussion: [CivFanatics thread](https://forums.civfanatics.com/threads/openciv4-clean-room-x64-engine-reimplementation.705223/).
+
+[Headless Linux setup and validation](docs/linux-headless.md) provides a dependency
+bootstrap, a Clang/Ninja preset and asset-free CI checks alongside the Linux runtime work.
 
 ## Playing
 
@@ -145,6 +150,12 @@ Files are found whatever case the game asks for them in. Saves and settings go t
 
 The Linux build plays the same games as the Windows x64 one: AI games from the same seed give
 the same sync checksums turn by turn, and saves load on either.
+
+Configure with `-DOC4_VULKAN_TEST=ON` to include the asset-free graphics smoke test. Run
+`ctest --test-dir build/linux -R vulkan_smoke --output-on-failure` with a display and a
+Vulkan driver. For a software-only run, use `xvfb-run -a` with Mesa lavapipe selected
+through `VK_ICD_FILENAMES`. Install the Khronos validation layer to check Vulkan API usage
+alongside the pixel checks.
 
 ## Command line
 
