@@ -2028,6 +2028,19 @@ float4 PSWater(WaterOut i) : SV_Target
 				minimapPixels[i] = 255; // (black where it was moved off the map)
 			// (turned so that the start is in the middle, until the map is centred; not the whole map's)
 			const auto [sx, sy] = wholeMap ? std::pair{ 0, 0 } : shift();
+			// A plot the active team sees with a unit on it takes the colour of whose the unit looks to
+			// be, in place of the plot's owner's (the game core's CvPlot::plotMinimapColor: a city's
+			// white first, then the centre unit's getVisualOwner's primary colour on an active-visible
+			// plot, then the revealed owner's; CvUnit repaints the plots it leaves and enters). The
+			// main minimap's only, as the core's MINIMAPMODE_TERRITORY.
+			std::vector<int> unitOwner;
+			if (cities)
+			{
+				unitOwner.assign(size_t(W) * H, -1);
+				for (const UnitView& u : map.units)
+					if (u.x >= 0 && u.x < W && u.y >= 0 && u.y < H && (!fog || map.plots[size_t(u.x) + size_t(u.y) * W].visible))
+						unitOwner[size_t(u.x) + size_t(u.y) * W] = u.shownOwner >= 0 ? u.shownOwner : u.owner;
+			}
 			for (int y = 0; y < H; ++y)
 				for (int x = 0; x < W; ++x)
 				{
@@ -2042,9 +2055,10 @@ float4 PSWater(WaterOut i) : SV_Target
 						r = g = b = 0.75f;
 					else if (p.hills)
 						r *= 0.8f, g *= 0.8f, b *= 0.8f;
-					if (p.owner >= 0 && size_t(p.owner) < map.players.size())
+					const int owner = !unitOwner.empty() && unitOwner[size_t(x) + size_t(y) * W] >= 0 ? unitOwner[size_t(x) + size_t(y) * W] : p.owner;
+					if (owner >= 0 && size_t(owner) < map.players.size())
 					{
-						const Color& o = map.players[size_t(p.owner)].primary;
+						const Color& o = map.players[size_t(owner)].primary;
 						const float k = p.water ? ownedWater : ownedLand;
 						r += (o.r - r) * k, g += (o.g - g) * k, b += (o.b - b) * k;
 					}
