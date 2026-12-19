@@ -1815,13 +1815,23 @@ namespace oc4::render
 			};
 			// (exposed edges: south, east, north, west; v = 0 is the south edge)
 			const bool south = !in(0, -1), east = !in(1, 0), north = !in(0, 1), west = !in(-1, 0);
-			constexpr float kInset = 0.05f, kRadius = 0.16f, kGlow = 0.05f;
+			// (the original's AREA_BORDER_TEXTURE, Art/Terrain/PlotTextures/AreaBorder.dds, measured, 128
+			// texels a plot: white, its alpha the pattern. The bright line 3 texels wide at alpha 0.82, 2
+			// texels in from the plot's edge; inside it a glow from 0.22; the corners rounded with a radius
+			// of about 30 texels; the stripes every 18.5 texels along a row, alpha 0.31 at their middle,
+			// about 3 texels wide.)
+			constexpr float kTexel = 1.0f / 128;
+			constexpr float kInset = 2 * kTexel, kRadius = 30 * kTexel, kGlow = 6 * kTexel;
 			const float L = west ? kInset : 0, R = east ? 1 - kInset : 1, B = south ? kInset : 0, T = north ? 1 - kInset : 1;
 			// (the corners' radii: rounded where both its edges show)
 			const float rSW = south && west ? kRadius : 0, rSE = south && east ? kRadius : 0, rNE = north && east ? kRadius : 0, rNW = north && west ? kRadius : 0;
 			const auto project = [&](float u, float v, float& sx, float& sy) {
 				return groundToScreen((float(m.x) + u) * S, (float(m.y) + v) * S, 3, sx, sy);
 			};
+			float perPlot = 0; // (pixels a plot across, near its middle)
+			if (float cx = 0, cy = 0, ex = 0, ey = 0; project(0.5f, 0.5f, cx, cy) && project(0.6f, 0.5f, ex, ey))
+				perPlot = 10 * std::hypot(ex - cx, ey - cy);
+			const auto tx = [&](float texels) { return std::max(1.0f, texels * kTexel * perPlot); };
 			const auto inside = [&](float u, float v) {
 				if (u < L || u > R || v < B || v > T)
 					return false;
@@ -1862,9 +1872,12 @@ namespace oc4::render
 				if (ok)
 					overlay->quad(px, py, m.color, 0.10f * m.alpha);
 			}
-			// the diagonal lines, inside the rounded outline
+			// the diagonal lines, inside the rounded outline: pale, the colour 0.4 of the way to white (the
+			// texture is white; seen in Wine, the films of backlog #132: a stripe over grass (115, 135, 55)
+			// is (185, 146, 142) in the purple player's area, about 3 px wide at zoom 0.2)
+			const Color pale{ m.color.r + (1 - m.color.r) * 0.4f, m.color.g + (1 - m.color.g) * 0.4f, m.color.b + (1 - m.color.b) * 0.4f };
 			constexpr int kSamples = 24;
-			for (float c = -1.0f; c < 1.0f; c += 0.075f)
+			for (float c = -1.0f; c < 1.0f; c += 18.5f * kTexel)
 			{
 				// (the line u - v = c across the plot)
 				float px = 0, py = 0;
@@ -1875,7 +1888,7 @@ namespace oc4::render
 					float sx = 0, sy = 0;
 					const bool ok = v >= 0 && v <= 1 && inside(u, v) && project(u, v, sx, sy);
 					if (ok && had)
-						overlay->line(px, py, sx, sy, m.color, 0.30f * m.alpha, 1.25f);
+						overlay->line(px, py, sx, sy, pale, 0.28f * m.alpha, tx(2));
 					px = sx, py = sy, had = ok;
 				}
 			}
@@ -1899,9 +1912,9 @@ namespace oc4::render
 				arc(r - ne, t - ne, ne, 0);
 				arc(l + nw, t - nw, nw, 0.5f * pi);
 			};
-			edges(kGlow, m.color, 0.18f * m.alpha, 7);
-			edges(0, { 0, 0, 0 }, 0.35f * m.alpha, 5);
-			edges(0, m.color, std::min(1.0f, m.alpha + 0.1f), 3);
+			edges(kGlow, m.color, 0.20f * m.alpha, tx(12));
+			edges(0, { 0, 0, 0 }, 0.35f * m.alpha, tx(3) + 2);
+			edges(0, m.color, std::min(1.0f, 0.82f * m.alpha + 0.1f), tx(3));
 		}
 
 		// A marked plot the scene draws, on the ground under the units (MapView::setGroundCircles):
