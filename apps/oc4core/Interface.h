@@ -269,6 +269,7 @@ namespace oc4::host
 		bool anyDirty() const { return m_dirty.any(); }
 		InterfaceVisibility getShowInterface() override { return m_show; }
 		void setShowInterface(InterfaceVisibility eInterfaceVisibility) { m_show = eInterfaceVisibility; } // (CyInterface only)
+		void toggleInterface(InterfaceVisibility eHidden); // Ctrl+I, Alt+I: so much hidden, or shown again
 
 		// The WorldBuilder (CONTROL_WORLD_BUILDER, the scripts' setWorldBuilder): its screen up
 		// (CvScreensInterface.showWorldBuilderScreen), the main interface away, the game still.

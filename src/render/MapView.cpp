@@ -6382,9 +6382,19 @@ float4 PSWater(WaterOut i) : SV_Target
 			// (a click on it is one on the city: the population's circle to the production symbol)
 			m->cityBars.push_back({ X(-85), Y(0), X(91), Y(-32), c.x, c.y });
 
+			// The glow of a selected city's bar, and of the bar under the mouse (seen in the original on
+			// Windows): CityBar.nif's billboard_glow, behind the rest, where its corners put the whole
+			// texture; the capital's with its star. Half as strong under the mouse; a selected city's
+			// goes between half and full and back in 0.75 s (a film of the original at 60 a second).
+			const std::pair at{ c.x, c.y };
+			const bool chosen = std::ranges::find(options.selectedBars, at) != options.selectedBars.end();
+			if (chosen || at == options.hoveredBar)
+				overlay.art(c.capital ? "Art/Interface/CityBar/CityBar_Glow.dds" : "Art/Interface/CityBar/CityBar_Glow_no_star.dds", X(-86.68f), Y(24.76f),
+					X(100.28f), Y(-54.63f), { 1, 1, 1 }, chosen ? 0.75f + 0.25f * float(std::sin(m->time * 2 * std::numbers::pi / 0.75)) : 0.5f);
+
 			// The banner: its background, the growth (upper half) and production (lower half)
 			// bars, then its outline.
-			overlay.rect(X(-52.935f), Y(0), X(75.065f), Y(-32), { 0, 0, 0 }, 0.7f, 16 * k);
+			overlay.rect(X(-52.935f), Y(0), X(75.065f), Y(-32), { 0, 0, 0 }, 0.5f, 16 * k); // (CityBar.nif's BaseBarBackground: its material's alpha)
 			for (const auto& [stored, rate, color, top] :
 				{ std::tuple{ c.foodStored, c.foodRate, c.foodBar, 0.0f }, std::tuple{ c.productionStored, c.productionRate, c.productionBar, -16.0f } })
 			{

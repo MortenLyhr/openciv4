@@ -1645,10 +1645,11 @@ if _walls:
 					auto t = area.cast<py::tuple>();
 					x = t[0].cast<float>();
 					y = t[1].cast<float>();
-					// (the original wraps at the minimum width when there is one: the main
-					// interface's 300 of 350)
+					// (the original wraps at the minimum width when there is one, BUG's main interface's
+					// 300 of 350; the plain game's 150 gives 267 on a screen 1600 wide, whatever the text
+					// and whatever is asked for later: taken as a sixth of the screen at least)
 					const float minWidth = t[3].cast<float>();
-					w = minWidth > 0 ? minWidth : t[2].cast<float>();
+					w = minWidth > 0 ? std::max(minWidth, float(width) / 6) : t[2].cast<float>();
 					right = t[4].cast<bool>();
 					down = t[5].cast<bool>();
 					framed = t.size() > 6 && t[6].cast<bool>();
