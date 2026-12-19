@@ -253,6 +253,9 @@ namespace oc4::render
 		FrameStats frameStats;
 		std::chrono::steady_clock::time_point lastFrame{};
 		bool panning = false, orbiting = false, minimapDrag = false;
+		bool leftDragPan = false; // the left button alone drags the map while playing too (an option)
+		bool mapHeld = false;     // a button went down on the map and is held
+		bool bothPan = false, bothLast = false; // both buttons drag it; one of them let go, the other still held
 		bool playing = false;
 		std::filesystem::path screenshotFolder;
 		std::vector<MapWindow::PlotClick> clicks;
@@ -1437,13 +1440,14 @@ namespace oc4::render
 			if (wasdPans(k, wasdState()))
 				return;
 			// Playing, the game takes the keys (its hotkeys, Esc too: Ctrl+S saves, Ctrl+B bares the
-			// map, Home goes to the next city); the view's own toggles are on Ctrl with the letters
-			// the game has none for, and Ctrl+Shift+S saves a screenshot. Not G or F: BtS binds Ctrl+G to
+			// map, Home goes to the next city); only Ctrl+Shift+S, a screenshot, is the window's own. (Not the
+			// fog of war, V: it showed the whole map; in the original Ctrl+V does nothing, seen on
+			// Windows, testgames/shots/pn50-feedback2/d1.) Not G or F: BtS binds Ctrl+G to
 			// Go To Type (CIV4InterfaceModeInfos.xml, INTERFACEMODE_GO_TO_TYPE) and Ctrl+F to Build Fort
 			// (CIV4BuildInfos.xml, BUILD_FORT); the window's grid and feature toggles keep them only when
 			// not playing. Nor I or U: Ctrl+I makes the game's interface small ("Press [CTRL + I] to play
 			// with a minimized interface", CIV4GameText_Strategy.xml), and Ctrl+U is left to the scripts.
-			const bool viewKey = ctrl && !alt && (shift ? k == 'S' : std::string_view("VP").find(char(k)) != std::string_view::npos);
+			const bool viewKey = ctrl && !alt && shift && k == 'S';
 			if (playing && !viewKey)
 			{
 				if (k != key::Shift && k != key::Control && k != key::Menu)
@@ -1522,6 +1526,34 @@ namespace oc4::render
 			mods.shift |= scriptHeld.shift, mods.ctrl |= scriptHeld.ctrl, mods.alt |= scriptHeld.alt;
 			lastX = x;
 			lastY = y;
+			// Both buttons held on the map while playing: it follows the mouse (seen in the original on
+			// Windows, its ground staying under the mouse: CyCamera's position after such a drag, and
+			// none after one with the left button alone, testgames/shots/pn50-feedback2/s21.sh). No
+			// click and no order comes of either button then.
+			if (down && playing && !cityView && !popup.active() && (mapHeld || bothLast))
+			{
+				pathing = orbiting = mapHeld = bothLast = false;
+				path = {};
+				firstClick.reset();
+				bothPan = true;
+				const auto g = groundAt(x, y, camera.target.z);
+				panning = g.has_value();
+				if (g)
+					anchor = *g;
+				return;
+			}
+			if (!down && std::exchange(bothPan, false))
+			{
+				panning = false;
+				bothLast = true;
+				return;
+			}
+			if (!down && std::exchange(bothLast, false))
+			{
+				SDL_CaptureMouse(false);
+				return;
+			}
+			mapHeld = bothLast = false;
 			if (down)
 			{
 				downX = x;
@@ -1685,7 +1717,7 @@ namespace oc4::render
 				{
 					// (the city screen's camera holds: no pan there, as the original's)
 					const auto g = cityView ? std::optional<Vec3>{} : groundAt(x, y, camera.target.z);
-					panning = g.has_value();
+					panning = g.has_value() && (!playing || leftDragPan);
 					if (g)
 						anchor = *g;
 				}
@@ -1693,6 +1725,7 @@ namespace oc4::render
 					pathing = true;
 				else
 					orbiting = !cityView;
+				mapHeld = !minimapDrag;
 			}
 			else
 			{
@@ -3792,6 +3825,7 @@ namespace oc4::render
 	void MapWindow::setSelectedCities(std::vector<std::pair<int, int>> cities) { m->selectedCities = std::move(cities); }
 	void MapWindow::clearKeyChoice() { m->ui.clearKeyChoice(); }
 	void MapWindow::setWasdPan(bool on) { m->wasdPan = on; }
+	void MapWindow::setLeftDragPan(bool on) { m->leftDragPan = on; }
 	bool MapWindow::wasdPan() const { return m->wasdPan; }
 	std::optional<bool> MapWindow::takeWasdPanToggle() { return std::exchange(m->wasdToggled, std::nullopt); }
 	void MapWindow::setAutoEndTurn(bool on) { m->autoEndTurn = on; }
