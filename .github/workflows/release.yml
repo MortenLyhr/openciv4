@@ -139,6 +139,12 @@ jobs:
           go-version-file: apps/oc4link/go.mod
           cache-dependency-path: apps/oc4link/go.sum
 
+      # (before the build, and again if the download fails: one slow answer must not stop a release)
+      - name: Go modules
+        shell: bash
+        working-directory: apps/oc4link
+        run: for i in 1 2 3 4 5; do go mod download && exit 0; sleep 15; done; exit 1
+
       - name: Build
         run: |
           cmake --preset release -DOC4_VELOPACK_DIR=%CD%\build\velopack -DOC4_UPDATE_REPO=${{ needs.version.outputs.feed }} -DOC4_TAILSCALE=ON
@@ -263,6 +269,12 @@ jobs:
           go-version-file: apps/oc4link/go.mod
           cache-dependency-path: apps/oc4link/go.sum
 
+      # (before the build, and again if the download fails: one slow answer must not stop a release)
+      - name: Go modules
+        shell: bash
+        working-directory: apps/oc4link
+        run: for i in 1 2 3 4 5; do go mod download && exit 0; sleep 15; done; exit 1
+
       - name: Build
         run: |
           cmake -S . -B build/macos -G Ninja -DCMAKE_BUILD_TYPE=Release -DOC4_PYTHON27_DIR=$HOME/.pyenv/versions/2.7.18 \
@@ -353,6 +365,12 @@ jobs:
         with:
           go-version-file: apps/oc4link/go.mod
           cache-dependency-path: apps/oc4link/go.sum
+
+      # (before the build, and again if the download fails: one slow answer must not stop a release)
+      - name: Go modules
+        shell: bash
+        working-directory: apps/oc4link
+        run: for i in 1 2 3 4 5; do go mod download && exit 0; sleep 15; done; exit 1
 
       - name: Build
         run: |
