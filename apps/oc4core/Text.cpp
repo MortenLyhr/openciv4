@@ -127,7 +127,7 @@ namespace oc4::host
 		if (tag == L"NEWLINE")
 			out = L"\n";
 		else if (tag == L"TAB")
-			out = L"\t";
+			out = L"<tab>";
 		else if (tag == L"SPACE")
 			out = L" ";
 		else if (tag == L"COLOR_REVERT")
@@ -145,15 +145,19 @@ namespace oc4::host
 			out = L"<i>";
 		else if (tag == L"\\ITALIC")
 			out = L"</i>";
+		// (a heading on lines of its own, and a paragraph as many new lines as it says and a tab: as
+		// the original's CyTranslator gives them, printed from its Python for every text)
 		else if (tag == L"H1")
-			out = L"<font=4b>";
+			out = L"\n<font=4b>";
 		else if (tag == L"H2")
-			out = L"<font=3b>";
+			out = L"\n<font=3b>";
 		else if (tag == L"\\H1" || tag == L"\\H2")
-			out = L"</font>";
-		// A paragraph: a new line, and a blank one before it for [PARAGRAPH:2].
+			out = L"</font>\n";
 		else if (tag.starts_with(L"PARAGRAPH:"))
-			out.assign(tag.ends_with(L'2') ? 2 : tag.ends_with(L'1') ? 1 : 0, L'\n');
+		{
+			out.assign(tag.size() > 10 && tag[10] >= L'0' && tag[10] <= L'9' ? size_t(tag[10] - L'0') : 0, L'\n');
+			out += L"<tab>";
+		}
 		else
 			return m_resolver && m_resolver(tag, out);
 		return true;
@@ -175,9 +179,6 @@ namespace oc4::host
 				if (const size_t close = text.find(L']', i + 1); close != std::wstring_view::npos)
 					if (std::wstring resolved; resolveTag(text.substr(i + 1, close - i - 1), resolved))
 					{
-						// (a paragraph after a line break is one line less)
-						if (text.substr(i + 1).starts_with(L"PARAGRAPH:") && !resolved.empty() && !out.empty() && out.back() == L'\n')
-							resolved.pop_back();
 						out += resolved;
 						i = close;
 						continue;
