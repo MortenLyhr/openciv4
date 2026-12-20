@@ -669,7 +669,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 	{
 		using namespace DirectX;
 		// (y + 2 * (centreUp - 0.5) * w: a shift on the screen that does not change with depth)
-		return XMMatrixPerspectiveFovRH(fovY, aspect, nearZ, farZ) * XMMatrixSet(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 2 * (centreUp - 0.5f), 0, 1);
+		return XMMatrixPerspectiveFovRH(fovY, this->aspect > 0 ? this->aspect : aspect, nearZ, farZ) * XMMatrixSet(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 2 * (centreUp - 0.5f), 0, 1);
 	}
 
 	Renderer::Renderer(SDL_Window* window, uint32_t width, uint32_t height) : m_window(window), m_width(width), m_height(height)
@@ -1921,7 +1921,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		m_particleDraws.clear();
 	}
 
-	void Renderer::makeTarget(OffscreenTarget& t, uint32_t width, uint32_t height)
+	void Renderer::makeTarget(OffscreenTarget& t, uint32_t width, uint32_t height, uint32_t levels)
 	{
 		if (!t.color || t.width != width || t.height != height)
 		{
@@ -1933,13 +1933,14 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 			ci.width = width;
 			ci.height = height;
 			ci.layer_count_or_depth = 1;
-			ci.num_levels = 1;
+			ci.num_levels = levels;
 			SDL_GPUTexture* color = SDL_CreateGPUTexture(m_device, &ci);
 			if (!color)
 				fail("SDL_CreateGPUTexture(view)");
 			t.color = std::make_shared<GpuImage>(m_device, color);
-			t.color->width = width, t.color->height = height;
+			t.color->width = width, t.color->height = height, t.color->mips = levels;
 			ci.format = m_depthFormat;
+			ci.num_levels = 1;
 			ci.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
 			SDL_GPUTexture* depth = SDL_CreateGPUTexture(m_device, &ci);
 			if (!depth)
@@ -1976,6 +1977,28 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		m_camera = m_frameCamera;
 		m_target = { m_color->texture, m_depth->texture, m_width, m_height };
 		uploadFrameConstants();
+	}
+
+	void Renderer::reduce(const OffscreenTarget& from, OffscreenTarget& to, uint32_t width, uint32_t height, uint32_t levels)
+	{
+		endPass();
+		makeTarget(to, width, height, levels);
+		SDL_GPUBlitInfo blit{};
+		blit.source.texture = from.color->texture;
+		blit.source.w = from.width, blit.source.h = from.height;
+		blit.destination.texture = to.color->texture;
+		blit.destination.w = width, blit.destination.h = height;
+		blit.load_op = SDL_GPU_LOADOP_DONT_CARE;
+		blit.filter = SDL_GPU_FILTER_LINEAR;
+		SDL_BlitGPUTexture(commands(), &blit);
+		if (levels > 1)
+			SDL_GenerateMipmapsForGPUTexture(commands(), to.color->texture);
+	}
+
+	void Renderer::setPicture(GpuModel& model, const OffscreenTarget& target)
+	{
+		for (auto& mesh : model.m_meshes)
+			mesh.texture = target.color.get();
 	}
 
 	void Renderer::beginView(OffscreenTarget& t, uint32_t width, uint32_t height, std::span<const float, 16> viewProj, Vec3 eye, const ViewLight& light,

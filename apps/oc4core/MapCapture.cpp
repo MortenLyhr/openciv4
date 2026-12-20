@@ -322,7 +322,11 @@ namespace oc4::host
 								else if (std::swscanf(key->text.c_str(), L"%f , %f", &distance, &value) == 2 && distance > 0)
 								{
 									if (!morph)
+									{
+										if (first)
+											m_snapshot.farGroundFrom = distance;
 										m_snapshot.globeDistance = distance;
+									}
 									else if (first)
 										m_snapshot.globeMorphFrom = distance;
 								}
@@ -1711,6 +1715,8 @@ namespace oc4::host
 			v.peak = plot->isPeak();
 			v.riverSouth = plot->isNOfRiver();
 			v.riverEast = plot->isWOfRiver();
+			v.riverSouthFlow = int8_t(v.riverSouth ? plot->getRiverWEDirection() : -1);
+			v.riverEastFlow = int8_t(v.riverEast ? plot->getRiverNSDirection() : -1);
 			v.revealed = active == NO_TEAM || plot->isRevealed(active, false);
 			v.visible = active == NO_TEAM || plot->isVisible(active, false);
 			v.cityWorkable = cityWorkable[size_t(plot->getX()) + size_t(plot->getY()) * size_t(s.width)];

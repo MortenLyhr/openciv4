@@ -82,6 +82,9 @@ namespace oc4::render
 		// owners' colours, the cities and what is not seen yet lie over it, minimap()). It changes
 		// with its key. whole: not turned as the main interface's minimap is.
 		void drawMinimapGround();
+		// Draws the far picture of the ground again if it is seen and the map has changed (before
+		// beginFrame, the globe flat: Renderer::setGlobe({})).
+		void renderFarGround();
 		Camera minimapCamera(bool whole) const;
 		uint64_t minimapGroundKey(bool whole) const;
 
