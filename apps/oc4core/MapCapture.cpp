@@ -1468,6 +1468,8 @@ namespace oc4::host
 			return art ? modelIndex(art, art->getNIF(), art->getKFM(), art->getScale()) : -1;
 		};
 		s.flagGlow = miscModel("ART_UNITGROUP_FLAG_GLOW");
+		if (const CvArtInfoInterface* art = ARTFILEMGR.getInterfaceArtInfo("LIGHTING_SUNLIGHT"); art && art->getPath())
+			s.sunLight = art->getPath();
 		// (no art define names the flag's medallions: the engine's own files, as the original's)
 		static const char medallionsArt = 0;
 		s.flagMedallions = modelIndex(&medallionsArt, "Art/Units/Flag/Medallions.nif", "Art/Units/Flag/Medallions.kfm", 1);

@@ -1464,13 +1464,11 @@ float4 PSOverlay(Out p) : SV_Target
 		FrameConstants fc{};
 		XMStoreFloat4x4(&fc.viewProj, XMMatrixTranspose(view * proj));
 		std::memcpy(m_viewProj, &fc.viewProj, sizeof(m_viewProj));
-		// The map's light: the original's sun (LIGHTING_SUNLIGHT, Art/Terrain/Lights/SunLight.nif:
-		// from (0.643, -0.246, 0.725), white, ambient (0.247, 0.235, 0.302); the same numbers are
-		// the defaults of ComputeCiv4Lighting.fx's f3SunLight* globals).
-		const Vec3 light = normalize(Vec3{ -0.643f, 0.246f, -0.725f });
+		// The map's light on its models: the original's sun (setSunLight).
+		const Vec3 light = normalize(m_sun.direction);
 		fc.lightDir = { light.x, light.y, light.z };
-		fc.lightColor = { 1.0f, 1.0f, 1.0f };
-		fc.ambientLight = { 0.247f, 0.235f, 0.302f };
+		fc.lightColor = { m_sun.color.x, m_sun.color.y, m_sun.color.z };
+		fc.ambientLight = { m_sun.ambient.x, m_sun.ambient.y, m_sun.ambient.z };
 		writeUnitLight(fc);
 		fc.eyePos = { eye.x, eye.y, eye.z };
 		fc.fogDistance = camera.distance;

@@ -4284,6 +4284,42 @@ float4 PSWater(WaterOut i) : SV_Target
 			}
 		}
 
+		// The light on the map's models, from its file: a directional light, shining along its node's x
+		// axis (Gamebryo's), and an ambient one.
+		void readSunLight()
+		{
+			const auto loc = map.sunLight.empty() ? std::nullopt : assets.locate(map.sunLight);
+			if (!loc)
+				return;
+			try
+			{
+				const nif::File file = nif::parseFile(assets.read(*loc));
+				const scene::Model nodes = scene::buildModel(file);
+				const auto world = nodes.worldTransforms(nodes.bindLocals());
+				ViewLight sun{ {}, {}, {} };
+				bool found = false;
+				for (size_t i = 0; i < nodes.nodes.size() && i < world.size(); ++i)
+					if (const auto* light = file.get<nif::NiLight>(nodes.nodes[i].block); light && light->switchState)
+					{
+						const auto by = [&](const nif::Color3& c) { return Vec3{ c.r, c.g, c.b } * light->dimmer; };
+						sun.ambient = sun.ambient + by(light->ambient);
+						if (file.typeOf(nodes.nodes[i].block) == "NiDirectionalLight" && !found)
+						{
+							const auto& r = world[i].rotation.m;
+							sun.direction = { r[0][0], r[1][0], r[2][0] };
+							sun.color = by(light->diffuse);
+							found = true;
+						}
+					}
+				if (found)
+					renderer.setSunLight(sun);
+			}
+			catch (const std::exception& e)
+			{
+				problem(std::format("{}: {}", map.sunLight, e.what()));
+			}
+		}
+
 		void drawFlags(const Frustum& frustum)
 		{
 			flagDraws.clear();
@@ -5601,6 +5637,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			m->buildAtlas();
 			m->buildDecals();
 			m->buildWaterArt();
+			m->readSunLight();
 			m->artGeneration = snapshot.artGeneration;
 		}
 		if (reshaped)

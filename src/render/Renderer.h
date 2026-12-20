@@ -243,6 +243,10 @@ float distanceFog(float3 p)
 		// Particles: camera-facing quads (six vertices each, in the world, their colour in the
 		// vertices') of a model's particle system in its material; drawn with the blended items.
 		void drawParticles(const GpuModel& model, size_t system, const scene::Material& material, std::vector<scene::Vertex>&& vertices);
+		// The map's light on all models but units', from the next beginFrame: LIGHTING_SUNLIGHT's file.
+		// The default is the one the original has with Beyond the Sword (Warlords' own
+		// Assets/Art/Terrain/Lights/SunLight.nif, which takes the place of the first game's white one).
+		void setSunLight(const ViewLight& light) { m_sun = light; }
 		// What draw lights the models with from now on: the units' own light (true; the original's
 		// Art/Terrain/Lights/UnitLight.nif, LIGHTING_UNITS) or the scene's (false, the default).
 		void setUnitLight(bool on) { m_unitLight = on; }
@@ -437,6 +441,7 @@ float distanceFog(float3 p)
 		float m_fixedLights[8 * 4 * 2 + 4]{};
 		bool m_viewOnNothing = false; // ... a view on nothing: what is not blended covers it (alpha 1)
 		bool m_viewAlphaTwice = false; // ... its blended items' alpha counted twice (beginView)
+		ViewLight m_sun{ { -0.567f, 0.434f, -0.700f }, { 0.96f, 0.94f, 0.87f }, { 0.35f, 0.40f, 0.52f } };
 		bool m_unitLight = false;     // setUnitLight
 		bool m_mechLight = false;     // setMechLight
 		Vec3 m_viewEye;
