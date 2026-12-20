@@ -1842,7 +1842,14 @@ float4 PSTerrain(PSIn i) : SV_Target
 					px = (px % map.width + map.width) % map.width;
 				return px + py * map.width;
 			};
-			std::unordered_map<int, std::vector<const Instance*>> waters; // by plot
+			struct River
+			{
+				const LoadedModel::Water* water;
+				std::vector<Vec3> corners; // in the world
+				float minX, minY, maxX, maxY;
+			};
+			std::vector<River> rivers;
+			std::unordered_map<int, std::vector<size_t>> waters; // by plot
 			for (const Instance& d : decor)
 			{
 				for (const auto& [c, r] : d.model->treeCuts)
@@ -1850,17 +1857,32 @@ float4 PSTerrain(PSIn i) : SV_Target
 					const Vec3 w = d.place.point(c);
 					cuts[plotKey(w.x, w.y)].push_back({ w, r * d.place.scale });
 				}
-				if (d.model->water)
-					waters[plotKey(d.place.translation.x, d.place.translation.y)].push_back(&d);
+				if (!d.model->water || d.model->water->corners.empty())
+					continue;
+				River river{ &*d.model->water, {}, INFINITY, INFINITY, -INFINITY, -INFINITY };
+				for (const Vec3& c : d.model->water->corners)
+				{
+					const Vec3 w = d.place.point(c);
+					river.corners.push_back(w);
+					river.minX = std::min(river.minX, w.x), river.minY = std::min(river.minY, w.y);
+					river.maxX = std::max(river.maxX, w.x), river.maxY = std::max(river.maxY, w.y);
+				}
+				// wider than the barycentric tolerance below lets a point stray outside
+				const float pad = 0.01f * std::max(river.maxX - river.minX, river.maxY - river.minY) + 1e-3f;
+				river.minX -= pad, river.minY -= pad, river.maxX += pad, river.maxY += pad;
+				waters[plotKey(d.place.translation.x, d.place.translation.y)].push_back(rivers.size());
+				rivers.push_back(std::move(river));
 			}
 			if (cuts.empty() && waters.empty())
 				return;
 			// In a river piece's water: the texture's alpha where the point is on its grid.
-			const auto inWater = [&](const Instance& river, Vec3 p) {
-				const LoadedModel::Water& w = *river.model->water;
-				for (size_t t = 0; t + 2 < w.corners.size(); t += 3)
+			const auto inWater = [&](const River& river, Vec3 p) {
+				if (p.x < river.minX || p.x > river.maxX || p.y < river.minY || p.y > river.maxY)
+					return false;
+				const LoadedModel::Water& w = *river.water;
+				for (size_t t = 0; t + 2 < river.corners.size(); t += 3)
 				{
-					const Vec3 a = river.place.point(w.corners[t]), b = river.place.point(w.corners[t + 1]), c = river.place.point(w.corners[t + 2]);
+					const Vec3 a = river.corners[t], b = river.corners[t + 1], c = river.corners[t + 2];
 					const float d = (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y);
 					if (std::abs(d) < 1e-6f)
 						continue;
@@ -1888,11 +1910,11 @@ float4 PSTerrain(PSIn i) : SV_Target
 									return true;
 						// (a tree whose crown reaches over the water: its trunk on the bank)
 						if (const auto it = waters.find(key); it != waters.end())
-							for (const Instance* river : it->second)
+							for (const size_t river : it->second)
 								for (int k = 0; k < 9; ++k)
 								{
 									const float angle = float(k) * std::numbers::pi_v<float> / 4, reach = k == 8 ? 0 : 0.08f * S();
-									if (inWater(*river, p + Vec3{ std::cos(angle) * reach, std::sin(angle) * reach, 0 }))
+									if (inWater(rivers[river], p + Vec3{ std::cos(angle) * reach, std::sin(angle) * reach, 0 }))
 										return true;
 								}
 					}
