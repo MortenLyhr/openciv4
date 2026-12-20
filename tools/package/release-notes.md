@@ -20,6 +20,7 @@ not upstream.
   again once to do it, so you no longer have to quit first.
 - The globe view has stars round it, ice over its poles and the original's shape. Far out, the ground is one still
   picture, as in the original, and rivers end where they flow to.
+- The globe gets darker towards its rim, as the original's, and the cities' bars show on it.
 - The sun on the map's models is the original's: warmer, with a bluer shade.
 - The World Builder's edit window can be made as small as the original's.
 - The Great Wall's border no longer runs on off the map when a civilization's border goes all the way round the world.
