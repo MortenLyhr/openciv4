@@ -6734,8 +6734,10 @@ float4 PSWater(WaterOut i) : SV_Target
 	{
 		// (no bars drawn, none to click: a city's screen hides them where they were)
 		m->cityBars.clear();
-		if (!m->hasMap || !options.banners || debug.hideBillboards || !options.cities || options.cityScreen || m->renderer.globe())
+		if (!m->hasMap || !options.banners || debug.hideBillboards || !options.cities || options.cityScreen)
 			return;
+		// (on the globe the cities' bars only, as the original: no units' flags)
+		const bool onGlobe = m->renderer.globe();
 		const float* vp = m->renderer.viewProjection();
 		const float distance = m->renderer.camera().distance / m->S();
 		const float scale = std::clamp(1.3f - distance / 60, 0.7f, 1.1f);
@@ -6752,7 +6754,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		const UnitView* bubble = nullptr;
 		std::pair<float, float> bubbleTip;
 		// (none while the camera is in close over a battle: Combat Zoom, as drawFlags)
-		if (options.flags && !debug.hideUnits && !debug.hideFlags && !options.battleZoom && options.units && m->skyShown() <= 0 && m->renderer.camera().distance > m->map.cameraMinDistance + 0.5f)
+		if (!onGlobe && options.flags && !debug.hideUnits && !debug.hideFlags && !options.battleZoom && options.units && m->skyShown() <= 0 && m->renderer.camera().distance > m->map.cameraMinDistance + 0.5f)
 			for (const UnitView& u : m->map.units)
 			{
 				const int plot = u.x + u.y * m->map.width;
@@ -6879,12 +6881,30 @@ float4 PSWater(WaterOut i) : SV_Target
 			p.x += m->wrapOffset(p.x);
 			p.z = m->ground(p.x, p.y);
 			p = p + towardsScreenBottom * (radius * civ);
+			// On the globe: where it bends the place to, none round its far side, and smaller towards
+			// its rim, by CIV4DetailManager's CITYBILLBOARD_ANGLE_SCALE (0 to 0.75 to 1; taken to be of
+			// how much the globe faces the eye there, which the original's smaller bars near the rim
+			// fit, pn50-globe).
+			float shrink = 1;
+			if (onGlobe)
+			{
+				const GlobeShape g = m->renderer.globeShape();
+				const Vec3 eye = m->renderer.camera().eye();
+				const GlobePoint flat{ p.x, p.y, p.z }, a = globeBend(g, flat), b = globeBend(g, { p.x, p.y, p.z + 10 });
+				Vec3 up{ b.x - a.x, b.y - a.y, b.z - a.z }, to{ eye.x - a.x, eye.y - a.y, eye.z - a.z };
+				const float facing = dot(up, to) / std::max(std::sqrt(dot(up, up) * dot(to, to)), 1e-6f);
+				if (facing <= 0)
+					continue;
+				shrink = facing < 0.2f ? facing / 0.2f * 0.75f : 0.75f + (facing - 0.2f) / 0.8f * 0.25f;
+				p = { a.x, a.y, a.z };
+			}
 			float ox = 0, oy = 0;
 			if (!toScreen(p, ox, oy))
 				continue;
 			// (a point of the bar's model on the screen)
-			const auto X = [&](float u) { return ox + u * k; };
-			const auto Y = [&](float v) { return oy - v * k; };
+			const float kc = k * shrink;
+			const auto X = [&](float u) { return ox + u * kc; };
+			const auto Y = [&](float v) { return oy - v * kc; };
 
 			// (a click on it is one on the city: the population's circle to the production symbol)
 			m->cityBars.push_back({ X(bar.population.x0), Y(bar.outline.y0), X(bar.symbol.x1), Y(bar.outline.y1), c.x, c.y });
@@ -6901,7 +6921,7 @@ float4 PSWater(WaterOut i) : SV_Target
 
 			// The banner: its background, the growth (upper half) and production (lower half)
 			// bars, then its outline.
-			overlay.rect(X(bar.background.x0), Y(bar.background.y0), X(bar.background.x1), Y(bar.background.y1), { 0, 0, 0 }, 0.5f, 16 * k); // (CityBar.nif's BaseBarBackground: its material's alpha)
+			overlay.rect(X(bar.background.x0), Y(bar.background.y0), X(bar.background.x1), Y(bar.background.y1), { 0, 0, 0 }, 0.5f, 16 * kc); // (CityBar.nif's BaseBarBackground: its material's alpha)
 			for (const auto& [stored, rate, color, top] :
 				{ std::tuple{ c.foodStored, c.foodRate, c.foodBar, 0.0f }, std::tuple{ c.productionStored, c.productionRate, c.productionBar, -16.0f } })
 			{
@@ -6918,7 +6938,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			overlay.art(c.capital ? "Art/Interface/CityBar/CityBar_Star.tga" : "Art/Interface/CityBar/CityBar_Circle.tga", X(bar.population.x0), Y(bar.population.y0),
 				X(bar.population.x1), Y(bar.population.y1),
 				c.sizeDot);
-			const float popSize = 26 * k;
+			const float popSize = 26 * kc;
 			overlay.text(std::to_wstring(c.population), X(bar.size.x), Y((bar.population.y0 + bar.population.y1) / 2) - popSize * 0.71f, popSize, c.sizeText, 1, false, Overlay::Align::Center,
 				false);
 
@@ -6934,11 +6954,11 @@ float4 PSWater(WaterOut i) : SV_Target
 			// The name in the upper half, what it builds in the lower, the icons above; without a shadow
 			// (seen in the original; the size as its words are wide at five zooms).
 			const std::wstring name = wide(c.name);
-			overlay.text(name, X(bar.name.x), Y(bar.name.y + 1.8f), 14.3f * k, { 1, 1, 1 }, 1, false, Overlay::Align::Center, false);
+			overlay.text(name, X(bar.name.x), Y(bar.name.y + 1.8f), 14.3f * kc, { 1, 1, 1 }, 1, false, Overlay::Align::Center, false);
 			if (!c.production.empty())
-				overlay.richText(wide(c.production), X(bar.production.x), Y(bar.production.y + 1.8f), 14.3f * k, false, { 1, 1, 1 }, 1, Overlay::Align::Center, false);
+				overlay.richText(wide(c.production), X(bar.production.x), Y(bar.production.y + 1.8f), 14.3f * kc, false, { 1, 1, 1 }, 1, Overlay::Align::Center, false);
 			if (!c.icons.empty())
-				overlay.richText(wide(c.icons), X(bar.icons.x), Y(bar.icons.y), 14.3f * k, false, { 1, 1, 1 }, 1, Overlay::Align::Center, false);
+				overlay.richText(wide(c.icons), X(bar.icons.x), Y(bar.icons.y), 14.3f * kc, false, { 1, 1, 1 }, 1, Overlay::Align::Center, false);
 		}
 	}
 
