@@ -330,8 +330,11 @@ namespace oc4::host
 							}
 						continue;
 					}
-					if (const XmlNode* value = name && name->text == L"GLOBE_SKY_HEIGHT" ? fader->firstChildElement("Value") : nullptr)
-						std::swscanf(value->text.c_str(), L"%f", &m_snapshot.cloudHeight);
+					const std::pair<const wchar_t*, float*> single[] = { { L"GLOBE_SKY_HEIGHT", &m_snapshot.cloudHeight }, { L"GLOBE_CAP_RADIUS", &m_snapshot.capRadius },
+						{ L"GLOBE_CAP_BIAS", &m_snapshot.capBias }, { L"GLOBE_NIGHTSKY_SCALE", &m_snapshot.nightSkyScale } };
+					for (const auto& [tag, to] : single)
+						if (const XmlNode* value = name && name->text == tag ? fader->firstChildElement("Value") : nullptr)
+							std::swscanf(value->text.c_str(), L"%f", to);
 					const auto target = name ? std::ranges::find(wanted, name->text, [](const auto& w) { return std::wstring_view(w.first); }) : std::end(wanted);
 					if (target == std::end(wanted))
 						continue;
@@ -1558,6 +1561,10 @@ namespace oc4::host
 		if (const CvArtInfoMisc* clouds = ARTFILEMGR.getMiscArtInfo("ART_GLOBEVIEW_CLOUDS"); clouds && clouds->getPath())
 			if (const auto image = m_assets.locate(clouds->getPath()))
 				s.cloudTexture = image->key;
+		// (the models are these entries' paths: their NIF is "None")
+		for (const auto& [tag, to] : { std::pair{ "ART_GLOBEVIEW_WORLD_CAP", &s.capModel }, { "ART_GLOBEVIEW_NIGHTSKY", &s.nightSkyModel } })
+			if (const CvArtInfoMisc* art = ARTFILEMGR.getMiscArtInfo(tag))
+				*to = art->getPath() ? art->getPath() : "";
 		// (no art define names the flag's medallions: the engine's own files, as the original's)
 		static const char medallionsArt = 0;
 		s.flagMedallions = modelIndex(&medallionsArt, "Art/Units/Flag/Medallions.nif", "Art/Units/Flag/Medallions.kfm", 1);

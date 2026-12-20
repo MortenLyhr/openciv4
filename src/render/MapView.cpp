@@ -4489,6 +4489,137 @@ float4 PSWater(WaterOut i) : SV_Target
 				renderer.draw(*cloudGpu.gpu, world, visible, material);
 			}
 		}
+
+		// Round the globe (a map that wraps, seen from far out): the night sky behind it, and an ice cap
+		// from the map's south and north edges to the poles. The models, pictures and sizes are the
+		// original's (CIV4ArtDefines_Misc.xml, CIV4DetailManager.xml).
+		struct GlobePart { std::string of; scene::Model model; std::unique_ptr<GpuModel> gpu; };
+		GlobePart nightSky, caps[2];
+
+		// The part's file read, if it has changed; whether it is to be uploaded.
+		// uvSet: which of its sets of coordinates its picture is laid by.
+		bool globePart(GlobePart& part, const std::string& file, const std::string& key, uint32_t uvSet, std::optional<AssetLocation>& loc)
+		{
+			if (part.of == key)
+				return false;
+			part.of = key;
+			part.gpu = nullptr;
+			try
+			{
+				loc = file.empty() ? std::nullopt : assets.locate(file);
+				if (!loc)
+					return false;
+				nif::File model = nif::parseFile(assets.read(*loc));
+				for (const auto& block : model.blocks)
+					if (auto* t = dynamic_cast<nif::NiTexturingProperty*>(block.get()); t && t->maps[nif::kTexBase])
+						t->maps[nif::kTexBase]->uvSet = uvSet;
+				part.model = scene::buildModel(model);
+				return true;
+			}
+			catch (const std::exception&)
+			{
+				return false; // (none drawn)
+			}
+		}
+
+		// World units to a unit of the ice cap's model: GLOBE_CAP_RADIUS, the model's radius in its own
+		// middle plane, is the globe's where the map ends. (Put so, its outline follows the original's in
+		// three views within 7 pixels of a picture 960 wide; the best fit of all, within 6.)
+		float globeCapScale(const GlobeShape& g) const
+		{
+			return (g.radius - g.curve + g.curve * std::cos(worldH() / 2 / g.curve)) / std::max(map.capRadius, 1.0f);
+		}
+
+		void drawNightSky()
+		{
+			if (!renderer.globe())
+				return;
+			const GlobeShape g = renderer.globeShape();
+			std::optional<AssetLocation> loc;
+			if (globePart(nightSky, map.nightSkyModel, map.nightSkyModel, 0, loc))
+			{
+				for (auto& item : nightSky.model.items)
+				{
+					item.material.zTest = item.material.zWrite = false;
+					item.material.alphaBlend = item.material.alphaTest = false;
+					item.material.cull = scene::Cull::None;
+				}
+				nightSky.gpu = renderer.upload(nightSky.model, assets, *loc);
+			}
+			if (!nightSky.gpu)
+				return;
+			// A ball round the globe's middle that turns with it, as its file has it when the map's west
+			// edge is looked at. (Found by the stars beside the globe in seven views of the original, held
+			// against the model's picture on the ball: its radius about 360 plots on a map 52 high.)
+			const float lat0 = (g.y - g.equator) / g.curve, lon0 = g.x * g.across / g.radius;
+			const float cl = std::cos(lon0), sl = std::sin(lon0), ct = std::cos(lat0), st = std::sin(lat0);
+			const float rim0 = g.radius - g.curve + g.curve * ct, north0 = g.curve * st;
+			Affine at;
+			at.rotation.m[0] = { cl, 0, -sl };
+			at.rotation.m[1] = { -sl * st, ct, -cl * st };
+			at.rotation.m[2] = { sl * ct, st, cl * ct };
+			at.translation = { g.x, g.y - north0 * ct + rim0 * st, -north0 * st - rim0 * ct };
+			at.scale = map.nightSkyScale * 0.0173f * worldH();
+			std::vector<Affine> world = nightSky.model.worldTransforms(nightSky.model.bindLocals());
+			for (Affine& n : world)
+				n = at * n;
+			const std::vector<uint8_t> visible(world.size(), 1);
+			renderer.bendWithGlobe(false);
+			renderer.draw(*nightSky.gpu, world, visible, {});
+			renderer.bendWithGlobe(true);
+		}
+
+		// The cap is half a dome, its flat side away from who looks. Its points are put where the flat map
+		// would have them (so many plots past its edge, so high), and bend into the globe with it. Its
+		// picture lies by the model's second set of coordinates (seen in the original: the ice is
+		// bright to far past the map's edge; by the first set it turns black right there).
+		void drawIceCaps()
+		{
+			if (!renderer.globe() || map.capRadius <= 0)
+				return;
+			const GlobeShape g = renderer.globeShape();
+			const float stands = g.curve * std::sin(worldH() / 2 / g.curve), size = globeCapScale(g);
+			for (const int side : { -1, 1 })
+			{
+				GlobePart& cap = caps[side > 0];
+				std::optional<AssetLocation> loc;
+				if (globePart(cap, map.capModel, map.capModel + ' ' + std::to_string(map.width) + 'x' + std::to_string(map.height) + ' ' + std::to_string(g.radius), 1, loc))
+				{
+					const auto places = cap.model.worldTransforms(cap.model.bindLocals());
+					for (auto& item : cap.model.items)
+					{
+						const Affine place = item.node >= 0 ? places[size_t(item.node)] : Affine{};
+						for (auto& v : item.vertices)
+						{
+							const Vec3 p = place.point(v.position);
+							const float rim = std::hypot(p.x, p.y) * size - (g.radius - g.curve), north = stands + p.z * size;
+							const float lat = std::atan2(north, rim);
+							v.position = { std::atan2(p.x, -p.y) * g.radius / g.across, g.equator + side * lat * g.curve, std::hypot(rim, north) - g.curve + map.capBias * size };
+							// (our own: the two are nearly one surface where the cap goes on under the map; a little
+							// over the map's end, then down under it, so that it meets the ice there as in the original)
+							const float under = worldH() / 2 - std::abs(v.position.y - g.equator);
+							v.position.z += under < S() / 2 ? 0.25f * S() : -0.2f * under;
+							v.normal = { 0, 0, 1 }; // (lit as the flat map's ground, as the rest of the globe)
+						}
+						// (mirrored for the south: its faces' order turned round, or they would be lit from behind)
+						for (size_t i = 0; side < 0 && i + 2 < item.indices.size(); i += 3)
+							std::swap(item.indices[i], item.indices[i + 1]);
+						item.node = 0;
+						item.material.cull = scene::Cull::None;
+						item.material.blendUnsorted = true;
+						item.material.zTest = item.material.zWrite = true;
+					}
+					cap.model.nodes.resize(1);
+					cap.gpu = renderer.upload(cap.model, assets, *loc);
+				}
+				if (!cap.gpu)
+					continue;
+				const Affine world[] = { translation({ g.x, 0, 0 }) };
+				const uint8_t visible[] = { 1 };
+				renderer.draw(*cap.gpu, world, visible, {});
+			}
+		}
+
 		scene::Model symbolModel(const std::string& texture) const
 		{
 			scene::Model m;
@@ -6271,6 +6402,8 @@ float4 PSWater(WaterOut i) : SV_Target
 			++m->effectFrame;
 			m->effectsThisFrame.clear();
 		}
+		if (!inset)
+			m->drawNightSky();
 		if (!hide.hideTerrain)
 			m->drawTerrain(frustum, options);
 		m->renderer.setFog(options.fog ? m->plotTex.get() : nullptr, m->S(), uint32_t(m->map.width), uint32_t(m->map.height), m->map.wrapX,
@@ -6361,6 +6494,8 @@ float4 PSWater(WaterOut i) : SV_Target
 		else
 			m->drawYieldSymbols(frustum, options, false);
 		m->drawBursts(frustum);
+		if (!hide.hideTerrain)
+			m->drawIceCaps();
 		m->drawClouds();
 		// (the particles of what is no longer drawn: gone)
 		std::erase_if(m->effects, [&](const auto& e) { return e.second.drawn != m->effectFrame; });

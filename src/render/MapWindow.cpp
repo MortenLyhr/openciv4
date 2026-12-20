@@ -2233,8 +2233,8 @@ namespace oc4::render
 		}
 
 		// The globe view on a map that wraps: the map on a sphere under the point looked at, of
-		// radius 0.7025 x the map's height (seen in Wine: the globe's edge 0.343 x the camera's
-		// distance from its middle at the farthest, 2.048 x the map's height), bent into it from
+		// radius 0.7087 x the map's height at the equator, 1.1057 x its curve from south to north,
+		// the map 1.198 x as wide (measured in the original: GlobeBend.h), bent into it from
 		// DF_GLOBE_MORPH's first distance to its last (CIV4DetailManager.xml). A map that doesn't
 		// wrap stays flat (seen in Wine: a flat map from above).
 		GlobeShape globeShape() const
@@ -2247,7 +2247,7 @@ namespace oc4::render
 			const float morph = std::clamp((camera.distance - from) / (to - from), 0.0f, 1.0f);
 			if (morph <= 0)
 				return {};
-			return { camera.target.x, camera.target.y, 0.7025f * size.y, size.x, size.y / 2, morph };
+			return { camera.target.x, camera.target.y, 0.7087f * size.y, size.x, size.y / 2, morph, 1.1057f * size.y, 1.198f };
 		}
 
 		// A point of the map's ground on the screen (the copy nearest the camera on a wrapping
