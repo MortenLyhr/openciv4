@@ -71,7 +71,7 @@ func (s *starter) request(line string, args []string, d *doorman) (string, []str
 		// (refused though it is open already: another start would not help)
 		for _, g := range s.open {
 			if g == folder {
-				return "later", nil
+				return "no", nil
 			}
 		}
 		fresh := part[2] == "1"
