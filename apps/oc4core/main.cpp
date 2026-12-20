@@ -1145,8 +1145,27 @@ namespace
 		struct ForgetAutoSave
 		{
 			host::Utility& utility;
-			~ForgetAutoSave() { utility.engine().onAutoSave = {}; }
+			~ForgetAutoSave()
+			{
+				utility.engine().onAutoSave = {};
+				utility.engine().onScriptSave = {};
+			}
 		} forgetAutoSave{ utility };
+		utility.engine().onScriptSave = [&session](const std::string& name) {
+			try
+			{
+				const fs::path file = host::scriptSavePath(name);
+				if (!file.is_absolute()) // (not into the game's own folder, where the program works)
+					throw std::runtime_error("no full path");
+				fs::create_directories(file.parent_path());
+				session.saveGame(file);
+				std::printf("  a script saved %s\n", utf8Path(file).c_str());
+			}
+			catch (const std::exception& e)
+			{
+				std::printf("  a script's save failed: %s\n", e.what());
+			}
+		};
 		// The game menu's and the controls' saves (Ctrl+S, Shift+F5) into the original's folders,
 		// said in a message; loading another game, the main menu and the way out leave this
 		// game: the program starts again for what comes next (Shift+F8: the quick save).
