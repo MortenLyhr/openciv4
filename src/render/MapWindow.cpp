@@ -2052,6 +2052,8 @@ namespace oc4::render
 		void render()
 		{
 			renderMinimapGround();
+			renderer->setGlobe({});
+			view->renderFarGround();
 			renderInsets();
 			const GlobeShape g = globeShape();
 			renderer->setGlobe(g);

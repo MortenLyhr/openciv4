@@ -36,6 +36,7 @@ namespace oc4::render
 		float distance = 100;
 		float fovY = 0.75f;
 		float centreUp = 0.5f; // where on the screen what it looks at is drawn: 0 bottom, 1 top
+		float aspect = 0;      // how much wider than high it sees, whatever the picture's size (0: as the picture)
 
 		Vec3 eye() const;
 		// The perspective (right-handed, DirectXMath's row-vector order), shifted up or down so
@@ -283,6 +284,10 @@ float distanceFog(float3 p)
 		// target. endInset draws its blended items and goes back to the frame's target and camera.
 		void beginInset(OffscreenTarget& target, uint32_t width, uint32_t height, const Camera& camera, Vec3 clearColor);
 		void endInset();
+		// A target's picture into another of this size, with its smaller levels (after endInset).
+		void reduce(const OffscreenTarget& from, OffscreenTarget& to, uint32_t width, uint32_t height, uint32_t levels);
+		// A target's picture in place of a model's own textures (the target outlives the model's use).
+		void setPicture(GpuModel& model, const OffscreenTarget& target);
 		// In a view: what was drawn so far (its blended items too) becomes the backdrop of what
 		// comes next, which nothing of it hides (a leader in front of the scene behind him).
 		void viewLayer();
@@ -397,7 +402,7 @@ float distanceFog(float3 p)
 
 		void createTargets();
 		void createSampleTargets();
-		void makeTarget(OffscreenTarget& target, uint32_t width, uint32_t height);
+		void makeTarget(OffscreenTarget& target, uint32_t width, uint32_t height, uint32_t levels = 1);
 		void createPipelines();
 		SDL_GPUGraphicsPipeline* pipeline(const PipelineKey& key);
 		SDL_GPUGraphicsPipeline* modelPipeline(const scene::Material& m, bool particles = false);

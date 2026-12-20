@@ -2913,7 +2913,9 @@ float4 PSWater(WaterOut i) : SV_Target
 		}
 
 		// Rivers run along plot edges: at every plot corner the piece for the edges from it
-		// that have river, a delta where one ends at the coast.
+		// that have river. Where one ends, by where it flows to: its mouth is a delta, a fan of
+		// water, at the sea, a lake or in the middle of the land; its start dry branches, also right
+		// at a lake (both seen in the original on Windows, with rivers flowing all four ways).
 		void addRivers()
 		{
 			const auto south = [&](int x, int y) { const PlotView* q = map.plot(x, y); return q && q->riverSouth; };
@@ -2932,6 +2934,19 @@ float4 PSWater(WaterOut i) : SV_Target
 						continue;
 					const bool end = (mask & (mask - 1)) == 0;
 					const bool coast = water(cx - 1, cy) || water(cx, cy) || water(cx, cy - 1) || water(cx - 1, cy - 1);
+					// (which way the one river here flows, where it ends: 1 to this corner, 0 from it)
+					int mouth = -1;
+					if (end)
+					{
+						const auto flow = [&](int x, int y, bool along, int towards) {
+							const PlotView* q = map.plot(x, y);
+							const int f = q ? (along ? q->riverSouthFlow : q->riverEastFlow) : -1;
+							return f < 0 ? -1 : int(f == towards);
+						};
+						// (CardinalDirectionTypes: 0 north, 1 east, 2 south, 3 west)
+						mouth = mask == 1 << 0 ? flow(cx - 1, cy, false, 2) : mask == 1 << 2 ? flow(cx, cy, true, 3)
+							: mask == 1 << 4 ? flow(cx - 1, cy - 1, false, 0) : flow(cx - 1, cy, true, 1);
+					}
 					std::vector<std::pair<const RiverArt*, int>> fits, deltas;
 					for (const RiverArt& r : map.rivers)
 						for (const int degrees : r.rotations.empty() ? std::vector<int>{ 0 } : r.rotations)
@@ -2944,7 +2959,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					// over both plots ahead, the clockwise one over the south-west one (to the
 					// river's right), the counter-clockwise one over the south-east one; one at a
 					// bend (two connections) over the plot outside the bend.
-					if (coast && !deltas.empty())
+					if ((coast || mouth == 1) && mouth != 0 && !deltas.empty())
 					{
 						const int sea = (water(cx, cy) ? 1 << 1 : 0) | (water(cx, cy - 1) ? 1 << 3 : 0) | (water(cx - 1, cy - 1) ? 1 << 5 : 0) |
 							(water(cx - 1, cy) ? 1 << 7 : 0);
@@ -4493,6 +4508,90 @@ float4 PSWater(WaterOut i) : SV_Target
 			}
 		}
 
+		// The ground from far out. Past DF_GLOBE_TERRAIN's keys (6000 to 6400) the original draws no
+		// live ground but one picture of the whole map from straight above, lying flat: the land with
+		// its hills and peaks, trees, rivers, roads, improvements and the sea, still. The cities stay
+		// live over it. Measured on the original: its detail ends at 13.7 points a plot eastwards and
+		// about 20 northwards on a 150x100 map, finer on an 84x52 one, so the picture is 2048 x 2048
+		// whatever the map's size.
+		static constexpr uint32_t kFarSize = 2048, kFarLevels = 12;
+		OffscreenTarget farTarget;
+		uint64_t farKey = 0;
+		std::string farOf; // (the map's size the sheet was made for)
+		Symbol farSheet;
+		float farShown() const { return fader({ { map.farGroundFrom, 0.0f }, { std::max(map.globeDistance, map.farGroundFrom + 1), 1.0f } }, 0); }
+
+		// What the picture shows, as one number.
+		uint64_t farGroundKey() const
+		{
+			uint64_t k = 1469598103934665603ull;
+			const auto add = [&](uint64_t v) { k = (k ^ v) * 1099511628211ull; };
+			add(uint64_t(map.width)), add(uint64_t(map.height)), add(uint64_t(artGeneration));
+			for (const uint8_t v : shape)
+				add(v);
+			for (const int32_t v : featureKey)
+				add(uint64_t(uint32_t(v)));
+			for (const uint64_t v : decorKey)
+				add(v);
+			for (const PlotView& p : map.plots)
+				add(uint64_t(uint32_t(p.terrain)) << 16 ^ uint64_t(uint8_t(p.riverSouthFlow)) << 8 ^ uint64_t(uint8_t(p.riverEastFlow)));
+			return k | 1;
+		}
+
+		// The sheet it is drawn on: a quad a plot, for the globe to bend.
+		void drawFarGround(float shown)
+		{
+			if (shown <= 0 || !farTarget.color)
+				return;
+			const std::string size = std::to_string(map.width) + 'x' + std::to_string(map.height);
+			if (farOf != size)
+			{
+				farOf = size;
+				scene::Model model;
+				model.nodes.push_back({ "FarGround" });
+				scene::DrawItem sheet;
+				sheet.node = 0;
+				for (int y = 0; y <= map.height; ++y)
+					for (int x = 0; x <= map.width; ++x)
+					{
+						scene::Vertex vertex{ { float(x) * S(), float(y) * S(), 0 }, { 0, 0, 1 } };
+						vertex.uv = { float(x) / float(map.width), 1 - float(y) / float(map.height) };
+						sheet.vertices.push_back(vertex);
+						if (x < map.width && y < map.height)
+						{
+							const auto a = uint32_t(y * (map.width + 1) + x), b = a + uint32_t(map.width) + 1;
+							for (const uint32_t i : { a, a + 1, b + 1, a, b + 1, b })
+								sheet.indices.push_back(i);
+						}
+					}
+				sheet.material.baseClamp = scene::TexClamp::ClampClamp;
+				sheet.material.lightingMode = 0;
+				sheet.material.emissive = { 1, 1, 1 }; // (the light is in the picture)
+				sheet.material.blendUnsorted = true;
+				farSheet = {};
+				farSheet.material = sheet.material;
+				model.items.push_back(std::move(sheet));
+				farSheet.gpu = renderer.upload(model, assets, AssetLocation{});
+			}
+			if (!farSheet.gpu)
+				return;
+			renderer.setPicture(*farSheet.gpu, farTarget);
+			// (coming in over the live ground, whatever that stands up; alone, it is the ground)
+			std::vector<scene::Material> material{ farSheet.material };
+			const bool alone = shown >= 1;
+			material[0].alpha = shown;
+			material[0].alphaBlend = !alone;
+			material[0].zTest = material[0].zWrite = alone;
+			renderer.drawBlendedNow();
+			for (const float dx : map.wrapX ? std::vector<float>{ -worldW(), 0, worldW() } : std::vector<float>{ 0 })
+			{
+				const Affine world[] = { translation({ dx, 0, 0 }) };
+				const uint8_t visible[] = { 1 };
+				renderer.draw(*farSheet.gpu, world, visible, material);
+			}
+			renderer.drawBlendedNow();
+		}
+
 		scene::Model symbolModel(const std::string& texture) const
 		{
 			scene::Model m;
@@ -5688,8 +5787,18 @@ float4 PSWater(WaterOut i) : SV_Target
 
 		// laid: -1 every instance, 1 only those laid on the terrain (Instance::laid), 0 the others.
 		int afloatPass = 0; // drawInstances: 1 only the figures afloat, 2 all but those, 0 all
+		bool overSeam = false;
+		float seamShift = 0;
 		void drawInstances(const std::vector<Instance>& list, const Frustum& frustum, bool needsSight = false, int laid = -1)
 		{
+			// (the far picture holds the map once: what hangs over its seam comes in at the other side)
+			if (overSeam && seamShift == 0 && map.wrapX)
+				for (const float dx : { -worldW(), worldW() })
+				{
+					seamShift = dx;
+					drawInstances(list, frustum, needsSight, laid);
+					seamShift = 0;
+				}
 			std::vector<Affine> world;
 			std::vector<scene::Material> materials, shadowMaterials;
 			const float zoom = figureZoom();
@@ -5753,7 +5862,7 @@ float4 PSWater(WaterOut i) : SV_Target
 						yaw = std::atan2(d.y, d.x) + std::numbers::pi_v<float> / 2;
 				}
 				const Vec3 center = motion || battle.fighting || flying ? anchor : inst.center;
-				const float dx = wrapOffset(center.x);
+				const float dx = wrapOffset(center.x) + seamShift;
 				if (!frustum.sphere(center + Vec3{ dx, 0, 0 }, inst.radius * (inst.figure ? zoom : 1)))
 					continue;
 				// A unit's figure (and what it carries) in the units' own light, as the original's.
@@ -6097,6 +6206,35 @@ float4 PSWater(WaterOut i) : SV_Target
 		m->fog = fog;
 	}
 
+	void MapView::renderFarGround()
+	{
+		if (!m->hasMap || m->farShown() <= 0)
+			return;
+		const uint64_t key = m->farGroundKey();
+		if (key == m->farKey && m->farTarget.color)
+			return;
+		m->farKey = key;
+		Camera above = minimapCamera(true);
+		above.aspect = m->worldW() / m->worldH(); // (the picture is square, the map is not)
+		// (at the picture's own size: drawn larger and reduced, the rivers and roads come out sharper
+		// than the original's)
+		OffscreenTarget drawn;
+		m->renderer.beginInset(drawn, Impl::kFarSize, Impl::kFarSize, above, { 0, 0, 0 });
+		const Options kept = options;
+		const bool fog = m->fog;
+		options = {};
+		options.borders = options.cities = options.units = options.banners = options.flags = options.healthBars = options.effects = false;
+		options.fog = m->fog = false; // (laid over the sheet when it is drawn)
+		options.frozen = true;
+		m->overSeam = true;
+		drawScene(true);
+		m->overSeam = false;
+		options = kept;
+		m->fog = fog;
+		m->renderer.endInset();
+		m->renderer.reduce(drawn, m->farTarget, Impl::kFarSize, Impl::kFarSize, Impl::kFarLevels);
+	}
+
 	Camera MapView::minimapCamera(bool whole) const
 	{
 		const auto [sx, sy] = whole ? std::pair{ 0, 0 } : m->shift();
@@ -6146,13 +6284,17 @@ float4 PSWater(WaterOut i) : SV_Target
 		}
 		if (!inset)
 			m->drawNightSky();
-		m->drawTerrain(frustum, options);
+		// (far out: the ground's picture over the live ground, then in place of it)
+		const float farShown = inset || !options.improvements || !options.features ? 0 : m->farShown();
+		const bool live = farShown < 1 || !m->farTarget.color;
+		if (live)
+			m->drawTerrain(frustum, options);
 		m->renderer.setFog(options.fog ? m->plotTex.get() : nullptr, m->S(), uint32_t(m->map.width), uint32_t(m->map.height), m->map.wrapX,
 			m->map.wrapY);
 		// The culture borders over the ground and what is laid on it (the original: their line over
 		// a river's water along its bank), under what stands on it (the soft dirt under resources
 		// and improvements blends over the border as over the ground).
-		if (options.improvements)
+		if (options.improvements && live)
 		{
 			m->drawInstances(m->decor, frustum, false, 1);
 			m->renderer.drawGroundBlended();
@@ -6160,16 +6302,16 @@ float4 PSWater(WaterOut i) : SV_Target
 		const bool borders = inset || m->skyShown() <= 0; // (none in the world view)
 		if (borders)
 			m->drawBorders(frustum, options, 1);
-		if (options.improvements)
+		if (options.improvements && live)
 		{
 			m->patchesOnly = true;
 			m->drawInstances(m->decor, frustum, false, 0);
 			m->patchesOnly = false;
 			m->renderer.drawGroundBlended();
 		}
-		if (options.features)
+		if (options.features && live)
 			m->drawInstances(m->features, frustum);
-		if (options.improvements)
+		if (options.improvements && live)
 		{
 			m->laidDrawn = true;
 			m->drawInstances(m->decor, frustum, false, 0);
@@ -6201,9 +6343,11 @@ float4 PSWater(WaterOut i) : SV_Target
 			m->renderer.setUnitLight(false);
 			m->renderer.setMechLight(false);
 		}
-		m->drawWater(frustum, options);
+		if (live)
+			m->drawWater(frustum, options);
 		if (borders)
 			m->drawBorders(frustum, options, 2);
+		m->drawFarGround(farShown);
 		if (options.cities && (options.globeBuildings || !m->renderer.globe()))
 			m->drawInstances(m->cities, frustum);
 		if (inset)

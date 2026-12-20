@@ -153,6 +153,7 @@ namespace oc4::render
 		bool water = false, hills = false, peak = false;
 		bool revealed = true, visible = true; // to the active team
 		bool riverSouth = false, riverEast = false; // a river along the plot's south / east edge
+		int8_t riverSouthFlow = -1, riverEastFlow = -1; // where each flows to (CardinalDirectionTypes; -1 not known)
 		uint8_t bonusState = 0; // the resource's look (CvPlot::getVisibleBonusState): 1 not improved, 2 improved, 3 improved and worked
 		uint8_t improvementState = 0; // the improvement's (CvPlot::getVisibleImprovementState): 2 not worked, 3 worked (its KFM's NotWorked / On)
 		int16_t layout = -1; // what the plot LSystem lays out on it instead of the improvement's art: into MapSnapshot::plotLayouts
@@ -393,6 +394,8 @@ namespace oc4::render
 		// which the globe view is up (the map's own ground gone); DF_GLOBE_MORPH's keys, from which
 		// distance the flat map bends into the globe, all round at that share of the camera's
 		// farthest distance ("%CAMERA_MAX_DISTANCE*0.97").
+		// The far picture of the ground comes in from DF_GLOBE_TERRAIN's first key to its last.
+		float farGroundFrom = 6000;
 		float globeDistance = 6400, globeMorphFrom = 6400, globeMorphTo = 0.97f;
 		// The world view's clouds (ART_GLOBEVIEW_CLOUDS's picture, GLOBE_SKY_HEIGHT over the ground) and
 		// how strong they are by the camera's distance (DF_SKY).
