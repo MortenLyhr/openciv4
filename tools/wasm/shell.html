@@ -7,21 +7,35 @@
 <style>
 	html, body { margin: 0; height: 100%; background: #000; color: #ccc; font: 14px sans-serif; overflow: hidden; }
 	#canvas { display: block; width: 100%; height: 100%; }
-	#status { position: absolute; left: 12px; bottom: 12px; white-space: pre-wrap; }
+	#start { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; pointer-events: none; }
+	#import { width: min(34em, 90%); line-height: 1.5; pointer-events: auto; }
+	#import label { display: inline-block; padding: 6px 14px; border: 1px solid #888; border-radius: 4px; cursor: pointer; }
+	#status { width: min(24em, 90%); text-align: center; }
+	#track { height: 6px; margin-top: 12px; border-radius: 3px; background: #333; overflow: hidden; }
+	#bar { height: 100%; background: #c9a545; transform-origin: left; }
+	/* Only a transform keeps moving while the main thread is busy. */
+	#bar.busy { width: 30%; animation: busy 1.4s ease-in-out infinite alternate; }
+	@keyframes busy { to { transform: translateX(233%); } }
 </style>
 </head>
 <body>
 <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
-<div id="status">Loading…</div>
+<div id="start"><div id="status"><span>Loading…</span><div id="track"><div id="bar" class="busy"></div></div></div></div>
 <script>
 // The program's arguments: ?arg=--civ4&arg=/civ4 ... (each one its own arg).
-const status = document.getElementById('status');
+const start = document.getElementById('start'), status = document.getElementById('status'), bar = document.getElementById('bar');
 var Module = {
 	canvas: document.getElementById('canvas'),
 	arguments: new URLSearchParams(location.search).getAll('arg'),
 	print: text => console.log(text),
 	printErr: text => console.error(text),
-	setStatus: text => { status.textContent = text; },
+	// Without `part` (0 to 1) the bar only shows that work goes on.
+	setStatus: (text, part) => {
+		status.hidden = !text;
+		status.firstChild.textContent = text;
+		bar.className = part === undefined ? 'busy' : '';
+		bar.style.transform = part === undefined ? '' : `scaleX(${part})`;
+	},
 	preRun: [() => {
 		// SDL's WebGPU driver takes the device made here: asking for one is asynchronous, main() is not.
 		addRunDependency('webgpu');
@@ -32,13 +46,16 @@ var Module = {
 			if (!adapter)
 				throw new Error('no WebGPU adapter');
 			const optional = ['texture-compression-bc', 'float32-filterable', 'texture-formats-tier1', 'depth32float-stencil8'];
-			const device = await adapter.requestDevice({ requiredFeatures: optional.filter(f => adapter.features.has(f)) });
+			// The terrain's blend masks are 288 layers: more than the 256 a device has unasked.
+			const device = await adapter.requestDevice({
+				requiredFeatures: optional.filter(f => adapter.features.has(f)),
+				requiredLimits: Object.fromEntries(['maxTextureArrayLayers', 'maxTextureDimension2D', 'maxBufferSize'].map(l => [l, adapter.limits[l]])),
+			});
 			device.addEventListener('uncapturederror', e => console.error('WebGPU:', e.error.message));
 			Module.preinitializedWebGPUDevice = device;
 			removeRunDependency('webgpu');
-		})().catch(e => { status.textContent = e.message; console.error(e); });
+		})().catch(e => { start.textContent = e.message; console.error(e); });
 	}],
-	onRuntimeInitialized: () => { status.textContent = ''; },
 };
 </script>
 {{{ SCRIPT }}}

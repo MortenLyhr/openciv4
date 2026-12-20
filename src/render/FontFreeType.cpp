@@ -27,7 +27,7 @@ namespace oc4::render
 		namespace fs = std::filesystem;
 
 		// Asked in turn for a family missing from the system, then for a character the face lacks.
-		constexpr const wchar_t* kDefaults[] = { L"Segoe UI", L"DejaVu Sans", L"Liberation Sans", L"Noto Sans", L"Arial", L"Helvetica" };
+		constexpr const wchar_t* kDefaults[] = { L"Segoe UI", L"DejaVu Sans", L"Liberation Sans", L"Noto Sans", L"Arial", L"Helvetica", L"Sylfaen" };
 		constexpr const wchar_t* kFallbacks[] = { L"Segoe UI", L"Segoe UI Symbol", L"DejaVu Sans", L"Noto Sans", L"Noto Sans Symbols",
 			L"Noto Sans Symbols 2", L"Arial", L"Microsoft YaHei", L"Noto Sans CJK SC", L"Malgun Gothic", L"Meiryo", L"Nirmala UI" };
 

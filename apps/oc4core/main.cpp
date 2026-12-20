@@ -82,7 +82,9 @@
 #include <windows.h>
 #include <fstream>
 #include <shlobj.h>
-#ifndef _WIN32
+#ifdef __EMSCRIPTEN__
+#include <emscripten/em_asm.h>
+#elif !defined(_WIN32)
 #include <spawn.h>
 extern char** environ;
 #endif
@@ -1576,6 +1578,11 @@ namespace
 			CloseHandle(pi.hThread);
 			CloseHandle(pi.hProcess);
 		}
+#elif defined(__EMSCRIPTEN__)
+		std::string lines;
+		for (const std::wstring& a : args)
+			lines += (lines.empty() ? "" : "\n") + fs::path(a).string();
+		EM_ASM({ Module['startAgain']?.(UTF8ToString($0).split('\n')); }, lines.c_str());
 #else
 		std::error_code ec;
 		fs::current_path(startDir, ec);

@@ -38,7 +38,8 @@ def translate(tmp, file, entry, stage):
     run("glslang", "-D", "-V", "--hlsl-iomap", "--hlsl-offsets", f"-DUNIFORMS={space}", "--ssb", stage, "16", "-S", stage,
         "-e", entry, "--source-entrypoint", entry, "-o", spv, hlsl)
     run("naga", "--keep-coordinate-space", spv, wgsl)
-    return wgsl.read_text(encoding="utf-8")
+    # The HLSL takes derivatives under per-pixel conditions, which WGSL refuses unless told otherwise.
+    return "diagnostic(off, derivative_uniformity);\n" + wgsl.read_text(encoding="utf-8")
 
 
 def main():

@@ -1,7 +1,11 @@
 #include "audio/Audio.h"
 
+#ifdef __EMSCRIPTEN__
+#include "audio/WebOutput.h"
+#else
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_init.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -19,7 +23,6 @@ namespace oc4::audio
 
 	struct Device::Impl
 	{
-		SDL_AudioStream* stream = nullptr;
 		struct Playing
 		{
 			std::shared_ptr<const Pcm> sound;
@@ -28,10 +31,9 @@ namespace oc4::audio
 			bool loop = false, done = false;
 			std::array<float, 4> gain{}; // each output's (left, right) from each of the sound's channels
 		};
-		std::mutex mutex; // (the voices are mixed on SDL's audio thread)
+		std::mutex mutex; // (the voices are mixed on the output's thread)
 		std::unordered_map<Voice, Playing> voices;
 		Voice next = 1;
-		std::vector<float> mix;
 
 		static void route(Playing& p, float volume, float pan)
 		{
@@ -77,6 +79,15 @@ namespace oc4::audio
 			}
 		}
 
+#ifdef __EMSCRIPTEN__
+		WebOutput output{ [this](float* out, int frames) { render(out, frames); } };
+
+		bool ok() const { return output.ok(); }
+		void setVolume(float volume) { output.setVolume(volume); }
+#else
+		SDL_AudioStream* stream = nullptr;
+		std::vector<float> mix;
+
 		static void SDLCALL feed(void* self, SDL_AudioStream* stream, int additional, int)
 		{
 			auto& d = *static_cast<Impl*>(self);
@@ -87,45 +98,52 @@ namespace oc4::audio
 			d.render(d.mix.data(), frames);
 			SDL_PutAudioStreamData(stream, d.mix.data(), frames * int(sizeof(float) * 2));
 		}
+
+		Impl()
+		{
+			if (!SDL_InitSubSystem(SDL_INIT_AUDIO))
+			{
+				std::fprintf(stderr, "[oc4core] no sound: %s\n", SDL_GetError());
+				return;
+			}
+			const SDL_AudioSpec spec{ SDL_AUDIO_F32, 2, kRate };
+			stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, &Impl::feed, this);
+			if (!stream)
+			{
+				std::fprintf(stderr, "[oc4core] no sound: no audio output device (%s)\n", SDL_GetError());
+				SDL_QuitSubSystem(SDL_INIT_AUDIO);
+				return;
+			}
+			SDL_ResumeAudioStreamDevice(stream);
+		}
+
+		~Impl()
+		{
+			if (!stream)
+				return;
+			SDL_DestroyAudioStream(stream);
+			SDL_QuitSubSystem(SDL_INIT_AUDIO);
+		}
+
+		bool ok() const { return stream != nullptr; }
+		void setVolume(float volume) { SDL_SetAudioStreamGain(stream, volume); }
+#endif
 	};
 
-	Device::Device() : m(std::make_unique<Impl>())
-	{
-		if (!SDL_InitSubSystem(SDL_INIT_AUDIO))
-		{
-			std::fprintf(stderr, "[oc4core] no sound: %s\n", SDL_GetError());
-			return;
-		}
-		const SDL_AudioSpec spec{ SDL_AUDIO_F32, 2, kRate };
-		m->stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, &Impl::feed, m.get());
-		if (!m->stream)
-		{
-			std::fprintf(stderr, "[oc4core] no sound: no audio output device (%s)\n", SDL_GetError());
-			SDL_QuitSubSystem(SDL_INIT_AUDIO);
-			return;
-		}
-		SDL_ResumeAudioStreamDevice(m->stream);
-	}
+	Device::Device() : m(std::make_unique<Impl>()) {}
+	Device::~Device() = default;
 
-	Device::~Device()
-	{
-		if (!m->stream)
-			return;
-		SDL_DestroyAudioStream(m->stream);
-		SDL_QuitSubSystem(SDL_INIT_AUDIO);
-	}
-
-	bool Device::ok() const { return m->stream != nullptr; }
+	bool Device::ok() const { return m->ok(); }
 
 	void Device::setMasterVolume(float volume)
 	{
-		if (m->stream)
-			SDL_SetAudioStreamGain(m->stream, std::max(0.0f, volume));
+		if (m->ok())
+			m->setVolume(std::max(0.0f, volume));
 	}
 
 	Device::Voice Device::play(std::shared_ptr<const Pcm> sound, float volume, float pan, float pitch, bool loop)
 	{
-		if (!m->stream || !sound || sound->samples.empty() || !sound->channels || sound->channels > 2 || !sound->rate)
+		if (!m->ok() || !sound || sound->samples.empty() || !sound->channels || sound->channels > 2 || !sound->rate)
 			return 0;
 		Impl::Playing p;
 		p.step = double(sound->rate) * std::clamp(pitch, 0.25f, 4.0f) / kRate;
