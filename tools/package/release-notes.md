@@ -3,6 +3,12 @@ release workflow from commit {COMMIT}. It is temporary: it comes down once the o
 publishes builds for these systems. Report problems with it at https://github.com/{REPO}/issues,
 not upstream.
 
+**New in beta.19.**
+
+- Five old installer programs that came with Python are no longer in the packages; the game never used them. Windows
+  Defender has stopped the Windows installer for a tester as `Wacatac.B!ml`, a guess by machine learning. We believe it
+  is a false alarm, and do not know what it reacts to. Please do not turn Defender off; tell us if you see it.
+
 **New in beta.18.** Fixes for playing together, found in bssth's review. Everyone in a network game needs this same beta.
 
 - **Someone leaves while the game is still being loaded:** with three or more players the computer now takes over for
