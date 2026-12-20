@@ -13,6 +13,16 @@ not upstream.
 - Five old installer programs that came with Python are no longer in the packages; the game never used them. Windows
   Defender has stopped the Windows installer for a tester as `Wacatac.B!ml`, a guess by machine learning. We believe it
   is a false alarm, and do not know what it reacts to. Please do not turn Defender off; tell us if you see it.
+- **BUG's own saves are made** at the start, at the end and on leaving, if its options ask for them. They were never
+  written. BUG also no longer says it cannot find the saves' folder or `CivilizationIV.ini` when the original game has
+  never run on this computer, or on a Mac.
+- When you let a mod write its files, that counts from the next game you load or from the main menu. OpenCiv4 starts
+  again once to do it, so you no longer have to quit first.
+- The globe view has stars round it, ice over its poles and the original's shape. Far out, the ground is one still
+  picture, as in the original, and rivers end where they flow to.
+- The sun on the map's models is the original's: warmer, with a bluer shade.
+- The World Builder's edit window can be made as small as the original's.
+- The Great Wall's border no longer runs on off the map when a civilization's border goes all the way round the world.
 
 **New in beta.18.** Fixes for playing together, found in bssth's review. Everyone in a network game needs this same beta.
 
