@@ -32,7 +32,13 @@ func linkProgram() string {
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(filepath.Dir(game), strings.Replace(filepath.Base(game), "oc4core", "oc4link", 1))
+	beside := filepath.Join(filepath.Dir(game), strings.Replace(filepath.Base(game), "oc4core", "oc4link", 1))
+	if _, err := os.Stat(beside); err != nil {
+		if p := downloadedLink(); p != "" {
+			return p
+		}
+	}
+	return beside
 }
 
 // Where the sign-in is kept: a folder no cloud copies about, as it does Documents (who has the sign-in is the
@@ -91,14 +97,27 @@ func loopback(address string) bool {
 
 const tailQuestion = "OpenCiv4 wants to connect you with your friends through Tailscale.\n\nThey can join a game you host, and you can join theirs. Nothing else on this computer can be reached.\n\nAllow it until you close OpenCiv4?"
 
-func (s *starter) mayLink() bool { return hasLink() && s.ask("tailscale", tailQuestion) }
+const tailAccount = "\n\nYou need a free Tailscale account. The first time, its sign-in page opens in your browser."
+
+// (what the player should know before anything is downloaded)
+func linkQuestion() string {
+	text := tailQuestion
+	if !hasLink() {
+		text = strings.Replace(text, "\n\nAllow it", tailAccount+"\n\nOpenCiv4 first downloads a helper program for it (about 10 MB) from "+linkSite()+". It is used only if it is exactly the one this OpenCiv4 was made with.\n\nAllow it", 1)
+	} else if _, err := os.Stat(linkFolder()); err != nil {
+		text = strings.Replace(text, "\n\nAllow it", tailAccount+"\n\nAllow it", 1)
+	}
+	return text
+}
+
+func (s *starter) mayLink() bool { return mayHaveLink() && s.ask("tailscale", linkQuestion()) }
 
 // (a no may have been a mistake: asked again at the next try, askAnew's three times at most)
 func (s *starter) mayLinkNow() bool {
 	if yes, asked := s.asked["tailscale"]; !asked || yes {
 		return s.mayLink()
 	}
-	yes := hasLink() && s.askAnew("tailscale", tailQuestion)
+	yes := mayHaveLink() && s.askAnew("tailscale", linkQuestion())
 	s.asked["tailscale"] = yes
 	return yes
 }
@@ -107,13 +126,14 @@ func (s *starter) mayLinkNow() bool {
 //
 //	tailscale                 can it be had                yes, no (nobody is asked)
 //	tailscale status          how it stands; started       <state> <sign-in page> <this player's name> <error>, or no
+//	                          (and downloaded: "download")
 //	tailscale signin          the sign-in page opened      yes, no
 //	tailscale host <port>     the game the door lets in    yes <what friends join>, or no <why>
 //	                          there ("host <port> here")
 //	tailscale unhost          no more                      yes
 func (s *starter) tailscale(part []string, d *doorman) string {
 	if len(part) == 0 {
-		if hasLink() {
+		if mayHaveLink() {
 			return "yes"
 		}
 		return "no"
@@ -147,6 +167,12 @@ func (s *starter) linkStatus(d *doorman) string {
 	ask := func() string { return d.order("link", "status", 10*time.Second) }
 	answer := ask()
 	if answer == "none" { // (none runs, or the file it left is of one that ended badly)
+		if hasLink() {
+			stillLink(linkProgram())
+		}
+		if state, why := s.getting.state(); state != "" {
+			return state + "\t\t\t" + why
+		}
 		if err := startLink(); err != nil {
 			say("Tailscale: %v", err)
 			return "error\t\t\tthe Tailscale helper does not start"
@@ -189,7 +215,7 @@ func startLink() error {
 	if n := os.Getenv("OC4_LINK_NAME"); n != "" {
 		args = append(args, "--name", n)
 	}
-	return startHelper(linkProgram(), real(folder), args, loopback(linkControl()))
+	return startHelper(real(linkProgram()), real(folder), args, loopback(linkControl()))
 }
 
 // The door's own side: what it asks the helper. The helper's port and the word it wants to hear with each

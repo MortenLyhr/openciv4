@@ -147,7 +147,7 @@ jobs:
 
       - name: Build
         run: |
-          cmake --preset release -DOC4_VELOPACK_DIR=%CD%\build\velopack -DOC4_UPDATE_REPO=${{ needs.version.outputs.feed }} -DOC4_TAILSCALE=ON
+          cmake --preset release -DOC4_VELOPACK_DIR=%CD%\build\velopack -DOC4_UPDATE_REPO=${{ needs.version.outputs.feed }} -DOC4_VERSION=%VERSION% -DOC4_TAILSCALE=ON -DOC4_LINK_URL=${{ github.server_url }}/${{ github.repository }}/releases/download/${{ needs.version.outputs.tag }}/OpenCiv4-tailscale-windows-x64.zip
           cmake --build build\Release
         shell: cmd
 
@@ -182,6 +182,13 @@ jobs:
         with:
           name: release-windows-x64
           path: build/releases/
+
+      # (the Tailscale helper, which is not in the package: who turns it on downloads it, apps/oc4start/getlink.go)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tailscale-windows-x64
+          path: build/Release/tailscale/*.zip
+          if-no-files-found: error
 
   macos-arm64:
     needs: version
@@ -278,7 +285,8 @@ jobs:
       - name: Build
         run: |
           cmake -S . -B build/macos -G Ninja -DCMAKE_BUILD_TYPE=Release -DOC4_PYTHON27_DIR=$HOME/.pyenv/versions/2.7.18 \
-            -DOC4_FFMPEG_DIR=$HOME/ffmpeg-mac -DOC4_VELOPACK_DIR=$PWD/build/velopack -DOC4_UPDATE_REPO=${{ needs.version.outputs.feed }} -DOC4_TAILSCALE=ON
+            -DOC4_FFMPEG_DIR=$HOME/ffmpeg-mac -DOC4_VELOPACK_DIR=$PWD/build/velopack -DOC4_UPDATE_REPO=${{ needs.version.outputs.feed }} \
+            -DOC4_TAILSCALE=ON -DOC4_LINK_URL=${{ github.server_url }}/${{ github.repository }}/releases/download/${{ needs.version.outputs.tag }}/OpenCiv4-tailscale-macos-arm64.zip
           cmake --build build/macos
 
       - name: Test
@@ -307,6 +315,13 @@ jobs:
         with:
           name: release-macos-arm64
           path: build/releases/
+
+      # (the Tailscale helper, which is not in the package: who turns it on downloads it, apps/oc4start/getlink.go)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tailscale-macos-arm64
+          path: build/macos/tailscale/*.zip
+          if-no-files-found: error
 
   linux-x64:
     needs: version
@@ -376,7 +391,8 @@ jobs:
         run: |
           CC=clang CXX=clang++ cmake -S . -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DOC4_SPIRV_SHADERS=ON \
             -DOC4_PYTHON27_DIR=$HOME/.pyenv/versions/2.7.18 -DOC4_FFMPEG_DIR=$PWD/external/ffmpeg-8.1-linux \
-            -DOC4_VELOPACK_DIR=$PWD/build/velopack -DOC4_UPDATE_REPO=${{ needs.version.outputs.feed }} -DOC4_TAILSCALE=ON
+            -DOC4_VELOPACK_DIR=$PWD/build/velopack -DOC4_UPDATE_REPO=${{ needs.version.outputs.feed }} \
+            -DOC4_TAILSCALE=ON -DOC4_LINK_URL=${{ github.server_url }}/${{ github.repository }}/releases/download/${{ needs.version.outputs.tag }}/OpenCiv4-tailscale-linux-x64.zip
           cmake --build build/linux
 
       - name: Test
@@ -402,6 +418,13 @@ jobs:
         with:
           name: release-linux-x64
           path: build/releases/
+
+      # (the Tailscale helper, which is not in the package: who turns it on downloads it, apps/oc4start/getlink.go)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tailscale-linux-x64
+          path: build/linux/tailscale/*.zip
+          if-no-files-found: error
 
   publish:
     # (a pushed tag publishes; a run by hand only with its publish box ticked. Windows and Linux must
@@ -439,6 +462,7 @@ jobs:
             vpk upload github -o "$dir" --channel "${pair##*:}" --repoUrl "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --token "$GH_TOKEN" \
               --publish --pre --merge --releaseName "$TITLE $VERSION (unofficial build)" --tag "$TAG" --targetCommitish "$GITHUB_SHA"
           done
+          gh release upload "$TAG" artifacts/tailscale-*/*.zip --repo "$GITHUB_REPOSITORY"
 
       - name: Release notes
         run: |

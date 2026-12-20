@@ -5,6 +5,11 @@ not upstream.
 
 **New in beta.19.**
 
+- **Tailscale is no longer in the packages.** It is only for playing with friends over the internet. When you first use
+  it, OpenCiv4 asks, and then downloads its helper (about 10 MB) from this release. It is used only if it is exactly
+  the file this beta was made with. You need a free Tailscale account, as before; the Multiplayer page says so now.
+  Playing alone, at home or over your own private network needs none of it.
+- The Windows programs show their name, maker and version in their properties.
 - Five old installer programs that came with Python are no longer in the packages; the game never used them. Windows
   Defender has stopped the Windows installer for a tester as `Wacatac.B!ml`, a guess by machine learning. We believe it
   is a false alarm, and do not know what it reacts to. Please do not turn Defender off; tell us if you see it.
@@ -189,8 +194,9 @@ use one.
   or Host a Saved Game, say yes when OpenCiv4 asks whether others may join, and send the others the address it shows.
 - **The others:** main menu → Multiplayer, paste the address, Join.
 - **In one home** it works as it is. Windows may ask whether OpenCiv4 may be reached: allow it for private networks.
-- **Over the internet, with Tailscale built in:** turn on "Friends over the Internet (Tailscale)" before you host. The
-  first time, each player signs in once in the browser with a free [Tailscale](https://tailscale.com) account. Then
+- **Over the internet, with Tailscale:** each player needs a free [Tailscale](https://tailscale.com) account. Turn on
+  "Friends over the Internet (Tailscale)" before you host. The first time, OpenCiv4 downloads a helper for it (about
+  10 MB) from this release when you say yes, and each player signs in once in the browser. Then
   the host shares the game with the others, also once: on Tailscale's
   [Machines page](https://login.tailscale.com/admin/machines) find the one whose name begins with `civ4-`, choose
   Share, and send the link to your friends.
@@ -221,7 +227,8 @@ You need Civilization IV: Beyond the Sword (3.19) installed: these builds carry 
 | macOS 13.3+, Apple Silicon | `OpenCiv4-osx-beta-Setup.pkg` | `OpenCiv4-osx-beta-Portable.zip` |
 | Linux x86-64 (glibc 2.39+, Vulkan) | — | `OpenCiv4-linux-beta.AppImage` (make it executable) |
 
-The other files (`.nupkg`, `releases.*.json`) are what installed copies update from: no need to download them.
+The other files (`.nupkg`, `releases.*.json`) are what installed copies update from, and `OpenCiv4-tailscale-*.zip` is
+what OpenCiv4 fetches itself for friends over the internet: no need to download them.
 
 **Not signed.** Windows SmartScreen warns ("More info", then "Run anyway"). macOS says it cannot
 check the app: open it once with right-click → Open, or System Settings → Privacy & Security →

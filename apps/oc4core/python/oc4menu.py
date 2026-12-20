@@ -696,7 +696,7 @@ def _multiPage(screen, W, H):
 	why = _state['message'] and _state['message'].split(u'\n')[:3] or []
 	w, h = 560, 514 + 24 * (len(why) > 2)
 	if link:
-		h += 62
+		h += 84
 	if _hasStarter():
 		h += 52
 	x, y = (W - w) / 2, (H - h) / 2
@@ -723,7 +723,10 @@ def _multiPage(screen, W, H):
 	if link:
 		_button(screen, 'MenuTailscale', _own(u'Friends over the Internet (Tailscale): %s', u'Amis par Internet (Tailscale) : %s')
 			% (_state['tailscale'] and _own(u'on', u'oui') or _own(u'off', u'non')), x + 30, y + 106, w - 60)
-		y, h = y + 62, h - 62
+		screen.setLabel('MenuTailscaleNote', 'Background', u'<font=2>' + _own(u'Each player needs a free Tailscale account (tailscale.com).',
+			u'Chaque joueur a besoin d\'un compte Tailscale gratuit (tailscale.com).') + u'</font>', 1 << 2, W / 2, y + 150, 0,
+			_cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+		y, h = y + 84, h - 84
 	_button(screen, 'MenuHostNew', _own(u'Host a new game', u'H\xe9berger une nouvelle partie'), x + 30, y + 110, w - 60)
 	_button(screen, 'MenuHostLoad', _own(u'Host a saved game', u'H\xe9berger une partie sauvegard\xe9e'), x + 30, y + 162, w - 60)
 	screen.setLabel('MenuAddressLabel', 'Background', u'<font=2>' + _own(u'Join the game at', u"Rejoindre la partie \xe0 l'adresse") + u'</font>', 1 << 0,

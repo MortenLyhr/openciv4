@@ -28,7 +28,7 @@ if [ -x "$BUILD/bin/oc4link" ]; then
 	cp "$BUILD/bin/oc4link" "$BIN/"
 	cp "$BUILD/bin/oc4link-LICENSES.txt" "$RES/"
 else
-	echo "no oc4link in $BUILD/bin (OC4_TAILSCALE): this package has no Tailscale" >&2
+	echo "no oc4link in $BUILD/bin: it is downloaded by who wants it (OC4_LINK_URL), or left out"
 fi
 cp "$BUILD"/gamecore/libCvGameCoreDLL-*.dylib "$BIN/"
 [ -f "$OUT/mods.ini" ] && cp "$OUT/mods.ini" "$RES/"

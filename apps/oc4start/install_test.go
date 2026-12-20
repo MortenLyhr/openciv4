@@ -14,6 +14,9 @@ import (
 
 // (the test program stands in for this one when it is started as the unpacker)
 func TestMain(m *testing.M) {
+	if len(os.Args) == 3 && os.Args[1] == "door" {
+		os.Exit(door(os.Args[2]))
+	}
 	if len(os.Args) == 4 && os.Args[1] == "unpack" {
 		if os.Args[3] == "breakout" {
 			os.Exit(breakOut(os.Args[2]))

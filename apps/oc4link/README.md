@@ -10,6 +10,12 @@ Build (Go 1.27.5 or newer; no C compiler needed): `-DOC4_TAILSCALE=ON`, or by ha
     cd apps/oc4link
     CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o ../../build/Release/bin/oc4link .
 
+**A release leaves it out of the packages** (`-DOC4_LINK_URL=<address of a zip>`): the build puts it in
+that zip, in its `tailscale` folder, to be uploaded at that address. The starter asks the player (who needs
+a free Tailscale account), downloads it, and takes it only with the checksum written into the starter by the
+same build (`apps/oc4start/getlink.go`). It is kept beside the sign-in's folder, in one named
+`...tailscale-program`; a later OpenCiv4 with the same helper does not download it again.
+
 On Windows the program is `oc4link.exe`. Without it the game has no Tailscale switch. A package has to
 carry the licences of its libraries with it: `go run ./licences <file>` writes them (the CMake build does).
 

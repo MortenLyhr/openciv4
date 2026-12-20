@@ -3653,7 +3653,8 @@ namespace
 				told = s.login;
 			}
 			else if (room)
-				room->set("link", s.state == "approval" ? (french ? "Ton réseau Tailscale doit accepter cet ordinateur…" : "Your Tailscale network has to approve this computer…")
+				room->set("link", s.state == "download" ? (french ? "Téléchargement du programme d'aide pour Tailscale…" : "Downloading the Tailscale helper…")
+									: s.state == "approval" ? (french ? "Ton réseau Tailscale doit accepter cet ordinateur…" : "Your Tailscale network has to approve this computer…")
 														: (french ? "Démarrage de Tailscale…" : "Starting Tailscale…"));
 			std::fflush(stdout);
 			const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(700);

@@ -54,6 +54,7 @@ type starter struct {
 	port      string         // the port the player lets others in by ("" none yet)
 	release   string         // which release this is ("" a build from source)
 	newer     newer
+	getting   download
 	login     string // Tailscale's sign-in page, as the helper says it
 	opened    time.Time
 }

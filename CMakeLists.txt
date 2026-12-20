@@ -300,6 +300,21 @@ add_executable(oc4core
 	apps/oc4core/Xml.cpp
 	$<$<PLATFORM_ID:Windows>:apps/oc4core/oc4core.rc>
 )
+# What Windows shows as a program's details (its name, maker and version): apps/oc4core/label.rc.in.
+set(OC4_VERSION "" CACHE STRING "The release's version, for the programs' details (Windows)")
+if(WIN32)
+	set(_version "${OC4_VERSION}")
+	if(NOT _version)
+		set(_version "0.0.0 (built from source)")
+	endif()
+	set(LABEL_VERSION "${_version}")
+	string(REGEX MATCHALL "[0-9]+" _n "${_version}")
+	list(APPEND _n 0 0 0 0)
+	list(SUBLIST _n 0 4 _n)
+	list(JOIN _n "," LABEL_NUMBERS)
+	configure_file("${PROJECT_SOURCE_DIR}/apps/oc4core/label.rc.in" "${CMAKE_BINARY_DIR}/label.rc" @ONLY)
+	target_sources(oc4core PRIVATE "${CMAKE_BINARY_DIR}/label.rc")
+endif()
 # The scripts in python/ are compiled into the engine as byte arrays.
 foreach(_py IN ITEMS oc4engine:kOc4EnginePy oc4screens:kOc4ScreensPy oc4menu:kOc4MenuPy oc4turnlog:kOc4TurnLogPy oc4options:kOc4OptionsPy oc4net:kOc4NetPy oc4safe:kOc4SafePy oc4grant:kOc4GrantPy oc4wb:kOc4WbPy oc4flyout:kOc4FlyoutPy oc4debug:kOc4DebugPy oc4winreg:kOc4WinregPy)
 	string(REPLACE ":" ";" _py "${_py}")
@@ -371,24 +386,55 @@ find_program(OC4_GO go DOC "Go, for the starter (apps/oc4start)")
 if(OC4_GO)
 	set(OC4_START "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/oc4start${CMAKE_EXECUTABLE_SUFFIX}")
 	file(GLOB OC4_START_SOURCES CONFIGURE_DEPENDS apps/oc4start/*.go apps/oc4start/go.mod)
-	add_custom_command(OUTPUT "${OC4_START}"
-		COMMAND ${CMAKE_COMMAND} -E env CGO_ENABLED=0 GOTOOLCHAIN=local "${OC4_GO}" build -trimpath -ldflags "-s -w$<$<BOOL:${WIN32}>: -H windowsgui>" -o "${OC4_START}" .
-		WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/apps/oc4start" DEPENDS ${OC4_START_SOURCES} VERBATIM)
-	add_custom_target(oc4start ALL DEPENDS "${OC4_START}")
+	# (Go takes a program's details, on Windows, from a .syso beside its sources: apps/oc4start/label writes it.
+	# The helper has a version of its own, not the release's: the same helper stays the same file, and is not
+	# downloaded again for each OpenCiv4.)
+	set(OC4_START_LABEL "")
+	set(OC4_LINK_LABEL "")
+	if(WIN32)
+		set(OC4_START_LABEL "${PROJECT_SOURCE_DIR}/apps/oc4start/label_windows_amd64.syso")
+		set(OC4_LINK_LABEL "${PROJECT_SOURCE_DIR}/apps/oc4link/label_windows_amd64.syso")
+		add_custom_command(OUTPUT "${OC4_START_LABEL}" "${OC4_LINK_LABEL}"
+			COMMAND ${CMAKE_COMMAND} -E env CGO_ENABLED=0 GOTOOLCHAIN=local "${OC4_GO}" run ./label "${OC4_START_LABEL}" oc4start "OpenCiv4" "${_version}"
+			COMMAND ${CMAKE_COMMAND} -E env CGO_ENABLED=0 GOTOOLCHAIN=local "${OC4_GO}" run ./label "${OC4_LINK_LABEL}" oc4link "OpenCiv4: friends over Tailscale" 1.0
+			WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/apps/oc4start" DEPENDS apps/oc4start/label/main.go VERBATIM)
+	endif()
 	# The helper for friends over Tailscale (apps/oc4link), beside them, with its libraries' licences. Off: Go
 	# fetches those libraries (checked against go.sum) and needs some GB for the build.
+	# With OC4_LINK_URL the helper is not beside the game but in a zip of that address's name in the build's
+	# "tailscale" folder, for a release: the starter downloads it from there when the player wants it, and
+	# takes only the one built here (build.cmake, getlink.go).
 	option(OC4_TAILSCALE "Build oc4link: multiplayer with friends over Tailscale" OFF)
+	set(OC4_LINK_URL "" CACHE STRING "Where a release's players download the Tailscale helper (https://...zip)")
+	set(OC4_LINK_ZIP "")
+	set(OC4_LINK "")
 	if(OC4_TAILSCALE)
-		set(OC4_LINK "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/oc4link${CMAKE_EXECUTABLE_SUFFIX}")
-		set(OC4_LINK_LICENCES "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/oc4link-LICENSES.txt")
+		set(_at "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
+		if(OC4_LINK_URL)
+			set(_at "${CMAKE_BINARY_DIR}/tailscale")
+			file(MAKE_DIRECTORY "${_at}")
+			get_filename_component(_zip "${OC4_LINK_URL}" NAME)
+			set(OC4_LINK_ZIP "${_at}/${_zip}")
+		endif()
+		set(OC4_LINK "${_at}/oc4link${CMAKE_EXECUTABLE_SUFFIX}")
+		set(OC4_LINK_LICENCES "${_at}/oc4link-LICENSES.txt")
 		get_filename_component(OC4_GO_DIR "${OC4_GO}" DIRECTORY)
 		add_custom_command(OUTPUT "${OC4_LINK}" "${OC4_LINK_LICENCES}"
-			COMMAND ${CMAKE_COMMAND} -E env CGO_ENABLED=0 GOTOOLCHAIN=local "${OC4_GO}" build -trimpath -ldflags "-s -w" -o "${OC4_LINK}" .
+			COMMAND ${CMAKE_COMMAND} -E env CGO_ENABLED=0 GOTOOLCHAIN=local "${OC4_GO}" build -trimpath -buildvcs=false -ldflags "-s -w" -o "${OC4_LINK}" .
 			COMMAND ${CMAKE_COMMAND} -E env --modify PATH=path_list_prepend:${OC4_GO_DIR} CGO_ENABLED=0 GOTOOLCHAIN=local "${OC4_GO}" run ./licences "${OC4_LINK_LICENCES}"
 			WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/apps/oc4link"
-			DEPENDS apps/oc4link/main.go apps/oc4link/lock_unix.go apps/oc4link/lock_windows.go apps/oc4link/licences/main.go apps/oc4link/go.mod apps/oc4link/go.sum VERBATIM)
+			DEPENDS apps/oc4link/main.go apps/oc4link/lock_unix.go apps/oc4link/lock_windows.go apps/oc4link/licences/main.go apps/oc4link/go.mod apps/oc4link/go.sum ${OC4_LINK_LABEL} VERBATIM)
 		add_custom_target(oc4link ALL DEPENDS "${OC4_LINK}" "${OC4_LINK_LICENCES}")
+		if(OC4_LINK_ZIP)
+			add_custom_command(OUTPUT "${OC4_LINK_ZIP}"
+				COMMAND ${CMAKE_COMMAND} -E tar cf "${OC4_LINK_ZIP}" --format=zip "oc4link${CMAKE_EXECUTABLE_SUFFIX}" oc4link-LICENSES.txt
+				WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/tailscale" DEPENDS "${OC4_LINK}" "${OC4_LINK_LICENCES}" VERBATIM)
+		endif()
 	endif()
+	add_custom_command(OUTPUT "${OC4_START}"
+		COMMAND ${CMAKE_COMMAND} "-DGO=${OC4_GO}" "-DOUT=${OC4_START}" "-DWINDOWS=$<BOOL:${WIN32}>" "-DLINK_URL=${OC4_LINK_URL}" "-DLINK_ZIP=${OC4_LINK_ZIP}" "-DLINK=${OC4_LINK}" -P "${PROJECT_SOURCE_DIR}/apps/oc4start/build.cmake"
+		WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/apps/oc4start" DEPENDS ${OC4_START_SOURCES} apps/oc4start/build.cmake ${OC4_START_LABEL} ${OC4_LINK_ZIP} VERBATIM)
+	add_custom_target(oc4start ALL DEPENDS "${OC4_START}")
 else()
 	message(WARNING "Go not found (OC4_GO): no starter, so the game will not open a window")
 endif()

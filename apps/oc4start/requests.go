@@ -51,7 +51,7 @@ func (s *starter) request(line string, args []string, d *doorman) (string, []str
 		if !address.MatchString(part[1]) {
 			return "no", nil
 		}
-		if tailName(part[1]) && hasLink() {
+		if tailName(part[1]) && mayHaveLink() {
 			if !s.mayLink() {
 				return "no", nil
 			}

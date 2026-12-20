@@ -13,7 +13,7 @@ namespace oc4::host
 	public:
 		struct Status
 		{
-			std::string state; // "starting", "login" (at `login`), "approval", "running", "error", "refused" (by the player)
+			std::string state; // "download" (of the helper), "starting", "login" (at `login`), "approval", "running", "error", "refused" (by the player)
 			std::string login; // the address to sign in at, in a browser
 			std::string name;  // this computer's name on Tailscale
 			std::string error;
