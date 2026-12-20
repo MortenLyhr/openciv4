@@ -170,15 +170,37 @@ float3 globeBend(float3 p)
 	return lerp(p, s, globeMap.z);
 }
 
+// The globe's light: the original lights it with a spotlight of its own (CIV4DetailManager.xml's
+// GLOBE_SPOTLIGHT_*, GLOBE_MATERIAL_*), so it is darker towards its rim. How those numbers are used
+// is not in any file; this is fitted to pictures of the original on Windows (pn50-globe): the light
+// from the eye, a part of it ambient. The globe's normal at a point as drawn, found by undoing
+// globeBend; 1 off the globe (the night sky is drawn unbent) and while it is still flat.
+static const float kGlobeLit = 0.95, kGlobeAmbient = 0.4;
+float globeShade(float3 s)
+{
+	if (globe.z <= 0 || globeMap.z <= 0)
+		return 1;
+	const float lat0 = (globe.y - globeMap.x) / globeMap.y, c0 = cos(lat0), s0 = sin(lat0);
+	const float dy = s.y - globe.y, north = dy * c0 + s.z * s0, up = s.z * c0 - dy * s0;
+	const float X = s.x - globe.x, Z = up + globe.z - globeMap.y + globeMap.y * c0;
+	const float lon = atan2(X, Z);
+	const float lat = atan2(north + globeMap.y * s0, length(float2(X, Z)) - (globe.z - globeMap.y));
+	const float3 n0 = float3(cos(lat) * sin(lon), sin(lat), cos(lat) * cos(lon));
+	const float3 n = float3(n0.x, n0.y * c0 - n0.z * s0, n0.y * s0 + n0.z * c0);
+	const float lit = kGlobeLit * (kGlobeAmbient + (1 - kGlobeAmbient) * saturate(dot(n, normalize(eyePos - s))));
+	return lerp(1, lit, globeMap.z);
+}
+
 // The original's distance fog (the landscape's iFogR/G/B: black), linear in the distance from the
 // eye: none up to 1.2 times the camera's distance from the point it looks at, black at 1.8 times.
 // So it scales with the zoom: seen straight down nothing is that far; at the tilted zooms the top
-// of the view (its corners most) darkens. The multiplier for a colour at p (bent: as drawn).
+// of the view (its corners most) darkens. The multiplier for a colour at p (bent: as drawn), the
+// globe's light in it.
 float distanceFog(float3 p)
 {
 	if (fogDistance <= 0)
-		return 1;
-	return saturate((1.8 - length(p - eyePos) / fogDistance) / 0.6);
+		return globeShade(p);
+	return saturate((1.8 - length(p - eyePos) / fogDistance) / 0.6) * globeShade(p);
 }
 )hlsl";
 
