@@ -121,8 +121,13 @@ namespace oc4::host
 			if (!m_played)
 				ask({ "folder", folder, "1" });
 			else
-				std::thread([this, folder] { ask({ "folder", folder, "0" }); }).detach();
+				std::thread([this, folder] {
+					if (ask({ "folder", folder, "0" }) == "later")
+						m_opensNext = true;
+				}).detach();
 		}
+		// The player has let a mod write in a folder, which is open once this program has started again.
+		bool opensNext() const { return m_opensNext; }
 
 		// Asks while the game goes on; answered() gives the answer once, when it is there.
 		void askMeanwhile(std::vector<std::string> parts)
@@ -148,6 +153,6 @@ namespace oc4::host
 		HandedFile m_in, m_out;
 		std::mutex m_mutex, m_answerMutex;
 		std::optional<std::string> m_answer;
-		std::atomic<bool> m_played = false;
+		std::atomic<bool> m_played = false, m_opensNext = false;
 	};
 }

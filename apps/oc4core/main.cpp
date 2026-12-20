@@ -4603,8 +4603,18 @@ int wmain(int argc, wchar_t** argv)
 						std::printf("\nmenu: %s\n", message.c_str());
 					}
 				}
+				// (locked in, and the player has let the mod write in a folder since: it is open to a program
+				// started after that, so the next game is another program's, in a new window)
+				if (const host::Starter* starter = host::Starter::get(); starter && starter->opensNext() && message.empty())
+				{
+					std::printf("\nstarting again: the mod may write in its folder now\n");
+					g_relaunch = played.menu ? std::vector<std::wstring>{ L"--menu" } : std::vector<std::wstring>{ L"--play", L"--load", played.load.wstring() };
+					if (played.menu && !played.menuPage.empty())
+						g_relaunch->insert(g_relaunch->end(), { L"--menu-page", fs::path(played.menuPage).wstring() });
+					break;
+				}
 			}
-			if (!opt.save.empty() && opt.saveAt < 0)
+			if (!g_relaunch && !opt.save.empty() && opt.saveAt < 0)
 				stage("save game", [&] {
 					session.saveGame(opt.save);
 					return true;

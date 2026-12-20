@@ -100,8 +100,13 @@ func TestGrant(t *testing.T) {
 	if may, err := s.allow([]string{"--mod", "Mods/Good"}); err != nil || len(may.granted) != 1 {
 		t.Error(may.granted, err)
 	}
-	if answer, next := s.request("folder\t"+filepath.Join(s.mod, "UserSettings")+"\t1", []string{"--menu"}, nil); answer != "later" || next != nil {
+	if answer, next := s.request("folder\t"+filepath.Join(s.mod, "UserSettings")+"\t1", []string{"--menu"}, nil); answer != "no" || next != nil {
 		t.Error("started again for ever:", answer)
+	}
+	// (asked in a game that is played: open from the next program on, which the game starts for its next game)
+	s.open = nil
+	if answer, next := s.request("folder\t"+filepath.Join(s.mod, "UserSettings")+"\t0", []string{"--menu"}, nil); answer != "later" || next != nil {
+		t.Error("a game being played:", answer, next)
 	}
 }
 
