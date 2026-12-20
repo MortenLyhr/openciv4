@@ -59,7 +59,7 @@ Copy-Item "$($vc90.FullName)\msvcr90.dll", "$($vc90.FullName)\msvcp90.dll", "$($
 
 # Python's standard library (the engine finds it in "python" beside itself), without tests and Tk
 $py = New-Item -ItemType Directory -Force "$stage\python"
-robocopy "$python\Lib" "$py\Lib" /E /NFL /NDL /NJH /NJS /NP /XD test tests lib-tk idlelib lib2to3 ensurepip site-packages msilib bsddb /XF *.pyc *.pyo | Out-Null
+robocopy "$python\Lib" "$py\Lib" /E /NFL /NDL /NJH /NJS /NP /XD test tests lib-tk idlelib lib2to3 ensurepip site-packages msilib bsddb /XF *.pyc *.pyo wininst-*.exe | Out-Null
 New-Item -ItemType Directory -Force "$py\DLLs" | Out-Null
 Get-ChildItem "$python\DLLs" -Filter *.pyd | Where-Object { $_.Name -notmatch "tkinter|_test|_msi|_bsddb" } | Copy-Item -Destination "$py\DLLs"
 Copy-Item "$python\DLLs\sqlite3.dll" "$py\DLLs"

@@ -27,7 +27,7 @@ cp "$BUILD"/gamecore/libCvGameCoreDLL-*.so "$DIR/"
 [ -f "$OUT/mods.ini" ] && cp "$OUT/mods.ini" "$DIR/"
 
 rsync -a --exclude test --exclude tests --exclude lib-tk --exclude idlelib --exclude lib2to3 --exclude ensurepip \
-	--exclude site-packages --exclude bsddb --exclude config --exclude '*.pyc' --exclude '*.pyo' \
+	--exclude site-packages --exclude bsddb --exclude config --exclude '*.pyc' --exclude 'wininst-*.exe' --exclude '*.pyo' \
 	"$PY/lib/python2.7" "$DIR/python/lib/"
 rm -f "$DIR"/python/lib/python2.7/lib-dynload/_tkinter*.so "$DIR"/python/lib/python2.7/lib-dynload/_testcapi*.so
 cp "$PY/lib/python2.7/LICENSE.txt" "$DIR/python/LICENSE.txt"

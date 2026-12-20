@@ -36,7 +36,7 @@ cp "$BUILD"/gamecore/libCvGameCoreDLL-*.dylib "$BIN/"
 # Python's standard library (the engine finds it in Resources/python), without tests and Tk
 mkdir -p "$RES/python/lib"
 rsync -a --exclude test --exclude tests --exclude lib-tk --exclude idlelib --exclude lib2to3 --exclude ensurepip \
-	--exclude site-packages --exclude bsddb --exclude config --exclude '*.pyc' --exclude '*.pyo' \
+	--exclude site-packages --exclude bsddb --exclude config --exclude '*.pyc' --exclude 'wininst-*.exe' --exclude '*.pyo' \
 	"$PY/lib/python2.7" "$RES/python/lib/"
 rm -f "$RES"/python/lib/python2.7/lib-dynload/_tkinter.so "$RES"/python/lib/python2.7/lib-dynload/_ctypes_test.so \
 	"$RES"/python/lib/python2.7/lib-dynload/_testcapi.so
