@@ -9,10 +9,16 @@ struct Frame {
     ambientLight: vec3<f32>,
     pad2_: f32,
     eyePos: vec3<f32>,
-    pad3_: f32,
+    fogDistance: f32,
     groundGrid: vec4<f32>,
     fogGrid: vec4<f32>,
     globe: vec4<f32>,
+    unitLightDir: vec3<f32>,
+    pad4_: f32,
+    unitLightColor: vec3<f32>,
+    pad5_: f32,
+    unitAmbientLight: vec3<f32>,
+    pad6_: f32,
 }
 
 struct Object {
@@ -70,172 +76,180 @@ fn VSMain_1() {
     var local_1: vec3<f32>;
     var local_2: vec2<f32>;
     var local_3: vec3<f32>;
-    var phi_914_: vec3<f32>;
-    var phi_910_: f32;
-    var phi_911_: vec3<f32>;
-    var phi_920_: vec4<f32>;
-    var phi_919_: vec4<f32>;
+    var phi_965_: vec3<f32>;
+    var phi_960_: f32;
+    var phi_961_: vec3<f32>;
+    var phi_971_: vec4<f32>;
+    var phi_970_: vec4<f32>;
 
-    let _e49 = i_u002e_pos_1;
-    let _e50 = i_u002e_nrm_1;
-    let _e51 = i_u002e_uv_1;
-    let _e52 = i_u002e_col_1;
-    let _e54 = unnamed_1.flags;
-    if ((_e54 & 128u) != 0u) {
+    let _e50 = i_u002e_pos_1;
+    let _e51 = i_u002e_nrm_1;
+    let _e52 = i_u002e_uv_1;
+    let _e53 = i_u002e_col_1;
+    let _e55 = unnamed_1.flags;
+    if ((_e55 & 128u) != 0u) {
         local_1 = vec3<f32>(0f, 0f, 0f);
-        let _e58 = i_u002e_boneIdx_1[0i];
-        let _e59 = (_e58 * 3u);
-        let _e61 = i_u002e_boneW_1[0i];
-        let _e66 = unnamed_2.bones[_e59];
-        let _e69 = unnamed_2.bones[(_e59 + 1u)];
-        let _e72 = unnamed_2.bones[(_e59 + 2u)];
-        let _e76 = vec4<f32>(_e49.x, _e49.y, _e49.z, 1f);
-        let _e82 = local_1;
-        local_1 = (_e82 + (vec3<f32>(dot(_e66, _e76), dot(_e69, _e76), dot(_e72, _e76)) * _e61));
-        let _e85 = i_u002e_boneW_1[0i];
-        let _e90 = unnamed_2.bones[_e59];
-        let _e93 = unnamed_2.bones[(_e59 + 1u)];
-        let _e96 = unnamed_2.bones[(_e59 + 2u)];
-        let _e106 = i_u002e_boneIdx_1[1i];
-        let _e107 = (_e106 * 3u);
-        let _e109 = i_u002e_boneW_1[1i];
-        let _e114 = unnamed_2.bones[_e107];
-        let _e117 = unnamed_2.bones[(_e107 + 1u)];
-        let _e120 = unnamed_2.bones[(_e107 + 2u)];
-        let _e124 = vec4<f32>(_e49.x, _e49.y, _e49.z, 1f);
-        let _e130 = local_1;
-        local_1 = (_e130 + (vec3<f32>(dot(_e114, _e124), dot(_e117, _e124), dot(_e120, _e124)) * _e109));
-        let _e133 = i_u002e_boneW_1[1i];
-        let _e138 = unnamed_2.bones[_e107];
-        let _e141 = unnamed_2.bones[(_e107 + 1u)];
-        let _e144 = unnamed_2.bones[(_e107 + 2u)];
-        let _e155 = i_u002e_boneIdx_1[2i];
-        let _e156 = (_e155 * 3u);
-        let _e158 = i_u002e_boneW_1[2i];
-        let _e163 = unnamed_2.bones[_e156];
-        let _e166 = unnamed_2.bones[(_e156 + 1u)];
-        let _e169 = unnamed_2.bones[(_e156 + 2u)];
-        let _e173 = vec4<f32>(_e49.x, _e49.y, _e49.z, 1f);
-        let _e179 = local_1;
-        local_1 = (_e179 + (vec3<f32>(dot(_e163, _e173), dot(_e166, _e173), dot(_e169, _e173)) * _e158));
-        let _e182 = i_u002e_boneW_1[2i];
-        let _e187 = unnamed_2.bones[_e156];
-        let _e190 = unnamed_2.bones[(_e156 + 1u)];
-        let _e193 = unnamed_2.bones[(_e156 + 2u)];
-        let _e204 = i_u002e_boneIdx_1[3i];
-        let _e205 = (_e204 * 3u);
-        let _e207 = i_u002e_boneW_1[3i];
-        let _e212 = unnamed_2.bones[_e205];
-        let _e215 = unnamed_2.bones[(_e205 + 1u)];
-        let _e218 = unnamed_2.bones[(_e205 + 2u)];
-        let _e222 = vec4<f32>(_e49.x, _e49.y, _e49.z, 1f);
-        let _e228 = local_1;
-        local_1 = (_e228 + (vec3<f32>(dot(_e212, _e222), dot(_e215, _e222), dot(_e218, _e222)) * _e207));
-        let _e231 = i_u002e_boneW_1[3i];
-        let _e236 = unnamed_2.bones[_e205];
-        let _e239 = unnamed_2.bones[(_e205 + 1u)];
-        let _e242 = unnamed_2.bones[(_e205 + 2u)];
-        phi_914_ = ((((vec3<f32>(dot(_e90.xyz, _e50), dot(_e93.xyz, _e50), dot(_e96.xyz, _e50)) * _e85) + (vec3<f32>(dot(_e138.xyz, _e50), dot(_e141.xyz, _e50), dot(_e144.xyz, _e50)) * _e133)) + (vec3<f32>(dot(_e187.xyz, _e50), dot(_e190.xyz, _e50), dot(_e193.xyz, _e50)) * _e182)) + (vec3<f32>(dot(_e236.xyz, _e50), dot(_e239.xyz, _e50), dot(_e242.xyz, _e50)) * _e231));
+        let _e59 = i_u002e_boneIdx_1[0i];
+        let _e60 = (_e59 * 3u);
+        let _e62 = i_u002e_boneW_1[0i];
+        let _e67 = unnamed_2.bones[_e60];
+        let _e70 = unnamed_2.bones[(_e60 + 1u)];
+        let _e73 = unnamed_2.bones[(_e60 + 2u)];
+        let _e77 = vec4<f32>(_e50.x, _e50.y, _e50.z, 1f);
+        let _e83 = local_1;
+        local_1 = (_e83 + (vec3<f32>(dot(_e67, _e77), dot(_e70, _e77), dot(_e73, _e77)) * _e62));
+        let _e86 = i_u002e_boneW_1[0i];
+        let _e91 = unnamed_2.bones[_e60];
+        let _e94 = unnamed_2.bones[(_e60 + 1u)];
+        let _e97 = unnamed_2.bones[(_e60 + 2u)];
+        let _e107 = i_u002e_boneIdx_1[1i];
+        let _e108 = (_e107 * 3u);
+        let _e110 = i_u002e_boneW_1[1i];
+        let _e115 = unnamed_2.bones[_e108];
+        let _e118 = unnamed_2.bones[(_e108 + 1u)];
+        let _e121 = unnamed_2.bones[(_e108 + 2u)];
+        let _e125 = vec4<f32>(_e50.x, _e50.y, _e50.z, 1f);
+        let _e131 = local_1;
+        local_1 = (_e131 + (vec3<f32>(dot(_e115, _e125), dot(_e118, _e125), dot(_e121, _e125)) * _e110));
+        let _e134 = i_u002e_boneW_1[1i];
+        let _e139 = unnamed_2.bones[_e108];
+        let _e142 = unnamed_2.bones[(_e108 + 1u)];
+        let _e145 = unnamed_2.bones[(_e108 + 2u)];
+        let _e156 = i_u002e_boneIdx_1[2i];
+        let _e157 = (_e156 * 3u);
+        let _e159 = i_u002e_boneW_1[2i];
+        let _e164 = unnamed_2.bones[_e157];
+        let _e167 = unnamed_2.bones[(_e157 + 1u)];
+        let _e170 = unnamed_2.bones[(_e157 + 2u)];
+        let _e174 = vec4<f32>(_e50.x, _e50.y, _e50.z, 1f);
+        let _e180 = local_1;
+        local_1 = (_e180 + (vec3<f32>(dot(_e164, _e174), dot(_e167, _e174), dot(_e170, _e174)) * _e159));
+        let _e183 = i_u002e_boneW_1[2i];
+        let _e188 = unnamed_2.bones[_e157];
+        let _e191 = unnamed_2.bones[(_e157 + 1u)];
+        let _e194 = unnamed_2.bones[(_e157 + 2u)];
+        let _e205 = i_u002e_boneIdx_1[3i];
+        let _e206 = (_e205 * 3u);
+        let _e208 = i_u002e_boneW_1[3i];
+        let _e213 = unnamed_2.bones[_e206];
+        let _e216 = unnamed_2.bones[(_e206 + 1u)];
+        let _e219 = unnamed_2.bones[(_e206 + 2u)];
+        let _e223 = vec4<f32>(_e50.x, _e50.y, _e50.z, 1f);
+        let _e229 = local_1;
+        local_1 = (_e229 + (vec3<f32>(dot(_e213, _e223), dot(_e216, _e223), dot(_e219, _e223)) * _e208));
+        let _e232 = i_u002e_boneW_1[3i];
+        let _e237 = unnamed_2.bones[_e206];
+        let _e240 = unnamed_2.bones[(_e206 + 1u)];
+        let _e243 = unnamed_2.bones[(_e206 + 2u)];
+        phi_965_ = ((((vec3<f32>(dot(_e91.xyz, _e51), dot(_e94.xyz, _e51), dot(_e97.xyz, _e51)) * _e86) + (vec3<f32>(dot(_e139.xyz, _e51), dot(_e142.xyz, _e51), dot(_e145.xyz, _e51)) * _e134)) + (vec3<f32>(dot(_e188.xyz, _e51), dot(_e191.xyz, _e51), dot(_e194.xyz, _e51)) * _e183)) + (vec3<f32>(dot(_e237.xyz, _e51), dot(_e240.xyz, _e51), dot(_e243.xyz, _e51)) * _e232));
     } else {
-        let _e254 = unnamed_1.world[0i];
-        let _e257 = unnamed_1.world[1i];
-        let _e260 = unnamed_1.world[2i];
-        let _e264 = vec4<f32>(_e49.x, _e49.y, _e49.z, 1f);
-        local_1 = vec3<f32>(dot(_e254, _e264), dot(_e257, _e264), dot(_e260, _e264));
-        let _e271 = unnamed_1.world[0i];
-        let _e274 = unnamed_1.world[1i];
-        let _e277 = unnamed_1.world[2i];
-        phi_914_ = vec3<f32>(dot(_e271.xyz, _e50), dot(_e274.xyz, _e50), dot(_e277.xyz, _e50));
+        let _e255 = unnamed_1.world[0i];
+        let _e258 = unnamed_1.world[1i];
+        let _e261 = unnamed_1.world[2i];
+        let _e265 = vec4<f32>(_e50.x, _e50.y, _e50.z, 1f);
+        local_1 = vec3<f32>(dot(_e255, _e265), dot(_e258, _e265), dot(_e261, _e265));
+        let _e272 = unnamed_1.world[0i];
+        let _e275 = unnamed_1.world[1i];
+        let _e278 = unnamed_1.world[2i];
+        phi_965_ = vec3<f32>(dot(_e272.xyz, _e51), dot(_e275.xyz, _e51), dot(_e278.xyz, _e51));
     }
-    let _e286 = phi_914_;
-    let _e288 = unnamed_1.flags;
-    if ((_e288 & 256u) != 0u) {
-        let _e291 = local_1;
-        local_2 = _e291.xy;
+    let _e287 = phi_965_;
+    let _e289 = unnamed_1.flags;
+    if ((_e289 & 256u) != 0u) {
+        let _e292 = local_1;
+        local_2 = _e292.xy;
         switch bitcast<i32>(0u) {
             default: {
-                let _e296 = unnamed.groundGrid[1u];
-                if (_e296 <= 0f) {
-                    phi_910_ = 0f;
+                let _e297 = unnamed.groundGrid[1u];
+                if (_e297 <= 0f) {
+                    phi_960_ = 0f;
                     break;
                 }
-                let _e300 = unnamed.groundGrid[3u];
-                if (_e300 > 0f) {
-                    let _e303 = local_2[0u];
-                    let _e306 = unnamed.groundGrid[3u];
-                    let _e311 = unnamed.groundGrid[3u];
-                    let _e314 = local_2[0u];
-                    local_2[0u] = (_e314 - (floor((_e303 / _e306)) * _e311));
+                let _e301 = unnamed.groundGrid[3u];
+                if (_e301 > 0f) {
+                    let _e304 = local_2[0u];
+                    let _e307 = unnamed.groundGrid[3u];
+                    let _e312 = unnamed.groundGrid[3u];
+                    let _e315 = local_2[0u];
+                    local_2[0u] = (_e315 - (floor((_e304 / _e307)) * _e312));
                 }
-                let _e317 = local_2;
-                let _e320 = unnamed.groundGrid[0u];
-                let _e324 = unnamed.groundGrid;
-                let _e327 = textureSampleLevel(groundHeights, groundSampler, (((_e317 * _e320) + vec2<f32>(0.5f, 0.5f)) / _e324.yz), 0f);
-                phi_910_ = _e327.x;
+                let _e318 = local_2;
+                let _e321 = unnamed.groundGrid[0u];
+                let _e325 = unnamed.groundGrid;
+                let _e328 = textureSampleLevel(groundHeights, groundSampler, (((_e318 * _e321) + vec2<f32>(0.5f, 0.5f)) / _e325.yz), 0f);
+                phi_960_ = _e328.x;
                 break;
             }
         }
-        let _e330 = phi_910_;
-        let _e332 = local_1[2u];
-        local_1[2u] = (_e332 + _e330);
+        let _e331 = phi_960_;
+        let _e333 = local_1[2u];
+        local_1[2u] = (_e333 + _e331);
     }
-    let _e335 = local_1;
-    local_3 = _e335;
+    let _e336 = local_1;
+    local_3 = _e336;
     switch bitcast<i32>(0u) {
         default: {
-            let _e340 = unnamed.globe[2u];
-            if (_e340 <= 0f) {
-                phi_911_ = _e335;
+            let _e341 = unnamed.globe[2u];
+            if (_e341 <= 0f) {
+                phi_961_ = _e336;
                 break;
             }
-            let _e344 = unnamed.globe;
-            local = (_e335.xy - _e344.xy);
-            let _e349 = unnamed.globe[3u];
-            if (_e349 > 0f) {
-                let _e353 = unnamed.globe[3u];
-                let _e355 = local[0u];
-                let _e358 = unnamed.globe[3u];
-                let _e363 = local[0u];
-                local[0u] = (_e363 - (_e353 * round((_e355 / _e358))));
+            let _e345 = unnamed.globe;
+            local = (_e336.xy - _e345.xy);
+            let _e350 = unnamed.globe[3u];
+            if (_e350 > 0f) {
+                let _e354 = unnamed.globe[3u];
+                let _e356 = local[0u];
+                let _e359 = unnamed.globe[3u];
+                let _e364 = local[0u];
+                local[0u] = (_e364 - (_e354 * round((_e356 / _e359))));
             }
-            let _e366 = local;
-            let _e367 = length(_e366);
-            let _e370 = unnamed.globe[2u];
-            let _e372 = min((_e367 / _e370), 3.14159f);
-            let _e380 = unnamed.globe[2u];
-            let _e382 = local_3[2u];
-            let _e383 = (_e380 + _e382);
-            let _e385 = unnamed.globe;
-            let _e390 = (_e385.xy + ((select(vec2<f32>(0f, 0f), (_e366 / vec2(_e367)), vec2((_e367 > 0.0001f))) * _e383) * sin(_e372)));
-            let _e395 = unnamed.globe[2u];
-            phi_911_ = vec3<f32>(_e390.x, _e390.y, ((_e383 * cos(_e372)) - _e395));
+            let _e367 = local;
+            let _e368 = length(_e367);
+            let _e371 = unnamed.globe[2u];
+            let _e373 = min((_e368 / _e371), 3.14159f);
+            let _e381 = unnamed.globe[2u];
+            let _e383 = local_3[2u];
+            let _e384 = (_e381 + _e383);
+            let _e386 = unnamed.globe;
+            let _e391 = (_e386.xy + ((select(vec2<f32>(0f, 0f), (_e367 / vec2(_e368)), vec2((_e368 > 0.0001f))) * _e384) * sin(_e373)));
+            let _e396 = unnamed.globe[2u];
+            phi_961_ = vec3<f32>(_e391.x, _e391.y, ((_e384 * cos(_e373)) - _e396));
             break;
         }
     }
-    let _e401 = phi_911_;
-    local_1 = _e401;
-    let _e403 = unnamed.viewProj;
-    let _e409 = (transpose(_e403) * vec4<f32>(_e401.x, _e401.y, _e401.z, 1f));
-    let _e411 = unnamed_1.treesCut;
-    phi_919_ = _e409;
-    if (_e411 != 0u) {
-        let _e414 = i_u002e_col_1[0u];
-        let _e417 = u32(round((_e414 * 255f)));
-        let _e422 = unnamed_1.treesCut;
-        phi_920_ = _e409;
-        if (((_e417 >= 1u) && (_e417 <= 32u)) && (((_e422 >> bitcast<u32>((_e417 - 1u))) & 1u) != 0u)) {
-            phi_920_ = vec4<f32>(0f, 0f, -1f, 1f);
-        }
-        let _e430 = phi_920_;
-        phi_919_ = _e430;
+    let _e402 = phi_961_;
+    local_1 = _e402;
+    let _e404 = unnamed.eyePos;
+    let _e405 = (_e404 - _e402);
+    let _e407 = unnamed_1.flags;
+    if (((_e407 & 256u) != 0u) && (dot(_e405, _e405) > 1f)) {
+        let _e415 = local_1;
+        local_1 = (_e415 + (normalize(_e405) * 6f));
     }
-    let _e432 = phi_919_;
-    u0040_entryPointOutput_u002e_pos = _e432;
-    u0040_entryPointOutput_u002e_nrm = _e286;
-    u0040_entryPointOutput_u002e_uv = _e51;
-    u0040_entryPointOutput_u002e_col = _e52;
-    u0040_entryPointOutput_u002e_world = _e401;
-    u0040_entryPointOutput_u002e_flat = _e335.xy;
+    let _e418 = unnamed.viewProj;
+    let _e420 = local_1;
+    let _e425 = (transpose(_e418) * vec4<f32>(_e420.x, _e420.y, _e420.z, 1f));
+    let _e427 = unnamed_1.treesCut;
+    phi_970_ = _e425;
+    if (_e427 != 0u) {
+        let _e430 = i_u002e_col_1[0u];
+        let _e433 = u32(round((_e430 * 255f)));
+        let _e438 = unnamed_1.treesCut;
+        phi_971_ = _e425;
+        if (((_e433 >= 1u) && (_e433 <= 32u)) && (((_e438 >> bitcast<u32>((_e433 - 1u))) & 1u) != 0u)) {
+            phi_971_ = vec4<f32>(0f, 0f, -1f, 1f);
+        }
+        let _e446 = phi_971_;
+        phi_970_ = _e446;
+    }
+    let _e448 = phi_970_;
+    u0040_entryPointOutput_u002e_pos = _e448;
+    u0040_entryPointOutput_u002e_nrm = _e287;
+    u0040_entryPointOutput_u002e_uv = _e52;
+    u0040_entryPointOutput_u002e_col = _e53;
+    u0040_entryPointOutput_u002e_world = _e420;
+    u0040_entryPointOutput_u002e_flat = _e336.xy;
     return;
 }
 
@@ -267,10 +281,16 @@ struct Frame {
     ambientLight: vec3<f32>,
     pad2_: f32,
     eyePos: vec3<f32>,
-    pad3_: f32,
+    fogDistance: f32,
     groundGrid: vec4<f32>,
     fogGrid: vec4<f32>,
     globe: vec4<f32>,
+    unitLightDir: vec3<f32>,
+    pad4_: f32,
+    unitLightColor: vec3<f32>,
+    pad5_: f32,
+    unitAmbientLight: vec3<f32>,
+    pad6_: f32,
 }
 
 struct Object {
@@ -287,12 +307,20 @@ struct Object {
     treesCut: u32,
 }
 
+struct FixedLights {
+    fixedLightPos: array<vec4<f32>, 8>,
+    fixedLightColor: array<vec4<f32>, 8>,
+    fixedAmbient: vec4<f32>,
+}
+
 @group(3) @binding(0) 
 var<uniform> unnamed: Frame;
 @group(2) @binding(2) 
 var fogPlots: texture_2d<f32>;
 @group(3) @binding(1) 
 var<uniform> unnamed_1: Object;
+@group(3) @binding(3) 
+var<uniform> unnamed_2: FixedLights;
 @group(2) @binding(4) 
 var leaderNormals: texture_2d<f32>;
 @group(2) @binding(16) 
@@ -339,410 +367,534 @@ fn PSMain_1() {
     var local_18: vec4<f32>;
     var local_19: vec4<f32>;
     var local_20: vec4<f32>;
-    var phi_1954_: vec3<f32>;
-    var phi_1962_: f32;
-    var phi_1960_: vec3<f32>;
-    var phi_1958_: vec3<f32>;
-    var phi_1961_: f32;
-    var phi_1959_: vec3<f32>;
-    var phi_1957_: vec3<f32>;
-    var phi_1955_: vec3<f32>;
-    var phi_1979_: bool;
-    var phi_1965_: bool;
-    var phi_1967_: f32;
-    var phi_1980_: vec4<f32>;
+    var phi_2336_: vec3<f32>;
+    var phi_2351_: f32;
+    var phi_2342_: vec3<f32>;
+    var phi_2340_: vec3<f32>;
+    var phi_2350_: f32;
+    var phi_2341_: vec3<f32>;
+    var phi_2339_: vec3<f32>;
+    var phi_2337_: vec3<f32>;
+    var phi_2378_: vec3<f32>;
+    var phi_2683_: vec3<f32>;
+    var phi_2709_: vec3<f32>;
+    var phi_2735_: vec3<f32>;
+    var phi_2761_: vec3<f32>;
+    var phi_2787_: vec3<f32>;
+    var phi_2813_: vec3<f32>;
+    var phi_2839_: vec3<f32>;
+    var phi_2348_: vec3<f32>;
+    var phi_2372_: bool;
+    var phi_2355_: bool;
+    var phi_2357_: f32;
+    var phi_2358_: f32;
+    var phi_2373_: vec4<f32>;
 
-    let _e99 = i_u002e_nrm_1;
-    let _e100 = i_u002e_uv_1;
-    let _e101 = i_u002e_col_1;
-    let _e102 = i_u002e_world_1;
-    let _e103 = front_1;
+    let _e111 = i_u002e_nrm_1;
+    let _e112 = i_u002e_uv_1;
+    let _e113 = i_u002e_col_1;
+    let _e114 = i_u002e_world_1;
+    let _e115 = front_1;
     switch bitcast<i32>(0u) {
         default: {
-            let _e106 = unnamed_1.flags;
-            let _e111 = unnamed.groundGrid[1u];
-            if (((_e106 & 256u) != 0u) && (_e111 > 0f)) {
-                let _e115 = unnamed.groundGrid;
-                let _e120 = unnamed.groundGrid[0u];
-                local_6 = ((_e115.yz - vec2<f32>(1f, 1f)) / vec2(_e120));
-                let _e125 = unnamed.fogGrid[0u];
-                let _e129 = unnamed.fogGrid[3u];
-                let _e136 = unnamed.groundGrid[3u];
-                let _e139 = i_u002e_flat_1[0u];
-                let _e142 = i_u002e_flat_1[0u];
-                let _e144 = local_6[0u];
-                let _e150 = i_u002e_flat_1[1u];
-                let _e153 = i_u002e_flat_1[1u];
-                let _e155 = local_6[1u];
-                if (((_e136 <= 0f) && ((_e139 < 0f) || (_e142 > _e144))) || (!(((_e125 > 0f) && ((u32(_e129) & 2u) != 0u))) && ((_e150 < 0f) || (_e153 > _e155)))) {
+            let _e118 = unnamed_1.flags;
+            let _e123 = unnamed.groundGrid[1u];
+            if (((_e118 & 256u) != 0u) && (_e123 > 0f)) {
+                let _e127 = unnamed.groundGrid;
+                let _e132 = unnamed.groundGrid[0u];
+                local_6 = ((_e127.yz - vec2<f32>(1f, 1f)) / vec2(_e132));
+                let _e137 = unnamed.fogGrid[0u];
+                let _e141 = unnamed.fogGrid[3u];
+                let _e148 = unnamed.groundGrid[3u];
+                let _e151 = i_u002e_flat_1[0u];
+                let _e154 = i_u002e_flat_1[0u];
+                let _e156 = local_6[0u];
+                let _e162 = i_u002e_flat_1[1u];
+                let _e165 = i_u002e_flat_1[1u];
+                let _e167 = local_6[1u];
+                if (((_e148 <= 0f) && ((_e151 < 0f) || (_e154 > _e156))) || (!(((_e137 > 0f) && ((u32(_e141) & 2u) != 0u))) && ((_e162 < 0f) || (_e165 > _e167)))) {
                     discard;
                 }
             }
-            let _e160 = normalize(_e99);
-            phi_1954_ = _e160;
-            if !(_e103) {
-                phi_1954_ = -(_e160);
+            let _e172 = normalize(_e111);
+            phi_2336_ = _e172;
+            if !(_e115) {
+                phi_2336_ = -(_e172);
             }
-            let _e164 = phi_1954_;
-            let _e166 = unnamed.lightDir;
-            let _e171 = unnamed_1.matAmbient;
-            let _e172 = _e171.xyz;
-            let _e174 = unnamed_1.matDiffuse;
-            let _e175 = _e174.xyz;
-            let _e177 = unnamed_1.matEmissive;
-            let _e181 = unnamed_1.matDiffuse[3u];
-            let _e183 = unnamed_1.flags;
-            let _e186 = ((_e183 >> bitcast<u32>(2i)) & 3u);
-            if (_e186 == 1u) {
-                phi_1961_ = _e181;
-                phi_1959_ = _e175;
-                phi_1957_ = _e172;
-                phi_1955_ = _e101.xyz;
+            let _e176 = phi_2336_;
+            let _e178 = unnamed_1.flags;
+            let _e180 = ((_e178 & 16384u) != 0u);
+            let _e182 = unnamed.unitLightDir;
+            let _e184 = unnamed.lightDir;
+            let _e191 = unnamed_1.matAmbient;
+            let _e192 = _e191.xyz;
+            let _e194 = unnamed_1.matDiffuse;
+            let _e195 = _e194.xyz;
+            let _e197 = unnamed_1.matEmissive;
+            let _e201 = unnamed_1.matDiffuse[3u];
+            let _e203 = unnamed_1.flags;
+            let _e206 = ((_e203 >> bitcast<u32>(2i)) & 3u);
+            if (_e206 == 1u) {
+                phi_2350_ = _e201;
+                phi_2341_ = _e195;
+                phi_2339_ = _e192;
+                phi_2337_ = _e113.xyz;
             } else {
-                phi_1962_ = _e181;
-                phi_1960_ = _e175;
-                phi_1958_ = _e172;
-                if (_e186 == 2u) {
-                    let _e192 = i_u002e_col_1[3u];
-                    phi_1962_ = (_e181 * _e192);
-                    phi_1960_ = _e101.xyz;
-                    phi_1958_ = _e101.xyz;
+                phi_2351_ = _e201;
+                phi_2342_ = _e195;
+                phi_2340_ = _e192;
+                if (_e206 == 2u) {
+                    let _e212 = i_u002e_col_1[3u];
+                    phi_2351_ = (_e201 * _e212);
+                    phi_2342_ = _e113.xyz;
+                    phi_2340_ = _e113.xyz;
                 }
-                let _e195 = phi_1962_;
-                let _e197 = phi_1960_;
-                let _e199 = phi_1958_;
-                phi_1961_ = _e195;
-                phi_1959_ = _e197;
-                phi_1957_ = _e199;
-                phi_1955_ = _e177.xyz;
+                let _e215 = phi_2351_;
+                let _e217 = phi_2342_;
+                let _e219 = phi_2340_;
+                phi_2350_ = _e215;
+                phi_2341_ = _e217;
+                phi_2339_ = _e219;
+                phi_2337_ = _e197.xyz;
             }
-            let _e202 = phi_1961_;
-            let _e204 = phi_1959_;
-            let _e206 = phi_1957_;
-            let _e208 = phi_1955_;
-            let _e210 = unnamed_1.flags;
-            let _e214 = unnamed.ambientLight;
-            let _e218 = unnamed.lightColor;
-            let _e224 = clamp(select(_e208, ((_e208 + (_e206 * _e214)) + ((_e204 * _e218) * clamp(dot(_e164, -(_e166)), 0f, 1f))), vec3(((_e210 & 16u) != 0u))), vec3<f32>(0f, 0f, 0f), vec3<f32>(1f, 1f, 1f));
-            local_7 = vec4<f32>(_e224.x, _e224.y, _e224.z, _e202);
+            let _e222 = phi_2350_;
+            let _e224 = phi_2341_;
+            let _e226 = phi_2339_;
+            let _e228 = phi_2337_;
             let _e230 = unnamed_1.flags;
-            if ((_e230 & 2048u) != 0u) {
-                let _e235 = unnamed_1.baseUv[0u];
-                let _e237 = unnamed_1.baseUv[1u];
-                let _e240 = vec3<f32>(_e100.x, _e100.y, 1f);
-                let _e245 = vec2<f32>(dot(_e235.xyz, _e240), dot(_e237.xyz, _e240));
-                let _e246 = dpdx(_e102);
-                let _e247 = dpdy(_e102);
-                let _e248 = dpdx(_e245);
-                local_8 = _e248;
-                let _e249 = dpdy(_e245);
-                local_9 = _e249;
-                let _e250 = cross(_e247, _e164);
-                let _e251 = cross(_e164, _e246);
-                let _e253 = local_8[0u];
-                let _e256 = local_9[0u];
-                let _e258 = ((_e250 * _e253) + (_e251 * _e256));
-                let _e260 = local_8[1u];
-                let _e263 = local_9[1u];
-                let _e265 = ((_e250 * _e260) + (_e251 * _e263));
-                let _e270 = inverseSqrt(max(max(dot(_e258, _e258), dot(_e265, _e265)), 0.00000000000000000001f));
-                let _e271 = textureSample(leaderNormals, baseSampler, _e245);
-                local_10 = ((_e271.xyz * 2f) - vec3<f32>(1f, 1f, 1f));
-                let _e277 = local_10[0u];
-                let _e281 = local_10[1u];
-                let _e285 = local_10[2u];
-                let _e288 = normalize(((((_e258 * _e270) * _e277) - ((_e265 * _e270) * _e281)) + (_e164 * _e285)));
-                let _e290 = unnamed.eyePos;
-                let _e292 = normalize((_e290 - _e102));
-                local_11 = _e292;
-                let _e294 = local_11[2u];
-                let _e300 = normalize(cross(_e292, select(vec3<f32>(0f, 1f, 0f), vec3<f32>(0f, 0f, 1f), vec3((abs(_e294) < 0.95f)))));
-                let _e301 = cross(_e300, _e292);
-                local_12 = array<vec3<f32>, 3>(normalize(((_e292 - (_e300 * 0.6f)) + (_e301 * 0.7f))), normalize((_e292 + (_e300 * 0.9f))), normalize(((_e301 * 0.8f) - _e292)));
-                let _e314 = textureSample(leaderSpecular, baseSampler, _e245);
-                let _e315 = _e314.xyz;
-                local_13 = _e315;
-                let _e317 = local_12[0i];
-                local_14 = array<vec3<f32>, 3>(vec3<f32>(0.95f, 0.92f, 0.86f), vec3<f32>(0.3f, 0.32f, 0.36f), vec3<f32>(0.45f, 0.45f, 0.5f));
-                let _e321 = local_14[0i];
-                let _e324 = local_12[0i];
-                let _e330 = local_13[0u];
-                local_15 = array<vec3<f32>, 3>(vec3<f32>(0.95f, 0.92f, 0.86f), vec3<f32>(0.3f, 0.32f, 0.36f), vec3<f32>(0.45f, 0.45f, 0.5f));
-                let _e335 = local_15[0i];
-                let _e339 = local_12[1i];
-                local_14 = array<vec3<f32>, 3>(vec3<f32>(0.95f, 0.92f, 0.86f), vec3<f32>(0.3f, 0.32f, 0.36f), vec3<f32>(0.45f, 0.45f, 0.5f));
-                let _e343 = local_14[1i];
-                let _e347 = local_12[1i];
-                let _e353 = local_13[0u];
-                local_15 = array<vec3<f32>, 3>(vec3<f32>(0.95f, 0.92f, 0.86f), vec3<f32>(0.3f, 0.32f, 0.36f), vec3<f32>(0.45f, 0.45f, 0.5f));
-                let _e358 = local_15[1i];
-                let _e363 = local_12[2i];
-                local_14 = array<vec3<f32>, 3>(vec3<f32>(0.95f, 0.92f, 0.86f), vec3<f32>(0.3f, 0.32f, 0.36f), vec3<f32>(0.45f, 0.45f, 0.5f));
-                let _e367 = local_14[2i];
-                let _e371 = local_12[2i];
-                let _e377 = local_13[0u];
-                local_15 = array<vec3<f32>, 3>(vec3<f32>(0.95f, 0.92f, 0.86f), vec3<f32>(0.3f, 0.32f, 0.36f), vec3<f32>(0.45f, 0.45f, 0.5f));
-                let _e382 = local_15[2i];
-                let _e392 = textureSample(leaderEnv, baseSampler, ((vec2<f32>(dot(_e288, _e300), -(dot(_e288, _e301))) * 0.5f) + vec2<f32>(0.5f, 0.5f)));
-                let _e394 = textureSample(leaderEnvMask, baseSampler, _e245);
-                let _e398 = unnamed_1.flags;
-                let _e401 = textureSample(baseMap, baseSampler, _e245);
-                local_16 = select(vec4<f32>(1f, 1f, 1f, 1f), _e401, vec4(((_e398 & 1u) != 0u)));
-                let _e405 = unnamed_1.flags;
-                if ((_e405 & 32u) != 0u) {
-                    let _e410 = unnamed_1.decalUv[0u];
-                    let _e412 = unnamed_1.decalUv[1u];
-                    let _e415 = vec3<f32>(_e100.x, _e100.y, 1f);
-                    let _e421 = textureSample(decalMap, decalSampler, vec2<f32>(dot(_e410.xyz, _e415), dot(_e412.xyz, _e415)));
-                    local_17 = _e421;
-                    let _e422 = local_16;
-                    let _e426 = local_17[3u];
-                    let _e428 = mix(_e422.xyz, _e421.xyz, vec3(_e426));
-                    local_16[0u] = _e428.x;
-                    local_16[1u] = _e428.y;
-                    local_16[2u] = _e428.z;
+            let _e234 = unnamed.unitAmbientLight;
+            let _e236 = unnamed.ambientLight;
+            let _e242 = unnamed.unitLightColor;
+            let _e244 = unnamed.lightColor;
+            let _e253 = unnamed_1.flags;
+            let _e257 = unnamed_1.flags;
+            phi_2348_ = select(_e228, ((_e228 + (_e226 * select(_e236, _e234, vec3(_e180)))) + ((_e224 * select(_e244, _e242, vec3(_e180))) * clamp(dot(_e176, -(select(_e184, _e182, vec3(_e180)))), 0f, 1f))), vec3(((_e230 & 16u) != 0u)));
+            if (((_e253 & 32768u) != 0u) && ((_e257 & 16u) != 0u)) {
+                let _e261 = normalize(_e111);
+                let _e265 = unnamed_2.fixedLightPos[0i][3u];
+                phi_2378_ = vec3<f32>(0f, 0f, 0f);
+                if (_e265 > 0f) {
+                    let _e269 = unnamed_2.fixedLightPos[0i];
+                    let _e277 = unnamed_2.fixedLightColor[0i];
+                    phi_2378_ = (_e277.xyz * clamp(dot(_e261, normalize((_e269.xyz - _e114))), 0f, 1f));
                 }
-                let _e440 = unnamed.ambientLight;
-                let _e443 = local_16;
-                let _e446 = (((_e315 * clamp(((((_e335 * pow(clamp(dot(_e288, normalize((_e324 + _e292))), 0f, 1f), max((_e330 * 90f), 1f))) * 0.7f) + ((_e358 * pow(clamp(dot(_e288, normalize((_e347 + _e292))), 0f, 1f), max((_e353 * 90f), 1f))) * 0.7f)) + ((_e382 * pow(clamp(dot(_e288, normalize((_e371 + _e292))), 0f, 1f), max((_e377 * 90f), 1f))) * 0.7f)), vec3<f32>(0f, 0f, 0f), vec3<f32>(1f, 1f, 1f))) + (_e392.xyz * _e394.xyz)) + ((clamp((((_e321 * clamp(dot(_e288, _e317), 0f, 1f)) + (_e343 * clamp(dot(_e288, _e339), 0f, 1f))) + (_e367 * clamp(dot(_e288, _e363), 0f, 1f))), vec3<f32>(0f, 0f, 0f), vec3<f32>(1f, 1f, 1f)) + (_e440 * 0.8f)) * _e443.xyz));
-                let _e448 = local_16[3u];
-                local_18 = vec4<f32>(_e446.x, _e446.y, _e446.z, (_e448 * _e202));
-                let _e455 = unnamed_1.flags;
-                let _e459 = local_18[3u];
-                let _e461 = round((_e459 * 255f));
-                let _e463 = unnamed_1.alphaFunc;
-                let _e465 = unnamed_1.alphaRef;
-                switch bitcast<i32>(_e463) {
+                let _e281 = phi_2378_;
+                let _e285 = unnamed_2.fixedLightPos[1i][3u];
+                phi_2683_ = _e281;
+                if (_e285 > 0f) {
+                    let _e289 = unnamed_2.fixedLightPos[1i];
+                    let _e297 = unnamed_2.fixedLightColor[1i];
+                    phi_2683_ = (_e281 + (_e297.xyz * clamp(dot(_e261, normalize((_e289.xyz - _e114))), 0f, 1f)));
+                }
+                let _e302 = phi_2683_;
+                let _e306 = unnamed_2.fixedLightPos[2i][3u];
+                phi_2709_ = _e302;
+                if (_e306 > 0f) {
+                    let _e310 = unnamed_2.fixedLightPos[2i];
+                    let _e318 = unnamed_2.fixedLightColor[2i];
+                    phi_2709_ = (_e302 + (_e318.xyz * clamp(dot(_e261, normalize((_e310.xyz - _e114))), 0f, 1f)));
+                }
+                let _e323 = phi_2709_;
+                let _e327 = unnamed_2.fixedLightPos[3i][3u];
+                phi_2735_ = _e323;
+                if (_e327 > 0f) {
+                    let _e331 = unnamed_2.fixedLightPos[3i];
+                    let _e339 = unnamed_2.fixedLightColor[3i];
+                    phi_2735_ = (_e323 + (_e339.xyz * clamp(dot(_e261, normalize((_e331.xyz - _e114))), 0f, 1f)));
+                }
+                let _e344 = phi_2735_;
+                let _e348 = unnamed_2.fixedLightPos[4i][3u];
+                phi_2761_ = _e344;
+                if (_e348 > 0f) {
+                    let _e352 = unnamed_2.fixedLightPos[4i];
+                    let _e360 = unnamed_2.fixedLightColor[4i];
+                    phi_2761_ = (_e344 + (_e360.xyz * clamp(dot(_e261, normalize((_e352.xyz - _e114))), 0f, 1f)));
+                }
+                let _e365 = phi_2761_;
+                let _e369 = unnamed_2.fixedLightPos[5i][3u];
+                phi_2787_ = _e365;
+                if (_e369 > 0f) {
+                    let _e373 = unnamed_2.fixedLightPos[5i];
+                    let _e381 = unnamed_2.fixedLightColor[5i];
+                    phi_2787_ = (_e365 + (_e381.xyz * clamp(dot(_e261, normalize((_e373.xyz - _e114))), 0f, 1f)));
+                }
+                let _e386 = phi_2787_;
+                let _e390 = unnamed_2.fixedLightPos[6i][3u];
+                phi_2813_ = _e386;
+                if (_e390 > 0f) {
+                    let _e394 = unnamed_2.fixedLightPos[6i];
+                    let _e402 = unnamed_2.fixedLightColor[6i];
+                    phi_2813_ = (_e386 + (_e402.xyz * clamp(dot(_e261, normalize((_e394.xyz - _e114))), 0f, 1f)));
+                }
+                let _e407 = phi_2813_;
+                let _e411 = unnamed_2.fixedLightPos[7i][3u];
+                phi_2839_ = _e407;
+                if (_e411 > 0f) {
+                    let _e415 = unnamed_2.fixedLightPos[7i];
+                    let _e423 = unnamed_2.fixedLightColor[7i];
+                    phi_2839_ = (_e407 + (_e423.xyz * clamp(dot(_e261, normalize((_e415.xyz - _e114))), 0f, 1f)));
+                }
+                let _e428 = phi_2839_;
+                let _e430 = unnamed_2.fixedAmbient;
+                phi_2348_ = ((_e228 + (_e226 * _e430.xyz)) + (_e224 * _e428));
+            }
+            let _e437 = phi_2348_;
+            let _e438 = clamp(_e437, vec3<f32>(0f, 0f, 0f), vec3<f32>(1f, 1f, 1f));
+            local_7 = vec4<f32>(_e438.x, _e438.y, _e438.z, _e222);
+            let _e444 = unnamed_1.flags;
+            if ((_e444 & 2048u) != 0u) {
+                let _e449 = unnamed_1.baseUv[0u];
+                let _e451 = unnamed_1.baseUv[1u];
+                let _e454 = vec3<f32>(_e112.x, _e112.y, 1f);
+                let _e459 = vec2<f32>(dot(_e449.xyz, _e454), dot(_e451.xyz, _e454));
+                let _e460 = dpdx(_e114);
+                let _e461 = dpdy(_e114);
+                let _e462 = dpdx(_e459);
+                local_8 = _e462;
+                let _e463 = dpdy(_e459);
+                local_9 = _e463;
+                let _e464 = cross(_e461, _e176);
+                let _e465 = cross(_e176, _e460);
+                let _e467 = local_8[0u];
+                let _e470 = local_9[0u];
+                let _e472 = ((_e464 * _e467) + (_e465 * _e470));
+                let _e474 = local_8[1u];
+                let _e477 = local_9[1u];
+                let _e479 = ((_e464 * _e474) + (_e465 * _e477));
+                let _e484 = inverseSqrt(max(max(dot(_e472, _e472), dot(_e479, _e479)), 0.00000000000000000001f));
+                let _e485 = textureSample(leaderNormals, baseSampler, _e459);
+                local_10 = ((_e485.xyz * 2f) - vec3<f32>(1f, 1f, 1f));
+                let _e491 = local_10[0u];
+                let _e495 = local_10[1u];
+                let _e499 = local_10[2u];
+                let _e502 = normalize(((((_e472 * _e484) * _e491) - ((_e479 * _e484) * _e495)) + (_e176 * _e499)));
+                let _e504 = unnamed.eyePos;
+                let _e506 = normalize((_e504 - _e114));
+                local_11 = _e506;
+                let _e508 = local_11[2u];
+                let _e514 = normalize(cross(_e506, select(vec3<f32>(0f, 1f, 0f), vec3<f32>(0f, 0f, 1f), vec3((abs(_e508) < 0.95f)))));
+                let _e515 = cross(_e514, _e506);
+                local_12 = array<vec3<f32>, 3>(normalize(((_e506 - (_e514 * 0.6f)) + (_e515 * 0.7f))), normalize((_e506 + (_e514 * 0.9f))), normalize(((_e515 * 0.8f) - _e506)));
+                let _e528 = textureSample(leaderSpecular, baseSampler, _e459);
+                let _e529 = _e528.xyz;
+                local_13 = _e529;
+                let _e531 = local_12[0i];
+                local_14 = array<vec3<f32>, 3>(vec3<f32>(0.95f, 0.92f, 0.86f), vec3<f32>(0.3f, 0.32f, 0.36f), vec3<f32>(0.45f, 0.45f, 0.5f));
+                let _e535 = local_14[0i];
+                let _e538 = local_12[0i];
+                let _e544 = local_13[0u];
+                local_15 = array<vec3<f32>, 3>(vec3<f32>(0.95f, 0.92f, 0.86f), vec3<f32>(0.3f, 0.32f, 0.36f), vec3<f32>(0.45f, 0.45f, 0.5f));
+                let _e549 = local_15[0i];
+                let _e553 = local_12[1i];
+                local_14 = array<vec3<f32>, 3>(vec3<f32>(0.95f, 0.92f, 0.86f), vec3<f32>(0.3f, 0.32f, 0.36f), vec3<f32>(0.45f, 0.45f, 0.5f));
+                let _e557 = local_14[1i];
+                let _e561 = local_12[1i];
+                let _e567 = local_13[0u];
+                local_15 = array<vec3<f32>, 3>(vec3<f32>(0.95f, 0.92f, 0.86f), vec3<f32>(0.3f, 0.32f, 0.36f), vec3<f32>(0.45f, 0.45f, 0.5f));
+                let _e572 = local_15[1i];
+                let _e577 = local_12[2i];
+                local_14 = array<vec3<f32>, 3>(vec3<f32>(0.95f, 0.92f, 0.86f), vec3<f32>(0.3f, 0.32f, 0.36f), vec3<f32>(0.45f, 0.45f, 0.5f));
+                let _e581 = local_14[2i];
+                let _e585 = local_12[2i];
+                let _e591 = local_13[0u];
+                local_15 = array<vec3<f32>, 3>(vec3<f32>(0.95f, 0.92f, 0.86f), vec3<f32>(0.3f, 0.32f, 0.36f), vec3<f32>(0.45f, 0.45f, 0.5f));
+                let _e596 = local_15[2i];
+                let _e606 = textureSample(leaderEnv, baseSampler, ((vec2<f32>(dot(_e502, _e514), -(dot(_e502, _e515))) * 0.5f) + vec2<f32>(0.5f, 0.5f)));
+                let _e608 = textureSample(leaderEnvMask, baseSampler, _e459);
+                let _e612 = unnamed_1.flags;
+                let _e615 = textureSample(baseMap, baseSampler, _e459);
+                local_16 = select(vec4<f32>(1f, 1f, 1f, 1f), _e615, vec4(((_e612 & 1u) != 0u)));
+                let _e619 = unnamed_1.flags;
+                if ((_e619 & 32u) != 0u) {
+                    let _e624 = unnamed_1.decalUv[0u];
+                    let _e626 = unnamed_1.decalUv[1u];
+                    let _e629 = vec3<f32>(_e112.x, _e112.y, 1f);
+                    let _e635 = textureSample(decalMap, decalSampler, vec2<f32>(dot(_e624.xyz, _e629), dot(_e626.xyz, _e629)));
+                    local_17 = _e635;
+                    let _e636 = local_16;
+                    let _e640 = local_17[3u];
+                    let _e642 = mix(_e636.xyz, _e635.xyz, vec3(_e640));
+                    local_16[0u] = _e642.x;
+                    local_16[1u] = _e642.y;
+                    local_16[2u] = _e642.z;
+                }
+                let _e654 = unnamed.ambientLight;
+                let _e657 = local_16;
+                let _e660 = (((_e529 * clamp(((((_e549 * pow(clamp(dot(_e502, normalize((_e538 + _e506))), 0f, 1f), max((_e544 * 90f), 1f))) * 0.7f) + ((_e572 * pow(clamp(dot(_e502, normalize((_e561 + _e506))), 0f, 1f), max((_e567 * 90f), 1f))) * 0.7f)) + ((_e596 * pow(clamp(dot(_e502, normalize((_e585 + _e506))), 0f, 1f), max((_e591 * 90f), 1f))) * 0.7f)), vec3<f32>(0f, 0f, 0f), vec3<f32>(1f, 1f, 1f))) + (_e606.xyz * _e608.xyz)) + ((clamp((((_e535 * clamp(dot(_e502, _e531), 0f, 1f)) + (_e557 * clamp(dot(_e502, _e553), 0f, 1f))) + (_e581 * clamp(dot(_e502, _e577), 0f, 1f))), vec3<f32>(0f, 0f, 0f), vec3<f32>(1f, 1f, 1f)) + (_e654 * 0.8f)) * _e657.xyz));
+                let _e662 = local_16[3u];
+                local_18 = vec4<f32>(_e660.x, _e660.y, _e660.z, (_e662 * _e222));
+                let _e669 = unnamed_1.flags;
+                let _e673 = local_18[3u];
+                let _e675 = round((_e673 * 255f));
+                let _e677 = unnamed_1.alphaFunc;
+                let _e679 = unnamed_1.alphaRef;
+                switch bitcast<i32>(_e677) {
                     case 0: {
-                        phi_1979_ = true;
+                        phi_2372_ = true;
                         break;
                     }
                     case 1: {
-                        phi_1979_ = (_e461 < _e465);
+                        phi_2372_ = (_e675 < _e679);
                         break;
                     }
                     case 2: {
-                        phi_1979_ = (_e461 == _e465);
+                        phi_2372_ = (_e675 == _e679);
                         break;
                     }
                     case 3: {
-                        phi_1979_ = (_e461 <= _e465);
+                        phi_2372_ = (_e675 <= _e679);
                         break;
                     }
                     case 4: {
-                        phi_1979_ = (_e461 > _e465);
+                        phi_2372_ = (_e675 > _e679);
                         break;
                     }
                     case 5: {
-                        phi_1979_ = (_e461 != _e465);
+                        phi_2372_ = (_e675 != _e679);
                         break;
                     }
                     case 6: {
-                        phi_1979_ = (_e461 >= _e465);
+                        phi_2372_ = (_e675 >= _e679);
                         break;
                     }
                     default: {
-                        phi_1979_ = false;
+                        phi_2372_ = false;
                         break;
                     }
                 }
-                let _e474 = phi_1979_;
-                if (((_e455 & 2u) != 0u) && !(_e474)) {
+                let _e688 = phi_2372_;
+                if (((_e669 & 2u) != 0u) && !(_e688)) {
                     discard;
                 }
-                let _e478 = unnamed_1.flags;
-                if ((_e478 & 1024u) != 0u) {
+                let _e692 = unnamed_1.flags;
+                if ((_e692 & 1024u) != 0u) {
                     local_18[3u] = 1f;
                 }
-                let _e482 = local_18;
-                phi_1980_ = _e482;
+                let _e696 = local_18;
+                phi_2373_ = _e696;
                 break;
             }
-            let _e484 = unnamed_1.flags;
-            if ((_e484 & 512u) != 0u) {
-                local_7 = _e101;
+            let _e698 = unnamed_1.flags;
+            if ((_e698 & 512u) != 0u) {
+                local_7 = _e113;
             }
             local_19 = vec4<f32>(1f, 1f, 1f, 1f);
-            let _e488 = unnamed_1.flags;
-            if ((_e488 & 64u) != 0u) {
-                let _e510 = unnamed_1.teamColor;
-                local_19 = _e510;
+            let _e702 = unnamed_1.flags;
+            if ((_e702 & 64u) != 0u) {
+                let _e724 = unnamed_1.teamColor;
+                local_19 = _e724;
             } else {
-                let _e492 = unnamed_1.flags;
-                if ((_e492 & 1u) != 0u) {
-                    let _e497 = unnamed_1.baseUv[0u];
-                    let _e499 = unnamed_1.baseUv[1u];
-                    let _e502 = vec3<f32>(_e100.x, _e100.y, 1f);
-                    let _e508 = textureSample(baseMap, baseSampler, vec2<f32>(dot(_e497.xyz, _e502), dot(_e499.xyz, _e502)));
-                    local_19 = _e508;
+                let _e706 = unnamed_1.flags;
+                if ((_e706 & 1u) != 0u) {
+                    let _e711 = unnamed_1.baseUv[0u];
+                    let _e713 = unnamed_1.baseUv[1u];
+                    let _e716 = vec3<f32>(_e112.x, _e112.y, 1f);
+                    let _e722 = textureSample(baseMap, baseSampler, vec2<f32>(dot(_e711.xyz, _e716), dot(_e713.xyz, _e716)));
+                    local_19 = _e722;
                 }
             }
-            let _e512 = unnamed_1.flags;
-            if ((_e512 & 32u) != 0u) {
-                let _e517 = unnamed_1.decalUv[0u];
-                let _e519 = unnamed_1.decalUv[1u];
-                let _e522 = vec3<f32>(_e100.x, _e100.y, 1f);
-                let _e528 = textureSample(decalMap, decalSampler, vec2<f32>(dot(_e517.xyz, _e522), dot(_e519.xyz, _e522)));
-                local_20 = _e528;
-                let _e529 = local_19;
-                let _e533 = local_20[3u];
-                let _e535 = mix(_e529.xyz, _e528.xyz, vec3(_e533));
-                local_19[0u] = _e535.x;
-                local_19[1u] = _e535.y;
-                local_19[2u] = _e535.z;
+            let _e726 = unnamed_1.flags;
+            if ((_e726 & 32u) != 0u) {
+                let _e731 = unnamed_1.decalUv[0u];
+                let _e733 = unnamed_1.decalUv[1u];
+                let _e736 = vec3<f32>(_e112.x, _e112.y, 1f);
+                let _e742 = textureSample(decalMap, decalSampler, vec2<f32>(dot(_e731.xyz, _e736), dot(_e733.xyz, _e736)));
+                local_20 = _e742;
+                let _e744 = unnamed_1.flags;
+                let _e747 = local_19;
+                let _e754 = local_20[3u];
+                let _e758 = select(mix(_e747.xyz, _e742.xyz, vec3(_e754)), (_e747.xyz * _e742.xyz), vec3(((_e744 & 4096u) != 0u)));
+                local_19[0u] = _e758.x;
+                local_19[1u] = _e758.y;
+                local_19[2u] = _e758.z;
             }
-            let _e542 = local_19;
-            let _e543 = local_7;
-            local_7 = (_e543 * _e542);
-            let _e546 = unnamed_1.flags;
-            let _e550 = local_7[3u];
-            let _e552 = round((_e550 * 255f));
-            let _e554 = unnamed_1.alphaFunc;
-            let _e556 = unnamed_1.alphaRef;
-            switch bitcast<i32>(_e554) {
+            let _e765 = local_19;
+            let _e766 = local_7;
+            local_7 = (_e766 * _e765);
+            let _e769 = unnamed_1.flags;
+            if ((_e769 & 2097152u) != 0u) {
+                let _e774 = unnamed_1.baseUv[0u];
+                let _e776 = unnamed_1.baseUv[1u];
+                let _e779 = vec3<f32>(_e112.x, _e112.y, 1f);
+                let _e785 = textureSample(leaderEnv, baseSampler, vec2<f32>(dot(_e774.xyz, _e779), dot(_e776.xyz, _e779)));
+                let _e787 = local_7;
+                let _e789 = (_e787.xyz + _e785.xyz);
+                local_7[0u] = _e789.x;
+                local_7[1u] = _e789.y;
+                local_7[2u] = _e789.z;
+            }
+            let _e797 = unnamed_1.flags;
+            let _e801 = local_7[3u];
+            let _e803 = round((_e801 * 255f));
+            let _e805 = unnamed_1.alphaFunc;
+            let _e807 = unnamed_1.alphaRef;
+            switch bitcast<i32>(_e805) {
                 case 0: {
-                    phi_1965_ = true;
+                    phi_2355_ = true;
                     break;
                 }
                 case 1: {
-                    phi_1965_ = (_e552 < _e556);
+                    phi_2355_ = (_e803 < _e807);
                     break;
                 }
                 case 2: {
-                    phi_1965_ = (_e552 == _e556);
+                    phi_2355_ = (_e803 == _e807);
                     break;
                 }
                 case 3: {
-                    phi_1965_ = (_e552 <= _e556);
+                    phi_2355_ = (_e803 <= _e807);
                     break;
                 }
                 case 4: {
-                    phi_1965_ = (_e552 > _e556);
+                    phi_2355_ = (_e803 > _e807);
                     break;
                 }
                 case 5: {
-                    phi_1965_ = (_e552 != _e556);
+                    phi_2355_ = (_e803 != _e807);
                     break;
                 }
                 case 6: {
-                    phi_1965_ = (_e552 >= _e556);
+                    phi_2355_ = (_e803 >= _e807);
                     break;
                 }
                 default: {
-                    phi_1965_ = false;
+                    phi_2355_ = false;
                     break;
                 }
             }
-            let _e565 = phi_1965_;
-            if (((_e546 & 2u) != 0u) && !(_e565)) {
+            let _e816 = phi_2355_;
+            if (((_e797 & 2u) != 0u) && !(_e816)) {
                 discard;
             }
             switch bitcast<i32>(0u) {
                 default: {
-                    let _e572 = unnamed.fogGrid[0u];
-                    if (_e572 <= 0f) {
-                        phi_1967_ = 1f;
+                    let _e823 = unnamed.fogGrid[0u];
+                    if (_e823 <= 0f) {
+                        phi_2357_ = 1f;
                         break;
                     }
-                    let _e575 = unnamed.fogGrid;
-                    let _e577 = vec2<i32>(_e575.yz);
-                    local = _e577;
-                    let _e580 = unnamed.fogGrid[3u];
-                    let _e581 = u32(_e580);
-                    let _e584 = unnamed.fogGrid[0u];
-                    let _e587 = ((_e102.xy / vec2(_e584)) - vec2<f32>(0.5f, 0.5f));
-                    let _e589 = vec2<i32>(floor(_e587));
-                    local_1 = smoothstep(vec2<f32>(0f, 0f), vec2<f32>(1f, 1f), (_e587 - vec2<f32>(_e589)));
-                    local_2 = _e589;
-                    local_3 = (_e589 - vec2<i32>((vec2<f32>(_e577) * floor(((vec2<f32>(_e589) + vec2<f32>(0.5f, 0.5f)) / vec2<f32>(_e577))))));
-                    let _e605 = local_3[0u];
-                    let _e607 = local_2[0u];
-                    let _e609 = local[0u];
-                    local_2[0u] = select(clamp(_e607, 0i, (_e609 - 1i)), _e605, ((_e581 & 1u) != 0u));
-                    let _e617 = local_3[1u];
-                    let _e619 = local_2[1u];
-                    let _e621 = local[1u];
-                    local_2[1u] = select(clamp(_e619, 0i, (_e621 - 1i)), _e617, ((_e581 & 2u) != 0u));
-                    let _e626 = local_2;
-                    let _e631 = textureLoad(fogPlots, vec3<i32>(_e626.x, _e626.y, 0i).xy, 0i);
-                    let _e635 = u32(round((_e631.w * 65535f)));
-                    local_4[0i] = vec2<f32>(f32(select(0i, 1i, ((_e635 & 4u) != 0u))), f32(select(0i, 1i, ((_e635 & 8u) != 0u))));
-                    let _e646 = (_e589 + vec2<i32>(1i, 0i));
-                    local_2 = _e646;
-                    local_3 = (_e646 - vec2<i32>((vec2<f32>(_e577) * floor(((vec2<f32>(_e646) + vec2<f32>(0.5f, 0.5f)) / vec2<f32>(_e577))))));
-                    let _e659 = local_3[0u];
-                    let _e661 = local_2[0u];
-                    let _e663 = local[0u];
-                    local_2[0u] = select(clamp(_e661, 0i, (_e663 - 1i)), _e659, ((_e581 & 1u) != 0u));
-                    let _e671 = local_3[1u];
-                    let _e673 = local_2[1u];
-                    let _e675 = local[1u];
-                    local_2[1u] = select(clamp(_e673, 0i, (_e675 - 1i)), _e671, ((_e581 & 2u) != 0u));
-                    let _e680 = local_2;
-                    let _e685 = textureLoad(fogPlots, vec3<i32>(_e680.x, _e680.y, 0i).xy, 0i);
-                    let _e689 = u32(round((_e685.w * 65535f)));
-                    local_4[1i] = vec2<f32>(f32(select(0i, 1i, ((_e689 & 4u) != 0u))), f32(select(0i, 1i, ((_e689 & 8u) != 0u))));
-                    let _e700 = (_e589 + vec2<i32>(0i, 1i));
-                    local_2 = _e700;
-                    local_3 = (_e700 - vec2<i32>((vec2<f32>(_e577) * floor(((vec2<f32>(_e700) + vec2<f32>(0.5f, 0.5f)) / vec2<f32>(_e577))))));
-                    let _e713 = local_3[0u];
-                    let _e715 = local_2[0u];
-                    let _e717 = local[0u];
-                    local_2[0u] = select(clamp(_e715, 0i, (_e717 - 1i)), _e713, ((_e581 & 1u) != 0u));
-                    let _e725 = local_3[1u];
-                    let _e727 = local_2[1u];
-                    let _e729 = local[1u];
-                    local_2[1u] = select(clamp(_e727, 0i, (_e729 - 1i)), _e725, ((_e581 & 2u) != 0u));
-                    let _e734 = local_2;
-                    let _e739 = textureLoad(fogPlots, vec3<i32>(_e734.x, _e734.y, 0i).xy, 0i);
-                    let _e743 = u32(round((_e739.w * 65535f)));
-                    local_4[2i] = vec2<f32>(f32(select(0i, 1i, ((_e743 & 4u) != 0u))), f32(select(0i, 1i, ((_e743 & 8u) != 0u))));
-                    let _e754 = (_e589 + vec2<i32>(1i, 1i));
-                    local_2 = _e754;
-                    local_3 = (_e754 - vec2<i32>((vec2<f32>(_e577) * floor(((vec2<f32>(_e754) + vec2<f32>(0.5f, 0.5f)) / vec2<f32>(_e577))))));
-                    let _e767 = local_3[0u];
-                    let _e769 = local_2[0u];
-                    let _e771 = local[0u];
-                    local_2[0u] = select(clamp(_e769, 0i, (_e771 - 1i)), _e767, ((_e581 & 1u) != 0u));
-                    let _e779 = local_3[1u];
-                    let _e781 = local_2[1u];
-                    let _e783 = local[1u];
-                    local_2[1u] = select(clamp(_e781, 0i, (_e783 - 1i)), _e779, ((_e581 & 2u) != 0u));
-                    let _e788 = local_2;
-                    let _e793 = textureLoad(fogPlots, vec3<i32>(_e788.x, _e788.y, 0i).xy, 0i);
-                    let _e797 = u32(round((_e793.w * 65535f)));
-                    local_4[3i] = vec2<f32>(f32(select(0i, 1i, ((_e797 & 4u) != 0u))), f32(select(0i, 1i, ((_e797 & 8u) != 0u))));
-                    let _e809 = local_4[0i];
-                    let _e811 = local_4[1i];
-                    let _e813 = local_1[0u];
-                    let _e817 = local_4[2i];
-                    let _e819 = local_4[3i];
-                    let _e821 = local_1[0u];
-                    let _e825 = local_1[1u];
-                    local_5 = mix(mix(_e809, _e811, vec2(_e813)), mix(_e817, _e819, vec2(_e821)), vec2(_e825));
-                    let _e829 = local_5[0u];
-                    let _e831 = local_5[1u];
-                    phi_1967_ = (_e829 * mix(0.55f, 1f, _e831));
+                    let _e826 = unnamed.fogGrid;
+                    let _e828 = vec2<i32>(_e826.yz);
+                    local = _e828;
+                    let _e831 = unnamed.fogGrid[3u];
+                    let _e832 = u32(_e831);
+                    let _e835 = unnamed.fogGrid[0u];
+                    let _e838 = ((_e114.xy / vec2(_e835)) - vec2<f32>(0.5f, 0.5f));
+                    let _e840 = vec2<i32>(floor(_e838));
+                    local_1 = smoothstep(vec2<f32>(0f, 0f), vec2<f32>(1f, 1f), (_e838 - vec2<f32>(_e840)));
+                    local_2 = _e840;
+                    local_3 = (_e840 - vec2<i32>((vec2<f32>(_e828) * floor(((vec2<f32>(_e840) + vec2<f32>(0.5f, 0.5f)) / vec2<f32>(_e828))))));
+                    let _e856 = local_3[0u];
+                    let _e858 = local_2[0u];
+                    let _e860 = local[0u];
+                    local_2[0u] = select(clamp(_e858, 0i, (_e860 - 1i)), _e856, ((_e832 & 1u) != 0u));
+                    let _e868 = local_3[1u];
+                    let _e870 = local_2[1u];
+                    let _e872 = local[1u];
+                    local_2[1u] = select(clamp(_e870, 0i, (_e872 - 1i)), _e868, ((_e832 & 2u) != 0u));
+                    let _e877 = local_2;
+                    let _e882 = textureLoad(fogPlots, vec3<i32>(_e877.x, _e877.y, 0i).xy, 0i);
+                    let _e886 = u32(round((_e882.w * 65535f)));
+                    local_4[0i] = vec2<f32>(f32(select(0i, 1i, ((_e886 & 4u) != 0u))), f32(select(0i, 1i, ((_e886 & 8u) != 0u))));
+                    let _e897 = (_e840 + vec2<i32>(1i, 0i));
+                    local_2 = _e897;
+                    local_3 = (_e897 - vec2<i32>((vec2<f32>(_e828) * floor(((vec2<f32>(_e897) + vec2<f32>(0.5f, 0.5f)) / vec2<f32>(_e828))))));
+                    let _e910 = local_3[0u];
+                    let _e912 = local_2[0u];
+                    let _e914 = local[0u];
+                    local_2[0u] = select(clamp(_e912, 0i, (_e914 - 1i)), _e910, ((_e832 & 1u) != 0u));
+                    let _e922 = local_3[1u];
+                    let _e924 = local_2[1u];
+                    let _e926 = local[1u];
+                    local_2[1u] = select(clamp(_e924, 0i, (_e926 - 1i)), _e922, ((_e832 & 2u) != 0u));
+                    let _e931 = local_2;
+                    let _e936 = textureLoad(fogPlots, vec3<i32>(_e931.x, _e931.y, 0i).xy, 0i);
+                    let _e940 = u32(round((_e936.w * 65535f)));
+                    local_4[1i] = vec2<f32>(f32(select(0i, 1i, ((_e940 & 4u) != 0u))), f32(select(0i, 1i, ((_e940 & 8u) != 0u))));
+                    let _e951 = (_e840 + vec2<i32>(0i, 1i));
+                    local_2 = _e951;
+                    local_3 = (_e951 - vec2<i32>((vec2<f32>(_e828) * floor(((vec2<f32>(_e951) + vec2<f32>(0.5f, 0.5f)) / vec2<f32>(_e828))))));
+                    let _e964 = local_3[0u];
+                    let _e966 = local_2[0u];
+                    let _e968 = local[0u];
+                    local_2[0u] = select(clamp(_e966, 0i, (_e968 - 1i)), _e964, ((_e832 & 1u) != 0u));
+                    let _e976 = local_3[1u];
+                    let _e978 = local_2[1u];
+                    let _e980 = local[1u];
+                    local_2[1u] = select(clamp(_e978, 0i, (_e980 - 1i)), _e976, ((_e832 & 2u) != 0u));
+                    let _e985 = local_2;
+                    let _e990 = textureLoad(fogPlots, vec3<i32>(_e985.x, _e985.y, 0i).xy, 0i);
+                    let _e994 = u32(round((_e990.w * 65535f)));
+                    local_4[2i] = vec2<f32>(f32(select(0i, 1i, ((_e994 & 4u) != 0u))), f32(select(0i, 1i, ((_e994 & 8u) != 0u))));
+                    let _e1005 = (_e840 + vec2<i32>(1i, 1i));
+                    local_2 = _e1005;
+                    local_3 = (_e1005 - vec2<i32>((vec2<f32>(_e828) * floor(((vec2<f32>(_e1005) + vec2<f32>(0.5f, 0.5f)) / vec2<f32>(_e828))))));
+                    let _e1018 = local_3[0u];
+                    let _e1020 = local_2[0u];
+                    let _e1022 = local[0u];
+                    local_2[0u] = select(clamp(_e1020, 0i, (_e1022 - 1i)), _e1018, ((_e832 & 1u) != 0u));
+                    let _e1030 = local_3[1u];
+                    let _e1032 = local_2[1u];
+                    let _e1034 = local[1u];
+                    local_2[1u] = select(clamp(_e1032, 0i, (_e1034 - 1i)), _e1030, ((_e832 & 2u) != 0u));
+                    let _e1039 = local_2;
+                    let _e1044 = textureLoad(fogPlots, vec3<i32>(_e1039.x, _e1039.y, 0i).xy, 0i);
+                    let _e1048 = u32(round((_e1044.w * 65535f)));
+                    local_4[3i] = vec2<f32>(f32(select(0i, 1i, ((_e1048 & 4u) != 0u))), f32(select(0i, 1i, ((_e1048 & 8u) != 0u))));
+                    let _e1060 = local_4[0i];
+                    let _e1062 = local_4[1i];
+                    let _e1064 = local_1[0u];
+                    let _e1068 = local_4[2i];
+                    let _e1070 = local_4[3i];
+                    let _e1072 = local_1[0u];
+                    let _e1076 = local_1[1u];
+                    local_5 = mix(mix(_e1060, _e1062, vec2(_e1064)), mix(_e1068, _e1070, vec2(_e1072)), vec2(_e1076));
+                    let _e1080 = local_5[0u];
+                    let _e1082 = local_5[1u];
+                    phi_2357_ = (_e1080 * mix(0.55f, 1f, _e1082));
                     break;
                 }
             }
-            let _e835 = phi_1967_;
-            let _e836 = local_7;
-            let _e838 = (_e836.xyz * _e835);
-            local_7[0u] = _e838.x;
-            local_7[1u] = _e838.y;
-            local_7[2u] = _e838.z;
-            let _e846 = unnamed_1.flags;
-            if ((_e846 & 1024u) != 0u) {
+            let _e1086 = phi_2357_;
+            switch bitcast<i32>(0u) {
+                default: {
+                    let _e1089 = unnamed.fogDistance;
+                    if (_e1089 <= 0f) {
+                        phi_2358_ = 1f;
+                        break;
+                    }
+                    let _e1092 = unnamed.eyePos;
+                    let _e1096 = unnamed.fogDistance;
+                    phi_2358_ = clamp(((1.8f - (length((_e114 - _e1092)) / _e1096)) * 1.6666666f), 0f, 1f);
+                    break;
+                }
+            }
+            let _e1102 = phi_2358_;
+            let _e1104 = local_7;
+            let _e1106 = (_e1104.xyz * (_e1086 * _e1102));
+            local_7[0u] = _e1106.x;
+            local_7[1u] = _e1106.y;
+            local_7[2u] = _e1106.z;
+            let _e1114 = unnamed_1.flags;
+            if ((_e1114 & 1024u) != 0u) {
                 local_7[3u] = 1f;
             }
-            let _e850 = local_7;
-            phi_1980_ = _e850;
+            let _e1119 = unnamed_1.flags;
+            if ((_e1119 & 8192u) != 0u) {
+                let _e1122 = local_7;
+                let _e1125 = local_7[3u];
+                let _e1126 = (_e1122.xyz * _e1125);
+                let _e1128 = local_7[3u];
+                let _e1130 = local_7[3u];
+                local_7 = vec4<f32>(_e1126.x, _e1126.y, _e1126.z, (_e1128 * _e1130));
+            }
+            let _e1136 = local_7;
+            phi_2373_ = _e1136;
             break;
         }
     }
-    let _e852 = phi_1980_;
-    u0040_entryPointOutput = _e852;
+    let _e1138 = phi_2373_;
+    u0040_entryPointOutput = _e1138;
     return;
 }
 
@@ -855,10 +1007,16 @@ struct Frame {
     ambientLight: vec3<f32>,
     pad2_: f32,
     eyePos: vec3<f32>,
-    pad3_: f32,
+    fogDistance: f32,
     groundGrid: vec4<f32>,
     fogGrid: vec4<f32>,
     globe: vec4<f32>,
+    unitLightDir: vec3<f32>,
+    pad4_: f32,
+    unitLightColor: vec3<f32>,
+    pad5_: f32,
+    unitAmbientLight: vec3<f32>,
+    pad6_: f32,
 }
 
 struct Terrain {
@@ -876,12 +1034,15 @@ struct Terrain {
     terrainPad1_: u32,
     terrainPad2_: u32,
     playerColors: array<vec4<f32>, 256>,
+    gridLines: array<vec4<f32>, 64>,
 }
 
 struct VertexOutput {
     @builtin(position) member: vec4<f32>,
     @location(0) member_1: vec3<f32>,
     @location(1) member_2: vec3<f32>,
+    @location(2) member_3: vec3<f32>,
+    @location(3) member_4: f32,
 }
 
 @group(1) @binding(0) 
@@ -893,23 +1054,24 @@ var<private> i_u002e_nrm_1: vec3<f32>;
 var<private> u0040_entryPointOutput_u002e_pos: vec4<f32> = vec4<f32>(0f, 0f, 0f, 1f);
 var<private> u0040_entryPointOutput_u002e_world: vec3<f32>;
 var<private> u0040_entryPointOutput_u002e_nrm: vec3<f32>;
+var<private> u0040_entryPointOutput_u002e_drawn: vec3<f32>;
+var<private> u0040_entryPointOutput_u002e_under: f32;
 
 fn VSTerrain_1() {
     var local: vec2<f32>;
     var local_1: vec3<f32>;
-    var phi_341_: vec3<f32>;
+    var phi_380_: vec3<f32>;
 
-    let _e21 = i_u002e_pos_1;
-    let _e22 = i_u002e_nrm_1;
-    let _e24 = unnamed.viewProj;
+    let _e24 = i_u002e_pos_1;
+    let _e25 = i_u002e_nrm_1;
     let _e27 = unnamed_1.worldOffset;
-    let _e28 = (_e21 + _e27);
+    let _e28 = (_e24 + _e27);
     local_1 = _e28;
     switch bitcast<i32>(0u) {
         default: {
             let _e32 = unnamed.globe[2u];
             if (_e32 <= 0f) {
-                phi_341_ = _e28;
+                phi_380_ = _e28;
                 break;
             }
             let _e36 = unnamed.globe;
@@ -932,14 +1094,17 @@ fn VSTerrain_1() {
             let _e77 = unnamed.globe;
             let _e82 = (_e77.xy + ((select(vec2<f32>(0f, 0f), (_e58 / vec2(_e59)), vec2((_e59 > 0.0001f))) * _e75) * sin(_e64)));
             let _e87 = unnamed.globe[2u];
-            phi_341_ = vec3<f32>(_e82.x, _e82.y, ((_e75 * cos(_e64)) - _e87));
+            phi_380_ = vec3<f32>(_e82.x, _e82.y, ((_e75 * cos(_e64)) - _e87));
             break;
         }
     }
-    let _e93 = phi_341_;
-    u0040_entryPointOutput_u002e_pos = (transpose(_e24) * vec4<f32>(_e93.x, _e93.y, _e93.z, 1f));
-    u0040_entryPointOutput_u002e_world = _e21;
-    u0040_entryPointOutput_u002e_nrm = _e22;
+    let _e93 = phi_380_;
+    let _e95 = unnamed.viewProj;
+    u0040_entryPointOutput_u002e_pos = (transpose(_e95) * vec4<f32>(_e93.x, _e93.y, _e93.z, 1f));
+    u0040_entryPointOutput_u002e_world = _e24;
+    u0040_entryPointOutput_u002e_nrm = _e25;
+    u0040_entryPointOutput_u002e_drawn = _e93;
+    u0040_entryPointOutput_u002e_under = 0f;
     return;
 }
 
@@ -948,13 +1113,36 @@ fn VSTerrain(@location(0) i_u002e_pos: vec3<f32>, @location(1) i_u002e_nrm: vec3
     i_u002e_pos_1 = i_u002e_pos;
     i_u002e_nrm_1 = i_u002e_nrm;
     VSTerrain_1();
-    let _e7 = u0040_entryPointOutput_u002e_pos;
-    let _e8 = u0040_entryPointOutput_u002e_world;
-    let _e9 = u0040_entryPointOutput_u002e_nrm;
-    return VertexOutput(_e7, _e8, _e9);
+    let _e9 = u0040_entryPointOutput_u002e_pos;
+    let _e10 = u0040_entryPointOutput_u002e_world;
+    let _e11 = u0040_entryPointOutput_u002e_nrm;
+    let _e12 = u0040_entryPointOutput_u002e_drawn;
+    let _e13 = u0040_entryPointOutput_u002e_under;
+    return VertexOutput(_e9, _e10, _e11, _e12, _e13);
 }
 )wgsl" },
 { "terrain.hlsl", "PSTerrain", R"wgsl(diagnostic(off, derivative_uniformity);
+struct Frame {
+    viewProj: mat4x4<f32>,
+    lightDir: vec3<f32>,
+    pad0_: f32,
+    lightColor: vec3<f32>,
+    pad1_: f32,
+    ambientLight: vec3<f32>,
+    pad2_: f32,
+    eyePos: vec3<f32>,
+    fogDistance: f32,
+    groundGrid: vec4<f32>,
+    fogGrid: vec4<f32>,
+    globe: vec4<f32>,
+    unitLightDir: vec3<f32>,
+    pad4_: f32,
+    unitLightColor: vec3<f32>,
+    pad5_: f32,
+    unitAmbientLight: vec3<f32>,
+    pad6_: f32,
+}
+
 struct Terrain {
     mapSize: vec2<i32>,
     wrapX: i32,
@@ -970,25 +1158,13 @@ struct Terrain {
     terrainPad1_: u32,
     terrainPad2_: u32,
     playerColors: array<vec4<f32>, 256>,
+    gridLines: array<vec4<f32>, 64>,
 }
 
-struct Frame {
-    viewProj: mat4x4<f32>,
-    lightDir: vec3<f32>,
-    pad0_: f32,
-    lightColor: vec3<f32>,
-    pad1_: f32,
-    ambientLight: vec3<f32>,
-    pad2_: f32,
-    eyePos: vec3<f32>,
-    pad3_: f32,
-    groundGrid: vec4<f32>,
-    fogGrid: vec4<f32>,
-    globe: vec4<f32>,
-}
-
+@group(3) @binding(0) 
+var<uniform> unnamed: Frame;
 @group(3) @binding(1) 
-var<uniform> unnamed: Terrain;
+var<uniform> unnamed_1: Terrain;
 @group(2) @binding(0) 
 var plots: texture_2d<f32>;
 @group(2) @binding(1) 
@@ -1005,13 +1181,1834 @@ var detailSampler: sampler;
 var decals: texture_2d_array<f32>;
 @group(2) @binding(18) 
 var decalSampler: sampler;
-@group(3) @binding(0) 
-var<uniform> unnamed_1: Frame;
 var<private> i_u002e_world_1: vec3<f32>;
 var<private> i_u002e_nrm_1: vec3<f32>;
+var<private> i_u002e_drawn_1: vec3<f32>;
 var<private> u0040_entryPointOutput: vec4<f32>;
 
 fn PSTerrain_1() {
+    var local: vec2<f32>;
+    var local_1: vec2<f32>;
+    var local_2: vec2<f32>;
+    var local_3: array<f32, 4>;
+    var local_4: vec2<f32>;
+    var local_5: vec2<f32>;
+    var local_6: vec2<f32>;
+    var local_7: array<f32, 4>;
+    var local_8: vec2<f32>;
+    var local_9: vec2<f32>;
+    var local_10: vec2<f32>;
+    var local_11: array<f32, 4>;
+    var local_12: vec2<i32>;
+    var local_13: vec2<i32>;
+    var local_14: vec2<i32>;
+    var local_15: vec2<i32>;
+    var local_16: vec2<f32>;
+    var local_17: vec2<i32>;
+    var local_18: vec2<f32>;
+    var local_19: vec2<f32>;
+    var local_20: vec2<f32>;
+    var local_21: vec4<u32>;
+    var local_22: array<vec2<i32>, 4>;
+    var local_23: array<vec2<f32>, 4>;
+    var local_24: array<u32, 4>;
+    var local_25: vec4<u32>;
+    var local_26: vec4<u32>;
+    var local_27: array<u32, 6>;
+    var local_28: vec4<f32>;
+    var local_29: vec2<f32>;
+    var local_30: vec2<f32>;
+    var local_31: vec2<f32>;
+    var local_32: vec4<f32>;
+    var local_33: vec2<f32>;
+    var local_34: vec2<f32>;
+    var local_35: vec4<f32>;
+    var local_36: vec2<i32>;
+    var local_37: vec2<f32>;
+    var local_38: vec2<f32>;
+    var phi_2562_: f32;
+    var phi_2558_: vec3<f32>;
+    var phi_2554_: vec3<f32>;
+    var phi_2550_: vec3<f32>;
+    var phi_2545_: i32;
+    var local_39: f32;
+    var local_40: f32;
+    var local_41: vec3<f32>;
+    var local_42: vec3<f32>;
+    var phi_2573_: vec3<f32>;
+    var local_43: vec3<f32>;
+    var phi_2596_: f32;
+    var phi_2602_: f32;
+    var phi_3352_: f32;
+    var phi_3375_: f32;
+    var phi_3501_: f32;
+    var phi_3524_: f32;
+    var phi_3650_: f32;
+    var phi_3673_: f32;
+    var phi_3799_: f32;
+    var phi_3822_: f32;
+    var phi_3948_: f32;
+    var phi_3971_: f32;
+    var phi_4097_: f32;
+    var phi_4120_: f32;
+    var phi_4246_: f32;
+    var phi_4269_: f32;
+    var phi_4395_: f32;
+    var phi_4418_: f32;
+    var local_44: vec3<f32>;
+    var phi_2587_: vec3<f32>;
+    var phi_2588_: vec3<f32>;
+    var phi_2589_: f32;
+    var phi_2601_: vec4<f32>;
+    var local_45: f32;
+    var local_46: vec3<f32>;
+    var local_47: vec3<f32>;
+    var local_48: vec3<f32>;
+    var local_49: vec3<f32>;
+
+    let _e134 = i_u002e_world_1;
+    let _e135 = i_u002e_nrm_1;
+    let _e136 = i_u002e_drawn_1;
+    switch bitcast<i32>(0u) {
+        default: {
+            let _e140 = unnamed_1.plotSize;
+            let _e142 = (_e134.xy / vec2(_e140));
+            local_16 = _e142;
+            let _e143 = (_e142 - vec2<f32>(0.5f, 0.5f));
+            let _e145 = vec2<i32>(floor(_e143));
+            local_17 = _e145;
+            let _e147 = (_e143 - vec2<f32>(_e145));
+            local_18 = _e147;
+            let _e149 = local_18[0u];
+            let _e151 = local_18[1u];
+            let _e154 = dpdx(_e143);
+            local_19 = _e154;
+            let _e155 = dpdy(_e143);
+            local_20 = _e155;
+            let _e157 = local_19[0u];
+            let _e159 = local_19[1u];
+            let _e163 = local_20[0u];
+            let _e165 = local_20[1u];
+            local_22 = array<vec2<i32>, 4>(vec2<i32>(0i, 1i), vec2<i32>(1i, 1i), vec2<i32>(1i, 0i), vec2<i32>(0i, 0i));
+            let _e169 = local_22[0i];
+            let _e170 = (_e145 + _e169);
+            local_15 = _e170;
+            let _e172 = unnamed_1.mapSize;
+            let _e173 = vec2<f32>(_e172);
+            local_14 = (_e170 - vec2<i32>((_e173 * floor(((vec2<f32>(_e170) + vec2<f32>(0.5f, 0.5f)) / _e173)))));
+            let _e182 = unnamed_1.wrapX;
+            let _e186 = local_14[0u];
+            let _e188 = local_15[0u];
+            let _e191 = unnamed_1.mapSize[0u];
+            local_15[0u] = select(clamp(_e188, 0i, (_e191 - 1i)), _e186, (_e182 != bitcast<i32>(0u)));
+            let _e197 = unnamed_1.wrapY;
+            let _e201 = local_14[1u];
+            let _e203 = local_15[1u];
+            let _e206 = unnamed_1.mapSize[1u];
+            local_15[1u] = select(clamp(_e203, 0i, (_e206 - 1i)), _e201, (_e197 != bitcast<i32>(0u)));
+            let _e211 = local_15;
+            let _e216 = textureLoad(plots, vec3<i32>(_e211.x, _e211.y, 0i).xy, 0i);
+            local_21 = vec4<u32>(round((_e216 * 65535f)));
+            let _e221 = local_21[3u];
+            let _e227 = local_21[3u];
+            local_23[0i] = vec2<f32>(f32(select(0i, 1i, ((_e221 & 4u) != 0u))), f32(select(0i, 1i, ((_e227 & 8u) != 0u))));
+            let _e235 = local_21[3u];
+            local_24[0i] = (_e235 >> bitcast<u32>(8i));
+            local_22 = array<vec2<i32>, 4>(vec2<i32>(0i, 1i), vec2<i32>(1i, 1i), vec2<i32>(1i, 0i), vec2<i32>(0i, 0i));
+            let _e240 = local_22[1i];
+            let _e241 = (_e145 + _e240);
+            local_15 = _e241;
+            let _e243 = unnamed_1.mapSize;
+            let _e244 = vec2<f32>(_e243);
+            local_14 = (_e241 - vec2<i32>((_e244 * floor(((vec2<f32>(_e241) + vec2<f32>(0.5f, 0.5f)) / _e244)))));
+            let _e253 = unnamed_1.wrapX;
+            let _e257 = local_14[0u];
+            let _e259 = local_15[0u];
+            let _e262 = unnamed_1.mapSize[0u];
+            local_15[0u] = select(clamp(_e259, 0i, (_e262 - 1i)), _e257, (_e253 != bitcast<i32>(0u)));
+            let _e268 = unnamed_1.wrapY;
+            let _e272 = local_14[1u];
+            let _e274 = local_15[1u];
+            let _e277 = unnamed_1.mapSize[1u];
+            local_15[1u] = select(clamp(_e274, 0i, (_e277 - 1i)), _e272, (_e268 != bitcast<i32>(0u)));
+            let _e282 = local_15;
+            let _e287 = textureLoad(plots, vec3<i32>(_e282.x, _e282.y, 0i).xy, 0i);
+            local_21 = vec4<u32>(round((_e287 * 65535f)));
+            let _e292 = local_21[3u];
+            let _e298 = local_21[3u];
+            local_23[1i] = vec2<f32>(f32(select(0i, 1i, ((_e292 & 4u) != 0u))), f32(select(0i, 1i, ((_e298 & 8u) != 0u))));
+            let _e306 = local_21[3u];
+            local_24[1i] = (_e306 >> bitcast<u32>(8i));
+            local_22 = array<vec2<i32>, 4>(vec2<i32>(0i, 1i), vec2<i32>(1i, 1i), vec2<i32>(1i, 0i), vec2<i32>(0i, 0i));
+            let _e311 = local_22[2i];
+            let _e312 = (_e145 + _e311);
+            local_15 = _e312;
+            let _e314 = unnamed_1.mapSize;
+            let _e315 = vec2<f32>(_e314);
+            local_14 = (_e312 - vec2<i32>((_e315 * floor(((vec2<f32>(_e312) + vec2<f32>(0.5f, 0.5f)) / _e315)))));
+            let _e324 = unnamed_1.wrapX;
+            let _e328 = local_14[0u];
+            let _e330 = local_15[0u];
+            let _e333 = unnamed_1.mapSize[0u];
+            local_15[0u] = select(clamp(_e330, 0i, (_e333 - 1i)), _e328, (_e324 != bitcast<i32>(0u)));
+            let _e339 = unnamed_1.wrapY;
+            let _e343 = local_14[1u];
+            let _e345 = local_15[1u];
+            let _e348 = unnamed_1.mapSize[1u];
+            local_15[1u] = select(clamp(_e345, 0i, (_e348 - 1i)), _e343, (_e339 != bitcast<i32>(0u)));
+            let _e353 = local_15;
+            let _e358 = textureLoad(plots, vec3<i32>(_e353.x, _e353.y, 0i).xy, 0i);
+            local_21 = vec4<u32>(round((_e358 * 65535f)));
+            let _e363 = local_21[3u];
+            let _e369 = local_21[3u];
+            local_23[2i] = vec2<f32>(f32(select(0i, 1i, ((_e363 & 4u) != 0u))), f32(select(0i, 1i, ((_e369 & 8u) != 0u))));
+            let _e377 = local_21[3u];
+            local_24[2i] = (_e377 >> bitcast<u32>(8i));
+            local_22 = array<vec2<i32>, 4>(vec2<i32>(0i, 1i), vec2<i32>(1i, 1i), vec2<i32>(1i, 0i), vec2<i32>(0i, 0i));
+            let _e382 = local_22[3i];
+            let _e383 = (_e145 + _e382);
+            local_15 = _e383;
+            let _e385 = unnamed_1.mapSize;
+            let _e386 = vec2<f32>(_e385);
+            local_14 = (_e383 - vec2<i32>((_e386 * floor(((vec2<f32>(_e383) + vec2<f32>(0.5f, 0.5f)) / _e386)))));
+            let _e395 = unnamed_1.wrapX;
+            let _e399 = local_14[0u];
+            let _e401 = local_15[0u];
+            let _e404 = unnamed_1.mapSize[0u];
+            local_15[0u] = select(clamp(_e401, 0i, (_e404 - 1i)), _e399, (_e395 != bitcast<i32>(0u)));
+            let _e410 = unnamed_1.wrapY;
+            let _e414 = local_14[1u];
+            let _e416 = local_15[1u];
+            let _e419 = unnamed_1.mapSize[1u];
+            local_15[1u] = select(clamp(_e416, 0i, (_e419 - 1i)), _e414, (_e410 != bitcast<i32>(0u)));
+            let _e424 = local_15;
+            let _e429 = textureLoad(plots, vec3<i32>(_e424.x, _e424.y, 0i).xy, 0i);
+            local_21 = vec4<u32>(round((_e429 * 65535f)));
+            let _e434 = local_21[3u];
+            let _e440 = local_21[3u];
+            local_23[3i] = vec2<f32>(f32(select(0i, 1i, ((_e434 & 4u) != 0u))), f32(select(0i, 1i, ((_e440 & 8u) != 0u))));
+            let _e448 = local_21[3u];
+            local_24[3i] = (_e448 >> bitcast<u32>(8i));
+            let _e453 = unnamed_1.showFog;
+            let _e457 = local_23[0i][0u];
+            let _e460 = local_23[1i][0u];
+            let _e464 = local_23[2i][0u];
+            let _e468 = local_23[3i][0u];
+            if ((_e453 != 0u) && ((((_e457 + _e460) + _e464) + _e468) == 0f)) {
+                phi_2601_ = vec4<f32>(0f, 0f, 0f, 1f);
+                break;
+            }
+            let _e473 = local_17[0u];
+            let _e477 = unnamed_1.mapSize[0u];
+            let _e479 = (clamp((_e473 + 1i), 0i, _e477) * 2i);
+            let _e481 = local_17[1u];
+            let _e485 = unnamed_1.mapSize[1u];
+            let _e486 = clamp((_e481 + 1i), 0i, _e485);
+            let _e490 = textureLoad(cells, vec3<i32>(_e479, _e486, 0i).xy, 0i);
+            local_25 = vec4<u32>(round((_e490 * 65535f)));
+            let _e494 = (vec2<i32>(_e479, _e486) + vec2<i32>(1i, 0i));
+            let _e499 = textureLoad(cells, vec3<i32>(_e494.x, _e494.y, 0i).xy, 0i);
+            local_26 = vec4<u32>(round((_e499 * 65535f)));
+            let _e504 = local_25[0u];
+            let _e506 = local_25[1u];
+            let _e508 = local_25[2u];
+            let _e510 = local_25[3u];
+            let _e512 = local_26[0u];
+            let _e514 = local_26[1u];
+            local_27 = array<u32, 6>(_e504, _e506, _e508, _e510, _e512, _e514);
+            let _e516 = (_e142 * 0.5f);
+            phi_2562_ = 0f;
+            phi_2558_ = vec3<f32>(0f, 0f, 0f);
+            phi_2554_ = vec3<f32>(0.5f, 0.5f, 0.5f);
+            phi_2550_ = vec3<f32>(0f, 0f, 0f);
+            phi_2545_ = 0i;
+            loop {
+                let _e518 = phi_2562_;
+                let _e520 = phi_2558_;
+                let _e522 = phi_2554_;
+                let _e524 = phi_2550_;
+                let _e526 = phi_2545_;
+                local_39 = _e518;
+                local_40 = _e518;
+                local_41 = _e524;
+                local_42 = _e520;
+                local_49 = _e524;
+                local_43 = _e522;
+                local_44 = _e522;
+                if (_e526 < 6i) {
+                    let _e529 = local_27[_e526];
+                    if (_e529 == 65535u) {
+                        break;
+                    }
+                    let _e531 = (_e529 & 16383u);
+                    let _e533 = (_e529 >> bitcast<u32>(14i));
+                    local_29 = vec2<f32>(_e149, (1f - _e151));
+                    local_30 = vec2<f32>(_e157, -(_e159));
+                    local_31 = vec2<f32>(_e163, -(_e165));
+                    if (_e533 == 1u) {
+                        let _e536 = local_29[1u];
+                        let _e538 = local_29[0u];
+                        local_29 = vec2<f32>(_e536, (1f - _e538));
+                        let _e542 = local_30[1u];
+                        let _e544 = local_30[0u];
+                        local_30 = vec2<f32>(_e542, -(_e544));
+                        let _e548 = local_31[1u];
+                        let _e550 = local_31[0u];
+                        local_31 = vec2<f32>(_e548, -(_e550));
+                    } else {
+                        if (_e533 == 2u) {
+                            let _e554 = local_29;
+                            local_29 = (vec2<f32>(1f, 1f) - _e554);
+                            let _e556 = local_30;
+                            local_30 = -(_e556);
+                            let _e558 = local_31;
+                            local_31 = -(_e558);
+                        } else {
+                            if (_e533 == 3u) {
+                                let _e562 = local_29[1u];
+                                let _e565 = local_29[0u];
+                                local_29 = vec2<f32>((1f - _e562), _e565);
+                                let _e568 = local_30[1u];
+                                let _e571 = local_30[0u];
+                                local_30 = vec2<f32>(-(_e568), _e571);
+                                let _e574 = local_31[1u];
+                                let _e577 = local_31[0u];
+                                local_31 = vec2<f32>(-(_e574), _e577);
+                            }
+                        }
+                    }
+                    let _e579 = local_29;
+                    let _e583 = vec3<f32>(_e579.x, _e579.y, f32(_e531));
+                    let _e584 = local_30;
+                    let _e585 = local_31;
+                    let _e591 = textureSampleGrad(atlas, atlasSampler, vec2<f32>(_e583.x, _e583.y), i32(_e583.z), _e584, _e585);
+                    local_28 = _e591;
+                    let _e597 = vec3<f32>(_e516.x, _e516.y, f32((_e531 >> bitcast<u32>(5i))));
+                    let _e603 = textureSample(details, detailSampler, vec2<f32>(_e597.x, _e597.y), i32(_e597.z));
+                    let _e604 = _e603.xyz;
+                    let _e609 = local_28[3u];
+                    let _e616 = local_28[3u];
+                    let _e626 = unnamed_1.gridLines[min((_e531 >> bitcast<u32>(5i)), 63u)];
+                    local_32 = _e626;
+                    let _e630 = local_32[1u];
+                    let _e632 = mix(_e591.xyz, _e626.xxx, vec3(_e630));
+                    let _e635 = local_28[3u];
+                    let _e642 = local_32[2u];
+                    let _e644 = local_32[2u];
+                    let _e646 = local_28[3u];
+                    local_45 = select(mix(_e518, _e644, _e646), _e642, (_e526 == 0i));
+                    local_46 = select(mix(_e520, _e632, vec3(_e635)), _e632, vec3((_e526 == 0i)));
+                    local_47 = select(mix(_e522, _e604, vec3(_e616)), _e604, vec3((_e526 == 0i)));
+                    local_48 = select(mix(_e524, _e591.xyz, vec3(_e609)), _e591.xyz, vec3((_e526 == 0i)));
+                    continue;
+                } else {
+                    break;
+                }
+                continuing {
+                    let _e2479 = local_45;
+                    phi_2562_ = _e2479;
+                    let _e2482 = local_46;
+                    phi_2558_ = _e2482;
+                    let _e2485 = local_47;
+                    phi_2554_ = _e2485;
+                    let _e2488 = local_48;
+                    phi_2550_ = _e2488;
+                    phi_2545_ = (_e526 + 1i);
+                }
+            }
+            let _e651 = unnamed_1.showGrid;
+            let _e2496 = local_49;
+            phi_2573_ = _e2496;
+            if (_e651 != 0u) {
+                let _e655 = abs((_e142 - round(_e142)));
+                let _e657 = local_19[0u];
+                let _e659 = local_20[0u];
+                let _e663 = local_19[1u];
+                let _e665 = local_20[1u];
+                let _e671 = max(log2((max(length(vec2<f32>(_e657, _e659)), length(vec2<f32>(_e663, _e665))) * 128f)), 0f);
+                let _e672 = floor(_e671);
+                local_33 = vec2<f32>(0f, 0f);
+                let _e674 = (exp2(_e672) * 0.0078125f);
+                let _e677 = local_39;
+                let _e678 = (_e677 * exp2(_e672));
+                let _e694 = local_33;
+                local_33 = (_e694 + (select(vec2<f32>(0f, 0f), (clamp((vec2(((_e678 + _e674) * 0.5f)) - _e655), vec2<f32>(0f, 0f), vec2(min(_e678, _e674))) / vec2(_e674)), vec2((_e672 <= 3f))) * (1f - (_e671 - _e672))));
+                let _e696 = (_e672 + 1f);
+                let _e698 = (exp2(_e696) * 0.0078125f);
+                let _e701 = local_40;
+                let _e702 = (_e701 * exp2(_e696));
+                let _e717 = local_33;
+                local_33 = (_e717 + (select(vec2<f32>(0f, 0f), (clamp((vec2(((_e702 + _e698) * 0.5f)) - _e655), vec2<f32>(0f, 0f), vec2(min(_e702, _e698))) / vec2(_e698)), vec2((_e696 <= 3f))) * (_e671 - _e672)));
+                let _e720 = local_33[0u];
+                let _e722 = local_33[1u];
+                let _e725 = local_33[0u];
+                let _e727 = local_33[1u];
+                let _e733 = local_41;
+                let _e735 = local_42;
+                phi_2573_ = mix(_e733, _e735, vec3(clamp(((_e720 + _e722) - (_e725 * _e727)), 0f, 1f)));
+            }
+            let _e738 = phi_2573_;
+            let _e740 = local_43;
+            let _e742 = (_e738 + (_e740 - vec3<f32>(0.5f, 0.5f, 0.5f)));
+            let _e744 = local_24[0i];
+            let _e746 = local_24[1i];
+            let _e749 = local_24[2i];
+            let _e751 = local_24[3i];
+            let _e753 = max(max(_e744, _e746), max(_e749, _e751));
+            phi_2587_ = _e742;
+            if (_e753 > 0u) {
+                local_34 = smoothstep(vec2<f32>(0f, 0f), vec2<f32>(1f, 1f), _e147);
+                let _e757 = local_24[0i];
+                let _e761 = local_24[1i];
+                let _e765 = local_24[2i];
+                let _e769 = local_24[3i];
+                local_35 = vec4<f32>(select(0f, 1f, (_e757 == _e753)), select(0f, 1f, (_e761 == _e753)), select(0f, 1f, (_e765 == _e753)), select(0f, 1f, (_e769 == _e753)));
+                let _e774 = local_35[3u];
+                let _e776 = local_35[2u];
+                let _e778 = local_34[0u];
+                let _e781 = local_35[0u];
+                let _e783 = local_35[1u];
+                let _e785 = local_34[0u];
+                let _e788 = local_34[1u];
+                let _e791 = vec2<i32>(floor(_e142));
+                let _e792 = (_e791 + vec2<i32>(-1i, -1i));
+                local_36 = _e792;
+                local_13 = _e792;
+                let _e794 = unnamed_1.mapSize;
+                let _e795 = vec2<f32>(_e794);
+                local_12 = (_e792 - vec2<i32>((_e795 * floor(((vec2<f32>(_e792) + vec2<f32>(0.5f, 0.5f)) / _e795)))));
+                let _e804 = unnamed_1.wrapX;
+                let _e808 = local_12[0u];
+                let _e810 = local_13[0u];
+                let _e813 = unnamed_1.mapSize[0u];
+                local_13[0u] = select(clamp(_e810, 0i, (_e813 - 1i)), _e808, (_e804 != bitcast<i32>(0u)));
+                let _e819 = unnamed_1.wrapY;
+                let _e823 = local_12[1u];
+                let _e825 = local_13[1u];
+                let _e828 = unnamed_1.mapSize[1u];
+                local_13[1u] = select(clamp(_e825, 0i, (_e828 - 1i)), _e823, (_e819 != bitcast<i32>(0u)));
+                let _e833 = local_13;
+                let _e838 = textureLoad(plots, vec3<i32>(_e833.x, _e833.y, 0i).xy, 0i);
+                phi_2596_ = 2f;
+                if ((vec4<u32>(round((_e838 * 65535f))).w & 16u) != 0u) {
+                    let _e846 = local_16[0u];
+                    let _e848 = local_36[0u];
+                    let _e851 = local_36[0u];
+                    let _e856 = local_36[1u];
+                    phi_2596_ = min(2f, length((_e142 - vec2<f32>(clamp(_e846, f32(_e848), f32((_e851 + 1i))), f32(_e856)))));
+                }
+                let _e863 = phi_2596_;
+                phi_2602_ = _e863;
+                if ((vec4<u32>(round((_e838 * 65535f))).w & 32u) != 0u) {
+                    let _e867 = local_36[0u];
+                    let _e871 = local_16[1u];
+                    let _e873 = local_36[1u];
+                    let _e876 = local_36[1u];
+                    phi_2602_ = min(_e863, length((_e142 - vec2<f32>(f32((_e867 + 1i)), clamp(_e871, f32(_e873), f32((_e876 + 1i)))))));
+                }
+                let _e885 = phi_2602_;
+                let _e886 = (_e791 + vec2<i32>(0i, -1i));
+                local_36 = _e886;
+                local_13 = _e886;
+                let _e888 = unnamed_1.mapSize;
+                let _e889 = vec2<f32>(_e888);
+                local_12 = (_e886 - vec2<i32>((_e889 * floor(((vec2<f32>(_e886) + vec2<f32>(0.5f, 0.5f)) / _e889)))));
+                let _e898 = unnamed_1.wrapX;
+                let _e902 = local_12[0u];
+                let _e904 = local_13[0u];
+                let _e907 = unnamed_1.mapSize[0u];
+                local_13[0u] = select(clamp(_e904, 0i, (_e907 - 1i)), _e902, (_e898 != bitcast<i32>(0u)));
+                let _e913 = unnamed_1.wrapY;
+                let _e917 = local_12[1u];
+                let _e919 = local_13[1u];
+                let _e922 = unnamed_1.mapSize[1u];
+                local_13[1u] = select(clamp(_e919, 0i, (_e922 - 1i)), _e917, (_e913 != bitcast<i32>(0u)));
+                let _e927 = local_13;
+                let _e932 = textureLoad(plots, vec3<i32>(_e927.x, _e927.y, 0i).xy, 0i);
+                phi_3352_ = _e885;
+                if ((vec4<u32>(round((_e932 * 65535f))).w & 16u) != 0u) {
+                    let _e940 = local_16[0u];
+                    let _e942 = local_36[0u];
+                    let _e945 = local_36[0u];
+                    let _e950 = local_36[1u];
+                    phi_3352_ = min(_e885, length((_e142 - vec2<f32>(clamp(_e940, f32(_e942), f32((_e945 + 1i))), f32(_e950)))));
+                }
+                let _e957 = phi_3352_;
+                phi_3375_ = _e957;
+                if ((vec4<u32>(round((_e932 * 65535f))).w & 32u) != 0u) {
+                    let _e961 = local_36[0u];
+                    let _e965 = local_16[1u];
+                    let _e967 = local_36[1u];
+                    let _e970 = local_36[1u];
+                    phi_3375_ = min(_e957, length((_e142 - vec2<f32>(f32((_e961 + 1i)), clamp(_e965, f32(_e967), f32((_e970 + 1i)))))));
+                }
+                let _e979 = phi_3375_;
+                let _e980 = (_e791 + vec2<i32>(1i, -1i));
+                local_36 = _e980;
+                local_13 = _e980;
+                let _e982 = unnamed_1.mapSize;
+                let _e983 = vec2<f32>(_e982);
+                local_12 = (_e980 - vec2<i32>((_e983 * floor(((vec2<f32>(_e980) + vec2<f32>(0.5f, 0.5f)) / _e983)))));
+                let _e992 = unnamed_1.wrapX;
+                let _e996 = local_12[0u];
+                let _e998 = local_13[0u];
+                let _e1001 = unnamed_1.mapSize[0u];
+                local_13[0u] = select(clamp(_e998, 0i, (_e1001 - 1i)), _e996, (_e992 != bitcast<i32>(0u)));
+                let _e1007 = unnamed_1.wrapY;
+                let _e1011 = local_12[1u];
+                let _e1013 = local_13[1u];
+                let _e1016 = unnamed_1.mapSize[1u];
+                local_13[1u] = select(clamp(_e1013, 0i, (_e1016 - 1i)), _e1011, (_e1007 != bitcast<i32>(0u)));
+                let _e1021 = local_13;
+                let _e1026 = textureLoad(plots, vec3<i32>(_e1021.x, _e1021.y, 0i).xy, 0i);
+                phi_3501_ = _e979;
+                if ((vec4<u32>(round((_e1026 * 65535f))).w & 16u) != 0u) {
+                    let _e1034 = local_16[0u];
+                    let _e1036 = local_36[0u];
+                    let _e1039 = local_36[0u];
+                    let _e1044 = local_36[1u];
+                    phi_3501_ = min(_e979, length((_e142 - vec2<f32>(clamp(_e1034, f32(_e1036), f32((_e1039 + 1i))), f32(_e1044)))));
+                }
+                let _e1051 = phi_3501_;
+                phi_3524_ = _e1051;
+                if ((vec4<u32>(round((_e1026 * 65535f))).w & 32u) != 0u) {
+                    let _e1055 = local_36[0u];
+                    let _e1059 = local_16[1u];
+                    let _e1061 = local_36[1u];
+                    let _e1064 = local_36[1u];
+                    phi_3524_ = min(_e1051, length((_e142 - vec2<f32>(f32((_e1055 + 1i)), clamp(_e1059, f32(_e1061), f32((_e1064 + 1i)))))));
+                }
+                let _e1073 = phi_3524_;
+                let _e1074 = (_e791 + vec2<i32>(-1i, 0i));
+                local_36 = _e1074;
+                local_13 = _e1074;
+                let _e1076 = unnamed_1.mapSize;
+                let _e1077 = vec2<f32>(_e1076);
+                local_12 = (_e1074 - vec2<i32>((_e1077 * floor(((vec2<f32>(_e1074) + vec2<f32>(0.5f, 0.5f)) / _e1077)))));
+                let _e1086 = unnamed_1.wrapX;
+                let _e1090 = local_12[0u];
+                let _e1092 = local_13[0u];
+                let _e1095 = unnamed_1.mapSize[0u];
+                local_13[0u] = select(clamp(_e1092, 0i, (_e1095 - 1i)), _e1090, (_e1086 != bitcast<i32>(0u)));
+                let _e1101 = unnamed_1.wrapY;
+                let _e1105 = local_12[1u];
+                let _e1107 = local_13[1u];
+                let _e1110 = unnamed_1.mapSize[1u];
+                local_13[1u] = select(clamp(_e1107, 0i, (_e1110 - 1i)), _e1105, (_e1101 != bitcast<i32>(0u)));
+                let _e1115 = local_13;
+                let _e1120 = textureLoad(plots, vec3<i32>(_e1115.x, _e1115.y, 0i).xy, 0i);
+                phi_3650_ = _e1073;
+                if ((vec4<u32>(round((_e1120 * 65535f))).w & 16u) != 0u) {
+                    let _e1128 = local_16[0u];
+                    let _e1130 = local_36[0u];
+                    let _e1133 = local_36[0u];
+                    let _e1138 = local_36[1u];
+                    phi_3650_ = min(_e1073, length((_e142 - vec2<f32>(clamp(_e1128, f32(_e1130), f32((_e1133 + 1i))), f32(_e1138)))));
+                }
+                let _e1145 = phi_3650_;
+                phi_3673_ = _e1145;
+                if ((vec4<u32>(round((_e1120 * 65535f))).w & 32u) != 0u) {
+                    let _e1149 = local_36[0u];
+                    let _e1153 = local_16[1u];
+                    let _e1155 = local_36[1u];
+                    let _e1158 = local_36[1u];
+                    phi_3673_ = min(_e1145, length((_e142 - vec2<f32>(f32((_e1149 + 1i)), clamp(_e1153, f32(_e1155), f32((_e1158 + 1i)))))));
+                }
+                let _e1167 = phi_3673_;
+                local_36 = _e791;
+                local_13 = _e791;
+                let _e1169 = unnamed_1.mapSize;
+                let _e1170 = vec2<f32>(_e1169);
+                local_12 = (_e791 - vec2<i32>((_e1170 * floor(((vec2<f32>(_e791) + vec2<f32>(0.5f, 0.5f)) / _e1170)))));
+                let _e1179 = unnamed_1.wrapX;
+                let _e1183 = local_12[0u];
+                let _e1185 = local_13[0u];
+                let _e1188 = unnamed_1.mapSize[0u];
+                local_13[0u] = select(clamp(_e1185, 0i, (_e1188 - 1i)), _e1183, (_e1179 != bitcast<i32>(0u)));
+                let _e1194 = unnamed_1.wrapY;
+                let _e1198 = local_12[1u];
+                let _e1200 = local_13[1u];
+                let _e1203 = unnamed_1.mapSize[1u];
+                local_13[1u] = select(clamp(_e1200, 0i, (_e1203 - 1i)), _e1198, (_e1194 != bitcast<i32>(0u)));
+                let _e1208 = local_13;
+                let _e1213 = textureLoad(plots, vec3<i32>(_e1208.x, _e1208.y, 0i).xy, 0i);
+                phi_3799_ = _e1167;
+                if ((vec4<u32>(round((_e1213 * 65535f))).w & 16u) != 0u) {
+                    let _e1221 = local_16[0u];
+                    let _e1223 = local_36[0u];
+                    let _e1226 = local_36[0u];
+                    let _e1231 = local_36[1u];
+                    phi_3799_ = min(_e1167, length((_e142 - vec2<f32>(clamp(_e1221, f32(_e1223), f32((_e1226 + 1i))), f32(_e1231)))));
+                }
+                let _e1238 = phi_3799_;
+                phi_3822_ = _e1238;
+                if ((vec4<u32>(round((_e1213 * 65535f))).w & 32u) != 0u) {
+                    let _e1242 = local_36[0u];
+                    let _e1246 = local_16[1u];
+                    let _e1248 = local_36[1u];
+                    let _e1251 = local_36[1u];
+                    phi_3822_ = min(_e1238, length((_e142 - vec2<f32>(f32((_e1242 + 1i)), clamp(_e1246, f32(_e1248), f32((_e1251 + 1i)))))));
+                }
+                let _e1260 = phi_3822_;
+                let _e1261 = (_e791 + vec2<i32>(1i, 0i));
+                local_36 = _e1261;
+                local_13 = _e1261;
+                let _e1263 = unnamed_1.mapSize;
+                let _e1264 = vec2<f32>(_e1263);
+                local_12 = (_e1261 - vec2<i32>((_e1264 * floor(((vec2<f32>(_e1261) + vec2<f32>(0.5f, 0.5f)) / _e1264)))));
+                let _e1273 = unnamed_1.wrapX;
+                let _e1277 = local_12[0u];
+                let _e1279 = local_13[0u];
+                let _e1282 = unnamed_1.mapSize[0u];
+                local_13[0u] = select(clamp(_e1279, 0i, (_e1282 - 1i)), _e1277, (_e1273 != bitcast<i32>(0u)));
+                let _e1288 = unnamed_1.wrapY;
+                let _e1292 = local_12[1u];
+                let _e1294 = local_13[1u];
+                let _e1297 = unnamed_1.mapSize[1u];
+                local_13[1u] = select(clamp(_e1294, 0i, (_e1297 - 1i)), _e1292, (_e1288 != bitcast<i32>(0u)));
+                let _e1302 = local_13;
+                let _e1307 = textureLoad(plots, vec3<i32>(_e1302.x, _e1302.y, 0i).xy, 0i);
+                phi_3948_ = _e1260;
+                if ((vec4<u32>(round((_e1307 * 65535f))).w & 16u) != 0u) {
+                    let _e1315 = local_16[0u];
+                    let _e1317 = local_36[0u];
+                    let _e1320 = local_36[0u];
+                    let _e1325 = local_36[1u];
+                    phi_3948_ = min(_e1260, length((_e142 - vec2<f32>(clamp(_e1315, f32(_e1317), f32((_e1320 + 1i))), f32(_e1325)))));
+                }
+                let _e1332 = phi_3948_;
+                phi_3971_ = _e1332;
+                if ((vec4<u32>(round((_e1307 * 65535f))).w & 32u) != 0u) {
+                    let _e1336 = local_36[0u];
+                    let _e1340 = local_16[1u];
+                    let _e1342 = local_36[1u];
+                    let _e1345 = local_36[1u];
+                    phi_3971_ = min(_e1332, length((_e142 - vec2<f32>(f32((_e1336 + 1i)), clamp(_e1340, f32(_e1342), f32((_e1345 + 1i)))))));
+                }
+                let _e1354 = phi_3971_;
+                let _e1355 = (_e791 + vec2<i32>(-1i, 1i));
+                local_36 = _e1355;
+                local_13 = _e1355;
+                let _e1357 = unnamed_1.mapSize;
+                let _e1358 = vec2<f32>(_e1357);
+                local_12 = (_e1355 - vec2<i32>((_e1358 * floor(((vec2<f32>(_e1355) + vec2<f32>(0.5f, 0.5f)) / _e1358)))));
+                let _e1367 = unnamed_1.wrapX;
+                let _e1371 = local_12[0u];
+                let _e1373 = local_13[0u];
+                let _e1376 = unnamed_1.mapSize[0u];
+                local_13[0u] = select(clamp(_e1373, 0i, (_e1376 - 1i)), _e1371, (_e1367 != bitcast<i32>(0u)));
+                let _e1382 = unnamed_1.wrapY;
+                let _e1386 = local_12[1u];
+                let _e1388 = local_13[1u];
+                let _e1391 = unnamed_1.mapSize[1u];
+                local_13[1u] = select(clamp(_e1388, 0i, (_e1391 - 1i)), _e1386, (_e1382 != bitcast<i32>(0u)));
+                let _e1396 = local_13;
+                let _e1401 = textureLoad(plots, vec3<i32>(_e1396.x, _e1396.y, 0i).xy, 0i);
+                phi_4097_ = _e1354;
+                if ((vec4<u32>(round((_e1401 * 65535f))).w & 16u) != 0u) {
+                    let _e1409 = local_16[0u];
+                    let _e1411 = local_36[0u];
+                    let _e1414 = local_36[0u];
+                    let _e1419 = local_36[1u];
+                    phi_4097_ = min(_e1354, length((_e142 - vec2<f32>(clamp(_e1409, f32(_e1411), f32((_e1414 + 1i))), f32(_e1419)))));
+                }
+                let _e1426 = phi_4097_;
+                phi_4120_ = _e1426;
+                if ((vec4<u32>(round((_e1401 * 65535f))).w & 32u) != 0u) {
+                    let _e1430 = local_36[0u];
+                    let _e1434 = local_16[1u];
+                    let _e1436 = local_36[1u];
+                    let _e1439 = local_36[1u];
+                    phi_4120_ = min(_e1426, length((_e142 - vec2<f32>(f32((_e1430 + 1i)), clamp(_e1434, f32(_e1436), f32((_e1439 + 1i)))))));
+                }
+                let _e1448 = phi_4120_;
+                let _e1449 = (_e791 + vec2<i32>(0i, 1i));
+                local_36 = _e1449;
+                local_13 = _e1449;
+                let _e1451 = unnamed_1.mapSize;
+                let _e1452 = vec2<f32>(_e1451);
+                local_12 = (_e1449 - vec2<i32>((_e1452 * floor(((vec2<f32>(_e1449) + vec2<f32>(0.5f, 0.5f)) / _e1452)))));
+                let _e1461 = unnamed_1.wrapX;
+                let _e1465 = local_12[0u];
+                let _e1467 = local_13[0u];
+                let _e1470 = unnamed_1.mapSize[0u];
+                local_13[0u] = select(clamp(_e1467, 0i, (_e1470 - 1i)), _e1465, (_e1461 != bitcast<i32>(0u)));
+                let _e1476 = unnamed_1.wrapY;
+                let _e1480 = local_12[1u];
+                let _e1482 = local_13[1u];
+                let _e1485 = unnamed_1.mapSize[1u];
+                local_13[1u] = select(clamp(_e1482, 0i, (_e1485 - 1i)), _e1480, (_e1476 != bitcast<i32>(0u)));
+                let _e1490 = local_13;
+                let _e1495 = textureLoad(plots, vec3<i32>(_e1490.x, _e1490.y, 0i).xy, 0i);
+                phi_4246_ = _e1448;
+                if ((vec4<u32>(round((_e1495 * 65535f))).w & 16u) != 0u) {
+                    let _e1503 = local_16[0u];
+                    let _e1505 = local_36[0u];
+                    let _e1508 = local_36[0u];
+                    let _e1513 = local_36[1u];
+                    phi_4246_ = min(_e1448, length((_e142 - vec2<f32>(clamp(_e1503, f32(_e1505), f32((_e1508 + 1i))), f32(_e1513)))));
+                }
+                let _e1520 = phi_4246_;
+                phi_4269_ = _e1520;
+                if ((vec4<u32>(round((_e1495 * 65535f))).w & 32u) != 0u) {
+                    let _e1524 = local_36[0u];
+                    let _e1528 = local_16[1u];
+                    let _e1530 = local_36[1u];
+                    let _e1533 = local_36[1u];
+                    phi_4269_ = min(_e1520, length((_e142 - vec2<f32>(f32((_e1524 + 1i)), clamp(_e1528, f32(_e1530), f32((_e1533 + 1i)))))));
+                }
+                let _e1542 = phi_4269_;
+                let _e1543 = (_e791 + vec2<i32>(1i, 1i));
+                local_36 = _e1543;
+                local_13 = _e1543;
+                let _e1545 = unnamed_1.mapSize;
+                let _e1546 = vec2<f32>(_e1545);
+                local_12 = (_e1543 - vec2<i32>((_e1546 * floor(((vec2<f32>(_e1543) + vec2<f32>(0.5f, 0.5f)) / _e1546)))));
+                let _e1555 = unnamed_1.wrapX;
+                let _e1559 = local_12[0u];
+                let _e1561 = local_13[0u];
+                let _e1564 = unnamed_1.mapSize[0u];
+                local_13[0u] = select(clamp(_e1561, 0i, (_e1564 - 1i)), _e1559, (_e1555 != bitcast<i32>(0u)));
+                let _e1570 = unnamed_1.wrapY;
+                let _e1574 = local_12[1u];
+                let _e1576 = local_13[1u];
+                let _e1579 = unnamed_1.mapSize[1u];
+                local_13[1u] = select(clamp(_e1576, 0i, (_e1579 - 1i)), _e1574, (_e1570 != bitcast<i32>(0u)));
+                let _e1584 = local_13;
+                let _e1589 = textureLoad(plots, vec3<i32>(_e1584.x, _e1584.y, 0i).xy, 0i);
+                phi_4395_ = _e1542;
+                if ((vec4<u32>(round((_e1589 * 65535f))).w & 16u) != 0u) {
+                    let _e1597 = local_16[0u];
+                    let _e1599 = local_36[0u];
+                    let _e1602 = local_36[0u];
+                    let _e1607 = local_36[1u];
+                    phi_4395_ = min(_e1542, length((_e142 - vec2<f32>(clamp(_e1597, f32(_e1599), f32((_e1602 + 1i))), f32(_e1607)))));
+                }
+                let _e1614 = phi_4395_;
+                phi_4418_ = _e1614;
+                if ((vec4<u32>(round((_e1589 * 65535f))).w & 32u) != 0u) {
+                    let _e1618 = local_36[0u];
+                    let _e1622 = local_16[1u];
+                    let _e1624 = local_36[1u];
+                    let _e1627 = local_36[1u];
+                    phi_4418_ = min(_e1614, length((_e142 - vec2<f32>(f32((_e1618 + 1i)), clamp(_e1622, f32(_e1624), f32((_e1627 + 1i)))))));
+                }
+                let _e1636 = phi_4418_;
+                let _e1639 = (_e142 * 2f);
+                let _e1644 = vec3<f32>(_e1639.x, _e1639.y, f32((_e753 - 1u)));
+                let _e1650 = textureSample(decals, decalSampler, vec2<f32>(_e1644.x, _e1644.y), i32(_e1644.z));
+                let _e1651 = (_e142 * 3f);
+                let _e1652 = floor(_e1651);
+                let _e1653 = (_e1651 - _e1652);
+                local_8 = ((_e1653 * _e1653) * (vec2<f32>(3f, 3f) - (_e1653 * 2f)));
+                let _e1659 = unnamed_1.mapSize;
+                local_9 = (vec2<f32>(_e1659) * 3f);
+                local_10 = _e1652;
+                let _e1663 = unnamed_1.wrapX;
+                if (_e1663 != bitcast<i32>(0u)) {
+                    let _e1667 = local_9[0u];
+                    let _e1669 = local_10[0u];
+                    let _e1671 = local_9[0u];
+                    let _e1676 = local_10[0u];
+                    local_10[0u] = (_e1676 - (_e1667 * floor((_e1669 / _e1671))));
+                }
+                let _e1680 = unnamed_1.wrapY;
+                if (_e1680 != bitcast<i32>(0u)) {
+                    let _e1684 = local_9[1u];
+                    let _e1686 = local_10[1u];
+                    let _e1688 = local_9[1u];
+                    let _e1693 = local_10[1u];
+                    local_10[1u] = (_e1693 - (_e1684 * floor((_e1686 / _e1688))));
+                }
+                let _e1697 = local_10[0u];
+                let _e1701 = local_10[1u];
+                let _e1704 = ((u32(_e1697) * 2654435761u) ^ (u32(_e1701) * 2246822519u));
+                let _e1708 = ((_e1704 ^ (_e1704 >> bitcast<u32>(15i))) * 739982445u);
+                local_11[0i] = (f32(((_e1708 ^ (_e1708 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
+                local_10 = (_e1652 + vec2<f32>(1f, 0f));
+                let _e1718 = unnamed_1.wrapX;
+                if (_e1718 != bitcast<i32>(0u)) {
+                    let _e1722 = local_9[0u];
+                    let _e1724 = local_10[0u];
+                    let _e1726 = local_9[0u];
+                    let _e1731 = local_10[0u];
+                    local_10[0u] = (_e1731 - (_e1722 * floor((_e1724 / _e1726))));
+                }
+                let _e1735 = unnamed_1.wrapY;
+                if (_e1735 != bitcast<i32>(0u)) {
+                    let _e1739 = local_9[1u];
+                    let _e1741 = local_10[1u];
+                    let _e1743 = local_9[1u];
+                    let _e1748 = local_10[1u];
+                    local_10[1u] = (_e1748 - (_e1739 * floor((_e1741 / _e1743))));
+                }
+                let _e1752 = local_10[0u];
+                let _e1756 = local_10[1u];
+                let _e1759 = ((u32(_e1752) * 2654435761u) ^ (u32(_e1756) * 2246822519u));
+                let _e1763 = ((_e1759 ^ (_e1759 >> bitcast<u32>(15i))) * 739982445u);
+                local_11[1i] = (f32(((_e1763 ^ (_e1763 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
+                local_10 = (_e1652 + vec2<f32>(0f, 1f));
+                let _e1773 = unnamed_1.wrapX;
+                if (_e1773 != bitcast<i32>(0u)) {
+                    let _e1777 = local_9[0u];
+                    let _e1779 = local_10[0u];
+                    let _e1781 = local_9[0u];
+                    let _e1786 = local_10[0u];
+                    local_10[0u] = (_e1786 - (_e1777 * floor((_e1779 / _e1781))));
+                }
+                let _e1790 = unnamed_1.wrapY;
+                if (_e1790 != bitcast<i32>(0u)) {
+                    let _e1794 = local_9[1u];
+                    let _e1796 = local_10[1u];
+                    let _e1798 = local_9[1u];
+                    let _e1803 = local_10[1u];
+                    local_10[1u] = (_e1803 - (_e1794 * floor((_e1796 / _e1798))));
+                }
+                let _e1807 = local_10[0u];
+                let _e1811 = local_10[1u];
+                let _e1814 = ((u32(_e1807) * 2654435761u) ^ (u32(_e1811) * 2246822519u));
+                let _e1818 = ((_e1814 ^ (_e1814 >> bitcast<u32>(15i))) * 739982445u);
+                local_11[2i] = (f32(((_e1818 ^ (_e1818 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
+                local_10 = (_e1652 + vec2<f32>(1f, 1f));
+                let _e1828 = unnamed_1.wrapX;
+                if (_e1828 != bitcast<i32>(0u)) {
+                    let _e1832 = local_9[0u];
+                    let _e1834 = local_10[0u];
+                    let _e1836 = local_9[0u];
+                    let _e1841 = local_10[0u];
+                    local_10[0u] = (_e1841 - (_e1832 * floor((_e1834 / _e1836))));
+                }
+                let _e1845 = unnamed_1.wrapY;
+                if (_e1845 != bitcast<i32>(0u)) {
+                    let _e1849 = local_9[1u];
+                    let _e1851 = local_10[1u];
+                    let _e1853 = local_9[1u];
+                    let _e1858 = local_10[1u];
+                    local_10[1u] = (_e1858 - (_e1849 * floor((_e1851 / _e1853))));
+                }
+                let _e1862 = local_10[0u];
+                let _e1866 = local_10[1u];
+                let _e1869 = ((u32(_e1862) * 2654435761u) ^ (u32(_e1866) * 2246822519u));
+                let _e1873 = ((_e1869 ^ (_e1869 >> bitcast<u32>(15i))) * 739982445u);
+                local_11[3i] = (f32(((_e1873 ^ (_e1873 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
+                let _e1882 = local_11[0i];
+                let _e1884 = local_11[1i];
+                let _e1886 = local_8[0u];
+                let _e1889 = local_11[2i];
+                let _e1891 = local_11[3i];
+                let _e1893 = local_8[0u];
+                let _e1896 = local_8[1u];
+                let _e1899 = (_e142 * 7f);
+                let _e1900 = floor(_e1899);
+                let _e1901 = (_e1899 - _e1900);
+                local_4 = ((_e1901 * _e1901) * (vec2<f32>(3f, 3f) - (_e1901 * 2f)));
+                let _e1907 = unnamed_1.mapSize;
+                local_5 = (vec2<f32>(_e1907) * 7f);
+                local_6 = _e1900;
+                let _e1911 = unnamed_1.wrapX;
+                if (_e1911 != bitcast<i32>(0u)) {
+                    let _e1915 = local_5[0u];
+                    let _e1917 = local_6[0u];
+                    let _e1919 = local_5[0u];
+                    let _e1924 = local_6[0u];
+                    local_6[0u] = (_e1924 - (_e1915 * floor((_e1917 / _e1919))));
+                }
+                let _e1928 = unnamed_1.wrapY;
+                if (_e1928 != bitcast<i32>(0u)) {
+                    let _e1932 = local_5[1u];
+                    let _e1934 = local_6[1u];
+                    let _e1936 = local_5[1u];
+                    let _e1941 = local_6[1u];
+                    local_6[1u] = (_e1941 - (_e1932 * floor((_e1934 / _e1936))));
+                }
+                let _e1945 = local_6[0u];
+                let _e1949 = local_6[1u];
+                let _e1952 = ((u32(_e1945) * 2654435761u) ^ (u32(_e1949) * 2246822519u));
+                let _e1956 = ((_e1952 ^ (_e1952 >> bitcast<u32>(15i))) * 739982445u);
+                local_7[0i] = (f32(((_e1956 ^ (_e1956 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
+                local_6 = (_e1900 + vec2<f32>(1f, 0f));
+                let _e1966 = unnamed_1.wrapX;
+                if (_e1966 != bitcast<i32>(0u)) {
+                    let _e1970 = local_5[0u];
+                    let _e1972 = local_6[0u];
+                    let _e1974 = local_5[0u];
+                    let _e1979 = local_6[0u];
+                    local_6[0u] = (_e1979 - (_e1970 * floor((_e1972 / _e1974))));
+                }
+                let _e1983 = unnamed_1.wrapY;
+                if (_e1983 != bitcast<i32>(0u)) {
+                    let _e1987 = local_5[1u];
+                    let _e1989 = local_6[1u];
+                    let _e1991 = local_5[1u];
+                    let _e1996 = local_6[1u];
+                    local_6[1u] = (_e1996 - (_e1987 * floor((_e1989 / _e1991))));
+                }
+                let _e2000 = local_6[0u];
+                let _e2004 = local_6[1u];
+                let _e2007 = ((u32(_e2000) * 2654435761u) ^ (u32(_e2004) * 2246822519u));
+                let _e2011 = ((_e2007 ^ (_e2007 >> bitcast<u32>(15i))) * 739982445u);
+                local_7[1i] = (f32(((_e2011 ^ (_e2011 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
+                local_6 = (_e1900 + vec2<f32>(0f, 1f));
+                let _e2021 = unnamed_1.wrapX;
+                if (_e2021 != bitcast<i32>(0u)) {
+                    let _e2025 = local_5[0u];
+                    let _e2027 = local_6[0u];
+                    let _e2029 = local_5[0u];
+                    let _e2034 = local_6[0u];
+                    local_6[0u] = (_e2034 - (_e2025 * floor((_e2027 / _e2029))));
+                }
+                let _e2038 = unnamed_1.wrapY;
+                if (_e2038 != bitcast<i32>(0u)) {
+                    let _e2042 = local_5[1u];
+                    let _e2044 = local_6[1u];
+                    let _e2046 = local_5[1u];
+                    let _e2051 = local_6[1u];
+                    local_6[1u] = (_e2051 - (_e2042 * floor((_e2044 / _e2046))));
+                }
+                let _e2055 = local_6[0u];
+                let _e2059 = local_6[1u];
+                let _e2062 = ((u32(_e2055) * 2654435761u) ^ (u32(_e2059) * 2246822519u));
+                let _e2066 = ((_e2062 ^ (_e2062 >> bitcast<u32>(15i))) * 739982445u);
+                local_7[2i] = (f32(((_e2066 ^ (_e2066 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
+                local_6 = (_e1900 + vec2<f32>(1f, 1f));
+                let _e2076 = unnamed_1.wrapX;
+                if (_e2076 != bitcast<i32>(0u)) {
+                    let _e2080 = local_5[0u];
+                    let _e2082 = local_6[0u];
+                    let _e2084 = local_5[0u];
+                    let _e2089 = local_6[0u];
+                    local_6[0u] = (_e2089 - (_e2080 * floor((_e2082 / _e2084))));
+                }
+                let _e2093 = unnamed_1.wrapY;
+                if (_e2093 != bitcast<i32>(0u)) {
+                    let _e2097 = local_5[1u];
+                    let _e2099 = local_6[1u];
+                    let _e2101 = local_5[1u];
+                    let _e2106 = local_6[1u];
+                    local_6[1u] = (_e2106 - (_e2097 * floor((_e2099 / _e2101))));
+                }
+                let _e2110 = local_6[0u];
+                let _e2114 = local_6[1u];
+                let _e2117 = ((u32(_e2110) * 2654435761u) ^ (u32(_e2114) * 2246822519u));
+                let _e2121 = ((_e2117 ^ (_e2117 >> bitcast<u32>(15i))) * 739982445u);
+                local_7[3i] = (f32(((_e2121 ^ (_e2121 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
+                let _e2130 = local_7[0i];
+                let _e2132 = local_7[1i];
+                let _e2134 = local_4[0u];
+                let _e2137 = local_7[2i];
+                let _e2139 = local_7[3i];
+                let _e2141 = local_4[0u];
+                let _e2144 = local_4[1u];
+                let _e2148 = (_e142 * 17f);
+                let _e2149 = floor(_e2148);
+                let _e2150 = (_e2148 - _e2149);
+                local = ((_e2150 * _e2150) * (vec2<f32>(3f, 3f) - (_e2150 * 2f)));
+                let _e2156 = unnamed_1.mapSize;
+                local_1 = (vec2<f32>(_e2156) * 17f);
+                local_2 = _e2149;
+                let _e2160 = unnamed_1.wrapX;
+                if (_e2160 != bitcast<i32>(0u)) {
+                    let _e2164 = local_1[0u];
+                    let _e2166 = local_2[0u];
+                    let _e2168 = local_1[0u];
+                    let _e2173 = local_2[0u];
+                    local_2[0u] = (_e2173 - (_e2164 * floor((_e2166 / _e2168))));
+                }
+                let _e2177 = unnamed_1.wrapY;
+                if (_e2177 != bitcast<i32>(0u)) {
+                    let _e2181 = local_1[1u];
+                    let _e2183 = local_2[1u];
+                    let _e2185 = local_1[1u];
+                    let _e2190 = local_2[1u];
+                    local_2[1u] = (_e2190 - (_e2181 * floor((_e2183 / _e2185))));
+                }
+                let _e2194 = local_2[0u];
+                let _e2198 = local_2[1u];
+                let _e2201 = ((u32(_e2194) * 2654435761u) ^ (u32(_e2198) * 2246822519u));
+                let _e2205 = ((_e2201 ^ (_e2201 >> bitcast<u32>(15i))) * 739982445u);
+                local_3[0i] = (f32(((_e2205 ^ (_e2205 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
+                local_2 = (_e2149 + vec2<f32>(1f, 0f));
+                let _e2215 = unnamed_1.wrapX;
+                if (_e2215 != bitcast<i32>(0u)) {
+                    let _e2219 = local_1[0u];
+                    let _e2221 = local_2[0u];
+                    let _e2223 = local_1[0u];
+                    let _e2228 = local_2[0u];
+                    local_2[0u] = (_e2228 - (_e2219 * floor((_e2221 / _e2223))));
+                }
+                let _e2232 = unnamed_1.wrapY;
+                if (_e2232 != bitcast<i32>(0u)) {
+                    let _e2236 = local_1[1u];
+                    let _e2238 = local_2[1u];
+                    let _e2240 = local_1[1u];
+                    let _e2245 = local_2[1u];
+                    local_2[1u] = (_e2245 - (_e2236 * floor((_e2238 / _e2240))));
+                }
+                let _e2249 = local_2[0u];
+                let _e2253 = local_2[1u];
+                let _e2256 = ((u32(_e2249) * 2654435761u) ^ (u32(_e2253) * 2246822519u));
+                let _e2260 = ((_e2256 ^ (_e2256 >> bitcast<u32>(15i))) * 739982445u);
+                local_3[1i] = (f32(((_e2260 ^ (_e2260 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
+                local_2 = (_e2149 + vec2<f32>(0f, 1f));
+                let _e2270 = unnamed_1.wrapX;
+                if (_e2270 != bitcast<i32>(0u)) {
+                    let _e2274 = local_1[0u];
+                    let _e2276 = local_2[0u];
+                    let _e2278 = local_1[0u];
+                    let _e2283 = local_2[0u];
+                    local_2[0u] = (_e2283 - (_e2274 * floor((_e2276 / _e2278))));
+                }
+                let _e2287 = unnamed_1.wrapY;
+                if (_e2287 != bitcast<i32>(0u)) {
+                    let _e2291 = local_1[1u];
+                    let _e2293 = local_2[1u];
+                    let _e2295 = local_1[1u];
+                    let _e2300 = local_2[1u];
+                    local_2[1u] = (_e2300 - (_e2291 * floor((_e2293 / _e2295))));
+                }
+                let _e2304 = local_2[0u];
+                let _e2308 = local_2[1u];
+                let _e2311 = ((u32(_e2304) * 2654435761u) ^ (u32(_e2308) * 2246822519u));
+                let _e2315 = ((_e2311 ^ (_e2311 >> bitcast<u32>(15i))) * 739982445u);
+                local_3[2i] = (f32(((_e2315 ^ (_e2315 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
+                local_2 = (_e2149 + vec2<f32>(1f, 1f));
+                let _e2325 = unnamed_1.wrapX;
+                if (_e2325 != bitcast<i32>(0u)) {
+                    let _e2329 = local_1[0u];
+                    let _e2331 = local_2[0u];
+                    let _e2333 = local_1[0u];
+                    let _e2338 = local_2[0u];
+                    local_2[0u] = (_e2338 - (_e2329 * floor((_e2331 / _e2333))));
+                }
+                let _e2342 = unnamed_1.wrapY;
+                if (_e2342 != bitcast<i32>(0u)) {
+                    let _e2346 = local_1[1u];
+                    let _e2348 = local_2[1u];
+                    let _e2350 = local_1[1u];
+                    let _e2355 = local_2[1u];
+                    local_2[1u] = (_e2355 - (_e2346 * floor((_e2348 / _e2350))));
+                }
+                let _e2359 = local_2[0u];
+                let _e2363 = local_2[1u];
+                let _e2366 = ((u32(_e2359) * 2654435761u) ^ (u32(_e2363) * 2246822519u));
+                let _e2370 = ((_e2366 ^ (_e2366 >> bitcast<u32>(15i))) * 739982445u);
+                local_3[3i] = (f32(((_e2370 ^ (_e2370 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
+                let _e2379 = local_3[0i];
+                let _e2381 = local_3[1i];
+                let _e2383 = local[0u];
+                let _e2386 = local_3[2i];
+                let _e2388 = local_3[3i];
+                let _e2390 = local[0u];
+                let _e2393 = local[1u];
+                let _e2401 = local_44;
+                phi_2587_ = mix(_e742, ((_e1650.xyz + _e2401) - vec3<f32>(0.5f, 0.5f, 0.5f)), vec3(smoothstep(0.45f, 0.65f, ((mix(mix(_e774, _e776, _e778), mix(_e781, _e783, _e785), _e788) * mix(0.3f, 1f, (1f - smoothstep(0.05f, 0.8f, _e1636)))) * (0.35f + (0.95f * (((0.5f * mix(mix(_e1882, _e1884, _e1886), mix(_e1889, _e1891, _e1893), _e1896)) + (0.3f * mix(mix(_e2130, _e2132, _e2134), mix(_e2137, _e2139, _e2141), _e2144))) + (0.2f * mix(mix(_e2379, _e2381, _e2383), mix(_e2386, _e2388, _e2390), _e2393)))))))));
+            }
+            let _e2411 = phi_2587_;
+            let _e2420 = clamp(((_e2411 + vec3<f32>(0.012f, 0.024f, 0.07f)) + vec3(((clamp(dot(normalize(_e135), vec3<f32>(0.39f, -0.59f, 0.7f)), 0f, 1f) - 0.7f) * 0.6f))), vec3<f32>(0f, 0f, 0f), vec3<f32>(1f, 1f, 1f));
+            let _e2422 = unnamed_1.showFog;
+            phi_2588_ = _e2420;
+            if (_e2422 != 0u) {
+                local_37 = smoothstep(vec2<f32>(0f, 0f), vec2<f32>(1f, 1f), _e147);
+                let _e2426 = local_23[3i];
+                let _e2428 = local_23[2i];
+                let _e2430 = local_37[0u];
+                let _e2434 = local_23[0i];
+                let _e2436 = local_23[1i];
+                let _e2438 = local_37[0u];
+                let _e2442 = local_37[1u];
+                local_38 = mix(mix(_e2426, _e2428, vec2(_e2430)), mix(_e2434, _e2436, vec2(_e2438)), vec2(_e2442));
+                let _e2446 = local_38[0u];
+                let _e2448 = local_38[1u];
+                phi_2588_ = (_e2420 * (_e2446 * mix(0.55f, 1f, _e2448)));
+            }
+            let _e2453 = phi_2588_;
+            switch bitcast<i32>(0u) {
+                default: {
+                    let _e2456 = unnamed.fogDistance;
+                    if (_e2456 <= 0f) {
+                        phi_2589_ = 1f;
+                        break;
+                    }
+                    let _e2459 = unnamed.eyePos;
+                    let _e2463 = unnamed.fogDistance;
+                    phi_2589_ = clamp(((1.8f - (length((_e136 - _e2459)) / _e2463)) * 1.6666666f), 0f, 1f);
+                    break;
+                }
+            }
+            let _e2469 = phi_2589_;
+            let _e2470 = (_e2453 * _e2469);
+            phi_2601_ = vec4<f32>(_e2470.x, _e2470.y, _e2470.z, 1f);
+            break;
+        }
+    }
+    let _e2476 = phi_2601_;
+    u0040_entryPointOutput = _e2476;
+    return;
+}
+
+@fragment 
+fn PSTerrain(@location(0) i_u002e_world: vec3<f32>, @location(1) i_u002e_nrm: vec3<f32>, @location(2) i_u002e_drawn: vec3<f32>) -> @location(0) vec4<f32> {
+    i_u002e_world_1 = i_u002e_world;
+    i_u002e_nrm_1 = i_u002e_nrm;
+    i_u002e_drawn_1 = i_u002e_drawn;
+    PSTerrain_1();
+    let _e7 = u0040_entryPointOutput;
+    return _e7;
+}
+)wgsl" },
+{ "terrain.hlsl", "VSBorder", R"wgsl(diagnostic(off, derivative_uniformity);
+struct Frame {
+    viewProj: mat4x4<f32>,
+    lightDir: vec3<f32>,
+    pad0_: f32,
+    lightColor: vec3<f32>,
+    pad1_: f32,
+    ambientLight: vec3<f32>,
+    pad2_: f32,
+    eyePos: vec3<f32>,
+    fogDistance: f32,
+    groundGrid: vec4<f32>,
+    fogGrid: vec4<f32>,
+    globe: vec4<f32>,
+    unitLightDir: vec3<f32>,
+    pad4_: f32,
+    unitLightColor: vec3<f32>,
+    pad5_: f32,
+    unitAmbientLight: vec3<f32>,
+    pad6_: f32,
+}
+
+struct Terrain {
+    mapSize: vec2<i32>,
+    wrapX: i32,
+    wrapY: i32,
+    plotSize: f32,
+    terrainCount: u32,
+    showGrid: u32,
+    showBorders: u32,
+    worldOffset: vec3<f32>,
+    waterZ: f32,
+    showFog: u32,
+    terrainPad0_: u32,
+    terrainPad1_: u32,
+    terrainPad2_: u32,
+    playerColors: array<vec4<f32>, 256>,
+    gridLines: array<vec4<f32>, 64>,
+}
+
+struct VertexOutput {
+    @builtin(position) member: vec4<f32>,
+    @location(0) member_1: vec3<f32>,
+    @location(1) member_2: vec3<f32>,
+    @location(2) member_3: vec3<f32>,
+    @location(3) member_4: f32,
+}
+
+@group(1) @binding(0) 
+var<uniform> unnamed: Frame;
+@group(1) @binding(1) 
+var<uniform> unnamed_1: Terrain;
+var<private> i_u002e_pos_1: vec3<f32>;
+var<private> i_u002e_nrm_1: vec3<f32>;
+var<private> u0040_entryPointOutput_u002e_pos: vec4<f32> = vec4<f32>(0f, 0f, 0f, 1f);
+var<private> u0040_entryPointOutput_u002e_world: vec3<f32>;
+var<private> u0040_entryPointOutput_u002e_nrm: vec3<f32>;
+var<private> u0040_entryPointOutput_u002e_drawn: vec3<f32>;
+var<private> u0040_entryPointOutput_u002e_under: f32;
+
+fn VSBorder_1() {
+    var local: vec2<f32>;
+    var local_1: vec3<f32>;
+    var phi_464_: vec3<f32>;
+
+    let _e30 = i_u002e_pos_1;
+    let _e31 = i_u002e_nrm_1;
+    let _e33 = i_u002e_pos_1[2u];
+    let _e35 = unnamed_1.waterZ;
+    let _e38 = unnamed_1.plotSize;
+    let _e43 = vec3<f32>(_e30.x, _e30.y, (max(_e33, _e35) + (0.012f * _e38)));
+    let _e45 = unnamed_1.worldOffset;
+    let _e46 = (_e43 + _e45);
+    local_1 = _e46;
+    switch bitcast<i32>(0u) {
+        default: {
+            let _e50 = unnamed.globe[2u];
+            if (_e50 <= 0f) {
+                phi_464_ = _e46;
+                break;
+            }
+            let _e54 = unnamed.globe;
+            local = (_e46.xy - _e54.xy);
+            let _e59 = unnamed.globe[3u];
+            if (_e59 > 0f) {
+                let _e63 = unnamed.globe[3u];
+                let _e65 = local[0u];
+                let _e68 = unnamed.globe[3u];
+                let _e73 = local[0u];
+                local[0u] = (_e73 - (_e63 * round((_e65 / _e68))));
+            }
+            let _e76 = local;
+            let _e77 = length(_e76);
+            let _e80 = unnamed.globe[2u];
+            let _e82 = min((_e77 / _e80), 3.14159f);
+            let _e90 = unnamed.globe[2u];
+            let _e92 = local_1[2u];
+            let _e93 = (_e90 + _e92);
+            let _e95 = unnamed.globe;
+            let _e100 = (_e95.xy + ((select(vec2<f32>(0f, 0f), (_e76 / vec2(_e77)), vec2((_e77 > 0.0001f))) * _e93) * sin(_e82)));
+            let _e105 = unnamed.globe[2u];
+            phi_464_ = vec3<f32>(_e100.x, _e100.y, ((_e93 * cos(_e82)) - _e105));
+            break;
+        }
+    }
+    let _e111 = phi_464_;
+    let _e113 = unnamed.eyePos;
+    let _e114 = (_e113 - _e111);
+    let _e116 = unnamed.viewProj;
+    let _e124 = select(_e111, (_e111 + (normalize(_e114) * 8f)), vec3((dot(_e114, _e114) > 100f)));
+    let _e131 = i_u002e_pos_1[2u];
+    let _e133 = unnamed_1.waterZ;
+    u0040_entryPointOutput_u002e_pos = (transpose(_e116) * vec4<f32>(_e124.x, _e124.y, _e124.z, 1f));
+    u0040_entryPointOutput_u002e_world = _e43;
+    u0040_entryPointOutput_u002e_nrm = _e31;
+    u0040_entryPointOutput_u002e_drawn = _e111;
+    u0040_entryPointOutput_u002e_under = f32(select(0i, 1i, (_e131 < _e133)));
+    return;
+}
+
+@vertex 
+fn VSBorder(@location(0) i_u002e_pos: vec3<f32>, @location(1) i_u002e_nrm: vec3<f32>) -> VertexOutput {
+    i_u002e_pos_1 = i_u002e_pos;
+    i_u002e_nrm_1 = i_u002e_nrm;
+    VSBorder_1();
+    let _e9 = u0040_entryPointOutput_u002e_pos;
+    let _e10 = u0040_entryPointOutput_u002e_world;
+    let _e11 = u0040_entryPointOutput_u002e_nrm;
+    let _e12 = u0040_entryPointOutput_u002e_drawn;
+    let _e13 = u0040_entryPointOutput_u002e_under;
+    return VertexOutput(_e9, _e10, _e11, _e12, _e13);
+}
+)wgsl" },
+{ "terrain.hlsl", "PSBorder", R"wgsl(diagnostic(off, derivative_uniformity);
+struct Frame {
+    viewProj: mat4x4<f32>,
+    lightDir: vec3<f32>,
+    pad0_: f32,
+    lightColor: vec3<f32>,
+    pad1_: f32,
+    ambientLight: vec3<f32>,
+    pad2_: f32,
+    eyePos: vec3<f32>,
+    fogDistance: f32,
+    groundGrid: vec4<f32>,
+    fogGrid: vec4<f32>,
+    globe: vec4<f32>,
+    unitLightDir: vec3<f32>,
+    pad4_: f32,
+    unitLightColor: vec3<f32>,
+    pad5_: f32,
+    unitAmbientLight: vec3<f32>,
+    pad6_: f32,
+}
+
+struct Terrain {
+    mapSize: vec2<i32>,
+    wrapX: i32,
+    wrapY: i32,
+    plotSize: f32,
+    terrainCount: u32,
+    showGrid: u32,
+    showBorders: u32,
+    worldOffset: vec3<f32>,
+    waterZ: f32,
+    showFog: u32,
+    terrainPad0_: u32,
+    terrainPad1_: u32,
+    terrainPad2_: u32,
+    playerColors: array<vec4<f32>, 256>,
+    gridLines: array<vec4<f32>, 64>,
+}
+
+@group(3) @binding(0) 
+var<uniform> unnamed: Frame;
+@group(3) @binding(1) 
+var<uniform> unnamed_1: Terrain;
+@group(2) @binding(0) 
+var plots: texture_2d<f32>;
+@group(2) @binding(5) 
+var borders: texture_2d<f32>;
+@group(2) @binding(6) 
+var borderArt: texture_2d_array<f32>;
+@group(2) @binding(22) 
+var borderArtSampler: sampler;
+var<private> i_u002e_world_1: vec3<f32>;
+var<private> i_u002e_drawn_1: vec3<f32>;
+var<private> i_u002e_under_1: f32;
+var<private> u0040_entryPointOutput: vec4<f32>;
+
+fn PSBorder_1() {
+    var local: vec2<i32>;
+    var local_1: vec2<i32>;
+    var local_2: vec2<f32>;
+    var local_3: array<vec2<i32>, 4>;
+    var local_4: array<vec2<f32>, 4>;
+    var local_5: vec2<f32>;
+    var local_6: vec2<i32>;
+    var local_7: vec2<i32>;
+    var local_8: vec2<i32>;
+    var local_9: vec4<u32>;
+    var local_10: vec2<f32>;
+    var local_11: vec4<f32>;
+    var phi_1122_: f32;
+    var phi_1120_: u32;
+    var phi_1617_: f32;
+    var phi_1618_: u32;
+    var phi_1745_: f32;
+    var phi_1746_: u32;
+    var phi_1873_: f32;
+    var phi_1874_: u32;
+    var phi_1113_: vec4<f32>;
+    var phi_1115_: f32;
+
+    let _e67 = i_u002e_world_1;
+    let _e68 = i_u002e_drawn_1;
+    let _e69 = i_u002e_under_1;
+    let _e71 = unnamed_1.showBorders;
+    if (select((0.5f - _e69), (_e69 - 0.5f), (_e71 == 2u)) < 0f) {
+        discard;
+    }
+    let _e79 = unnamed_1.plotSize;
+    let _e81 = (_e67.xy / vec2(_e79));
+    switch bitcast<i32>(0u) {
+        default: {
+            let _e84 = floor((_e81 + vec2<f32>(0.5f, 0.5f)));
+            let _e85 = (_e81 - _e84);
+            let _e86 = vec2<i32>(_e84);
+            local_6 = _e86;
+            let _e88 = unnamed_1.mapSize;
+            let _e90 = unnamed_1.wrapX;
+            let _e95 = unnamed_1.wrapY;
+            let _e100 = (_e88 + vec2<i32>(select(1i, 0i, (_e90 != bitcast<i32>(0u))), select(1i, 0i, (_e95 != bitcast<i32>(0u)))));
+            local_7 = _e100;
+            local_8 = (_e86 - vec2<i32>((vec2<f32>(_e100) * floor(((vec2<f32>(_e86) + vec2<f32>(0.5f, 0.5f)) / vec2<f32>(_e100))))));
+            let _e111 = unnamed_1.wrapX;
+            let _e115 = local_8[0u];
+            let _e117 = local_6[0u];
+            let _e119 = local_7[0u];
+            local_6[0u] = select(clamp(_e117, 0i, (_e119 - 1i)), _e115, (_e111 != bitcast<i32>(0u)));
+            let _e125 = unnamed_1.wrapY;
+            let _e129 = local_8[1u];
+            let _e131 = local_6[1u];
+            let _e133 = local_7[1u];
+            local_6[1u] = select(clamp(_e131, 0i, (_e133 - 1i)), _e129, (_e125 != bitcast<i32>(0u)));
+            let _e139 = local_6[0u];
+            let _e142 = local_6[1u];
+            let _e145 = textureLoad(borders, vec3<i32>((_e139 * 4i), _e142, 0i).xy, 0i);
+            local_9 = vec4<u32>(round((_e145 * 255f)));
+            local_10 = _e85;
+            let _e150 = local_9[3u];
+            let _e153 = local_10[1u];
+            let _e156 = local_10[0u];
+            let _e158 = local_10;
+            local_10 = select(_e158, vec2<f32>(-(_e153), _e156), vec2((0u < _e150)));
+            let _e162 = local_9[3u];
+            let _e165 = local_10[1u];
+            let _e168 = local_10[0u];
+            let _e170 = local_10;
+            local_10 = select(_e170, vec2<f32>(-(_e165), _e168), vec2((1u < _e162)));
+            let _e174 = local_9[3u];
+            let _e177 = local_10[1u];
+            let _e180 = local_10[0u];
+            let _e182 = local_10;
+            local_10 = select(_e182, vec2<f32>(-(_e177), _e180), vec2((2u < _e174)));
+            let _e185 = local_10;
+            local_10 = clamp((_e185 + vec2<f32>(0.5f, 0.5f)), vec2<f32>(0.00390625f, 0.00390625f), vec2<f32>(0.99609375f, 0.99609375f));
+            let _e189 = local_9[1u];
+            let _e193 = local_9[1u];
+            let _e198 = local_10[0u];
+            let _e200 = local_10[1u];
+            let _e204 = ((vec2<f32>(f32((_e189 % 4u)), f32((_e193 / 4u))) + vec2<f32>(_e198, (1f - _e200))) * 0.25f);
+            let _e206 = local_9[0u];
+            let _e209 = local_9[2u];
+            let _e213 = vec3<f32>(_e204.x, _e204.y, f32(_e209));
+            let _e219 = textureSampleLevel(borderArt, borderArtSampler, vec2<f32>(_e213.x, _e213.y), i32(_e213.z), 0f);
+            let _e221 = select(_e219.x, 0f, (_e206 == 0u));
+            phi_1122_ = 0f;
+            phi_1120_ = 0u;
+            if (_e221 > 0f) {
+                let _e224 = local_9[0u];
+                phi_1122_ = _e221;
+                phi_1120_ = _e224;
+            }
+            let _e226 = phi_1122_;
+            let _e228 = phi_1120_;
+            let _e230 = local_6[0u];
+            let _e234 = local_6[1u];
+            let _e237 = textureLoad(borders, vec3<i32>(((_e230 * 4i) + 1i), _e234, 0i).xy, 0i);
+            local_9 = vec4<u32>(round((_e237 * 255f)));
+            local_10 = _e85;
+            let _e242 = local_9[3u];
+            let _e245 = local_10[1u];
+            let _e248 = local_10[0u];
+            let _e250 = local_10;
+            local_10 = select(_e250, vec2<f32>(-(_e245), _e248), vec2((0u < _e242)));
+            let _e254 = local_9[3u];
+            let _e257 = local_10[1u];
+            let _e260 = local_10[0u];
+            let _e262 = local_10;
+            local_10 = select(_e262, vec2<f32>(-(_e257), _e260), vec2((1u < _e254)));
+            let _e266 = local_9[3u];
+            let _e269 = local_10[1u];
+            let _e272 = local_10[0u];
+            let _e274 = local_10;
+            local_10 = select(_e274, vec2<f32>(-(_e269), _e272), vec2((2u < _e266)));
+            let _e277 = local_10;
+            local_10 = clamp((_e277 + vec2<f32>(0.5f, 0.5f)), vec2<f32>(0.00390625f, 0.00390625f), vec2<f32>(0.99609375f, 0.99609375f));
+            let _e281 = local_9[1u];
+            let _e285 = local_9[1u];
+            let _e290 = local_10[0u];
+            let _e292 = local_10[1u];
+            let _e296 = ((vec2<f32>(f32((_e281 % 4u)), f32((_e285 / 4u))) + vec2<f32>(_e290, (1f - _e292))) * 0.25f);
+            let _e298 = local_9[0u];
+            let _e301 = local_9[2u];
+            let _e305 = vec3<f32>(_e296.x, _e296.y, f32(_e301));
+            let _e311 = textureSampleLevel(borderArt, borderArtSampler, vec2<f32>(_e305.x, _e305.y), i32(_e305.z), 0f);
+            let _e313 = select(_e311.x, 0f, (_e298 == 0u));
+            phi_1617_ = _e226;
+            phi_1618_ = _e228;
+            if (_e313 > _e226) {
+                let _e316 = local_9[0u];
+                phi_1617_ = _e313;
+                phi_1618_ = _e316;
+            }
+            let _e318 = phi_1617_;
+            let _e320 = phi_1618_;
+            let _e322 = local_6[0u];
+            let _e326 = local_6[1u];
+            let _e329 = textureLoad(borders, vec3<i32>(((_e322 * 4i) + 2i), _e326, 0i).xy, 0i);
+            local_9 = vec4<u32>(round((_e329 * 255f)));
+            local_10 = _e85;
+            let _e334 = local_9[3u];
+            let _e337 = local_10[1u];
+            let _e340 = local_10[0u];
+            let _e342 = local_10;
+            local_10 = select(_e342, vec2<f32>(-(_e337), _e340), vec2((0u < _e334)));
+            let _e346 = local_9[3u];
+            let _e349 = local_10[1u];
+            let _e352 = local_10[0u];
+            let _e354 = local_10;
+            local_10 = select(_e354, vec2<f32>(-(_e349), _e352), vec2((1u < _e346)));
+            let _e358 = local_9[3u];
+            let _e361 = local_10[1u];
+            let _e364 = local_10[0u];
+            let _e366 = local_10;
+            local_10 = select(_e366, vec2<f32>(-(_e361), _e364), vec2((2u < _e358)));
+            let _e369 = local_10;
+            local_10 = clamp((_e369 + vec2<f32>(0.5f, 0.5f)), vec2<f32>(0.00390625f, 0.00390625f), vec2<f32>(0.99609375f, 0.99609375f));
+            let _e373 = local_9[1u];
+            let _e377 = local_9[1u];
+            let _e382 = local_10[0u];
+            let _e384 = local_10[1u];
+            let _e388 = ((vec2<f32>(f32((_e373 % 4u)), f32((_e377 / 4u))) + vec2<f32>(_e382, (1f - _e384))) * 0.25f);
+            let _e390 = local_9[0u];
+            let _e393 = local_9[2u];
+            let _e397 = vec3<f32>(_e388.x, _e388.y, f32(_e393));
+            let _e403 = textureSampleLevel(borderArt, borderArtSampler, vec2<f32>(_e397.x, _e397.y), i32(_e397.z), 0f);
+            let _e405 = select(_e403.x, 0f, (_e390 == 0u));
+            phi_1745_ = _e318;
+            phi_1746_ = _e320;
+            if (_e405 > _e318) {
+                let _e408 = local_9[0u];
+                phi_1745_ = _e405;
+                phi_1746_ = _e408;
+            }
+            let _e410 = phi_1745_;
+            let _e412 = phi_1746_;
+            let _e414 = local_6[0u];
+            let _e418 = local_6[1u];
+            let _e421 = textureLoad(borders, vec3<i32>(((_e414 * 4i) + 3i), _e418, 0i).xy, 0i);
+            local_9 = vec4<u32>(round((_e421 * 255f)));
+            local_10 = _e85;
+            let _e426 = local_9[3u];
+            let _e429 = local_10[1u];
+            let _e432 = local_10[0u];
+            let _e434 = local_10;
+            local_10 = select(_e434, vec2<f32>(-(_e429), _e432), vec2((0u < _e426)));
+            let _e438 = local_9[3u];
+            let _e441 = local_10[1u];
+            let _e444 = local_10[0u];
+            let _e446 = local_10;
+            local_10 = select(_e446, vec2<f32>(-(_e441), _e444), vec2((1u < _e438)));
+            let _e450 = local_9[3u];
+            let _e453 = local_10[1u];
+            let _e456 = local_10[0u];
+            let _e458 = local_10;
+            local_10 = select(_e458, vec2<f32>(-(_e453), _e456), vec2((2u < _e450)));
+            let _e461 = local_10;
+            local_10 = clamp((_e461 + vec2<f32>(0.5f, 0.5f)), vec2<f32>(0.00390625f, 0.00390625f), vec2<f32>(0.99609375f, 0.99609375f));
+            let _e465 = local_9[1u];
+            let _e469 = local_9[1u];
+            let _e474 = local_10[0u];
+            let _e476 = local_10[1u];
+            let _e480 = ((vec2<f32>(f32((_e465 % 4u)), f32((_e469 / 4u))) + vec2<f32>(_e474, (1f - _e476))) * 0.25f);
+            let _e482 = local_9[0u];
+            let _e485 = local_9[2u];
+            let _e489 = vec3<f32>(_e480.x, _e480.y, f32(_e485));
+            let _e495 = textureSampleLevel(borderArt, borderArtSampler, vec2<f32>(_e489.x, _e489.y), i32(_e489.z), 0f);
+            let _e497 = select(_e495.x, 0f, (_e482 == 0u));
+            phi_1873_ = _e410;
+            phi_1874_ = _e412;
+            if (_e497 > _e410) {
+                let _e500 = local_9[0u];
+                phi_1873_ = _e497;
+                phi_1874_ = _e500;
+            }
+            let _e502 = phi_1873_;
+            let _e504 = phi_1874_;
+            if (_e504 == 0u) {
+                phi_1113_ = vec4<f32>(0f, 0f, 0f, 0f);
+                break;
+            }
+            let _e510 = unnamed_1.playerColors[min((_e504 - 1u), 255u)];
+            let _e512 = smoothstep(0.6f, 0.95f, _e502);
+            let _e514 = (_e510.xyz * mix(1f, 0.85f, _e512));
+            phi_1113_ = vec4<f32>(_e514.x, _e514.y, _e514.z, (_e502 * mix(1f, 0.95f, _e512)));
+            break;
+        }
+    }
+    let _e522 = phi_1113_;
+    local_11 = _e522;
+    let _e524 = local_11[3u];
+    if ((_e524 - 0.003921569f) < 0f) {
+        discard;
+    }
+    let _e528 = unnamed_1.showFog;
+    if (_e528 != 0u) {
+        let _e530 = (_e81 - vec2<f32>(0.5f, 0.5f));
+        let _e532 = vec2<i32>(floor(_e530));
+        local_2 = smoothstep(vec2<f32>(0f, 0f), vec2<f32>(1f, 1f), (_e530 - vec2<f32>(_e532)));
+        local_3 = array<vec2<i32>, 4>(vec2<i32>(0i, 1i), vec2<i32>(1i, 1i), vec2<i32>(1i, 0i), vec2<i32>(0i, 0i));
+        let _e537 = local_3[0i];
+        let _e538 = (_e532 + _e537);
+        local_1 = _e538;
+        let _e540 = unnamed_1.mapSize;
+        let _e541 = vec2<f32>(_e540);
+        local = (_e538 - vec2<i32>((_e541 * floor(((vec2<f32>(_e538) + vec2<f32>(0.5f, 0.5f)) / _e541)))));
+        let _e550 = unnamed_1.wrapX;
+        let _e554 = local[0u];
+        let _e556 = local_1[0u];
+        let _e559 = unnamed_1.mapSize[0u];
+        local_1[0u] = select(clamp(_e556, 0i, (_e559 - 1i)), _e554, (_e550 != bitcast<i32>(0u)));
+        let _e565 = unnamed_1.wrapY;
+        let _e569 = local[1u];
+        let _e571 = local_1[1u];
+        let _e574 = unnamed_1.mapSize[1u];
+        local_1[1u] = select(clamp(_e571, 0i, (_e574 - 1i)), _e569, (_e565 != bitcast<i32>(0u)));
+        let _e579 = local_1;
+        let _e584 = textureLoad(plots, vec3<i32>(_e579.x, _e579.y, 0i).xy, 0i);
+        local_4[0i] = vec2<f32>(f32(select(0i, 1i, ((vec4<u32>(round((_e584 * 65535f))).w & 4u) != 0u))), f32(select(0i, 1i, ((vec4<u32>(round((_e584 * 65535f))).w & 8u) != 0u))));
+        local_3 = array<vec2<i32>, 4>(vec2<i32>(0i, 1i), vec2<i32>(1i, 1i), vec2<i32>(1i, 0i), vec2<i32>(0i, 0i));
+        let _e600 = local_3[1i];
+        let _e601 = (_e532 + _e600);
+        local_1 = _e601;
+        let _e603 = unnamed_1.mapSize;
+        let _e604 = vec2<f32>(_e603);
+        local = (_e601 - vec2<i32>((_e604 * floor(((vec2<f32>(_e601) + vec2<f32>(0.5f, 0.5f)) / _e604)))));
+        let _e613 = unnamed_1.wrapX;
+        let _e617 = local[0u];
+        let _e619 = local_1[0u];
+        let _e622 = unnamed_1.mapSize[0u];
+        local_1[0u] = select(clamp(_e619, 0i, (_e622 - 1i)), _e617, (_e613 != bitcast<i32>(0u)));
+        let _e628 = unnamed_1.wrapY;
+        let _e632 = local[1u];
+        let _e634 = local_1[1u];
+        let _e637 = unnamed_1.mapSize[1u];
+        local_1[1u] = select(clamp(_e634, 0i, (_e637 - 1i)), _e632, (_e628 != bitcast<i32>(0u)));
+        let _e642 = local_1;
+        let _e647 = textureLoad(plots, vec3<i32>(_e642.x, _e642.y, 0i).xy, 0i);
+        local_4[1i] = vec2<f32>(f32(select(0i, 1i, ((vec4<u32>(round((_e647 * 65535f))).w & 4u) != 0u))), f32(select(0i, 1i, ((vec4<u32>(round((_e647 * 65535f))).w & 8u) != 0u))));
+        local_3 = array<vec2<i32>, 4>(vec2<i32>(0i, 1i), vec2<i32>(1i, 1i), vec2<i32>(1i, 0i), vec2<i32>(0i, 0i));
+        let _e663 = local_3[2i];
+        let _e664 = (_e532 + _e663);
+        local_1 = _e664;
+        let _e666 = unnamed_1.mapSize;
+        let _e667 = vec2<f32>(_e666);
+        local = (_e664 - vec2<i32>((_e667 * floor(((vec2<f32>(_e664) + vec2<f32>(0.5f, 0.5f)) / _e667)))));
+        let _e676 = unnamed_1.wrapX;
+        let _e680 = local[0u];
+        let _e682 = local_1[0u];
+        let _e685 = unnamed_1.mapSize[0u];
+        local_1[0u] = select(clamp(_e682, 0i, (_e685 - 1i)), _e680, (_e676 != bitcast<i32>(0u)));
+        let _e691 = unnamed_1.wrapY;
+        let _e695 = local[1u];
+        let _e697 = local_1[1u];
+        let _e700 = unnamed_1.mapSize[1u];
+        local_1[1u] = select(clamp(_e697, 0i, (_e700 - 1i)), _e695, (_e691 != bitcast<i32>(0u)));
+        let _e705 = local_1;
+        let _e710 = textureLoad(plots, vec3<i32>(_e705.x, _e705.y, 0i).xy, 0i);
+        local_4[2i] = vec2<f32>(f32(select(0i, 1i, ((vec4<u32>(round((_e710 * 65535f))).w & 4u) != 0u))), f32(select(0i, 1i, ((vec4<u32>(round((_e710 * 65535f))).w & 8u) != 0u))));
+        local_3 = array<vec2<i32>, 4>(vec2<i32>(0i, 1i), vec2<i32>(1i, 1i), vec2<i32>(1i, 0i), vec2<i32>(0i, 0i));
+        let _e726 = local_3[3i];
+        let _e727 = (_e532 + _e726);
+        local_1 = _e727;
+        let _e729 = unnamed_1.mapSize;
+        let _e730 = vec2<f32>(_e729);
+        local = (_e727 - vec2<i32>((_e730 * floor(((vec2<f32>(_e727) + vec2<f32>(0.5f, 0.5f)) / _e730)))));
+        let _e739 = unnamed_1.wrapX;
+        let _e743 = local[0u];
+        let _e745 = local_1[0u];
+        let _e748 = unnamed_1.mapSize[0u];
+        local_1[0u] = select(clamp(_e745, 0i, (_e748 - 1i)), _e743, (_e739 != bitcast<i32>(0u)));
+        let _e754 = unnamed_1.wrapY;
+        let _e758 = local[1u];
+        let _e760 = local_1[1u];
+        let _e763 = unnamed_1.mapSize[1u];
+        local_1[1u] = select(clamp(_e760, 0i, (_e763 - 1i)), _e758, (_e754 != bitcast<i32>(0u)));
+        let _e768 = local_1;
+        let _e773 = textureLoad(plots, vec3<i32>(_e768.x, _e768.y, 0i).xy, 0i);
+        local_4[3i] = vec2<f32>(f32(select(0i, 1i, ((vec4<u32>(round((_e773 * 65535f))).w & 4u) != 0u))), f32(select(0i, 1i, ((vec4<u32>(round((_e773 * 65535f))).w & 8u) != 0u))));
+        let _e789 = local_4[3i];
+        let _e791 = local_4[2i];
+        let _e793 = local_2[0u];
+        let _e797 = local_4[0i];
+        let _e799 = local_4[1i];
+        let _e801 = local_2[0u];
+        let _e805 = local_2[1u];
+        local_5 = mix(mix(_e789, _e791, vec2(_e793)), mix(_e797, _e799, vec2(_e801)), vec2(_e805));
+        let _e809 = local_5[0u];
+        let _e811 = local_5[1u];
+        let _e814 = local_11;
+        let _e816 = (_e814.xyz * (_e809 * mix(0.55f, 1f, _e811)));
+        local_11[0u] = _e816.x;
+        local_11[1u] = _e816.y;
+        local_11[2u] = _e816.z;
+    }
+    let _e823 = local_11;
+    switch bitcast<i32>(0u) {
+        default: {
+            let _e827 = unnamed.fogDistance;
+            if (_e827 <= 0f) {
+                phi_1115_ = 1f;
+                break;
+            }
+            let _e830 = unnamed.eyePos;
+            let _e834 = unnamed.fogDistance;
+            phi_1115_ = clamp(((1.8f - (length((_e68 - _e830)) / _e834)) * 1.6666666f), 0f, 1f);
+            break;
+        }
+    }
+    let _e840 = phi_1115_;
+    let _e841 = (_e823.xyz * _e840);
+    let _e843 = local_11[3u];
+    u0040_entryPointOutput = vec4<f32>(_e841.x, _e841.y, _e841.z, _e843);
+    return;
+}
+
+@fragment 
+fn PSBorder(@location(0) i_u002e_world: vec3<f32>, @location(2) i_u002e_drawn: vec3<f32>, @location(3) i_u002e_under: f32) -> @location(0) vec4<f32> {
+    i_u002e_world_1 = i_u002e_world;
+    i_u002e_drawn_1 = i_u002e_drawn;
+    i_u002e_under_1 = i_u002e_under;
+    PSBorder_1();
+    let _e7 = u0040_entryPointOutput;
+    return _e7;
+}
+)wgsl" },
+{ "water.hlsl", "VSWater", R"wgsl(diagnostic(off, derivative_uniformity);
+struct Frame {
+    viewProj: mat4x4<f32>,
+    lightDir: vec3<f32>,
+    pad0_: f32,
+    lightColor: vec3<f32>,
+    pad1_: f32,
+    ambientLight: vec3<f32>,
+    pad2_: f32,
+    eyePos: vec3<f32>,
+    fogDistance: f32,
+    groundGrid: vec4<f32>,
+    fogGrid: vec4<f32>,
+    globe: vec4<f32>,
+    unitLightDir: vec3<f32>,
+    pad4_: f32,
+    unitLightColor: vec3<f32>,
+    pad5_: f32,
+    unitAmbientLight: vec3<f32>,
+    pad6_: f32,
+}
+
+struct Water {
+    waterUv1_: vec4<f32>,
+    waterUv2_: vec4<f32>,
+    waterScroll: vec4<f32>,
+    waterOffset: vec3<f32>,
+    waterAlpha: f32,
+    waterMapSize: vec2<i32>,
+    waterWrapX: i32,
+    waterWrapY: i32,
+    waterPlotSize: f32,
+    waterShowFog: u32,
+    waterShore: f32,
+    waterShoreWidth: f32,
+}
+
+struct VertexOutput {
+    @builtin(position) member: vec4<f32>,
+    @location(0) member_1: vec2<f32>,
+    @location(1) member_2: vec2<f32>,
+    @location(2) member_3: vec2<f32>,
+    @location(3) member_4: f32,
+    @location(4) member_5: f32,
+    @location(5) member_6: vec3<f32>,
+}
+
+@group(1) @binding(0) 
+var<uniform> unnamed: Frame;
+@group(1) @binding(1) 
+var<uniform> unnamed_1: Water;
+var<private> i_u002e_pos_1: vec3<f32>;
+var<private> i_u002e_depth_1: f32;
+var<private> i_u002e_bed_1: f32;
+var<private> u0040_entryPointOutput_u002e_pos: vec4<f32> = vec4<f32>(0f, 0f, 0f, 1f);
+var<private> u0040_entryPointOutput_u002e_uv1_: vec2<f32>;
+var<private> u0040_entryPointOutput_u002e_uv2_: vec2<f32>;
+var<private> u0040_entryPointOutput_u002e_plot: vec2<f32>;
+var<private> u0040_entryPointOutput_u002e_depth: f32;
+var<private> u0040_entryPointOutput_u002e_bed: f32;
+var<private> u0040_entryPointOutput_u002e_drawn: vec3<f32>;
+
+fn VSWater_1() {
+    var local: vec2<f32>;
+    var local_1: vec3<f32>;
+    var phi_470_: vec3<f32>;
+
+    let _e28 = i_u002e_pos_1;
+    let _e29 = i_u002e_depth_1;
+    let _e30 = i_u002e_bed_1;
+    let _e32 = unnamed_1.waterOffset;
+    let _e33 = (_e28 + _e32);
+    local_1 = _e33;
+    switch bitcast<i32>(0u) {
+        default: {
+            let _e37 = unnamed.globe[2u];
+            if (_e37 <= 0f) {
+                phi_470_ = _e33;
+                break;
+            }
+            let _e41 = unnamed.globe;
+            local = (_e33.xy - _e41.xy);
+            let _e46 = unnamed.globe[3u];
+            if (_e46 > 0f) {
+                let _e50 = unnamed.globe[3u];
+                let _e52 = local[0u];
+                let _e55 = unnamed.globe[3u];
+                let _e60 = local[0u];
+                local[0u] = (_e60 - (_e50 * round((_e52 / _e55))));
+            }
+            let _e63 = local;
+            let _e64 = length(_e63);
+            let _e67 = unnamed.globe[2u];
+            let _e69 = min((_e64 / _e67), 3.14159f);
+            let _e77 = unnamed.globe[2u];
+            let _e79 = local_1[2u];
+            let _e80 = (_e77 + _e79);
+            let _e82 = unnamed.globe;
+            let _e87 = (_e82.xy + ((select(vec2<f32>(0f, 0f), (_e63 / vec2(_e64)), vec2((_e64 > 0.0001f))) * _e80) * sin(_e69)));
+            let _e92 = unnamed.globe[2u];
+            phi_470_ = vec3<f32>(_e87.x, _e87.y, ((_e80 * cos(_e69)) - _e92));
+            break;
+        }
+    }
+    let _e98 = phi_470_;
+    let _e100 = unnamed.viewProj;
+    let _e109 = unnamed_1.waterUv1_;
+    let _e114 = unnamed_1.waterUv1_;
+    let _e119 = unnamed_1.waterScroll;
+    let _e124 = unnamed_1.waterUv2_;
+    let _e129 = unnamed_1.waterUv2_;
+    let _e134 = unnamed_1.waterScroll;
+    let _e139 = unnamed_1.waterPlotSize;
+    u0040_entryPointOutput_u002e_pos = (transpose(_e100) * vec4<f32>(_e98.x, _e98.y, _e98.z, 1f));
+    u0040_entryPointOutput_u002e_uv1_ = (vec2<f32>(dot(_e28.xy, _e109.xy), dot(_e28.xy, _e114.zw)) + _e119.xy);
+    u0040_entryPointOutput_u002e_uv2_ = (vec2<f32>(dot(_e28.xy, _e124.xy), dot(_e28.xy, _e129.zw)) + _e134.zw);
+    u0040_entryPointOutput_u002e_plot = (_e28.xy / vec2(_e139));
+    u0040_entryPointOutput_u002e_depth = _e29;
+    u0040_entryPointOutput_u002e_bed = _e30;
+    u0040_entryPointOutput_u002e_drawn = _e98;
+    return;
+}
+
+@vertex 
+fn VSWater(@location(0) i_u002e_pos: vec3<f32>, @location(1) i_u002e_depth: f32, @location(2) i_u002e_bed: f32) -> VertexOutput {
+    i_u002e_pos_1 = i_u002e_pos;
+    i_u002e_depth_1 = i_u002e_depth;
+    i_u002e_bed_1 = i_u002e_bed;
+    VSWater_1();
+    let _e13 = u0040_entryPointOutput_u002e_pos;
+    let _e14 = u0040_entryPointOutput_u002e_uv1_;
+    let _e15 = u0040_entryPointOutput_u002e_uv2_;
+    let _e16 = u0040_entryPointOutput_u002e_plot;
+    let _e17 = u0040_entryPointOutput_u002e_depth;
+    let _e18 = u0040_entryPointOutput_u002e_bed;
+    let _e19 = u0040_entryPointOutput_u002e_drawn;
+    return VertexOutput(_e13, _e14, _e15, _e16, _e17, _e18, _e19);
+}
+)wgsl" },
+{ "water.hlsl", "PSWater", R"wgsl(diagnostic(off, derivative_uniformity);
+struct Frame {
+    viewProj: mat4x4<f32>,
+    lightDir: vec3<f32>,
+    pad0_: f32,
+    lightColor: vec3<f32>,
+    pad1_: f32,
+    ambientLight: vec3<f32>,
+    pad2_: f32,
+    eyePos: vec3<f32>,
+    fogDistance: f32,
+    groundGrid: vec4<f32>,
+    fogGrid: vec4<f32>,
+    globe: vec4<f32>,
+    unitLightDir: vec3<f32>,
+    pad4_: f32,
+    unitLightColor: vec3<f32>,
+    pad5_: f32,
+    unitAmbientLight: vec3<f32>,
+    pad6_: f32,
+}
+
+struct Water {
+    waterUv1_: vec4<f32>,
+    waterUv2_: vec4<f32>,
+    waterScroll: vec4<f32>,
+    waterOffset: vec3<f32>,
+    waterAlpha: f32,
+    waterMapSize: vec2<i32>,
+    waterWrapX: i32,
+    waterWrapY: i32,
+    waterPlotSize: f32,
+    waterShowFog: u32,
+    waterShore: f32,
+    waterShoreWidth: f32,
+}
+
+@group(3) @binding(0) 
+var<uniform> unnamed: Frame;
+@group(3) @binding(1) 
+var<uniform> unnamed_1: Water;
+@group(2) @binding(1) 
+var waterPlots: texture_2d<f32>;
+@group(2) @binding(0) 
+var waterTex: texture_2d<f32>;
+@group(2) @binding(16) 
+var waterSampler: sampler;
+var<private> i_u002e_uv1_1: vec2<f32>;
+var<private> i_u002e_uv2_1: vec2<f32>;
+var<private> i_u002e_plot_1: vec2<f32>;
+var<private> i_u002e_depth_1: f32;
+var<private> i_u002e_bed_1: f32;
+var<private> i_u002e_drawn_1: vec3<f32>;
+var<private> u0040_entryPointOutput: vec4<f32>;
+
+fn PSWater_1() {
     var local: vec2<i32>;
     var local_1: vec2<i32>;
     var local_2: vec2<i32>;
@@ -1020,1145 +3017,361 @@ fn PSTerrain_1() {
     var local_5: vec2<i32>;
     var local_6: vec2<i32>;
     var local_7: vec2<i32>;
-    var local_8: vec2<i32>;
-    var local_9: vec2<i32>;
+    var local_8: vec2<f32>;
+    var local_9: vec2<f32>;
     var local_10: vec2<f32>;
-    var local_11: vec2<f32>;
+    var local_11: array<f32, 4>;
     var local_12: vec2<f32>;
-    var local_13: array<f32, 4>;
+    var local_13: vec2<f32>;
     var local_14: vec2<f32>;
-    var local_15: vec2<f32>;
-    var local_16: vec2<f32>;
-    var local_17: array<f32, 4>;
+    var local_15: array<f32, 4>;
+    var local_16: vec4<f32>;
+    var local_17: vec4<f32>;
     var local_18: vec2<f32>;
     var local_19: vec2<f32>;
-    var local_20: vec2<f32>;
-    var local_21: array<f32, 4>;
-    var local_22: vec2<i32>;
-    var local_23: vec2<i32>;
-    var local_24: vec2<i32>;
-    var local_25: vec2<i32>;
-    var local_26: vec2<f32>;
-    var local_27: vec2<i32>;
-    var local_28: vec2<f32>;
-    var local_29: vec2<f32>;
-    var local_30: vec2<f32>;
-    var local_31: vec4<u32>;
-    var local_32: array<vec2<i32>, 4>;
-    var local_33: array<vec2<f32>, 4>;
-    var local_34: array<u32, 4>;
-    var local_35: vec4<u32>;
-    var local_36: vec4<u32>;
-    var local_37: array<u32, 6>;
-    var local_38: vec4<f32>;
-    var local_39: vec2<f32>;
-    var local_40: vec2<f32>;
-    var local_41: vec2<f32>;
-    var local_42: vec2<f32>;
-    var local_43: vec4<f32>;
-    var local_44: vec2<i32>;
-    var local_45: vec2<f32>;
-    var local_46: vec2<f32>;
-    var local_47: vec2<f32>;
-    var local_48: vec2<f32>;
-    var phi_3102_: vec3<f32>;
-    var phi_3098_: vec3<f32>;
-    var phi_3093_: i32;
-    var local_49: vec3<f32>;
-    var local_50: vec3<f32>;
-    var phi_3139_: f32;
-    var phi_3143_: f32;
-    var phi_3892_: f32;
-    var phi_3915_: f32;
-    var phi_4041_: f32;
-    var phi_4064_: f32;
-    var phi_4190_: f32;
-    var phi_4213_: f32;
-    var phi_4339_: f32;
-    var phi_4362_: f32;
-    var phi_4488_: f32;
-    var phi_4511_: f32;
-    var phi_4637_: f32;
-    var phi_4660_: f32;
-    var phi_4786_: f32;
-    var phi_4809_: f32;
-    var phi_4935_: f32;
-    var phi_4958_: f32;
-    var local_51: vec3<f32>;
-    var phi_3120_: vec3<f32>;
-    var phi_3129_: vec3<f32>;
-    var phi_3121_: f32;
-    var phi_3122_: f32;
-    var phi_3123_: f32;
-    var phi_3124_: f32;
-    var phi_3130_: vec3<f32>;
-    var phi_3131_: vec3<f32>;
-    var phi_3132_: vec3<f32>;
-    var phi_3142_: vec4<f32>;
-    var local_52: vec3<f32>;
-    var local_53: vec3<f32>;
+    var phi_1502_: vec3<f32>;
+    var phi_1503_: f32;
 
-    let _e143 = i_u002e_world_1;
-    let _e144 = i_u002e_nrm_1;
+    let _e86 = i_u002e_uv1_1;
+    let _e87 = i_u002e_uv2_1;
+    let _e88 = i_u002e_plot_1;
+    let _e89 = i_u002e_depth_1;
+    let _e90 = i_u002e_bed_1;
+    let _e91 = i_u002e_drawn_1;
+    let _e92 = (_e88 * 1.5f);
+    let _e93 = floor(_e92);
+    let _e94 = (_e92 - _e93);
+    local_12 = ((_e94 * _e94) * (vec2<f32>(3f, 3f) - (_e94 * 2f)));
+    let _e100 = unnamed_1.waterMapSize;
+    local_13 = (vec2<f32>(_e100) * 1.5f);
+    local_14 = _e93;
+    let _e104 = unnamed_1.waterWrapX;
+    if (_e104 != bitcast<i32>(0u)) {
+        let _e108 = local_13[0u];
+        let _e110 = local_14[0u];
+        let _e112 = local_13[0u];
+        let _e117 = local_14[0u];
+        local_14[0u] = (_e117 - (_e108 * floor((_e110 / _e112))));
+    }
+    let _e121 = unnamed_1.waterWrapY;
+    if (_e121 != bitcast<i32>(0u)) {
+        let _e125 = local_13[1u];
+        let _e127 = local_14[1u];
+        let _e129 = local_13[1u];
+        let _e134 = local_14[1u];
+        local_14[1u] = (_e134 - (_e125 * floor((_e127 / _e129))));
+    }
+    let _e138 = local_14[0u];
+    let _e142 = local_14[1u];
+    let _e145 = ((u32(_e138) * 2654435761u) ^ (u32(_e142) * 2246822519u));
+    let _e149 = ((_e145 ^ (_e145 >> bitcast<u32>(15i))) * 739982445u);
+    local_15[0i] = (f32(((_e149 ^ (_e149 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
+    local_14 = (_e93 + vec2<f32>(1f, 0f));
+    let _e159 = unnamed_1.waterWrapX;
+    if (_e159 != bitcast<i32>(0u)) {
+        let _e163 = local_13[0u];
+        let _e165 = local_14[0u];
+        let _e167 = local_13[0u];
+        let _e172 = local_14[0u];
+        local_14[0u] = (_e172 - (_e163 * floor((_e165 / _e167))));
+    }
+    let _e176 = unnamed_1.waterWrapY;
+    if (_e176 != bitcast<i32>(0u)) {
+        let _e180 = local_13[1u];
+        let _e182 = local_14[1u];
+        let _e184 = local_13[1u];
+        let _e189 = local_14[1u];
+        local_14[1u] = (_e189 - (_e180 * floor((_e182 / _e184))));
+    }
+    let _e193 = local_14[0u];
+    let _e197 = local_14[1u];
+    let _e200 = ((u32(_e193) * 2654435761u) ^ (u32(_e197) * 2246822519u));
+    let _e204 = ((_e200 ^ (_e200 >> bitcast<u32>(15i))) * 739982445u);
+    local_15[1i] = (f32(((_e204 ^ (_e204 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
+    local_14 = (_e93 + vec2<f32>(0f, 1f));
+    let _e214 = unnamed_1.waterWrapX;
+    if (_e214 != bitcast<i32>(0u)) {
+        let _e218 = local_13[0u];
+        let _e220 = local_14[0u];
+        let _e222 = local_13[0u];
+        let _e227 = local_14[0u];
+        local_14[0u] = (_e227 - (_e218 * floor((_e220 / _e222))));
+    }
+    let _e231 = unnamed_1.waterWrapY;
+    if (_e231 != bitcast<i32>(0u)) {
+        let _e235 = local_13[1u];
+        let _e237 = local_14[1u];
+        let _e239 = local_13[1u];
+        let _e244 = local_14[1u];
+        local_14[1u] = (_e244 - (_e235 * floor((_e237 / _e239))));
+    }
+    let _e248 = local_14[0u];
+    let _e252 = local_14[1u];
+    let _e255 = ((u32(_e248) * 2654435761u) ^ (u32(_e252) * 2246822519u));
+    let _e259 = ((_e255 ^ (_e255 >> bitcast<u32>(15i))) * 739982445u);
+    local_15[2i] = (f32(((_e259 ^ (_e259 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
+    local_14 = (_e93 + vec2<f32>(1f, 1f));
+    let _e269 = unnamed_1.waterWrapX;
+    if (_e269 != bitcast<i32>(0u)) {
+        let _e273 = local_13[0u];
+        let _e275 = local_14[0u];
+        let _e277 = local_13[0u];
+        let _e282 = local_14[0u];
+        local_14[0u] = (_e282 - (_e273 * floor((_e275 / _e277))));
+    }
+    let _e286 = unnamed_1.waterWrapY;
+    if (_e286 != bitcast<i32>(0u)) {
+        let _e290 = local_13[1u];
+        let _e292 = local_14[1u];
+        let _e294 = local_13[1u];
+        let _e299 = local_14[1u];
+        local_14[1u] = (_e299 - (_e290 * floor((_e292 / _e294))));
+    }
+    let _e303 = local_14[0u];
+    let _e307 = local_14[1u];
+    let _e310 = ((u32(_e303) * 2654435761u) ^ (u32(_e307) * 2246822519u));
+    let _e314 = ((_e310 ^ (_e310 >> bitcast<u32>(15i))) * 739982445u);
+    local_15[3i] = (f32(((_e314 ^ (_e314 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
+    let _e323 = local_15[0i];
+    let _e325 = local_15[1i];
+    let _e327 = local_12[0u];
+    let _e330 = local_15[2i];
+    let _e332 = local_15[3i];
+    let _e334 = local_12[0u];
+    let _e337 = local_12[1u];
+    let _e340 = (_e88 * 4f);
+    let _e341 = floor(_e340);
+    let _e342 = (_e340 - _e341);
+    local_8 = ((_e342 * _e342) * (vec2<f32>(3f, 3f) - (_e342 * 2f)));
+    let _e348 = unnamed_1.waterMapSize;
+    local_9 = (vec2<f32>(_e348) * 4f);
+    local_10 = _e341;
+    let _e352 = unnamed_1.waterWrapX;
+    if (_e352 != bitcast<i32>(0u)) {
+        let _e356 = local_9[0u];
+        let _e358 = local_10[0u];
+        let _e360 = local_9[0u];
+        let _e365 = local_10[0u];
+        local_10[0u] = (_e365 - (_e356 * floor((_e358 / _e360))));
+    }
+    let _e369 = unnamed_1.waterWrapY;
+    if (_e369 != bitcast<i32>(0u)) {
+        let _e373 = local_9[1u];
+        let _e375 = local_10[1u];
+        let _e377 = local_9[1u];
+        let _e382 = local_10[1u];
+        local_10[1u] = (_e382 - (_e373 * floor((_e375 / _e377))));
+    }
+    let _e386 = local_10[0u];
+    let _e390 = local_10[1u];
+    let _e393 = ((u32(_e386) * 2654435761u) ^ (u32(_e390) * 2246822519u));
+    let _e397 = ((_e393 ^ (_e393 >> bitcast<u32>(15i))) * 739982445u);
+    local_11[0i] = (f32(((_e397 ^ (_e397 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
+    local_10 = (_e341 + vec2<f32>(1f, 0f));
+    let _e407 = unnamed_1.waterWrapX;
+    if (_e407 != bitcast<i32>(0u)) {
+        let _e411 = local_9[0u];
+        let _e413 = local_10[0u];
+        let _e415 = local_9[0u];
+        let _e420 = local_10[0u];
+        local_10[0u] = (_e420 - (_e411 * floor((_e413 / _e415))));
+    }
+    let _e424 = unnamed_1.waterWrapY;
+    if (_e424 != bitcast<i32>(0u)) {
+        let _e428 = local_9[1u];
+        let _e430 = local_10[1u];
+        let _e432 = local_9[1u];
+        let _e437 = local_10[1u];
+        local_10[1u] = (_e437 - (_e428 * floor((_e430 / _e432))));
+    }
+    let _e441 = local_10[0u];
+    let _e445 = local_10[1u];
+    let _e448 = ((u32(_e441) * 2654435761u) ^ (u32(_e445) * 2246822519u));
+    let _e452 = ((_e448 ^ (_e448 >> bitcast<u32>(15i))) * 739982445u);
+    local_11[1i] = (f32(((_e452 ^ (_e452 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
+    local_10 = (_e341 + vec2<f32>(0f, 1f));
+    let _e462 = unnamed_1.waterWrapX;
+    if (_e462 != bitcast<i32>(0u)) {
+        let _e466 = local_9[0u];
+        let _e468 = local_10[0u];
+        let _e470 = local_9[0u];
+        let _e475 = local_10[0u];
+        local_10[0u] = (_e475 - (_e466 * floor((_e468 / _e470))));
+    }
+    let _e479 = unnamed_1.waterWrapY;
+    if (_e479 != bitcast<i32>(0u)) {
+        let _e483 = local_9[1u];
+        let _e485 = local_10[1u];
+        let _e487 = local_9[1u];
+        let _e492 = local_10[1u];
+        local_10[1u] = (_e492 - (_e483 * floor((_e485 / _e487))));
+    }
+    let _e496 = local_10[0u];
+    let _e500 = local_10[1u];
+    let _e503 = ((u32(_e496) * 2654435761u) ^ (u32(_e500) * 2246822519u));
+    let _e507 = ((_e503 ^ (_e503 >> bitcast<u32>(15i))) * 739982445u);
+    local_11[2i] = (f32(((_e507 ^ (_e507 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
+    local_10 = (_e341 + vec2<f32>(1f, 1f));
+    let _e517 = unnamed_1.waterWrapX;
+    if (_e517 != bitcast<i32>(0u)) {
+        let _e521 = local_9[0u];
+        let _e523 = local_10[0u];
+        let _e525 = local_9[0u];
+        let _e530 = local_10[0u];
+        local_10[0u] = (_e530 - (_e521 * floor((_e523 / _e525))));
+    }
+    let _e534 = unnamed_1.waterWrapY;
+    if (_e534 != bitcast<i32>(0u)) {
+        let _e538 = local_9[1u];
+        let _e540 = local_10[1u];
+        let _e542 = local_9[1u];
+        let _e547 = local_10[1u];
+        local_10[1u] = (_e547 - (_e538 * floor((_e540 / _e542))));
+    }
+    let _e551 = local_10[0u];
+    let _e555 = local_10[1u];
+    let _e558 = ((u32(_e551) * 2654435761u) ^ (u32(_e555) * 2246822519u));
+    let _e562 = ((_e558 ^ (_e558 >> bitcast<u32>(15i))) * 739982445u);
+    local_11[3i] = (f32(((_e562 ^ (_e562 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
+    let _e571 = local_11[0i];
+    let _e573 = local_11[1i];
+    let _e575 = local_8[0u];
+    let _e578 = local_11[2i];
+    let _e580 = local_11[3i];
+    let _e582 = local_8[0u];
+    let _e585 = local_8[1u];
+    let _e591 = unnamed_1.waterShore;
+    let _e596 = unnamed_1.waterShore;
+    let _e597 = (clamp((_e90 / (0.25f * _e591)), 0f, 1f) * _e596);
+    let _e599 = unnamed_1.waterShore;
+    let _e606 = unnamed_1.waterShoreWidth;
+    let _e609 = clamp((((_e89 - (_e599 * (1f + (0.2f * (((0.65f * mix(mix(_e323, _e325, _e327), mix(_e330, _e332, _e334), _e337)) + (0.35f * mix(mix(_e571, _e573, _e575), mix(_e578, _e580, _e582), _e585))) - 0.5f))))) + _e597) / (_e606 + _e597)), 0f, 1f);
+    if ((_e609 - 0.003921569f) < 0f) {
+        discard;
+    }
+    let _e612 = textureSample(waterTex, waterSampler, _e86);
+    local_16 = _e612;
+    let _e613 = textureSample(waterTex, waterSampler, _e87);
+    local_17 = _e613;
+    let _e619 = local_16[3u];
+    let _e621 = local_17[3u];
+    let _e625 = ((mix(_e612.xyz, _e613.xyz, vec3<f32>(0.5f, 0.5f, 0.5f)) - vec3<f32>(0.05490196f, 0f, 0f)) + vec3(((_e619 * _e621) * _e609)));
+    let _e627 = unnamed_1.waterShowFog;
+    phi_1502_ = _e625;
+    if (_e627 != 0u) {
+        let _e629 = (_e88 - vec2<f32>(0.5f, 0.5f));
+        let _e631 = vec2<i32>(floor(_e629));
+        local_18 = smoothstep(vec2<f32>(0f, 0f), vec2<f32>(1f, 1f), (_e629 - vec2<f32>(_e631)));
+        local_7 = _e631;
+        let _e636 = unnamed_1.waterMapSize;
+        let _e637 = vec2<f32>(_e636);
+        local_6 = (_e631 - vec2<i32>((_e637 * floor(((vec2<f32>(_e631) + vec2<f32>(0.5f, 0.5f)) / _e637)))));
+        let _e646 = unnamed_1.waterWrapX;
+        let _e650 = local_6[0u];
+        let _e652 = local_7[0u];
+        let _e655 = unnamed_1.waterMapSize[0u];
+        local_7[0u] = select(clamp(_e652, 0i, (_e655 - 1i)), _e650, (_e646 != bitcast<i32>(0u)));
+        let _e661 = unnamed_1.waterWrapY;
+        let _e665 = local_6[1u];
+        let _e667 = local_7[1u];
+        let _e670 = unnamed_1.waterMapSize[1u];
+        local_7[1u] = select(clamp(_e667, 0i, (_e670 - 1i)), _e665, (_e661 != bitcast<i32>(0u)));
+        let _e675 = local_7;
+        let _e680 = textureLoad(waterPlots, vec3<i32>(_e675.x, _e675.y, 0i).xy, 0i);
+        let _e684 = u32(round((_e680.w * 65535f)));
+        let _e694 = (_e631 + vec2<i32>(1i, 0i));
+        local_5 = _e694;
+        let _e696 = unnamed_1.waterMapSize;
+        let _e697 = vec2<f32>(_e696);
+        local_4 = (_e694 - vec2<i32>((_e697 * floor(((vec2<f32>(_e694) + vec2<f32>(0.5f, 0.5f)) / _e697)))));
+        let _e706 = unnamed_1.waterWrapX;
+        let _e710 = local_4[0u];
+        let _e712 = local_5[0u];
+        let _e715 = unnamed_1.waterMapSize[0u];
+        local_5[0u] = select(clamp(_e712, 0i, (_e715 - 1i)), _e710, (_e706 != bitcast<i32>(0u)));
+        let _e721 = unnamed_1.waterWrapY;
+        let _e725 = local_4[1u];
+        let _e727 = local_5[1u];
+        let _e730 = unnamed_1.waterMapSize[1u];
+        local_5[1u] = select(clamp(_e727, 0i, (_e730 - 1i)), _e725, (_e721 != bitcast<i32>(0u)));
+        let _e735 = local_5;
+        let _e740 = textureLoad(waterPlots, vec3<i32>(_e735.x, _e735.y, 0i).xy, 0i);
+        let _e744 = u32(round((_e740.w * 65535f)));
+        let _e755 = local_18[0u];
+        let _e758 = (_e631 + vec2<i32>(0i, 1i));
+        local_3 = _e758;
+        let _e760 = unnamed_1.waterMapSize;
+        let _e761 = vec2<f32>(_e760);
+        local_2 = (_e758 - vec2<i32>((_e761 * floor(((vec2<f32>(_e758) + vec2<f32>(0.5f, 0.5f)) / _e761)))));
+        let _e770 = unnamed_1.waterWrapX;
+        let _e774 = local_2[0u];
+        let _e776 = local_3[0u];
+        let _e779 = unnamed_1.waterMapSize[0u];
+        local_3[0u] = select(clamp(_e776, 0i, (_e779 - 1i)), _e774, (_e770 != bitcast<i32>(0u)));
+        let _e785 = unnamed_1.waterWrapY;
+        let _e789 = local_2[1u];
+        let _e791 = local_3[1u];
+        let _e794 = unnamed_1.waterMapSize[1u];
+        local_3[1u] = select(clamp(_e791, 0i, (_e794 - 1i)), _e789, (_e785 != bitcast<i32>(0u)));
+        let _e799 = local_3;
+        let _e804 = textureLoad(waterPlots, vec3<i32>(_e799.x, _e799.y, 0i).xy, 0i);
+        let _e808 = u32(round((_e804.w * 65535f)));
+        let _e818 = (_e631 + vec2<i32>(1i, 1i));
+        local_1 = _e818;
+        let _e820 = unnamed_1.waterMapSize;
+        let _e821 = vec2<f32>(_e820);
+        local = (_e818 - vec2<i32>((_e821 * floor(((vec2<f32>(_e818) + vec2<f32>(0.5f, 0.5f)) / _e821)))));
+        let _e830 = unnamed_1.waterWrapX;
+        let _e834 = local[0u];
+        let _e836 = local_1[0u];
+        let _e839 = unnamed_1.waterMapSize[0u];
+        local_1[0u] = select(clamp(_e836, 0i, (_e839 - 1i)), _e834, (_e830 != bitcast<i32>(0u)));
+        let _e845 = unnamed_1.waterWrapY;
+        let _e849 = local[1u];
+        let _e851 = local_1[1u];
+        let _e854 = unnamed_1.waterMapSize[1u];
+        local_1[1u] = select(clamp(_e851, 0i, (_e854 - 1i)), _e849, (_e845 != bitcast<i32>(0u)));
+        let _e859 = local_1;
+        let _e864 = textureLoad(waterPlots, vec3<i32>(_e859.x, _e859.y, 0i).xy, 0i);
+        let _e868 = u32(round((_e864.w * 65535f)));
+        let _e879 = local_18[0u];
+        let _e883 = local_18[1u];
+        local_19 = mix(mix(vec2<f32>(f32(select(0i, 1i, ((_e684 & 4u) != 0u))), f32(select(0i, 1i, ((_e684 & 8u) != 0u)))), vec2<f32>(f32(select(0i, 1i, ((_e744 & 4u) != 0u))), f32(select(0i, 1i, ((_e744 & 8u) != 0u)))), vec2(_e755)), mix(vec2<f32>(f32(select(0i, 1i, ((_e808 & 4u) != 0u))), f32(select(0i, 1i, ((_e808 & 8u) != 0u)))), vec2<f32>(f32(select(0i, 1i, ((_e868 & 4u) != 0u))), f32(select(0i, 1i, ((_e868 & 8u) != 0u)))), vec2(_e879)), vec2(_e883));
+        let _e887 = local_19[0u];
+        let _e889 = local_19[1u];
+        phi_1502_ = (_e625 * (_e887 * mix(0.55f, 1f, _e889)));
+    }
+    let _e894 = phi_1502_;
     switch bitcast<i32>(0u) {
         default: {
-            let _e148 = unnamed.plotSize;
-            let _e150 = (_e143.xy / vec2(_e148));
-            local_26 = _e150;
-            let _e151 = (_e150 - vec2<f32>(0.5f, 0.5f));
-            let _e153 = vec2<i32>(floor(_e151));
-            local_27 = _e153;
-            let _e155 = (_e151 - vec2<f32>(_e153));
-            local_28 = _e155;
-            let _e157 = local_28[0u];
-            let _e159 = local_28[1u];
-            let _e162 = dpdx(_e151);
-            local_29 = _e162;
-            let _e163 = dpdy(_e151);
-            local_30 = _e163;
-            let _e165 = local_29[0u];
-            let _e167 = local_29[1u];
-            let _e171 = local_30[0u];
-            let _e173 = local_30[1u];
-            local_32 = array<vec2<i32>, 4>(vec2<i32>(0i, 1i), vec2<i32>(1i, 1i), vec2<i32>(1i, 0i), vec2<i32>(0i, 0i));
-            let _e177 = local_32[0i];
-            let _e178 = (_e153 + _e177);
-            local_25 = _e178;
-            let _e180 = unnamed.mapSize;
-            let _e181 = vec2<f32>(_e180);
-            local_24 = (_e178 - vec2<i32>((_e181 * floor(((vec2<f32>(_e178) + vec2<f32>(0.5f, 0.5f)) / _e181)))));
-            let _e190 = unnamed.wrapX;
-            let _e194 = local_24[0u];
-            let _e196 = local_25[0u];
-            let _e199 = unnamed.mapSize[0u];
-            local_25[0u] = select(clamp(_e196, 0i, (_e199 - 1i)), _e194, (_e190 != bitcast<i32>(0u)));
-            let _e205 = unnamed.wrapY;
-            let _e209 = local_24[1u];
-            let _e211 = local_25[1u];
-            let _e214 = unnamed.mapSize[1u];
-            local_25[1u] = select(clamp(_e211, 0i, (_e214 - 1i)), _e209, (_e205 != bitcast<i32>(0u)));
-            let _e219 = local_25;
-            let _e224 = textureLoad(plots, vec3<i32>(_e219.x, _e219.y, 0i).xy, 0i);
-            local_31 = vec4<u32>(round((_e224 * 65535f)));
-            let _e229 = local_31[3u];
-            let _e235 = local_31[3u];
-            local_33[0i] = vec2<f32>(f32(select(0i, 1i, ((_e229 & 4u) != 0u))), f32(select(0i, 1i, ((_e235 & 8u) != 0u))));
-            let _e243 = local_31[3u];
-            local_34[0i] = (_e243 >> bitcast<u32>(8i));
-            local_32 = array<vec2<i32>, 4>(vec2<i32>(0i, 1i), vec2<i32>(1i, 1i), vec2<i32>(1i, 0i), vec2<i32>(0i, 0i));
-            let _e248 = local_32[1i];
-            let _e249 = (_e153 + _e248);
-            local_25 = _e249;
-            let _e251 = unnamed.mapSize;
-            let _e252 = vec2<f32>(_e251);
-            local_24 = (_e249 - vec2<i32>((_e252 * floor(((vec2<f32>(_e249) + vec2<f32>(0.5f, 0.5f)) / _e252)))));
-            let _e261 = unnamed.wrapX;
-            let _e265 = local_24[0u];
-            let _e267 = local_25[0u];
-            let _e270 = unnamed.mapSize[0u];
-            local_25[0u] = select(clamp(_e267, 0i, (_e270 - 1i)), _e265, (_e261 != bitcast<i32>(0u)));
-            let _e276 = unnamed.wrapY;
-            let _e280 = local_24[1u];
-            let _e282 = local_25[1u];
-            let _e285 = unnamed.mapSize[1u];
-            local_25[1u] = select(clamp(_e282, 0i, (_e285 - 1i)), _e280, (_e276 != bitcast<i32>(0u)));
-            let _e290 = local_25;
-            let _e295 = textureLoad(plots, vec3<i32>(_e290.x, _e290.y, 0i).xy, 0i);
-            local_31 = vec4<u32>(round((_e295 * 65535f)));
-            let _e300 = local_31[3u];
-            let _e306 = local_31[3u];
-            local_33[1i] = vec2<f32>(f32(select(0i, 1i, ((_e300 & 4u) != 0u))), f32(select(0i, 1i, ((_e306 & 8u) != 0u))));
-            let _e314 = local_31[3u];
-            local_34[1i] = (_e314 >> bitcast<u32>(8i));
-            local_32 = array<vec2<i32>, 4>(vec2<i32>(0i, 1i), vec2<i32>(1i, 1i), vec2<i32>(1i, 0i), vec2<i32>(0i, 0i));
-            let _e319 = local_32[2i];
-            let _e320 = (_e153 + _e319);
-            local_25 = _e320;
-            let _e322 = unnamed.mapSize;
-            let _e323 = vec2<f32>(_e322);
-            local_24 = (_e320 - vec2<i32>((_e323 * floor(((vec2<f32>(_e320) + vec2<f32>(0.5f, 0.5f)) / _e323)))));
-            let _e332 = unnamed.wrapX;
-            let _e336 = local_24[0u];
-            let _e338 = local_25[0u];
-            let _e341 = unnamed.mapSize[0u];
-            local_25[0u] = select(clamp(_e338, 0i, (_e341 - 1i)), _e336, (_e332 != bitcast<i32>(0u)));
-            let _e347 = unnamed.wrapY;
-            let _e351 = local_24[1u];
-            let _e353 = local_25[1u];
-            let _e356 = unnamed.mapSize[1u];
-            local_25[1u] = select(clamp(_e353, 0i, (_e356 - 1i)), _e351, (_e347 != bitcast<i32>(0u)));
-            let _e361 = local_25;
-            let _e366 = textureLoad(plots, vec3<i32>(_e361.x, _e361.y, 0i).xy, 0i);
-            local_31 = vec4<u32>(round((_e366 * 65535f)));
-            let _e371 = local_31[3u];
-            let _e377 = local_31[3u];
-            local_33[2i] = vec2<f32>(f32(select(0i, 1i, ((_e371 & 4u) != 0u))), f32(select(0i, 1i, ((_e377 & 8u) != 0u))));
-            let _e385 = local_31[3u];
-            local_34[2i] = (_e385 >> bitcast<u32>(8i));
-            local_32 = array<vec2<i32>, 4>(vec2<i32>(0i, 1i), vec2<i32>(1i, 1i), vec2<i32>(1i, 0i), vec2<i32>(0i, 0i));
-            let _e390 = local_32[3i];
-            let _e391 = (_e153 + _e390);
-            local_25 = _e391;
-            let _e393 = unnamed.mapSize;
-            let _e394 = vec2<f32>(_e393);
-            local_24 = (_e391 - vec2<i32>((_e394 * floor(((vec2<f32>(_e391) + vec2<f32>(0.5f, 0.5f)) / _e394)))));
-            let _e403 = unnamed.wrapX;
-            let _e407 = local_24[0u];
-            let _e409 = local_25[0u];
-            let _e412 = unnamed.mapSize[0u];
-            local_25[0u] = select(clamp(_e409, 0i, (_e412 - 1i)), _e407, (_e403 != bitcast<i32>(0u)));
-            let _e418 = unnamed.wrapY;
-            let _e422 = local_24[1u];
-            let _e424 = local_25[1u];
-            let _e427 = unnamed.mapSize[1u];
-            local_25[1u] = select(clamp(_e424, 0i, (_e427 - 1i)), _e422, (_e418 != bitcast<i32>(0u)));
-            let _e432 = local_25;
-            let _e437 = textureLoad(plots, vec3<i32>(_e432.x, _e432.y, 0i).xy, 0i);
-            local_31 = vec4<u32>(round((_e437 * 65535f)));
-            let _e442 = local_31[3u];
-            let _e448 = local_31[3u];
-            local_33[3i] = vec2<f32>(f32(select(0i, 1i, ((_e442 & 4u) != 0u))), f32(select(0i, 1i, ((_e448 & 8u) != 0u))));
-            let _e456 = local_31[3u];
-            local_34[3i] = (_e456 >> bitcast<u32>(8i));
-            let _e461 = unnamed.showFog;
-            let _e465 = local_33[0i][0u];
-            let _e468 = local_33[1i][0u];
-            let _e472 = local_33[2i][0u];
-            let _e476 = local_33[3i][0u];
-            if ((_e461 != 0u) && ((((_e465 + _e468) + _e472) + _e476) == 0f)) {
-                phi_3142_ = vec4<f32>(0f, 0f, 0f, 1f);
+            let _e898 = unnamed.fogDistance;
+            if (_e898 <= 0f) {
+                phi_1503_ = 1f;
                 break;
             }
-            let _e481 = local_27[0u];
-            let _e485 = unnamed.mapSize[0u];
-            let _e487 = (clamp((_e481 + 1i), 0i, _e485) * 2i);
-            let _e489 = local_27[1u];
-            let _e493 = unnamed.mapSize[1u];
-            let _e494 = clamp((_e489 + 1i), 0i, _e493);
-            let _e498 = textureLoad(cells, vec3<i32>(_e487, _e494, 0i).xy, 0i);
-            local_35 = vec4<u32>(round((_e498 * 65535f)));
-            let _e502 = (vec2<i32>(_e487, _e494) + vec2<i32>(1i, 0i));
-            let _e507 = textureLoad(cells, vec3<i32>(_e502.x, _e502.y, 0i).xy, 0i);
-            local_36 = vec4<u32>(round((_e507 * 65535f)));
-            let _e512 = local_35[0u];
-            let _e514 = local_35[1u];
-            let _e516 = local_35[2u];
-            let _e518 = local_35[3u];
-            let _e520 = local_36[0u];
-            let _e522 = local_36[1u];
-            local_37 = array<u32, 6>(_e512, _e514, _e516, _e518, _e520, _e522);
-            let _e524 = (_e150 * 3f);
-            phi_3102_ = vec3<f32>(0.5f, 0.5f, 0.5f);
-            phi_3098_ = vec3<f32>(0f, 0f, 0f);
-            phi_3093_ = 0i;
-            loop {
-                let _e526 = phi_3102_;
-                let _e528 = phi_3098_;
-                let _e530 = phi_3093_;
-                local_49 = _e526;
-                local_50 = _e528;
-                local_51 = _e526;
-                if (_e530 < 6i) {
-                    let _e533 = local_37[_e530];
-                    if (_e533 == 65535u) {
-                        break;
-                    }
-                    let _e535 = (_e533 & 16383u);
-                    let _e537 = (_e533 >> bitcast<u32>(14i));
-                    local_39 = vec2<f32>(_e157, (1f - _e159));
-                    local_40 = vec2<f32>(_e165, -(_e167));
-                    local_41 = vec2<f32>(_e171, -(_e173));
-                    if (_e537 == 1u) {
-                        let _e540 = local_39[1u];
-                        let _e542 = local_39[0u];
-                        local_39 = vec2<f32>(_e540, (1f - _e542));
-                        let _e546 = local_40[1u];
-                        let _e548 = local_40[0u];
-                        local_40 = vec2<f32>(_e546, -(_e548));
-                        let _e552 = local_41[1u];
-                        let _e554 = local_41[0u];
-                        local_41 = vec2<f32>(_e552, -(_e554));
-                    } else {
-                        if (_e537 == 2u) {
-                            let _e558 = local_39;
-                            local_39 = (vec2<f32>(1f, 1f) - _e558);
-                            let _e560 = local_40;
-                            local_40 = -(_e560);
-                            let _e562 = local_41;
-                            local_41 = -(_e562);
-                        } else {
-                            if (_e537 == 3u) {
-                                let _e566 = local_39[1u];
-                                let _e569 = local_39[0u];
-                                local_39 = vec2<f32>((1f - _e566), _e569);
-                                let _e572 = local_40[1u];
-                                let _e575 = local_40[0u];
-                                local_40 = vec2<f32>(-(_e572), _e575);
-                                let _e578 = local_41[1u];
-                                let _e581 = local_41[0u];
-                                local_41 = vec2<f32>(-(_e578), _e581);
-                            }
-                        }
-                    }
-                    let _e583 = local_39;
-                    let _e587 = vec3<f32>(_e583.x, _e583.y, f32(_e535));
-                    let _e588 = local_40;
-                    let _e589 = local_41;
-                    let _e595 = textureSampleGrad(atlas, atlasSampler, vec2<f32>(_e587.x, _e587.y), i32(_e587.z), _e588, _e589);
-                    local_38 = _e595;
-                    let _e601 = vec3<f32>(_e524.x, _e524.y, f32((_e535 >> bitcast<u32>(5i))));
-                    let _e607 = textureSample(details, detailSampler, vec2<f32>(_e601.x, _e601.y), i32(_e601.z));
-                    let _e608 = _e607.xyz;
-                    let _e613 = local_38[3u];
-                    let _e620 = local_38[3u];
-                    local_52 = select(mix(_e526, _e608, vec3(_e620)), _e608, vec3((_e530 == 0i)));
-                    local_53 = select(mix(_e528, _e595.xyz, vec3(_e613)), _e595.xyz, vec3((_e530 == 0i)));
-                    continue;
-                } else {
-                    break;
-                }
-                continuing {
-                    let _e2724 = local_52;
-                    phi_3102_ = _e2724;
-                    let _e2727 = local_53;
-                    phi_3098_ = _e2727;
-                    phi_3093_ = (_e530 + 1i);
-                }
-            }
-            let _e627 = local_49;
-            let _e630 = local_50;
-            let _e631 = (_e630 * (_e627 * 2f));
-            let _e633 = local_34[0i];
-            let _e635 = local_34[1i];
-            let _e638 = local_34[2i];
-            let _e640 = local_34[3i];
-            let _e642 = max(max(_e633, _e635), max(_e638, _e640));
-            phi_3120_ = _e631;
-            if (_e642 > 0u) {
-                local_42 = smoothstep(vec2<f32>(0f, 0f), vec2<f32>(1f, 1f), _e155);
-                let _e646 = local_34[0i];
-                let _e650 = local_34[1i];
-                let _e654 = local_34[2i];
-                let _e658 = local_34[3i];
-                local_43 = vec4<f32>(select(0f, 1f, (_e646 == _e642)), select(0f, 1f, (_e650 == _e642)), select(0f, 1f, (_e654 == _e642)), select(0f, 1f, (_e658 == _e642)));
-                let _e663 = local_43[3u];
-                let _e665 = local_43[2u];
-                let _e667 = local_42[0u];
-                let _e670 = local_43[0u];
-                let _e672 = local_43[1u];
-                let _e674 = local_42[0u];
-                let _e677 = local_42[1u];
-                let _e680 = vec2<i32>(floor(_e150));
-                let _e681 = (_e680 + vec2<i32>(-1i, -1i));
-                local_44 = _e681;
-                local_23 = _e681;
-                let _e683 = unnamed.mapSize;
-                let _e684 = vec2<f32>(_e683);
-                local_22 = (_e681 - vec2<i32>((_e684 * floor(((vec2<f32>(_e681) + vec2<f32>(0.5f, 0.5f)) / _e684)))));
-                let _e693 = unnamed.wrapX;
-                let _e697 = local_22[0u];
-                let _e699 = local_23[0u];
-                let _e702 = unnamed.mapSize[0u];
-                local_23[0u] = select(clamp(_e699, 0i, (_e702 - 1i)), _e697, (_e693 != bitcast<i32>(0u)));
-                let _e708 = unnamed.wrapY;
-                let _e712 = local_22[1u];
-                let _e714 = local_23[1u];
-                let _e717 = unnamed.mapSize[1u];
-                local_23[1u] = select(clamp(_e714, 0i, (_e717 - 1i)), _e712, (_e708 != bitcast<i32>(0u)));
-                let _e722 = local_23;
-                let _e727 = textureLoad(plots, vec3<i32>(_e722.x, _e722.y, 0i).xy, 0i);
-                phi_3139_ = 2f;
-                if ((vec4<u32>(round((_e727 * 65535f))).w & 16u) != 0u) {
-                    let _e735 = local_26[0u];
-                    let _e737 = local_44[0u];
-                    let _e740 = local_44[0u];
-                    let _e745 = local_44[1u];
-                    phi_3139_ = min(2f, length((_e150 - vec2<f32>(clamp(_e735, f32(_e737), f32((_e740 + 1i))), f32(_e745)))));
-                }
-                let _e752 = phi_3139_;
-                phi_3143_ = _e752;
-                if ((vec4<u32>(round((_e727 * 65535f))).w & 32u) != 0u) {
-                    let _e756 = local_44[0u];
-                    let _e760 = local_26[1u];
-                    let _e762 = local_44[1u];
-                    let _e765 = local_44[1u];
-                    phi_3143_ = min(_e752, length((_e150 - vec2<f32>(f32((_e756 + 1i)), clamp(_e760, f32(_e762), f32((_e765 + 1i)))))));
-                }
-                let _e774 = phi_3143_;
-                let _e775 = (_e680 + vec2<i32>(0i, -1i));
-                local_44 = _e775;
-                local_23 = _e775;
-                let _e777 = unnamed.mapSize;
-                let _e778 = vec2<f32>(_e777);
-                local_22 = (_e775 - vec2<i32>((_e778 * floor(((vec2<f32>(_e775) + vec2<f32>(0.5f, 0.5f)) / _e778)))));
-                let _e787 = unnamed.wrapX;
-                let _e791 = local_22[0u];
-                let _e793 = local_23[0u];
-                let _e796 = unnamed.mapSize[0u];
-                local_23[0u] = select(clamp(_e793, 0i, (_e796 - 1i)), _e791, (_e787 != bitcast<i32>(0u)));
-                let _e802 = unnamed.wrapY;
-                let _e806 = local_22[1u];
-                let _e808 = local_23[1u];
-                let _e811 = unnamed.mapSize[1u];
-                local_23[1u] = select(clamp(_e808, 0i, (_e811 - 1i)), _e806, (_e802 != bitcast<i32>(0u)));
-                let _e816 = local_23;
-                let _e821 = textureLoad(plots, vec3<i32>(_e816.x, _e816.y, 0i).xy, 0i);
-                phi_3892_ = _e774;
-                if ((vec4<u32>(round((_e821 * 65535f))).w & 16u) != 0u) {
-                    let _e829 = local_26[0u];
-                    let _e831 = local_44[0u];
-                    let _e834 = local_44[0u];
-                    let _e839 = local_44[1u];
-                    phi_3892_ = min(_e774, length((_e150 - vec2<f32>(clamp(_e829, f32(_e831), f32((_e834 + 1i))), f32(_e839)))));
-                }
-                let _e846 = phi_3892_;
-                phi_3915_ = _e846;
-                if ((vec4<u32>(round((_e821 * 65535f))).w & 32u) != 0u) {
-                    let _e850 = local_44[0u];
-                    let _e854 = local_26[1u];
-                    let _e856 = local_44[1u];
-                    let _e859 = local_44[1u];
-                    phi_3915_ = min(_e846, length((_e150 - vec2<f32>(f32((_e850 + 1i)), clamp(_e854, f32(_e856), f32((_e859 + 1i)))))));
-                }
-                let _e868 = phi_3915_;
-                let _e869 = (_e680 + vec2<i32>(1i, -1i));
-                local_44 = _e869;
-                local_23 = _e869;
-                let _e871 = unnamed.mapSize;
-                let _e872 = vec2<f32>(_e871);
-                local_22 = (_e869 - vec2<i32>((_e872 * floor(((vec2<f32>(_e869) + vec2<f32>(0.5f, 0.5f)) / _e872)))));
-                let _e881 = unnamed.wrapX;
-                let _e885 = local_22[0u];
-                let _e887 = local_23[0u];
-                let _e890 = unnamed.mapSize[0u];
-                local_23[0u] = select(clamp(_e887, 0i, (_e890 - 1i)), _e885, (_e881 != bitcast<i32>(0u)));
-                let _e896 = unnamed.wrapY;
-                let _e900 = local_22[1u];
-                let _e902 = local_23[1u];
-                let _e905 = unnamed.mapSize[1u];
-                local_23[1u] = select(clamp(_e902, 0i, (_e905 - 1i)), _e900, (_e896 != bitcast<i32>(0u)));
-                let _e910 = local_23;
-                let _e915 = textureLoad(plots, vec3<i32>(_e910.x, _e910.y, 0i).xy, 0i);
-                phi_4041_ = _e868;
-                if ((vec4<u32>(round((_e915 * 65535f))).w & 16u) != 0u) {
-                    let _e923 = local_26[0u];
-                    let _e925 = local_44[0u];
-                    let _e928 = local_44[0u];
-                    let _e933 = local_44[1u];
-                    phi_4041_ = min(_e868, length((_e150 - vec2<f32>(clamp(_e923, f32(_e925), f32((_e928 + 1i))), f32(_e933)))));
-                }
-                let _e940 = phi_4041_;
-                phi_4064_ = _e940;
-                if ((vec4<u32>(round((_e915 * 65535f))).w & 32u) != 0u) {
-                    let _e944 = local_44[0u];
-                    let _e948 = local_26[1u];
-                    let _e950 = local_44[1u];
-                    let _e953 = local_44[1u];
-                    phi_4064_ = min(_e940, length((_e150 - vec2<f32>(f32((_e944 + 1i)), clamp(_e948, f32(_e950), f32((_e953 + 1i)))))));
-                }
-                let _e962 = phi_4064_;
-                let _e963 = (_e680 + vec2<i32>(-1i, 0i));
-                local_44 = _e963;
-                local_23 = _e963;
-                let _e965 = unnamed.mapSize;
-                let _e966 = vec2<f32>(_e965);
-                local_22 = (_e963 - vec2<i32>((_e966 * floor(((vec2<f32>(_e963) + vec2<f32>(0.5f, 0.5f)) / _e966)))));
-                let _e975 = unnamed.wrapX;
-                let _e979 = local_22[0u];
-                let _e981 = local_23[0u];
-                let _e984 = unnamed.mapSize[0u];
-                local_23[0u] = select(clamp(_e981, 0i, (_e984 - 1i)), _e979, (_e975 != bitcast<i32>(0u)));
-                let _e990 = unnamed.wrapY;
-                let _e994 = local_22[1u];
-                let _e996 = local_23[1u];
-                let _e999 = unnamed.mapSize[1u];
-                local_23[1u] = select(clamp(_e996, 0i, (_e999 - 1i)), _e994, (_e990 != bitcast<i32>(0u)));
-                let _e1004 = local_23;
-                let _e1009 = textureLoad(plots, vec3<i32>(_e1004.x, _e1004.y, 0i).xy, 0i);
-                phi_4190_ = _e962;
-                if ((vec4<u32>(round((_e1009 * 65535f))).w & 16u) != 0u) {
-                    let _e1017 = local_26[0u];
-                    let _e1019 = local_44[0u];
-                    let _e1022 = local_44[0u];
-                    let _e1027 = local_44[1u];
-                    phi_4190_ = min(_e962, length((_e150 - vec2<f32>(clamp(_e1017, f32(_e1019), f32((_e1022 + 1i))), f32(_e1027)))));
-                }
-                let _e1034 = phi_4190_;
-                phi_4213_ = _e1034;
-                if ((vec4<u32>(round((_e1009 * 65535f))).w & 32u) != 0u) {
-                    let _e1038 = local_44[0u];
-                    let _e1042 = local_26[1u];
-                    let _e1044 = local_44[1u];
-                    let _e1047 = local_44[1u];
-                    phi_4213_ = min(_e1034, length((_e150 - vec2<f32>(f32((_e1038 + 1i)), clamp(_e1042, f32(_e1044), f32((_e1047 + 1i)))))));
-                }
-                let _e1056 = phi_4213_;
-                local_44 = _e680;
-                local_23 = _e680;
-                let _e1058 = unnamed.mapSize;
-                let _e1059 = vec2<f32>(_e1058);
-                local_22 = (_e680 - vec2<i32>((_e1059 * floor(((vec2<f32>(_e680) + vec2<f32>(0.5f, 0.5f)) / _e1059)))));
-                let _e1068 = unnamed.wrapX;
-                let _e1072 = local_22[0u];
-                let _e1074 = local_23[0u];
-                let _e1077 = unnamed.mapSize[0u];
-                local_23[0u] = select(clamp(_e1074, 0i, (_e1077 - 1i)), _e1072, (_e1068 != bitcast<i32>(0u)));
-                let _e1083 = unnamed.wrapY;
-                let _e1087 = local_22[1u];
-                let _e1089 = local_23[1u];
-                let _e1092 = unnamed.mapSize[1u];
-                local_23[1u] = select(clamp(_e1089, 0i, (_e1092 - 1i)), _e1087, (_e1083 != bitcast<i32>(0u)));
-                let _e1097 = local_23;
-                let _e1102 = textureLoad(plots, vec3<i32>(_e1097.x, _e1097.y, 0i).xy, 0i);
-                phi_4339_ = _e1056;
-                if ((vec4<u32>(round((_e1102 * 65535f))).w & 16u) != 0u) {
-                    let _e1110 = local_26[0u];
-                    let _e1112 = local_44[0u];
-                    let _e1115 = local_44[0u];
-                    let _e1120 = local_44[1u];
-                    phi_4339_ = min(_e1056, length((_e150 - vec2<f32>(clamp(_e1110, f32(_e1112), f32((_e1115 + 1i))), f32(_e1120)))));
-                }
-                let _e1127 = phi_4339_;
-                phi_4362_ = _e1127;
-                if ((vec4<u32>(round((_e1102 * 65535f))).w & 32u) != 0u) {
-                    let _e1131 = local_44[0u];
-                    let _e1135 = local_26[1u];
-                    let _e1137 = local_44[1u];
-                    let _e1140 = local_44[1u];
-                    phi_4362_ = min(_e1127, length((_e150 - vec2<f32>(f32((_e1131 + 1i)), clamp(_e1135, f32(_e1137), f32((_e1140 + 1i)))))));
-                }
-                let _e1149 = phi_4362_;
-                let _e1150 = (_e680 + vec2<i32>(1i, 0i));
-                local_44 = _e1150;
-                local_23 = _e1150;
-                let _e1152 = unnamed.mapSize;
-                let _e1153 = vec2<f32>(_e1152);
-                local_22 = (_e1150 - vec2<i32>((_e1153 * floor(((vec2<f32>(_e1150) + vec2<f32>(0.5f, 0.5f)) / _e1153)))));
-                let _e1162 = unnamed.wrapX;
-                let _e1166 = local_22[0u];
-                let _e1168 = local_23[0u];
-                let _e1171 = unnamed.mapSize[0u];
-                local_23[0u] = select(clamp(_e1168, 0i, (_e1171 - 1i)), _e1166, (_e1162 != bitcast<i32>(0u)));
-                let _e1177 = unnamed.wrapY;
-                let _e1181 = local_22[1u];
-                let _e1183 = local_23[1u];
-                let _e1186 = unnamed.mapSize[1u];
-                local_23[1u] = select(clamp(_e1183, 0i, (_e1186 - 1i)), _e1181, (_e1177 != bitcast<i32>(0u)));
-                let _e1191 = local_23;
-                let _e1196 = textureLoad(plots, vec3<i32>(_e1191.x, _e1191.y, 0i).xy, 0i);
-                phi_4488_ = _e1149;
-                if ((vec4<u32>(round((_e1196 * 65535f))).w & 16u) != 0u) {
-                    let _e1204 = local_26[0u];
-                    let _e1206 = local_44[0u];
-                    let _e1209 = local_44[0u];
-                    let _e1214 = local_44[1u];
-                    phi_4488_ = min(_e1149, length((_e150 - vec2<f32>(clamp(_e1204, f32(_e1206), f32((_e1209 + 1i))), f32(_e1214)))));
-                }
-                let _e1221 = phi_4488_;
-                phi_4511_ = _e1221;
-                if ((vec4<u32>(round((_e1196 * 65535f))).w & 32u) != 0u) {
-                    let _e1225 = local_44[0u];
-                    let _e1229 = local_26[1u];
-                    let _e1231 = local_44[1u];
-                    let _e1234 = local_44[1u];
-                    phi_4511_ = min(_e1221, length((_e150 - vec2<f32>(f32((_e1225 + 1i)), clamp(_e1229, f32(_e1231), f32((_e1234 + 1i)))))));
-                }
-                let _e1243 = phi_4511_;
-                let _e1244 = (_e680 + vec2<i32>(-1i, 1i));
-                local_44 = _e1244;
-                local_23 = _e1244;
-                let _e1246 = unnamed.mapSize;
-                let _e1247 = vec2<f32>(_e1246);
-                local_22 = (_e1244 - vec2<i32>((_e1247 * floor(((vec2<f32>(_e1244) + vec2<f32>(0.5f, 0.5f)) / _e1247)))));
-                let _e1256 = unnamed.wrapX;
-                let _e1260 = local_22[0u];
-                let _e1262 = local_23[0u];
-                let _e1265 = unnamed.mapSize[0u];
-                local_23[0u] = select(clamp(_e1262, 0i, (_e1265 - 1i)), _e1260, (_e1256 != bitcast<i32>(0u)));
-                let _e1271 = unnamed.wrapY;
-                let _e1275 = local_22[1u];
-                let _e1277 = local_23[1u];
-                let _e1280 = unnamed.mapSize[1u];
-                local_23[1u] = select(clamp(_e1277, 0i, (_e1280 - 1i)), _e1275, (_e1271 != bitcast<i32>(0u)));
-                let _e1285 = local_23;
-                let _e1290 = textureLoad(plots, vec3<i32>(_e1285.x, _e1285.y, 0i).xy, 0i);
-                phi_4637_ = _e1243;
-                if ((vec4<u32>(round((_e1290 * 65535f))).w & 16u) != 0u) {
-                    let _e1298 = local_26[0u];
-                    let _e1300 = local_44[0u];
-                    let _e1303 = local_44[0u];
-                    let _e1308 = local_44[1u];
-                    phi_4637_ = min(_e1243, length((_e150 - vec2<f32>(clamp(_e1298, f32(_e1300), f32((_e1303 + 1i))), f32(_e1308)))));
-                }
-                let _e1315 = phi_4637_;
-                phi_4660_ = _e1315;
-                if ((vec4<u32>(round((_e1290 * 65535f))).w & 32u) != 0u) {
-                    let _e1319 = local_44[0u];
-                    let _e1323 = local_26[1u];
-                    let _e1325 = local_44[1u];
-                    let _e1328 = local_44[1u];
-                    phi_4660_ = min(_e1315, length((_e150 - vec2<f32>(f32((_e1319 + 1i)), clamp(_e1323, f32(_e1325), f32((_e1328 + 1i)))))));
-                }
-                let _e1337 = phi_4660_;
-                let _e1338 = (_e680 + vec2<i32>(0i, 1i));
-                local_44 = _e1338;
-                local_23 = _e1338;
-                let _e1340 = unnamed.mapSize;
-                let _e1341 = vec2<f32>(_e1340);
-                local_22 = (_e1338 - vec2<i32>((_e1341 * floor(((vec2<f32>(_e1338) + vec2<f32>(0.5f, 0.5f)) / _e1341)))));
-                let _e1350 = unnamed.wrapX;
-                let _e1354 = local_22[0u];
-                let _e1356 = local_23[0u];
-                let _e1359 = unnamed.mapSize[0u];
-                local_23[0u] = select(clamp(_e1356, 0i, (_e1359 - 1i)), _e1354, (_e1350 != bitcast<i32>(0u)));
-                let _e1365 = unnamed.wrapY;
-                let _e1369 = local_22[1u];
-                let _e1371 = local_23[1u];
-                let _e1374 = unnamed.mapSize[1u];
-                local_23[1u] = select(clamp(_e1371, 0i, (_e1374 - 1i)), _e1369, (_e1365 != bitcast<i32>(0u)));
-                let _e1379 = local_23;
-                let _e1384 = textureLoad(plots, vec3<i32>(_e1379.x, _e1379.y, 0i).xy, 0i);
-                phi_4786_ = _e1337;
-                if ((vec4<u32>(round((_e1384 * 65535f))).w & 16u) != 0u) {
-                    let _e1392 = local_26[0u];
-                    let _e1394 = local_44[0u];
-                    let _e1397 = local_44[0u];
-                    let _e1402 = local_44[1u];
-                    phi_4786_ = min(_e1337, length((_e150 - vec2<f32>(clamp(_e1392, f32(_e1394), f32((_e1397 + 1i))), f32(_e1402)))));
-                }
-                let _e1409 = phi_4786_;
-                phi_4809_ = _e1409;
-                if ((vec4<u32>(round((_e1384 * 65535f))).w & 32u) != 0u) {
-                    let _e1413 = local_44[0u];
-                    let _e1417 = local_26[1u];
-                    let _e1419 = local_44[1u];
-                    let _e1422 = local_44[1u];
-                    phi_4809_ = min(_e1409, length((_e150 - vec2<f32>(f32((_e1413 + 1i)), clamp(_e1417, f32(_e1419), f32((_e1422 + 1i)))))));
-                }
-                let _e1431 = phi_4809_;
-                let _e1432 = (_e680 + vec2<i32>(1i, 1i));
-                local_44 = _e1432;
-                local_23 = _e1432;
-                let _e1434 = unnamed.mapSize;
-                let _e1435 = vec2<f32>(_e1434);
-                local_22 = (_e1432 - vec2<i32>((_e1435 * floor(((vec2<f32>(_e1432) + vec2<f32>(0.5f, 0.5f)) / _e1435)))));
-                let _e1444 = unnamed.wrapX;
-                let _e1448 = local_22[0u];
-                let _e1450 = local_23[0u];
-                let _e1453 = unnamed.mapSize[0u];
-                local_23[0u] = select(clamp(_e1450, 0i, (_e1453 - 1i)), _e1448, (_e1444 != bitcast<i32>(0u)));
-                let _e1459 = unnamed.wrapY;
-                let _e1463 = local_22[1u];
-                let _e1465 = local_23[1u];
-                let _e1468 = unnamed.mapSize[1u];
-                local_23[1u] = select(clamp(_e1465, 0i, (_e1468 - 1i)), _e1463, (_e1459 != bitcast<i32>(0u)));
-                let _e1473 = local_23;
-                let _e1478 = textureLoad(plots, vec3<i32>(_e1473.x, _e1473.y, 0i).xy, 0i);
-                phi_4935_ = _e1431;
-                if ((vec4<u32>(round((_e1478 * 65535f))).w & 16u) != 0u) {
-                    let _e1486 = local_26[0u];
-                    let _e1488 = local_44[0u];
-                    let _e1491 = local_44[0u];
-                    let _e1496 = local_44[1u];
-                    phi_4935_ = min(_e1431, length((_e150 - vec2<f32>(clamp(_e1486, f32(_e1488), f32((_e1491 + 1i))), f32(_e1496)))));
-                }
-                let _e1503 = phi_4935_;
-                phi_4958_ = _e1503;
-                if ((vec4<u32>(round((_e1478 * 65535f))).w & 32u) != 0u) {
-                    let _e1507 = local_44[0u];
-                    let _e1511 = local_26[1u];
-                    let _e1513 = local_44[1u];
-                    let _e1516 = local_44[1u];
-                    phi_4958_ = min(_e1503, length((_e150 - vec2<f32>(f32((_e1507 + 1i)), clamp(_e1511, f32(_e1513), f32((_e1516 + 1i)))))));
-                }
-                let _e1525 = phi_4958_;
-                let _e1528 = (_e150 * 2f);
-                let _e1533 = vec3<f32>(_e1528.x, _e1528.y, f32((_e642 - 1u)));
-                let _e1539 = textureSample(decals, decalSampler, vec2<f32>(_e1533.x, _e1533.y), i32(_e1533.z));
-                let _e1540 = (_e150 * 3f);
-                let _e1541 = floor(_e1540);
-                let _e1542 = (_e1540 - _e1541);
-                local_18 = ((_e1542 * _e1542) * (vec2<f32>(3f, 3f) - (_e1542 * 2f)));
-                let _e1548 = unnamed.mapSize;
-                local_19 = (vec2<f32>(_e1548) * 3f);
-                local_20 = _e1541;
-                let _e1552 = unnamed.wrapX;
-                if (_e1552 != bitcast<i32>(0u)) {
-                    let _e1556 = local_19[0u];
-                    let _e1558 = local_20[0u];
-                    let _e1560 = local_19[0u];
-                    let _e1565 = local_20[0u];
-                    local_20[0u] = (_e1565 - (_e1556 * floor((_e1558 / _e1560))));
-                }
-                let _e1569 = unnamed.wrapY;
-                if (_e1569 != bitcast<i32>(0u)) {
-                    let _e1573 = local_19[1u];
-                    let _e1575 = local_20[1u];
-                    let _e1577 = local_19[1u];
-                    let _e1582 = local_20[1u];
-                    local_20[1u] = (_e1582 - (_e1573 * floor((_e1575 / _e1577))));
-                }
-                let _e1586 = local_20[0u];
-                let _e1590 = local_20[1u];
-                let _e1593 = ((u32(_e1586) * 2654435761u) ^ (u32(_e1590) * 2246822519u));
-                let _e1597 = ((_e1593 ^ (_e1593 >> bitcast<u32>(15i))) * 739982445u);
-                local_21[0i] = (f32(((_e1597 ^ (_e1597 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
-                local_20 = (_e1541 + vec2<f32>(1f, 0f));
-                let _e1607 = unnamed.wrapX;
-                if (_e1607 != bitcast<i32>(0u)) {
-                    let _e1611 = local_19[0u];
-                    let _e1613 = local_20[0u];
-                    let _e1615 = local_19[0u];
-                    let _e1620 = local_20[0u];
-                    local_20[0u] = (_e1620 - (_e1611 * floor((_e1613 / _e1615))));
-                }
-                let _e1624 = unnamed.wrapY;
-                if (_e1624 != bitcast<i32>(0u)) {
-                    let _e1628 = local_19[1u];
-                    let _e1630 = local_20[1u];
-                    let _e1632 = local_19[1u];
-                    let _e1637 = local_20[1u];
-                    local_20[1u] = (_e1637 - (_e1628 * floor((_e1630 / _e1632))));
-                }
-                let _e1641 = local_20[0u];
-                let _e1645 = local_20[1u];
-                let _e1648 = ((u32(_e1641) * 2654435761u) ^ (u32(_e1645) * 2246822519u));
-                let _e1652 = ((_e1648 ^ (_e1648 >> bitcast<u32>(15i))) * 739982445u);
-                local_21[1i] = (f32(((_e1652 ^ (_e1652 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
-                local_20 = (_e1541 + vec2<f32>(0f, 1f));
-                let _e1662 = unnamed.wrapX;
-                if (_e1662 != bitcast<i32>(0u)) {
-                    let _e1666 = local_19[0u];
-                    let _e1668 = local_20[0u];
-                    let _e1670 = local_19[0u];
-                    let _e1675 = local_20[0u];
-                    local_20[0u] = (_e1675 - (_e1666 * floor((_e1668 / _e1670))));
-                }
-                let _e1679 = unnamed.wrapY;
-                if (_e1679 != bitcast<i32>(0u)) {
-                    let _e1683 = local_19[1u];
-                    let _e1685 = local_20[1u];
-                    let _e1687 = local_19[1u];
-                    let _e1692 = local_20[1u];
-                    local_20[1u] = (_e1692 - (_e1683 * floor((_e1685 / _e1687))));
-                }
-                let _e1696 = local_20[0u];
-                let _e1700 = local_20[1u];
-                let _e1703 = ((u32(_e1696) * 2654435761u) ^ (u32(_e1700) * 2246822519u));
-                let _e1707 = ((_e1703 ^ (_e1703 >> bitcast<u32>(15i))) * 739982445u);
-                local_21[2i] = (f32(((_e1707 ^ (_e1707 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
-                local_20 = (_e1541 + vec2<f32>(1f, 1f));
-                let _e1717 = unnamed.wrapX;
-                if (_e1717 != bitcast<i32>(0u)) {
-                    let _e1721 = local_19[0u];
-                    let _e1723 = local_20[0u];
-                    let _e1725 = local_19[0u];
-                    let _e1730 = local_20[0u];
-                    local_20[0u] = (_e1730 - (_e1721 * floor((_e1723 / _e1725))));
-                }
-                let _e1734 = unnamed.wrapY;
-                if (_e1734 != bitcast<i32>(0u)) {
-                    let _e1738 = local_19[1u];
-                    let _e1740 = local_20[1u];
-                    let _e1742 = local_19[1u];
-                    let _e1747 = local_20[1u];
-                    local_20[1u] = (_e1747 - (_e1738 * floor((_e1740 / _e1742))));
-                }
-                let _e1751 = local_20[0u];
-                let _e1755 = local_20[1u];
-                let _e1758 = ((u32(_e1751) * 2654435761u) ^ (u32(_e1755) * 2246822519u));
-                let _e1762 = ((_e1758 ^ (_e1758 >> bitcast<u32>(15i))) * 739982445u);
-                local_21[3i] = (f32(((_e1762 ^ (_e1762 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
-                let _e1771 = local_21[0i];
-                let _e1773 = local_21[1i];
-                let _e1775 = local_18[0u];
-                let _e1778 = local_21[2i];
-                let _e1780 = local_21[3i];
-                let _e1782 = local_18[0u];
-                let _e1785 = local_18[1u];
-                let _e1788 = (_e150 * 7f);
-                let _e1789 = floor(_e1788);
-                let _e1790 = (_e1788 - _e1789);
-                local_14 = ((_e1790 * _e1790) * (vec2<f32>(3f, 3f) - (_e1790 * 2f)));
-                let _e1796 = unnamed.mapSize;
-                local_15 = (vec2<f32>(_e1796) * 7f);
-                local_16 = _e1789;
-                let _e1800 = unnamed.wrapX;
-                if (_e1800 != bitcast<i32>(0u)) {
-                    let _e1804 = local_15[0u];
-                    let _e1806 = local_16[0u];
-                    let _e1808 = local_15[0u];
-                    let _e1813 = local_16[0u];
-                    local_16[0u] = (_e1813 - (_e1804 * floor((_e1806 / _e1808))));
-                }
-                let _e1817 = unnamed.wrapY;
-                if (_e1817 != bitcast<i32>(0u)) {
-                    let _e1821 = local_15[1u];
-                    let _e1823 = local_16[1u];
-                    let _e1825 = local_15[1u];
-                    let _e1830 = local_16[1u];
-                    local_16[1u] = (_e1830 - (_e1821 * floor((_e1823 / _e1825))));
-                }
-                let _e1834 = local_16[0u];
-                let _e1838 = local_16[1u];
-                let _e1841 = ((u32(_e1834) * 2654435761u) ^ (u32(_e1838) * 2246822519u));
-                let _e1845 = ((_e1841 ^ (_e1841 >> bitcast<u32>(15i))) * 739982445u);
-                local_17[0i] = (f32(((_e1845 ^ (_e1845 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
-                local_16 = (_e1789 + vec2<f32>(1f, 0f));
-                let _e1855 = unnamed.wrapX;
-                if (_e1855 != bitcast<i32>(0u)) {
-                    let _e1859 = local_15[0u];
-                    let _e1861 = local_16[0u];
-                    let _e1863 = local_15[0u];
-                    let _e1868 = local_16[0u];
-                    local_16[0u] = (_e1868 - (_e1859 * floor((_e1861 / _e1863))));
-                }
-                let _e1872 = unnamed.wrapY;
-                if (_e1872 != bitcast<i32>(0u)) {
-                    let _e1876 = local_15[1u];
-                    let _e1878 = local_16[1u];
-                    let _e1880 = local_15[1u];
-                    let _e1885 = local_16[1u];
-                    local_16[1u] = (_e1885 - (_e1876 * floor((_e1878 / _e1880))));
-                }
-                let _e1889 = local_16[0u];
-                let _e1893 = local_16[1u];
-                let _e1896 = ((u32(_e1889) * 2654435761u) ^ (u32(_e1893) * 2246822519u));
-                let _e1900 = ((_e1896 ^ (_e1896 >> bitcast<u32>(15i))) * 739982445u);
-                local_17[1i] = (f32(((_e1900 ^ (_e1900 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
-                local_16 = (_e1789 + vec2<f32>(0f, 1f));
-                let _e1910 = unnamed.wrapX;
-                if (_e1910 != bitcast<i32>(0u)) {
-                    let _e1914 = local_15[0u];
-                    let _e1916 = local_16[0u];
-                    let _e1918 = local_15[0u];
-                    let _e1923 = local_16[0u];
-                    local_16[0u] = (_e1923 - (_e1914 * floor((_e1916 / _e1918))));
-                }
-                let _e1927 = unnamed.wrapY;
-                if (_e1927 != bitcast<i32>(0u)) {
-                    let _e1931 = local_15[1u];
-                    let _e1933 = local_16[1u];
-                    let _e1935 = local_15[1u];
-                    let _e1940 = local_16[1u];
-                    local_16[1u] = (_e1940 - (_e1931 * floor((_e1933 / _e1935))));
-                }
-                let _e1944 = local_16[0u];
-                let _e1948 = local_16[1u];
-                let _e1951 = ((u32(_e1944) * 2654435761u) ^ (u32(_e1948) * 2246822519u));
-                let _e1955 = ((_e1951 ^ (_e1951 >> bitcast<u32>(15i))) * 739982445u);
-                local_17[2i] = (f32(((_e1955 ^ (_e1955 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
-                local_16 = (_e1789 + vec2<f32>(1f, 1f));
-                let _e1965 = unnamed.wrapX;
-                if (_e1965 != bitcast<i32>(0u)) {
-                    let _e1969 = local_15[0u];
-                    let _e1971 = local_16[0u];
-                    let _e1973 = local_15[0u];
-                    let _e1978 = local_16[0u];
-                    local_16[0u] = (_e1978 - (_e1969 * floor((_e1971 / _e1973))));
-                }
-                let _e1982 = unnamed.wrapY;
-                if (_e1982 != bitcast<i32>(0u)) {
-                    let _e1986 = local_15[1u];
-                    let _e1988 = local_16[1u];
-                    let _e1990 = local_15[1u];
-                    let _e1995 = local_16[1u];
-                    local_16[1u] = (_e1995 - (_e1986 * floor((_e1988 / _e1990))));
-                }
-                let _e1999 = local_16[0u];
-                let _e2003 = local_16[1u];
-                let _e2006 = ((u32(_e1999) * 2654435761u) ^ (u32(_e2003) * 2246822519u));
-                let _e2010 = ((_e2006 ^ (_e2006 >> bitcast<u32>(15i))) * 739982445u);
-                local_17[3i] = (f32(((_e2010 ^ (_e2010 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
-                let _e2019 = local_17[0i];
-                let _e2021 = local_17[1i];
-                let _e2023 = local_14[0u];
-                let _e2026 = local_17[2i];
-                let _e2028 = local_17[3i];
-                let _e2030 = local_14[0u];
-                let _e2033 = local_14[1u];
-                let _e2037 = (_e150 * 17f);
-                let _e2038 = floor(_e2037);
-                let _e2039 = (_e2037 - _e2038);
-                local_10 = ((_e2039 * _e2039) * (vec2<f32>(3f, 3f) - (_e2039 * 2f)));
-                let _e2045 = unnamed.mapSize;
-                local_11 = (vec2<f32>(_e2045) * 17f);
-                local_12 = _e2038;
-                let _e2049 = unnamed.wrapX;
-                if (_e2049 != bitcast<i32>(0u)) {
-                    let _e2053 = local_11[0u];
-                    let _e2055 = local_12[0u];
-                    let _e2057 = local_11[0u];
-                    let _e2062 = local_12[0u];
-                    local_12[0u] = (_e2062 - (_e2053 * floor((_e2055 / _e2057))));
-                }
-                let _e2066 = unnamed.wrapY;
-                if (_e2066 != bitcast<i32>(0u)) {
-                    let _e2070 = local_11[1u];
-                    let _e2072 = local_12[1u];
-                    let _e2074 = local_11[1u];
-                    let _e2079 = local_12[1u];
-                    local_12[1u] = (_e2079 - (_e2070 * floor((_e2072 / _e2074))));
-                }
-                let _e2083 = local_12[0u];
-                let _e2087 = local_12[1u];
-                let _e2090 = ((u32(_e2083) * 2654435761u) ^ (u32(_e2087) * 2246822519u));
-                let _e2094 = ((_e2090 ^ (_e2090 >> bitcast<u32>(15i))) * 739982445u);
-                local_13[0i] = (f32(((_e2094 ^ (_e2094 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
-                local_12 = (_e2038 + vec2<f32>(1f, 0f));
-                let _e2104 = unnamed.wrapX;
-                if (_e2104 != bitcast<i32>(0u)) {
-                    let _e2108 = local_11[0u];
-                    let _e2110 = local_12[0u];
-                    let _e2112 = local_11[0u];
-                    let _e2117 = local_12[0u];
-                    local_12[0u] = (_e2117 - (_e2108 * floor((_e2110 / _e2112))));
-                }
-                let _e2121 = unnamed.wrapY;
-                if (_e2121 != bitcast<i32>(0u)) {
-                    let _e2125 = local_11[1u];
-                    let _e2127 = local_12[1u];
-                    let _e2129 = local_11[1u];
-                    let _e2134 = local_12[1u];
-                    local_12[1u] = (_e2134 - (_e2125 * floor((_e2127 / _e2129))));
-                }
-                let _e2138 = local_12[0u];
-                let _e2142 = local_12[1u];
-                let _e2145 = ((u32(_e2138) * 2654435761u) ^ (u32(_e2142) * 2246822519u));
-                let _e2149 = ((_e2145 ^ (_e2145 >> bitcast<u32>(15i))) * 739982445u);
-                local_13[1i] = (f32(((_e2149 ^ (_e2149 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
-                local_12 = (_e2038 + vec2<f32>(0f, 1f));
-                let _e2159 = unnamed.wrapX;
-                if (_e2159 != bitcast<i32>(0u)) {
-                    let _e2163 = local_11[0u];
-                    let _e2165 = local_12[0u];
-                    let _e2167 = local_11[0u];
-                    let _e2172 = local_12[0u];
-                    local_12[0u] = (_e2172 - (_e2163 * floor((_e2165 / _e2167))));
-                }
-                let _e2176 = unnamed.wrapY;
-                if (_e2176 != bitcast<i32>(0u)) {
-                    let _e2180 = local_11[1u];
-                    let _e2182 = local_12[1u];
-                    let _e2184 = local_11[1u];
-                    let _e2189 = local_12[1u];
-                    local_12[1u] = (_e2189 - (_e2180 * floor((_e2182 / _e2184))));
-                }
-                let _e2193 = local_12[0u];
-                let _e2197 = local_12[1u];
-                let _e2200 = ((u32(_e2193) * 2654435761u) ^ (u32(_e2197) * 2246822519u));
-                let _e2204 = ((_e2200 ^ (_e2200 >> bitcast<u32>(15i))) * 739982445u);
-                local_13[2i] = (f32(((_e2204 ^ (_e2204 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
-                local_12 = (_e2038 + vec2<f32>(1f, 1f));
-                let _e2214 = unnamed.wrapX;
-                if (_e2214 != bitcast<i32>(0u)) {
-                    let _e2218 = local_11[0u];
-                    let _e2220 = local_12[0u];
-                    let _e2222 = local_11[0u];
-                    let _e2227 = local_12[0u];
-                    local_12[0u] = (_e2227 - (_e2218 * floor((_e2220 / _e2222))));
-                }
-                let _e2231 = unnamed.wrapY;
-                if (_e2231 != bitcast<i32>(0u)) {
-                    let _e2235 = local_11[1u];
-                    let _e2237 = local_12[1u];
-                    let _e2239 = local_11[1u];
-                    let _e2244 = local_12[1u];
-                    local_12[1u] = (_e2244 - (_e2235 * floor((_e2237 / _e2239))));
-                }
-                let _e2248 = local_12[0u];
-                let _e2252 = local_12[1u];
-                let _e2255 = ((u32(_e2248) * 2654435761u) ^ (u32(_e2252) * 2246822519u));
-                let _e2259 = ((_e2255 ^ (_e2255 >> bitcast<u32>(15i))) * 739982445u);
-                local_13[3i] = (f32(((_e2259 ^ (_e2259 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
-                let _e2268 = local_13[0i];
-                let _e2270 = local_13[1i];
-                let _e2272 = local_10[0u];
-                let _e2275 = local_13[2i];
-                let _e2277 = local_13[3i];
-                let _e2279 = local_10[0u];
-                let _e2282 = local_10[1u];
-                let _e2290 = local_51;
-                phi_3120_ = mix(_e631, ((_e1539.xyz * _e2290) * 2f), vec3(smoothstep(0.45f, 0.65f, ((mix(mix(_e663, _e665, _e667), mix(_e670, _e672, _e674), _e677) * mix(0.3f, 1f, (1f - smoothstep(0.05f, 0.8f, _e1525)))) * (0.35f + (0.95f * (((0.5f * mix(mix(_e1771, _e1773, _e1775), mix(_e1778, _e1780, _e1782), _e1785)) + (0.3f * mix(mix(_e2019, _e2021, _e2023), mix(_e2026, _e2028, _e2030), _e2033))) + (0.2f * mix(mix(_e2268, _e2270, _e2272), mix(_e2275, _e2277, _e2279), _e2282)))))))));
-            }
-            let _e2300 = phi_3120_;
-            let _e2303 = unnamed_1.lightDir;
-            let _e2308 = unnamed_1.ambientLight;
-            let _e2311 = unnamed_1.lightColor;
-            let _e2315 = (_e2300 * ((_e2308 * 1.25f) + ((_e2311 * clamp(dot(normalize(_e144), -(_e2303)), 0f, 1f)) * 0.7f)));
-            let _e2317 = unnamed.waterZ;
-            let _e2319 = i_u002e_world_1[2u];
-            let _e2322 = unnamed.plotSize;
-            let _e2325 = clamp(((_e2317 - _e2319) / (0.04f * _e2322)), 0f, 1f);
-            phi_3129_ = _e2315;
-            if (_e2325 > 0f) {
-                let _e2328 = unnamed_1.eyePos;
-                let _e2330 = unnamed.worldOffset;
-                let _e2335 = unnamed_1.lightDir;
-                phi_3129_ = (mix(_e2315, vec3<f32>(0.08f, 0.2f, 0.28f), vec3((_e2325 * 0.35f))) + vec3(((pow(clamp(dot(reflect(_e2335, vec3<f32>(0f, 0f, 1f)), normalize((_e2328 - (_e143 + _e2330)))), 0f, 1f), 160f) * 0.18f) * _e2325)));
-            }
-            let _e2348 = phi_3129_;
-            let _e2350 = vec2<i32>(floor(_e150));
-            let _e2352 = (_e150 - vec2<f32>(_e2350));
-            local_45 = _e2352;
-            local_9 = _e2350;
-            let _e2354 = unnamed.mapSize;
-            let _e2355 = vec2<f32>(_e2354);
-            local_8 = (_e2350 - vec2<i32>((_e2355 * floor(((vec2<f32>(_e2350) + vec2<f32>(0.5f, 0.5f)) / _e2355)))));
-            let _e2364 = unnamed.wrapX;
-            let _e2368 = local_8[0u];
-            let _e2370 = local_9[0u];
-            let _e2373 = unnamed.mapSize[0u];
-            local_9[0u] = select(clamp(_e2370, 0i, (_e2373 - 1i)), _e2368, (_e2364 != bitcast<i32>(0u)));
-            let _e2379 = unnamed.wrapY;
-            let _e2383 = local_8[1u];
-            let _e2385 = local_9[1u];
-            let _e2388 = unnamed.mapSize[1u];
-            local_9[1u] = select(clamp(_e2385, 0i, (_e2388 - 1i)), _e2383, (_e2379 != bitcast<i32>(0u)));
-            let _e2393 = local_9;
-            let _e2398 = textureLoad(plots, vec3<i32>(_e2393.x, _e2393.y, 0i).xy, 0i);
-            let _e2404 = unnamed.showBorders;
-            phi_3130_ = _e2348;
-            if ((_e2404 != 0u) && (vec4<u32>(round((_e2398 * 65535f))).z != 0u)) {
-                let _e2412 = unnamed.playerColors[min((vec4<u32>(round((_e2398 * 65535f))).z - 1u), 255u)];
-                let _e2414 = (_e2350 + vec2<i32>(-1i, 0i));
-                local_7 = _e2414;
-                let _e2416 = unnamed.mapSize;
-                let _e2417 = vec2<f32>(_e2416);
-                local_6 = (_e2414 - vec2<i32>((_e2417 * floor(((vec2<f32>(_e2414) + vec2<f32>(0.5f, 0.5f)) / _e2417)))));
-                let _e2426 = unnamed.wrapX;
-                let _e2430 = local_6[0u];
-                let _e2432 = local_7[0u];
-                let _e2435 = unnamed.mapSize[0u];
-                local_7[0u] = select(clamp(_e2432, 0i, (_e2435 - 1i)), _e2430, (_e2426 != bitcast<i32>(0u)));
-                let _e2441 = unnamed.wrapY;
-                let _e2445 = local_6[1u];
-                let _e2447 = local_7[1u];
-                let _e2450 = unnamed.mapSize[1u];
-                local_7[1u] = select(clamp(_e2447, 0i, (_e2450 - 1i)), _e2445, (_e2441 != bitcast<i32>(0u)));
-                let _e2455 = local_7;
-                let _e2460 = textureLoad(plots, vec3<i32>(_e2455.x, _e2455.y, 0i).xy, 0i);
-                phi_3121_ = 0f;
-                if (vec4<u32>(round((_e2460 * 65535f))).z != vec4<u32>(round((_e2398 * 65535f))).z) {
-                    let _e2467 = local_45[0u];
-                    phi_3121_ = max(0f, (1f - (_e2467 * 11.111111f)));
-                }
-                let _e2472 = phi_3121_;
-                let _e2473 = (_e2350 + vec2<i32>(1i, 0i));
-                local_5 = _e2473;
-                let _e2475 = unnamed.mapSize;
-                let _e2476 = vec2<f32>(_e2475);
-                local_4 = (_e2473 - vec2<i32>((_e2476 * floor(((vec2<f32>(_e2473) + vec2<f32>(0.5f, 0.5f)) / _e2476)))));
-                let _e2485 = unnamed.wrapX;
-                let _e2489 = local_4[0u];
-                let _e2491 = local_5[0u];
-                let _e2494 = unnamed.mapSize[0u];
-                local_5[0u] = select(clamp(_e2491, 0i, (_e2494 - 1i)), _e2489, (_e2485 != bitcast<i32>(0u)));
-                let _e2500 = unnamed.wrapY;
-                let _e2504 = local_4[1u];
-                let _e2506 = local_5[1u];
-                let _e2509 = unnamed.mapSize[1u];
-                local_5[1u] = select(clamp(_e2506, 0i, (_e2509 - 1i)), _e2504, (_e2500 != bitcast<i32>(0u)));
-                let _e2514 = local_5;
-                let _e2519 = textureLoad(plots, vec3<i32>(_e2514.x, _e2514.y, 0i).xy, 0i);
-                phi_3122_ = _e2472;
-                if (vec4<u32>(round((_e2519 * 65535f))).z != vec4<u32>(round((_e2398 * 65535f))).z) {
-                    let _e2526 = local_45[0u];
-                    phi_3122_ = max(_e2472, (1f - ((1f - _e2526) * 11.111111f)));
-                }
-                let _e2532 = phi_3122_;
-                let _e2533 = (_e2350 + vec2<i32>(0i, -1i));
-                local_3 = _e2533;
-                let _e2535 = unnamed.mapSize;
-                let _e2536 = vec2<f32>(_e2535);
-                local_2 = (_e2533 - vec2<i32>((_e2536 * floor(((vec2<f32>(_e2533) + vec2<f32>(0.5f, 0.5f)) / _e2536)))));
-                let _e2545 = unnamed.wrapX;
-                let _e2549 = local_2[0u];
-                let _e2551 = local_3[0u];
-                let _e2554 = unnamed.mapSize[0u];
-                local_3[0u] = select(clamp(_e2551, 0i, (_e2554 - 1i)), _e2549, (_e2545 != bitcast<i32>(0u)));
-                let _e2560 = unnamed.wrapY;
-                let _e2564 = local_2[1u];
-                let _e2566 = local_3[1u];
-                let _e2569 = unnamed.mapSize[1u];
-                local_3[1u] = select(clamp(_e2566, 0i, (_e2569 - 1i)), _e2564, (_e2560 != bitcast<i32>(0u)));
-                let _e2574 = local_3;
-                let _e2579 = textureLoad(plots, vec3<i32>(_e2574.x, _e2574.y, 0i).xy, 0i);
-                phi_3123_ = _e2532;
-                if (vec4<u32>(round((_e2579 * 65535f))).z != vec4<u32>(round((_e2398 * 65535f))).z) {
-                    let _e2586 = local_45[1u];
-                    phi_3123_ = max(_e2532, (1f - (_e2586 * 11.111111f)));
-                }
-                let _e2591 = phi_3123_;
-                let _e2592 = (_e2350 + vec2<i32>(0i, 1i));
-                local_1 = _e2592;
-                let _e2594 = unnamed.mapSize;
-                let _e2595 = vec2<f32>(_e2594);
-                local = (_e2592 - vec2<i32>((_e2595 * floor(((vec2<f32>(_e2592) + vec2<f32>(0.5f, 0.5f)) / _e2595)))));
-                let _e2604 = unnamed.wrapX;
-                let _e2608 = local[0u];
-                let _e2610 = local_1[0u];
-                let _e2613 = unnamed.mapSize[0u];
-                local_1[0u] = select(clamp(_e2610, 0i, (_e2613 - 1i)), _e2608, (_e2604 != bitcast<i32>(0u)));
-                let _e2619 = unnamed.wrapY;
-                let _e2623 = local[1u];
-                let _e2625 = local_1[1u];
-                let _e2628 = unnamed.mapSize[1u];
-                local_1[1u] = select(clamp(_e2625, 0i, (_e2628 - 1i)), _e2623, (_e2619 != bitcast<i32>(0u)));
-                let _e2633 = local_1;
-                let _e2638 = textureLoad(plots, vec3<i32>(_e2633.x, _e2633.y, 0i).xy, 0i);
-                phi_3124_ = _e2591;
-                if (vec4<u32>(round((_e2638 * 65535f))).z != vec4<u32>(round((_e2398 * 65535f))).z) {
-                    let _e2645 = local_45[1u];
-                    phi_3124_ = max(_e2591, (1f - ((1f - _e2645) * 11.111111f)));
-                }
-                let _e2651 = phi_3124_;
-                let _e2652 = clamp(_e2651, 0f, 1f);
-                phi_3130_ = mix(_e2348, _e2412.xyz, vec3(max((smoothstep(0.72f, 0.86f, _e2652) * 0.95f), ((_e2652 * _e2652) * 0.45f))));
-            }
-            let _e2661 = phi_3130_;
-            let _e2663 = unnamed.showGrid;
-            phi_3131_ = _e2661;
-            if (_e2663 != 0u) {
-                let _e2667 = fwidth(_e150);
-                local_46 = (min(_e2352, (vec2<f32>(1f, 1f) - _e2352)) / max(_e2667, vec2<f32>(0.00001f, 0.00001f)));
-                let _e2671 = local_46[0u];
-                let _e2673 = local_46[1u];
-                phi_3131_ = (_e2661 * (1f - (0.35f * (1f - clamp((min(_e2671, _e2673) - 0.5f), 0f, 1f)))));
-            }
-            let _e2682 = phi_3131_;
-            let _e2684 = unnamed.showFog;
-            phi_3132_ = _e2682;
-            if (_e2684 != 0u) {
-                local_47 = smoothstep(vec2<f32>(0f, 0f), vec2<f32>(1f, 1f), _e155);
-                let _e2688 = local_33[3i];
-                let _e2690 = local_33[2i];
-                let _e2692 = local_47[0u];
-                let _e2696 = local_33[0i];
-                let _e2698 = local_33[1i];
-                let _e2700 = local_47[0u];
-                let _e2704 = local_47[1u];
-                local_48 = mix(mix(_e2688, _e2690, vec2(_e2692)), mix(_e2696, _e2698, vec2(_e2700)), vec2(_e2704));
-                let _e2708 = local_48[0u];
-                let _e2710 = local_48[1u];
-                phi_3132_ = (_e2682 * (_e2708 * mix(0.55f, 1f, _e2710)));
-            }
-            let _e2715 = phi_3132_;
-            phi_3142_ = vec4<f32>(_e2715.x, _e2715.y, _e2715.z, 1f);
+            let _e901 = unnamed.eyePos;
+            let _e905 = unnamed.fogDistance;
+            phi_1503_ = clamp(((1.8f - (length((_e91 - _e901)) / _e905)) * 1.6666666f), 0f, 1f);
             break;
         }
     }
-    let _e2721 = phi_3142_;
-    u0040_entryPointOutput = _e2721;
+    let _e911 = phi_1503_;
+    let _e912 = (clamp(_e894, vec3<f32>(0f, 0f, 0f), vec3<f32>(1f, 1f, 1f)) * _e911);
+    let _e914 = unnamed_1.waterAlpha;
+    u0040_entryPointOutput = vec4<f32>(_e912.x, _e912.y, _e912.z, (_e914 * _e609));
     return;
 }
 
 @fragment 
-fn PSTerrain(@location(0) i_u002e_world: vec3<f32>, @location(1) i_u002e_nrm: vec3<f32>) -> @location(0) vec4<f32> {
-    i_u002e_world_1 = i_u002e_world;
-    i_u002e_nrm_1 = i_u002e_nrm;
-    PSTerrain_1();
-    let _e5 = u0040_entryPointOutput;
-    return _e5;
+fn PSWater(@location(0) i_u002e_uv1_: vec2<f32>, @location(1) i_u002e_uv2_: vec2<f32>, @location(2) i_u002e_plot: vec2<f32>, @location(3) i_u002e_depth: f32, @location(4) i_u002e_bed: f32, @location(5) i_u002e_drawn: vec3<f32>) -> @location(0) vec4<f32> {
+    i_u002e_uv1_1 = i_u002e_uv1_;
+    i_u002e_uv2_1 = i_u002e_uv2_;
+    i_u002e_plot_1 = i_u002e_plot;
+    i_u002e_depth_1 = i_u002e_depth;
+    i_u002e_bed_1 = i_u002e_bed;
+    i_u002e_drawn_1 = i_u002e_drawn;
+    PSWater_1();
+    let _e13 = u0040_entryPointOutput;
+    return _e13;
 }
 )wgsl" },
