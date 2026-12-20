@@ -1569,6 +1569,8 @@ namespace oc4::host
 		for (const auto& [tag, to] : { std::pair{ "ART_GLOBEVIEW_WORLD_CAP", &s.capModel }, { "ART_GLOBEVIEW_NIGHTSKY", &s.nightSkyModel } })
 			if (const CvArtInfoMisc* art = ARTFILEMGR.getMiscArtInfo(tag))
 				*to = art->getPath() ? art->getPath() : "";
+		if (const CvArtInfoInterface* art = ARTFILEMGR.getInterfaceArtInfo("LIGHTING_SUNLIGHT"); art && art->getPath())
+			s.sunLight = art->getPath();
 		// (no art define names the flag's medallions: the engine's own files, as the original's)
 		static const char medallionsArt = 0;
 		s.flagMedallions = modelIndex(&medallionsArt, "Art/Units/Flag/Medallions.nif", "Art/Units/Flag/Medallions.kfm", 1);

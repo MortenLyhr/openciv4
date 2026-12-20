@@ -405,6 +405,7 @@ namespace oc4::render
 		// the poles, GLOBE_CAP_RADIUS the model's radius at such an edge, GLOBE_CAP_BIAS how far out it is
 		// moved; the night sky (ART_GLOBEVIEW_NIGHTSKY), GLOBE_NIGHTSKY_SCALE times its size.
 		std::string capModel, nightSkyModel;
+		std::string sunLight; // the light on the map's models (LIGHTING_SUNLIGHT's file)
 		float capRadius = 83, capBias = 0, nightSkyScale = 4;
 		std::vector<std::pair<float, float>> skyFade{ { 6000.0f, 0.0f }, { 6400.0f, 1.0f } };
 		float cameraTravelDistance = 3000; // (CAMERA_MAX_TRAVEL_DISTANCE: farther, the camera jumps instead of gliding)
