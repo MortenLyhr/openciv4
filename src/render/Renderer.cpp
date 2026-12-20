@@ -361,7 +361,7 @@ float4 PSMain(PSIn i, bool front : SV_IsFrontFace) : SV_Target
 		c.rgb += leaderEnv.Sample(baseSampler, uvXform(baseUv, i.uv)).rgb;
 	if ((flags & 2) && !passes(alphaFunc, round(c.a * 255.0), alphaRef))
 		discard;
-	c.rgb *= fogAt((flags & 33554432) ? fogPoint.xy : i.world.xy) * distanceFog(i.world);
+	c.rgb *= fogAt((flags & 33554432) ? fogPoint.xy : i.flat) * distanceFog(i.world);
 	if (flags & 1024)
 		c.a = 1; // (opaque on a picture on nothing: its texture's alpha is no coverage)
 	if (flags & 8192)
@@ -1543,7 +1543,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		writeUnitLight(fc);
 		fc.eyePos = { eye.x, eye.y, eye.z };
 		// (none on the globe: its far side and limb are as bright as its middle, seen in Wine)
-		fc.fogDistance = globe() ? 0 : camera.distance;
+		fc.fogDistance = globe() || !m_distanceFog ? 0 : camera.distance;
 		fc.globe = { m_globe[0], m_globe[1], m_globe[2], m_globe[3] };
 		fc.globeMap = { m_globeMap[0], m_globeMap[1], m_globeMap[2], m_globeMap[3] };
 		fc.groundGrid = m_ground ? XMFLOAT4{ 1.0f / m_groundCell, float(m_groundColumns), float(m_groundRows), m_groundWrap } : XMFLOAT4{ 0, 0, 0, 0 };
@@ -1551,6 +1551,18 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		std::memcpy(m_frame, &fc, sizeof(fc));
 		if (m_pass)
 			pushFrameConstants();
+	}
+
+	void Renderer::bendWithGlobe(bool on)
+	{
+		// (nor is it in the fog of war, or darker the farther away it is)
+		const float morph = m_globeMap[2];
+		const GpuImage* fog = m_fog;
+		const bool distanceFog = m_distanceFog;
+		if (!on)
+			m_globeMap[2] = 0, m_fog = nullptr, m_distanceFog = false;
+		uploadFrameConstants();
+		m_globeMap[2] = morph, m_fog = fog, m_distanceFog = distanceFog;
 	}
 
 	void Renderer::setFog(const GpuImage* plots, float plotSize, uint32_t columns, uint32_t rows, bool wrapX, bool wrapY)

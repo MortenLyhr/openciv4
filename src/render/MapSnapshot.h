@@ -398,6 +398,11 @@ namespace oc4::render
 		// how strong they are by the camera's distance (DF_SKY).
 		std::string cloudTexture;
 		float cloudHeight = 65;
+		// Round the globe: its ice cap (ART_GLOBEVIEW_WORLD_CAP), from the map's south and north edges to
+		// the poles, GLOBE_CAP_RADIUS the model's radius at such an edge, GLOBE_CAP_BIAS how far out it is
+		// moved; the night sky (ART_GLOBEVIEW_NIGHTSKY), GLOBE_NIGHTSKY_SCALE times its size.
+		std::string capModel, nightSkyModel;
+		float capRadius = 83, capBias = 0, nightSkyScale = 4;
 		std::vector<std::pair<float, float>> skyFade{ { 6000.0f, 0.0f }, { 6400.0f, 1.0f } };
 		float cameraTravelDistance = 3000; // (CAMERA_MAX_TRAVEL_DISTANCE: farther, the camera jumps instead of gliding)
 		float cameraLowerPitch = 28, cameraUpperPitch = 90;
