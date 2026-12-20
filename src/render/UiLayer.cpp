@@ -27,6 +27,8 @@ namespace oc4::render
 		}
 
 		constexpr Color kPanel{ 0.05f, 0.06f, 0.09f }, kEdge{ 0.78f, 0.64f, 0.36f }, kText{ 0.93f, 0.93f, 0.9f }, kHot{ 1, 0.9f, 0.6f };
+		constexpr Color kSetupPanel{ 0.075f, 0.115f, 0.17f }, kSetupField{ 0.11f, 0.17f, 0.235f },
+			kSetupHover{ 0.17f, 0.24f, 0.32f }, kSetupBorder{ 0.36f, 0.43f, 0.49f }, kSetupGold{ 0.83f, 0.70f, 0.46f };
 
 		// The built-in panel styles that draw nothing (PANEL_STYLE_EMPTY, PANEL_STYLE_EXTERNAL).
 		bool emptyPanel(const std::string& style)
@@ -299,6 +301,8 @@ namespace oc4::render
 			const float ix = std::round(it.x0 + (w - iw) / 2), iy = std::round(it.y0 + (h - ih) / 2);
 			Theme::draw(o, image, ix, iy, ix + iw, iy + ih, it.alpha);
 		}
+		if (const Theme::Skin& mark = !b->mark[size_t(state)].empty() ? b->mark[size_t(state)] : b->mark[size_t(base)]; !mark.empty())
+			Theme::draw(o, mark, it.x0, it.y0, it.x1, it.y1, it.alpha);
 		return true;
 	}
 
@@ -313,6 +317,8 @@ namespace oc4::render
 	std::optional<MapWindow::UiClick> UiLayer::release(int x, int y, bool shift, bool ctrl, bool alt)
 	{
 		const int pressed = std::exchange(m_pressed, -1);
+		if (pressed < 0 && hit(x, y) < 0)
+			return MapWindow::UiClick{ -1, m_pressedRight, shift, ctrl, alt }; // (on no widget: an open list closes)
 		if (pressed < 0 || hit(x, y) != pressed || !m_items[size_t(pressed)].enabled)
 			return std::nullopt;
 		return MapWindow::UiClick{ pressed, m_pressedRight, shift, ctrl, alt };
@@ -367,6 +373,20 @@ namespace oc4::render
 			case Kind::Panel:
 				if (w <= 0 || h <= 0)
 					break;
+				if (it.style.starts_with("__setup"))
+				{
+					const bool backdrop = it.style == "__setupBackdrop";
+					const bool frame = it.style == "__setupPanel";
+					const bool human = it.style == "__setupHuman";
+					const Color colour = backdrop ? Color{ 0.035f, 0.06f, 0.095f } : human ? kSetupHover :
+						it.style == "__setupBand" ? kSetupField : it.style == "__setupStripe" ? Color{ 0.09f, 0.14f, 0.20f } : kSetupPanel;
+					o.rect(x0, y0, x1, y1, colour, backdrop ? 0.93f : 1.0f, frame ? 4 : 0);
+					if (frame)
+						o.frame(x0, y0, x1, y1, kSetupBorder, 0.85f, 4, 1);
+					if (human)
+						o.rect(x0, y0, x0 + 2, y1, kSetupGold, 1, 0);
+					break;
+				}
 				if (it.style == "__droplist")
 				{
 					// An open pull down's list: the theme's, or a dark box with a rim.
@@ -430,6 +450,31 @@ namespace oc4::render
 			case Kind::Dropdown:
 			case Kind::Edit:
 			{
+				if (it.style == "__setupField" || it.style == "__setupPrimary")
+				{
+					const bool primary = it.style == "__setupPrimary";
+					const bool dropdown = it.kind == Kind::Dropdown;
+					const bool button = it.kind == Kind::Button;
+					const Color fill = primary ? (hot ? kHot : kSetupGold) : hot ? kSetupHover : kSetupField;
+					o.rect(x0, y0, x1, y1, fill, alpha, 3);
+					o.frame(x0, y0, x1, y1, primary || hot ? kSetupGold : kSetupBorder, alpha, 3, 1);
+					const std::wstring text = widen(it.text);
+					const float size = m_sizes[2], ty = y0 + (h - o.richHeight(text, 4096, size, false)) / 2;
+					o.clip(x0 + 4, y0, x1 - (dropdown ? 23 : 4), y1);
+					if (primary)
+						o.setShadow({}, 0);
+					o.richText(text, button ? (x0 + x1) / 2 : x0 + 8, ty, size, primary,
+						primary ? kSetupPanel : kText, alpha, button ? Overlay::Align::Center : Overlay::Align::Left);
+					o.resetShadow();
+					o.unclip();
+					if (dropdown)
+					{
+						const float mid = y0 + h / 2;
+						o.line(x1 - 17, mid - 2, x1 - 13, mid + 2, kSetupGold, alpha, 1.5f);
+						o.line(x1 - 13, mid + 2, x1 - 9, mid - 2, kSetupGold, alpha, 1.5f);
+					}
+					break;
+				}
 				const bool themed = it.kind == Kind::Button && themedButton(o, it, int(i), hot, it.state);
 				// (a pull down in the theme's look: its box, and its button at the right)
 				const bool combo = it.kind == Kind::Dropdown && !m_comboBox[0].empty() && w > 30;
@@ -441,8 +486,10 @@ namespace oc4::render
 				}
 				else if (!themed)
 				{
-					o.rect(x0, y0, x1, y1, hot ? Color{ 0.22f, 0.27f, 0.36f } : Color{ 0.12f, 0.14f, 0.2f }, 0.9f * alpha, 4);
-					o.frame(x0, y0, x1, y1, hot ? kHot : kEdge, 0.8f * alpha, 4, 1);
+					// (a disabled edit box greyed: its box and text fainter)
+					const float dim = it.kind == Kind::Edit && !it.enabled ? 0.45f : 1.0f;
+					o.rect(x0, y0, x1, y1, hot ? Color{ 0.22f, 0.27f, 0.36f } : Color{ 0.12f, 0.14f, 0.2f }, 0.9f * alpha * dim, 4);
+					o.frame(x0, y0, x1, y1, hot ? kHot : kEdge, 0.8f * alpha * dim, 4, 1);
 				}
 				float tx = x0 + 6;
 				if (!it.texture.empty() && icon(it.texture, x0 + 2, y0 + 2, x0 + h - 2, y1 - 2, alpha))
@@ -453,7 +500,7 @@ namespace oc4::render
 				const Theme::Button* look = themed && m_theme.loaded() ? m_theme.button(it.style) : nullptr;
 				const size_t st = !it.enabled ? 3 : hot ? 1 : 0;
 				Color colour = it.interactive && hot && !look ? kHot : kText;
-				float a = alpha;
+				float a = it.kind == Kind::Edit && !it.enabled ? 0.45f * alpha : alpha;
 				if (look && look->coloured)
 				{
 					colour = look->text[st];
@@ -472,6 +519,17 @@ namespace oc4::render
 				break;
 			}
 			case Kind::CheckBox:
+				if (it.style == "__setupCheck")
+				{
+					o.rect(x0, y0, x1, y1, it.state ? kSetupGold : hot ? kSetupHover : kSetupField, alpha, 3);
+					o.frame(x0, y0, x1, y1, hot ? kSetupGold : kSetupBorder, alpha, 3, 1);
+					if (it.state)
+					{
+						o.line(x0 + w * 0.24f, y0 + h * 0.51f, x0 + w * 0.43f, y0 + h * 0.70f, kSetupPanel, alpha, 2);
+						o.line(x0 + w * 0.43f, y0 + h * 0.70f, x0 + w * 0.77f, y0 + h * 0.32f, kSetupPanel, alpha, 2);
+					}
+					break;
+				}
 				if (icon(it.texture, x0, y0, x1, y1, alpha))
 				{
 					if (it.state && !it.texture2.empty())
@@ -615,8 +673,11 @@ namespace oc4::render
 			case Kind::Flag:
 			{
 				// A player's flag, as the original's by the minimap (68 by 250, most below the
-				// screen): a banner from a crossbar on its pole, in the player's colour with the
+				// screen): its era's flag model waving, drawn by the window; where it cannot be, a
+				// banner from a crossbar on its pole, in the player's colour with the
 				// civilization's flag picture over it.
+				if (leaderhead && leaderhead(it))
+					break;
 				const float s = w / 68.0f, px = x0 + w / 2;
 				const Color wood{ 0.33f, 0.2f, 0.1f }, brass{ 0.76f, 0.64f, 0.4f }, shade{ 0, 0, 0 };
 				o.rect(px - 1.5f * s, y0 + 14 * s, px + 1.5f * s, y1, wood, alpha, 0);

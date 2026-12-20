@@ -123,37 +123,36 @@ class FracVals(object):
 _cpe.CyFractal.FracVals = FracVals
 
 
-# Input enums: the host raises no input events yet, the values only need to differ.
+# Mods' scripts compare getNotifyCode() with 0 (a click) and 11 (a list item chosen); the other
+# codes only need to differ.
 class NotifyCode(object):
-	# in the order the original engine registers them (values assumed to count up from 0)
-	NOTIFY_CLICKED, NOTIFY_DBL_CLICKED, NOTIFY_FOCUS, NOTIFY_UNFOCUS, NOTIFY_CURSOR_MOVE_ON, NOTIFY_CURSOR_MOVE_OFF, \
-	NOTIFY_CHARACTER, NOTIFY_SCROLL_UP, NOTIFY_SCROLL_DOWN, NOTIFY_NEW_HORIZONTAL_STOP, NOTIFY_NEW_VERTICAL_STOP, \
-	NOTIFY_LISTBOX_ITEM_SELECTED, NOTIFY_FLYOUT_ITEM_SELECTED, NOTIFY_MOUSEMOVE, NOTIFY_MOUSEWHEELUP, NOTIFY_MOUSEWHEELDOWN, \
-	NOTIFY_LINKEXECUTE, NOTIFY_MOVIE_DONE, NOTIFY_SLIDER_NEWSTOP, NOTIFY_TABLE_HEADER_SELECTED = range(20)
+	NOTIFY_CLICKED, NOTIFY_LISTBOX_ITEM_SELECTED = 0, 11
+
+for _value, _name in zip([v for v in range(20) if v not in (0, 11)], ['CHARACTER', 'CURSOR_MOVE_OFF', 'CURSOR_MOVE_ON',
+		'DBL_CLICKED', 'FLYOUT_ITEM_SELECTED', 'FOCUS', 'LINKEXECUTE', 'MOUSEMOVE', 'MOUSEWHEELDOWN', 'MOUSEWHEELUP', 'MOVIE_DONE',
+		'NEW_HORIZONTAL_STOP', 'NEW_VERTICAL_STOP', 'SCROLL_DOWN', 'SCROLL_UP', 'SLIDER_NEWSTOP', 'TABLE_HEADER_SELECTED', 'UNFOCUS']):
+	setattr(NotifyCode, 'NOTIFY_' + _name, _value)
 
 
 class MouseFlags(object):
 	pass
 
-# The names the original engine registers, in its order. Their values are not known (the
-# Steam executable's code is encrypted); distinct bits do, since no mouse input reaches a
-# headless engine (scripts use them as dictionary keys).
-for _i, _name in enumerate(['STATE', 'LBUTTON', 'RBUTTON', 'SHIFT', 'CONTROL', 'MBUTTON', 'XBUTTON1', 'XBUTTON2', 'EVENT',
-		'MOUSEMOVE', 'LBUTTONDOWN', 'LBUTTONUP', 'LBUTTONDBLCLK', 'RBUTTONDOWN', 'RBUTTONUP', 'RBUTTONDBLCLK', 'MBUTTONDOWN',
-		'MBUTTONUP', 'MBUTTONDBLCLK', 'MOUSEWHEELUP', 'MOUSEWHEELDOWN', 'XBUTTONDOWN', 'XBUTTONUP', 'XBUTTONDBLCLK', 'CLICKED',
-		'DBLCLICKED', 'RELEASED']):
+# Distinct bits: scripts test them with & and use them as dictionary keys.
+for _i, _name in enumerate(['CLICKED', 'CONTROL', 'DBLCLICKED', 'EVENT', 'LBUTTON', 'LBUTTONDBLCLK', 'LBUTTONDOWN', 'LBUTTONUP',
+		'MBUTTON', 'MBUTTONDBLCLK', 'MBUTTONDOWN', 'MBUTTONUP', 'MOUSEMOVE', 'MOUSEWHEELDOWN', 'MOUSEWHEELUP', 'RBUTTON',
+		'RBUTTONDBLCLK', 'RBUTTONDOWN', 'RBUTTONUP', 'RELEASED', 'SHIFT', 'STATE', 'XBUTTON1', 'XBUTTON2', 'XBUTTONDBLCLK',
+		'XBUTTONDOWN', 'XBUTTONUP']):
 	setattr(MouseFlags, 'MOUSE_' + _name, 1 << _i)
 
 
 class InputTypes(object):
 	pass
 
-# The keys the original engine registers, in its order (DirectInput's, digits and letters
-# first); values assumed to count up.
+# The SDK's FInputDevice::InputType, the codes kbdEvent hands the scripts.
 for _i, _name in enumerate(['ESCAPE'] + [str(d) for d in range(10)] + ['MINUS'] + [chr(c) for c in range(ord('A'), ord('Z') + 1)] + (
 		'EQUALS BACKSPACE TAB LBRACKET RBRACKET RETURN LCONTROL SEMICOLON APOSTROPHE GRAVE LSHIFT BACKSLASH COMMA PERIOD SLASH '
-		'RSHIFT NUMPADSTAR LALT SPACE CAPSLOCK F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 NUMLOCK SCROLL NUMPAD7 NUMPAD8 NUMPAD9 NUMPADMINUS '
-		'NUMPAD4 NUMPAD5 NUMPAD6 NUMPADPLUS NUMPAD1 NUMPAD2 NUMPAD3 NUMPAD0 NUMPADPERIOD F11 F12 NUMPADEQUALS AT UNDERLINE COLON '
+		'RSHIFT NUMPADSTAR LALT SPACE CAPSLOCK F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12 NUMLOCK SCROLL NUMPAD0 NUMPAD1 NUMPAD2 '
+		'NUMPAD3 NUMPAD4 NUMPAD5 NUMPAD6 NUMPAD7 NUMPAD8 NUMPAD9 NUMPADMINUS NUMPADPLUS NUMPADPERIOD NUMPADEQUALS AT UNDERLINE COLON '
 		'NUMPADENTER RCONTROL VOLUMEDOWN VOLUMEUP NUMPADCOMMA NUMPADSLASH SYSRQ RALT PAUSE HOME UP PGUP LEFT RIGHT END DOWN PGDN '
 		'INSERT DELETE').split()):
 	setattr(InputTypes, 'KB_' + _name, _i + 1)
@@ -164,14 +163,69 @@ for _i, _name in enumerate(['ESCAPE'] + [str(d) for d in range(10)] + ['MINUS'] 
 for _name in ['CyAudioGame', 'CyCamera', 'CyEngine', 'CyGFlyoutMenu', 'CyGInterfaceScreen', 'CyGTabCtrl', 'CyGlobeLayerManager',
 		'CyInterface', 'CyInterfaceScreen', 'CyPopup', 'CyPopupInfo', 'CyUnitEntity']:
 	globals()[_name] = type(_name, (_Stub,), {'_silent': True})
-for _name in ['CyDiplomacy', 'CyMessageControl', 'CyPitboss', 'CyStatistics', 'CyUserProfile', 'CyVariableSystem', 'CyGet']:
+for _name in ['CyDiplomacy', 'CyMessageControl', 'CyPitboss', 'CyUserProfile', 'CyVariableSystem', 'CyGet']:
 	globals()[_name] = type(_name, (_Stub,), {})
+
+
+class CyStatistics(object):
+	"""A player's game statistics as the game core records them from its events (CvStatistics, saved
+	with the game): units built, killed and lost by type, buildings built, cities built and razed,
+	religions founded, golden ages. Players never alive have none (asking would make a record)."""
+
+	def _get(self, iPlayer, index):
+		"""Value number index of the game core's report (oc4host.player_statistics): 0 victory, 1 time
+		played, 2 leader, 3 cities built, 4 razed, 5 golden ages, then built, killed, lost for each
+		unit, built for each building, founded for each religion."""
+		gc = _cpe.CyGlobalContext()
+		iPlayer = int(iPlayer)
+		if index < 0 or iPlayer < 0 or iPlayer >= gc.getMAX_PLAYERS() or not gc.getPlayer(iPlayer).isEverAlive():
+			return 0
+		values = oc4host.player_statistics(iPlayer)
+		if len(values) != 6 + 3 * gc.getNumUnitInfos() + gc.getNumBuildingInfos() + gc.getNumReligionInfos():
+			return 0
+		return values[index] if index < len(values) else 0
+
+	def _unit(self, iUnit, offset):
+		return 6 + 3 * int(iUnit) + offset if 0 <= int(iUnit) < _cpe.CyGlobalContext().getNumUnitInfos() else -1
+
+	def getPlayerNumUnitsBuilt(self, iPlayer, iUnit):
+		return self._get(iPlayer, self._unit(iUnit, 0))
+
+	def getPlayerNumUnitsKilled(self, iPlayer, iUnit):
+		return self._get(iPlayer, self._unit(iUnit, 1))
+
+	def getPlayerNumUnitsLost(self, iPlayer, iUnit):
+		return self._get(iPlayer, self._unit(iUnit, 2))
+
+	def getPlayerNumBuildingsBuilt(self, iPlayer, iBuilding):
+		gc = _cpe.CyGlobalContext()
+		if not 0 <= int(iBuilding) < gc.getNumBuildingInfos():
+			return 0
+		return self._get(iPlayer, 6 + 3 * gc.getNumUnitInfos() + int(iBuilding))
+
+	def getPlayerNumCitiesBuilt(self, iPlayer):
+		return self._get(iPlayer, 3)
+
+	def getPlayerNumCitiesRazed(self, iPlayer):
+		return self._get(iPlayer, 4)
+
+	def getPlayerNumGoldenAges(self, iPlayer):
+		return self._get(iPlayer, 5)
+
+	def getPlayerReligionFounded(self, iPlayer, iReligion):
+		gc = _cpe.CyGlobalContext()
+		if not 0 <= int(iReligion) < gc.getNumReligionInfos():
+			return False
+		return self._get(iPlayer, 6 + 3 * gc.getNumUnitInfos() + gc.getNumBuildingInfos() + int(iReligion)) != 0
+
+	def getPlayerTimePlayed(self, iPlayer):
+		return self._get(iPlayer, 1)
 
 # No tech splash popups without a screen.
 CyInterface.noTechSplash = lambda self: True
 
 
-for _name in ['true', 'false', 'NiTextOut', 'CyPythonMgr', 'CyTranslator', 'NotifyCode', 'MouseFlags', 'InputTypes'] +[n for n, v in globals().items() if isinstance(v, type) and issubclass(v, _Stub) and v is not _Stub]:
+for _name in ['true', 'false', 'NiTextOut', 'CyPythonMgr', 'CyStatistics', 'CyTranslator', 'NotifyCode', 'MouseFlags', 'InputTypes'] +[n for n, v in globals().items() if isinstance(v, type) and issubclass(v, _Stub) and v is not _Stub]:
 	if not hasattr(_cpe, _name):
 		setattr(_cpe, _name, globals()[_name])
 

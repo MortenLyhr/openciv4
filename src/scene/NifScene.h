@@ -78,10 +78,16 @@ namespace oc4::scene
 		size_t baseSlot = 0;     // TexSlot the base texture came from (mech units: detail)
 		UvTransform baseUv;
 		TexClamp baseClamp = TexClamp::WrapWrap;
+		// The base map's NiTexturingProperty filter mode: 2 trilinear, 6 anisotropic (Gamebryo's
+		// TexFilterMode).
+		uint32_t baseFilter = 2;
 		// Civ4 units put a "TeamColor" placeholder in the base slot and the real
 		// texture in decal 0; the decal's alpha reveals the player colour. Mech
 		// units put a damage atlas there instead, windowed by animated UVs.
 		bool baseIsTeamColor = false;
+		// A particle system's glow map: light of its own, added to the coloured base map (the
+		// flames' light on the smoke over a burning wreck).
+		std::string glowTexture;
 		std::string decalTexture;
 		UvTransform decalUv;
 		TexClamp decalClamp = TexClamp::WrapWrap;
@@ -99,10 +105,21 @@ namespace oc4::scene
 
 		bool zTest = true;
 		bool zWrite = true;
+		// Blended, and its depth written all the same (the leaders' shader: what it draws hides
+		// what comes after it, its see-through parts too).
+		bool blendWritesDepth = false;
+		// Blended, but drawn where its model has it, not sorted by distance with the scene's
+		// other blended things (Gamebryo's alpha property's "no sorter", or no such property).
+		bool blendUnsorted = false;
+		// The alpha property's "no sorter" (Gamebryo draws such a blended mesh where its model has
+		// it, not sorted by distance with the rest).
+		bool alphaNoSorter = false;
 		Cull cull = Cull::Back;
 
 		// NiVertexColorProperty: 0 ignore, 1 emissive, 2 ambient+diffuse
 		uint32_t vertexColorMode = 0;
+		// Its alpha is the vertex colours' alone, not the material's or its animation's.
+		bool vertexAlpha = false;
 		// 0: emissive only (unlit), 1: emissive + ambient + diffuse
 		uint32_t lightingMode = 1;
 
@@ -119,6 +136,7 @@ namespace oc4::scene
 		Affine local;    // bind (file) transform
 		bool hidden = false; // APP_CULLED flag in the file; animations may toggle it
 		nif::Ref block = nif::kNoRef;
+		int billboard = -1; // an NiBillboardNode's mode (its low three bits), turned to the camera as it is drawn
 	};
 
 	struct DrawItem
@@ -139,6 +157,11 @@ namespace oc4::scene
 		std::vector<Affine> skinToBone;
 
 		Bounds bindBounds; // world space, bind pose
+
+		// Laid on the terrain where it stands ("ContourGeometry" / "ContourGeometryUseZ" text on it
+		// or a node over it: the original's ContourShader.fx adds the ground's height to its
+		// heights): a mine's ground patch, a resource's piles.
+		bool contour = false;
 
 		// A forest piece: where its trees stand (its node's space), tree i (the red of its
 		// vertices' colour) at [i - 1]; not a number where there is none.
@@ -189,8 +212,20 @@ namespace oc4::scene
 			Vec3 axis{ 0, 0, 1 };
 			float decay = 0, strength = 0;
 			bool point = false;
+			float turbulence = 0; // how hard its particles are pushed about at random
 		};
 		std::vector<Gravity> gravity;
+		// Its material's alpha and emissive colour over the system's time (its NiAlphaController and
+		// NiMaterialColorController: the fireworks' glow dims, their sparks redden), one for all its
+		// particles. No keys: the material's own.
+		template <typename T> struct Track
+		{
+			nif::KeyGroup<T> keys;
+			float start = 0, stop = 0, frequency = 1;
+			bool loop = true;
+		};
+		Track<float> alpha;
+		Track<nif::Vec3> emissive;
 	};
 
 	struct Model

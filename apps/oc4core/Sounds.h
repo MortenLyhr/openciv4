@@ -16,6 +16,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace oc4::host
 {
@@ -35,9 +37,11 @@ namespace oc4::host
 		{
 			float x = 0, y = 0;
 		};
-		void play(AudioScripts::Table table, int script, std::optional<Place> place = std::nullopt);
+		// message: a message's sound (2D: every one plays, even the same at once); otherwise a
+		// general sound, which a message's same sound just started stands for.
+		void play(AudioScripts::Table table, int script, std::optional<Place> place = std::nullopt, bool message = false);
 		// By tag: AS2D_..., AS3D_... (either table).
-		void play(std::string_view tag, std::optional<Place> place = std::nullopt);
+		void play(std::string_view tag, std::optional<Place> place = std::nullopt, bool message = false);
 		// While set, what is asked for is not played (the game's thread, checking a popup that is
 		// up again: its script's focus sound is for when it comes up).
 		void setQuiet(bool quiet) { m_quiet = quiet; }
@@ -50,6 +54,11 @@ namespace oc4::host
 		// none): its bed loops, its other sounds come now and then around the camera. Another
 		// fades the last one out.
 		void setSoundscape(int soundscape);
+		// The leaders' music heard where the camera looks (the original's first era: over a
+		// civilization's land its leader's peace music, the era's soundtrack elsewhere): each a
+		// 2D script with how much of the view is theirs (0..1, together at most 1). Each loops,
+		// as loud as its share, the soundtrack as the rest; none: the soundtrack alone.
+		void setTerritoryMusic(std::vector<std::pair<int, float>> music);
 		// Any thread: the player's volumes, 0..1 (the options screen's: master, music, effects,
 		// speech, ambience, interface; a kind "no sound": 0).
 		static void setVolumes(const float volumes[6]);
@@ -59,6 +68,10 @@ namespace oc4::host
 		struct Listener
 		{
 			float x = 0, y = 0, distance = 9;
+			float closeness = 1; // 1 at the camera's closest zoom, 0 at its farthest
+			// Where the camera is (plot units, its height too): a sound on the map is heard from
+			// there, as the original's listener is the camera.
+			float eyeX = 0, eyeY = 0, eyeZ = 9;
 		};
 		void update(const Listener& listener, const std::string& eraType);
 

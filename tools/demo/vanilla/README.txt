@@ -97,7 +97,7 @@ Third-party files in this folder
 --------------------------------
 - python27.dll and python\: Python 2.7.18, (c) Python Software Foundation, under the PSF
   License (python\LICENSE.txt).
-- msvcp140.dll, vcruntime140*.dll and Microsoft.VC90.CRT\: the Microsoft Visual C++ runtime,
+- msvcp140*.dll, vcruntime140*.dll and Microsoft.VC90.CRT\: the Microsoft Visual C++ runtime,
   redistributable.
 - avcodec, avformat, avutil, swresample: FFmpeg, under the LGPL (FFmpeg-LICENSE.txt), for the
   movies.

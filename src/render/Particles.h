@@ -24,6 +24,8 @@ namespace oc4::render
 		// dt seconds on: the model's nodes in the world now (placed), and which of them show
 		// (a hidden system emits nothing, its particles live on).
 		void update(const scene::Model& model, float dt, std::span<const Affine> world, std::span<const uint8_t> visible);
+		// A system's material as it is now (its alpha and emissive colour by their controllers).
+		scene::Material material(size_t system) const;
 		// A system's live particles as quads facing the camera (right and up: the view's unit
 		// vectors), six vertices each, in the world; its colour in the vertices' colour.
 		void quads(size_t system, std::span<const Affine> world, Vec3 right, Vec3 up, std::vector<scene::Vertex>& out) const;

@@ -2,6 +2,7 @@
 
 #include "GameFont.h"
 #include "Interface.h"
+#include "MapCapture.h"
 #include "Utility.h"
 #include "Sounds.h"
 
@@ -177,6 +178,15 @@ namespace oc4::host
 					sizes.push_back(era.attr("getCitySoundscapeSciptId")(s).cast<int>());
 				places.city.push_back(std::move(sizes));
 			}
+			const int leaders = gc.attr("getNumLeaderHeadInfos")().cast<int>();
+			for (int l = 0; l < leaders; ++l)
+			{
+				py::object leader = gc.attr("getLeaderHeadInfo")(l);
+				std::vector<int> music;
+				for (int e = 0; e < eras; ++e)
+					music.push_back(leader.attr("getDiploPeaceMusicScriptIds")(e).cast<int>());
+				places.leaderPeaceMusic.push_back(std::move(music));
+			}
 		}
 		catch (py::error_already_set& e)
 		{
@@ -189,6 +199,13 @@ namespace oc4::host
 	{
 		auto host = py::reinterpret_borrow<py::module_>(PyImport_AddModule("oc4host"));
 		Interface& ui = utility.gameInterface();
+
+		// A civilization's unit art style (CIV4CivilizationInfos' UnitArtStyleType), which the SDK
+		// marks "Expose to Python" but does not bind: the Civilopedia draws a unit type in the
+		// active player's style (-1: none).
+		host.def("unit_art_style", [](int civ) {
+			return civ >= 0 && civ < GC.getNumCivilizationInfos() ? GC.getCivilizationInfo(static_cast<CivilizationTypes>(civ)).getUnitArtStyleType() : -1;
+		});
 
 		// dirty bits, what shows
 		host.def("ui_is_dirty", [&ui](int bit) { return ui.isDirty(static_cast<InterfaceDirtyBits>(bit)); });
@@ -271,6 +288,8 @@ namespace oc4::host
 		host.def("set_edge_scroll", [&utility](bool on) { utility.setEdgeScroll(on); });
 		host.def("choose_edge_scroll", [&utility](bool on) { utility.chooseEdgeScroll(on); });
 		host.def("edge_scroll", [&utility] { return utility.edgeScroll(); });
+		host.def("set_keep_attacker", [&utility](bool on) { utility.setKeepAttacker(on); });
+		host.def("keep_attacker", [&utility] { return utility.keepAttacker(); });
 		host.def("ui_size_at", [](int percent) {
 			const float scale = render::uiScaleFor(percent, g_display.density, g_display.width, g_display.height);
 			return std::pair{ render::uiUnits(g_display.width, scale), render::uiUnits(g_display.height, scale) };
@@ -333,6 +352,17 @@ namespace oc4::host
 		});
 		// (CyCamera's looks: a point of the map, as CvPlot::getPoint gives it)
 		host.def("camera_look_at", [&ui](float x, float y) { ui.lookAt(NiPoint3(x, y, 0), CAMERALOOKAT_NORMAL, NiPoint3(0, 0, 0)); });
+		// (CyCamera's base turn and pitch, in degrees: the game's turn and tilt of the view)
+		host.def("camera_base_turn", [&engine] { return float(engine.baseTurn); });
+		host.def("camera_set_base_turn", [&engine](float degrees) { engine.setBaseTurn(degrees); });
+		host.def("camera_move_base_turn", [&engine](float degrees) {
+			if (degrees < 0)
+				engine.MoveBaseTurnLeft(-degrees);
+			else
+				engine.MoveBaseTurnRight(degrees);
+		});
+		host.def("camera_base_pitch", [&engine] { return float(engine.basePitch); });
+		host.def("camera_set_base_pitch", [&engine](float degrees) { engine.setBasePitch(degrees); });
 		host.def("ui_orders", [&ui] {
 			const CvCity* c = ui.getHeadSelectedCity();
 			return c ? c->getNumOrdersQueued() : 0;
@@ -710,6 +740,7 @@ if _walls:
 			m_utility.gameInterface().techSplash = true;
 			m_active = true;
 			m_laidOut = m_seenSize = { width, height };
+			m_nextMainUpdate = {};
 		}
 		catch (py::error_already_set& e)
 		{
@@ -796,6 +827,41 @@ if _walls:
 				text("leader", choice.game.leader);
 				if (d.contains("seed"))
 					choice.game.seed = d["seed"].cast<unsigned>();
+				if (d.contains("players"))
+					choice.game.players = d["players"].cast<int>();
+				if (d.contains("advancedStartPoints"))
+					choice.game.advancedStartPoints = d["advancedStartPoints"].cast<int>();
+				// {GAMEOPTION_...: on}, [VICTORY_...], {option: value}, {slot: {status, civ, leader, team}}
+				if (d.contains("options"))
+					for (const auto& [name, on] : d["options"].cast<py::dict>())
+						choice.game.options.emplace_back(name.cast<std::string>(), on.cast<bool>());
+				if (d.contains("victories"))
+				{
+					for (const py::handle v : d["victories"])
+						choice.game.victories.push_back(v.cast<std::string>());
+					if (choice.game.victories.empty())
+						choice.game.victories.push_back("NONE");
+				}
+				if (d.contains("mapOptions"))
+					for (const auto& [option, value] : d["mapOptions"].cast<py::dict>())
+						choice.game.mapOptions[option.cast<int>()] = value.cast<int>();
+				if (d.contains("slots"))
+					for (const auto& [slot, value] : d["slots"].cast<py::dict>())
+					{
+						const py::dict v = value.cast<py::dict>();
+						SlotSetting set;
+						const std::string status = v.contains("status") ? v["status"].cast<std::string>() : "ai";
+						set.status = status == "human" ? SlotSetting::Status::Human
+							: status == "closed"       ? SlotSetting::Status::Closed
+													   : SlotSetting::Status::AI;
+						if (v.contains("civ"))
+							set.civilization = v["civ"].cast<std::string>();
+						if (v.contains("leader"))
+							set.leader = v["leader"].cast<std::string>();
+						if (v.contains("team"))
+							set.team = v["team"].cast<int>();
+						choice.game.slots[slot.cast<int>()] = std::move(set);
+					}
 				if (d.contains("host"))
 					choice.host = d["host"].cast<int>();
 			}
@@ -946,12 +1012,22 @@ if _walls:
 				py::module_::import("CvScreensInterface").attr("showMainInterface")();
 				py::module_::import("oc4options").attr("resized")();
 				m_utility.gameInterface().makeInterfaceDirty();
+				m_nextMainUpdate = {};
 			}
 			screens.attr("setResolution")(m_laidOut.first, m_laidOut.second);
 			const auto [mouseX, mouseY] = window.mousePosition();
 			screens.attr("setMouse")(std::max(mouseX, 0), std::max(mouseY, 0));
 			py::module_ entry = py::module_::import("CvScreensInterface");
-			entry.attr("forceScreenUpdate")(py::make_tuple(m_mainId));
+			// The main interface, four times a second as the original engine updates it (its script
+			// counts so: BUG's clock takes 250 ms off its alternate period at each update). What
+			// changes in it is redrawn below, every frame, as the game marks it dirty.
+			constexpr auto kMainUpdate = std::chrono::milliseconds(250);
+			if (now >= m_nextMainUpdate)
+			{
+				// (a frame late now and then keeps the beat; a long stall starts it again)
+				m_nextMainUpdate = now - m_nextMainUpdate < kMainUpdate ? m_nextMainUpdate + kMainUpdate : now + kMainUpdate;
+				entry.attr("forceScreenUpdate")(py::make_tuple(m_mainId));
+			}
 			// The turn log, as the game core asks for it.
 			switch (ui.turnLogRequest.exchange(Interface::TurnLog::None))
 			{
@@ -1192,6 +1268,21 @@ if _walls:
 				std::sscanf(item.text.c_str(), "%d %d %d", &item.attitude, &item.action, &item.actionSerial);
 				item.text.clear();
 			}
+			if (item.kind == Kind::Flag)
+			{
+				// (the player's: the map's flag model of its era, its colours)
+				const FlagArt flag = flagArt(std::atoi(item.text.c_str()));
+				if (flag.model && flag.model->getNIF())
+				{
+					item.flagNif = flag.model->getNIF();
+					item.flagKfm = flag.model->getKFM() ? flag.model->getKFM() : "";
+					item.texture = (flag.white ? "opaque:" : "") + flag.decal;
+					item.hasColor = true;
+					item.color = flag.primary;
+					item.flagSecondary = flag.secondary;
+				}
+				item.text.clear();
+			}
 			if (item.kind == Kind::Model)
 			{
 				// ("tilt turn scale animated|button", "...|button|layers")
@@ -1210,7 +1301,8 @@ if _walls:
 				item.text.clear();
 			}
 			const bool buttonLike = item.kind == Kind::ImageButton || item.kind == Kind::Button || item.kind == Kind::CheckBox ||
-				item.kind == Kind::Dropdown || item.kind == Kind::EndTurnButton || item.kind == Kind::Cell || item.kind == Kind::Scrollbar;
+				item.kind == Kind::Dropdown || item.kind == Kind::EndTurnButton || item.kind == Kind::Cell || item.kind == Kind::Scrollbar ||
+				item.kind == Kind::Edit;
 			// (a text, setText, is clicked as a button is: the scripts' "EXIT"s are texts)
 			item.mainInterface = !m_menu && info.screen == m_mainId;
 			item.interactive = hitTest != HITTEST_NOHIT && (buttonLike || item.kind == Kind::Text || item.kind == Kind::Movie || (info.widget >= 0 && info.widget != WIDGET_GENERAL) ||
@@ -1231,12 +1323,37 @@ if _walls:
 			return;
 		m_mouse = window.mousePosition();
 		// A movie at its end: its screen hears NOTIFY_MOVIE_DONE.
-		constexpr int kMovieDone = 17;
+		constexpr int kMovieDone = 12; // NotifyCode in oc4engine.py
+		// Keys typed into an edit box, and whether one takes them.
+		try
+		{
+			py::module_ screens = py::module_::import("oc4screens");
+			if (const std::wstring typed = window.takeUiTyped(); !typed.empty())
+				screens.attr("typeIntoEdit")(typed);
+			window.setUiTextFocus(screens.attr("editFocused")().cast<bool>());
+		}
+		catch (py::error_already_set& e)
+		{
+			printPythonError(e);
+		}
 		for (const std::string& file : window.takeMoviesDone())
 			if (const auto it = std::ranges::find(m_items, file, &Item::movie); it != m_items.end())
 				scriptInput(*it, kMovieDone, 0, 0, false, false, false, false);
 		for (const auto& click : window.takeUiClicks())
-			if (click.item >= 0 && size_t(click.item) < m_items.size())
+			if (click.item < 0)
+			{
+				// (a click on none of the widgets closes an open pull down's list, ends typing)
+				try
+				{
+					py::module_::import("oc4screens").attr("closeDropdown")();
+					py::module_::import("oc4screens").attr("focusEdit")(-1, "");
+				}
+				catch (py::error_already_set& e)
+				{
+					printPythonError(e);
+				}
+			}
+			else if (size_t(click.item) < m_items.size())
 			{
 				if (std::getenv("OC4_PLAY_LOG"))
 					std::printf("  mouse on %d/%s/%d\n", m_items[size_t(click.item)].screen, m_items[size_t(click.item)].name.c_str(), m_items[size_t(click.item)].part);
@@ -1280,6 +1397,8 @@ if _walls:
 			// (a button's click is heard, as the original's interface plays it)
 			if (it.kind == "button" || it.kind == "imagebutton" || it.kind == "checkbox" || it.kind == "endbutton" || it.kind == "dropdown" || it.kind == "option")
 				m_utility.sounds().play(it.kind == "checkbox" ? "AS2D_IF_CHECKBOX" : "AS2D_IF_SELECT");
+			// (a click on an edit box types into it; on anything else, into none)
+			screens.attr("focusEdit")(it.kind == "edit" && !right ? it.screen : -1, it.name);
 			if (it.kind == "header")
 			{
 				// A sorting table's header: its rows by that column (the engine's own; the script hears nothing).
@@ -1462,19 +1581,12 @@ if _walls:
 				return true;
 			if (m_menu)
 				return py::module_::import("oc4menu").attr("escape")().cast<bool>();
-			// (a talk: its way out, when it has one)
+			// (a talk: its way out, when it has one, even with an advisor opened over it: the
+			// original's Esc answers the talk under it, seen in Wine)
 			if (m_utility.diplomacy().active())
 				return screens.attr("diploEscape")().cast<bool>();
-			for (auto entry : py::reinterpret_borrow<py::dict>(screens.attr("_screens")))
-			{
-				const int id = entry.first.cast<int>();
-				if (screens.attr("closeOnEscape")(id).cast<bool>())
-				{
-					screens.attr("hide")(id);
-					py::module_::import("CvScreensInterface").attr("onClose")(py::make_tuple(id));
-					return true;
-				}
-			}
+			// The newest screen up that closes so (the Civilopedia over an advisor: back to it).
+			return screens.attr("escapeTop")().cast<bool>();
 		}
 		catch (py::error_already_set& e)
 		{

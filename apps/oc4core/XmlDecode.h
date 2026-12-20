@@ -1,18 +1,19 @@
 #pragma once
-// The text of an XML document as the original engine reads it (Xml.cpp), and the way back to the
+// The text of an XML document as the original game reads it (Xml.cpp), and the way back to the
 // DLL's narrow strings.
 //
-// The original engine reads the whole file, turns it into UTF-16 with
-// MultiByteToWideChar(CP_THREAD_ACP, 0, ...) and hands that to MSXML's IXMLDOMDocument::loadXML. The
-// encoding a declaration names therefore plays no part: on a Western Windows every byte is
-// Windows-1252, whether the file says ISO-8859-1, UTF-8 or nothing, and a UTF-8 file's accented
-// letters come out as two characters each. Values the DLL asks for as char* or std::string go back
-// through WideCharToMultiByte(CP_THREAD_ACP, 0, ...).
+// The original game ignores the encoding a declaration names: every byte reads in the system's
+// ANSI code page (Windows-1252 on a Western Windows), whether the file says ISO-8859-1, UTF-8 or
+// nothing, so a UTF-8 file's accented letters show as two characters each. Values the DLL asks
+// for as char* or std::string are in that code page too.
 //
-// Here the document becomes UTF-8 before it is parsed: on Windows through the same two calls, on
-// other systems with Windows-1252. A file that starts with a UTF-8 byte order mark, which the
-// original cannot load at all, is read as UTF-8, with any byte that does not start a well-formed
-// sequence read as Windows-1252.
+// Here the document becomes UTF-8 before it is parsed: on Windows from the ANSI code page, on other
+// systems from Windows-1252. Where the code page has characters of more than one byte (Japanese,
+// Chinese, Korean, or UTF-8), a file that is not well formed in it is read as Windows-1252: the
+// game's own files hold lone accented letters, and in "unit\xE9</French>" the letter would take the
+// "<" with it, so five of the text files did not load. A file that starts with a UTF-8 byte order
+// mark, which the original cannot load at all, is read as UTF-8, with any byte that does not start
+// a well-formed sequence read as Windows-1252.
 
 #include <cstddef>
 #include <cstdint>
@@ -81,7 +82,7 @@ namespace oc4::host
 		return '?';
 	}
 
-	// The document as UTF-8, read the way the original engine reads it (see the top of this file).
+	// The document as UTF-8, read the way the original game reads it (see the top of this file).
 	inline std::string windows1252ToUtf8(std::span<const unsigned char> bytes)
 	{
 		std::string out;
@@ -91,7 +92,8 @@ namespace oc4::host
 		return out;
 	}
 
-	inline std::string xmlDocumentText(std::span<const unsigned char> bytes)
+	// codePage is for the tests, and of use on Windows only.
+	inline std::string xmlDocumentText(std::span<const unsigned char> bytes, [[maybe_unused]] unsigned codePage = 3 /* CP_THREAD_ACP */)
 	{
 		if (bytes.size() >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
 			return std::string(reinterpret_cast<const char*>(bytes.data()) + 3, bytes.size() - 3);
@@ -100,9 +102,13 @@ namespace oc4::host
 			return {};
 		const auto* src = reinterpret_cast<const char*>(bytes.data());
 		const int srcLen = static_cast<int>(bytes.size());
-		const int wideLen = MultiByteToWideChar(CP_THREAD_ACP, 0, src, srcLen, nullptr, 0);
+		CPINFO info{};
+		const DWORD flags = GetCPInfo(codePage, &info) && info.MaxCharSize > 1 ? MB_ERR_INVALID_CHARS : 0;
+		const int wideLen = MultiByteToWideChar(codePage, flags, src, srcLen, nullptr, 0);
+		if (wideLen == 0)
+			return windows1252ToUtf8(bytes);
 		std::wstring wide(static_cast<size_t>(wideLen), L'\0');
-		MultiByteToWideChar(CP_THREAD_ACP, 0, src, srcLen, wide.data(), wideLen);
+		MultiByteToWideChar(codePage, flags, src, srcLen, wide.data(), wideLen);
 		const int utf8Len = WideCharToMultiByte(CP_UTF8, 0, wide.data(), wideLen, nullptr, 0, nullptr, nullptr);
 		std::string out(static_cast<size_t>(utf8Len), '\0');
 		WideCharToMultiByte(CP_UTF8, 0, wide.data(), wideLen, out.data(), utf8Len, nullptr, nullptr);
