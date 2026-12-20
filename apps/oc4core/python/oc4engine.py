@@ -54,6 +54,30 @@ def _knowOriginalsFolder(path):
 _knowOriginalsFolder(__import__('os').path)
 
 
+# On a Mac BUG looks for that folder where the old Mac edition had it, "~/Documents/Civilization IV
+# Beyond the Sword" (BugPath.initRootFolder), not where openciv4 keeps the saves. It takes the folder
+# from a script CvAltRoot first, if there is one (BUG's Info/CvAltRoot.py says how): this one, when
+# neither the mod nor the player has their own (asked last, after the game's own importer).
+class _AltRoot(object):
+	def _folder(self):
+		import os
+		folder = os.path.join(os.path.dirname(os.path.dirname(oc4host.profile_path())), 'Beyond the Sword')
+		return os.path.isdir(folder) and folder or None
+
+	def find_module(self, fullname, path=None):
+		return fullname == 'CvAltRoot' and self._folder() and self or None
+
+	def load_module(self, fullname):
+		import imp
+		module = sys.modules.setdefault(fullname, imp.new_module(fullname))
+		module.__loader__ = self
+		module.rootDir = self._folder()
+		return module
+
+if sys.platform == 'darwin':
+	sys.meta_path.append(_AltRoot())
+
+
 # The original event scripts sort (value, city) tuples. On a tie Python 2 compares the objects
 # by memory address, so a game's outcome would depend on where they happen to live (Influenza
 # picks the cities it hits this way). Ties go by the game's own ids instead.
