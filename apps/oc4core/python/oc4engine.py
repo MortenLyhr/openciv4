@@ -30,6 +30,30 @@ sys.stdout = _LogWriter('PythonDbg.log')
 sys.stderr = _LogWriter('PythonErr.log', sys.__stderr__)
 
 
+# The original writes CivilizationIV.ini in My Games, Beyond the Sword as it first runs, and mods know the
+# folder of the saves by it (BUG's BugPath.setRootDir). Where only openciv4 has run there is the
+# folder and no such file: BUG said "Cannot find CivilizationIV.ini" and "Could not find Saves
+# directory", and its own saves (a game's start, end and exit) were not made. So a script that asks
+# whether the file is there is told yes; none is written, the folder is the original's.
+def _knowOriginalsFolder(path):
+	isfile = path.isfile
+
+	def there(name):
+		if isfile(name):
+			return True
+		try:
+			folder, last = path.split(name)
+			if last.lower() != 'civilizationiv.ini' or not path.isdir(folder):
+				return False
+			above, own = path.split(folder)
+			return own.lower() == 'beyond the sword' and path.basename(above).lower() == 'my games'
+		except Exception:
+			return False
+	path.isfile = there
+
+_knowOriginalsFolder(__import__('os').path)
+
+
 # The original event scripts sort (value, city) tuples. On a tie Python 2 compares the objects
 # by memory address, so a game's outcome would depend on where they happen to live (Influenza
 # picks the cities it hits this way). Ties go by the game's own ids instead.
