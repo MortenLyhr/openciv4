@@ -6436,8 +6436,10 @@ float4 PSWater(WaterOut i) : SV_Target
 	{
 		// (no bars drawn, none to click: a city's screen hides them where they were)
 		m->cityBars.clear();
-		if (!m->hasMap || !options.banners || !options.cities || options.cityScreen || m->renderer.globe())
+		if (!m->hasMap || !options.banners || !options.cities || options.cityScreen)
 			return;
+		// (on the globe the cities' bars only, as the original: no units' flags)
+		const bool onGlobe = m->renderer.globe();
 		const float* vp = m->renderer.viewProjection();
 		const float distance = m->renderer.camera().distance / m->S();
 		const float scale = std::clamp(1.3f - distance / 60, 0.7f, 1.1f);
@@ -6454,7 +6456,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		const UnitView* bubble = nullptr;
 		std::pair<float, float> bubbleTip;
 		// (none while the camera is in close over a battle: Combat Zoom, as drawFlags)
-		if (options.flags && !options.battleZoom && options.units && m->skyShown() <= 0 && m->renderer.camera().distance > m->map.cameraMinDistance + 0.5f)
+		if (!onGlobe && options.flags && !options.battleZoom && options.units && m->skyShown() <= 0 && m->renderer.camera().distance > m->map.cameraMinDistance + 0.5f)
 			for (const UnitView& u : m->map.units)
 			{
 				const int plot = u.x + u.y * m->map.width;
@@ -6580,19 +6582,37 @@ float4 PSWater(WaterOut i) : SV_Target
 			p.x += m->wrapOffset(p.x);
 			p.z = m->ground(p.x, p.y);
 			p = p + towardsScreenBottom * (radius * civ);
+			// On the globe: where it bends the place to, none round its far side, and smaller towards
+			// its rim, by CIV4DetailManager's CITYBILLBOARD_ANGLE_SCALE (0 to 0.75 to 1; taken to be of
+			// how much the globe faces the eye there, which the original's smaller bars near the rim
+			// fit, pn50-globe).
+			float shrink = 1;
+			if (onGlobe)
+			{
+				const GlobeShape g = m->renderer.globeShape();
+				const Vec3 eye = m->renderer.camera().eye();
+				const GlobePoint flat{ p.x, p.y, p.z }, a = globeBend(g, flat), b = globeBend(g, { p.x, p.y, p.z + 10 });
+				Vec3 up{ b.x - a.x, b.y - a.y, b.z - a.z }, to{ eye.x - a.x, eye.y - a.y, eye.z - a.z };
+				const float facing = dot(up, to) / std::max(std::sqrt(dot(up, up) * dot(to, to)), 1e-6f);
+				if (facing <= 0)
+					continue;
+				shrink = facing < 0.2f ? facing / 0.2f * 0.75f : 0.75f + (facing - 0.2f) / 0.8f * 0.25f;
+				p = { a.x, a.y, a.z };
+			}
 			float ox = 0, oy = 0;
 			if (!toScreen(p, ox, oy))
 				continue;
 			// (a point of the bar's model on the screen)
-			const auto X = [&](float u) { return ox + u * k; };
-			const auto Y = [&](float v) { return oy - v * k; };
+			const float kc = k * shrink;
+			const auto X = [&](float u) { return ox + u * kc; };
+			const auto Y = [&](float v) { return oy - v * kc; };
 
 			// (a click on it is one on the city: the population's circle to the production symbol)
 			m->cityBars.push_back({ X(-85), Y(0), X(91), Y(-32), c.x, c.y });
 
 			// The banner: its background, the growth (upper half) and production (lower half)
 			// bars, then its outline.
-			overlay.rect(X(-52.935f), Y(0), X(75.065f), Y(-32), { 0, 0, 0 }, 0.7f, 16 * k);
+			overlay.rect(X(-52.935f), Y(0), X(75.065f), Y(-32), { 0, 0, 0 }, 0.7f, 16 * kc);
 			for (const auto& [stored, rate, color, top] :
 				{ std::tuple{ c.foodStored, c.foodRate, c.foodBar, 0.0f }, std::tuple{ c.productionStored, c.productionRate, c.productionBar, -16.0f } })
 			{
@@ -6608,7 +6628,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			// The population: the star of a capital, else the circle, in the game's colour.
 			overlay.art(c.capital ? "Art/Interface/CityBar/CityBar_Star.tga" : "Art/Interface/CityBar/CityBar_Circle.tga", X(-85), Y(16), X(-21), Y(-48),
 				c.sizeDot);
-			const float popSize = 21 * k;
+			const float popSize = 21 * kc;
 			overlay.text(std::to_wstring(c.population), X(-52.935f), Y(-16) - popSize * 0.62f, popSize, c.sizeText, 1, false, Overlay::Align::Center,
 				false);
 
@@ -6624,11 +6644,11 @@ float4 PSWater(WaterOut i) : SV_Target
 
 			// The name in the upper half, what it builds in the lower, the icons above.
 			const std::wstring name = wide(c.name);
-			overlay.text(name, X(18.266f), Y(0.411f), 12.5f * k, { 1, 1, 1 }, 1, false, Overlay::Align::Center);
+			overlay.text(name, X(18.266f), Y(0.411f), 12.5f * kc, { 1, 1, 1 }, 1, false, Overlay::Align::Center);
 			if (!c.production.empty())
-				overlay.richText(wide(c.production), X(18.266f), Y(-15.589f), 12.5f * k, false, { 1, 1, 1 }, 1, Overlay::Align::Center);
+				overlay.richText(wide(c.production), X(18.266f), Y(-15.589f), 12.5f * kc, false, { 1, 1, 1 }, 1, Overlay::Align::Center);
 			if (!c.icons.empty())
-				overlay.richText(wide(c.icons), X(-0.112f), Y(17.902f), 14 * k, false, { 1, 1, 1 }, 1, Overlay::Align::Center);
+				overlay.richText(wide(c.icons), X(-0.112f), Y(17.902f), 14 * kc, false, { 1, 1, 1 }, 1, Overlay::Align::Center);
 		}
 	}
 
