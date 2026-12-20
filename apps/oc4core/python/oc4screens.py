@@ -125,7 +125,7 @@ class _Widget(object):
 		'bars', 'lists', 'columns', 'rows', 'headers', 'iconw', 'iconh', 'items', 'selected', 'color', 'size', 'defw', 'defh', 'points',
 		'offset', 'extent', 'picked', 'hoffset', 'hextent', 'cells', 'sort', 'inset', 'maxChars',
 		'allowed', 'minimum', 'maximum', 'value', 'upright', 'fill', 'grow', 'grid', 'helpWidget',
-		'selectable', 'rowHeight', 'hoverLight', 'wrap', 'below', 'bar', 'own', 'view', 'tree')
+		'selectable', 'rowHeight', 'hoverLight', 'password', 'wrap', 'below', 'bar', 'own', 'view', 'tree')
 
 	def __init__(self, name, kind):
 		self.name = name
@@ -163,6 +163,7 @@ class _Widget(object):
 		self.maxChars = 0      # an edit box's: at most this many characters (0: any)
 		self.allowed = None    # ... and only these (None: any)
 		self.minimum, self.maximum, self.value, self.upright, self.fill = 0, 0, 0, False, '' # a slider's stops, where it is, its fill's side
+		self.password = False
 		self.bars = None       # stacked bars: [[percent, (r, g, b, a)], ...]
 		self.lists = None      # multi lists: [[(texture, wt, d1, d2, option, disabledTexture), ...], ...]
 		self.columns = None    # tables: [[header, width, right], ...]
@@ -1465,6 +1466,11 @@ class CyGInterfaceScreen(object):
 		w = self._s.get(szName)
 		return w.text if w is not None else u''
 
+	def setEditBoxPassword(self, szName):
+		w = self._s.get(szName)
+		if w is not None and w.kind == 'edit':
+			_set(w, 'password', True)
+
 	def setEditBoxMaxCharCount(self, szName, iMaxCharCount=0, *args):
 		w = self._s.get(szName)
 		if w is not None:
@@ -2296,7 +2302,7 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 	flags = w.flags
 	if kind == 'text' and w.mode == 'rel':
 		flags = (flags & ~(_FONT_CENTER | _FONT_RIGHT)) | _FONT_LEFT
-	text, focused = w.text, False
+	text, focused = u'*' * len(w.text) if kind == 'edit' and w.password else w.text, False
 	if kind == 'edit' and _editFocus[0] == (s.id, w.name):
 		text = text + u'|' # (the caret: typed into)
 		focused = True
@@ -3235,7 +3241,7 @@ class CyInterface(object):
 	# (the original hides the button while the other civilizations move)
 	def shouldDisplayEndTurnButton(self): return oc4host.ui_turn_active()
 	def shouldDisplayWaitingOthers(self): return not oc4host.ui_turn_active()
-	def shouldDisplayWaitingYou(self): return False
+	def shouldDisplayWaitingYou(self): return netWaitsForMe[0]
 	def shouldDisplayReturn(self): return False
 	def shouldDisplayFlag(self): return oc4host.ui_display_flag() and not self.isFocused()
 	def shouldDisplayUnitModel(self): return oc4host.ui_display_unit_model() and oc4host.ui_head_unit()[0] >= 0 and not oc4host.ui_city_screen_up()
@@ -3522,6 +3528,31 @@ for _name in ('CyGInterfaceScreen', 'CyInterface', 'CyGlobeLayerManager', 'CyAud
 	setattr(_cpe, _name, globals()[_name])
 
 # Profile options the interface asks every frame.
+def setTurnTimer(mainId, text):
+	"""The turn timer's time left over the main interface, as the original engine draws it: under
+	the top bar's middle (none: without the timer)."""
+	screen = CyGInterfaceScreen('MainInterface', int(mainId))
+	if not text:
+		if screen._s.get('OC4TurnTimer') is not None:
+			screen.deleteWidget('OC4TurnTimer')
+		return
+	label = u'<font=3>' + _text(text) + u'</font>'
+	w = screen._s.get('OC4TurnTimer')
+	if w is not None and getattr(w, 'text', None) == label:
+		return
+	screen.setLabel('OC4TurnTimer', 'Background', label, 1 << 2, screen.getXResolution() / 2, 52, -0.3, _cpe.FontTypes.GAME_FONT,
+		_cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+
+
+# A multiplayer game paused by a player (-1: not): what the interface says of it ("Game Paused by ...") comes from here.
+# The game core has a place of its own for that, but it is the game's state, which every save has: a save made in a
+# pause would come up paused.
+netPaused = [-1]
+# ... and whether everyone but this player has ended the turn.
+netWaitsForMe = [False]
+_cpe.CyGame.isPaused = lambda self: netPaused[0] >= 0
+_cpe.CyGame.getPausePlayer = lambda self: netPaused[0]
+
 _cpe.CyUserProfile.isClockOn = lambda self: False
 _cpe.CyUserProfile.wasClockJustTurnedOn = lambda self: False
 _cpe.CyUserProfile.setClockJustTurnedOn = lambda self, b: None

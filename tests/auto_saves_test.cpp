@@ -95,6 +95,23 @@ int main()
 	// A damaged list, or one naming a file elsewhere: nothing to delete.
 	std::ofstream(list) << "x\n\n1 2\n5 5 ../Mine.CivBeyondSwordSave\n";
 	check(OwnAutoSaves(list, folder).beyond(1).empty(), "a damaged list deletes nothing");
+	// The shared games' saves: the last of each game kept, another game's and the player's own let be.
+	fs::remove_all(folder);
+	fs::create_directories(folder);
+	const std::wstring stem = L"AutoSave_Rome_1234ABCD";
+	for (int turn = 0; turn < 12; ++turn)
+	{
+		const fs::path file = folder / sharedSaveName(stem, turn);
+		std::ofstream(file) << turn;
+		fs::last_write_time(file, now - std::chrono::minutes(12 - turn));
+	}
+	for (const wchar_t* other : { L"AutoSave_Rome_1234ABCE_T0001.CivBeyondSwordSave", L"AutoSave_Greece_1234ABCD_T0001.CivBeyondSwordSave", L"Mine.CivBeyondSwordSave" })
+	{
+		std::ofstream(folder / other) << 1;
+		fs::last_write_time(folder / other, now - std::chrono::hours(9));
+	}
+	const std::vector<fs::path> gone = sharedSavesBeyond(folder, stem, 10);
+	check(gone.size() == 2 && gone[0].filename() == sharedSaveName(stem, 1) && gone[1].filename() == sharedSaveName(stem, 0), "the two oldest of this shared game go, nothing else");
 	fs::remove_all(folder);
 
 	if (failures)

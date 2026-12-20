@@ -10,6 +10,7 @@
 #include "render/GlobeBend.h"
 #include "scene/NifScene.h"
 
+#include <deque>
 #include <SDL3/SDL_gpu.h>
 
 #include <DirectXMath.h>
@@ -320,8 +321,9 @@ float distanceFog(float3 p)
 		void setFog(const GpuImage* plots, float plotSize, uint32_t columns, uint32_t rows, bool wrapX, bool wrapY);
 
 		// Textures: subresources layer by layer, each layer's mips from the largest, rows tightly packed.
+		// array retains an array view even with one layer (Texture2DArray in the shader).
 		std::shared_ptr<GpuImage> createTexture(uint32_t width, uint32_t height, uint32_t layers, uint32_t mips, TextureFormat format,
-			std::span<const std::span<const uint8_t>> subresources);
+			std::span<const std::span<const uint8_t>> subresources, bool array = false);
 		// A BGRA picture made here (a flag's composed cloth) with its mips, each the mean of four
 		// texels of the one above, as a DDS file has them.
 		std::shared_ptr<GpuImage> createMipmapped(uint32_t width, uint32_t height, std::span<const uint8_t> bgra);
@@ -437,6 +439,7 @@ float distanceFog(float3 p)
 		uint32_t m_samples = 1, m_samplesWanted = 1, m_samplesAsked = 1;
 
 		SDL_GPUCommandBuffer* m_cmd = nullptr;
+		std::deque<SDL_GPUFence*> m_unshown; // pictures sent to the graphics card for no window to show (present)
 		uint32_t m_samplersUsed = 0; // (in m_cmd)
 		SDL_GPURenderPass* m_pass = nullptr;
 		Target m_target;

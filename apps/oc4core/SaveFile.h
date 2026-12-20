@@ -44,5 +44,8 @@ namespace oc4::host
 		// Throws std::runtime_error on malformed files.
 		static SaveFile read(const std::filesystem::path& path);
 		void write(const std::filesystem::path& path) const;
+		// The same file in memory.
+		static SaveFile parse(const std::vector<std::byte>& file);
+		std::vector<std::byte> bytes() const;
 	};
 }

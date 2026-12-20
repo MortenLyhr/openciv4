@@ -1534,7 +1534,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				std::memcpy(&terrainColors[t], px.data(), 4);
 			}
 			const std::vector<std::span<const uint8_t>> subresources(levels.begin(), levels.end());
-			atlasTex = renderer.createTexture(kTile, kTile, uint32_t(count * kSlots), kTileMips, TextureFormat::BGRA8, subresources);
+			atlasTex = renderer.createTexture(kTile, kTile, uint32_t(count * kSlots), kTileMips, TextureFormat::BGRA8, subresources, true);
 			buildDetails();
 
 		}
@@ -1660,7 +1660,7 @@ float4 PSWater(WaterOut i) : SV_Target
 						levels.push_back(halfOf(levels.back(), size * 2));
 				}
 			const std::vector<std::span<const uint8_t>> subresources(levels.begin(), levels.end());
-			detailTex = renderer.createTexture(side, side, uint32_t(images.size()), mips, TextureFormat::BGRA8, subresources);
+			detailTex = renderer.createTexture(side, side, uint32_t(images.size()), mips, TextureFormat::BGRA8, subresources, true);
 		}
 
 		// Features whose art is a texture (flood plains) are painted on the ground: one array
@@ -1729,7 +1729,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			while (levels.size() < slices * mips)
 				levels.emplace_back(size_t(side >> (levels.size() % mips)) * (side >> (levels.size() % mips)) * 4, 0);
 			const std::vector<std::span<const uint8_t>> subresources(levels.begin(), levels.end());
-			decalTex = renderer.createTexture(side, side, uint32_t(slices), mips, TextureFormat::BGRA8, subresources);
+			decalTex = renderer.createTexture(side, side, uint32_t(slices), mips, TextureFormat::BGRA8, subresources, true);
 		}
 
 		void findWater(const nif::File& file, LoadedModel& lm, const AssetLocation& loc)

@@ -22,11 +22,13 @@
 #include "media/Movie.h"
 
 #include <SDL3/SDL_dialog.h>
+#include <SDL3/SDL_clipboard.h>
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_keyboard.h>
+#include <SDL3/SDL_misc.h>
 #include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_timer.h>
 #include <SDL3/SDL_video.h>
@@ -370,7 +372,6 @@ namespace oc4::render
 		// (the camera's distance and tilt before F11 took it out to the globe; 0: none kept)
 		float globeFromDistance = 0, globeFromTilt = 0;
 		float zoomEase = 0.195f; // the time constant of the zoom's glide (seconds)
-		double restingSince = 0; // when the mouse last moved (seconds of the window's clock)
 		double clock = 0;
 		float minimapRect[4]{}; // where the minimap was drawn (x0, y0, x1, y1)
 		Vec3 anchor;
@@ -1247,7 +1248,6 @@ namespace oc4::render
 					{
 						const auto [dx, dy] = padDigitStep(padTileFlick.digit);
 						padPlaceCursor(padPlotX + dx, padPlotY + dy);
-						restingSince = clock;
 					}
 				}
 				const auto [cx, cy] = padPinTarget();
@@ -1278,7 +1278,6 @@ namespace oc4::render
 							const auto centred = [&](float v, int d) { return (std::floor(v / plot()) + float(d) + 0.5f) * plot(); };
 							camera.target.x = centred(camera.target.x, dx), camera.target.y = centred(camera.target.y, dy);
 							keepOnMap();
-							restingSince = clock;
 						}
 				}
 			}
@@ -1310,9 +1309,6 @@ namespace oc4::render
 				const Vec3 forward{ -std::cos(camera.yaw), -std::sin(camera.yaw), 0 }, side{ -std::sin(camera.yaw), std::cos(camera.yaw), 0 };
 				camera.target = camera.target + (forward * -pan.y + side * pan.x) * (camera.distance * 0.9f * dt);
 				keepOnMap();
-				// (the map moved under a pointer that did not: what it is over is another plot)
-				if (padPointer && mouseX >= 0)
-					restingSince = clock;
 			}
 			// The triggers zoom: ZR in, ZL out.
 			if (const int zoom = int(padTriggerHeld(padAxis[SDL_GAMEPAD_AXIS_RIGHT_TRIGGER])) - int(padTriggerHeld(padAxis[SDL_GAMEPAD_AXIS_LEFT_TRIGGER])))
@@ -1389,8 +1385,8 @@ namespace oc4::render
 		{
 			auto& o = view->options;
 			const auto [shift, ctrl, alt] = held;
-			// A popup takes the keys (Esc closes it, Enter is its OK).
-			if (popup.active() && !ctrl)
+			// A popup takes the keys (Esc closes it, Enter is its OK), but for Pause: a multiplayer game is paused whatever is up.
+			if (popup.active() && !ctrl && k != key::Pause)
 			{
 				if (k == key::Back)
 					popup.character(L'\b');
@@ -1401,8 +1397,24 @@ namespace oc4::render
 				popup.key(k == key::Tab && shift ? key::Up : k);
 				return;
 			}
-			// An edit box of the screens: its keys (the characters come as text).
-			if (uiTextFocus && !ctrl && !alt)
+			// An edit box of the screens: Ctrl+V types what is on the clipboard (its first line),
+			if (uiTextFocus && ctrl && !alt && k == 'V')
+			{
+				if (char* text = SDL_GetClipboardText())
+				{
+					for (const wchar_t c : widen(text))
+					{
+						if (c == L'\r' || c == L'\n')
+							break;
+						if (c >= L' ')
+							uiTyped += c;
+					}
+					SDL_free(text);
+				}
+				return;
+			}
+			// and its keys (the characters come as text).
+			if (uiTextFocus && !ctrl && !alt && k != key::Pause)
 			{
 				if (k == key::Back || k == key::Return || k == key::Escape)
 					uiTyped += wchar_t(k == key::Back ? L'\b' : k == key::Return ? L'\r' : L'\x1b');
@@ -1488,8 +1500,6 @@ namespace oc4::render
 
 		void onMouseMove(int x, int y)
 		{
-			if (x != mouseX || y != mouseY)
-				restingSince = clock;
 			mouseX = x;
 			mouseY = y;
 			popup.hover(x, y);
@@ -2147,9 +2157,10 @@ namespace oc4::render
 			{
 				view->options.selectedBars = selectedCities;
 				view->options.hoveredBar = onCityBar() && !overInterface() && !popup.active() ? hoveredPlot() : std::pair{ -1, -1 };
-				view->drawOverlay(*overlay);
 				drawMarks();
 				drawLayers();
+				// Keep city banners legible over yield icons and resource pins (#162).
+				view->drawOverlay(*overlay);
 				// The unit layer's bubbles (CvPlayer::getUnitLayerColors' indicators): the same two shapes, not
 				// flashing (seen in the original on Windows: testgames/shots/pn50-feedback2/m-all, m-dom, m-enemy).
 				if (layers.units && !layers.bare && !cityView)
@@ -3055,7 +3066,7 @@ namespace oc4::render
 
 		bool plotHelpWanted(std::pair<int, int> plot)
 		{
-			return plotHelp && !helpHidden && plot.first >= 0 && !panning && !orbiting && clock - restingSince >= 0.4 && !overInterface();
+			return plotHelp && !helpHidden && plot.first >= 0 && !panning && !orbiting && !overInterface();
 		}
 
 		// The mouse over the minimap or one of the interface's panels or controls.
@@ -3442,37 +3453,6 @@ namespace oc4::render
 		return m->open;
 	}
 
-	std::optional<std::filesystem::path> MapWindow::pickFile(const char* filterName, const char* extensions)
-	{
-		if (!m->window)
-			return std::nullopt;
-		struct Picked
-		{
-			std::atomic<bool> done{ false };
-			std::string file;
-		} picked;
-		const SDL_DialogFileFilter filter{ filterName, extensions };
-		SDL_ShowOpenFileDialog(
-			[](void* user, const char* const* files, int) {
-				auto* p = static_cast<Picked*>(user);
-				if (files && files[0])
-					p->file = files[0];
-				p->done = true;
-			},
-			&picked, m->window, &filter, 1, nullptr, false);
-		// (the window's own events wait: a click behind the dialog is not the menu's)
-		while (!picked.done)
-		{
-			for (SDL_Event e; SDL_PollEvent(&e);)
-				if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
-					m->onEvent(e);
-			SDL_Delay(15);
-		}
-		if (picked.file.empty())
-			return std::nullopt;
-		return std::filesystem::path(std::u8string(picked.file.begin(), picked.file.end()));
-	}
-
 	void MapWindow::setMap(const MapSnapshot& snapshot, int focusX, int focusY)
 	{
 		m->view->setMap(snapshot);
@@ -3544,6 +3524,13 @@ namespace oc4::render
 		m->updateTitle();
 	}
 	bool MapWindow::takeTurnRequest() { return std::exchange(m->turnRequest, false); }
+	void MapWindow::copyText(const std::string& text) { SDL_SetClipboardText(text.c_str()); }
+	void MapWindow::openPage(const std::string& address)
+	{
+		// (web pages only: the same call opens files and programs)
+		if (address.starts_with("https://") || address.starts_with("http://"))
+			SDL_OpenURL(address.c_str());
+	}
 	void MapWindow::setStatus(const std::string& text)
 	{
 		m->status = text;

@@ -320,7 +320,7 @@ namespace oc4::render
 	{
 		for (const Item& it : m_items)
 		{
-			if (!inside(it, x, y) || (!mainInterface && it.mainInterface))
+			if (!inside(it, x, y) || (!mainInterface && it.mainInterface && !it.besidePopup))
 				continue;
 			if (it.blocks)
 				return true; // (a screen over the map)

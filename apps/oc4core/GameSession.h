@@ -6,13 +6,17 @@
 //
 // Like everything in the host this only uses what the DLL exports.
 
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <functional>
+#include <mutex>
 #include <string>
 #include <vector>
 
 #include "NewGameSettings.h"
+#include "StatePiece.h"
+#include "TurnClock.h"
 
 class CvDLLFAStarIFaceBase;
 
@@ -57,23 +61,61 @@ namespace oc4::host
 
 		// .CivBeyondSwordSave files, compatible with the original engine's (see SaveFile.h).
 		void saveGame(const std::filesystem::path& path);
+		// ... as it is now, to be written later, by any thread (SaveFile::write).
+		SaveFile gameToSave();
+		// The game as a save has it, for a player who comes into it (nothing is saved here: no OnPreSave).
+		std::vector<std::byte> stateBytes();
 		// A multiplayer game, after every player loaded the same save: the human seats (the rest
 		// AI players), simultaneous turns, this game's own seat.
 		void setupMultiplayer(const std::vector<int>& humans, int seat);
-		void loadGame(const std::filesystem::path& path);
+		// The seconds left of a multiplayer game's turn (TurnClock.h; -1: no limit). (any thread)
+		int turnSecondsLeft() const { return m_clock.secondsLeft(); }
+		void loadGame(const std::filesystem::path& path, bool fromHost = false); // (fromHost: a multiplayer game, joined)
+		// A multiplayer game healed (Net.h): how often, and what the last took. (any thread)
+		struct Healed
+		{
+			int times = 0, turn = 0;
+			double seconds = 0;
+			std::vector<int> back; // (the seats of players who came back into the game, for which all took the state too)
+		};
+		Healed healed() const
+		{
+			std::lock_guard lock(m_healedMutex);
+			return m_healed;
+		}
+		// Healing failed half way: this game can only be begun again, the host's from this save (a
+		// player's is empty: it joins again).
+		bool broken() const { return m_broken; }
+		const std::vector<std::byte>& brokenState() const { return m_brokenState; }
 		// Throws what loadGame would before it changes anything: not a save, another mod's.
 		void checkSave(const std::filesystem::path& path) const;
 		// Mod folder recorded in saves, e.g. "Mods\Rise of Mankind\" (empty without a mod).
+		// The game core is a mod's own, not OpenCiv4's (its messages may be laid out otherwise).
+		void setModGameCore(bool mods) { m_modGameCore = mods; }
+
+		// The whole state of the game in pieces, to compare with other players' games (StatePiece.h):
+		// the game, the map, the teams, then each player.
+		static constexpr uint32_t kMapPiece = 1;
+		static int statePieces();
+		static StatePiece statePiece(uint32_t piece);
+		static std::string statePieceName(uint32_t piece);
+		static std::string placeOf(const void* from);
 		void setModFolder(std::string folder) { m_modFolder = std::move(folder); }
 
 		// Development aid: reads a save step by step and reports where each part ends.
 		void probeSave(const std::filesystem::path& path);
 
 	private:
+		void resetGame();
 		void setupScenarioInitCore(const NewGameSettings& s);
 		void setupInitCore(const NewGameSettings& settings);
 		void activateFirstTurn();
 		void readInitCore(const SaveFile& save);
+		SaveFile makeSave();
+		void readGame(const SaveFile& save, const std::string& name);
+		void heal(uint32_t frame, const std::vector<int>& back);
+		void takeGame(const std::vector<std::byte>& state);
+		void seedScripts();
 
 		Utility& m_utility;
 		PythonHost& m_python;
@@ -81,6 +123,14 @@ namespace oc4::host
 		// The engine's section of the save this game was loaded from (its signs and Great Wall lines,
 		// see SaveFile.h), written back as it was by saveGame; empty for a new game (33 zeros).
 		std::vector<std::byte> m_engineData;
+		bool m_modGameCore = false;
+		int m_mapCheckedTurn = -1;
+		TurnClock m_clock;
+		mutable std::mutex m_healedMutex;
+		Healed m_healed;
+		std::atomic<bool> m_broken = false;
+		std::vector<std::byte> m_brokenState;
+		void writeState(const char* kind, uint32_t number);
 
 		struct AutoPlay
 		{

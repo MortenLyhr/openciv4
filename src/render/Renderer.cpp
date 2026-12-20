@@ -715,6 +715,8 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		if (m_cmd)
 			SDL_SubmitGPUCommandBuffer(m_cmd);
 		SDL_WaitForGPUIdle(m_device);
+		for (SDL_GPUFence* fence : m_unshown)
+			SDL_ReleaseGPUFence(m_device, fence);
 		for (auto& [key, p] : m_pipelines)
 			SDL_ReleaseGPUGraphicsPipeline(m_device, p);
 		for (SDL_GPUGraphicsPipeline* p : m_postPipelines)
@@ -1216,10 +1218,10 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 	}
 
 	std::shared_ptr<GpuImage> Renderer::createTexture(uint32_t width, uint32_t height, uint32_t layers, uint32_t mips, TextureFormat format,
-		std::span<const std::span<const uint8_t>> subresources)
+		std::span<const std::span<const uint8_t>> subresources, bool array)
 	{
 		SDL_GPUTextureCreateInfo ci{};
-		ci.type = layers > 1 ? SDL_GPU_TEXTURETYPE_2D_ARRAY : SDL_GPU_TEXTURETYPE_2D;
+		ci.type = array || layers > 1 ? SDL_GPU_TEXTURETYPE_2D_ARRAY : SDL_GPU_TEXTURETYPE_2D;
 		ci.format = toSdl(format);
 		ci.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
 		ci.width = width;
@@ -2188,7 +2190,22 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 			blit.filter = SDL_GPU_FILTER_LINEAR;
 			SDL_BlitGPUTexture(cmd, &blit);
 		}
-		SDL_SubmitGPUCommandBuffer(cmd);
+		if (swapchain)
+		{
+			SDL_SubmitGPUCommandBuffer(cmd);
+			return;
+		}
+		// (no window, or one that is minimised: nothing waits for the screen then, and pictures sent
+		// faster than the card draws them pile up until it has no room for more, which ended the
+		// program on D3D12. Two on the way at most.)
+		if (SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd))
+			m_unshown.push_back(fence);
+		while (m_unshown.size() > 2)
+		{
+			SDL_WaitForGPUFences(m_device, true, &m_unshown.front(), 1);
+			SDL_ReleaseGPUFence(m_device, m_unshown.front());
+			m_unshown.pop_front();
+		}
 	}
 
 	std::vector<uint8_t> Renderer::readback(uint32_t& width, uint32_t& height)
