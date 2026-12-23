@@ -713,7 +713,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 	Renderer::~Renderer()
 	{
 		if (m_cmd)
-			SDL_SubmitGPUCommandBuffer(m_cmd);
+			submit(m_cmd);
 		SDL_WaitForGPUIdle(m_device);
 		for (SDL_GPUFence* fence : m_unshown)
 			SDL_ReleaseGPUFence(m_device, fence);
@@ -1019,6 +1019,19 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		return m_cmd;
 	}
 
+	void Renderer::submit(SDL_GPUCommandBuffer* cmd)
+	{
+		if (!SDL_SubmitGPUCommandBuffer(cmd))
+			refused();
+	}
+
+	// What was sent to the card with a refused frame is lost (pictures, letters), so the log says it: the first few.
+	void Renderer::refused()
+	{
+		if (++m_refused <= 5)
+			std::fprintf(stderr, "the graphics card's driver refused a frame: %s\n", SDL_GetError());
+	}
+
 	bool Renderer::reserveSamplers(uint32_t count)
 	{
 		constexpr uint32_t kSamplerHeap = 2048; // (SDL's D3D12 SAMPLER_GPU_DESCRIPTOR_COUNT)
@@ -1030,7 +1043,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		const bool open = m_pass != nullptr;
 		endPass();
 		if (m_cmd)
-			SDL_SubmitGPUCommandBuffer(m_cmd);
+			submit(m_cmd);
 		m_cmd = nullptr;
 		commands();
 		m_samplersUsed = count;
@@ -1142,6 +1155,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		const uint32_t block = SDL_GPUTextureFormatTexelBlockSize(format);
 		const uint32_t side = SDL_CalculateGPUTextureFormatSize(format, 4, 1, 1) == block ? 4 : 1; // (compressed: blocks of 4 x 4)
 		Rows r;
+		r.side = side;
 		r.count = (height + side - 1) / side;
 		r.bytes = (width + side - 1) / side * block;
 		r.pitch = (r.bytes + m_rowAlign - 1) / m_rowAlign * m_rowAlign;
@@ -1160,7 +1174,11 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		endPass();
 		SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(commands());
 		const SDL_GPUTextureTransferInfo src{ at.transfer_buffer, at.offset, rows.pixels, 0 };
-		const SDL_GPUTextureRegion dst{ texture, mip, layer, x, y, 0, w, h, 1 };
+		// (D3D12 wants whole blocks of a compressed picture, of its 2 x 2 and 1 x 1 sizes too, or it refuses the
+		// frame with all that was sent in it: a black map and letters missing, on Windows 10. SDL sees to it
+		// itself from 3.4.24, libsdl-org/SDL#15348; Vulkan and Metal want the picture's own size.)
+		const uint32_t side = m_rowAlign > 1 ? rows.side : 1;
+		const SDL_GPUTextureRegion dst{ texture, mip, layer, x, y, 0, (w + side - 1) / side * side, (h + side - 1) / side * side, 1 };
 		SDL_UploadToGPUTexture(copy, &src, &dst, false);
 		SDL_EndGPUCopyPass(copy);
 	}
@@ -2192,7 +2210,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		}
 		if (swapchain)
 		{
-			SDL_SubmitGPUCommandBuffer(cmd);
+			submit(cmd);
 			return;
 		}
 		// (no window, or one that is minimised: nothing waits for the screen then, and pictures sent
@@ -2200,6 +2218,8 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		// program on D3D12. Two on the way at most.)
 		if (SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd))
 			m_unshown.push_back(fence);
+		else
+			refused();
 		while (m_unshown.size() > 2)
 		{
 			SDL_WaitForGPUFences(m_device, true, &m_unshown.front(), 1);
