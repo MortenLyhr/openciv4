@@ -114,7 +114,7 @@ namespace oc4::mods
 				throw std::runtime_error(where + "unpack " + e.unpack + " is not supported (zip, combine)");
 			if (e.id.empty() || e.target.empty() || (e.unpack == "zip" && e.url.empty()))
 				throw std::runtime_error(where + "id, target and (to unpack a zip) url are needed");
-			if (!e.url.empty() && !e.url.starts_with("https://") && !(e.art && e.url.starts_with("http://")))
+			if (!e.url.empty() && !e.url.starts_with("https://"))
 				throw std::runtime_error(where + "the url must be https");
 			if (e.unpack == "combine" && e.parts.empty())
 				throw std::runtime_error(where + "combine needs parts");

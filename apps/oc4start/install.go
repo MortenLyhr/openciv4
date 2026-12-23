@@ -50,13 +50,7 @@ func parseListed(line string) (listed, bool) {
 	if e.name == "" {
 		e.name = e.section
 	}
-	return e, folderName(e.target) && (e.writes == "" || folderName(e.writes)) && (len(e.parts) > 0 || sum64.MatchString(e.sha256) && mayFetch(e.url, e.art))
-}
-
-// Only by https; pictures also from a site that has only http: the checksum tells the right file, and nothing
-// of them is run.
-func mayFetch(from string, art bool) bool {
-	return strings.HasPrefix(from, "https://") || art && strings.HasPrefix(from, "http://")
+	return e, folderName(e.target) && (e.writes == "" || folderName(e.writes)) && (len(e.parts) > 0 || sum64.MatchString(e.sha256) && strings.HasPrefix(e.url, "https://"))
 }
 
 func (e listed) label() string { return strings.TrimSpace(e.name + " " + e.version) }
@@ -124,16 +118,16 @@ const mostDownload = 2 << 30
 var web = &http.Client{
 	Timeout: 30 * time.Minute,
 	CheckRedirect: func(r *http.Request, via []*http.Request) error {
-		if r.URL.Scheme != "https" && (r.URL.Scheme != "http" || via[0].URL.Scheme != "http") || len(via) > 10 {
+		if r.URL.Scheme != "https" || len(via) > 10 {
 			return errors.New("the site sends elsewhere, and not by https")
 		}
 		return nil
 	},
 }
 
-func fetch(from, to, sum string, art bool) error {
+func fetch(from, to, sum string) error {
 	r, err := http.NewRequest("GET", from, nil)
-	if err != nil || !mayFetch(from, art) {
+	if err != nil || r.URL.Scheme != "https" {
 		return errors.New("not an https address")
 	}
 	r.Header.Set("User-Agent", "OpenCiv4")
@@ -204,9 +198,6 @@ func (s *starter) installListed(e listed, zip string) string {
 	}
 	if e.art {
 		text += "\n\nIt is pictures only, which any game can show: you turn its parts on in the game's options."
-		if zip == "" && strings.HasPrefix(e.url, "http://") {
-			text += "\n\nThe site has no secure connection, so others on the way could see that you fetch it. They cannot change it unnoticed."
-		}
 	}
 	if e.writes != "" {
 		text += "\n\nThe mod may then save its settings in its own folder " + e.writes + "."
@@ -226,7 +217,7 @@ func (s *starter) installListed(e listed, zip string) string {
 		if zip == "" {
 			archive = filepath.Join(shop, strconv.Itoa(i)+".zip")
 			say("downloading %s", p.url)
-			if err := fetch(p.url, archive, p.sha256, p.art); err != nil {
+			if err := fetch(p.url, archive, p.sha256); err != nil {
 				return "no " + p.label() + ": " + clean(err.Error()) + "."
 			}
 		}
