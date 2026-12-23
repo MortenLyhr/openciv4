@@ -137,8 +137,9 @@ float fogAt(float2 xy)
 		int2 m = q - int2(float2(size) * floor((float2(q) + 0.5) / float2(size)));
 		q.x = (wrap & 1) ? m.x : clamp(q.x, 0, size.x - 1);
 		q.y = (wrap & 2) ? m.y : clamp(q.y, 0, size.y - 1);
-		const uint a = uint(round(fogPlots.Load(int3(q, 0)).a * 65535.0));
-		k[i] = float2((a & 4) ? 1 : 0, (a & 8) ? 1 : 0);
+		// (as the terrain's fogKnown)
+		const float shade = fogPlots.Load(int3(q, 0)).b;
+		k[i] = float2(saturate(shade / max(wasVisible, 0.0001)), saturate((shade - wasVisible) / max(1 - wasVisible, 0.0001)));
 	}
 	const float2 v = lerp(lerp(k[0], k[1], w.x), lerp(k[2], k[3], w.x), w.y);
 	return v.x * lerp(wasVisible, 1, v.y);
@@ -927,7 +928,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		const float zero = 0;
 		const std::span<const uint8_t> heights(reinterpret_cast<const uint8_t*>(&zero), 4);
 		m_noHeights = createTexture(1, 1, 1, 1, TextureFormat::R32Float, std::span(&heights, 1));
-		const uint16_t seen[4]{ 0, 0, 0, 0xC };
+		const uint16_t seen[4]{ 0, 0, 0xFFFF, 0 };
 		const std::span<const uint8_t> plots(reinterpret_cast<const uint8_t*>(seen), 8);
 		m_noPlots = createTexture(1, 1, 1, 1, TextureFormat::RGBA16, std::span(&plots, 1));
 	}

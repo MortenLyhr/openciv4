@@ -341,8 +341,8 @@ float distanceFog(float3 p)
 		void setGround(const GpuImage* heights, float cellSize, uint32_t columns, uint32_t rows, float wrapWidth);
 		// How bright what lies in the fog of war, seen before but not now, is (setFog).
 		void setWasVisible(float brightness) { m_wasVisible = brightness; }
-		// The fog of war over the models, as the terrain shows it: the plots (RGBA16, bit 2 of
-		// alpha revealed, bit 3 visible) of plotSize; nullptr for none.
+		// The fog of war over the models, as the terrain shows it: the plots (RGBA16, their
+		// brightness in blue: 0 never seen, wasVisible seen before, 1 seen now) of plotSize; nullptr for none.
 		void setFog(const GpuImage* plots, float plotSize, uint32_t columns, uint32_t rows, bool wrapX, bool wrapY);
 
 		// Textures: subresources layer by layer, each layer's mips from the largest, rows tightly packed.

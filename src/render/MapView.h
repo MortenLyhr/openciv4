@@ -56,6 +56,8 @@ namespace oc4::render
 
 		// Takes over a new state of the game; rebuilds what changed.
 		void setMap(const MapSnapshot& snapshot);
+		// The fog of war as it ends up, without its fade: for the first map of a game.
+		void settleFog();
 		bool empty() const;
 		// These assets (keys) are other files now (the renderer has their textures already): the
 		// ground, the sea and all that is made of their pictures, anew.
