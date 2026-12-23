@@ -3,6 +3,7 @@
 #include "core/FpkArchive.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -26,6 +27,13 @@ namespace oc4
 		std::string display() const;
 	};
 
+	// A part of an art pack (AssetResolver::addArtPack), by where its files are: "art/terrain/water/".
+	struct ArtPart
+	{
+		std::string id;
+		std::vector<std::string> under;
+	};
+
 	// Civ4 layers asset folders: mod > Beyond the Sword > Warlords > vanilla.
 	// Within a layer loose files win over FPK archives.
 	class AssetResolver
@@ -42,6 +50,17 @@ namespace oc4
 
 		void addLayer(const std::filesystem::path& assetsDir); // also loads *.fpk in it
 		size_t layerCount() const { return m_layers.size(); }
+
+		// An art pack (Blue Marble): pictures and models that stand in for those of the same name in
+		// every layer, a part at a time, on or off while the game runs. Only pictures and models under
+		// Art/ are taken from it, so nothing of it can change a rule. folder: the one Art/ is in.
+		void addArtPack(const std::filesystem::path& folder, std::vector<ArtPart> parts);
+		// The parts it has files of (all off at first), as bits in the order given.
+		uint32_t artPartsThere() const;
+		uint32_t artParts() const;
+		// Turns on these and no others; the assets (keys) that are other files from now on.
+		std::vector<std::string> setArtParts(uint32_t parts) const;
+		const std::vector<ArtPart>& artPackParts() const;
 		// The layers' Assets folders, highest first (what sits beside them, as Resource, is the layer's too).
 		std::vector<std::filesystem::path> layerRoots() const
 		{
@@ -87,5 +106,7 @@ namespace oc4
 		std::vector<Layer> m_layers;
 		struct Found; // what locateKey found by key (the files do not change while the game runs)
 		std::unique_ptr<Found> m_found;
+		struct ArtPack;
+		std::unique_ptr<ArtPack> m_art;
 	};
 }

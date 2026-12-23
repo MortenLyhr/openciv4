@@ -3676,6 +3676,20 @@ namespace oc4::render
 		setFullscreen(g.fullscreen);
 	}
 
+	void MapWindow::setArtParts(uint32_t parts)
+	{
+		if (parts == m->resolver.artParts())
+			return;
+		const auto start = std::chrono::steady_clock::now();
+		const std::vector<std::string> keys = m->resolver.setArtParts(parts);
+		if (keys.empty())
+			return;
+		m->renderer->reloadTextures(m->resolver, keys);
+		m->art.forget(keys);
+		m->view->reloadArt(keys);
+		std::printf("  art parts %x: %zu files, %.0f ms\n", parts, keys.size(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+	}
+
 	void MapWindow::setFullscreen(bool on)
 	{
 		if (!m->window || on == m->fullscreen)

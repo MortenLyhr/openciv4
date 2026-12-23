@@ -707,6 +707,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			std::vector<std::array<float, 2>> uvs;
 			std::shared_ptr<const std::vector<uint8_t>> alpha; // 2: water, 1: its bed, 0: neither
 			uint32_t width = 0, height = 0;
+			std::string texture; // (its key)
 		};
 		std::optional<Water> water;
 		std::vector<int> top;
@@ -819,6 +820,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		MapSnapshot map;
 		bool hasMap = false;
 		uint64_t artGeneration = ~0ull;
+		uint64_t artReloads = 0; // (reloadArt: the pictures made of the map are drawn again)
 		float time = 0;
 		// The particles of the instances drawn (their emitters at work): by instance, kept while
 		// it is drawn.
@@ -1747,27 +1749,8 @@ float4 PSWater(WaterOut i) : SV_Target
 			if (!texture)
 				return;
 			LoadedModel::Water w;
-			auto& cached = waterAlpha[texture->key];
-			if (!cached.alpha)
-				try
-				{
-					const gfx::Image image = gfx::loadTexture(assets.read(*texture));
-					const auto pixels = gfx::decodeBgra(image);
-					auto alpha = std::make_shared<std::vector<uint8_t>>(size_t(image.width) * image.height);
-					// (water: blue where it is drawn; the rest of what it draws is the river's bed of
-					// sand, which a sandy ground shows to the edge of the grid)
-					for (size_t i = 0; i < alpha->size(); ++i)
-						(*alpha)[i] = pixels[i * 4 + 3] < 128 ? 0 : int(pixels[i * 4]) > int(pixels[i * 4 + 2]) + 16 ? 2 : 1;
-					cached = { alpha, image.width, image.height };
-				}
-				catch (const std::exception& e)
-				{
-					problem(std::format("{}: {}", texture->key, e.what()));
-					return;
-				}
-			w.alpha = cached.alpha;
-			w.width = cached.width;
-			w.height = cached.height;
+			if (!setWaterAlpha(w, *texture))
+				return;
 			const scene::Model& m = lm.model;
 			const auto world = m.worldTransforms(m.bindLocals());
 			const Affine& at = item->node >= 0 && size_t(item->node) < world.size() ? world[size_t(item->node)] : Affine{};
@@ -1778,6 +1761,34 @@ float4 PSWater(WaterOut i) : SV_Target
 				w.uvs.push_back({ v.uv.x, v.uv.y });
 			}
 			lm.water = std::move(w);
+		}
+
+		// Where a river's texture is water.
+		bool setWaterAlpha(LoadedModel::Water& w, const AssetLocation& texture)
+		{
+			auto& cached = waterAlpha[texture.key];
+			if (!cached.alpha)
+				try
+				{
+					const gfx::Image image = gfx::loadTexture(assets.read(texture));
+					const auto pixels = gfx::decodeBgra(image);
+					auto alpha = std::make_shared<std::vector<uint8_t>>(size_t(image.width) * image.height);
+					// (water: blue where it is drawn; the rest of what it draws is the river's bed of
+					// sand, which a sandy ground shows to the edge of the grid)
+					for (size_t i = 0; i < alpha->size(); ++i)
+						(*alpha)[i] = pixels[i * 4 + 3] < 128 ? 0 : int(pixels[i * 4]) > int(pixels[i * 4 + 2]) + 16 ? 2 : 1;
+					cached = { alpha, image.width, image.height };
+				}
+				catch (const std::exception& e)
+				{
+					problem(std::format("{}: {}", texture.key, e.what()));
+					return false;
+				}
+			w.texture = texture.key;
+			w.alpha = cached.alpha;
+			w.width = cached.width;
+			w.height = cached.height;
+			return true;
 		}
 
 		LoadedModel* model(const std::string& nif, const std::string& kfm, const ButtonArt::Icon* flag = nullptr, bool medallions = false, bool draped = false)
@@ -4689,7 +4700,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		{
 			uint64_t k = 1469598103934665603ull;
 			const auto add = [&](uint64_t v) { k = (k ^ v) * 1099511628211ull; };
-			add(uint64_t(map.width)), add(uint64_t(map.height)), add(uint64_t(artGeneration));
+			add(uint64_t(map.width)), add(uint64_t(map.height)), add(uint64_t(artGeneration)), add(artReloads);
 			for (const uint8_t v : shape)
 				add(v);
 			for (const int32_t v : featureKey)
@@ -6365,6 +6376,40 @@ float4 PSWater(WaterOut i) : SV_Target
 						inst.plot = p->first + p->second * snapshot.width;
 	}
 
+	void MapView::reloadArt(const std::vector<std::string>& keys)
+	{
+		if (keys.empty())
+			return;
+		// (kept for the trees that stand in rivers; read again when next asked for)
+		bool rivers = false;
+		for (const std::string& key : keys)
+			m->waterAlpha.erase(key);
+		for (auto& [name, lm] : m->models)
+			if (lm && lm->water && std::ranges::find(keys, lm->water->texture) != keys.end())
+				if (const auto loc = m->assets.locate(lm->water->texture))
+					rivers = m->setWaterAlpha(*lm->water, *loc) || rivers;
+		if (!m->hasMap)
+		{
+			m->artGeneration = ~0ull; // (the next game's map reads it all)
+			return;
+		}
+		const auto any = [&](std::string_view under) { return std::ranges::any_of(keys, [&](const std::string& k) { return k.starts_with(under); }); };
+		++m->artReloads;
+		if (any("art/terrain/textures/"))
+			m->buildAtlas();
+		if (any("art/terrain/features/"))
+			m->buildDecals();
+		if (any("art/terrain/water/"))
+			m->buildWaterArt();
+		if (rivers)
+		{
+			m->featureKey.clear();
+			setMap(MapSnapshot(m->map));
+		}
+		else
+			m->updateMinimap();
+	}
+
 	bool MapView::empty() const { return !m->hasMap; }
 	void MapView::clear()
 	{
@@ -6546,7 +6591,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		const auto [sx, sy] = whole ? std::pair{ 0, 0 } : m->shift();
 		uint64_t k = 1469598103934665603ull;
 		const auto add = [&](uint64_t v) { k = (k ^ v) * 1099511628211ull; };
-		add(uint64_t(m->map.width)), add(uint64_t(m->map.height)), add(uint64_t(uint32_t(sx))), add(uint64_t(uint32_t(sy)));
+		add(uint64_t(m->map.width)), add(uint64_t(m->map.height)), add(uint64_t(uint32_t(sx))), add(uint64_t(uint32_t(sy))), add(m->artReloads);
 		for (const PlotView& p : m->map.plots)
 			add(uint64_t(uint32_t(p.terrain)) << 32 ^ uint64_t(uint32_t(p.feature)) << 8 ^ uint64_t((p.water ? 1 : 0) | (p.hills ? 2 : 0) | (p.peak ? 4 : 0) |
 				(p.riverSouth ? 8 : 0) | (p.riverEast ? 16 : 0)));

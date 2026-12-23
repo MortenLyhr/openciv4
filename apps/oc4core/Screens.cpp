@@ -503,6 +503,23 @@ namespace oc4::host
 		host.def("edge_scroll", [&utility] { return utility.edgeScroll(); });
 		host.def("set_quick_enemy_moves", [&utility](bool on) { utility.setQuickEnemyMoves(on); });
 		host.def("quick_enemy_moves", [&utility] { return utility.quickEnemyMoves(); });
+		// The art pack (Blue Marble): the parts it has files of (none: there is no pack), and those on.
+		host.def("art_parts", [&utility] {
+			py::list there;
+			const auto& parts = utility.assets().artPackParts();
+			for (size_t i = 0; i < parts.size(); ++i)
+				if (utility.assets().artPartsThere() >> i & 1)
+					there.append(parts[i].id);
+			return there;
+		});
+		host.def("set_art_parts", [&utility](const std::vector<std::string>& on) {
+			uint32_t bits = 0;
+			const auto& parts = utility.assets().artPackParts();
+			for (size_t i = 0; i < parts.size(); ++i)
+				if (std::ranges::find(on, parts[i].id) != on.end())
+					bits |= 1u << i;
+			utility.setArtParts(bits);
+		});
 		host.def("set_mac_keys", [&utility](bool on) { utility.setMacKeys(on); });
 		host.def("mac_keys", [&utility] { return utility.macKeys(); });
 		// The profile's player options (the game core sends them to the active player): 0 the XML's
