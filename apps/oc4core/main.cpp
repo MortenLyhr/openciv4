@@ -3875,7 +3875,7 @@ namespace
 		const double captureMs = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
 		const auto focus = opt.lookX >= 0 ? std::pair{ opt.lookX, opt.lookY } : capture.focus();
 		const auto t1 = Clock::now();
-		window.setMap(first, focus.first, focus.second);
+		window.setMap(first, focus.first, focus.second, true);
 		if (focus.first >= 0)
 			window.lookAt(focus.first, focus.second, opt.lookDistance);
 		std::printf("\nmap view: %dx%d plots of %.0f, %zu unit stacks, %zu cities, %zu models (read %.0f ms, built %.0f ms), looking at %d,%d\n",

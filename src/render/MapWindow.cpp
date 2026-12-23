@@ -3463,9 +3463,11 @@ namespace oc4::render
 		return m->open;
 	}
 
-	void MapWindow::setMap(const MapSnapshot& snapshot, int focusX, int focusY)
+	void MapWindow::setMap(const MapSnapshot& snapshot, int focusX, int focusY, bool first)
 	{
 		m->view->setMap(snapshot);
+		if (first)
+			m->view->settleFog();
 		if (!m->framed && !m->view->empty())
 		{
 			m->framed = true;
