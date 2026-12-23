@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// An art pack: installed from the list, also by http, used only with the files it was installed with, and never
+// An art pack: installed from the list, only by https, used only with the files it was installed with, and never
 // among the mods that can be loaded.
 func TestArtPack(t *testing.T) {
 	s, top := set(t)
@@ -19,6 +19,8 @@ func TestArtPack(t *testing.T) {
 	os.Mkdir(serve, 0o755)
 	open := httptest.NewServer(http.FileServer(http.Dir(serve)))
 	defer open.Close()
+	safe := httptest.NewTLSServer(http.FileServer(http.Dir(serve)))
+	defer safe.Close()
 	down := httptest.NewTLSServer(http.RedirectHandler(open.URL+"/art.zip", http.StatusFound))
 	defer down.Close()
 	was := web.Transport
@@ -27,15 +29,16 @@ func TestArtPack(t *testing.T) {
 	sum := makeZip(t, filepath.Join(serve, "art.zip"), "CustomAssets/Art/a.dds", "x")
 	other := makeZip(t, filepath.Join(serve, "other.zip"), "Assets/a.py", "x")
 	s.list = []listed{
-		{section: "Art 1", id: "art", name: "Art", version: "1", url: open.URL + "/art.zip", sha256: sum, target: "Art", art: true},
+		{section: "Art 1", id: "art", name: "Art", version: "1", url: safe.URL + "/art.zip", sha256: sum, target: "Art", art: true},
+		{section: "Plain", id: "plain", name: "Plain", version: "1", url: open.URL + "/art.zip", sha256: sum, target: "Plain", art: true},
 		{section: "Code", id: "code", name: "Code", version: "1", url: open.URL + "/other.zip", sha256: other, target: "Code"},
 		{section: "Down", id: "down", name: "Down", version: "1", url: down.URL + "/art.zip", sha256: sum, target: "Down", art: true},
-		{section: "Odd", id: "odd", name: "Odd", version: "1", url: open.URL + "/other.zip", sha256: other, target: "Odd", art: true},
+		{section: "Odd", id: "odd", name: "Odd", version: "1", url: safe.URL + "/other.zip", sha256: other, target: "Odd", art: true},
 	}
 	if s.artPack() != "" {
 		t.Error("used before it is there")
 	}
-	for name, want := range map[string]string{"Code": "no ", "Down": "no ", "Odd": "no ", "Art 1": "yes "} {
+	for name, want := range map[string]string{"Code": "no ", "Down": "no ", "Plain": "no ", "Odd": "no ", "Art 1": "yes "} {
 		if answer := s.install(name); !strings.HasPrefix(answer, want) {
 			t.Error(name, answer)
 		}
@@ -67,7 +70,7 @@ func TestParseListed(t *testing.T) {
 	}
 	for text, want := range map[string]bool{
 		line("https://x/a.zip", ""): true, line("http://x/a.zip", ""): false, line("https://x/a.zip", "art"): true,
-		line("http://x/a.zip", "art"): true, line("file:///a.zip", "art"): false,
+		line("http://x/a.zip", "art"): false, line("file:///a.zip", "art"): false,
 	} {
 		if _, ok := parseListed(text); ok != want {
 			t.Errorf("%q: %v", text, ok)

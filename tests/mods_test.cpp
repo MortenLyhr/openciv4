@@ -95,8 +95,8 @@ target = Base Mod
 	}
 	check(throws([] { parseManifest("[a]\nid = a\nurl = http://x/a.zip\ntarget = A\n"); }), "http refused");
 	{
-		const auto art = parseManifest("[a]\nid = a\nurl = http://x/a.zip\ntarget = A\nkind = art\n");
-		check(art.size() == 1 && art[0].art, "pictures may come by http");
+		const auto art = parseManifest("[a]\nid = a\nurl = https://x/a.zip\ntarget = A\nkind = art\n");
+		check(art.size() == 1 && art[0].art, "pictures alone");
 		check(throws([] { parseManifest("[a]\nid = a\nurl = ftp://x/a.zip\ntarget = A\nkind = art\n"); }), "... and by nothing else");
 		check(throws([] { parseManifest("[a]\nid = a\nurl = https://x/a.zip\ntarget = A\nkind = core\n"); }), "an unknown kind refused");
 	}
