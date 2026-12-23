@@ -52,6 +52,8 @@ namespace oc4::render
 
 		// Takes over a new state of the game; rebuilds what changed.
 		void setMap(const MapSnapshot& snapshot);
+		// The fog of war as it ends up, without its fade: for the first map of a game.
+		void settleFog();
 		bool empty() const;
 		// The game is over (back to the main menu): no map until the next game's setMap, which
 		// then builds everything anew; what was moving or burning on the old one is gone.
