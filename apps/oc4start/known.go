@@ -215,6 +215,47 @@ func coreIn(mod string) string {
 	return ""
 }
 
+// The mod's own game core for this system, by the name the game loads it by (CvGameCoreDLL-x64.dll,
+// libCvGameCoreDLL-arm64.dylib): apps/oc4core/main.cpp, modCoreFile.
+func coreFile() string {
+	name := "CvGameCoreDLL-" + strings.Replace(runtime.GOARCH, "amd64", "x64", 1)
+	switch runtime.GOOS {
+	case "windows":
+		return name + ".dll"
+	case "darwin":
+		return "lib" + name + ".dylib"
+	}
+	return "lib" + name + ".so"
+}
+
+// A mod with the original game's 32-bit core and none for this system (as src/mods/ModList.cpp,
+// needs64BitCore): the game plays it on its own core, which the mod's files were not made for.
+func only32BitCore(mod string) bool {
+	there := func(name string) bool {
+		info, err := os.Stat(filepath.Join(mod, "Assets", name))
+		return err == nil && info.Mode().IsRegular()
+	}
+	return mod != "" && there("CvGameCoreDLL.dll") && !there(coreFile())
+}
+
+const wrongCore = "it brings its own game rules, made for the original 32-bit game. OpenCiv4 needs a 64-bit version of them, and this copy has none."
+
+// Said each time the player goes over to such a mod: easily forgotten, and then the game crashes for no
+// reason they know. Once they play it anyway it may start again (a save, a permission) without a word.
+func (s *starter) warn(mod string) bool {
+	key := "32-bit " + mod
+	if !s.askAnewWith(key, "The mod "+modName(mod)+" will probably not work: "+wrongCore+"\n\nPlay anyway?", playAnyway, goBack) {
+		return false
+	}
+	// (a yes does not use up the questions: the player may come back to the mod as often as they like)
+	delete(s.again, key)
+	s.questions--
+	s.warned = mod
+	return true
+}
+
+const playAnyway, goBack = "Play anyway", "Go back"
+
 func allowedFolders(r record) []string {
 	var out []string
 	for folder, yes := range r.May {
@@ -226,10 +267,18 @@ func allowedFolders(r record) []string {
 	return out
 }
 
-// The mod may be played: it is as the player knows it, or the player says so now.
+// The mod may be played: the player knows that it may not work, if so, and the mod is as they know it, or
+// they say so now.
 func (s *starter) admit(mod string) bool {
 	state, r := look(mod)
+	wrong := only32BitCore(mod)
 	if state == modUnchanged {
+		if wrong && s.warned != mod {
+			return s.warn(mod)
+		}
+		if !wrong {
+			s.warned = ""
+		}
 		return true
 	}
 	// (what is looked at now is what the player says yes to)
@@ -268,8 +317,17 @@ func (s *starter) admit(mod string) bool {
 		tell("The mod " + name + " cannot be read.\n\n" + clean(err.Error()))
 		return false
 	}
-	if !s.askAnew("mod "+mod, text+"\n\nPlay with it?") {
+	ask, allow, refuse := "Play with it?", "Allow", "Don't allow"
+	if wrong {
+		text += "\n\nIt will probably not work: " + wrongCore
+		ask, allow, refuse = "Play anyway?", playAnyway, goBack
+	}
+	if !s.askAnewWith("mod "+mod, text+"\n\n"+ask, allow, refuse) {
 		return false
+	}
+	s.warned = ""
+	if wrong {
+		s.warned = mod
 	}
 	if err := keepRecord(mod, r); err != nil {
 		say("the yes is not kept: %v", err)

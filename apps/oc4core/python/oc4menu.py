@@ -20,7 +20,7 @@ _state = {
 	'folders': [], # (folder, label): where saves are looked for
 	'saves': [],   # (path, name, label, modified) of the load page, newest first
 	'mods': [],    # (folder, note) of the other mods: in the Mods folders or played here, as saves name them ('Mods\Name\'; '': the game without one); note '32': only a 32-bit game core
-	'warned': None, # the 32-bit mod picked once: picked again, it starts
+	'warned': None, # the 32-bit mod picked once: picked again, it starts (without the starter, which asks itself)
 	'known': None, # what the starter says of the mods there are (_knownMods), None: not yet
 	'installable': [], # (section, label, from, state, the folder it saves in) of those it can install; state 'installed', 'update' or 'ready'
 	'modRow': 0,   # the mods page's row
@@ -1622,7 +1622,7 @@ def handleInput(args):
 		mods = _hasStarter() and [(m['name'], m['note'].replace('g', '')) for m in _modRows()] or _state['mods']
 		for i, (folder, note) in enumerate(mods):
 			if screen.isRowSelected('MenuModList', i):
-				if note == '32' and _state['warned'] != folder:
+				if note == '32' and not _hasStarter() and _state['warned'] != folder: # (the starter asks in a window of its own)
 					# (once: it plays on the game's own core, which its XML may not fit)
 					_state['warned'] = folder
 					_state['message'] = (u'%s has only the original\'s 32-bit game core: it plays on the game\'s own core and may not work. '

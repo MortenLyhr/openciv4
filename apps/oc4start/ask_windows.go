@@ -16,8 +16,9 @@ func box(text string, flags uintptr) uintptr {
 }
 
 // The player's yes or no, in a window of the system's: above the game, "No" the button that is ready.
+// (its buttons are always Yes and No, so the text ends in a question)
 // (OC4_START_ANSWER=yes|no answers for tests: it is this program's environment, which the game cannot change.)
-func question(text string) bool {
+func question(text, _, _ string) bool {
 	if a := os.Getenv("OC4_START_ANSWER"); a != "" {
 		return a == "yes"
 	}
