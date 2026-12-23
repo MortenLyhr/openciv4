@@ -111,7 +111,7 @@ namespace oc4::render
 		m_keyboard = false;
 		m_scrollTo = -1;
 		m_pressed = -1;
-		// (the focus starts on the first choice, as the original's: the gold one)
+		// (the focus starts on the first choice, as the original's: the gold one, also when it cannot be chosen)
 		m_selected = -1;
 		for (size_t i = 0; i < view->items.size() && m_selected < 0; ++i)
 			if (view->items[i].kind == Kind::Button)
@@ -217,6 +217,8 @@ namespace oc4::render
 	void PopupPanel::choose(int index)
 	{
 		const auto& item = m_view->items[size_t(index)];
+		if (!item.enabled)
+			return; // (as the original's: the mouse and the arrows go to it and it shows its help, but a click, Return and Space do nothing)
 		if (item.kind == Kind::Button)
 			answer(index);
 		else if (item.kind == Kind::Check)
@@ -271,7 +273,7 @@ namespace oc4::render
 		// (the keys go on from the focus, the gold choice, when it is a label button)
 		const int current = m_keyboard ? (m_hoverOk ? kOkStop : m_hover) : label(m_selected) ? m_selected : -1;
 		const auto at = std::ranges::find(stops, current);
-		const int next = navStep(int(stops.size()), m_keyboard && at != stops.end() ? int(at - stops.begin()) : -1, delta);
+		const int next = navStep(int(stops.size()), at != stops.end() ? int(at - stops.begin()) : -1, delta);
 		if (next < 0)
 			return;
 		const int stop = stops[size_t(next)];
