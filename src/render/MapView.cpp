@@ -2438,7 +2438,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				data[i * 4 + 1] = overlay;
 				data[i * 4 + 2] = uint16_t(p.owner + 1);
 				const uint16_t decal = p.feature >= 0 && size_t(p.feature) < featureDecal.size() ? featureDecal[size_t(p.feature)] : 0;
-				data[i * 4 + 3] = uint16_t((p.water ? 1 : 0) | (p.riverSouth || p.riverEast ? 2 : 0) | (p.revealed ? 4 : 0) | (p.visible ? 8 : 0) |
+				data[i * 4 + 3] = uint16_t((p.water ? 1 : 0) | (p.riverSouth || p.riverEast ? 2 : 0) | (p.revealed ? 4 : 0) | (p.visible && !p.cityDark ? 8 : 0) |
 					(p.riverSouth ? 16 : 0) | (p.riverEast ? 32 : 0) | decal << 8);
 			}
 			if (!plotTex || plotTex->width != uint32_t(W) || plotTex->height != uint32_t(H))
