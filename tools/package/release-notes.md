@@ -3,10 +3,32 @@ release workflow from commit {COMMIT}. It is temporary: it comes down once the o
 publishes builds for these systems. Report problems with it at https://github.com/{REPO}/issues,
 not upstream.
 
+**New in beta.21.** Blue Marble, switched on and off while you play, and fixes from players' reports.
+
+- **Blue Marble 4.50** installs from the Mods page. Options then has a Blue Marble tab with a switch for each part:
+  ground and sea; rivers and oases; trees, farms, resources and railroads; clouds; backgrounds; leaders; mouse pointer;
+  fonts and colours. All are off at first, change during a game, and work with BUG and BULL too. They change pictures
+  only, never the rules or a save. Blue Marble is ColdFever's (Kai Fiebach's) work. We are NOT its author or owner; it is offered here with
+  ColdFever's blessing. The pictures are not in these packages: OpenCiv4 downloads them from
+  https://github.com/MortenLyhr/blue-marble-civ4 when you ask (about 55 MB).
+- **Events:** a greyed-out choice (too little gold, say) can no longer be chosen. It closed the event without its cost.
+- **City screen on very wide screens** (32:9): all five rows of the city's plots are in sight. The top and bottom ones
+  lay under the panels. This is our own choice; up to 21:9 the view is the original's.
+- **Windows: questions and file windows open in front of the game.** They could open behind it, so that it seemed to
+  hang.
+- The World Builder has its minimap again. It was missing since beta.15.
+- **Closer to the original:** the city screen darkens the land the city cannot work. Land you have explored but do not
+  see now is as dark as in the original, on the minimap too. It fades there, and back, instead of changing at once.
+- A mod with only a 32-bit rules file (`CvGameCoreDLL.dll`), which OpenCiv4 cannot use, now says so in a window before it
+  starts, and asks. It plays on the game's own rules, which its files were not made for. Before, only a line on the
+  Load a Mod page said it.
+- **Windows 10:** a player whose map was black sees it normally now, with beta.19's fix. If yours is still black, please
+  tell us.
+
 **New in beta.20.** Two fixes for BUG on Windows.
 
 - **BUG's own saves work on Windows.** Beta 19 said they were made, but on Windows they were not: BUG said "Could not
-  find Saves directory". They are off until you turn them on in BUG's options (Autosave). Then BUG saves when you exit,
+  find Saves directory". They are off until you turn them on in BUG's options (Start Save, End Save, Exit Save). Then BUG saves when you exit,
   when the game ends, and at the start of a map you made again with Regenerate Map.
 - **No more rows of "BugOptions - failed writing INI file".** They filled the first game with a copy of BUG, or BUG and
   BULL, that OpenCiv4 had not installed itself. The question "Play with it?" now also covers the folder where a mod
@@ -281,6 +303,7 @@ puts the app there as the system's.
 **Mods.** BUG 4.4 and BULL-x64 (its own release at https://github.com/MortenLyhr/BULL-x64, GPL-2.0, its source
 at that link) install from the menu's "Load a Mod" page.
 BUG itself is downloaded from its own site when you ask, not carried here.
+Blue Marble's pictures are downloaded from https://github.com/MortenLyhr/blue-marble-civ4 when you ask.
 
 **Known gaps.**
 - Multiplayer: not played by real people in different homes, not with real Tailscale accounts, not on Linux, and not
