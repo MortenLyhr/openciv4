@@ -120,6 +120,15 @@ false = False
 def NiTextOut(text):
 	pass
 
+# The game's own CvUtil.shuffle calls this for its map scripts ("implemented in C for speed"): the
+# list filled with 0..num-1 in random order. The steps are the SDK's shuffleArray (CvGameCoreUtils.cpp);
+# that the original's own function takes the same random numbers is not known.
+def shuffleList(num, rand, shuffled):
+	shuffled[:] = range(num)
+	for i in xrange(num):
+		j = rand.get(num - i, "shuffleList") + i
+		shuffled[i], shuffled[j] = shuffled[j], shuffled[i]
+
 
 class CyPythonMgr(object):
 	def allowDefaultImpl(self):
@@ -281,7 +290,7 @@ class CyStatistics(object):
 CyInterface.noTechSplash = lambda self: True
 
 
-for _name in ['true', 'false', 'NiTextOut', 'CyPythonMgr', 'CyStatistics', 'CyTranslator', 'NotifyCode', 'MouseFlags', 'WidgetAnim', 'CheckBoxStates', 'InputTypes'] +[n for n, v in globals().items() if isinstance(v, type) and issubclass(v, _Stub) and v is not _Stub]:
+for _name in ['true', 'false', 'NiTextOut', 'shuffleList', 'CyPythonMgr', 'CyStatistics', 'CyTranslator', 'NotifyCode', 'MouseFlags', 'WidgetAnim', 'CheckBoxStates', 'InputTypes'] +[n for n, v in globals().items() if isinstance(v, type) and issubclass(v, _Stub) and v is not _Stub]:
 	if not hasattr(_cpe, _name):
 		setattr(_cpe, _name, globals()[_name])
 
