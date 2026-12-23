@@ -3,6 +3,16 @@ release workflow from commit {COMMIT}. It is temporary: it comes down once the o
 publishes builds for these systems. Report problems with it at https://github.com/{REPO}/issues,
 not upstream.
 
+**New in beta.20.** Two fixes for BUG on Windows.
+
+- **BUG's own saves work on Windows.** Beta 19 said they were made, but on Windows they were not: BUG said "Could not
+  find Saves directory". They are off until you turn them on in BUG's options (Autosave). Then BUG saves when you exit,
+  when the game ends, and at the start of a map you made again with Regenerate Map.
+- **No more rows of "BugOptions - failed writing INI file".** They filled the first game with a copy of BUG, or BUG and
+  BULL, that OpenCiv4 had not installed itself. The question "Play with it?" now also covers the folder where a mod
+  keeps its settings, so they are saved from the first game on. You can close that folder on the Mods page; the mod then
+  says once that it cannot save there.
+
 **New in beta.19.**
 
 - **Tailscale is no longer in the packages.** It is only for playing with friends over the internet. When you first use
@@ -13,8 +23,7 @@ not upstream.
 - Five old installer programs that came with Python are no longer in the packages; the game never used them. Windows
   Defender has stopped the Windows installer for a tester as `Wacatac.B!ml`, a guess by machine learning. We believe it
   is a false alarm, and do not know what it reacts to. Please do not turn Defender off; tell us if you see it.
-- **BUG's own saves are made** at the start, at the end and on leaving, if its options ask for them. They were never
-  written. BUG also no longer says it cannot find the saves' folder or `CivilizationIV.ini` when the original game has
+- **BUG's own saves are made**, if its options ask for them (on Windows from beta.20). They were never written. BUG also no longer says it cannot find the saves' folder or `CivilizationIV.ini` when the original game has
   never run on this computer, or on a Mac.
 - When you let a mod write its files, that counts from the next game you load or from the main menu. OpenCiv4 starts
   again once to do it, so you no longer have to quit first.
