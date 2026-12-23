@@ -193,6 +193,7 @@ namespace oc4::render
 			float distance = 0, pitch = 0, yaw = 0, tilt = 0;
 			float turn = 0; // (the turn drawn on top of yaw: the zoom's and the game's)
 			float centre = kMapCentre; // where on the screen the target is drawn (Camera::centreUp)
+			float cityFov = 0; // (0 the map's field of view, 1 the city screen's: fitFov)
 		};
 		// A flight of the camera from one view to another (into the city screen and out again).
 		struct Glide
@@ -201,6 +202,7 @@ namespace oc4::render
 			float t = 0, seconds = 0;
 		};
 		std::optional<Glide> glide;
+		float cityFov = 0; // View::cityFov, now
 		// Where the game told the camera to look (the next unit, a city, a click on the map), as the
 		// original's: from where it is, the rest of the way shrinking by e^-6 a second (most of
 		// it in the first half second, no easing in), or at once from farther than
@@ -458,7 +460,14 @@ namespace oc4::render
 		{
 			const float w = float(renderer->width()), h = std::max(float(renderer->height()), 1.0f);
 			const float diagonal = std::clamp(view->map().cameraFov, 10.0f, 120.0f) * 3.14159265f / 180;
-			camera.fovY = 2 * std::atan(std::tan(diagonal / 2) * h / std::hypot(w, h));
+			// (our own, not the original's: on a screen wider than 21:9 the city's outer rows of plots lie
+			// under the city screen's panels, where they cannot be clicked. There it sees as far up and
+			// down as at 3840x1620, the widest the original was seen at, all five rows clear; up to
+			// that the view is the original's.)
+			if (!glide)
+				cityFov = cityView ? 1.0f : 0.0f;
+			const float tall = std::hypot(w / h, 1.0f), across = tall + (std::min(tall, std::hypot(3840.0f / 1620, 1.0f)) - tall) * cityFov;
+			camera.fovY = 2 * std::atan(std::tan(diagonal / 2) / across);
 			// (what the camera looks at is drawn above the window's middle: mapCentre, or the city
 			// screen's kCityCentre; a glide between them moves it along)
 			if (!glide)
@@ -572,7 +581,7 @@ namespace oc4::render
 			return a + (b - a) * fy;
 		}
 
-		View currentView() const { return { camera.target, camera.distance, camera.pitch, yaw, tilt, camera.yaw - yaw, camera.centreUp }; }
+		View currentView() const { return { camera.target, camera.distance, camera.pitch, yaw, tilt, camera.yaw - yaw, camera.centreUp, cityFov }; }
 
 		// The camera flies to the view: closer or farther evenly by ratio (a zoom), across the
 		// shorter way round a wrapping map, turning the shorter way, easing in and out.
@@ -606,6 +615,7 @@ namespace oc4::render
 			yaw = mix(g.from.yaw, g.to.yaw);
 			camera.yaw = yaw + mix(g.from.turn, g.to.turn);
 			camera.centreUp = mix(g.from.centre, g.to.centre);
+			cityFov = mix(g.from.cityFov, g.to.cityFov);
 			tilt = g.to.tilt;
 			if (g.t >= 1)
 			{
@@ -623,7 +633,7 @@ namespace oc4::render
 				beforeCity = glide ? glide->to : currentView();
 			cityView = true;
 			View to{ plotPoint(float(x) + 0.5f, float(y) + 0.5f), std::max(view->map().cameraCityDistance, 5 * plot()),
-				std::numbers::pi_v<float> / 2, -std::numbers::pi_v<float> / 2, 0, 0, kCityCentre };
+				std::numbers::pi_v<float> / 2, -std::numbers::pi_v<float> / 2, 0, 0, kCityCentre, 1 };
 			glideTo(to);
 		}
 
