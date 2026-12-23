@@ -1734,8 +1734,8 @@ namespace
 				}
 			}
 			window.setWorldBuilder(ui.worldBuilder());
-			// (CvMainInterface.updateHelpStrings: none with INTERFACE_HIDE_ALL)
-			window.setHelpHidden(ui.getShowInterface() == INTERFACE_HIDE_ALL);
+			// (CvMainInterface.updateHelpStrings: none with INTERFACE_HIDE_ALL; none in the WorldBuilder either, seen in Wine)
+			window.setHelpHidden(ui.getShowInterface() == INTERFACE_HIDE_ALL || ui.getShowInterface() == INTERFACE_MINIMAP_ONLY);
 			window.setTalking(utility.diplomacy().active());
 			std::vector<std::pair<int, int>> selectedCities;
 			for (CLLNode<IDInfo>* n = ui.headSelectedCitiesNode(); n; n = ui.nextSelectedCitiesNode(n))
