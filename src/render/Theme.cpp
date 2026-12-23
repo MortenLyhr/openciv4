@@ -448,7 +448,8 @@ namespace oc4::render
 				const std::string word = r.next().text;
 				if (word == "include" || word == "resource_path")
 				{
-					const Token file = r.next();
+					Token file = r.next();
+					std::ranges::replace(file.text, '\\', '/'); // ("Mods\AdvCiv\Resource": a separator on Windows only)
 					r.take(';');
 					if (word == "include")
 						include(dir, file.text, depth);
@@ -646,6 +647,12 @@ namespace oc4::render
 				std::vector<fs::path> where{ resources / rel };
 				for (const fs::path& root : roots)
 					where.push_back(root / "Resource" / rel);
+				// A mod's theme may name the game's own pictures from where the mod lies in the game,
+				// Beyond the Sword/Mods/<mod>/Resource (AdvCiv: "../../../../Resource/Civ4/..."); a mod
+				// in another folder means the same ones.
+				if (rel.starts_with("../"))
+					for (const fs::path& root : roots)
+						where.push_back((root / "Mods" / "mod" / "Resource" / rel).lexically_normal());
 				for (const fs::path& file : where)
 				{
 					std::ifstream in(file, std::ios::binary);
