@@ -18,6 +18,8 @@ not upstream.
   never run on this computer, or on a Mac.
 - When you let a mod write its files, that counts from the next game you load or from the main menu. OpenCiv4 starts
   again once to do it, so you no longer have to quit first.
+- Windows 10: a fix for the black map and the missing letters some players saw. We have no Windows 10 PC to try it on:
+  please tell us if it helped. If the graphics card's driver refuses a frame, the log now says so.
 - The globe view has stars round it, ice over its poles and the original's shape. Far out, the ground is one still
   picture, as in the original, and rivers end where they flow to.
 - The globe gets darker towards its rim, as the original's, and the cities' bars show on it.
