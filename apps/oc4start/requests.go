@@ -142,7 +142,9 @@ var address = regexp.MustCompile(`^(\[[0-9A-Fa-f:.]{2,45}\]|[0-9A-Za-z][0-9A-Za-
 
 // The player's answer, asked once: a game that keeps asking gets the same one, and after a few
 // different questions no more are shown.
-func (s *starter) ask(key, text string) bool {
+func (s *starter) ask(key, text string) bool { return s.askWith(key, text, "Allow", "Don't allow") }
+
+func (s *starter) askWith(key, text, allow, refuse string) bool {
 	if yes, ok := s.asked[key]; ok {
 		return yes
 	}
@@ -150,7 +152,7 @@ func (s *starter) ask(key, text string) bool {
 		return false
 	}
 	s.questions++
-	yes := question(text)
+	yes := question(text, allow, refuse)
 	say("asked (%s): %v", key, yes)
 	s.asked[key] = yes
 	return yes
@@ -160,6 +162,10 @@ const mostQuestions = 12
 
 // A question about a mod, which the player may want to answer otherwise the next time: up to three times.
 func (s *starter) askAnew(key, text string) bool {
+	return s.askAnewWith(key, text, "Allow", "Don't allow")
+}
+
+func (s *starter) askAnewWith(key, text, allow, refuse string) bool {
 	if s.again[key] >= 3 {
 		return false
 	}
@@ -168,7 +174,7 @@ func (s *starter) askAnew(key, text string) bool {
 	}
 	s.again[key]++
 	delete(s.asked, key)
-	yes := s.ask(key, text)
+	yes := s.askWith(key, text, allow, refuse)
 	delete(s.asked, key)
 	return yes
 }

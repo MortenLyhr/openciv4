@@ -50,6 +50,7 @@ type starter struct {
 	again     map[string]int // how often it was asked about a mod
 	list      []listed       // the mods OpenCiv4 knows (mods.ini)
 	mod       string         // the mod's folder of the game running ("" none)
+	warned    string         // the mod with only a 32-bit core the player plays anyway, until another is started
 	open      []string       // the folders that mod may write in, this run
 	port      string         // the port the player lets others in by ("" none yet)
 	release   string         // which release this is ("" a build from source)
@@ -332,7 +333,9 @@ func (s *starter) run() (int, error) {
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	args := s.first
 	for {
-		if mod := valueOf(args, "--mod"); mod != "" && !s.admit(s.modFolder(mod)) {
+		if mod := valueOf(args, "--mod"); mod == "" {
+			s.warned = ""
+		} else if !s.admit(s.modFolder(mod)) {
 			say("started without the mod %s", mod)
 			args = s.withoutMod(args)
 		}
@@ -340,7 +343,7 @@ func (s *starter) run() (int, error) {
 		if err == nil && crashed(code) {
 			say("the game crashed (%d)", code)
 			if next == nil {
-				tell("OpenCiv4 has crashed.\n\nA game you were playing can be continued from its last save: start OpenCiv4 again and choose Load Game.\n\nTo help us mend it, choose Multiplayer and Report a Problem there.")
+				tell(crashText(s.mod))
 			}
 		}
 		if err != nil || next == nil {
@@ -349,6 +352,13 @@ func (s *starter) run() (int, error) {
 		say("the game starts again: %s", strings.Join(next, " "))
 		args = next
 	}
+}
+
+func crashText(mod string) string {
+	if only32BitCore(mod) {
+		return "OpenCiv4 has crashed.\n\nThe likely reason is the mod " + modName(mod) + ": " + wrongCore + "\n\nStart OpenCiv4 again without this mod."
+	}
+	return "OpenCiv4 has crashed.\n\nA game you were playing can be continued from its last save: start OpenCiv4 again and choose Load Game.\n\nTo help us mend it, choose Multiplayer and Report a Problem there."
 }
 
 // The menu without a mod, in place of what the options asked for.

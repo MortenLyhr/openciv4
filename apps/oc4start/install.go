@@ -322,6 +322,9 @@ func (s *starter) installZip() string {
 	if hasCore(files) {
 		text += "\n\nIt has a game core of its own, which is a program and not only scripts."
 	}
+	if only32BitCore(files) {
+		text += "\n\nIt will probably not work: " + wrongCore
+	}
 	if !s.askAnew("installzip "+sum, text+replaces(target)+"\n\nInstall it and allow it to play?") {
 		return "no Not installed."
 	}

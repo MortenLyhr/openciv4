@@ -10,7 +10,7 @@ import (
 var agreed bool
 
 func startGame(may allowed, args []string, files []*os.File) (*child, error) {
-	if !agreed && !question("OpenCiv4 cannot be locked in on this computer yet: a harmful save or player could reach your files.\n\nPlay without that protection?") {
+	if !agreed && !question("OpenCiv4 cannot be locked in on this computer yet: a harmful save or player could reach your files.\n\nPlay without that protection?", "Allow", "Don't allow") {
 		return nil, os.ErrPermission
 	}
 	agreed = true
