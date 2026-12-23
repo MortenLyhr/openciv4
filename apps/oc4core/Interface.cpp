@@ -768,7 +768,10 @@ namespace oc4::host
 		if (bTurnOn)
 		{
 			m_showBeforeWorldBuilder = m_show;
-			m_show = INTERFACE_HIDE_ALL;
+			// (the original's, logged on Windows: in the WorldBuilder only the minimap stays, bare in its
+			// corner, and nothing is selected any more)
+			m_show = INTERFACE_MINIMAP_ONLY;
+			clearSelectionList();
 		}
 		else
 			m_show = m_showBeforeWorldBuilder;
@@ -811,7 +814,8 @@ namespace oc4::host
 
 	void Interface::toggleInterface(InterfaceVisibility eHidden)
 	{
-		m_show = m_show == eHidden ? INTERFACE_SHOW : eHidden;
+		// (in the WorldBuilder either key first brings the whole interface back, as the original's on Windows)
+		m_show = m_show == eHidden || m_show == INTERFACE_MINIMAP_ONLY ? INTERFACE_SHOW : eHidden;
 		m_dirty.set();
 	}
 
