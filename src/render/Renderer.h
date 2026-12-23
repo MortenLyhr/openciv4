@@ -149,7 +149,8 @@ cbuffer Frame : register(b0, UNIFORMS)
 	float4 globe;        // the globe view: the point it is centred on (xy), its radius (z, 0: flat), the map's wrap width (w)
 	float4 globeMap;     // ... the map's middle row (x), the radius of its curve from south to north (y), how far the
 	                     // flat map has bent into it (z: 0 flat, 1 the globe), a world unit of the map eastwards (w: units of arc)
-	float3 unitLightDir;     float pad4; // the units' own light (flags bit 14): Art/Terrain/Lights/UnitLight.nif
+	float3 unitLightDir;     float wasVisible; // (the fog of war: how bright what was seen but is not now is)
+	                         // the units' own light (flags bit 14): Art/Terrain/Lights/UnitLight.nif
 	float3 unitLightColor;   float pad5;
 	float3 unitAmbientLight; float pad6;
 	float3 mechLightDir;     float pad7; // the mech units' light (flags bit 19): Art/Terrain/Lights/mechlight.nif, the unit light's colours
@@ -338,6 +339,8 @@ float distanceFog(float3 p)
 
 		// The terrain's heights (R32Float, sample (i, j) at (i, j) * cellSize) for models drawn on the ground.
 		void setGround(const GpuImage* heights, float cellSize, uint32_t columns, uint32_t rows, float wrapWidth);
+		// How bright what lies in the fog of war, seen before but not now, is (setFog).
+		void setWasVisible(float brightness) { m_wasVisible = brightness; }
 		// The fog of war over the models, as the terrain shows it: the plots (RGBA16, bit 2 of
 		// alpha revealed, bit 3 visible) of plotSize; nullptr for none.
 		void setFog(const GpuImage* plots, float plotSize, uint32_t columns, uint32_t rows, bool wrapX, bool wrapY);
@@ -499,6 +502,7 @@ float distanceFog(float3 p)
 		uint32_t m_groundColumns = 0, m_groundRows = 0;
 		const GpuImage* m_fog = nullptr;
 		float m_fogPlot = 0;
+		float m_wasVisible = 0.43f;
 		uint32_t m_fogColumns = 0, m_fogRows = 0, m_fogWrap = 0;
 		std::shared_ptr<GpuImage> loadImage(const AssetResolver& assets, const AssetLocation& location);
 		std::map<std::string, std::shared_ptr<GpuImage>> m_textures; // by asset key

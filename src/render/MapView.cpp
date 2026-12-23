@@ -215,7 +215,7 @@ float4 cultureBorder(float2 p)
 }
 
 // What the active team knows of the ground at p, blended between plot centres: 0 where it has
-// not been, 0.55 where it does not see now, 1 where it does.
+// not been, wasVisible where it does not see now, 1 where it does.
 float fogAt(float2 p)
 {
 	float2 c = p - 0.5;
@@ -228,7 +228,7 @@ float fogAt(float2 p)
 		known[k] = float2((a & 4) ? 1 : 0, (a & 8) ? 1 : 0);
 	}
 	float2 v = lerp(lerp(known[3], known[2], w.x), lerp(known[0], known[1], w.x), w.y);
-	return v.x * lerp(0.55, 1, v.y);
+	return v.x * lerp(wasVisible, 1, v.y);
 }
 
 float4 PSTerrain(PSIn i) : SV_Target
@@ -356,7 +356,7 @@ float4 PSTerrain(PSIn i) : SV_Target
 		// been, dimmed where it does not see now.
 		float2 w = smoothstep(0, 1, f);
 		float2 v = lerp(lerp(known[3], known[2], w.x), lerp(known[0], known[1], w.x), w.y);
-		color *= v.x * lerp(0.55, 1, v.y);
+		color *= v.x * lerp(wasVisible, 1, v.y);
 	}
 	return float4(color * distanceFog(i.drawn), 1);
 }
@@ -535,7 +535,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		float2 w = smoothstep(0, 1, c - cell);
 		float2 k = lerp(lerp(waterKnown(cell), waterKnown(cell + int2(1, 0)), w.x),
 			lerp(waterKnown(cell + int2(0, 1)), waterKnown(cell + int2(1, 1)), w.x), w.y);
-		color *= k.x * lerp(0.55, 1, k.y);
+		color *= k.x * lerp(wasVisible, 1, k.y);
 	}
 	// (D3D fogs a pixel before blending it: the water darkens over a floor darkened as much)
 	return float4(saturate(color) * distanceFog(i.drawn), waterAlpha * coast);
@@ -2369,7 +2369,8 @@ float4 PSWater(WaterOut i) : SV_Target
 
 		// What lies over the minimap's ground, at a pixel per plot, north up (BGRA8, the colours times
 		// their alpha): the owners' colours, the cities white; black what the active team has not
-		// seen, with the fog of war on. The ground under it is drawn (drawMinimapGround).
+		// seen, with the fog of war on. The ground under it is drawn (drawMinimapGround). On the main
+		// minimap (the one with cities) what the team does not see now is dimmed, as on the map.
 		void paintMinimap(std::vector<uint8_t>& pixels, float owned, bool cities, bool wholeMap = false) const
 		{
 			const bool fog = this->fog && !wholeMap;
@@ -2393,6 +2394,13 @@ float4 PSWater(WaterOut i) : SV_Target
 						unitOwner[size_t(u.x) + size_t(u.y) * W] = u.shownOwner >= 0 ? u.shownOwner : u.owner;
 			}
 			const auto put = [&](int x, int y, Color c, float alpha) {
+				// (over the ground g: (c * alpha + g * (1 - alpha)) * dim)
+				if (const PlotView& p = map.plots[size_t(x) + size_t(y) * W]; fog && cities && p.revealed && (!p.visible || p.cityDark))
+				{
+					const float dim = map.minimapWasVisible, over = 1 - (1 - alpha) * dim;
+					c = over > 0 ? Color{ c.r * alpha * dim / over, c.g * alpha * dim / over, c.b * alpha * dim / over } : c;
+					alpha = over;
+				}
 				const int ox = map.wrapX ? ((x - sx) % W + W) % W : x - sx, oy = map.wrapY ? ((y - sy) % H + H) % H : y - sy;
 				if (ox < 0 || ox >= W || oy < 0 || oy >= H)
 					return;
@@ -6350,6 +6358,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			m->buildTerrain();
 			m->buildWater();
 		}
+		m->renderer.setWasVisible(m->map.wasVisible);
 		m->updatePlots();
 		// Improvements, resources and roads first: they clear trees from the features.
 		if (redecorated)
