@@ -76,6 +76,30 @@ int main()
 		plain.push_back(loc.key);
 	check(plain.size() == 5 && plain.front() == "xml/text/bug_civ4gametext.xml" && plain.back() == "xml/text/civ4gametextinfos.xml", "list() in key order");
 
+	// An art pack over the mod: only pictures and models under Art/, only of its parts, only while on.
+	touch(mod / "Art/Terrain/Water/water.dds");
+	touch(base / "Art/Terrain/Sky/sky.dds");
+	const fs::path pack = root / "Pack/CustomAssets";
+	for (const char* f : { "Art/Terrain/Water/Water.dds", "Art/Terrain/Sky/Sky.dds", "Art/Other/x.dds", "Art/Terrain/Water/a.py", "XML/Text/CIV4GameTextInfos.xml", "Python/a.dds" })
+		touch(pack / f);
+	AssetResolver over;
+	for (const auto& layer : { mod, bts, base })
+		over.addLayer(layer);
+	over.addArtPack(pack, { { "water", { "art/terrain/water/" } }, { "sky", { "art/terrain/sky/" } }, { "none", { "art/none/" } }, { "bad", { "xml/", "python/" } } });
+	const auto from = [&](const char* name) {
+		const auto at = over.locate(name);
+		return at && at->file.string().find("Pack") != std::string::npos;
+	};
+	check(over.artPartsThere() == 3 && over.artParts() == 0, "the parts it has files of, all off");
+	check(!from("Art/Terrain/Water/water.dds") && over.locate("Art/Terrain/Water/water.dds"), "off: the mod's own");
+	check(over.setArtParts(1) == std::vector<std::string>{ "art/terrain/water/water.dds" }, "turned on: what changed");
+	check(from("art\\terrain\\water\\WATER.dds") && !from("Art/Terrain/Sky/sky.dds"), "one part on, over the mod's");
+	check(over.setArtParts(1).empty(), "nothing changed");
+	check(over.setArtParts(0xFF).size() == 1 && over.artParts() == 3 && from("Art/Terrain/Sky/sky.dds"), "both on; no parts it has not");
+	check(!over.locate("Art/Terrain/Water/a.py") && !over.locate("Art/Other/x.dds") && !over.locate("Python/a.dds"), "nothing but its parts' pictures");
+	check(!from("XML/Text/CIV4GameTextInfos.xml") && over.listByLayer(".xml").size() == 5, "no XML of it");
+	check(over.setArtParts(0).size() == 2 && !from("Art/Terrain/Water/water.dds"), "off again");
+
 	fs::remove_all(root);
 	if (failures == 0)
 		std::printf("asset_layers: all checks passed\n");

@@ -79,6 +79,7 @@
 #include "Utility.h"
 #include "Xml.h"
 
+#include "ArtPacks.h"
 #include "core/AssetResolver.h"
 #include "core/FileUtil.h"
 #include "mods/ModList.h"
@@ -183,6 +184,7 @@ namespace
 		int updateFor = 0;    // --update-for: ... once the program of this process id has ended (oc4start's)
 		bool updateCheck = false; // --update-check: say whether there is a newer release (for oc4start), then stop
 		std::string menuPage; // ... opened on that page ("load")
+		fs::path art;         // the art pack's folder (ArtPacks.h), given by the starter
 		std::vector<std::wstring> kept; // the options a relaunch keeps: the install's, the mod's, Python's, the logs', the window's
 		bool view = false;    // the map in a window
 		bool play = false;    // ... where the active player gives the orders
@@ -462,7 +464,7 @@ namespace
 					throw std::runtime_error("missing value for an option");
 				return argv[++i];
 			};
-			if (a == L"--civ4" || a == L"--mod" || a == L"--python-home" || a == L"--log-dir" || a == L"--view-size" || a == L"--ui-scale")
+			if (a == L"--civ4" || a == L"--mod" || a == L"--python-home" || a == L"--log-dir" || a == L"--view-size" || a == L"--ui-scale" || a == L"--art")
 				if (i + 1 < argc)
 					o.kept.insert(o.kept.end(), { a, argv[i + 1] });
 			if (a == L"--civ4")
@@ -473,6 +475,8 @@ namespace
 				o.pythonHome = next();
 			else if (a == L"--log-dir")
 				o.logDir = next();
+			else if (a == L"--art")
+				o.art = next();
 			else if (a == L"--menu-page")
 				o.menuPage = next().string();
 			else if (a == L"--turns")
@@ -994,6 +998,7 @@ namespace
 			window.setGraphics({ option("GRAPHICOPTION_HEALTH_BARS"), option("GRAPHICOPTION_FROZEN_ANIMATIONS"), !option("GRAPHICOPTION_EFFECTS_DISABLED"),
 				utility.graphicOptionChosen(GC.getInfoTypeForString("GRAPHICOPTION_FULLSCREEN", true)), !option("GRAPHICOPTION_GLOBE_VIEW_BUILDINGS_DISABLED"),
 				option("GRAPHICOPTION_LOWRES_TEXTURES"), utility.movieQuality() >= 2, utility.antiAliasing() });
+			window.setArtParts(utility.artParts());
 		};
 		{
 			std::array<std::string, 3> symbols;
@@ -3540,6 +3545,7 @@ namespace
 			choice = screens.takeMenuChoice();
 			// (full screen as in a game, when the profile says so; the options' box too)
 			window.setFullscreen(utility.graphicOptionChosen(GC.getInfoTypeForString("GRAPHICOPTION_FULLSCREEN", true)));
+			window.setArtParts(utility.artParts());
 			sounds.update({}, "");
 			window.frame(std::min(std::chrono::duration<float>(now - last).count(), 0.1f));
 			last = now;
@@ -4100,7 +4106,11 @@ int wmain(int argc, wchar_t** argv)
 		};
 		if (!opt.load.empty() && opt.join.empty() && loadElsewhere(opt.load, opt.hostPort, opt.humans, opt.tailscale, opt.patience))
 			return 0;
-		const AssetResolver assets = AssetResolver::forInstall(opt.civ4Root, modDir ? std::optional(*modDir / "Assets") : std::nullopt);
+		AssetResolver laidOut = AssetResolver::forInstall(opt.civ4Root, modDir ? std::optional(*modDir / "Assets") : std::nullopt);
+		// (an art pack over all of it, all its parts off until the options turn them on)
+		if (!opt.art.empty())
+			laidOut.addArtPack(opt.art / "CustomAssets", host::blueMarbleParts());
+		const AssetResolver assets = std::move(laidOut);
 
 		// The original engine's surroundings: it runs in the Beyond the Sword folder, where
 		// mods (BUG's paths, AND2's XML) look for their files, and the game core is in the

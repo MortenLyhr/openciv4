@@ -361,6 +361,8 @@ namespace oc4::render
 			int samples = 0; // anti-aliasing: the map's samples a pixel (0, 2, 4, 8)
 		};
 		void setGraphics(Graphics graphics);
+		// The parts of the art pack that are on (AssetResolver::setArtParts), changed at once.
+		void setArtParts(uint32_t parts);
 		// Full screen or windowed (the profile's option; the menu's too, not only a game's).
 		void setFullscreen(bool on);
 		// The globe view: the camera out to its farthest (on), back where it was (off); whether it

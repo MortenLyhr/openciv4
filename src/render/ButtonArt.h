@@ -35,6 +35,9 @@ namespace oc4::render
 
 		// nullptr when there is none.
 		const Icon* icon(const std::string& art);
+		// These assets (keys) are other files now: what was read from them is read anew when next asked
+		// for. (Not between asking for an icon and drawing it: the icon goes.)
+		void forget(const std::vector<std::string>& keys);
 		// A flag decal's alpha blends the player's two colours; white flags use their own RGB.
 		const Icon* flag(const std::string& art, const Color& primary, const Color& secondary, bool whiteFlag);
 		// The DLL's groups of the font's icons (CvGameTextMgr::getFontSymbols): their
