@@ -319,7 +319,7 @@ func (s *starter) restart(want []string) ([]string, string) {
 				return nil, name + " " + value
 			}
 			out = append(out, name, value)
-		case "--civ4", "--python-home", "--log-dir":
+		case "--civ4", "--python-home", "--log-dir", "--art":
 			take() // (this program's own to say: the same as before)
 		default:
 			return nil, name

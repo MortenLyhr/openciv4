@@ -27,6 +27,7 @@ type record struct {
 	From    string          `json:"from,omitempty"`    // where it was installed from
 	Listed  bool            `json:"listed,omitempty"`  // installed by this program from OpenCiv4's list
 	Since   string          `json:"since"`             // the day of the yes
+	Art     bool            `json:"art,omitempty"`     // pictures over any game, not a mod to be loaded
 	May     map[string]bool `json:"may,omitempty"`     // folders of its own it asked to write in, and the answer
 }
 

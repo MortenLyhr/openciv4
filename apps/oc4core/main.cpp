@@ -3269,7 +3269,7 @@ namespace
 
 	// The mods of the list for this system, a line each for the starter, which installs them (--where;
 	// apps/oc4start/install.go reads it): section, id, name, version, url, sha256, strip, target, writes,
-	// parts and the lines of its ini (these apart by 0x1f), its core's mark.
+	// parts and the lines of its ini (these apart by 0x1f), its core's mark, its kind (art, or none).
 	void printListedMods()
 	{
 		const auto together = [](const std::vector<std::string>& list) {
@@ -3279,8 +3279,8 @@ namespace
 			return out;
 		};
 		for (const mods::ModEntry& e : mods::forThisPlatform(modList()))
-			std::printf("listed\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\t%s\n", e.section.c_str(), e.id.c_str(), e.name.c_str(), e.version.c_str(),
-				e.url.c_str(), e.sha256.c_str(), e.strip, e.target.c_str(), e.writes.c_str(), together(e.parts).c_str(), together(e.modIni).c_str(), e.core.c_str());
+			std::printf("listed\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\n", e.section.c_str(), e.id.c_str(), e.name.c_str(), e.version.c_str(),
+				e.url.c_str(), e.sha256.c_str(), e.strip, e.target.c_str(), e.writes.c_str(), together(e.parts).c_str(), together(e.modIni).c_str(), e.core.c_str(), e.art ? "art" : "");
 	}
 
 	struct KnownMod;

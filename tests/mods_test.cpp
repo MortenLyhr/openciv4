@@ -94,6 +94,12 @@ target = Base Mod
 		check(forThisPlatform(all).size() == 2, "only this system's entries");
 	}
 	check(throws([] { parseManifest("[a]\nid = a\nurl = http://x/a.zip\ntarget = A\n"); }), "http refused");
+	{
+		const auto art = parseManifest("[a]\nid = a\nurl = http://x/a.zip\ntarget = A\nkind = art\n");
+		check(art.size() == 1 && art[0].art, "pictures may come by http");
+		check(throws([] { parseManifest("[a]\nid = a\nurl = ftp://x/a.zip\ntarget = A\nkind = art\n"); }), "... and by nothing else");
+		check(throws([] { parseManifest("[a]\nid = a\nurl = https://x/a.zip\ntarget = A\nkind = core\n"); }), "an unknown kind refused");
+	}
 	check(throws([] { parseManifest("[a]\nid = a\nurl = https://x/a.zip\ntarget = ../A\n"); }), "a target that leaves Mods refused");
 	check(throws([] { parseManifest("[a]\nid = a\nurl = https://x/a.zip\ntarget = A\nsha256 = 12\n"); }), "a short checksum refused");
 	check(throws([] { parseManifest("[a]\nid = a\nurl = https://x/a.zip\ntarget = A\ncolour = red\n"); }), "an unknown key refused");

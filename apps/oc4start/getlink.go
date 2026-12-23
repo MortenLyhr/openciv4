@@ -119,7 +119,7 @@ func fetchLink() error {
 	defer os.RemoveAll(shop)
 	packed := filepath.Join(shop, "helper.zip")
 	say("downloading %s", linkURL)
-	if err := fetch(linkURL, packed, linkZip); err != nil {
+	if err := fetch(linkURL, packed, linkZip, false); err != nil {
 		return err
 	}
 	files := filepath.Join(shop, "files")
