@@ -207,6 +207,23 @@ with GFC_Control_Table
 	const Theme::Table* unknown = theme.table("NoSuchTable_Style");
 	check(unknown && unknown->cellHeight == 24 && pixel(unknown->row[1][R::Default]) != nullptr, "an unknown style: the standard table");
 
+	// Another file of fonts and colours in the place of Beyond the Sword's, and back; a mod's theme keeps its own.
+	for (const char* folder : { "Beyond the Sword", "A Mod" })
+	{
+		const fs::path game = dir / folder;
+		fs::create_directories(game / "Assets");
+		fs::create_directories(game / "Resource/Themes/Civ4");
+		writeTga(game / "Resource/selection.tga");
+		std::ofstream(game / "Resource/Civ4.thm") << "resource_path \"\";\ninclude \"Themes/Civ4/Civ4Theme_Common.thm\";\nstyle S { X = 1; }\n";
+		std::ofstream(game / "Resource/Themes/Civ4/Civ4Theme_Common.thm") << "GColor C = GColor(255,0,0,255);\n";
+		std::ofstream(dir / "other.thm") << "GColor C = GColor(0,255,0,255);\n";
+		Theme t;
+		const Color none{ 0, 0, 1 };
+		check(t.load({ game / "Assets" }) && t.colour("C", none).r == 1, "the game's own colours");
+		check(t.load({ game / "Assets" }, dir / "other.thm") && (t.colour("C", none).g == 1) == (std::string(folder) != "A Mod") && t.commonRead() == (std::string(folder) != "A Mod"), "the other file, but not in a mod's theme");
+		check(t.load({ game / "Assets" }) && t.colour("C", none).r == 1, "the game's own again");
+	}
+
 	fs::remove_all(dir);
 	if (failures == 0)
 		std::printf("theme_table: all checks passed\n");

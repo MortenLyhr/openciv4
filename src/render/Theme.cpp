@@ -283,6 +283,8 @@ namespace oc4::render
 	{
 		std::vector<fs::path> roots;  // the folders whose Resource the theme's pictures come from, highest first
 		fs::path base;                // the folder the theme is in (its Resource's parent): includes start there
+		bool commonRead = false;
+		fs::path common;              // read for Beyond the Sword's Civ4Theme_Common.thm (empty: none)
 		fs::path resources;           // its resource_path (from the file that says it): the pictures
 		std::unordered_map<std::string, Style> styles;
 		Style global;
@@ -348,7 +350,10 @@ namespace oc4::render
 			for (const fs::path& dir : { from, base })
 				if (std::error_code ec; fs::is_regular_file(dir / name, ec))
 				{
-					parseFile(dir / name, depth + 1);
+					const bool other = !common.empty() && lower(utf8Path(base.filename())) == "beyond the sword" &&
+						lower(utf8Path((dir / name).filename())) == "civ4theme_common.thm";
+					commonRead = commonRead || other;
+					parseFile(other ? common : dir / name, depth + 1);
 					return;
 				}
 			if (const auto file = modPath(name, false))
@@ -854,8 +859,19 @@ namespace oc4::render
 	Theme::Theme() : m(std::make_unique<Impl>()) {}
 	Theme::~Theme() = default;
 
-	bool Theme::load(const std::vector<fs::path>& roots)
+	bool Theme::load(const std::vector<fs::path>& roots, const fs::path& common)
 	{
+		// (the pictures stay, by their path and tint: skins given out before point at them)
+		m->styles.clear();
+		m->global = {};
+		m->anywhereCache.clear();
+		m->panels.clear();
+		m->buttons.clear();
+		m->progresses.clear();
+		m->tables.clear();
+		m->loaded = false;
+		m->common = common;
+		m->commonRead = false;
 		// The highest layer's Resource/Civ4.thm: beside its Assets folder (Beyond the Sword's), or in
 		// it, a mod's (AND2 has Assets/Modules/Interface/Resource).
 		m->roots.clear();
@@ -923,6 +939,7 @@ namespace oc4::render
 	}
 
 	bool Theme::loaded() const { return m->loaded; }
+	bool Theme::commonRead() const { return m->commonRead; }
 	const std::vector<std::string>& Theme::problems() const { return m->problems; }
 
 	const Theme::Panel* Theme::panel(std::string_view style)

@@ -1430,6 +1430,16 @@ if _walls:
 		}
 	}
 
+	bool Screens::themeChanged()
+	{
+		std::filesystem::path now = m_utility.assets().artTheme();
+		if (now == m_themeFile)
+			return false;
+		m_themeFile = std::move(now);
+		py::module_::import("oc4screens").attr("themeChanged")();
+		return true;
+	}
+
 	void Screens::frame(render::MapWindow& window, int width, int height)
 	{
 		// (a new scale: the next frame's size, which lays the screens out again)
@@ -1511,7 +1521,8 @@ if _walls:
 					m_seenSize = { width, height };
 					m_sizeChanged = now;
 				}
-				if (m_seenSize != m_laidOut && now - m_sizeChanged > std::chrono::milliseconds(300))
+				const bool restyled = themeChanged();
+				if (restyled || (m_seenSize != m_laidOut && now - m_sizeChanged > std::chrono::milliseconds(300)))
 				{
 					m_laidOut = m_seenSize;
 					screens.attr("setResolution")(width, height);
@@ -1551,7 +1562,8 @@ if _walls:
 				m_seenSize = { width, height };
 				m_sizeChanged = now;
 			}
-			if (m_seenSize != m_laidOut && now - m_sizeChanged > std::chrono::milliseconds(300))
+			const bool restyled = themeChanged();
+			if (restyled || (m_seenSize != m_laidOut && now - m_sizeChanged > std::chrono::milliseconds(300)))
 			{
 				m_laidOut = m_seenSize;
 				screens.attr("reset")(m_mainId);

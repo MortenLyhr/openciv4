@@ -103,18 +103,23 @@ namespace oc4::render
 			overlay->setArt(&art);
 			// The game's interface theme: the screens' and the popups' look, the text's face (the
 			// game's own Sylfaen, from its folders or Wine's, where the system lacks it).
-			const bool themed = theme.load(assets.layerRoots());
+			readTheme();
 			overlay->addFontFolders(theme.fontFolders());
-			if (themed)
-			{
-				std::array<float, 5> sizes{};
-				for (int i = 0; i < 5; ++i)
-					sizes[size_t(i)] = theme.font(i).size;
-				overlay->setFonts(theme.font(2).family, sizes);
-			}
 			camera.yaw = yaw;
 			if (window)
 				SDL_ShowWindow(window);
+		}
+
+		void readTheme()
+		{
+			themeFile = resolver.artTheme();
+			if (!theme.load(resolver.layerRoots(), themeFile))
+				return;
+			std::array<float, 5> sizes{};
+			for (int i = 0; i < 5; ++i)
+				sizes[size_t(i)] = theme.font(i).size;
+			overlay->setFonts(theme.font(2).family, sizes);
+			overlay->setMapFont(theme.commonRead() ? L"Sylfaen" : L"");
 		}
 
 		~Impl()
@@ -292,6 +297,7 @@ namespace oc4::render
 		std::vector<std::pair<int, int>> selectedCities; // (their bars glow)
 		ButtonArt art;
 		Theme theme;
+		std::filesystem::path themeFile; // (the art pack's fonts and colours it was read with)
 		PopupPanel popup;
 		std::function<std::string(int)> popupHelp;
 		bool busy = false; // the game runs on another thread: nothing asked of it
@@ -2539,6 +2545,7 @@ namespace oc4::render
 			}
 			for (const auto& s : plotMarks.signs)
 			{
+				const Overlay::MapFont mapFont(*overlay);
 				float sx = 0, sy = 0, depth = 0;
 				// (its pointer's tip on the plot's middle, on the ground: seen in Wine, the unit gallery's
 				// signs among the units and in the city view keep their distance from the figures round
@@ -3689,6 +3696,12 @@ namespace oc4::render
 		m->renderer->reloadTextures(m->resolver, keys);
 		m->art.forget(keys);
 		m->view->reloadArt(keys);
+		if (m->resolver.artTheme() != m->themeFile)
+		{
+			m->readTheme();
+			m->ui.themeChanged();
+			m->popup.themeChanged();
+		}
 		std::printf("  art parts %x: %zu files, %.0f ms\n", parts, keys.size(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
 	}
 

@@ -70,6 +70,21 @@ namespace oc4::render
 		// say. Its pixels times the colour. The picture is taken to stay the same under its key.
 		void imageMesh(uint64_t key, const std::vector<uint8_t>& bgra, uint32_t width, uint32_t height, const std::vector<std::array<float, 2>>& points,
 			int n, float sx0, float sy0, float sx1, float sy1, Color tint, float alpha = 1);
+		// While one is there the text is in setMapFont's face, if it has one: the cities' bars and the signs (the
+		// original with Blue Marble's theme, in Tahoma, keeps those in Sylfaen).
+		void setMapFont(std::wstring family)
+		{
+			m_mapFamily = std::move(family);
+			m_layouts.clear();
+		}
+		struct MapFont
+		{
+			explicit MapFont(Overlay& overlay) : o(overlay) { o.m_mapFont = true; }
+			~MapFont() { o.m_mapFont = false; }
+			MapFont(const MapFont&) = delete;
+			MapFont& operator=(const MapFont&) = delete;
+			Overlay& o;
+		};
 		// y is the top of the text; returns its width.
 		float text(std::wstring_view text, float x, float y, float size, Color color, float alpha = 1, bool bold = false, Align align = Align::Left,
 			bool shadow = true);
@@ -160,10 +175,12 @@ namespace oc4::render
 		std::vector<std::array<int32_t, 4>> m_clips;
 		uint64_t m_batch = 0; // (the draws not yet given to the renderer)
 		std::wstring m_family = L"Segoe UI";
+		std::wstring m_mapFamily; // (empty: the theme's)
+		bool m_mapFont = false;
 		Color m_shadow{ 0, 0, 0 };
 		float m_shadowAlpha = 1;
 		std::array<float, 5> m_sizes{ 10, 12, 14, 16, 22 };
-		std::map<std::tuple<std::wstring, int, bool, int, bool>, Layout> m_layouts;
+		std::map<std::tuple<std::wstring, int, bool, int, bool, bool>, Layout> m_layouts;
 		uint64_t m_frame = 0;
 		std::map<uint64_t, Bitmap> m_bitmaps;
 		std::shared_ptr<GpuImage> m_atlas;

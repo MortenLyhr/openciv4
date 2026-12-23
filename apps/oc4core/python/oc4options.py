@@ -75,6 +75,10 @@ _ART_PARTS = (
 	('artClouds', u'Clouds', u'The clouds of the globe view.'),
 	('artBackgrounds', u'Menu, loading and Civilopedia backgrounds', u'The pictures behind the main menu, the loading '
 		u'screens and the Civilopedia. A screen that is open shows them when it is opened again.'),
+	('artLeaders', u'Leaders', u'The leaders in twice the detail, and their small pictures.'),
+	('artCursors', u'Mouse pointer', u'Blue Marble\'s own mouse pointer, in a game.'),
+	('artTheme', u'Fonts and colours', u'The interface in another font, with light text and olive windows. A mod with an '
+		u'interface theme of its own keeps that one.'),
 )
 _ART_KEYS = tuple(p[0] for p in _ART_PARTS)
 

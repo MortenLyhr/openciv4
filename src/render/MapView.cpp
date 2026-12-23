@@ -6852,6 +6852,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		m->cityBars.clear();
 		if (!m->hasMap || !options.banners || debug.hideBillboards || !options.cities || options.cityScreen)
 			return;
+		const Overlay::MapFont mapFont(overlay);
 		// (on the globe the cities' bars only, as the original: no units' flags)
 		const bool onGlobe = m->renderer.globe();
 		const float* vp = m->renderer.viewProjection();

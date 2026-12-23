@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"runtime"
 	"strconv"
 	"strings"
@@ -30,6 +31,7 @@ type listed struct {
 	parts, ini                              []string
 	core                                    string // (its game core's mark and version: src/mods/ModMark.h)
 	art                                     bool   // pictures laid over any game (kind = art), not a mod
+	part                                    bool   // only a download of another's (kind = part), not offered by itself
 }
 
 var sum64 = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -45,7 +47,7 @@ func parseListed(line string) (listed, bool) {
 		}
 		return strings.Split(s, "\x1f")
 	}
-	e := listed{section: f[0], id: f[1], name: f[2], version: f[3], url: f[4], sha256: f[5], target: f[7], writes: f[8], parts: several(f[9]), ini: several(f[10]), core: f[11], art: f[12] == "art"}
+	e := listed{section: f[0], id: f[1], name: f[2], version: f[3], url: f[4], sha256: f[5], target: f[7], writes: f[8], parts: several(f[9]), ini: several(f[10]), core: f[11], art: f[12] == "art", part: f[12] == "part"}
 	e.strip, _ = strconv.Atoi(f[6])
 	if e.name == "" {
 		e.name = e.section
@@ -94,7 +96,9 @@ func (s *starter) sites(e listed) string {
 					site += "/" + p[1] + "/" + p[2]
 				}
 			}
-			out = append(out, site)
+			if !slices.Contains(out, site) {
+				out = append(out, site)
+			}
 		}
 	}
 	return strings.Join(out, ", ")
@@ -174,7 +178,7 @@ func (s *starter) workshop() (string, error) {
 
 func (s *starter) install(section string) string {
 	for _, e := range s.list {
-		if e.section == section {
+		if e.section == section && !e.part {
 			return s.installListed(e, "")
 		}
 	}
@@ -197,7 +201,7 @@ func (s *starter) installListed(e listed, zip string) string {
 		text = "Install " + e.label() + " from this file?\n\n" + clean(filepath.Base(zip)) + "\n\nIt is exactly the file on OpenCiv4's list."
 	}
 	if e.art {
-		text += "\n\nIt is pictures only, which any game can show: you turn its parts on in the game's options."
+		text += "\n\nIt changes only how the game looks: you turn its parts on in the game's options."
 	}
 	if e.writes != "" {
 		text += "\n\nThe mod may then save its settings in its own folder " + e.writes + "."
@@ -316,6 +320,9 @@ func (s *starter) installZip() string {
 	}
 	for _, e := range s.list {
 		if len(e.parts) == 0 && e.sha256 == sum {
+			if e.part {
+				return "no That is one part of " + e.name + ". Install " + e.name + " from the list: it brings them all."
+			}
 			return s.installListed(e, zip)
 		}
 	}

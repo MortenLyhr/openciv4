@@ -214,6 +214,8 @@ namespace oc4::host
 		std::string m_research; // the active player's research when the tech advisor was last told (empty: not up)
 		long long m_version = -1;
 		std::pair<int, int> m_laidOut{ -1, -1 }, m_seenSize{ -1, -1 }; // the size the screens were made for; the window's
+		std::filesystem::path m_themeFile; // the art pack's fonts and colours the screens were made with
+		bool themeChanged(); // since the last time asked; what was measured is then forgotten
 		std::string m_updateShown; // the newer release the menu was last drawn with (Updates.h)
 		std::chrono::steady_clock::time_point m_sizeChanged;
 		std::vector<Item> m_items;

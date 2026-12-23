@@ -10,8 +10,7 @@
 //   name = BUG Mod                 shown in the menu
 //   version = 4.4
 //   platform = any                 or windows-x64, macos-arm64, linux-x64
-//   url = https://...              https only (http too for kind = art, whose site may have nothing else: the
-//                                  checksum tells the right file, and nothing of it is run)
+//   url = https://...              https only
 //   sha256 = <64 hex digits>       empty: not installable from this build
 //   unpack = zip                   or combine: no download, the downloads of `parts` unpacked together
 //   parts = bug, bull              (combine) the ids whose downloads make this one, in that order
@@ -21,6 +20,7 @@
 //   modini = NoCustomAssets = 1    a line for "<target>/<target>.ini" ([CONFIG])
 //   core = <16 hex digits> 1.2  the mark of its game core's sources and a version to show (ModMark.h), for a
 //                              download that has no Assets/CvGameCoreDLL.mark of its own
+//   kind = part                    only a download another entry's `parts` names: not offered by itself
 //   kind = art                     pictures and models laid over the game and any mod (AssetResolver::
 //                                  addArtPack), in a folder CustomAssets; not a mod to be loaded
 //   home = https://...             where it comes from, for the player
@@ -38,7 +38,7 @@ namespace oc4::mods
 		std::string section, id, name, version, platform = "any", url, sha256, unpack = "zip", target, writes, core, home, licence;
 		std::vector<std::string> parts, modIni;
 		int strip = 0;
-		bool art = false;
+		bool art = false, part = false;
 	};
 
 	// The entries of a manifest; throws std::runtime_error naming the line of a mistake.

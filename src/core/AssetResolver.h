@@ -52,8 +52,10 @@ namespace oc4
 		size_t layerCount() const { return m_layers.size(); }
 
 		// An art pack (Blue Marble): pictures and models that stand in for those of the same name in
-		// every layer, a part at a time, on or off while the game runs. Only pictures and models under
-		// Art/ are taken from it, so nothing of it can change a rule. folder: the one Art/ is in.
+		// every layer, a part at a time, on or off while the game runs. Taken from its CustomAssets folder are
+		// only pictures and models under Art/ and cursors under res/Cursors/, and beside that folder
+		// only the interface theme's fonts and colours (kArtTheme): nothing of it can change a rule.
+		// folder: the one CustomAssets is in.
 		void addArtPack(const std::filesystem::path& folder, std::vector<ArtPart> parts);
 		// The parts it has files of (all off at first), as bits in the order given.
 		uint32_t artPartsThere() const;
@@ -61,6 +63,9 @@ namespace oc4
 		// Turns on these and no others; the assets (keys) that are other files from now on.
 		std::vector<std::string> setArtParts(uint32_t parts) const;
 		const std::vector<ArtPart>& artPackParts() const;
+		// The pack's own Civ4Theme_Common.thm, while its part is on; else empty.
+		static constexpr std::string_view kArtTheme = "resource/themes/civ4/civ4theme_common.thm";
+		std::filesystem::path artTheme() const;
 		// The layers' Assets folders, highest first (what sits beside them, as Resource, is the layer's too).
 		std::vector<std::filesystem::path> layerRoots() const
 		{
