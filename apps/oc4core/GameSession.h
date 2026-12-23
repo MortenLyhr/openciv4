@@ -107,7 +107,8 @@ namespace oc4::host
 
 	private:
 		void resetGame();
-		void setupScenarioInitCore(const NewGameSettings& s);
+		bool setupScenarioInitCore(const NewGameSettings& s);
+		void setupPlayers(const NewGameSettings& s);
 		void setupInitCore(const NewGameSettings& settings);
 		void activateFirstTurn();
 		void readInitCore(const SaveFile& save);
