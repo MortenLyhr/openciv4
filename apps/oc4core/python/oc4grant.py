@@ -3,7 +3,9 @@
 ## There a mod's folder is read only. When one of its scripts is refused as it opens a file to write,
 ## the player is asked, by the program that started the game, whether the mod may write in that folder.
 ## The script gets its error as ever: the folder is open when the game is started again, which is done
-## at once when nothing has been played yet.
+## at once when nothing has been played yet. It gets that error once for each file: BUG tries its settings
+## again at every event of the game, with a message on the screen each time. What it writes after that goes
+## nowhere.
 
 import __builtin__
 import errno
@@ -11,12 +13,27 @@ import os
 
 _open = __builtin__.open
 _asked = {}
+_told = {}
+
+
+def _closed(name, mode, error):
+	return (isinstance(name, basestring) and [c for c in mode if c in 'wa+']
+		and getattr(error, 'errno', None) in (errno.EACCES, errno.EPERM, errno.EROFS))
+
+
+# Whether the script was told already that this file cannot be written. (not one it also wants to read)
+def _again(name, mode):
+	if '+' in mode:
+		return False
+	name = os.path.abspath(name)
+	if name in _told:
+		return True
+	_told[name] = True
+	return False
 
 
 def _refused(name, mode, error):
-	if not isinstance(name, basestring) or not [c for c in mode if c in 'wa+']:
-		return
-	if getattr(error, 'errno', None) not in (errno.EACCES, errno.EPERM, errno.EROFS):
+	if not _closed(name, mode, error):
 		return
 	folder = os.path.realpath(os.path.dirname(os.path.abspath(name)))
 	if folder in _asked:
@@ -34,9 +51,11 @@ def open(name, mode='r', buffering=-1):
 	except IOError, e:
 		try:
 			_refused(name, mode, e)
+			if _closed(name, mode, e) and _again(name, mode):
+				return _open(os.devnull, mode, buffering)
 		except Exception:
 			pass
-		raise
+		raise e
 
 
 def install():
