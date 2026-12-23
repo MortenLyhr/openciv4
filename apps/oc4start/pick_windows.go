@@ -40,7 +40,11 @@ func pickZip() string {
 	ask.title, _ = syscall.UTF16PtrFromString("Choose a mod's zip file")
 	const fileMustExist, pathMustExist, explorer, noChangeDir, hideReadOnly = 0x1000, 0x800, 0x80000, 8, 4
 	ask.flags = fileMustExist | pathMustExist | explorer | noChangeDir | hideReadOnly
-	if ok, _, _ := openFileName.Call(uintptr(unsafe.Pointer(&ask))); ok == 0 {
+	if above(func(owner uintptr) uintptr {
+		ask.owner = owner
+		ok, _, _ := openFileName.Call(uintptr(unsafe.Pointer(&ask)))
+		return ok
+	}) == 0 {
 		return ""
 	}
 	return syscall.UTF16ToString(name)
@@ -73,7 +77,11 @@ func pickFolder() string {
 	ask.title, _ = syscall.UTF16PtrFromString("Choose the folder of Civilization IV: Beyond the Sword")
 	const onlyFolders, newLook, noNewFolder = 1, 0x40, 0x200
 	ask.flags = onlyFolders | newLook | noNewFolder
-	list, _, _ := browseForFolder.Call(uintptr(unsafe.Pointer(&ask)))
+	list := above(func(owner uintptr) uintptr {
+		ask.owner = owner
+		l, _, _ := browseForFolder.Call(uintptr(unsafe.Pointer(&ask)))
+		return l
+	})
 	if list == 0 {
 		return ""
 	}
