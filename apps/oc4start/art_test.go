@@ -64,6 +64,44 @@ func TestArtPack(t *testing.T) {
 	}
 }
 
+// An art pack of several downloads: one entry in the menu, all of them in one folder.
+func TestArtPackOfParts(t *testing.T) {
+	s, top := set(t)
+	s.mod = ""
+	serve := filepath.Join(top, "serve")
+	os.Mkdir(serve, 0o755)
+	site := httptest.NewTLSServer(http.FileServer(http.Dir(serve)))
+	defer site.Close()
+	was := web.Transport
+	web.Transport = site.Client().Transport
+	defer func() { web.Transport = was }()
+	one := makeZip(t, filepath.Join(serve, "one.zip"), "CustomAssets/Art/a.dds", "x")
+	two := makeZip(t, filepath.Join(serve, "two.zip"), "Resource/b.thm", "x")
+	s.list = []listed{
+		{section: "One", id: "one", name: "Art", version: "1", url: site.URL + "/one.zip", sha256: one, target: "Art", part: true},
+		{section: "Two", id: "two", name: "Art", version: "1", url: site.URL + "/two.zip", sha256: two, target: "Art", part: true},
+		{section: "Art 1", id: "art", name: "Art", version: "1", parts: []string{"one", "two"}, target: "Art", art: true},
+	}
+	if page := s.modsPage(); strings.Contains(page, "\x1fOne\x1f") || !strings.Contains(page, "i\x1fArt 1\x1fArt 1\x1f127.0.0.1\x1fready") {
+		t.Errorf("%q", page)
+	}
+	if answer := s.install("One"); !strings.HasPrefix(answer, "no ") {
+		t.Error("a part by itself:", answer)
+	}
+	if answer := s.install("Art 1"); !strings.HasPrefix(answer, "yes ") {
+		t.Error(answer)
+	}
+	folder := s.artPack()
+	for _, f := range []string{"CustomAssets/Art/a.dds", "Resource/b.thm"} {
+		if _, err := os.Lstat(filepath.Join(folder, f)); folder == "" || err != nil {
+			t.Error(f, "is not there")
+		}
+	}
+	if page := s.modsPage(); !strings.Contains(page, "\x1finstalled") {
+		t.Errorf("%q", page)
+	}
+}
+
 func TestParseListed(t *testing.T) {
 	line := func(url, kind string) string {
 		return strings.Join([]string{"A", "a", "", "1", url, strings.Repeat("0", 64), "0", "A", "", "", "", "", kind}, "\t")

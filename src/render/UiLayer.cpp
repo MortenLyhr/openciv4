@@ -95,87 +95,92 @@ namespace oc4::render
 		}
 	}
 
+	void UiLayer::readTheme()
+	{
+		if (!m_theme.loaded())
+			return;
+		m_fontsRead = true;
+		for (int i = 0; i < 5; ++i)
+			m_sizes[size_t(i)] = m_theme.font(i).size;
+		m_tooltip = m_theme.skin("GFC_Control_StandardToolTip_Style", "GFC_CtrlTheme_Bitmap_Control_ToolTip_Skin_Inner_Default");
+		m_listBorder = m_theme.skin("", "SF_CtrlTheme_Civ4_Control_MultiList_ItemBorder_Skin");
+		m_listThinBorder = m_theme.skin("", "SF_CtrlTheme_Civ4_Control_MultiList_ItemThinBorder_Skin");
+		m_listBorderGlow = m_theme.skin("", "SF_CtrlTheme_Civ4_Control_MultiList_ItemBorderGlow_Skin");
+		m_listFill = m_theme.skin("", "SF_CtrlTheme_Civ4_Control_MultiList_ItemFill_Skin");
+		m_listFillGlow = m_theme.skin("", "SF_CtrlTheme_Civ4_Control_MultiList_ItemFillGlow_Skin");
+		// (a tree's boxes before its groups: Civ4Theme_Tree.thm, tree_icons.tga)
+		m_treeBox[0] = m_theme.skin("GFC_Control_StandardTreeTable_Style", "GFC_CtrlTheme_Bitmap_Control_Tree_Skin_Indent_ClosedBox_Default");
+		m_treeBox[1] = m_theme.skin("GFC_Control_StandardTreeTable_Style", "GFC_CtrlTheme_Bitmap_Control_Tree_Skin_Indent_OpenBox_Default");
+		const auto tinted = [&](const Theme::Skin& skin, Color c) {
+			Theme::Skin out = skin;
+			for (Theme::Layer& l : out)
+				l.image = m_theme.modulate(l.image, c);
+			return out;
+		};
+		// (pressed: the fill in a blue half over it; pulsing: a little blue inside, the ring from a
+		// deep to a light blue, a blue halo round it; Wine's colours)
+		m_listPress = tinted(m_listFill, { 0.27f, 0.26f, 0.77f });
+		// (disabled: everything inside the ring and the ring itself half way to black, as Wine draws
+		// a worker's farm and railroad it cannot build; not the theme's ItemDisable, a white wash)
+		m_listDisable = tinted(m_listFill, { 0, 0, 0 });
+		m_pulseInside = tinted(m_listFill, { 0, 0.35f, 1 });
+		m_pulseDeep = tinted(m_listBorder, { 0.13f, 0.45f, 1 });
+		m_pulseLight = tinted(m_listBorder, { 0.01f, 0.59f, 1 });
+		m_pulseHalo = m_listBorderGlow;
+		for (Theme::Layer& l : m_pulseHalo)
+			l.image = m_theme.glow(l.image, { 0, 0.31f, 1 });
+		if (const Theme::Panel* p = m_theme.panel("PANEL_STYLE_HUD_HELP"))
+			m_hudHelp = p->inner;
+		m_combo.read(m_theme);
+		m_edit.read(m_theme);
+		// The scroll bars: the standard one (GFC_Control_StandardScroll_Style) and the pull down
+		// list's (the combo box's), each with its arrows, shaft and grip.
+		constexpr std::string_view bs = "GFC_CtrlTheme_Bitmap_Control_Button_Skin_";
+		const auto barSkin = [&](std::string_view style, std::string_view state) { return m_theme.skin(style, std::string(bs) + std::string(state)); };
+		constexpr std::array<std::string_view, 3> states{ "Default", "Rollover", "Press" };
+		for (size_t look = 0; look < 4; ++look)
+		{
+			BarLook& b = m_bar[look];
+			const std::string prefix = look == 0 ? "SF_CtrlTheme_Civ4_Control_Scroll_" : look == 1 ? "SF_CtrlTheme_Civ4_Control_ComboBox_Standard_Scroll_" :
+				look == 2 ? "SF_CtrlTheme_Civ4_Control_AltTable_Standard_Scroll_" : "SF_CtrlTheme_Civ4_Control_Table_Standard_Scroll_";
+			const std::string scroll = look == 0 ? "GFC_Control_StandardScroll_Style" : prefix + "Style";
+			for (size_t d = 0; d < 2; ++d)
+			{
+				const std::string shaft = std::string("GFC_CtrlTheme_Bitmap_Control_Scroll_Skin_") + (d == 0 ? "VShaft_" : "HShaft_");
+				b.shaft[d] = { m_theme.skin(scroll, shaft + "Default"), m_theme.skin(scroll, shaft + "Press") };
+				const std::string grip = look == 3 ? std::string("SF_CtrlTheme_Civ4_Control_Table_Standard_scroll_table_") + (d == 0 ? "vGrip" : "hGrip") + "_Style" :
+					prefix + (d == 0 ? "VGrip" : "HGrip") + (look == 0 ? "Button_Style" : "_Style");
+				for (size_t k = 0; k < 3; ++k)
+					b.grip[d][k] = barSkin(grip, states[k]);
+			}
+			constexpr std::array<std::string_view, 4> arrows{ "UpButton", "DownButton", "LeftButton", "RightButton" };
+			for (size_t a = 0; a < 4; ++a)
+				for (size_t k = 0; k < 3; ++k)
+					b.arrow[a][k] = barSkin(prefix + std::string(arrows[a]) + "_Style", states[k]);
+		}
+		constexpr std::string_view slider = "GFC_Control_StandardSlider_Style";
+		for (size_t d = 0; d < 2; ++d)
+		{
+			const std::string track = std::string("GFC_CtrlTheme_Bitmap_Control_Slider_Skin_") + (d == 0 ? "VTrack" : "HTrack");
+			m_sliderTrack[d] = { m_theme.skin(slider, track + "_Inner_Default"), m_theme.skin(slider, track + "_Inner_Disable") };
+			m_sliderFill[d] = { m_theme.skin(slider, track + "_Fill_Default"), m_theme.skin(slider, track + "_Fill_Disable") };
+			const std::string_view grip = d == 0 ? "SF_CtrlTheme_Civ4_Control_Slider_VGripButton_Normal_Style" : "SF_CtrlTheme_Civ4_Control_Slider_HGripButton_Normal_Style";
+			m_sliderGrip[d] = { m_theme.skin(grip, "GFC_CtrlTheme_Bitmap_Control_Button_Skin_Default"),
+				m_theme.skin(grip, "GFC_CtrlTheme_Bitmap_Control_Button_Skin_Rollover"), m_theme.skin(grip, "GFC_CtrlTheme_Bitmap_Control_Button_Skin_Press"),
+				m_theme.skin(grip, "GFC_CtrlTheme_Bitmap_Control_Button_Skin_Disable") };
+			// (each one's last layer is the keyboard focus's light, SF_CtrlTheme_Civ4_Control_Color_Focus:
+			// in Wine on the one slider that has it, the others without)
+			for (size_t g = 0; g < 3; ++g)
+				if (m_sliderGrip[d][g].size() > 1)
+					m_sliderGrip[d][g].pop_back();
+		}
+	}
+
 	void UiLayer::set(std::vector<MapWindow::UiItem> items)
 	{
 		m_items = std::move(items);
-		if (!m_fontsRead && m_theme.loaded())
-		{
-			m_fontsRead = true;
-			for (int i = 0; i < 5; ++i)
-				m_sizes[size_t(i)] = m_theme.font(i).size;
-			m_tooltip = m_theme.skin("GFC_Control_StandardToolTip_Style", "GFC_CtrlTheme_Bitmap_Control_ToolTip_Skin_Inner_Default");
-			m_listBorder = m_theme.skin("", "SF_CtrlTheme_Civ4_Control_MultiList_ItemBorder_Skin");
-			m_listThinBorder = m_theme.skin("", "SF_CtrlTheme_Civ4_Control_MultiList_ItemThinBorder_Skin");
-			m_listBorderGlow = m_theme.skin("", "SF_CtrlTheme_Civ4_Control_MultiList_ItemBorderGlow_Skin");
-			m_listFill = m_theme.skin("", "SF_CtrlTheme_Civ4_Control_MultiList_ItemFill_Skin");
-			m_listFillGlow = m_theme.skin("", "SF_CtrlTheme_Civ4_Control_MultiList_ItemFillGlow_Skin");
-			// (a tree's boxes before its groups: Civ4Theme_Tree.thm, tree_icons.tga)
-			m_treeBox[0] = m_theme.skin("GFC_Control_StandardTreeTable_Style", "GFC_CtrlTheme_Bitmap_Control_Tree_Skin_Indent_ClosedBox_Default");
-			m_treeBox[1] = m_theme.skin("GFC_Control_StandardTreeTable_Style", "GFC_CtrlTheme_Bitmap_Control_Tree_Skin_Indent_OpenBox_Default");
-			const auto tinted = [&](const Theme::Skin& skin, Color c) {
-				Theme::Skin out = skin;
-				for (Theme::Layer& l : out)
-					l.image = m_theme.modulate(l.image, c);
-				return out;
-			};
-			// (pressed: the fill in a blue half over it; pulsing: a little blue inside, the ring from a
-			// deep to a light blue, a blue halo round it; Wine's colours)
-			m_listPress = tinted(m_listFill, { 0.27f, 0.26f, 0.77f });
-			// (disabled: everything inside the ring and the ring itself half way to black, as Wine draws
-			// a worker's farm and railroad it cannot build; not the theme's ItemDisable, a white wash)
-			m_listDisable = tinted(m_listFill, { 0, 0, 0 });
-			m_pulseInside = tinted(m_listFill, { 0, 0.35f, 1 });
-			m_pulseDeep = tinted(m_listBorder, { 0.13f, 0.45f, 1 });
-			m_pulseLight = tinted(m_listBorder, { 0.01f, 0.59f, 1 });
-			m_pulseHalo = m_listBorderGlow;
-			for (Theme::Layer& l : m_pulseHalo)
-				l.image = m_theme.glow(l.image, { 0, 0.31f, 1 });
-			if (const Theme::Panel* p = m_theme.panel("PANEL_STYLE_HUD_HELP"))
-				m_hudHelp = p->inner;
-			m_combo.read(m_theme);
-			m_edit.read(m_theme);
-			// The scroll bars: the standard one (GFC_Control_StandardScroll_Style) and the pull down
-			// list's (the combo box's), each with its arrows, shaft and grip.
-			constexpr std::string_view bs = "GFC_CtrlTheme_Bitmap_Control_Button_Skin_";
-			const auto barSkin = [&](std::string_view style, std::string_view state) { return m_theme.skin(style, std::string(bs) + std::string(state)); };
-			constexpr std::array<std::string_view, 3> states{ "Default", "Rollover", "Press" };
-			for (size_t look = 0; look < 4; ++look)
-			{
-				BarLook& b = m_bar[look];
-				const std::string prefix = look == 0 ? "SF_CtrlTheme_Civ4_Control_Scroll_" : look == 1 ? "SF_CtrlTheme_Civ4_Control_ComboBox_Standard_Scroll_" :
-					look == 2 ? "SF_CtrlTheme_Civ4_Control_AltTable_Standard_Scroll_" : "SF_CtrlTheme_Civ4_Control_Table_Standard_Scroll_";
-				const std::string scroll = look == 0 ? "GFC_Control_StandardScroll_Style" : prefix + "Style";
-				for (size_t d = 0; d < 2; ++d)
-				{
-					const std::string shaft = std::string("GFC_CtrlTheme_Bitmap_Control_Scroll_Skin_") + (d == 0 ? "VShaft_" : "HShaft_");
-					b.shaft[d] = { m_theme.skin(scroll, shaft + "Default"), m_theme.skin(scroll, shaft + "Press") };
-					const std::string grip = look == 3 ? std::string("SF_CtrlTheme_Civ4_Control_Table_Standard_scroll_table_") + (d == 0 ? "vGrip" : "hGrip") + "_Style" :
-						prefix + (d == 0 ? "VGrip" : "HGrip") + (look == 0 ? "Button_Style" : "_Style");
-					for (size_t k = 0; k < 3; ++k)
-						b.grip[d][k] = barSkin(grip, states[k]);
-				}
-				constexpr std::array<std::string_view, 4> arrows{ "UpButton", "DownButton", "LeftButton", "RightButton" };
-				for (size_t a = 0; a < 4; ++a)
-					for (size_t k = 0; k < 3; ++k)
-						b.arrow[a][k] = barSkin(prefix + std::string(arrows[a]) + "_Style", states[k]);
-			}
-			constexpr std::string_view slider = "GFC_Control_StandardSlider_Style";
-			for (size_t d = 0; d < 2; ++d)
-			{
-				const std::string track = std::string("GFC_CtrlTheme_Bitmap_Control_Slider_Skin_") + (d == 0 ? "VTrack" : "HTrack");
-				m_sliderTrack[d] = { m_theme.skin(slider, track + "_Inner_Default"), m_theme.skin(slider, track + "_Inner_Disable") };
-				m_sliderFill[d] = { m_theme.skin(slider, track + "_Fill_Default"), m_theme.skin(slider, track + "_Fill_Disable") };
-				const std::string_view grip = d == 0 ? "SF_CtrlTheme_Civ4_Control_Slider_VGripButton_Normal_Style" : "SF_CtrlTheme_Civ4_Control_Slider_HGripButton_Normal_Style";
-				m_sliderGrip[d] = { m_theme.skin(grip, "GFC_CtrlTheme_Bitmap_Control_Button_Skin_Default"),
-					m_theme.skin(grip, "GFC_CtrlTheme_Bitmap_Control_Button_Skin_Rollover"), m_theme.skin(grip, "GFC_CtrlTheme_Bitmap_Control_Button_Skin_Press"),
-					m_theme.skin(grip, "GFC_CtrlTheme_Bitmap_Control_Button_Skin_Disable") };
-				// (each one's last layer is the keyboard focus's light, SF_CtrlTheme_Civ4_Control_Color_Focus:
-				// in Wine on the one slider that has it, the others without)
-				for (size_t g = 0; g < 3; ++g)
-					if (m_sliderGrip[d][g].size() > 1)
-						m_sliderGrip[d][g].pop_back();
-			}
-		}
+		if (!m_fontsRead)
+			readTheme();
 		// (the screens are made again whenever something on them changes, often between a press
 		// and its release: the item pressed is the same one in the new list, and what is under the
 		// mouse is looked for again)

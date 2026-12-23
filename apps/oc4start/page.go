@@ -78,6 +78,9 @@ func (s *starter) modsPage() string {
 		parts = append(parts, join(append(fields, may...)))
 	}
 	for _, e := range s.list {
+		if e.part {
+			continue
+		}
 		if e.art { // (no mod to be loaded, so not among those above)
 			if how, r := look(filepath.Join(real(filepath.Join(s.own(), "Mods")), e.target)); r.Listed {
 				state[strings.ToLower(e.target)] = how + " " + r.Zips

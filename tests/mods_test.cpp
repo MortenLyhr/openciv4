@@ -97,6 +97,8 @@ target = Base Mod
 	{
 		const auto art = parseManifest("[a]\nid = a\nurl = https://x/a.zip\ntarget = A\nkind = art\n");
 		check(art.size() == 1 && art[0].art, "pictures alone");
+		const auto part = parseManifest("[a]\nid = a\nurl = https://x/a.zip\ntarget = A\nkind = part\n");
+		check(part[0].part && !part[0].art, "a part of another");
 		check(throws([] { parseManifest("[a]\nid = a\nurl = ftp://x/a.zip\ntarget = A\nkind = art\n"); }), "... and by nothing else");
 		check(throws([] { parseManifest("[a]\nid = a\nurl = https://x/a.zip\ntarget = A\nkind = core\n"); }), "an unknown kind refused");
 	}
@@ -196,6 +198,10 @@ target = Base Mod
 				bulls += e.id == "bull";
 			check(bulls == 3, "mods.ini has BULL for three systems");
 			const auto both = std::find_if(all.begin(), all.end(), [](const ModEntry& e) { return e.id == "bug-bull"; });
+			const auto marble = std::find_if(all.begin(), all.end(), [](const ModEntry& e) { return e.id == "blue-marble"; });
+			check(marble != all.end() && marble->art && marble->parts.size() == 4, "mods.ini has Blue Marble, of four downloads");
+			for (const std::string& id : marble != all.end() ? marble->parts : std::vector<std::string>{})
+				check(std::count_if(all.begin(), all.end(), [&](const ModEntry& e) { return e.id == id && e.part && e.sha256.size() == 64 && e.target == marble->target; }) == 1, "each of them on the list, as a part");
 			check(both != all.end() && both->target == "BUG + BULL" && both->parts == std::vector<std::string>{ "bug", "bull" }, "mods.ini has BUG + BULL");
 		}
 		catch (const std::exception& e)

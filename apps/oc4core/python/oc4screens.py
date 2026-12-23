@@ -1687,6 +1687,14 @@ _heights = {}    # (text, width, font) -> how high it is
 _tableRows = {}  # a table style -> (least row height, room above, room below a cell's content, header height, its border's room: left, top, right, bottom), the theme's
 
 
+def themeChanged():
+	"""The interface's theme is another one now (Blue Marble's fonts and colours): what was measured with
+	the one before is measured again."""
+	for measured in (_heights, _widths, _tableRows, _layouts):
+		measured.clear()
+	_changed()
+
+
 def _tableRow(style):
 	row = _tableRows.get(style)
 	if row is None:

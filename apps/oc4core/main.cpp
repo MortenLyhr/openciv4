@@ -1180,6 +1180,7 @@ namespace
 		std::vector<render::MapWindow::PlotMarks::Mark> globeMarks;
 		uint64_t greatWallShown = 0; // the Great Wall the capture has (engine.greatWallVersion)
 		int shownCursor = -2; // the game's cursor the window has
+		uint32_t cursorArt = 0; // (the art pack's parts it was looked up with)
 		window.setActionHelp([&](int i) { return i >= 0 && size_t(i) < actionIds.size() ? capture.widgetHelp(WIDGET_ACTION, actionIds[size_t(i)], -1) : std::string(); });
 		const auto held = render::keyHeld;
 		const bool log = std::getenv("OC4_PLAY_LOG") != nullptr;
@@ -2271,9 +2272,9 @@ namespace
 				if (const InterfaceModeTypes mode = ui.getInterfaceMode(); mode != INTERFACEMODE_SELECTION && mode != NO_INTERFACEMODE)
 					if (const int c = GC.getInterfaceModeInfo(mode).getCursorIndex(); c >= 0 && c < GC.getNumCursorInfos())
 						cursor = c;
-				if (cursor != shownCursor)
+				if (const uint32_t art = utility.assets().artParts(); cursor != shownCursor || art != cursorArt)
 				{
-					shownCursor = cursor;
+					shownCursor = cursor, cursorArt = art;
 					fs::path file;
 					if (cursor >= 0 && cursor < GC.getNumCursorInfos())
 						if (const char* path = GC.getCursorInfo(CursorTypes(cursor)).getPath(); path && *path)
@@ -3269,7 +3270,7 @@ namespace
 
 	// The mods of the list for this system, a line each for the starter, which installs them (--where;
 	// apps/oc4start/install.go reads it): section, id, name, version, url, sha256, strip, target, writes,
-	// parts and the lines of its ini (these apart by 0x1f), its core's mark, its kind (art, or none).
+	// parts and the lines of its ini (these apart by 0x1f), its core's mark, its kind (art, part, or none).
 	void printListedMods()
 	{
 		const auto together = [](const std::vector<std::string>& list) {
@@ -3280,7 +3281,7 @@ namespace
 		};
 		for (const mods::ModEntry& e : mods::forThisPlatform(modList()))
 			std::printf("listed\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\n", e.section.c_str(), e.id.c_str(), e.name.c_str(), e.version.c_str(),
-				e.url.c_str(), e.sha256.c_str(), e.strip, e.target.c_str(), e.writes.c_str(), together(e.parts).c_str(), together(e.modIni).c_str(), e.core.c_str(), e.art ? "art" : "");
+				e.url.c_str(), e.sha256.c_str(), e.strip, e.target.c_str(), e.writes.c_str(), together(e.parts).c_str(), together(e.modIni).c_str(), e.core.c_str(), e.art ? "art" : e.part ? "part" : "");
 	}
 
 	struct KnownMod;
@@ -4109,7 +4110,7 @@ int wmain(int argc, wchar_t** argv)
 		AssetResolver laidOut = AssetResolver::forInstall(opt.civ4Root, modDir ? std::optional(*modDir / "Assets") : std::nullopt);
 		// (an art pack over all of it, all its parts off until the options turn them on)
 		if (!opt.art.empty())
-			laidOut.addArtPack(opt.art / "CustomAssets", host::blueMarbleParts());
+			laidOut.addArtPack(opt.art, host::blueMarbleParts());
 		const AssetResolver assets = std::move(laidOut);
 
 		// The original engine's surroundings: it runs in the Beyond the Sword folder, where

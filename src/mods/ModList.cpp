@@ -98,9 +98,9 @@ namespace oc4::mods
 			else if (key == "core") e.core = value;
 			else if (key == "kind")
 			{
-				if (value != "art")
+				if (value != "art" && value != "part")
 					fail("unknown kind " + value);
-				e.art = true;
+				(value == "art" ? e.art : e.part) = true;
 			}
 			else if (key == "home") e.home = value;
 			else if (key == "licence" || key == "license") e.licence = value;

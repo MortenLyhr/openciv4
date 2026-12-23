@@ -119,7 +119,7 @@ func TestInstall(t *testing.T) {
 	// Again, over one that was played with: its settings stay, its other files do not.
 	os.WriteFile(filepath.Join(mods, "One", "UserSettings", "o.ini"), []byte("mine"), 0o644)
 	os.WriteFile(filepath.Join(mods, "One", "Assets", "evil.py"), []byte("x"), 0o644)
-	if page := s.modsPage(); !strings.Contains(page, "m\x1fMods\\One\\\x1fchanged\x1f1\x1f\x1f1\x1f127.0.0.1") || !strings.Contains(page, "i\x1fOne 1\x1fOne 1\x1f127.0.0.1\x1fready") || !strings.Contains(page, "i\x1fBoth\x1fBoth 1 + 1\x1f127.0.0.1, 127.0.0.1\x1finstalled") {
+	if page := s.modsPage(); !strings.Contains(page, "m\x1fMods\\One\\\x1fchanged\x1f1\x1f\x1f1\x1f127.0.0.1") || !strings.Contains(page, "i\x1fOne 1\x1fOne 1\x1f127.0.0.1\x1fready") || !strings.Contains(page, "i\x1fBoth\x1fBoth 1 + 1\x1f127.0.0.1\x1finstalled") {
 		t.Errorf("%q", page)
 	}
 	got("install\tOne 1", "yes ")
@@ -143,7 +143,7 @@ func TestInstall(t *testing.T) {
 	}
 	// Another zip of one part under the same version: the two together are there to be updated.
 	s.list[1].sha256 = strings.Repeat("0", 64)
-	if page := s.modsPage(); !strings.Contains(page, "i\x1fBoth\x1fBoth 1 + 1\x1f127.0.0.1, 127.0.0.1\x1fupdate") {
+	if page := s.modsPage(); !strings.Contains(page, "i\x1fBoth\x1fBoth 1 + 1\x1f127.0.0.1\x1fupdate") {
 		t.Errorf("%q", page)
 	}
 	s.list[1].sha256 = two
