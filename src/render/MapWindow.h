@@ -202,6 +202,7 @@ namespace oc4::render
 				bool checked = false;
 				float width = 0, height = 0; // a picture: the size it is asked at (0: its own)
 				bool centred = false;        // a button: its text centred on it
+				bool enabled = true;         // a button: whether it can be chosen (an event's choice the player cannot take cannot)
 				int spinStep = 0, spinMin = 0, spinMax = 0; // an edit box that is a spin box: its arrows' step, its bounds
 			};
 			uint64_t serial = 0; // another popup when it changes
