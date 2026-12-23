@@ -29,13 +29,14 @@ type listed struct {
 	target, writes                          string // (writes: the folder it saves its settings in)
 	parts, ini                              []string
 	core                                    string // (its game core's mark and version: src/mods/ModMark.h)
+	art                                     bool   // pictures laid over any game (kind = art), not a mod
 }
 
 var sum64 = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func parseListed(line string) (listed, bool) {
 	f := strings.Split(line, "\t")
-	if len(f) != 12 {
+	if len(f) != 13 {
 		return listed{}, false
 	}
 	several := func(s string) []string {
@@ -44,12 +45,18 @@ func parseListed(line string) (listed, bool) {
 		}
 		return strings.Split(s, "\x1f")
 	}
-	e := listed{section: f[0], id: f[1], name: f[2], version: f[3], url: f[4], sha256: f[5], target: f[7], writes: f[8], parts: several(f[9]), ini: several(f[10]), core: f[11]}
+	e := listed{section: f[0], id: f[1], name: f[2], version: f[3], url: f[4], sha256: f[5], target: f[7], writes: f[8], parts: several(f[9]), ini: several(f[10]), core: f[11], art: f[12] == "art"}
 	e.strip, _ = strconv.Atoi(f[6])
 	if e.name == "" {
 		e.name = e.section
 	}
-	return e, folderName(e.target) && (e.writes == "" || folderName(e.writes)) && (len(e.parts) > 0 || sum64.MatchString(e.sha256) && strings.HasPrefix(e.url, "https://"))
+	return e, folderName(e.target) && (e.writes == "" || folderName(e.writes)) && (len(e.parts) > 0 || sum64.MatchString(e.sha256) && mayFetch(e.url, e.art))
+}
+
+// Only by https; pictures also from a site that has only http: the checksum tells the right file, and nothing
+// of them is run.
+func mayFetch(from string, art bool) bool {
+	return strings.HasPrefix(from, "https://") || art && strings.HasPrefix(from, "http://")
 }
 
 func (e listed) label() string { return strings.TrimSpace(e.name + " " + e.version) }
@@ -117,16 +124,16 @@ const mostDownload = 2 << 30
 var web = &http.Client{
 	Timeout: 30 * time.Minute,
 	CheckRedirect: func(r *http.Request, via []*http.Request) error {
-		if r.URL.Scheme != "https" || len(via) > 10 {
+		if r.URL.Scheme != "https" && (r.URL.Scheme != "http" || via[0].URL.Scheme != "http") || len(via) > 10 {
 			return errors.New("the site sends elsewhere, and not by https")
 		}
 		return nil
 	},
 }
 
-func fetch(from, to, sum string) error {
+func fetch(from, to, sum string, art bool) error {
 	r, err := http.NewRequest("GET", from, nil)
-	if err != nil || r.URL.Scheme != "https" {
+	if err != nil || !mayFetch(from, art) {
 		return errors.New("not an https address")
 	}
 	r.Header.Set("User-Agent", "OpenCiv4")
@@ -195,6 +202,12 @@ func (s *starter) installListed(e listed, zip string) string {
 	if zip != "" {
 		text = "Install " + e.label() + " from this file?\n\n" + clean(filepath.Base(zip)) + "\n\nIt is exactly the file on OpenCiv4's list."
 	}
+	if e.art {
+		text += "\n\nIt is pictures only, which any game can show: you turn its parts on in the game's options."
+		if zip == "" && strings.HasPrefix(e.url, "http://") {
+			text += "\n\nThe site has no secure connection, so others on the way could see that you fetch it. They cannot change it unnoticed."
+		}
+	}
 	if e.writes != "" {
 		text += "\n\nThe mod may then save its settings in its own folder " + e.writes + "."
 	}
@@ -213,7 +226,7 @@ func (s *starter) installListed(e listed, zip string) string {
 		if zip == "" {
 			archive = filepath.Join(shop, strconv.Itoa(i)+".zip")
 			say("downloading %s", p.url)
-			if err := fetch(p.url, archive, p.sha256); err != nil {
+			if err := fetch(p.url, archive, p.sha256, p.art); err != nil {
 				return "no " + p.label() + ": " + clean(err.Error()) + "."
 			}
 		}
@@ -230,7 +243,7 @@ func (s *starter) installListed(e listed, zip string) string {
 			f.Close()
 		}
 	}
-	r := record{Name: e.name, Version: e.version, Zips: s.sums(e), From: from, Listed: true, Since: today(), May: map[string]bool{}}
+	r := record{Name: e.name, Version: e.version, Zips: s.sums(e), From: from, Listed: true, Art: e.art, Since: today(), May: map[string]bool{}}
 	if e.writes != "" {
 		if _, ok := grantableIn(files, filepath.Join(files, e.writes)); ok {
 			r.May[e.writes] = true
@@ -239,7 +252,28 @@ func (s *starter) installListed(e listed, zip string) string {
 	if err := s.putInPlace(files, target, r); err != nil {
 		return "no " + e.label() + ": " + clean(err.Error()) + "."
 	}
+	if e.art {
+		return "yes " + e.label() + " is installed. Close OpenCiv4 and start it again: the game's Options then have a tab for it."
+	}
 	return "yes " + e.label() + " is installed."
+}
+
+// The folder of the art pack of the list that is installed, with the files it was installed with, or "".
+func (s *starter) artPack() string {
+	for _, e := range s.list {
+		if !e.art {
+			continue
+		}
+		folder := filepath.Join(real(filepath.Join(s.own(), "Mods")), e.target)
+		if _, err := os.Lstat(folder); err != nil {
+			continue
+		}
+		if state, r := look(folder); state == modUnchanged && r.Listed && r.Art {
+			return folder
+		}
+		say("%s is not used: its files are not the ones that were installed", folder)
+	}
+	return ""
 }
 
 // The mark of a mod's game core beside it, for multiplayer (src/mods/ModMark.h), from the list: the zip had the
@@ -336,8 +370,12 @@ func (s *starter) installZip() string {
 
 // The unpacked files become the mod: looked through, with the settings of the one before, which is kept aside.
 func (s *starter) putInPlace(files, target string, r record) error {
-	if info, err := os.Lstat(filepath.Join(files, "Assets")); err != nil || !info.IsDir() {
-		return errors.New("it has no Assets folder")
+	inside := "Assets"
+	if r.Art {
+		inside = "CustomAssets"
+	}
+	if info, err := os.Lstat(filepath.Join(files, inside)); err != nil || !info.IsDir() {
+		return errors.New("it has no " + inside + " folder")
 	}
 	// (strict: nothing but files and folders came out of the box)
 	if _, err := fingerprint(files, nil, true); err != nil {

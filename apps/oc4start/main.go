@@ -141,7 +141,7 @@ func (s *starter) options(args []string) error {
 	s.release = where["release"]
 	say("%s", s.version())
 	// Given to the game at each start: it cannot look for them itself.
-	s.first = without(s.first, "--civ4", "--python-home")
+	s.first = without(s.first, "--civ4", "--python-home", "--art")
 	if len(s.first) == 0 {
 		s.first = s.plainStart()
 	}
@@ -395,6 +395,9 @@ func (s *starter) once(args []string, stop chan os.Signal) ([]string, int, error
 	full := append([]string{"--civ4", s.civ4}, args...)
 	if s.python != "" {
 		full = append(full, "--python-home", s.python)
+	}
+	if art := s.artPack(); art != "" { // (looked for at each start, never taken from a game)
+		full = append(full, "--art", art)
 	}
 	game, err := startGame(may, full, []*os.File{linkIn, linkOut, askIn, askOut})
 	if err != nil {
