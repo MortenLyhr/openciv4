@@ -1577,6 +1577,8 @@ namespace oc4::host
 		s.cameraTravelDistance = defineOr("CAMERA_MAX_TRAVEL_DISTANCE", 3000);
 		// (the pitches are negative there: below the horizon)
 		s.cameraLowerPitch = std::abs(GC.getDefineFLOAT("CAMERA_LOWER_PITCH")) > 0 ? std::abs(GC.getDefineFLOAT("CAMERA_LOWER_PITCH")) : 28;
+		s.wasVisible = defineOr("FOW_WAS_VISIBLE_COLOR", 0.43f);
+		s.minimapWasVisible = defineOr("FOW_MINIMAP_WAS_VISIBLE_COLOR", 0.43f);
 		s.cameraUpperPitch = std::abs(GC.getDefineFLOAT("CAMERA_UPPER_PITCH")) > 0 ? std::abs(GC.getDefineFLOAT("CAMERA_UPPER_PITCH")) : 90;
 		const int landscape = GC.getActiveLandscapeID();
 		if (landscape >= 0 && landscape < GC.getNumLandscapeInfos())

@@ -141,7 +141,7 @@ float fogAt(float2 xy)
 		k[i] = float2((a & 4) ? 1 : 0, (a & 8) ? 1 : 0);
 	}
 	const float2 v = lerp(lerp(k[0], k[1], w.x), lerp(k[2], k[3], w.x), w.y);
-	return v.x * lerp(0.55, 1, v.y);
+	return v.x * lerp(wasVisible, 1, v.y);
 }
 
 float2 uvXform(float4 rows[2], float2 uv) { float3 h = float3(uv, 1); return float2(dot(rows[0].xyz, h), dot(rows[1].xyz, h)); }
@@ -485,7 +485,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 			XMFLOAT4 globe;
 			XMFLOAT4 globeMap;
 			XMFLOAT3 unitLightDir;
-			float pad4;
+			float wasVisible;
 			XMFLOAT3 unitLightColor;
 			float pad5;
 			XMFLOAT3 unitAmbientLight;
@@ -1630,6 +1630,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		fc.ambientLight = { m_sun.ambient.x, m_sun.ambient.y, m_sun.ambient.z };
 		writeUnitLight(fc);
 		fc.eyePos = { eye.x, eye.y, eye.z };
+		fc.wasVisible = m_wasVisible;
 		// (none on the globe: its far side and limb are as bright as its middle, seen in Wine)
 		fc.fogDistance = globe() || !m_distanceFog ? 0 : camera.distance;
 		fc.globe = { m_globe[0], m_globe[1], m_globe[2], m_globe[3] };
