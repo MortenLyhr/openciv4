@@ -110,6 +110,37 @@ func TestGrant(t *testing.T) {
 	}
 }
 
+// The settings folder comes with the yes to the mod only where it is one, and not over a no.
+func TestSettingsFolder(t *testing.T) {
+	s, _ := set(t)
+	folder := filepath.Join(s.mod, settingsFolder)
+	may := func() map[string]bool { return records()[s.mod].May }
+	if !may()[settingsFolder] {
+		t.Error("not with the yes:", may())
+	}
+	if s.forbidFolder(modNameThere(s), settingsFolder) != "yes" || may()[settingsFolder] {
+		t.Error("not taken back:", may())
+	}
+	os.WriteFile(filepath.Join(s.mod, "Assets", "Python", "new.py"), []byte("x"), 0o644)
+	if s.asked = map[string]bool{}; !s.admit(s.mod) || may()[settingsFolder] {
+		t.Error("a changed mod got back what was taken:", may())
+	}
+	os.WriteFile(notesFile(), []byte("{}"), 0o600)
+	os.WriteFile(filepath.Join(folder, "run.py"), []byte("x"), 0o644)
+	if s.asked = map[string]bool{}; !s.admit(s.mod) || len(may()) != 0 {
+		t.Error("a folder with a script in it:", may())
+	}
+}
+
+func modNameThere(s *starter) string {
+	for _, m := range s.modsThere() {
+		if m.path == s.mod {
+			return clean(m.name)
+		}
+	}
+	return ""
+}
+
 func TestQuestions(t *testing.T) {
 	s, _ := set(t)
 	t.Setenv("OC4_START_ANSWER", "no")
@@ -225,6 +256,18 @@ func TestKept(t *testing.T) {
 			return -1
 		}
 		return len(may.granted)
+	}
+	// (the yes to the mod is one to its settings folder too: BUG saves there from its first game on)
+	if n := later("no"); !n.admit(s.mod) || n.questions != 0 || opened(n) != 1 {
+		t.Error("the settings folder is not open in the first game", n.questions)
+	}
+	// (a mod known from before that, with no answer about the folder yet: asked as it saves)
+	files, err := fingerprint(s.mod, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := keepRecord(s.mod, record{Name: "Good", Since: today(), Files: files}); err != nil {
+		t.Fatal(err)
 	}
 	// (a no is kept as well, and taken back on the Mods page alone)
 	if answer, _ := later("no").request("folder\t"+folder+"\t0", nil, nil); answer != "no" {

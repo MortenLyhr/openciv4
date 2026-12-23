@@ -38,6 +38,9 @@ const (
 
 const mostFolders = 3 // a mod may ask for
 
+// Where BUG, and the mods made with it, keep the player's settings (its BugPath.py, SETTINGS_FOLDER).
+const settingsFolder = "UserSettings"
+
 func notesFile() string {
 	if p := os.Getenv("OC4_START_NOTES"); p != "" {
 		return p
@@ -249,6 +252,15 @@ func (s *starter) admit(mod string) bool {
 	}
 	if hasCore(mod) {
 		text += "\n\nIt has a game core of its own, which is a program and not only scripts."
+	}
+	// (asked with the rest: BUG saves settings from its first game on, and a yes given while that is
+	// played opens the folder for the next one only)
+	if _, said := r.May[settingsFolder]; !said {
+		path := filepath.Join(mod, settingsFolder)
+		if f, ok := grantableIn(mod, path); ok && f == path {
+			r.May[settingsFolder] = true
+			text += "\n\nIt will save its settings in its own folder " + settingsFolder + ". You can stop that on the Mods page."
+		}
 	}
 	var err error
 	if r.Files, err = fingerprint(mod, r.May, false); err != nil {
