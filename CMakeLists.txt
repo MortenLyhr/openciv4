@@ -22,6 +22,7 @@ if(EMSCRIPTEN)
 	add_compile_options(-pthread -fwasm-exceptions)
 	add_link_options(-pthread -fwasm-exceptions)
 	add_compile_definitions(_XM_NO_INTRINSICS_)
+	set_property(GLOBAL PROPERTY TARGET_SUPPORTS_SHARED_LIBS FALSE) # (Emscripten would build SHARED ones with some versions of CMake)
 endif()
 
 # Whole-program optimisation: the game core spends much of a turn in small accessors
