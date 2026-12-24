@@ -527,6 +527,8 @@ add_test(NAME order_check COMMAND order_check_test)
 find_program(OC4_PYTHON27_EXE NAMES python2.7 python PATHS "${OC4_PYTHON27_DIR}" "${OC4_PYTHON27_DIR}/bin" NO_DEFAULT_PATH)
 if(OC4_PYTHON27_EXE)
 	add_test(NAME safe_pickle COMMAND "${OC4_PYTHON27_EXE}" "${PROJECT_SOURCE_DIR}/tests/safe_pickle_test.py" "${PROJECT_SOURCE_DIR}/apps/oc4core/python/oc4safe.py")
+	# Locked in, a mod's settings in its own folder.
+	add_test(NAME own_settings COMMAND "${OC4_PYTHON27_EXE}" "${PROJECT_SOURCE_DIR}/tests/own_settings_test.py" "${PROJECT_SOURCE_DIR}/apps/oc4core/python/oc4grant.py")
 endif()
 set_target_properties(order_check_test PROPERTIES FOLDER "tests")
 
