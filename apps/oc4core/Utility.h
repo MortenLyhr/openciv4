@@ -64,6 +64,13 @@ namespace oc4::host
 				onAutoSave(bInitial);
 		}
 		std::function<void(bool initial)> onAutoSave;
+		// A save a script names the file of (CyGame.saveGame: BUG's own saves).
+		void SaveGame(CvString& szFilename, SaveGameTypes) override
+		{
+			if (onScriptSave)
+				onScriptSave(szFilename);
+		}
+		std::function<void(const std::string& file)> onScriptSave;
 		// How it saves (AutoSaves.h; the options' OpenCiv4 tab).
 		SharedAutoSaveSettings autoSave;
 		// At most this many frames a second (the ini's SetMaxFrameRate; 0: as many as the display shows).
