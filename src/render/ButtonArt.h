@@ -10,6 +10,7 @@
 #include "core/AssetResolver.h"
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -42,7 +43,9 @@ namespace oc4::render
 		{
 			std::vector<int> codes;
 			int rows = 0;
+			bool operator==(const FontGroup&) const = default;
 		};
+		// (the font's icons asked for before are looked up again: there were none without it)
 		void setFontLayout(std::vector<FontGroup> groups);
 
 	private:
@@ -53,18 +56,26 @@ namespace oc4::render
 		};
 		const Picture* picture(const std::string& file);
 		// The game font's cell of the character: false without one.
-		bool fontGlyph(int code, Icon& icon);
-		const Picture* readFont();
+		bool fontGlyph(int code, Icon& icon, bool small);
+		// (sheet 0: GameFont.tga; 1: GameFont_75.tga)
+		const Picture* readFont(int sheet);
 
-		// The font's icon cells, by character: x0, y0, x1, y1 in its picture.
-		std::map<int, std::array<uint32_t, 4>> m_glyphs;
+		// The fonts' icon cells, by character: x0, y0, x1, y1 in its picture.
+		struct FontSheet
+		{
+			std::map<int, std::array<uint32_t, 4>> glyphs;
+			bool read = false;
+		};
+		std::array<FontSheet, 2> m_sheets;
 		std::vector<FontGroup> m_fontLayout;
-		bool m_glyphsRead = false;
 
 		const AssetResolver& m_assets;
 		std::map<std::string, Icon> m_icons;
 		std::map<std::tuple<std::string, uint32_t, uint32_t, bool>, Icon> m_flags;
 		std::map<std::string, Picture> m_pictures; // decoded DDS files (the atlases)
-		uint64_t m_next = 0;
+		// (one count for every cache: the map view keeps its own for the flags and the plot picker's
+		// bubbles, and the overlay keeps one picture per key, so two caches must never give the
+		// same key: a plot list button showed the bubble's mask instead of its unit)
+		static std::atomic<uint64_t> s_next;
 	};
 }

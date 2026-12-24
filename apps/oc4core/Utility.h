@@ -3,13 +3,18 @@
 // CvDLLUtilityIFaceBase: the engine services the game DLL calls through gDLL.
 
 #include "Audio.h"
+#include "AutoSaves.h"
 #include "Diplomacy.h"
 #include "FAStar.h"
+#include "GreatWall.h"
 #include "Interface.h"
 #include "PythonHost.h"
 #include "Text.h"
 #include "Xml.h"
 #include "generated/IFaceStubs.h"
+
+#include <mutex>
+#include <vector>
 
 #include "core/AssetResolver.h"
 #include "render/EdgeScroll.h"
@@ -59,13 +64,38 @@ namespace oc4::host
 				onAutoSave(bInitial);
 		}
 		std::function<void(bool initial)> onAutoSave;
+		// A save a script names the file of (CyGame.saveGame: BUG's own saves).
+		void SaveGame(CvString& szFilename, SaveGameTypes) override
+		{
+			if (onScriptSave)
+				onScriptSave(szFilename);
+		}
+		std::function<void(const std::string& file)> onScriptSave;
+		// How it saves (AutoSaves.h; the options' OpenCiv4 tab).
+		SharedAutoSaveSettings autoSave;
+		// At most this many frames a second (the ini's SetMaxFrameRate; 0: as many as the display shows).
+		std::atomic<int> maxFrameRate = 0;
+		// The game's replay, asked for by the replay screen at the game's end (the original's
+		// CvScreensInterface.showReplay calls CyGame::saveReplay): the game core's CvReplayInfo,
+		// in its own bytes (CvReplayInfo::write), as a file in this folder. The Hall of Fame reads
+		// them back (Utility::loadReplays).
+		void SaveReplay(PlayerTypes ePlayer) override;
+		std::filesystem::path replays;
 
 		// The map's display the game's controls switch (Ctrl+R, the unit icons, Ctrl+T): the
 		// window shows them so.
 		std::atomic<bool> resourceLayer = false, unitLayer = false, grid = false;
 		void toggleResourceLayer() override { resourceLayer = !resourceLayer; }
 		void setResourceLayer(bool bOn) override { resourceLayer = bOn; }
-		void toggleUnitLayer() override { unitLayer = !unitLayer; }
+		void toggleUnitLayer() override
+		{
+			unitLayer = !unitLayer;
+			globeOption = unitLayer ? unitOption.load() : 0;
+			++globeVersion;
+		}
+		// Which units the unit layer shows (GlobeLayerUnitOptionTypes), as last chosen: at first those of
+		// the enemies in one's own land, as the original has it (testgames/shots/pn50-feedback2/j3).
+		std::atomic<int> unitOption = SHOW_ENEMIES_IN_TERRITORY;
 
 		// The globe view (CONTROL_GLOBELAYER toggles it: the camera back over the whole map) and
 		// the globe's layer shown (CvGame::getGlobeLayers' index, -1 none) with its option: the
@@ -76,6 +106,8 @@ namespace oc4::host
 		std::atomic<uint64_t> globeVersion = 0;
 		void toggleGlobeview() override;
 		bool isGlobeviewUp() override { return globeUp; }
+		// (the camera went in or out past where the globe starts: the wheel's, or F11's glide)
+		void setGlobeviewUp(bool up);
 		// The camera's turn and tilt the game's controls and scripts set (Ctrl+Left/Right turn
 		// it 45 degrees, Alt+F looks straight down; CyCamera's Get/SetBaseTurn and BasePitch),
 		// in the original's degrees; cameraVersion changes with any of them.
@@ -91,6 +123,22 @@ namespace oc4::host
 		bool GetGridMode() override { return grid; }
 		void SetGridMode(bool bVal) override { grid = bVal; }
 
+		// The fog of war's stack (CvDLLEngineIFaceBase's PushFogOfWar, PopFogOfWar,
+		// setFogOfWarFromStack): CvGame::toggleDebugMode pushes FOGOFWARMODE_OFF when debug mode
+		// goes on and pops it when it goes off, then shows the mode on top. The game core never
+		// calls them otherwise. Under the stack, the game's own mode: as the active team sees
+		// the map (FOGOFWARMODE_NOVIS). fogMode is the mode shown; fogVersion changes with it.
+		std::atomic<int> fogMode = FOGOFWARMODE_NOVIS;
+		std::atomic<uint64_t> fogVersion = 0;
+		void PushFogOfWar(FogOfWarModeTypes eNewMode) override;
+		FogOfWarModeTypes PopFogOfWar() override;
+		void setFogOfWarFromStack() override;
+		void resetFogOfWar(); // a new game's: the stack empty, the mode shown again
+	private:
+		std::mutex m_fogMutex;
+		std::vector<FogOfWarModeTypes> m_fogStack;
+	public:
+
 		// The plots the game core and the scripts mark on the map, by layer: coloured
 		// (addColoredPlot: a circle on the plot, the recommended city sites, the city's worked
 		// plots) or bordered (fillAreaBorderPlot: the outline round a set of plots, a city's
@@ -103,6 +151,7 @@ namespace oc4::host
 			float r = 1, g = 1, b = 1, a = 1;
 			int layer = 0;
 			bool border = false, core = true;
+			int style = -1; // (coloured plots: PlotStyles, the picture of plottexture.dds drawn)
 		};
 		struct Sign
 		{
@@ -110,9 +159,9 @@ namespace oc4::host
 			std::wstring caption;
 			bool core = true;
 		};
-		void addColoredPlot(int plotX, int plotY, const NiColorA& color, PlotStyles, PlotLandscapeLayers layer) override
+		void addColoredPlot(int plotX, int plotY, const NiColorA& color, PlotStyles style, PlotLandscapeLayers layer) override
 		{
-			mark({ plotX, plotY, color.r, color.g, color.b, color.a, int(layer), false });
+			mark({ plotX, plotY, color.r, color.g, color.b, color.a, int(layer), false, true, int(style) });
 		}
 		void clearColoredPlots(PlotLandscapeLayers layer) override { clear(int(layer), false); }
 		void fillAreaBorderPlot(int plotX, int plotY, const NiColorA& color, AreaBorderLayers layer) override
@@ -131,8 +180,16 @@ namespace oc4::host
 		}
 		void mark(const PlotMark& m)
 		{
+			// (a plot marked again in its layer takes the new colour, as the original's: BUG's dot
+			// map erases a dot so, with a colour of alpha 0)
 			std::lock_guard lock(marksMutex);
-			marks.push_back(m);
+			const auto same = std::find_if(marks.begin(), marks.end(), [&m](const PlotMark& o) {
+				return o.x == m.x && o.y == m.y && o.layer == m.layer && o.border == m.border && o.core == m.core;
+			});
+			if (same != marks.end())
+				*same = m;
+			else
+				marks.push_back(m);
 			++marksVersion;
 		}
 		void clear(int layer, bool border)
@@ -163,10 +220,52 @@ namespace oc4::host
 			return std::exchange(effects, {});
 		}
 		std::vector<Effect> effects;
-		// The Great Wall built or lost somewhere: whoever draws the map looks again.
-		void AddGreatWall(CvCity*) override { ++greatWallVersion; }
-		void RemoveGreatWall(CvCity*) override { ++greatWallVersion; }
+		// The Great Wall (GreatWall.h): asked for by the game core, laid at the engine's next
+		// update (layGreatWalls: before the map is next captured), along the borders
+		// as they are then, and kept as laid. (A scenario sets its cities' buildings before
+		// their borders are drawn: the original's wall follows the borders it starts with.)
+		void AddGreatWall(CvCity* city) override;
+		void RemoveGreatWall(CvCity* city) override;
+		// The walls of a new game (none) or of a loaded one (fromWonders: saves don't keep
+		// OpenCiv4's wall, so it is laid again for a city with the wonder).
+		void resetGreatWalls(std::vector<GreatWall> walls, bool fromWonders);
+		// On the game's thread, while the game core stands still. wonderCities: the cities
+		// with the wonder, game core plots (asked only for a save without walls).
+		void layGreatWalls(const std::function<std::vector<std::pair<int, int>>()>& wonderCities = {});
+		std::vector<GreatWall> greatWalls() const
+		{
+			std::lock_guard lock(greatWallMutex);
+			return m_greatWalls;
+		}
 		std::atomic<uint64_t> greatWallVersion = 1;
+	private:
+		mutable std::mutex greatWallMutex;
+		std::vector<GreatWall> m_greatWalls;
+		std::vector<std::pair<std::array<int, 2>, bool>> m_greatWallAsked; // city plot, built (or lost)
+		bool m_greatWallFromWonders = false;
+	public:
+		// The game is over: its marks, signs, effects, globe and camera turn go; the layers the
+		// player chose (grid, resources, unit icons) stay.
+		void endGame()
+		{
+			{
+				std::lock_guard lock(marksMutex);
+				marks.clear();
+				signs.clear();
+				effects.clear();
+				++marksVersion;
+			}
+			globeUp = false;
+			globeLayer = -1;
+			globeOption = 0;
+			++globeVersion;
+			baseTurn = 0;
+			basePitch = 0;
+			satellite = false;
+			++cameraVersion;
+			foundingDirty = false;
+			++greatWallVersion;
+		}
 		std::mutex marksMutex;
 		std::vector<PlotMark> marks;
 		std::vector<Sign> signs;
@@ -209,10 +308,29 @@ namespace oc4::host
 		bool isGameActive() override { return m_gameActive; }
 		int GetLocalNetworkID() override { return -1; }
 		bool IsPitbossHost() const override { return false; }
-		int getChtLvl() override { return 0; }
+		bool IsModem() override { return false; } // (the options screen's network settings: no dial-up)
+		// The cheat level: the Game Details popup's "Allow Debug Tools" box sets it (BUTTONPOPUP_ADMIN,
+		// single player only); the game core shows its debug help while it is above 0.
+		int getChtLvl() override { return m_chtLvl; }
+		void setChtLvl(int iLevel) override { m_chtLvl = iLevel; }
+		// The passwords the game core keeps hashed (CvInitCore's admin and civ passwords): a plain
+		// MD5 in lowercase hex here. (Whether the original's is the same is not known: a password
+		// set in the original may not match here.)
+		char* md5String(char* szString) override;
+		// The details popups' answers (BUTTONPOPUP_DETAILS, BUTTONPOPUP_ADMIN): the game core sends
+		// them to every player; with no one else here, the init core takes them as they are.
+		void sendPlayerInfo(PlayerTypes eActivePlayer) override;
+		void sendGameInfo(const CvWString& szGameName, const CvWString& szAdminPassword) override;
+		bool isFMPMgrPublic() override { return false; } // (no internet game)
+		// Whether the loaded save's checksum check was skipped (CyGame.hasSkippedSaveChecksum; BUG's
+		// Victory screen warns, from BUFFY). The original rejects a save whose checksum doesn't
+		// match ("corrupt save file", seen in Wine) and skips no check: a game in it says no (seen
+		// in Wine, OC4Shots log, backlog #121). OpenCiv4 can't check the original's checksum (its
+		// salt is only in the executable), so it loads saves as the original loads a good one.
+		bool hasSkippedSaveChecksum() const override { return false; }
 		bool GetWorldBuilderMode() override { return m_interface.worldBuilder(); }
 		int getCurrentLanguage() const override { return m_language; }
-		void setCurrentLanguage(int iNewLanguage) override { m_language = iNewLanguage; }
+		void setCurrentLanguage(int iNewLanguage) override;
 		bool isModularXMLLoading() const override { return false; }
 		bool GetAutorun() override { return false; }
 		void callUpdater() override {}
@@ -246,24 +364,42 @@ namespace oc4::host
 		int uiScale() const { return m_forcedUiScale >= 0 ? m_forcedUiScale : m_uiScale; }
 		void setUiScale(int percent) { m_uiScale = percent; }
 		void forceUiScale(int percent) { m_forcedUiScale = percent; }
+		// The options screen's quality choices the window follows: the movies' (0 high .. 2 low)
+		// and the anti-aliasing's samples (0, 2, 4, 8).
+		int movieQuality() const { return m_movieQuality; }
+		int antiAliasing() const { return m_antiAliasing; }
+		void setGraphicLevels(int movieQuality, int samples) { m_movieQuality = movieQuality, m_antiAliasing = samples; }
 		// W A S D pan the map (the profile's, or --wasd-pan's for the session until the player
 		// chooses: the options' check box, or Ctrl+Shift+W to turn it off).
 		bool wasdPan() const { return m_forcedWasdPan || m_wasdPan; }
 		void setWasdPan(bool on) { m_wasdPan = on; }
 		void forceWasdPan() { m_forcedWasdPan = true; }
 		void chooseWasdPan(bool on) { m_forcedWasdPan = false; m_wasdPan = on; }
+		// One click on one's city (or its name bar) opens its screen (the profile's; off, as the
+		// original's: a double click opens it, one on the bar selects the city).
+		bool cityOneClick() const { return m_cityOneClick; }
+		void setCityOneClick(bool on) { m_cityOneClick = on; }
 		// End idle turns by themselves (AutoEndTurn.h; the profile's, or --auto-end-turn's for the
 		// session until the player chooses: Ctrl+Shift+E or the options' check box).
 		bool autoEndTurn() const { return m_forcedAutoEndTurn || m_autoEndTurn; }
 		void setAutoEndTurn(bool on) { m_autoEndTurn = on; }
 		void forceAutoEndTurn() { m_forcedAutoEndTurn = true; }
 		void chooseAutoEndTurn(bool on) { m_forcedAutoEndTurn = false; m_autoEndTurn = on; }
+		// The other civilizations' shown moves at about half the time (OpenCiv4's own option, off).
+		bool quickEnemyMoves() const { return m_quickEnemyMoves; }
+		void setQuickEnemyMoves(bool on) { m_quickEnemyMoves = on; }
+		// The option Mac keys (render/KeyMap.h; the options' Mac keys tab): on by default on macOS.
+		bool macKeys() const { return m_macKeys; }
+		void setMacKeys(bool on) { m_macKeys = on; }
 		// The mouse at the window's edge scrolls the map (render/EdgeScroll.h; on unless the profile
 		// says off, or --no-edge-scroll / a scripted run for the session until the player chooses).
 		bool edgeScroll() const { return m_edgeScroll.on(); }
 		void setEdgeScroll(bool on) { m_edgeScroll.set(on); }
 		void forceNoEdgeScroll() { m_edgeScroll.forceOff(); }
 		void chooseEdgeScroll(bool on) { m_edgeScroll.choose(on); }
+		// The left mouse button alone drags the map (an option, off: the original's needs both buttons).
+		bool leftDragPan() const { return m_leftDragPan; }
+		void setLeftDragPan(bool on) { m_leftDragPan = on; }
 		// After the active player's unit attacks, the camera and the selection stay on it until the
 		// player clicks or types (OpenCiv4's option, off: the original selects the next unit).
 		bool keepAttacker() const { return m_keepAttacker; }
@@ -274,9 +410,19 @@ namespace oc4::host
 				o = 0;
 		}
 		bool ChangeINIKeyValue(const char*, const char*, const char*) override { return false; } // the engine writes no INI
-		// The user profile's player options (wait at end of turn, ...): XML defaults for a
-		// new game, the active player's own after loading a save.
-		void setProfileOptionsFromPlayer(PlayerTypes ePlayer);
+		// The user profile's player options (wait at end of turn, quick combat, ...): the profile's
+		// (oc4options, profile.ini), the XML's default for one it does not have. As in the original,
+		// the game core sends them to the active player at the start of every game, new or loaded
+		// (CvGame::sendPlayerOptions; a save's own are overwritten), and a choice on the options
+		// screen (sendPlayerOption) goes into the profile too.
+		void setProfilePlayerOption(int option, bool on)
+		{
+			if (option >= 0 && size_t(option) < m_playerOptions.size())
+				m_playerOptions[size_t(option)] = on ? 2 : 1;
+		}
+		// 0 the XML's default (none chosen), 1 off, 2 on.
+		int profilePlayerOptionState(int option) const { return option >= 0 && size_t(option) < m_playerOptions.size() ? m_playerOptions[size_t(option)] : 0; }
+		void resetProfilePlayerOptions() { m_playerOptions.fill(0); }
 		void pumpMessages();
 		// Multiplayer (Net): a frame's command run, and a player who left made an AI player.
 		void runCommand(const std::vector<std::byte>& command);
@@ -334,14 +480,16 @@ namespace oc4::host
 		void sendDiploEvent(PlayerTypes eWhoTradingWith, DiploEventTypes eDiploEvent, int iData1, int iData2) override;
 		void sendImplementDealMessage(PlayerTypes eOtherWho, CLinkList<TradeData>* pOurList, CLinkList<TradeData>* pTheirList) override;
 		void sendKillDeal(int iDealID, bool bFromDiplomacy) override;
-		// The modifier keys of the player's input being handled (set by the host around it; the
-		// game's actions read them: Shift queues a mission, Alt applies to the whole stack).
 		// A single player game: everyone is connected.
 		PlayerTypes getFirstBadConnection() override { return NO_PLAYER; }
 		int getConnState(PlayerTypes) override { return 0; }
-		bool altKey() override { return m_alt; }
-		bool shiftKey() override { return m_shift; }
-		bool ctrlKey() override { return m_ctrl; }
+		// The modifier keys: those of the player's input being handled (set by the host around
+		// it, a script's too; the game's actions read them: Shift queues a mission, Alt applies to
+		// the whole stack), and those held now. Every Python event carries them
+		// (CvDllPythonEvents::postEvent), and BUG's plot list reads the last event's.
+		bool altKey() override;
+		bool shiftKey() override;
+		bool ctrlKey() override;
 		void setModifierKeys(bool shift, bool ctrl, bool alt)
 		{
 			m_shift = shift;
@@ -426,7 +574,14 @@ namespace oc4::host
 		void uninitGlobals() override {}
 
 		bool isGameInitializing() override { return m_gameInitializing; }
+		// The Hall of Fame's games (CvHallOfFameInfo::loadReplays): every replay in the engine's
+		// replays folder that the game core can read.
+		int loadReplays(std::vector<CvReplayInfo*>& listReplays) override;
 		void setGameActive(bool active) { m_gameActive = active; }
+		// The game is over and the program goes on to the main menu or another game in the same
+		// process, as the original does: what the host kept of this one goes. (The game core's
+		// own state goes when the next game is set up: CvGame::init or CvGame::read reset it.)
+		void endGame();
 		void setGameInitializing(bool initializing) { m_gameInitializing = initializing; }
 
 	private:
@@ -436,12 +591,21 @@ namespace oc4::host
 		Xml& m_xml;
 		TextManager m_text;
 		std::vector<CvMessageData*> m_messages;
-		std::vector<char> m_profileOptions; // empty: XML defaults
+		std::array<int8_t, 64> m_playerOptions{}; // the profile's: 0 the XML's default, 1 off, 2 on
 		int m_uiScale = 0, m_forcedUiScale = -1;
+		std::atomic<int> m_movieQuality = 0, m_antiAliasing = 0;
 		bool m_wasdPan = false, m_forcedWasdPan = false;
+		bool m_cityOneClick = false;
 		bool m_autoEndTurn = false, m_forcedAutoEndTurn = false;
+		bool m_quickEnemyMoves = false;
+#ifdef __APPLE__
+		bool m_macKeys = true;
+#else
+		bool m_macKeys = false;
+#endif
 		render::EdgeScrollOption m_edgeScroll;
 		bool m_keepAttacker = false;
+		bool m_leftDragPan = false;
 		std::array<std::atomic<int8_t>, 64> m_graphicOptions{}; // 0 the XML's default, 1 off, 2 on (set by the window's thread, read by the game's)
 		AudioScripts m_audio{ m_assets };
 		Sounds m_sounds{ m_assets, m_audio };
@@ -449,6 +613,8 @@ namespace oc4::host
 		std::map<std::string, std::ofstream> m_logs;
 		std::string m_modFolder, m_modName;
 		int m_language = 0;
+		int m_chtLvl = 0;
+		std::string m_md5; // (md5String's answer, until the next)
 		bool m_gameActive = false, m_gameInitializing = false;
 		bool m_shift = false, m_ctrl = false, m_alt = false;
 

@@ -5,10 +5,12 @@
 #else
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_init.h>
+#include <SDL3/SDL_stdinc.h>
 #endif
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <mutex>
@@ -34,6 +36,7 @@ namespace oc4::audio
 		std::mutex mutex; // (the voices are mixed on the output's thread)
 		std::unordered_map<Voice, Playing> voices;
 		Voice next = 1;
+		std::atomic<bool> mono{ false }; // (the player's speakers: one, both sides the same)
 
 		static void route(Playing& p, float volume, float pan)
 		{
@@ -41,7 +44,8 @@ namespace oc4::audio
 			if (p.sound->channels == 1)
 			{
 				const float a = (pan + 1) * 0.25f * 3.14159265f;
-				p.gain = { std::min(volume * std::cos(a) * 1.4142f, volume), 0, std::min(volume * std::sin(a) * 1.4142f, volume), 0 };
+				// (both sides at the volume in the middle; to a side, as much power in all)
+				p.gain = { volume * std::cos(a) * 1.4142f, 0, volume * std::sin(a) * 1.4142f, 0 };
 			}
 			else
 				p.gain = { volume * std::min(1.0f, 1 - pan), 0, 0, volume * std::min(1.0f, 1 + pan) };
@@ -77,6 +81,9 @@ namespace oc4::audio
 					p.position += p.step;
 				}
 			}
+			if (mono)
+				for (int f = 0; f < frames; ++f)
+					out[f * 2] = out[f * 2 + 1] = (out[f * 2] + out[f * 2 + 1]) * 0.5f;
 		}
 
 #ifdef __EMSCRIPTEN__
@@ -130,6 +137,25 @@ namespace oc4::audio
 #endif
 	};
 
+	std::vector<std::string> deviceNames(bool recording)
+	{
+		std::vector<std::string> out;
+#ifndef __EMSCRIPTEN__
+		if (!SDL_InitSubSystem(SDL_INIT_AUDIO))
+			return out;
+		int count = 0;
+		if (SDL_AudioDeviceID* ids = recording ? SDL_GetAudioRecordingDevices(&count) : SDL_GetAudioPlaybackDevices(&count))
+		{
+			for (int i = 0; i < count; ++i)
+				if (const char* name = SDL_GetAudioDeviceName(ids[i]))
+					out.emplace_back(name);
+			SDL_free(ids);
+		}
+		SDL_QuitSubSystem(SDL_INIT_AUDIO);
+#endif
+		return out;
+	}
+
 	Device::Device() : m(std::make_unique<Impl>()) {}
 	Device::~Device() = default;
 
@@ -140,6 +166,8 @@ namespace oc4::audio
 		if (m->ok())
 			m->setVolume(std::max(0.0f, volume));
 	}
+
+	void Device::setMono(bool mono) { m->mono = mono; }
 
 	Device::Voice Device::play(std::shared_ptr<const Pcm> sound, float volume, float pan, float pitch, bool loop)
 	{

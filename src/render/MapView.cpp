@@ -670,7 +670,8 @@ float4 PSWater(WaterOut i) : SV_Target
 		bool embeddedMoves = false;              // ... which move or hide nodes, not only materials
 		std::vector<Affine> bindLocals, bindWorld;
 		std::vector<uint8_t> bindVisible;
-		// Its nodes laid on the terrain (scene::DrawItem::contour), if any: 1 per such node.
+		// Its nodes laid on the terrain (scene::DrawItem::contour), if any: 1 for a flat patch,
+		// 2 for a thing standing on it ("ContourGeometryUseZ").
 		std::vector<uint8_t> contourNodes;
 		// The node the pieces hang below; per node the piece it belongs to (itself above).
 		int spread = -1;
@@ -685,7 +686,16 @@ float4 PSWater(WaterOut i) : SV_Target
 		std::vector<Attachment> attachments;
 		bool attachResolved = false;
 		// Where the model clears trees (bind pose, model space): centre and radius.
-		std::vector<std::pair<Vec3, float>> treeCuts;
+		// Where the model clears trees: a sphere by its node (the model's states move the nodes).
+		struct TreeCut
+		{
+			int node = -1;
+			Vec3 local;         // the sphere's middle in the node's space
+			float radius = 0;   // in the model's units
+			bool hidden = false; // a sphere the model hides: a resource's still clears
+			bool shapeless = false; // a "TreeCut" node without a sphere
+		};
+		std::vector<TreeCut> treeCuts;
 		// A river piece's water ("ContourGeometry RiverBase": a grid over the plot textured with
 		// its bed and water): its triangles (model space, bind pose) with their texture
 		// coordinates, and where that texture is water. The trees standing in it go.
@@ -699,6 +709,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		std::optional<Water> water;
 		std::vector<int> top;
 		Bounds bounds;
+		float sunk = 0; // the lowest point of its ground under its own water sheet (0 or below)
 
 		// The pieces with their own bounds, for house sets ("1x1_01", "2x1_03", ...).
 		struct Part
@@ -710,21 +721,41 @@ float4 PSWater(WaterOut i) : SV_Target
 		std::vector<Part> parts;
 	};
 
+	// Where the bar's parts are, in its model's units (x to the right, y up): CityBar.nif's shapes
+	// and text markers by their names. Read from the file, as a mod may bring its own (BUG's is a
+	// third wider, so that long names fit); these are the game's, for a file that lacks a part.
+	// (outside Impl: a nested struct's default values are not there yet for std::optional, with libstdc++)
+	struct CityBarLayout
+	{
+		struct Box
+		{
+			float x0, y0, x1, y1; // (left, top, right, bottom)
+		};
+		Box glow{ -86.68f, 24.76f, 100.28f, -54.63f }, background{ -52.935f, 0, 75.065f, -32 }, outline{ -52.935f, 0, 75.065f, -32 },
+			population{ -85, 16, -21, -48 }, symbol{ 57.885f, 0.502f, 90.627f, -32.24f };
+		Vec3 name{ 18.266f, 0.411f, 0 }, production{ 18.266f, -15.589f, 0 }, icons{ -0.112f, 17.902f, 0 }, size{ -52.935f, -0.958f, 0 };
+		// (The growth and production bars' ends. The file has only an empty node for them,
+		// ProgressBars: from 47.1 units left of it to 73.1 right, times its stretch, as measured on
+		// pictures of the original with food and production at 10 to 99 per cent, plain and BUG's.
+		// BUG's node stands 165 units further left, and the original's bars do not.)
+		float bar0 = -44.7f, bar1 = 75.5f;
+	};
+
 	struct MapView::Impl
 	{
 		Impl(Renderer& r, const AssetResolver& a) : renderer(r), assets(a), flagArt(a) { createPipeline(); }
 		~Impl()
 		{
-			SDL_ReleaseGPUGraphicsPipeline(renderer.device(), terrainPipeline);
+			for (const auto& [samples, g] : groundPipelines)
+				for (SDL_GPUGraphicsPipeline* p : { g.terrain, g.water, g.border })
+					SDL_ReleaseGPUGraphicsPipeline(renderer.device(), p);
 			SDL_ReleaseGPUShader(renderer.device(), terrainVS);
 			SDL_ReleaseGPUShader(renderer.device(), terrainPS);
 			SDL_ReleaseGPUSampler(renderer.device(), sampler);
 			SDL_ReleaseGPUSampler(renderer.device(), detailWrap);
-			SDL_ReleaseGPUGraphicsPipeline(renderer.device(), waterPipeline);
 			SDL_ReleaseGPUShader(renderer.device(), waterVS);
 			SDL_ReleaseGPUShader(renderer.device(), waterPS);
 			SDL_ReleaseGPUSampler(renderer.device(), waterSampler);
-			SDL_ReleaseGPUGraphicsPipeline(renderer.device(), borderPipeline);
 			SDL_ReleaseGPUShader(renderer.device(), borderVS);
 			SDL_ReleaseGPUShader(renderer.device(), borderPS);
 		}
@@ -743,10 +774,15 @@ float4 PSWater(WaterOut i) : SV_Target
 			float phase = 0;
 			// A unit's figure: placed every frame, as it grows with the camera's distance.
 			bool figure = false;
+			bool mech = false; // ... of a mechanized unit
 			Vec3 anchor, offset;
 			float yaw = 0, scale = 1;
+			float turn = 0;        // a figure's turn from the unit's facing, where its formation stands (radians)
+			bool spread = false;   // its offset grows with the figures (the grid; a formation's spots do not)
 			bool onGround = false; // heights over the terrain (roads)
 			bool route = false;    // a road or railroad piece: trees beside it go (cutTrees)
+			bool clearsPatch = false; // an improvement's whole model: the trees over its ground patch go (cutTrees)
+			bool bonus = false;    // a resource's model: its hidden clearing spheres count too (cutTrees)
 			bool laid = false;     // a piece laid on the terrain (rivers, roads, a farm's crops): drawn before the culture borders
 			int plot = -1;         // the plot it belongs to (fog of war)
 			uint64_t unit = 0;     // a unit's figure: owner and id
@@ -759,10 +795,12 @@ float4 PSWater(WaterOut i) : SV_Target
 			int figureIndex = 0;
 			int role = 0; // 0 a figure of the formation, 1 its great general, 2 its siege tower
 			Vec3 step;
+			float battleYaw = std::numeric_limits<float>::quiet_NaN(); // turned to as it steps (ships)
 			Vec3 soundAt; // where its sounds come from (plot units)
 			int work = -1;       // at work: UnitView::work
 			int damage = 0;      // its damage state: 0 none, 1..4 the model's damage layers
 			bool air = false;    // a plane (UnitView::air)
+			float idleHeight = 0; // how high it idles over the ground (UnitView::idleHeight)
 			int actionX = -1, actionY = -1;
 			int action = -1;     // acting (UnitView::action): since when (this view's clock), how long
 			float actionStart = 0, actionLength = 0;
@@ -802,7 +840,10 @@ float4 PSWater(WaterOut i) : SV_Target
 			bool projectile = false;
 			Vec3 from, to;
 			float flight = 0, scale = 1, keysLast = -1;
-			// (gone at this time, its particles too: its own time's end)
+			// (how much faster than its own time it plays: its effect's fUpdateRate)
+			float rate = 1;
+			// (gone at this time, its particles too: its own time's end, or that of the death clip
+			// that set it off)
 			float cut = -1;
 		};
 		std::vector<Burst> bursts;
@@ -826,7 +867,6 @@ float4 PSWater(WaterOut i) : SV_Target
 		std::shared_ptr<GpuImage> waterTex;
 		SDL_GPUShader* waterVS = nullptr;
 		SDL_GPUShader* waterPS = nullptr;
-		SDL_GPUGraphicsPipeline* waterPipeline = nullptr;
 		SDL_GPUSampler* waterSampler = nullptr;
 		std::shared_ptr<GpuImage> plotTex, cellTex, atlasTex, groundTex, decalTex, detailTex, borderTex;
 		// The culture borders: the original's tiles (borderArtTex, a slice each: no river, at sea,
@@ -846,8 +886,6 @@ float4 PSWater(WaterOut i) : SV_Target
 		std::vector<uint16_t> featureDecal; // by FeatureTypes: 1-based slice of decalTex, 0 none
 		SDL_GPUShader* terrainVS = nullptr;
 		SDL_GPUShader* terrainPS = nullptr;
-		SDL_GPUGraphicsPipeline* terrainPipeline = nullptr;
-		SDL_GPUGraphicsPipeline* borderPipeline = nullptr;
 		SDL_GPUShader* borderVS = nullptr;
 		SDL_GPUShader* borderPS = nullptr;
 		SDL_GPUSampler* sampler = nullptr;
@@ -882,6 +920,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		};
 		std::unordered_map<uint64_t, std::deque<Motion>> motions;
 		std::unordered_map<uint64_t, Vec3> unitPositions; // the plot where each unit was last shown
+		std::unordered_map<uint64_t, UnitView> walkers; // units walking into a stack (MapSnapshot::walkers), till they are there
 		// Where each unit's figure was drawn last (round its middle), for clicks on them.
 		struct FigureHit
 		{
@@ -900,10 +939,45 @@ float4 PSWater(WaterOut i) : SV_Target
 			int x, y;
 		};
 		std::vector<CityBarPlace> cityBars;
+		std::optional<CityBarLayout> cityBarLayoutRead;
+		const CityBarLayout& cityBarLayout()
+		{
+			if (cityBarLayoutRead)
+				return *cityBarLayoutRead;
+			CityBarLayout& out = cityBarLayoutRead.emplace();
+			try
+			{
+				const auto loc = assets.locate(makeAssetKey("Art/Interface/CityBar/CityBar.nif"));
+				if (!loc)
+					return out;
+				const scene::Model bar = scene::buildModel(nif::parseFile(assets.read(*loc)));
+				for (const auto& [name, box] : { std::pair{ "billboard_glow", &out.glow }, std::pair{ "BaseBarBackground", &out.background },
+						 std::pair{ "BaseBarOutline", &out.outline }, std::pair{ "CityPopulation", &out.population }, std::pair{ "ProductionSymbol", &out.symbol } })
+					for (const scene::DrawItem& item : bar.items)
+						if (item.nodeName == name)
+							*box = { item.bindBounds.min.x, item.bindBounds.max.y, item.bindBounds.max.x, item.bindBounds.min.y };
+				const std::vector<Affine> world = bar.worldTransforms(bar.bindLocals());
+				for (const auto& [name, at] : { std::pair{ "CityTextMarker", &out.name }, std::pair{ "ProductionTextMarker", &out.production },
+						 std::pair{ "IconTextMarkerTop", &out.icons }, std::pair{ "CitySizeTextMarker", &out.size } })
+					if (const int node = bar.findNode(name); node >= 0)
+						*at = world[size_t(node)].point({ 0, 0, 0 });
+				if (const int node = bar.findNode("ProgressBars"); node >= 0)
+				{
+					const float stretch = (world[size_t(node)].point({ 1, 0, 0 }) - world[size_t(node)].point({ 0, 0, 0 })).x;
+					out.bar0 = 2.361f - 47.1f * stretch;
+					out.bar1 = 2.361f + 73.1f * stretch;
+				}
+			}
+			catch (const std::exception&)
+			{
+			}
+			return out;
+		}
 
 		// The ring the game puts under the selected units (Art/Units/Selection Effect): its
 		// circle turning (the default clip) and its dots over it as the head unit can move
 		// (no dots, red, yellow, green: UnitView::moves + 1).
+		static constexpr Vec3 kEnemyGlow{ 0.74f, 0.28f, 0.16f }; // (the ring's colour under an enemy: the original's red)
 		struct SelectionRing
 		{
 			bool tried = false, ok = false;
@@ -976,6 +1050,76 @@ float4 PSWater(WaterOut i) : SV_Target
 		}
 
 		// Under each selected stack the game's ring (false: its art is missing).
+		// A selected unit's bubble, as the original draws it when the unit is down under the
+		// interface's action buttons (seen in Wine: testgames/shots/wine-batch3/s1-galley-low,
+		// s6-settler-low; from 2.95 plots below the camera's look-at on land, 2.85 at sea,
+		// wine-batch4/cut-*): the plot picker's art (CIV4ArtDefines_Interface: PickerBase, a white
+		// disc with a black rim; the button cut by PickerIconMask64, PickerBorderBevel64 over
+		// it; all three 80 points across, so the button shows 64 across in a thin white rim;
+		// PickerArrow turned to point down, its tip 20 points under the disc), over the unit,
+		// the tip at its flag's foot. Its size does not change with the zoom.
+		struct PickerArt
+		{
+			bool tried = false;
+			const ButtonArt::Icon *base = nullptr, *bevel = nullptr, *mask = nullptr;
+			ButtonArt::Icon arrow; // PickerArrow, turned to point down
+			std::unordered_map<uint64_t, ButtonArt::Icon> masked; // by the button's key
+		} picker;
+
+		void drawUnitBubble(Overlay& overlay, float tipX, float tipY, const std::string& button)
+		{
+			if (!picker.tried)
+			{
+				picker.tried = true;
+				picker.base = flagArt.icon("Art/Interface/PlotPicker/PickerBase.dds");
+				picker.bevel = flagArt.icon("Art/Interface/PlotPicker/PickerBorderBevel64.tga");
+				picker.mask = flagArt.icon("Art/Interface/PlotPicker/PickerIconMask64.tga");
+				// (it points right: a quarter turn clockwise)
+				if (const ButtonArt::Icon* a = flagArt.icon("Art/Interface/PlotPicker/PickerArrow.dds"))
+				{
+					picker.arrow = *a;
+					picker.arrow.key = a->key ^ 0x4172726f77446f77ull;
+					picker.arrow.width = a->height;
+					picker.arrow.height = a->width;
+					for (uint32_t y = 0; y < picker.arrow.height; ++y)
+						for (uint32_t x = 0; x < picker.arrow.width; ++x)
+							std::copy_n(&a->bgra[(size_t(a->height - 1 - x) * a->width + y) * 4], 4, &picker.arrow.bgra[(size_t(y) * picker.arrow.width + x) * 4]);
+				}
+			}
+			const ButtonArt::Icon* icon = flagArt.icon(button);
+			if (!picker.base || !icon)
+				return;
+			constexpr float kDisc = 80, kIcon = 80, kTip = 20, kArrow = 32;
+			const float cx = std::round(tipX), cy = std::round(tipY - kTip - kDisc / 2);
+			if (picker.arrow.width)
+				overlay.image(picker.arrow.key, picker.arrow.bgra, picker.arrow.width, picker.arrow.height, 1, cx - kArrow / 2, tipY - kArrow, cx + kArrow / 2,
+					tipY);
+			overlay.image(picker.base->key, picker.base->bgra, picker.base->width, picker.base->height, 1, cx - kDisc / 2, cy - kDisc / 2, cx + kDisc / 2,
+				cy + kDisc / 2);
+			// (the button through the mask's alpha, made once a button)
+			auto [it, added] = picker.masked.try_emplace(icon->key);
+			ButtonArt::Icon& cut = it->second;
+			if (added)
+			{
+				cut = *icon;
+				cut.key = icon->key ^ 0x5069636b65724d61ull;
+				if (picker.mask)
+					for (uint32_t y = 0; y < cut.height; ++y)
+						for (uint32_t x = 0; x < cut.width; ++x)
+						{
+							const uint32_t mx = x * picker.mask->width / cut.width, my = y * picker.mask->height / cut.height;
+							const float a = float(picker.mask->bgra[(size_t(my) * picker.mask->width + mx) * 4 + 3]) / 255;
+							uint8_t* px = &cut.bgra[(size_t(y) * cut.width + x) * 4];
+							for (int c = 0; c < 4; ++c) // (premultiplied: every channel)
+								px[c] = uint8_t(float(px[c]) * a + 0.5f);
+						}
+			}
+			overlay.image(cut.key, cut.bgra, cut.width, cut.height, 1, cx - kIcon / 2, cy - kIcon / 2, cx + kIcon / 2, cy + kIcon / 2);
+			if (picker.bevel)
+				overlay.image(picker.bevel->key, picker.bevel->bgra, picker.bevel->width, picker.bevel->height, 1, cx - kIcon / 2, cy - kIcon / 2,
+					cx + kIcon / 2, cy + kIcon / 2);
+		}
+
 		bool drawRings()
 		{
 			if (!ring.tried)
@@ -984,11 +1128,13 @@ float4 PSWater(WaterOut i) : SV_Target
 				return false;
 			for (const UnitView& u : map.units)
 			{
-				// (none under a stack while it fights, as in the original)
-				if (!u.selected || u.battle >= 0)
+				// (none under a stack while it fights, as in the original; and under an enemy in the active
+				// team's land, red and without dots: the enemy glow)
+				if ((!u.selected && !u.enemy) || u.battle >= 0)
 					continue;
+				const bool glow = !u.selected;
 				// (its dots: how the head unit can move)
-				if (const int d = std::clamp(u.moves + 1, 0, 3); d != ring.shown && ring.dots[d])
+				if (const int d = glow ? 0 : std::clamp(u.moves + 1, 0, 3); d != ring.shown && ring.dots[d])
 				{
 					ring.shown = d;
 					ring.player.setLayers({ *ring.dots[d] });
@@ -1008,7 +1154,12 @@ float4 PSWater(WaterOut i) : SV_Target
 					world[k] = place * local[k];
 				std::vector<scene::Material> materials;
 				for (const auto& item : ring.model.items)
+				{
 					materials.push_back(anim::animatedMaterial(item, pose));
+					if (glow)
+						for (nif::Color3* c : { &materials.back().diffuse, &materials.back().emissive, &materials.back().ambient })
+							c->r *= kEnemyGlow.x, c->g *= kEnemyGlow.y, c->b *= kEnemyGlow.z;
+				}
 				renderer.draw(*ring.gpu, world, ring.model.visibility(pose.hidden), materials, kDefaultTeamColor, true);
 			}
 			return true;
@@ -1055,9 +1206,13 @@ float4 PSWater(WaterOut i) : SV_Target
 				mat.baseClamp = scene::TexClamp::ClampClamp;
 				mat.lightingMode = 0;
 				mat.alphaBlend = true;
-				mat.zTest = true;
-				// (its depth where it shows: the pieces laid lower on the ground, rivers and roads,
-				// blended and drawn after it or before, cannot cover it; what stands on it can)
+				// Drawn where it is drawn, after what stands on the plot and before the units, testing
+				// no depth: the original draws it over a city's buildings (seen in Wine, the city
+				// screen of a riverside Roma) and a farm's crops, and the units standing on it cover it.
+				// (its depth where it shows: the blended pieces laid lower on the ground, rivers and
+				// roads, drawn after it cannot cover it)
+				mat.blendUnsorted = true;
+				mat.zTest = false;
 				mat.zWrite = true;
 				mat.alphaTest = true;
 				mat.alphaFunc = scene::Compare::Greater;
@@ -1070,6 +1225,10 @@ float4 PSWater(WaterOut i) : SV_Target
 			}
 			if (!circleGpu)
 				return;
+			// (the cities' and improvements' blended pieces first, which would otherwise come at
+			// the frame's end, over the circles: a city's paving hid its own plot's circle and the
+			// parts of its neighbours' circles it reaches into)
+			renderer.drawBlendedNow();
 			std::vector<scene::Material> material(1, circleModel.items[0].material);
 			const uint8_t visible[] = { 1 };
 			for (const auto& c : groundCircles)
@@ -1110,10 +1269,33 @@ float4 PSWater(WaterOut i) : SV_Target
 
 		void createPipeline()
 		{
-			SDL_GPUDevice* dev = renderer.device();
 			const std::string source = std::string(kFrameConstantsHlsl) + kTerrainHlsl;
 			terrainVS = renderer.compile(source, "terrain.hlsl", "VSTerrain", SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, 2);
 			terrainPS = renderer.compile(source, "terrain.hlsl", "PSTerrain", SDL_GPU_SHADERSTAGE_FRAGMENT, 7, 0, 2);
+			const std::string waterSource = std::string(kFrameConstantsHlsl) + kWaterHlsl;
+			waterVS = renderer.compile(waterSource, "water.hlsl", "VSWater", SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, 2);
+			waterPS = renderer.compile(waterSource, "water.hlsl", "PSWater", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 0, 2);
+			borderVS = renderer.compile(source, "terrain.hlsl", "VSBorder", SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, 2);
+			borderPS = renderer.compile(source, "terrain.hlsl", "PSBorder", SDL_GPU_SHADERSTAGE_FRAGMENT, 7, 0, 2);
+			groundPipelinesFor(1);
+			makeTerrainSamplers();
+		}
+
+		// The ground's pipelines (the terrain, the water, the culture borders) for a pass of so many
+		// samples (anti-aliasing), made when first needed.
+		struct GroundPipelines
+		{
+			SDL_GPUGraphicsPipeline* terrain = nullptr;
+			SDL_GPUGraphicsPipeline* water = nullptr;
+			SDL_GPUGraphicsPipeline* border = nullptr;
+		};
+		std::map<uint32_t, GroundPipelines> groundPipelines;
+		const GroundPipelines& groundPipelinesFor(uint32_t samples)
+		{
+			if (const auto it = groundPipelines.find(samples); it != groundPipelines.end())
+				return it->second;
+			SDL_GPUDevice* dev = renderer.device();
+			GroundPipelines made;
 			SDL_GPUGraphicsPipelineCreateInfo ci{};
 			ci.vertex_shader = terrainVS;
 			ci.fragment_shader = terrainPS;
@@ -1134,31 +1316,15 @@ float4 PSWater(WaterOut i) : SV_Target
 			ci.target_info.num_color_targets = 1;
 			ci.target_info.depth_stencil_format = renderer.depthFormat();
 			ci.target_info.has_depth_stencil_target = true;
-			if (!(terrainPipeline = SDL_CreateGPUGraphicsPipeline(dev, &ci)))
+			ci.multisample_state.sample_count = Renderer::sampleCount(samples);
+			if (!(made.terrain = SDL_CreateGPUGraphicsPipeline(dev, &ci)))
 				throw std::runtime_error(std::string("terrain pipeline: ") + SDL_GetError());
-
-			SDL_GPUSamplerCreateInfo sd{};
-			sd.min_filter = sd.mag_filter = SDL_GPU_FILTER_LINEAR;
-			sd.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
-			sd.address_mode_u = sd.address_mode_v = sd.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
-			// Trilinear, without anisotropy, as every sampler in the game's shaders is
-			// (Terrain_SplatTile.fx: TerrainBase, TerrainDetail "MagFilter = Linear; MipFilter =
-			// Linear; MinFilter = Linear"; Water.fx alike).
-			sd.max_lod = 1000;
-			sampler = SDL_CreateGPUSampler(dev, &sd);
-			sd.address_mode_u = sd.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
-			detailWrap = SDL_CreateGPUSampler(dev, &sd);
-			if (!sampler || !detailWrap)
-				throw std::runtime_error(std::string("terrain samplers: ") + SDL_GetError());
 
 			// The water: blended over the ground at its alpha, not writing depth. (Water.fx writes it,
 			// but OpenCiv4's river beds dip below the water's level at the coast: the rivers' deltas
 			// would end in a hard edge where the sea starts instead of running out into it.) Drawn
 			// after the rivers' water (Renderer::drawGroundBlended), so a delta's water out at sea is
 			// seen through the sea's.
-			const std::string waterSource = std::string(kFrameConstantsHlsl) + kWaterHlsl;
-			waterVS = renderer.compile(waterSource, "water.hlsl", "VSWater", SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, 2);
-			waterPS = renderer.compile(waterSource, "water.hlsl", "PSWater", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 0, 2);
 			ci.vertex_shader = waterVS;
 			ci.fragment_shader = waterPS;
 			const SDL_GPUVertexBufferDescription wvbd{ 0, sizeof(WaterVertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 };
@@ -1174,20 +1340,44 @@ float4 PSWater(WaterOut i) : SV_Target
 			target.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
 			target.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
 			ci.depth_stencil_state.enable_depth_write = false;
-			if (!(waterPipeline = SDL_CreateGPUGraphicsPipeline(dev, &ci)))
+			if (!(made.water = SDL_CreateGPUGraphicsPipeline(dev, &ci)))
 				throw std::runtime_error(std::string("water pipeline: ") + SDL_GetError());
-			if (!(waterSampler = SDL_CreateGPUSampler(dev, &sd)))
-				throw std::runtime_error(std::string("water sampler: ") + SDL_GetError());
 
 			// The culture borders: the ground's mesh again, after the water, blended over what is
 			// drawn (as the water: not writing depth).
-			borderVS = renderer.compile(source, "terrain.hlsl", "VSBorder", SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, 2);
-			borderPS = renderer.compile(source, "terrain.hlsl", "PSBorder", SDL_GPU_SHADERSTAGE_FRAGMENT, 7, 0, 2);
 			ci.vertex_shader = borderVS;
 			ci.fragment_shader = borderPS;
 			ci.vertex_input_state = { &vbd, 1, attributes, 2 };
-			if (!(borderPipeline = SDL_CreateGPUGraphicsPipeline(dev, &ci)))
+			if (!(made.border = SDL_CreateGPUGraphicsPipeline(dev, &ci)))
 				throw std::runtime_error(std::string("border pipeline: ") + SDL_GetError());
+			return groundPipelines[samples] = made;
+		}
+
+		// The ground's samplers, again when the renderer's lowest level changes (low resolution textures).
+		uint32_t terrainSamplerGeneration = ~0u;
+		void makeTerrainSamplers()
+		{
+			SDL_GPUDevice* dev = renderer.device();
+			for (SDL_GPUSampler* s : { sampler, detailWrap, waterSampler })
+				if (s)
+					SDL_ReleaseGPUSampler(dev, s);
+			SDL_GPUSamplerCreateInfo sd{};
+			sd.min_filter = sd.mag_filter = SDL_GPU_FILTER_LINEAR;
+			sd.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
+			sd.address_mode_u = sd.address_mode_v = sd.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+			// Trilinear, without anisotropy, as every sampler in the game's shaders is
+			// (Terrain_SplatTile.fx: TerrainBase, TerrainDetail "MagFilter = Linear; MipFilter =
+			// Linear; MinFilter = Linear"; Water.fx alike).
+			sd.min_lod = renderer.minLod(); // (low resolution textures: from the half size level)
+			sd.max_lod = 1000;
+			sampler = SDL_CreateGPUSampler(dev, &sd);
+			sd.address_mode_u = sd.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
+			detailWrap = SDL_CreateGPUSampler(dev, &sd);
+			// (Water.fx's sampler: linear, mipmapped; the texture repeats)
+			waterSampler = SDL_CreateGPUSampler(dev, &sd);
+			if (!sampler || !detailWrap || !waterSampler)
+				throw std::runtime_error(std::string("terrain samplers: ") + SDL_GetError());
+			terrainSamplerGeneration = renderer.samplerGeneration();
 		}
 
 		// ------------------------------------------------------------ art
@@ -1588,12 +1778,12 @@ float4 PSWater(WaterOut i) : SV_Target
 			lm.water = std::move(w);
 		}
 
-		LoadedModel* model(const std::string& nif, const std::string& kfm, const ButtonArt::Icon* flag = nullptr, bool medallions = false)
+		LoadedModel* model(const std::string& nif, const std::string& kfm, const ButtonArt::Icon* flag = nullptr, bool medallions = false, bool draped = false)
 		{
 			if (nif.empty())
 				return nullptr;
 			const std::string key = makeAssetKey(nif);
-			auto& slot = models[key + '|' + makeAssetKey(kfm) + (flag ? '|' + std::to_string(flag->key) : "") + (medallions ? "|m" : "")];
+			auto& slot = models[key + '|' + makeAssetKey(kfm) + (flag ? '|' + std::to_string(flag->key) : "") + (medallions ? "|m" : "") + (draped ? "|d" : "")];
 			if (slot)
 				return slot->ok ? slot.get() : nullptr;
 			slot = std::make_unique<LoadedModel>();
@@ -1605,6 +1795,11 @@ float4 PSWater(WaterOut i) : SV_Target
 					throw std::runtime_error("not found");
 				const auto file = std::make_shared<nif::File>(nif::parseFile(assets.read(*loc)));
 				lm.model = scene::buildModel(*file);
+				// (laid on the terrain, which has a height every 1/16 plot, 11 units: a point about as
+				// often)
+				if (draped)
+					for (auto& item : lm.model.items)
+						scene::subdivide(item, S() / kSub, 4);
 				// (the engine's user properties: "ATTACH:<node>:<type>" lines, the effects on nodes)
 				for (const auto& block : file->blocks)
 					if (const auto* extra = dynamic_cast<const nif::NiStringExtraData*>(block.get()))
@@ -1653,26 +1848,53 @@ float4 PSWater(WaterOut i) : SV_Target
 					if (item.contour && item.node >= 0)
 					{
 						lm.contourNodes.resize(lm.model.nodes.size(), 0);
-						lm.contourNodes[size_t(item.node)] = 1;
+						lm.contourNodes[size_t(item.node)] = item.contourUseZ ? 2 : 1;
 					}
 				lm.bounds = lm.model.bounds;
+				// How far the model's ground dips under its own water (Oasis.nif: "land" is a bowl
+				// 1.9 below the model's zero under "water", a blended "no sorter" sheet): the lowest
+				// point of another blended mesh under such a sheet.
+				for (const auto& sheet : lm.model.items)
+				{
+					if (!sheet.material.alphaBlend || !sheet.material.alphaNoSorter || sheet.node < 0 || sheet.vertices.empty())
+						continue;
+					Bounds over;
+					for (const auto& v : sheet.vertices)
+						over.add(lm.bindWorld[size_t(sheet.node)].point(v.position));
+					for (const auto& item : lm.model.items)
+						if (&item != &sheet && item.material.alphaBlend && item.node >= 0)
+							for (const auto& v : item.vertices)
+								if (const Vec3 p = lm.bindWorld[size_t(item.node)].point(v.position);
+									p.x >= over.min.x && p.x <= over.max.x && p.y >= over.min.y && p.y <= over.max.y && p.z < over.min.z)
+									lm.sunk = std::min(lm.sunk, p.z);
+				}
 				for (size_t i = 0; i < lm.model.nodes.size(); ++i)
 				{
 					const std::string name = toLowerAscii(lm.model.nodes[i].name);
 					if (!name.starts_with("treecut") && !name.starts_with("cuttree"))
 						continue;
+					// (the shape itself marked "CutTree": below)
+					if (std::ranges::any_of(lm.model.cutShapes, [&](const auto& s) { return s.node == int(i); }))
+						continue;
 					Bounds b;
+					bool hiddenSphere = false;
 					for (const auto& item : lm.model.items)
 						for (int n = item.node; n >= 0; n = lm.model.nodes[size_t(n)].parent)
 							if (n == int(i))
 							{
+								// (its own flag: the "TreeCut" node above it was hidden here, to keep it undrawn)
+								hiddenSphere = lm.model.nodes[size_t(item.node)].hidden;
 								for (const auto& v : item.vertices)
 									b.add(lm.bindWorld[size_t(item.node)].point(v.position));
 								break;
 							}
-					const Vec3 c = lm.bindWorld[i].translation;
-					lm.treeCuts.push_back({ c, b.empty() ? 10.0f : std::max(b.max.x - b.min.x, b.max.y - b.min.y) / 2 });
+					lm.treeCuts.push_back({ int(i), {}, b.empty() ? 10.0f : std::max(b.max.x - b.min.x, b.max.y - b.min.y) / 2, hiddenSphere, b.empty() });
 				}
+				// (a shape marked "CutTree" is not drawn and has no item: its own sphere. The deer's,
+				// elephant's, fur's and the plantation's are such, 53 to 77 units; they counted as 10)
+				for (const auto& s : lm.model.cutShapes)
+					if (s.node >= 0 && size_t(s.node) < lm.bindWorld.size())
+						lm.treeCuts.push_back({ s.node, s.center, s.radius * lm.bindWorld[size_t(s.node)].scale, s.hidden, false });
 				// The model's pieces (trees, houses) hang below the first node with more than one
 				// child: wrappers above it ("Scene Root" in another root) do not count.
 				const auto& nodes = lm.model.nodes;
@@ -2062,21 +2284,20 @@ float4 PSWater(WaterOut i) : SV_Target
 		void updateMinimap()
 		{
 			seen = computeSeen();
-			paintMinimap(minimapPixels, 0.45f, 0.25f, true);
+			paintMinimap(minimapPixels, kMinimapAlpha, true);
 			++minimapVersion;
 		}
 
-		// The map at a pixel per plot, north up (BGRA8): the terrain, the owners' colours over
-		// it (that much on land, on water), the cities white; black what the active team has
-		// not seen, with the fog of war on.
-		void paintMinimap(std::vector<uint8_t>& pixels, float ownedLand, float ownedWater, bool cities, bool wholeMap = false) const
+		// What lies over the minimap's ground, at a pixel per plot, north up (BGRA8, the colours times
+		// their alpha): the owners' colours, the cities white; black what the active team has not
+		// seen, with the fog of war on. The ground under it is drawn (drawMinimapGround).
+		void paintMinimap(std::vector<uint8_t>& pixels, float owned, bool cities, bool wholeMap = false) const
 		{
 			const bool fog = this->fog && !wholeMap;
 			const int W = map.width, H = map.height;
-			std::vector<uint8_t>& minimapPixels = pixels;
-			minimapPixels.assign(size_t(W) * H * 4, 0);
-			for (size_t i = 3; i < minimapPixels.size(); i += 4)
-				minimapPixels[i] = 255; // (black where it was moved off the map)
+			pixels.assign(size_t(W) * H * 4, 0);
+			for (size_t i = 3; i < pixels.size(); i += 4)
+				pixels[i] = 255; // (black where it was moved off the map)
 			// (turned so that the start is in the middle, until the map is centred; not the whole map's)
 			const auto [sx, sy] = wholeMap ? std::pair{ 0, 0 } : shift();
 			// A plot the active team sees with a unit on it takes the colour of whose the unit looks to
@@ -2092,45 +2313,35 @@ float4 PSWater(WaterOut i) : SV_Target
 					if (u.x >= 0 && u.x < W && u.y >= 0 && u.y < H && (!fog || map.plots[size_t(u.x) + size_t(u.y) * W].visible))
 						unitOwner[size_t(u.x) + size_t(u.y) * W] = u.shownOwner >= 0 ? u.shownOwner : u.owner;
 			}
+			const auto put = [&](int x, int y, Color c, float alpha) {
+				const int ox = map.wrapX ? ((x - sx) % W + W) % W : x - sx, oy = map.wrapY ? ((y - sy) % H + H) % H : y - sy;
+				if (ox < 0 || ox >= W || oy < 0 || oy >= H)
+					return;
+				uint8_t* px = &pixels[(size_t(H - 1 - oy) * W + ox) * 4];
+				px[0] = uint8_t(std::clamp(c.b * alpha, 0.0f, 1.0f) * 255);
+				px[1] = uint8_t(std::clamp(c.g * alpha, 0.0f, 1.0f) * 255);
+				px[2] = uint8_t(std::clamp(c.r * alpha, 0.0f, 1.0f) * 255);
+				px[3] = uint8_t(std::clamp(alpha, 0.0f, 1.0f) * 255);
+			};
 			for (int y = 0; y < H; ++y)
 				for (int x = 0; x < W; ++x)
 				{
 					const PlotView& p = map.plots[size_t(x) + size_t(y) * W];
-					const int ox = map.wrapX ? ((x - sx) % W + W) % W : x - sx, oy = map.wrapY ? ((y - sy) % H + H) % H : y - sy;
-					if (ox < 0 || ox >= W || oy < 0 || oy >= H)
-						continue;
-					uint8_t* px = &minimapPixels[(size_t(H - 1 - oy) * W + ox) * 4];
-					uint32_t c = p.terrain >= 0 && size_t(p.terrain) < terrainColors.size() ? terrainColors[size_t(p.terrain)] : 0xFF808080;
-					float b = float(c & 255) / 255, g = float((c >> 8) & 255) / 255, r = float((c >> 16) & 255) / 255;
-					if (p.peak)
-						r = g = b = 0.75f;
-					else if (p.hills)
-						r *= 0.8f, g *= 0.8f, b *= 0.8f;
 					const int owner = !unitOwner.empty() && unitOwner[size_t(x) + size_t(y) * W] >= 0 ? unitOwner[size_t(x) + size_t(y) * W] : p.owner;
-					if (owner >= 0 && size_t(owner) < map.players.size())
-					{
-						const Color& o = map.players[size_t(owner)].primary;
-						const float k = p.water ? ownedWater : ownedLand;
-						r += (o.r - r) * k, g += (o.g - g) * k, b += (o.b - b) * k;
-					}
 					if (fog && !p.revealed)
-						r = g = b = 0;
-					px[0] = uint8_t(std::clamp(b, 0.0f, 1.0f) * 255);
-					px[1] = uint8_t(std::clamp(g, 0.0f, 1.0f) * 255);
-					px[2] = uint8_t(std::clamp(r, 0.0f, 1.0f) * 255);
-					px[3] = 255;
+						put(x, y, { 0, 0, 0 }, 1);
+					else if (owner >= 0 && size_t(owner) < map.players.size())
+						put(x, y, map.players[size_t(owner)].primary, owned);
+					else
+						put(x, y, { 0, 0, 0 }, 0);
 				}
 			for (const CityView& c : map.cities)
-			{
-				if (!cities || (fog && !map.plots[size_t(c.x) + size_t(c.y) * W].revealed))
-					continue;
-				const int ox = map.wrapX ? ((c.x - sx) % W + W) % W : c.x - sx, oy = map.wrapY ? ((c.y - sy) % H + H) % H : c.y - sy;
-				if (ox < 0 || ox >= W || oy < 0 || oy >= H)
-					continue;
-				uint8_t* px = &minimapPixels[(size_t(H - 1 - oy) * W + ox) * 4];
-				px[0] = px[1] = px[2] = 255;
-			}
+				if (cities && (!fog || map.plots[size_t(c.x) + size_t(c.y) * W].revealed))
+					put(c.x, c.y, { 1, 1, 1 }, owned);
 		}
+
+		// (CvPlot::updateMinimapColor's, CvPlot.cpp: STANDARD_MINIMAP_ALPHA, the cities' white too)
+		static constexpr float kMinimapAlpha = 0.6f;
 
 		void updatePlots()
 		{
@@ -2424,6 +2635,82 @@ float4 PSWater(WaterOut i) : SV_Target
 			return inst;
 		}
 
+		// Ice (the only half-tiling art): its slabs stand 9 to 17.5 units over their origin (16
+		// at most for nearly all their rims). On the sea they stand on its floor. The original
+		// lays the same pieces on land, whose ground it raises 15 units over the water (flat land
+		// is 64 in its height maps, the water iWaterHeight 49, fZScale 1) and keeps there to near
+		// the shore, so only their highest bits come through: small white patches, not a slab
+		// over the plot. This terrain's land is lower and slopes to the sea over half a plot, so
+		// over land the ice lies that much under the ground under each of its points.
+		static constexpr float kOriginalLandOverWater = 15; // world units
+
+		// The share of land at a point: its plot's, blended with the next plot's over the last
+		// fifth of a plot to their edge.
+		float landShare(float wx, float wy) const
+		{
+			const float cx = wx / S() - 0.5f, cy = wy / S() - 0.5f;
+			const int ix = int(std::floor(cx)), iy = int(std::floor(cy));
+			const auto edge = [](float t) { return smoother(std::clamp((t - 0.5f) / 0.4f + 0.5f, 0.0f, 1.0f)); };
+			const float fx = edge(cx - float(ix)), fy = edge(cy - float(iy));
+			const auto land = [&](int x, int y) {
+				const PlotView* p = map.plot(x, y);
+				return p && !p->water ? 1.0f : 0.0f;
+			};
+			const float a = land(ix, iy) + (land(ix + 1, iy) - land(ix, iy)) * fx;
+			const float b = land(ix, iy + 1) + (land(ix + 1, iy + 1) - land(ix, iy + 1)) * fx;
+			return a + (b - a) * fy;
+		}
+
+		// A piece of ice placed at `place` (on the ground under its corner), each point over land
+		// lowered to lie the original's land height under the ground there (a copy, shared by the
+		// pieces lowered alike), or the piece itself where it reaches no land.
+		LoadedModel* iceOverLand(LoadedModel& lm, const std::string& nif, const Affine& place)
+		{
+			scene::Model sunk = lm.model;
+			std::string key = "ice-over-land|" + makeAssetKey(nif);
+			bool reaches = false;
+			for (auto& item : sunk.items)
+			{
+				if (item.node < 0 || item.skinned)
+					continue;
+				const Affine toWorld = place * lm.bindWorld[size_t(item.node)];
+				const Mat33 back = transpose(toWorld.rotation);
+				for (auto& v : item.vertices)
+				{
+					const Vec3 w = toWorld.point(v.position);
+					const float share = landShare(w.x, w.y);
+					const float drop = share > 0 ? share * (place.translation.z - (ground(w.x, w.y) - kOriginalLandOverWater)) : 0;
+					const int16_t step = int16_t(std::lround(drop * 16));
+					key.append(reinterpret_cast<const char*>(&step), sizeof step);
+					if (step == 0)
+						continue;
+					reaches = true;
+					v.position = v.position + back * Vec3{ 0, 0, -drop / toWorld.scale };
+				}
+			}
+			if (!reaches)
+				return &lm;
+			auto& slot = models[key];
+			if (!slot)
+			{
+				slot = std::make_unique<LoadedModel>();
+				LoadedModel& copy = *slot;
+				if (const auto loc = assets.locate(makeAssetKey(nif)))
+				{
+					copy.model = std::move(sunk);
+					copy.gpu = renderer.upload(copy.model, assets, *loc);
+					copy.bindLocals = lm.bindLocals;
+					copy.bindWorld = lm.bindWorld;
+					copy.bindVisible = lm.bindVisible;
+					copy.bounds = lm.bounds;
+					copy.spread = lm.spread;
+					copy.top = lm.top;
+					copy.ok = true;
+				}
+			}
+			return slot->ok ? slot.get() : &lm;
+		}
+
 		void buildFeatures()
 		{
 			features.clear();
@@ -2446,8 +2733,23 @@ float4 PSWater(WaterOut i) : SV_Target
 					return;
 				if (LoadedModel* lm = model(nif, {}))
 				{
-					at.z = std::max(ground(at.x, at.y), at.z);
-					features.push_back(placeStatic(lm, placement(at, -float(rotation) * std::numbers::pi_v<float> / 2, art.scale)));
+					const float groundZ = ground(at.x, at.y);
+					// A model whose ground is a bowl under its own water (the oasis) lies on the
+					// terrain, point by point, its bowl's bottom on it. Seen in Wine: the whole of
+					// the oasis's pond shows through its water. Standing at the height of the
+					// plot's middle, the bowl lay under the terrain wherever that rose, and all
+					// of its middle did.
+					if (lm->sunk < 0 && at.z <= groundZ)
+					{
+						Instance inst = placeStatic(lm, placement({ at.x, at.y, -lm->sunk * art.scale }, -float(rotation) * std::numbers::pi_v<float> / 2, art.scale));
+						inst.center.z += groundZ;
+						inst.onGround = true;
+						features.push_back(std::move(inst));
+						return;
+					}
+					at.z = std::max(groundZ, at.z);
+					const Affine place = placement(at, -float(rotation) * std::numbers::pi_v<float> / 2, art.scale);
+					features.push_back(placeStatic(art.tiling == FeatureArt::Tiling::HalfTiling ? iceOverLand(*lm, nif, place) : lm, place));
 				}
 			};
 
@@ -2561,11 +2863,14 @@ float4 PSWater(WaterOut i) : SV_Target
 			for (const PlotPiece& piece : pieces)
 			{
 				const Vec3 at{ center.x + piece.x * S(), center.y + piece.y * S(), 0 };
-				if (piece.cut > 0)
+				if (piece.cut > 0 && !(piece.standing && !piece.node.empty()))
 					layoutCuts.push_back({ at, piece.cut * S() });
 				if (piece.node.empty())
 				{
+					const size_t before = decor.size();
 					addDecor(piece.model, at, piece.yaw, h++, state);
+					for (size_t i = before; i < decor.size(); ++i)
+						decor[i].clearsPatch = true, decor[i].bonus = piece.partOfBonus;
 					continue;
 				}
 				if (piece.model < 0 || size_t(piece.model) >= map.models.size())
@@ -2584,8 +2889,47 @@ float4 PSWater(WaterOut i) : SV_Target
 				{
 					// (a house of a city file: stands on the ground, as the city's own houses)
 					const Vec3 middle = part->bounds.center();
+					// (bCutTrees: the trees go as far as the piece itself reaches, which is more than
+					// its lot: a 2x2 lot is 30 units, the silk piece on it 88 by 68 in its file, at
+					// Scale 0.6. The size is not documented: worked out from Wine, where with the
+					// same number of pieces (the original's own log) a dye plantation on jungle keeps
+					// about 12 of the plot's 34 trees, a silk one on forest about 9 of 36; with the
+					// lot's half diagonal ours kept about 22 on both, with this about 14 and 16.
+					// wine-plantation-top/top46-dye.png, top46-silk.png, top46-spices.png)
+					// (and kTreeCutReach further, as a model's sphere: over silk, dye, spices and sugar
+					// without an improvement in jungle and forest the open ground a plot is 0.08 off
+					// the original's without it, 0.02 to 0.04 with it, 0.05 to 0.09 with twice it.
+					// wine-night-treecut/tj-b.png)
+					if (piece.cut > 0)
+						layoutCuts.push_back({ at, part->bounds.empty() ? piece.cut * S() :
+							std::hypot(part->bounds.max.x - part->bounds.min.x, part->bounds.max.y - part->bounds.min.y) / 2 * art.scale + kTreeCutReach });
 					decor.push_back(placeStatic(lm, placement({ at.x, at.y, ground(at.x, at.y) }, piece.yaw, art.scale),
 						translation({ -middle.x, -middle.y, 0 }), &part->visible, &part->bounds));
+					// (szForceContourNode: that node of the piece is contour geometry, which the
+					// original draws with ContourShader.fx: the texture by the fog of war, no
+					// light ("vOut.Diff.rgb = 1.0f;//ComputeCiv4Lighting"). Seen in Wine: sugar
+					// cane without an improvement is light green all over, ours lit it nearly
+					// black: wine-night-treecut/sugar-close.png)
+					if (!piece.contourNode.empty())
+					{
+						Instance& inst = decor.back();
+						const std::string wanted = toLowerAscii(piece.contourNode);
+						for (size_t k = 0; k < lm->model.items.size(); ++k)
+						{
+							bool under = false;
+							for (int n = lm->model.items[k].node; n >= 0 && !under; n = lm->model.nodes[size_t(n)].parent)
+								under = part->visible.size() > size_t(n) && part->visible[size_t(n)] && toLowerAscii(lm->model.nodes[size_t(n)].name) == wanted;
+							if (!under)
+								continue;
+							if (inst.materials.empty())
+								for (const auto& i : lm->model.items)
+									inst.materials.push_back(i.material);
+							scene::Material& m = inst.materials[k];
+							m.lightingMode = 0;
+							m.vertexColorMode = 0;
+							m.emissive = { 1, 1, 1 };
+						}
+					}
 					continue;
 				}
 				// (the node stands somewhere in its file: moved to the middle of the plot's piece)
@@ -2797,16 +3141,64 @@ float4 PSWater(WaterOut i) : SV_Target
 					if (p.layout >= 0 && size_t(p.layout) < map.plotLayouts.size())
 						addLayout(map.plotLayouts[size_t(p.layout)], center, hash(x, y, 7), p.improvementState);
 					else if (p.improvement >= 0 && size_t(p.improvement) < map.improvements.size())
-						addDecor(map.improvements[size_t(p.improvement)], center, 0, hash(x, y, 7), p.improvementState);
-					if (p.bonus >= 0 && size_t(p.bonus) < map.bonuses.size())
+					{
+						// (an improvement that needs a river beside it, the watermill: at the river, turned
+						// to it, its wheel in the water. Seen in Wine, testgames/shots/wine-watermill/: the
+						// model's middle 0.4 of a plot from the plot's centre toward the river (measured on
+						// the -top views), its wheel, east at no turn, toward the river; with a river on two
+						// sides, west before east and south before east (wm-both-ew, wm-corner-se). North's
+						// place in that order is not seen: here it comes last.)
+						Vec3 at = center;
+						float yaw = 0;
+						if (size_t(p.improvement) < map.improvementsByRiver.size() && map.improvementsByRiver[size_t(p.improvement)])
+						{
+							const PlotView* north = map.plot(x, y + 1);
+							const PlotView* west = map.plot(x - 1, y);
+							const float pi = std::numbers::pi_v<float>;
+							const struct { bool river; float dx, dy, yaw; } sides[] = {
+								{ north && north->riverSouth, 0, 1, pi / 2 }, { p.riverEast, 1, 0, 0 },
+								{ p.riverSouth, 0, -1, -pi / 2 }, { west && west->riverEast, -1, 0, pi } };
+							for (const auto& side : sides)
+								if (side.river)
+								{
+									at = center + Vec3{ side.dx * 0.4f * S(), side.dy * 0.4f * S(), 0 };
+									yaw = side.yaw;
+								}
+						}
+						addDecor(map.improvements[size_t(p.improvement)], at, yaw, hash(x, y, 7), p.improvementState);
+					}
+					// (not where the layout has the resource in it: PlotPiece::partOfBonus)
+					const bool laidOut = p.layout >= 0 && size_t(p.layout) < map.plotLayouts.size() &&
+						std::ranges::any_of(map.plotLayouts[size_t(p.layout)], &PlotPiece::partOfBonus);
+					if (p.bonus >= 0 && size_t(p.bonus) < map.bonuses.size() && !laidOut)
+					{
+						const size_t before = decor.size();
 						addDecor(map.bonuses[size_t(p.bonus)], center, 0, hash(x, y, 8), p.bonusState, !p.water);
+						for (size_t i = before; i < decor.size(); ++i)
+							decor[i].bonus = true;
+					}
 				}
 			addBridges();
 		}
 
 		// Trees inside the tree cut spheres of the improvements, resources, roads and rivers go:
 		// a tree that is a node of its own, or one of a forest piece's trees (DrawItem::trees).
-		static constexpr float kRouteTreeCut = 0.12f;
+		// (how far from a road's points, in plots. Against Wine, the test map's road through four
+		// plots of forest on tundra: straight down (wine-night-forest/forest-top2.png) the share of
+		// leaf green a plot, against a forest plot without a road, is 0.176 to 0.17 there, and
+		// ours with 0.12, 0.08, 0.05, 0.03 and 0 gave 0.105, 0.115, 0.130, 0.143, 0.148 to 0.135,
+		// which asks for about 0.04; from the side (forest-near3.png) the original's road shows
+		// in its lane, and with 0.04 ours was hidden by the trees. 0.08 is between the two: by
+		// eye, not exact. 0.12 left a lane three trees wide.)
+		static constexpr float kRouteTreeCut = 0.08f;
+		// A model's clearing sphere reaches this much further than its radius. Measured in the
+		// original (Wine, straight down, the test map's rows of resources in jungle and in forest
+		// on desert, 76 plots: the share of open ground a plot, against ours with 0, 8, 12, 16 and
+		// 20 units more and with the radius times 1.25, 1.41 and 1.73): 12 fits best in each row.
+		static constexpr float kTreeCutReach = 12.0f;
+		// A resource's "TreeCut" node without a sphere (Copper.nif: Coal.nif's node, the sphere
+		// gone): in the original copper stands in a clearing the size of coal's (44 units).
+		static constexpr float kShapelessBonusCut = 44.0f;
 
 		void cutTrees()
 		{
@@ -2827,10 +3219,61 @@ float4 PSWater(WaterOut i) : SV_Target
 			}
 			for (const Instance& d : decor)
 			{
-				for (const auto& [c, r] : d.model->treeCuts)
+				if (!d.model->treeCuts.empty())
 				{
-					const Vec3 w = d.place.point(c);
-					cuts[plotKey(w.x, w.y)].push_back({ w, r * d.place.scale });
+					// (a model in one of its states: the nodes where the state puts them. Dye.nif's
+					// three spheres stand elsewhere not improved, improved and worked)
+					std::vector<Affine> posed;
+					if (d.animated && d.sequence)
+					{
+						anim::Pose pose = anim::Pose::bind(d.model->model);
+						d.sequence->apply(0, pose);
+						posed = d.model->model.worldTransforms(pose.locals);
+					}
+					const std::vector<Affine>& nodes = posed.empty() ? d.model->bindWorld : posed;
+					for (const LoadedModel::TreeCut& cut : d.model->treeCuts)
+					{
+						// (a sphere the model hides clears nothing: seen in Wine, the modern
+						// pasture's, 152 units and hidden, leaves the jungle round its fence. A
+						// resource's does: silk, spices and sugar stand in clearings, their spheres
+						// hidden)
+						if ((cut.hidden && !d.bonus) || cut.node < 0 || size_t(cut.node) >= nodes.size())
+							continue;
+						const Vec3 w = d.place.point(nodes[size_t(cut.node)].point(cut.local));
+						const float radius = cut.shapeless && d.bonus ? kShapelessBonusCut : cut.radius;
+						cuts[plotKey(w.x, w.y)].push_back({ w, radius * d.place.scale + kTreeCutReach });
+					}
+				}
+				// (an improvement's ground patch, the trodden earth under a mine or a camp: the
+				// trees over it go, as far as its points reach from their middle)
+				if (d.clearsPatch && !d.model->contourNodes.empty())
+				{
+					std::vector<Affine> posed;
+					if (d.animated && (d.sequence || d.model->idle))
+					{
+						anim::Pose pose = anim::Pose::bind(d.model->model);
+						(d.sequence ? *d.sequence : *d.model->idle).apply(0, pose);
+						posed = d.model->model.worldTransforms(pose.locals);
+						for (auto& w : posed)
+							w = d.place * w;
+					}
+					const std::vector<Affine>& ws = posed.empty() ? d.world : posed;
+					for (const scene::DrawItem& item : d.model->model.items)
+					{
+						if (item.node < 0 || size_t(item.node) >= ws.size() || size_t(item.node) >= d.model->contourNodes.size() ||
+							d.model->contourNodes[size_t(item.node)] != 1)
+							continue;
+						Bounds box; // (in the patch's own frame)
+						for (const auto& v : item.vertices)
+							box.add(v.position);
+						if (box.empty())
+							continue;
+						float reach = 0;
+						for (const auto& v : item.vertices)
+							reach = std::max(reach, length(v.position - box.center()));
+						const Vec3 w = ws[size_t(item.node)].point(box.center());
+						cuts[plotKey(w.x, w.y)].push_back({ w, reach * ws[size_t(item.node)].scale });
+					}
 				}
 				if (d.model->water)
 					waters[plotKey(d.place.translation.x, d.place.translation.y)].push_back(&d);
@@ -2851,8 +3294,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				return;
 			// A river piece's triangles where they lie on the map, and for each cell of a grid
 			// over them the triangles that reach into it (in their order): a point is tested
-			// against those only. (Every triangle for every point of every tree near a river
-			// took most of a second whenever an improvement or a road changed.)
+			// against those only.
 			struct RiverCells
 			{
 				std::vector<Vec3> corners; // (placed)
@@ -2946,15 +3388,32 @@ float4 PSWater(WaterOut i) : SV_Target
 			for (Instance& f : features)
 			{
 				const LoadedModel& lm = *f.model;
+				// (a tree's shadow goes with its tree, not by where the shadow itself lies: the pieces'
+				// "Shadow" / "Shadows" mesh numbers its shadows as the "Trees" mesh its trees, each
+				// about 11 west and 13 north of its tree (jungle02_01.nif and its like), so cut by
+				// their own places some shadows stayed where the trees were gone: dark blots in a
+				// road's lane through jungle, which the original does not have,
+				// wine-night-forest/forest-near2.png)
+				const auto isShadow = [&](const scene::DrawItem& i) {
+					return i.node >= 0 && size_t(i.node) < lm.model.nodes.size() && toLowerAscii(lm.model.nodes[size_t(i.node)].name).starts_with("shadow");
+				};
+				uint32_t treesMask = 0;
+				size_t treesCount = 0;
+				for (int pass = 0; pass < 2; ++pass)
 				for (size_t k = 0; k < lm.model.items.size(); ++k)
 				{
 					const scene::DrawItem& item = lm.model.items[k];
-					if (item.trees.empty() || item.node < 0 || size_t(item.node) >= f.world.size())
+					if (item.trees.empty() || item.node < 0 || size_t(item.node) >= f.world.size() || isShadow(item) != (pass == 1))
 						continue;
 					uint32_t treesCut = 0;
-					for (size_t t = 0; t < item.trees.size() && t < 32; ++t)
-						if (!std::isnan(item.trees[t].x) && inCut(f.world[size_t(item.node)].point({ item.trees[t].x, item.trees[t].y, 0 })))
-							treesCut |= 1u << t;
+					if (pass == 1 && treesCount == item.trees.size())
+						treesCut = treesMask;
+					else
+						for (size_t t = 0; t < item.trees.size() && t < 32; ++t)
+							if (!std::isnan(item.trees[t].x) && inCut(f.world[size_t(item.node)].point({ item.trees[t].x, item.trees[t].y, 0 })))
+								treesCut |= 1u << t;
+					if (pass == 0)
+						treesMask = treesCut, treesCount = item.trees.size();
 					if (!treesCut)
 						continue;
 					if (f.materials.empty())
@@ -2993,10 +3452,44 @@ float4 PSWater(WaterOut i) : SV_Target
 			return kDefaultTeamColor;
 		}
 
-		// A city as the original lays it out, in short: a square of 16 x 16 lots, turned by the
-		// city twist so that it fits the plot, takes the visible buildings (highest priority
-		// first, nearest the middle) and then the generic houses on the lots left.
-		// The Great Wall's pieces along its edges: segments end to end, posts at the corners.
+		// The Great Wall as the original engine draws it (its points are kept in its saves): each
+		// plot edge of a line cut into 15 points, the points smoothed (a moving average of 15,
+		// then of 5; a piece's ends repeat its end points), one segment from each point to the
+		// next (ART_GREAT_WALL_SEGMENT, scaled so that it is a step long: 12 units of a 180-unit
+		// plot), a tower (ART_GREAT_WALL_POST, at the same scale) on every 11th point from the
+		// line's start and at a piece's end, all on the ground.
+		static std::vector<Vec3> greatWallPoints(const MapSnapshot::WallChain& chain, float plot)
+		{
+			constexpr int kPerEdge = 15;
+			std::vector<Vec3> raw;
+			const size_t edges = chain.closed ? chain.corners.size() : chain.corners.size() - 1;
+			for (size_t k = 0; k < edges; ++k)
+			{
+				const auto& a = chain.corners[k];
+				const auto& b = chain.corners[(k + 1) % chain.corners.size()];
+				for (int j = 0; j < kPerEdge; ++j)
+				{
+					const float t = float(j) / kPerEdge;
+					raw.push_back({ (float(a[0]) + float(b[0] - a[0]) * t) * plot, (float(a[1]) + float(b[1] - a[1]) * t) * plot, 0 });
+				}
+			}
+			if (!chain.closed)
+				raw.push_back({ float(chain.corners.back()[0]) * plot, float(chain.corners.back()[1]) * plot, 0 });
+			const auto average = [&](const std::vector<Vec3>& in, int half) {
+				const int n = int(in.size());
+				std::vector<Vec3> out(in.size());
+				for (int i = 0; i < n; ++i)
+				{
+					Vec3 sum{ 0, 0, 0 };
+					for (int j = i - half; j <= i + half; ++j)
+						sum = sum + in[size_t(chain.closed ? ((j % n) + n) % n : std::clamp(j, 0, n - 1))];
+					out[size_t(i)] = sum * (1.0f / float(2 * half + 1));
+				}
+				return out;
+			};
+			return average(average(raw, 7), 2);
+		}
+
 		void addGreatWall()
 		{
 			if (map.greatWall.empty())
@@ -3005,47 +3498,74 @@ float4 PSWater(WaterOut i) : SV_Target
 			LoadedModel* post = model(map.greatWallPost.nif, "");
 			if (!segment)
 				return;
-			const float segScale = map.greatWallSegment.scale > 0 ? map.greatWallSegment.scale : 1;
-			const float postScale = map.greatWallPost.scale > 0 ? map.greatWallPost.scale : 1;
-			const float length = std::max(segment->bounds.empty() ? 37.0f : std::max(segment->bounds.max.x - segment->bounds.min.x, segment->bounds.max.y - segment->bounds.min.y) * segScale, 1.0f);
-			const int count = std::max(1, int(std::lround(S() / length)));
-			std::unordered_set<uint64_t> corners;
-			for (const auto& e : map.greatWall)
+			const float length = segment->bounds.empty() ? 37.0f : std::max(segment->bounds.max.x - segment->bounds.min.x, 1.0f);
+			const float scale = S() / 15 / length;
+			const float segScale = scale * (map.greatWallSegment.scale > 0 ? map.greatWallSegment.scale : 1);
+			const float postScale = scale * (map.greatWallPost.scale > 0 ? map.greatWallPost.scale : 1);
+			const auto plotOf = [&](const Vec3& p) {
+				const int x = std::clamp(int(std::floor(p.x / S())), 0, std::max(map.width - 1, 0));
+				const int y = std::clamp(int(std::floor(p.y / S())), 0, std::max(map.height - 1, 0));
+				return x + y * map.width;
+			};
+			for (const auto& chain : map.greatWall)
 			{
-				// (its ends, west to east or south to north)
-				Vec3 a, b;
-				const float x0 = float(e.x) * S(), y0 = float(e.y) * S(), x1 = x0 + S(), y1 = y0 + S();
-				switch (e.side)
+				if (chain.corners.size() < 2)
+					continue;
+				std::vector<Vec3> points = greatWallPoints(chain, S());
+				const size_t n = points.size();
+				// (on the ground, its small bumps smoothed along the line as the points are)
 				{
-				case 0: a = { x0, y1, 0 }, b = { x1, y1, 0 }; break;
-				case 1: a = { x1, y0, 0 }, b = { x1, y1, 0 }; break;
-				case 2: a = { x0, y0, 0 }, b = { x1, y0, 0 }; break;
-				default: a = { x0, y0, 0 }, b = { x0, y1, 0 }; break;
+					std::vector<float> z(n);
+					for (size_t i = 0; i < n; ++i)
+						z[i] = ground(points[i].x, points[i].y);
+					for (const int half : { 7, 2 })
+					{
+						std::vector<float> out(n);
+						for (int i = 0; i < int(n); ++i)
+						{
+							float sum = 0;
+							for (int j = i - half; j <= i + half; ++j)
+								sum += z[size_t(chain.closed ? ((j % int(n)) + int(n)) % int(n) : std::clamp(j, 0, int(n) - 1))];
+							out[size_t(i)] = sum / float(2 * half + 1);
+						}
+						z = std::move(out);
+					}
+					for (size_t i = 0; i < n; ++i)
+						points[i].z = z[i];
 				}
-				const float yaw = std::atan2(b.y - a.y, b.x - a.x);
-				for (int i = 0; i < count; ++i)
+				const size_t steps = chain.closed ? n : n - 1;
+				for (size_t i = 0; i < steps; ++i)
 				{
-					Vec3 at = a + (b - a) * ((float(i) + 0.5f) / float(count));
-					at.z = ground(at.x, at.y);
-					Instance inst = placeStatic(segment, placement(at, yaw, segScale));
-					inst.plot = e.x + e.y * map.width;
+					// (from a point to the next, along the slope there)
+					const Vec3& a = points[i];
+					const Vec3& b = points[(i + 1) % n];
+					const float run = std::hypot(b.x - a.x, b.y - a.y);
+					const Mat33 turn = toMat33(axisAngle({ 0, 0, 1 }, std::atan2(b.y - a.y, b.x - a.x))) *
+						toMat33(axisAngle({ 0, 1, 0 }, -std::atan2(b.z - a.z, std::max(run, 0.001f))));
+					const Vec3 at = (a + b) * 0.5f;
+					Instance inst = placeStatic(segment, Affine{ turn, at, segScale });
+					inst.plot = plotOf(at);
 					cities.push_back(std::move(inst));
 				}
 				if (post)
-					for (const Vec3& c : { a, b })
+					for (size_t i = 0; i < n; ++i)
 					{
-						const uint64_t key = uint64_t(uint32_t(std::lround(c.x))) << 32 | uint32_t(std::lround(c.y));
-						if (!corners.insert(key).second)
+						if (i % 11 != 0 && (chain.closed || i != n - 1))
 							continue;
-						Vec3 at = c;
-						at.z = ground(at.x, at.y);
-						Instance inst = placeStatic(post, placement(at, 0, postScale));
-						inst.plot = e.x + e.y * map.width;
+						// (turned along the line there)
+						const Vec3& a = points[i == 0 ? (chain.closed ? n - 1 : 0) : i - 1];
+						const Vec3& b = points[i + 1 < n ? i + 1 : (chain.closed ? 0 : i)];
+						const Vec3 at = points[i];
+						Instance inst = placeStatic(post, placement(at, std::atan2(b.y - a.y, b.x - a.x), postScale));
+						inst.plot = plotOf(at);
 						cities.push_back(std::move(inst));
 					}
 			}
 		}
 
+		// A city as the original lays it out, in short: a square of 16 x 16 lots, turned by the
+		// city twist so that it fits the plot, takes the visible buildings (highest priority
+		// first, nearest the middle) and then the generic houses on the lots left.
 		void buildCities()
 		{
 			cities.clear();
@@ -3387,11 +3907,25 @@ float4 PSWater(WaterOut i) : SV_Target
 					}
 				}
 			std::erase_if(battleStarts, [&](const auto& e) { return time - e.second > 300; });
-			std::unordered_set<int> cityPlots;
-			for (const CityView& c : map.cities)
-				cityPlots.insert(c.x + c.y * map.width);
+			// The stacks' shown units, and the units walking into a stack, drawn while they walk and gone
+			// when they are there (as the original's: seen in Wine, backlog #110). A walker's walk is in
+			// one snapshot only; it is kept here until its last figure arrives.
+			const auto unitKey = [](const UnitView& u) { return uint64_t(uint32_t(u.owner)) << 32 | uint32_t(u.id); };
+			std::unordered_set<uint64_t> shownUnits;
 			for (const UnitView& u : map.units)
+				shownUnits.insert(unitKey(u));
+			std::erase_if(walkers, [&](const auto& w) { return shownUnits.contains(w.first) || (w.second.moveSteps.empty() && !motions.contains(w.first)); });
+			for (const UnitView& w : map.walkers)
+				if (!shownUnits.contains(unitKey(w)))
+					walkers[unitKey(w)] = w;
+			std::vector<const UnitView*> drawn;
+			for (const UnitView& u : map.units)
+				drawn.push_back(&u);
+			for (const auto& w : walkers)
+				drawn.push_back(&w.second);
+			for (const UnitView* const each : drawn)
 			{
+				const UnitView& u = *each;
 				// DirectionTypes: north 0, clockwise in eighths. Models face -Y. (Acting at another
 				// plot: facing it.)
 				float yaw = -float(u.direction) * std::numbers::pi_v<float> / 4 + std::numbers::pi_v<float>;
@@ -3402,9 +3936,8 @@ float4 PSWater(WaterOut i) : SV_Target
 						dx -= std::copysign(float(map.width), dx);
 					yaw = std::atan2(float(u.actionY - u.y), dx) + std::numbers::pi_v<float> / 2;
 				}
+				// (in a city too: the original's stand at its plot's centre, seen in Wine)
 				Vec3 center{ (float(u.x) + 0.5f) * S(), (float(u.y) + 0.5f) * S(), 0 };
-				if (cityPlots.contains(u.x + u.y * map.width))
-					center.y -= 0.3f * S();
 				// A unit seen on another plot before walks there, plot by plot through those the game
 				// moved it through (a whole Go To this turn is one game update: the snapshots alone
 				// see only its end). As the original's: the plots one order walked, in a second
@@ -3429,10 +3962,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					};
 					for (const UnitView::MoveStep& step : u.moveSteps)
 					{
-						Vec3 to{ (float(step.x) + 0.5f) * S(), (float(step.y) + 0.5f) * S(), 0 };
-						if (cityPlots.contains(step.x + step.y * map.width))
-							to.y -= 0.3f * S();
-						add(to);
+						add({ (float(step.x) + 0.5f) * S(), (float(step.y) + 0.5f) * S(), 0 });
 					}
 					add(center);
 					float total = 0;
@@ -3458,6 +3988,22 @@ float4 PSWater(WaterOut i) : SV_Target
 				else if (!restingSince.contains(key))
 					restingSince[key] = unitPositions.contains(key) ? time : time - 1000;
 				unitPositions[key] = center;
+				// (the stack's hidden units are on its plot, as they are: one shown later stands
+				// there, fortified if it is, instead of walking in from where it was last shown)
+				for (const UnitView::Hidden& h : u.hidden)
+				{
+					const uint64_t hiddenKey = uint64_t(uint32_t(h.owner)) << 32 | uint32_t(h.id);
+					if (walkers.contains(hiddenKey)) // (walking in: its walk is drawn)
+						continue;
+					unitPositions[hiddenKey] = center;
+					motions.erase(hiddenKey);
+					if (!h.resting)
+						restingSince.erase(hiddenKey);
+					else if (!restingSince.contains(hiddenKey))
+						restingSince[hiddenKey] = time - 1000;
+				}
+				if (!shownUnits.contains(key) && !motions.contains(key))
+					continue;
 				const size_t n = u.models.size();
 				const int columns = int(std::ceil(std::sqrt(double(n))));
 				const int rows = int((n + size_t(columns) - 1) / size_t(std::max(columns, 1)));
@@ -3479,21 +4025,37 @@ float4 PSWater(WaterOut i) : SV_Target
 					LoadedModel* lm = model(art.nif, art.kfm);
 					if (!lm)
 						continue;
-					// (the general beside the formation, on its right; the tower ahead of it, to the left)
-					const float ox = role == 1 ? (float(columns) / 2 + 0.6f) * spacing : role == 2 ? -0.25f * S()
-																								: (float(int(i) % columns) - float(columns - 1) / 2) * spacing;
-					const float oy = role ? 0.0f : (float(int(i) / columns) - float(rows - 1) / 2) * spacing;
+					// The original's formation (CIV4FormationInfos.xml), where one fits: each figure at its
+					// entry's spot, x to the right and y back in half plots (seen in Wine: two workers at
+					// x -0.48 and 0.45 stand 0.47 plots apart, at every camera distance), turned as the
+					// entry says. The middle of the plot stays free for what stands there: a mine, dye.
+					std::optional<UnitView::Spot> spot;
+					if (u.spots.size() == n)
+						spot = role == 1 ? u.leaderSpot : role == 2 ? u.towerSpot : std::optional(u.spots[i]);
+					const bool spotted = spot.has_value();
+					// (none: a square grid; the general beside it, on its right; the tower ahead of it, to the left)
+					const float ox = spotted ? spot->x * 0.5f * S()
+						: role == 1			 ? (float(columns) / 2 + 0.6f) * spacing
+						: role == 2			 ? -0.25f * S()
+											 : (float(int(i) % columns) - float(columns - 1) / 2) * spacing;
+					const float oy = spotted ? spot->y * 0.5f * S() : role ? 0.0f : (float(int(i) / columns) - float(rows - 1) / 2) * spacing;
 					const float c = std::cos(yaw), s = std::sin(yaw);
 					Instance inst;
 					inst.model = lm;
 					inst.figure = true;
+					inst.mech = u.mech;
 					inst.anchor = center;
 					inst.offset = { ox * c - oy * s, ox * s + oy * c, 0 };
 					inst.yaw = yaw;
-					// The game draws a lone figure larger (SINGLE_UNIT_GFX_EXTRA_SCALE).
-					inst.scale = art.scale * (n == 1 ? 1.25f : 1.0f);
+					inst.spread = !spotted;
+					// (Direction: pi faces ahead; less turns it clockwise seen from above, as the yaw)
+					if (spotted)
+						inst.turn = spot->facing - std::numbers::pi_v<float>;
+					// (larger with the single unit graphics option only: a unit of one figure is as
+					// large as each of a formation's)
+					inst.scale = art.scale * map.singleUnitScale;
 					inst.center = center;
-					inst.radius = lm->bounds.radius() * inst.scale * 2.5f + spacing * float(columns);
+					inst.radius = lm->bounds.radius() * inst.scale * 2.5f + (spotted ? 0.6f * S() : spacing * float(columns));
 					inst.team = teamColor(u.shownOwner);
 					inst.animated = lm->idle.has_value();
 					inst.phase = unitFloat(hash(u.x, u.y, int(i))) * 10;
@@ -3513,6 +4075,7 @@ float4 PSWater(WaterOut i) : SV_Target
 						inst.damage = std::clamp(int((1 - u.health) * float(states + 1)), 0, states);
 					}
 					inst.air = u.air;
+					inst.idleHeight = u.idleHeight;
 					if (u.action >= 0)
 					{
 						inst.action = u.action, inst.actionStart = time - u.actionSince, inst.actionLength = u.actionLength;
@@ -3536,7 +4099,26 @@ float4 PSWater(WaterOut i) : SV_Target
 					// are; the attackers run up to them, each figure to the one across (to close to fight
 					// hand to hand, a little short of its plot), or, when every round is ranged (both
 					// shoot), half way; to one giving itself up, half way.
-					if (u.battle >= 0 && size_t(u.battle) < map.battles.size() && u.attacking && role != 1)
+					// At sea, as the original shows it (Wine, films cb19 trireme against galley and
+					// cb21 battleship against destroyer, measured against the shore): the defender
+					// stays where it lies and turns; the attacker sails 0.8 of a plot up to it and lies
+					// alongside, on its right about 0.3 of a plot off, both turned the way of the
+					// attack and some 18 degrees more to its right.
+					if (u.sea && u.battle >= 0 && size_t(u.battle) < map.battles.size() && role == 0)
+					{
+						const BattleView& b = map.battles[size_t(u.battle)];
+						Vec3 d{ float(b.defenderX - b.attackerX), float(b.defenderY - b.attackerY), 0 };
+						if (map.wrapX && std::abs(d.x) > float(map.width) / 2)
+							d.x -= std::copysign(float(map.width), d.x);
+						if (const float len = length(d); len > 0)
+						{
+							d = d * (1 / len);
+							const Vec3 right{ d.y, -d.x, 0 };
+							inst.step = u.attacking ? (d * 0.8f + right * 0.3f) * S() : Vec3{};
+							inst.battleYaw = std::atan2(d.y, d.x) - 0.3f + std::numbers::pi_v<float> / 2;
+						}
+					}
+					else if (u.battle >= 0 && size_t(u.battle) < map.battles.size() && u.attacking && role != 1)
 					{
 						const BattleView& b = map.battles[size_t(u.battle)];
 						Vec3 d{ float(b.defenderX - b.attackerX) * S(), float(b.defenderY - b.attackerY) * S(), 0 };
@@ -3553,7 +4135,7 @@ float4 PSWater(WaterOut i) : SV_Target
 						}
 					}
 					if (!art.shadow.empty())
-						if ((inst.shadow = model(art.shadow, {})))
+						if ((inst.shadow = model(art.shadow, {}, nullptr, false, true)))
 						{
 							inst.shadowNode = art.shadowNode.empty() ? -1 : lm->model.findNode(art.shadowNode);
 							inst.shadowScale = art.shadowScale;
@@ -3561,6 +4143,10 @@ float4 PSWater(WaterOut i) : SV_Target
 					units.push_back(std::move(inst));
 				}
 			}
+			// (a walker's walk is laid out; one that has none, never shown before, is not drawn)
+			for (auto& w : walkers)
+				w.second.moveSteps.clear();
+			std::erase_if(walkers, [&](const auto& w) { return !motions.contains(w.first); });
 		}
 
 		// ------------------------------------------------------------ drawing
@@ -3757,11 +4343,257 @@ float4 PSWater(WaterOut i) : SV_Target
 			}
 		}
 
+		// The plots' yield symbols as the original's (Art/Interface/Symbols/*.nif, from
+		// CIV4YieldInfos.xml's SymbolPaths): a quad facing the camera in the scene, its bottom on
+		// the ground. Seen in Wine: a unit standing in front of it hides it, but it stands whole
+		// over a hill's slope, a mine, a cottage and a city's houses. So it is drawn after the
+		// ground, the improvements and the cities, over them, and before the units, which then
+		// cover it. Its size: CvPlot::getSymbolSize (on the map 0.8, a worked plot's
+		// 1.2; on a city's screen, its plots' 1.2 and a worked one's 1.6) times 0.26 of a plot (seen
+		// in Wine at zooms 0.15 to 0.45: a coin 0.105 of a plot times that size); its opacity
+		// CvPlot::updateSymbolDisplay's. Each yield's stacks side by side, centred on the plot.
+		struct Symbol { std::unique_ptr<GpuModel> gpu; scene::Material material; };
+		std::unordered_map<std::string, Symbol> symbolGpu;
+
+		// The world view (the camera out past DF_SKY's first distance): no units, flags nor borders,
+		// clouds over the map. Seen in the original on Windows, on a map that does not wrap: the fog
+		// of war, the cities and their bars stay.
+		float skyShown() const { return map.skyFade.empty() ? 0 : std::clamp(fader(map.skyFade, 0), 0.0f, 1.0f); }
+
+		// The clouds: their picture once over the whole map, north up, drifting east by 0.02 of the
+		// map's width a second. Measured in the original on a 52x32 map (the picture fitted to twelve
+		// views of the open sea: size, place and drift; correlation 0.91 to 0.96). Their light too:
+		// white comes out as 0.91, 0.86, 0.76.
+		Symbol cloudGpu;
+		std::string cloudsOf; // (the picture and the map's size it was made for)
+		void drawClouds()
+		{
+			const float shown = skyShown();
+			if (shown <= 0 || map.cloudTexture.empty() || map.width <= 0 || map.height <= 0)
+				return;
+			const std::string key = map.cloudTexture + ' ' + std::to_string(map.width) + 'x' + std::to_string(map.height);
+			if (cloudsOf != key)
+			{
+				cloudsOf = key;
+				cloudGpu = {};
+				scene::Model m;
+				m.nodes.push_back({ "Clouds" });
+				scene::DrawItem sheet;
+				sheet.node = 0;
+				// (a quad every two plots: the globe bends it)
+				const int W = std::max(map.width / 2, 1), H = std::max(map.height / 2, 1);
+				for (int y = 0; y <= H; ++y)
+					for (int x = 0; x <= W; ++x)
+					{
+						const float u = float(x) / float(W), v = float(y) / float(H);
+						scene::Vertex vertex{ { u * worldW(), v * worldH(), map.cloudHeight * S() / 180 }, { 0, 0, 1 } };
+						vertex.uv = { u, 1 - v };
+						sheet.vertices.push_back(vertex);
+						if (x < W && y < H)
+						{
+							const auto a = uint32_t(y * (W + 1) + x), b = a + uint32_t(W) + 1;
+							for (const uint32_t i : { a, a + 1, b + 1, a, b + 1, b })
+								sheet.indices.push_back(i);
+						}
+					}
+				auto& material = sheet.material;
+				material.baseTexture = map.cloudTexture;
+				material.lightingMode = 0;
+				material.emissive = { 0.91f, 0.86f, 0.76f };
+				material.alphaBlend = true;
+				material.zWrite = false;
+				material.blendUnsorted = true;
+				cloudGpu.material = material;
+				m.items.push_back(std::move(sheet));
+				cloudGpu.gpu = renderer.upload(m, assets, AssetLocation{});
+			}
+			if (!cloudGpu.gpu)
+				return;
+			renderer.drawBlendedNow();
+			std::vector<scene::Material> material{ cloudGpu.material };
+			material[0].alpha = shown;
+			material[0].baseUv.enabled = true;
+			material[0].baseUv.translation.x = std::fmod(time * 0.02f, 1.0f);
+			for (const float dx : map.wrapX ? std::vector<float>{ -worldW(), 0, worldW() } : std::vector<float>{ 0 })
+			{
+				const Affine world[] = { translation({ dx, 0, 0 }) };
+				const uint8_t visible[] = { 1 };
+				renderer.draw(*cloudGpu.gpu, world, visible, material);
+			}
+		}
+		scene::Model symbolModel(const std::string& texture) const
+		{
+			scene::Model m;
+			m.nodes.push_back({ "Symbol" });
+			scene::DrawItem quad;
+			quad.node = 0;
+			// (x across, z up, facing -y; its bottom middle at its origin)
+			for (const auto [x, z, u, v] : { std::array{ -0.5f, 0.0f, 0.0f, 1.0f }, { 0.5f, 0.0f, 1.0f, 1.0f }, { 0.5f, 1.0f, 1.0f, 0.0f }, { -0.5f, 1.0f, 0.0f, 0.0f } })
+			{
+				scene::Vertex vertex{ { x, 0, z }, { 0, -1, 0 } };
+				vertex.uv = { u, v };
+				quad.vertices.push_back(vertex);
+			}
+			quad.indices = { 0, 1, 2, 0, 2, 3 };
+			quad.material.baseTexture = texture;
+			quad.material.baseClamp = scene::TexClamp::ClampClamp;
+			quad.material.lightingMode = 0;
+			quad.material.emissive = { 1, 1, 1 };
+			quad.material.alphaBlend = true;
+			// (over the ground, the improvements and the cities, drawn when it comes, between them
+			// and the units (see drawYieldSymbols); against the units by depth: a unit in front of a
+			// symbol hides it, a symbol in front of a unit covers it (seen in Wine: Roma's units,
+			// and the films of backlog #132, the bread on a selected settler's plot over the man).
+			// So no depth test, but its depth written where it is drawn: the units after it test
+			// against that.)
+			quad.material.zTest = false;
+			quad.material.zWrite = quad.material.zWriteUntested = true;
+			quad.material.alphaTest = true;
+			quad.material.alphaRef = 64;
+			quad.material.blendUnsorted = true;
+			quad.material.cull = scene::Cull::None;
+			m.items.push_back(std::move(quad));
+			return m;
+		}
+
+		// In two goes. Before the units (clearOnly): each symbol's shape pushed out to the far
+		// plane, its depth alone, so that nothing drawn before it (a hill, a mine, a city) hides
+		// the symbol later. After the units: the symbols, blended, depth tested and not written,
+		// as their NIFs say ("zMode10", NiAlphaProperty blend SrcAlpha/InvSrcAlpha): a unit in
+		// front hides a symbol, a unit behind shows through it. Seen in Wine
+		// (wine-settler/select-settler.png): the selected settler's legs through the bread.
+		void drawYieldSymbols(const Frustum& frustum, const MapView::Options& options, bool clearOnly)
+		{
+			// (only near the ground: none from 32 plots away, as the original's beyond zoom 0.5)
+			if (!options.yields || renderer.camera().distance > 32 * S())
+				return;
+			const Camera& camera = renderer.camera();
+			const Vec3 eye = camera.eye();
+			Vec3 toward{ eye.x - camera.target.x, eye.y - camera.target.y, 0 };
+			const float length = std::sqrt(toward.x * toward.x + toward.y * toward.y);
+			toward = length > 1e-3f ? toward * (1 / length) : Vec3{ 0, -1, 0 };
+			const Vec3 right{ -toward.y, toward.x, 0 }, up = camera.up(), facing = cross(up, right);
+			const int stackSize = std::max(map.maxYieldStack, 1);
+			std::vector<scene::Material> material(1);
+			// (the cities' and improvements' blended pieces first, which would otherwise come at
+			// the frame's end, over the symbols)
+			renderer.drawBlendedNow();
+			for (int y = 0; y < map.height; ++y)
+				for (int x = 0; x < map.width; ++x)
+				{
+					const PlotView& p = map.plots[size_t(x) + size_t(y) * size_t(map.width)];
+					if ((options.cityScreen && !p.cityWorkable) || (fog && !p.revealed))
+						continue;
+					// (CvPlot::updateSymbols: a symbol per MAX_YIELD_STACK of the largest yield; each
+					// holds every yield the plot has, up to a stack of it, in its own place)
+					int types = 0, maxYield = 0;
+					for (int k = 0; k < 3; ++k)
+						if (p.yields[k] > 0)
+							++types, maxYield = std::max(maxYield, int(p.yields[k]));
+					if (types == 0)
+						continue;
+					const int layers = (maxYield + stackSize - 1) / stackSize;
+					const float symbol = options.cityScreen ? (p.worked ? 1.6f : 1.2f) : (p.worked ? 1.2f : 0.8f);
+					const float alpha = options.cityScreen ? (p.worked ? 1.0f : 0.8f) : (p.worked ? 0.8f : 0.6f);
+					// (the yields 0.7 of a symbol apart, as #55 had it: in Wine 0.14 to 0.16 of a plot
+					// at size 0.8, a little more than CvPlot::getSymbolOffsetX's 28 units times the size)
+					const float size = 0.26f * S() * symbol, step = size * 0.7f;
+					Vec3 centre{ (float(x) + 0.5f) * S(), (float(y) + 0.5f) * S(), 0 };
+					centre.x += wrapOffset(centre.x);
+					if (!frustum.sphere(centre, S()))
+						continue;
+					// (the yields side by side, centred on the plot; each further symbol drawn over the
+					// one before, a little to the right and nearer the camera: seen in Wine, the slice
+					// of a sixth food in front of the five's loaf, low on it, the single hammer and
+					// coin in front of their piles; about 0.02 of a plot to the right at size 0.8)
+					for (int layer = 0; layer < layers; ++layer)
+						for (int k = 0, slot = 0; k < 3; ++k)
+						{
+							if (p.yields[k] <= 0)
+								continue;
+							const float along = step * (float(slot++) - float(types - 1) / 2) + float(layer) * 5 * symbol * S() / 180;
+							const int count = std::min(int(p.yields[k]) - layer * stackSize, stackSize);
+							if (count <= 0)
+								continue;
+							const auto& icons = map.yieldIcons[size_t(k)];
+							if (size_t(count) > icons.size() || icons[size_t(count - 1)].empty())
+								continue;
+							const std::string& texture = icons[size_t(count - 1)];
+							auto& sym = symbolGpu[texture];
+							if (!sym.gpu)
+							{
+								const scene::Model m = symbolModel(texture);
+								sym.material = m.items[0].material;
+								sym.gpu = renderer.upload(m, assets, AssetLocation{});
+							}
+							if (!sym.gpu)
+								continue;
+							// (CvPlot::getSymbolOffsetY: 40 of the original's units south of the plot's
+							// middle; the NIF's quad stands 1 unit over the ground, or over the water)
+							Vec3 at = centre + right * along + toward * (float(layer) * 12 * symbol * S() / 180) + Vec3{ 0, -40 * S() / 180, 0 };
+							at.z = std::max(ground(at.x, at.y), 0.012f * S()) + S() / 180;
+							// (in front of its own plot's units, behind the next plot's: half a plot
+							// nearer the eye along its line of sight, as much smaller, so it covers the
+							// same pixels. Seen in Wine: the bread on a selected settler's plot over the
+							// man, the films of backlog #132; a unit on the plot in front over a symbol.)
+							float scale = size;
+							const Vec3 d = eye - at;
+							if (const float dl = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z); dl > 1e-3f)
+							{
+								const float k = std::min(0.5f * S(), 0.5f * dl) / dl;
+								at = at + d * k;
+								scale = size * (1 - k);
+							}
+							Affine place;
+							place.translation = at;
+							for (int r = 0; r < 3; ++r)
+							{
+								place.rotation.m[size_t(r)][0] = (r == 0 ? right.x : r == 1 ? right.y : right.z) * scale;
+								place.rotation.m[size_t(r)][1] = r == 0 ? facing.x : r == 1 ? facing.y : facing.z;
+								place.rotation.m[size_t(r)][2] = (r == 0 ? up.x : r == 1 ? up.y : up.z) * scale;
+							}
+							material[0] = sym.material;
+							material[0].alpha = alpha;
+							// (the fog of war of its own plot, all over it: drawn south of the plot's
+							// middle and moved towards the eye, it lies over the plot in front, and a
+							// visible plot's symbols were dimmed by that plot's fog. A hill seen from
+							// two plots away is visible while the plot in front of it is not.)
+							material[0].fogAtPoint = true;
+							material[0].fogPoint[0] = centre.x;
+							material[0].fogPoint[1] = centre.y;
+							if (clearOnly)
+							{
+								// (the same pixels from the eye, 0.9 of the way to the far plane)
+								const Vec3 ray = place.translation - eye;
+								const float rl = std::sqrt(ray.x * ray.x + ray.y * ray.y + ray.z * ray.z);
+								const float push = rl > 1e-3f ? std::max(1.0f, 0.9f * (camera.distance * 20 + 1000) / rl) : 1.0f;
+								place.translation = eye + ray * push;
+								for (auto& row : place.rotation.m)
+									for (float& v : row)
+										v *= push;
+								material[0].alpha = 1;
+								material[0].srcBlend = scene::Blend::Zero;
+								material[0].dstBlend = scene::Blend::One;
+							}
+							else
+							{
+								material[0].zTest = true;
+								material[0].zWrite = material[0].zWriteUntested = false;
+							}
+							const Affine world[] = { place };
+							const uint8_t visible[] = { 1 };
+							renderer.draw(*sym.gpu, world, visible, material);
+						}
+				}
+		}
+
 		void drawFlags(const Frustum& frustum)
 		{
 			flagDraws.clear();
 			// BtS drops the flags at its last zoom step, where the camera reaches its minimum.
-			if (renderer.camera().distance <= map.cameraMinDistance + 0.5f || renderer.camera().distance >= 22 * S())
+			// Out, they stay as long as the units, up to the globe view (seen in the original on
+			// Windows: at every notch of the wheel up to the last before it, and the health bars too).
+			if (renderer.camera().distance <= map.cameraMinDistance + 0.5f)
 				return;
 			for (const UnitView& u : map.units)
 			{
@@ -3845,6 +4677,8 @@ float4 PSWater(WaterOut i) : SV_Target
 				const Vec3 c{ worldW() / 2 + dx, worldH() / 2, 0 };
 				return frustum.sphere(c, length(Vec3{ worldW(), worldH(), 0 }) / 2 + map.peakScale * S());
 			};
+			if (terrainSamplerGeneration != renderer.samplerGeneration())
+				makeTerrainSamplers();
 			renderer.reserveSamplers(7);
 			SDL_GPURenderPass* pass = renderer.pass();
 			renderer.bindPipeline(pipeline);
@@ -3871,7 +4705,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			if (!vb || !atlasTex || !plotTex || !detailTex || !decalTex || !cellTex || !borderTex || !borderArtTex)
 				return;
 			TerrainConstants tc = terrainConstants(options);
-			drawGround(frustum, terrainPipeline, tc);
+			drawGround(frustum, groundPipelinesFor(renderer.passSamples()).terrain, tc);
 		}
 
 		// The culture borders (Options::borders): over the ground above the water's level (pass
@@ -3882,7 +4716,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				return;
 			TerrainConstants tc = terrainConstants(options);
 			tc.showBorders = part;
-			drawGround(frustum, borderPipeline, tc);
+			drawGround(frustum, groundPipelinesFor(renderer.passSamples()).border, tc);
 		}
 
 		void drawWater(const Frustum& frustum, const MapView::Options& options)
@@ -3916,7 +4750,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				copies = { -worldW(), 0, worldW() };
 			renderer.reserveSamplers(2);
 			SDL_GPURenderPass* pass = renderer.pass();
-			renderer.bindPipeline(waterPipeline);
+			renderer.bindPipeline(groundPipelinesFor(renderer.passSamples()).water);
 			const SDL_GPUTextureSamplerBinding textures[2] = { { waterTex->texture, waterSampler }, { plotTex->texture, sampler } };
 			SDL_BindGPUFragmentSamplers(pass, 0, textures, 2);
 			const SDL_GPUBufferBinding vbb{ waterVb->buffer, 0 }, ibb{ waterIb->buffer, 0 };
@@ -3942,8 +4776,9 @@ float4 PSWater(WaterOut i) : SV_Target
 		static constexpr float kShoreDepth = 0.042f;
 		static constexpr float kShoreWidth = 0.003f;
 
-		// Units grow as the camera moves away, as in the game (ALLOW_UNIT_SCALE_ADJUST_ON_ZOOM).
-		float figureZoom() const { return std::clamp(1 + (renderer.camera().distance / S() - 5) / 8, 1.0f, 2.2f); }
+		// Units grow as the camera moves away, as in the game (ALLOW_UNIT_SCALE_ADJUST_ON_ZOOM): by
+		// CIV4DetailManager's UNIT_SCALE at the camera's distance.
+		float figureZoom() const { return fader(map.unitScale, 1); }
 
 		// Hidden by the fog of war: units the active team does not see; the rest where nothing
 		// around has been seen (next to what has, it fades out with the ground: the shader
@@ -3979,6 +4814,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			const anim::Sequence* clip = nullptr;
 			float at = 0, step = 0;
 			bool dying = false;
+			float dieLeft = -1; // (in its death clip: how long until it ends)
 		};
 		// The battle's first rounds that are first strikes, one side's alone (CvUnit::planBattle: as
 		// many as the strikes one has more, or the other's figures killed in them by that many);
@@ -4057,28 +4893,31 @@ float4 PSWater(WaterOut i) : SV_Target
 				p.gone = true;
 				return p;
 			}
-			// Its death: in the first round after which no more than its place are alive.
+			// Its death: in the first round after which no more than its place are alive, at that
+			// round's end. Seen in Wine (battle start, end and each death timed in the films; rounds
+			// of 6 slices of 0.25 s after 4 of setup): the deaths begin at the end of their round,
+			// -0.27 to +0.2 s, in fm-cb01 (7.3, 9.3, 10.7 s against 7.57, 9.1, 10.6), fm-cb02 (9.2,
+			// 10.8 against 9.17, 10.67), fm-cb13 (8.80 against 8.87) and fm-cb15 (8.87 against 8.85).
 			for (size_t r = 0; r < b.rounds.size(); ++r)
 				if (b.rounds[r].alive[side] <= inst.figureIndex)
 				{
-					const float died = roundsAt + float(r) * roundLength + 0.3f * roundLength;
+					const float died = roundsAt + float(r + 1) * roundLength;
 					if (t < died)
 						break;
 					const int set = int(unitFloat(hash(inst.figureIndex, int(r), side)) * 3) % 3;
 					const bool ranged = b.rounds[r].ranged || inst.ranged;
 					const anim::Sequence* d = pick(lm.die, set, ranged);
-					const anim::Sequence* f = pick(lm.dieFade, set, ranged);
-					float at = t - died;
+					const float at = t - died;
 					p.dying = true;
-					if (d && at < d->duration())
+					// (then it lies as its death clip left it until the battle's end, when all the dead
+					// are gone at once; no fading: seen in Wine, the spearmen of fm-cb02-axe-spear-hold30,
+					// dead from 7.6 s, lying to the battle's end at 11.6 s, gone in one frame, and the tank
+					// of fm-cb15, standing on after its death clip until the end)
+					if (d && t < end)
 					{
-						p.clip = d, p.at = at;
-						return p;
-					}
-					at -= d ? d->duration() : 0;
-					if (f && at < f->duration())
-					{
-						p.clip = f, p.at = at;
+						p.clip = d, p.at = std::min(at, d->duration());
+						if (at < d->duration())
+							p.dieLeft = d->duration() - at;
 						return p;
 					}
 					p.gone = true;
@@ -4112,8 +4951,13 @@ float4 PSWater(WaterOut i) : SV_Target
 		// keys "SOUND:...,AS3D_..."): the strikes' of its first two, every death's.
 		void battleSounds(const Instance& inst, const BattlePose& p)
 		{
+			// (what its death clip sets off ends with the clip, all at once: seen in Wine, a tank's and a
+			// modern armor's fire (EFFECT_PANZER_DEATH_EXPLOSION, its particles 1.3 to 1.7 s) gone between two
+			// frames when their death clip ends, the vehicle still standing; films fm-cb15, fm-cb13)
+			keyCut = p.dieLeft >= 0 ? time + p.dieLeft : -1.0f;
 			if (p.clip)
 				clipSounds(inst, *p.clip, p.at, p.dying || inst.figureIndex < 2); // (every figure's arrows fly)
+			keyCut = -1;
 		}
 
 		// A figure acting (a mission's animation) at this time: pillaging (its melee strike,
@@ -4250,7 +5094,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			if (art == map.effects.end())
 				return;
 			const float wx = (float(x) + fx) * S(), wy = (float(y) + fy) * S();
-			addBurst(model(art->nif, ""), placement({ wx, wy, ground(wx, wy) }, 0, art->scale > 0 ? art->scale : 1));
+			addBurst(model(art->nif, ""), placement({ wx, wy, ground(wx, wy) }, 0, art->scale > 0 ? art->scale : 1), art->rate);
 		}
 
 		// A worker's figure at work: its work's beginning once, then the work again and again,
@@ -4303,7 +5147,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					if (colon == std::string::npos)
 						break;
 					const size_t end = std::min(text.find_first_of(" ,;\r\n", colon + 1), text.size());
-					keyEffects.push_back({ text.substr(e + 6, colon - e - 6), text.substr(colon + 1, end - colon - 1) });
+					keyEffects.push_back({ text.substr(e + 6, colon - e - 6), text.substr(colon + 1, end - colon - 1), keyCut });
 				}
 				if (!sounds || !onSound || text.size() < 6 || _strnicmp(text.c_str(), "SOUND:", 6) != 0)
 					continue;
@@ -4329,7 +5173,7 @@ float4 PSWater(WaterOut i) : SV_Target
 
 		// A model's particles under that key, on since it was last drawn (from a while back when
 		// first seen: the smoke already up), as quads facing the camera.
-		void drawParticlesOf(const LoadedModel& lm, uint64_t key, std::span<const Affine> world, std::span<const uint8_t> visible, bool luminous = false)
+		void drawParticlesOf(const LoadedModel& lm, uint64_t key, std::span<const Affine> world, std::span<const uint8_t> visible)
 		{
 			if (lm.model.particles.empty())
 				return;
@@ -4359,16 +5203,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				e.particles.quads(i, world, right, up, quads);
 				if (!quads.empty())
 				{
-					scene::Material material = e.particles.material(i);
-					if (luminous)
-					{
-						// BtS blooms this effect after rendering.  Additive composition gives this
-						// one luminous effect the same bright response without changing the map.
-						material.alphaBlend = true;
-						material.srcBlend = scene::Blend::SrcAlpha;
-						material.dstBlend = scene::Blend::One;
-					}
-					renderer.drawParticles(*lm.gpu, i, material, std::move(quads));
+					renderer.drawParticles(*lm.gpu, i, e.particles.material(i), std::move(quads));
 				}
 			}
 		}
@@ -4384,14 +5219,39 @@ float4 PSWater(WaterOut i) : SV_Target
 					if (a.type == type)
 					{
 						if (LoadedModel* am = model(a.nif, ""))
+						{
 							lm.attachments.push_back({ am, node, a.scale > 0 ? a.scale : 1 });
+							// The attachable takes the place of what the model itself keeps under
+							// that node. Only GreatProphet.nif keeps anything there (of the 448
+							// NIFs of the art defines): Greatprophet_glow, a halo plate behind the
+							// head, under Attachable_Prophet_Highlight. Seen in Wine: a great
+							// prophet shows the attachable's soft glow alone, asleep or selected,
+							// from four sides, at three zooms and from straight above; the plate
+							// drew a crisp white disc round the head.
+							for (size_t n = 0; n < lm.model.nodes.size(); ++n)
+								if (lm.model.nodes[n].parent == node)
+								{
+									lm.model.replaced.resize(lm.model.nodes.size(), 0);
+									lm.model.replaced[n] = 1;
+								}
+						}
 						break;
 					}
+			if (!lm.model.replaced.empty())
+				lm.bindVisible = lm.model.visibility(lm.model.bindHidden());
 		}
 
 		// An instance's effects: its particles and the attachables on its nodes (each with its
 		// own particles and animation).
 		bool frozen = false, showEffects = true; // (MapView::Options)
+		// Drawing only the improvements' ground patches (drawModel; "ContourGeometry": a mine's
+		// rubble, a windmill's dirt, a lumbermill's shadow), before what stands on them and
+		// without depth: a patch lies 1 to 4 units over the ground and, drawn after its building
+		// with its depth, came over the building's low parts (a mine's deck, a windmill's foot, a
+		// lumbermill's pile of stone). Seen in Wine those show whole over the patch
+		// (wine-improvements/imp-mine.png, imp-windmill.png, imp-lumbermill.png).
+		bool patchesOnly = false;
+		bool laidDrawn = false; // (the improvements' ground patches: drawn in that pass already)
 
 		// A model standing at a height (base: its place's): its parts marked ContourGeometry laid
 		// on the terrain, as the original's ContourShader.fx does (their heights over the ground
@@ -4400,25 +5260,56 @@ float4 PSWater(WaterOut i) : SV_Target
 		void drawModel(const LoadedModel& lm, std::span<const Affine> world, std::span<const uint8_t> visible,
 			std::span<const scene::Material> materials, Vec3 team, bool onGround, float base)
 		{
+			if (patchesOnly)
+			{
+				if (onGround || world.empty() || lm.contourNodes.empty())
+					return;
+				std::vector<uint8_t> laid(visible.size(), 0);
+				for (size_t i = 0; i < laid.size() && i < lm.contourNodes.size(); ++i)
+					laid[i] = lm.contourNodes[i] == 1 ? visible[i] : 0; // (the flat patches alone)
+				std::vector<Affine> lowered(world.begin(), world.end());
+				for (auto& w : lowered)
+					w.translation.z -= base;
+				std::vector<scene::Material> flat;
+				flat.reserve(lm.model.items.size());
+				for (size_t i = 0; i < lm.model.items.size(); ++i)
+				{
+					flat.push_back(i < materials.size() ? materials[i] : lm.model.items[i].material);
+					flat.back().zWrite = false;
+				}
+				renderer.draw(*lm.gpu, lowered, laid, flat, team, true);
+				return;
+			}
 			if (lm.contourNodes.empty() || onGround)
 			{
 				renderer.draw(*lm.gpu, world, visible, materials, team, onGround);
 				return;
 			}
-			std::vector<uint8_t> standing(visible.begin(), visible.end()), laid(visible.size(), 0);
+			// The parts marked "ContourGeometryUseZ" (a forest preserve's cabin and fence) follow
+			// the terrain too but are things with a height: drawn here with their depth, not with
+			// the flat patches before everything. Seen in Wine (wine-improvements/
+			// imp-forest-preserve.png): the cabin's walls stand lit over its shadow patch; drawn
+			// with the patches, in the model's order, the shadow came over them, black.
+			std::vector<uint8_t> standing(visible.begin(), visible.end()), laid(visible.size(), 0), stood(visible.size(), 0);
+			bool anyStood = false;
 			for (size_t i = 0; i < standing.size() && i < lm.contourNodes.size(); ++i)
-				if (lm.contourNodes[i])
+				if (lm.contourNodes[i] == 2)
+					stood[i] = standing[i], standing[i] = 0, anyStood = anyStood || stood[i];
+				else if (lm.contourNodes[i])
 					laid[i] = standing[i], standing[i] = 0;
 			renderer.draw(*lm.gpu, world, standing, materials, team, false);
 			std::vector<Affine> lowered(world.begin(), world.end());
 			for (auto& w : lowered)
 				w.translation.z -= base;
-			renderer.draw(*lm.gpu, lowered, laid, materials, team, true);
+			if (!laidDrawn)
+				renderer.draw(*lm.gpu, lowered, laid, materials, team, true);
+			if (anyStood)
+				renderer.draw(*lm.gpu, lowered, stood, materials, team, true);
 		}
 
 		void drawEffects(const Instance& inst, std::span<const Affine> world, std::span<const uint8_t> visible)
 		{
-			if (!showEffects)
+			if (!showEffects || patchesOnly)
 				return;
 			LoadedModel& lm = *inst.model;
 			if (lm.model.particles.empty() && lm.attachTags.empty())
@@ -4478,7 +5369,7 @@ float4 PSWater(WaterOut i) : SV_Target
 
 		// An effect shown there for its time: its animation's, else its emitters' (a looping one:
 		// once round; in Wine the mining spark, MiningSpark.nif, 0.9 s round, sprays once).
-		void addBurst(LoadedModel* lm, const Affine& place)
+		void addBurst(LoadedModel* lm, const Affine& place, float rate = 1)
 		{
 			if (!lm || bursts.size() >= 48 || !showEffects)
 				return;
@@ -4486,11 +5377,12 @@ float4 PSWater(WaterOut i) : SV_Target
 			b.model = lm;
 			b.place = place;
 			b.start = b.last = time;
+			b.rate = rate > 0 ? rate : 1;
 			float span = lm->embedded ? lm->embedded->duration() : 0;
 			if (span <= 0)
 				for (const auto& p : lm->model.particles)
 					span = std::max(span, p.stop > p.start ? std::min((p.stop - p.start) / p.frequency, 10.0f) : p.loop ? 3.0f : 0.0f);
-			b.until = time + std::max(span, std::min(0.5f, span));
+			b.until = time + std::max(span / b.rate, std::min(0.5f, span));
 			// (then gone at once, its particles too: in the original a burning wreck 10 s after it was
 			// set off, a city's fire 3.3 s, and the smokestack's smoke,
 			// whose emitter goes round in 13.3 s, at 16.3 to 16.9 s: its longest controller, the smoke
@@ -4506,7 +5398,9 @@ float4 PSWater(WaterOut i) : SV_Target
 		struct KeyEffect
 		{
 			std::string node, type;
+			float cut = -1;
 		};
+		float keyCut = -1; // (the death clip's end, while its keys are read)
 		std::vector<KeyEffect> keyEffects;
 		void spawnKeyEffects(const LoadedModel& lm, std::span<const Affine> world)
 		{
@@ -4530,7 +5424,12 @@ float4 PSWater(WaterOut i) : SV_Target
 				if (art->projectile)
 					addProjectile(*art, at.translation, at.scale); // (as large as the figure that sets it off)
 				else
-					addBurst(effectModel(art->nif), at * placement({}, 0, art->scale > 0 ? art->scale : 1));
+				{
+					const size_t before = bursts.size();
+					addBurst(effectModel(art->nif), at * placement({}, 0, art->scale > 0 ? art->scale : 1), art->rate);
+					if (bursts.size() > before)
+						bursts.back().cut = k.cut;
+				}
 			}
 		}
 
@@ -4587,7 +5486,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			for (Burst& b : bursts)
 			{
 				const LoadedModel& lm = *b.model;
-				const float at = time - b.start;
+				const float at = (time - b.start) * b.rate;
 				anim::Pose pose = anim::Pose::bind(lm.model);
 				if (lm.embedded)
 					lm.embedded->apply(at, pose);
@@ -4648,7 +5547,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				if (time >= b.until)
 					b.particles.stopEmitting();
 				if (time > b.last)
-					b.particles.update(lm.model, time - b.last, world, shown);
+					b.particles.update(lm.model, (time - b.last) * b.rate, world, shown);
 				b.last = time;
 				if (!frustum.sphere(b.place.translation, std::max(lm.bounds.empty() ? 0.0f : length(lm.bounds.max - lm.bounds.min) * b.place.scale, 4 * S())))
 					continue;
@@ -4672,7 +5571,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			{
 				const auto art = std::ranges::find_if(map.effects, [&](const auto& a) { return _stricmp(a.type.c_str(), type.c_str()) == 0; });
 				if (art != map.effects.end() && !art->projectile)
-					addBurst(effectModel(art->nif), at * placement({}, 0, art->scale > 0 ? art->scale : 1));
+					addBurst(effectModel(art->nif), at * placement({}, 0, art->scale > 0 ? art->scale : 1), art->rate);
 			}
 		}
 		std::vector<std::pair<std::string, Affine>> explosions; // (set off by projectiles this frame)
@@ -4711,11 +5610,12 @@ float4 PSWater(WaterOut i) : SV_Target
 				if (!lm->model.items.empty())
 					renderer.draw(*lm->gpu, world, lm->bindVisible);
 				// Keep a stable particle simulation for this unit while its ready state remains set.
-				drawParticlesOf(*lm, unit ^ 0xA41F2D729C55E8BFull, world, lm->bindVisible, true);
+				drawParticlesOf(*lm, unit ^ 0xA41F2D729C55E8BFull, world, lm->bindVisible);
 			}
 		}
 
 		// laid: -1 every instance, 1 only those laid on the terrain (Instance::laid), 0 the others.
+		int afloatPass = 0; // drawInstances: 1 only the figures afloat, 2 all but those, 0 all
 		void drawInstances(const std::vector<Instance>& list, const Frustum& frustum, bool needsSight = false, int laid = -1)
 		{
 			std::vector<Affine> world;
@@ -4727,6 +5627,14 @@ float4 PSWater(WaterOut i) : SV_Target
 					continue;
 				if (fogged(inst, needsSight))
 					continue;
+				// (afloat: a figure on a water plot, not in the air. Drawn before the sea's water,
+				// drawFrame)
+				if (afloatPass)
+				{
+					const bool afloat = inst.figure && inst.idleHeight == 0 && ground(inst.anchor.x, inst.anchor.y) < kWaterLevel;
+					if (afloat != (afloatPass == 1))
+						continue;
+				}
 				// (each figure of a walking stack a little behind the first: the original's figures
 				// run one by one; a Wine stack of 3 axemen took 1.7 s where a scout takes 1 s)
 				const Motion* motion = nullptr;
@@ -4750,10 +5658,20 @@ float4 PSWater(WaterOut i) : SV_Target
 				// (a settler founding a city: until its founding is done; without one, gone)
 				if (inst.foundAt >= 0 && (!inst.model->found || time - inst.foundAt > inst.model->found->duration()))
 					continue;
+				// (a ship turns where it lies: its place off the shore is not turned with it)
+				float battleTurn = 0;
 				if (battle.fighting)
+				{
 					anchor = anchor + inst.step * battle.step;
+					if (!std::isnan(inst.battleYaw))
+						battleTurn = std::remainder(inst.battleYaw - yaw, 2 * std::numbers::pi_v<float>) * battle.step;
+				}
 				float lift = 0;
 				const bool flying = inst.figure && flight(inst, anchor, yaw, lift);
+				// (a plane idles in the air, and flies its missions no lower: as high as its figure is
+				// large, AIR_IDLE_HEIGHT times the units' scale; measured in Wine at zoom 0.2, 141 world
+				// units by its shadow, scale 1.32)
+				lift = std::max(lift, inst.idleHeight * zoom);
 				if (motion)
 				{
 					// Walking: from where it was, facing the way, on its way to the plot.
@@ -4768,32 +5686,27 @@ float4 PSWater(WaterOut i) : SV_Target
 					continue;
 				// A unit's figure (and what it carries) in the units' own light, as the original's.
 				renderer.setUnitLight(inst.figure);
+				renderer.setMechLight(inst.figure && inst.mech);
+				resolveAttachments(*inst.model); // (before it is drawn: what an attachable replaces)
 				const LoadedModel& lm = *inst.model;
 				Affine place = inst.place;
 				if (inst.figure)
 				{
 					const float c = std::cos(yaw - inst.yaw), s = std::sin(yaw - inst.yaw);
 					const Vec3 offset{ inst.offset.x * c - inst.offset.y * s, inst.offset.x * s + inst.offset.y * c, 0 };
-					Vec3 at = anchor + offset * std::min(zoom, 1.6f);
-					at.z = ground(at.x, at.y) + lift;
-					place = placement(at, yaw, inst.scale * zoom);
+					Vec3 at = anchor + offset * (inst.spread ? std::min(zoom, 1.6f) : 1.0f);
+					// (on the water's surface, not its floor: a ship sat 0.05 plot deep, and the water hid
+					// what reaches below its hull, the trireme's and galley's oars; in Wine they lie whole over
+					// the water, film cb19)
+					at.z = std::max(ground(at.x, at.y), kWaterLevel) + lift;
+					// (standing, each as its formation turns it; walking and fighting, the way it goes)
+					place = placement(at, (motion || battle.fighting || flying ? yaw : yaw + inst.turn) + battleTurn, inst.scale * zoom);
 					if (!lm.bounds.empty())
 					{
 						// (as round as the figure is tall, a quarter of it: its weapons stick out of its bounds)
 						const float size = inst.scale * zoom;
 						figureHits.push_back({ at + Vec3{ dx, 0, lm.bounds.center().z * size }, std::max((lm.bounds.max.z - lm.bounds.min.z) * size * 0.25f, 0.05f * S()), inst.plot });
 					}
-				}
-				// Far away the figures stand still: their animation would not show.
-				if (inst.figure && !motion && !flying && renderer.camera().distance > 28 * S())
-				{
-					place = translation({ dx, 0, 0 }) * place;
-					world.resize(lm.bindWorld.size());
-					for (size_t k = 0; k < world.size(); ++k)
-						world[k] = place * lm.bindWorld[k];
-					drawModel(lm, world, lm.bindVisible, {}, inst.team, inst.onGround, place.translation.z);
-					drawEffects(inst, world, lm.bindVisible);
-					continue;
 				}
 				if (inst.animated || inst.figure)
 				{
@@ -4888,7 +5801,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					const auto shownNodes = lm.model.visibility(pose.hidden);
 					drawModel(lm, world, shownNodes, materials, inst.team, inst.onGround, place.translation.z);
 					drawEffects(inst, world, shownNodes);
-					if (inst.shadow)
+					if (inst.shadow && !patchesOnly)
 					{
 						// On the ground under the node it follows (the pelvis, as the figure walks).
 						const Vec3 p = inst.shadowNode >= 0 && size_t(inst.shadowNode) < world.size() ? world[size_t(inst.shadowNode)].translation : place.translation;
@@ -4955,6 +5868,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				drawEffects(inst, world, visible);
 			}
 			renderer.setUnitLight(false);
+			renderer.setMechLight(false);
 		}
 	};
 
@@ -5033,19 +5947,29 @@ float4 PSWater(WaterOut i) : SV_Target
 	}
 
 	bool MapView::empty() const { return !m->hasMap; }
+	void MapView::clear()
+	{
+		m->hasMap = false;
+		m->effects.clear();
+		m->bursts.clear();
+		m->pendingBursts.clear();
+		m->pendingEffects.clear();
+		m->motions.clear();
+		m->cityLayouts.clear();
+	}
 	const MapSnapshot& MapView::map() const { return m->map; }
-	void MapView::triggerEffect(const std::string& nif, int x, int y, float fx, float fy, float degrees, float scale)
+	void MapView::triggerEffect(const std::string& nif, int x, int y, float fx, float fy, float degrees, float scale, float rate)
 	{
 		if (!m->hasMap)
 		{
 			if (m->pendingBursts.size() < 48)
-				m->pendingBursts.push_back([=, this] { triggerEffect(nif, x, y, fx, fy, degrees, scale); });
+				m->pendingBursts.push_back([=, this] { triggerEffect(nif, x, y, fx, fy, degrees, scale, rate); });
 			return;
 		}
 		if (m->bursts.size() >= 48)
 			return;
 		const float wx = (float(x) + fx) * m->S(), wy = (float(y) + fy) * m->S();
-		m->addBurst(m->model(nif, ""), placement({ wx, wy, m->ground(wx, wy) }, degrees * std::numbers::pi_v<float> / 180, scale > 0 ? scale : 1));
+		m->addBurst(m->model(nif, ""), placement({ wx, wy, m->ground(wx, wy) }, degrees * std::numbers::pi_v<float> / 180, scale > 0 ? scale : 1), rate);
 	}
 
 	void MapView::update(float dt)
@@ -5073,10 +5997,69 @@ float4 PSWater(WaterOut i) : SV_Target
 
 	void MapView::draw()
 	{
+		drawScene(false);
+	}
+
+	void MapView::drawInset()
+	{
 		if (!m->hasMap)
 			return;
-		m->frozen = options.frozen;
-		m->showEffects = options.effects;
+		const bool effects = m->showEffects;
+		m->showEffects = false;
+		drawScene(true);
+		m->showEffects = effects;
+	}
+
+	void MapView::drawMinimapGround()
+	{
+		if (!m->hasMap)
+			return;
+		const Options kept = options;
+		const bool fog = m->fog;
+		options = {};
+		options.borders = options.improvements = options.cities = options.units = options.banners = options.flags = options.healthBars = options.effects = false;
+		options.frozen = true;
+		m->fog = false;
+		drawScene(true);
+		options = kept;
+		m->fog = fog;
+	}
+
+	Camera MapView::minimapCamera(bool whole) const
+	{
+		const auto [sx, sy] = whole ? std::pair{ 0, 0 } : m->shift();
+		const float w = m->worldW(), h = m->worldH();
+		Camera c;
+		c.target = { w / 2 + float(sx) * m->S(), h / 2 + float(sy) * m->S(), 0 };
+		c.yaw = -std::numbers::pi_v<float> / 2;
+		c.pitch = std::numbers::pi_v<float> / 2;
+		// (from so high that the hills stand straight)
+		c.distance = 8 * h;
+		c.fovY = 2 * std::atan(0.5f * h / c.distance);
+		return c;
+	}
+
+	uint64_t MapView::minimapGroundKey(bool whole) const
+	{
+		const auto [sx, sy] = whole ? std::pair{ 0, 0 } : m->shift();
+		uint64_t k = 1469598103934665603ull;
+		const auto add = [&](uint64_t v) { k = (k ^ v) * 1099511628211ull; };
+		add(uint64_t(m->map.width)), add(uint64_t(m->map.height)), add(uint64_t(uint32_t(sx))), add(uint64_t(uint32_t(sy)));
+		for (const PlotView& p : m->map.plots)
+			add(uint64_t(uint32_t(p.terrain)) << 32 ^ uint64_t(uint32_t(p.feature)) << 8 ^ uint64_t((p.water ? 1 : 0) | (p.hills ? 2 : 0) | (p.peak ? 4 : 0) |
+				(p.riverSouth ? 8 : 0) | (p.riverEast ? 16 : 0)));
+		return k;
+	}
+
+	void MapView::drawScene(bool inset)
+	{
+		if (!m->hasMap)
+			return;
+		if (!inset)
+		{
+			m->frozen = options.frozen;
+			m->showEffects = options.effects;
+		}
 		if (m->fog != options.fog)
 		{
 			m->fog = options.fog;
@@ -5084,8 +6067,11 @@ float4 PSWater(WaterOut i) : SV_Target
 		}
 		Frustum frustum(m->renderer.viewProjection());
 		frustum.all = m->renderer.globe();
-		++m->effectFrame;
-		m->effectsThisFrame.clear();
+		if (!inset)
+		{
+			++m->effectFrame;
+			m->effectsThisFrame.clear();
+		}
 		m->drawTerrain(frustum, options);
 		m->renderer.setFog(options.fog ? m->plotTex.get() : nullptr, m->S(), uint32_t(m->map.width), uint32_t(m->map.height), m->map.wrapX,
 			m->map.wrapY);
@@ -5097,34 +6083,84 @@ float4 PSWater(WaterOut i) : SV_Target
 			m->drawInstances(m->decor, frustum, false, 1);
 			m->renderer.drawGroundBlended();
 		}
-		m->drawBorders(frustum, options, 1);
+		const bool borders = inset || m->skyShown() <= 0; // (none in the world view)
+		if (borders)
+			m->drawBorders(frustum, options, 1);
+		if (options.improvements)
+		{
+			m->patchesOnly = true;
+			m->drawInstances(m->decor, frustum, false, 0);
+			m->patchesOnly = false;
+			m->renderer.drawGroundBlended();
+		}
 		if (options.features)
 			m->drawInstances(m->features, frustum);
 		if (options.improvements)
+		{
+			m->laidDrawn = true;
 			m->drawInstances(m->decor, frustum, false, 0);
+			m->laidDrawn = false;
+		}
 		// The sea's water over what is under it: the rivers' water laid on the ground (a delta's,
 		// out at sea, seen through the sea's) and what stands in the water.
 		m->renderer.drawGroundBlended();
-		m->drawWater(frustum, options);
-		m->drawBorders(frustum, options, 2);
-		if (options.cities)
-			m->drawInstances(m->cities, frustum);
-		m->drawGroundCircles(frustum);
-		m->figureHits.clear();
-		m->flagDraws.clear();
-		if (options.units && !options.cityScreen)
+		// The ships, before the water: it is blended over what lies under its surface (Water.fx:
+		// AlphaBlendEnable, SrcAlpha / InvSrcAlpha, f3WaterAlpha), so a submarine's hull and a
+		// ship's below its waterline show through the water, and its shadow on the sea floor
+		// faintly. Seen in Wine (testgames/shots/wine-allunits/ua-120-submarine.png,
+		// ua-121-attack-submarine.png, ua-116-destroyer.png): the submarines' hulls pale blue
+		// with the tower clear above, the destroyer's red bottom all but gone, the shadows soft.
+		// Drawn after the water they stood whole and bright on it.
+		const bool unitsDrawn = options.units && !options.cityScreen && !inset && m->skyShown() <= 0;
+		if (!inset)
 		{
+			m->figureHits.clear();
+			m->flagDraws.clear();
+		}
+		if (unitsDrawn)
+		{
+			const size_t mark = m->renderer.blendedMark();
+			m->afloatPass = 1;
+			m->drawInstances(m->units, frustum, true);
+			m->afloatPass = 0;
+			m->renderer.drawBlendedFrom(mark);
+			m->renderer.setUnitLight(false);
+			m->renderer.setMechLight(false);
+		}
+		m->drawWater(frustum, options);
+		if (borders)
+			m->drawBorders(frustum, options, 2);
+		if (options.cities && (options.globeBuildings || !m->renderer.globe()))
+			m->drawInstances(m->cities, frustum);
+		if (inset)
+			return;
+		// (the smoke and dust of the cities and improvements, before the units: a unit in an
+		// angry or sick city is not behind them, whatever way it is seen from)
+		m->renderer.drawParticlesNow();
+		if (borders)
+			m->drawGroundCircles(frustum);
+		m->drawYieldSymbols(frustum, options, true);
+		if (unitsDrawn)
+		{
+			// (the glow of units that can take a promotion now, not at the frame's end: it lies on the
+			// ground, under the yield symbols and the figures; seen in the original on Windows)
 			m->drawPromotionGlows(frustum);
+			m->renderer.drawParticlesNow();
 			// (the selection rings under the units: the figures on them cover them)
 			m->ringsDrawn = m->drawRings();
+			m->afloatPass = 2;
 			m->drawInstances(m->units, frustum, true);
-			if (options.flags)
+			m->afloatPass = 0;
+			m->drawYieldSymbols(frustum, options, false);
+			if (options.flags && !options.battleZoom)
 				m->drawFlags(frustum);
-			if (options.flags && options.healthBars && m->renderer.camera().distance > m->map.cameraMinDistance + 0.5f &&
-				m->renderer.camera().distance < 22 * m->S())
+			if (options.flags && !options.battleZoom && options.healthBars && m->renderer.camera().distance > m->map.cameraMinDistance + 0.5f)
 				m->drawHealthBars(frustum);
 		}
+		else
+			m->drawYieldSymbols(frustum, options, false);
 		m->drawBursts(frustum);
+		m->drawClouds();
 		// (the particles of what is no longer drawn: gone)
 		std::erase_if(m->effects, [&](const auto& e) { return e.second.drawn != m->effectFrame; });
 	}
@@ -5133,7 +6169,7 @@ float4 PSWater(WaterOut i) : SV_Target
 	{
 		std::vector<uint8_t> pixels;
 		if (m->hasMap)
-			m->paintMinimap(pixels, alpha, alpha * 0.55f, false, wholeMap);
+			m->paintMinimap(pixels, alpha, false, wholeMap);
 		return pixels;
 	}
 
@@ -5179,6 +6215,8 @@ float4 PSWater(WaterOut i) : SV_Target
 	// production bars and what is being built where the active player may see them.
 	void MapView::drawOverlay(Overlay& overlay)
 	{
+		// (no bars drawn, none to click: a city's screen hides them where they were)
+		m->cityBars.clear();
 		if (!m->hasMap || !options.banners || !options.cities || options.cityScreen || m->renderer.globe())
 			return;
 		const float* vp = m->renderer.viewProjection();
@@ -5194,7 +6232,10 @@ float4 PSWater(WaterOut i) : SV_Target
 			return x > -50 && x < W + 50 && y > -50 && y < H + 50;
 		};
 		// The units' flags: the visible owner's decal and colours, health, and stack count.
-		if (options.flags && options.units && distance < 22 && m->renderer.camera().distance > m->map.cameraMinDistance + 0.5f)
+		const UnitView* bubble = nullptr;
+		std::pair<float, float> bubbleTip;
+		// (none while the camera is in close over a battle: Combat Zoom, as drawFlags)
+		if (options.flags && !options.battleZoom && options.units && m->skyShown() <= 0 && m->renderer.camera().distance > m->map.cameraMinDistance + 0.5f)
 			for (const UnitView& u : m->map.units)
 			{
 				const int plot = u.x + u.y * m->map.width;
@@ -5224,10 +6265,20 @@ float4 PSWater(WaterOut i) : SV_Target
 					}
 				}
 				p.z = m->ground(p.x, p.y);
+				// (a selected unit whose plot's centre, on the ground, is under the top of the
+				// interface's action buttons: its bubble, pointing at it from above)
+				if (u.selected && !walking && options.bottomPanel > 0 && !u.button.empty())
+				{
+					float gx = 0, gy = 0;
+					if (toScreen(p, gx, gy) && gy > H - options.bottomPanel)
+						bubble = &u;
+				}
 				p.z += 0.3f * m->S() * m->figureZoom();
 				float x = 0, y = 0;
 				if (!toScreen(p, x, y))
 					continue;
+				if (bubble == &u)
+					bubbleTip = { x, y };
 				const PlayerView* owner = u.shownOwner >= 0 && size_t(u.shownOwner) < m->map.players.size() ? &m->map.players[size_t(u.shownOwner)] : nullptr;
 				const Color primary = owner ? owner->primary : Color{}, secondary = owner ? owner->secondary : Color{ 0, 0, 0 };
 				const float flagScale = scale * std::clamp(18 / std::max(distance, 1.0f), 0.8f, 2.0f);
@@ -5251,7 +6302,9 @@ float4 PSWater(WaterOut i) : SV_Target
 				if (u.count > 1 && (drawn == m->flagDraws.end() || !drawn->second.medallions))
 					overlay.text(std::to_wstring(u.count), x + fw / 2 + 2, topY - 1, 10 * scale, { 1, 1, 1 }, 0.95f, true);
 			}
-		// The city bars, as the original's CityBar.nif lays them out (in its units: the banner
+		if (bubble)
+			m->drawUnitBubble(overlay, bubbleTip.first, bubbleTip.second, bubble->button);
+		// The city bars, as CityBar.nif lays them out (cityBarLayout; in its units: the game's banner
 		// 128 x 32 with its top at the origin, the population's circle at its left end, the
 		// production symbol at its right end, the icon line above), facing the screen.
 		// Placed as CIV4DetailManager's CITYBILLBOARD_RADIUS places it: its top on the ground
@@ -5300,7 +6353,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				}
 			return &out;
 		};
-		m->cityBars.clear();
+		const CityBarLayout& bar = m->cityBarLayout();
 		for (const CityView& c : m->map.cities)
 		{
 			if (options.fog && !m->map.plots[size_t(c.x) + size_t(c.y) * size_t(m->map.width)].revealed)
@@ -5317,47 +6370,58 @@ float4 PSWater(WaterOut i) : SV_Target
 			const auto Y = [&](float v) { return oy - v * k; };
 
 			// (a click on it is one on the city: the population's circle to the production symbol)
-			m->cityBars.push_back({ X(-85), Y(0), X(91), Y(-32), c.x, c.y });
+			m->cityBars.push_back({ X(bar.population.x0), Y(bar.outline.y0), X(bar.symbol.x1), Y(bar.outline.y1), c.x, c.y });
+
+			// The glow of a selected city's bar, and of the bar under the mouse (seen in the original on
+			// Windows): CityBar.nif's billboard_glow, behind the rest, where its corners put the whole
+			// texture; the capital's with its star. Half as strong under the mouse; a selected city's
+			// goes between half and full and back in 0.75 s (a film of the original at 60 a second).
+			const std::pair at{ c.x, c.y };
+			const bool chosen = std::ranges::find(options.selectedBars, at) != options.selectedBars.end();
+			if (chosen || at == options.hoveredBar)
+				overlay.art(c.capital ? "Art/Interface/CityBar/CityBar_Glow.dds" : "Art/Interface/CityBar/CityBar_Glow_no_star.dds", X(bar.glow.x0), Y(bar.glow.y0),
+					X(bar.glow.x1), Y(bar.glow.y1), { 1, 1, 1 }, chosen ? 0.75f + 0.25f * float(std::sin(m->time * 2 * std::numbers::pi / 0.75)) : 0.5f);
 
 			// The banner: its background, the growth (upper half) and production (lower half)
 			// bars, then its outline.
-			overlay.rect(X(-52.935f), Y(0), X(75.065f), Y(-32), { 0, 0, 0 }, 0.7f, 16 * k);
+			overlay.rect(X(bar.background.x0), Y(bar.background.y0), X(bar.background.x1), Y(bar.background.y1), { 0, 0, 0 }, 0.5f, 16 * k); // (CityBar.nif's BaseBarBackground: its material's alpha)
 			for (const auto& [stored, rate, color, top] :
 				{ std::tuple{ c.foodStored, c.foodRate, c.foodBar, 0.0f }, std::tuple{ c.productionStored, c.productionRate, c.productionBar, -16.0f } })
 			{
 				if (stored < 0)
 					continue;
-				const float b0 = X(-21), b1 = X(60);
+				const float b0 = X(bar.bar0), b1 = X(bar.bar1);
 				const float s = std::clamp(stored, 0.0f, 1.0f), e = std::clamp(stored + rate, 0.0f, 1.0f);
-				overlay.rect(b0, Y(top - 3), b0 + (b1 - b0) * s, Y(top - 13), color, 0.75f);
-				overlay.rect(b0 + (b1 - b0) * s, Y(top - 3), b0 + (b1 - b0) * e, Y(top - 13), color, 0.35f);
+				overlay.rect(b0, Y(top - 1.5f), b0 + (b1 - b0) * s, Y(top - 15.5f), color, 1);
+				overlay.rect(b0 + (b1 - b0) * s, Y(top - 1.5f), b0 + (b1 - b0) * e, Y(top - 15.5f), color, 0.5f);
 			}
-			overlay.art("Art/Interface/CityBar/CityBar_Base.dds", X(-52.935f), Y(0), X(75.065f), Y(-32));
+			overlay.art("Art/Interface/CityBar/CityBar_Base.dds", X(bar.outline.x0), Y(bar.outline.y0), X(bar.outline.x1), Y(bar.outline.y1));
 
 			// The population: the star of a capital, else the circle, in the game's colour.
-			overlay.art(c.capital ? "Art/Interface/CityBar/CityBar_Star.tga" : "Art/Interface/CityBar/CityBar_Circle.tga", X(-85), Y(16), X(-21), Y(-48),
+			overlay.art(c.capital ? "Art/Interface/CityBar/CityBar_Star.tga" : "Art/Interface/CityBar/CityBar_Circle.tga", X(bar.population.x0), Y(bar.population.y0),
+				X(bar.population.x1), Y(bar.population.y1),
 				c.sizeDot);
-			const float popSize = 21 * k;
-			overlay.text(std::to_wstring(c.population), X(-52.935f), Y(-16) - popSize * 0.62f, popSize, c.sizeText, 1, false, Overlay::Align::Center,
+			const float popSize = 26 * k;
+			overlay.text(std::to_wstring(c.population), X(bar.size.x), Y((bar.population.y0 + bar.population.y1) / 2) - popSize * 0.71f, popSize, c.sizeText, 1, false, Overlay::Align::Center,
 				false);
 
 			// The production symbol: what it builds, cut round, under its bevel.
 			if (c.ownTeam)
 			{
-				const float s = 0.963f;
-				const float x0 = X(70.404f - 13 * s), x1 = X(70.404f + 21 * s), y0 = Y(-15.869f + 17 * s), y1 = Y(-15.869f - 17 * s);
+				const float x0 = X(bar.symbol.x0), x1 = X(bar.symbol.x1), y0 = Y(bar.symbol.y0), y1 = Y(bar.symbol.y1);
 				if (const ButtonArt::Icon* icon = symbol(c.productionArt))
 					overlay.image(icon->key, icon->bgra, icon->width, icon->height, 0, x0, y0, x1, y1);
 				overlay.art("Art/Interface/CityBar/ProductionIconBevel.tga", x0, y0, x1, y1);
 			}
 
-			// The name in the upper half, what it builds in the lower, the icons above.
+			// The name in the upper half, what it builds in the lower, the icons above; without a shadow
+			// (seen in the original; the size as its words are wide at five zooms).
 			const std::wstring name = wide(c.name);
-			overlay.text(name, X(18.266f), Y(0.411f), 12.5f * k, { 1, 1, 1 }, 1, false, Overlay::Align::Center);
+			overlay.text(name, X(bar.name.x), Y(bar.name.y + 1.8f), 14.3f * k, { 1, 1, 1 }, 1, false, Overlay::Align::Center, false);
 			if (!c.production.empty())
-				overlay.richText(wide(c.production), X(18.266f), Y(-15.589f), 12.5f * k, false, { 1, 1, 1 }, 1, Overlay::Align::Center);
+				overlay.richText(wide(c.production), X(bar.production.x), Y(bar.production.y + 1.8f), 14.3f * k, false, { 1, 1, 1 }, 1, Overlay::Align::Center, false);
 			if (!c.icons.empty())
-				overlay.richText(wide(c.icons), X(-0.112f), Y(17.902f), 14 * k, false, { 1, 1, 1 }, 1, Overlay::Align::Center);
+				overlay.richText(wide(c.icons), X(bar.icons.x), Y(bar.icons.y), 14.3f * k, false, { 1, 1, 1 }, 1, Overlay::Align::Center, false);
 		}
 	}
 

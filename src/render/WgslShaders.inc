@@ -13,12 +13,15 @@ struct Frame {
     groundGrid: vec4<f32>,
     fogGrid: vec4<f32>,
     globe: vec4<f32>,
+    globeMap: vec4<f32>,
     unitLightDir: vec3<f32>,
     pad4_: f32,
     unitLightColor: vec3<f32>,
     pad5_: f32,
     unitAmbientLight: vec3<f32>,
     pad6_: f32,
+    mechLightDir: vec3<f32>,
+    pad7_: f32,
 }
 
 struct Object {
@@ -33,10 +36,18 @@ struct Object {
     alphaFunc: u32,
     alphaRef: f32,
     treesCut: u32,
+    fogPoint: vec4<f32>,
+    envAxes: array<vec4<f32>, 2>,
 }
 
 struct Bones {
     bones: array<vec4<f32>, 384>,
+}
+
+struct FixedLights {
+    fixedLightPos: array<vec4<f32>, 8>,
+    fixedLightColor: array<vec4<f32>, 8>,
+    fixedAmbient: vec4<f32>,
 }
 
 struct VertexOutput {
@@ -46,6 +57,8 @@ struct VertexOutput {
     @location(2) member_3: vec4<f32>,
     @location(3) member_4: vec3<f32>,
     @location(4) member_5: vec2<f32>,
+    @location(5) member_6: vec3<f32>,
+    @location(6) member_7: vec2<f32>,
 }
 
 @group(1) @binding(0) 
@@ -58,6 +71,8 @@ var groundSampler: sampler;
 var<uniform> unnamed_1: Object;
 @group(1) @binding(2) 
 var<uniform> unnamed_2: Bones;
+@group(1) @binding(3) 
+var<uniform> unnamed_3: FixedLights;
 var<private> i_u002e_pos_1: vec3<f32>;
 var<private> i_u002e_nrm_1: vec3<f32>;
 var<private> i_u002e_uv_1: vec2<f32>;
@@ -70,186 +85,307 @@ var<private> u0040_entryPointOutput_u002e_uv: vec2<f32>;
 var<private> u0040_entryPointOutput_u002e_col: vec4<f32>;
 var<private> u0040_entryPointOutput_u002e_world: vec3<f32>;
 var<private> u0040_entryPointOutput_u002e_flat: vec2<f32>;
+var<private> u0040_entryPointOutput_u002e_lit: vec3<f32>;
+var<private> u0040_entryPointOutput_u002e_env: vec2<f32>;
 
 fn VSMain_1() {
-    var local: vec2<f32>;
+    var local: vec3<f32>;
     var local_1: vec3<f32>;
-    var local_2: vec2<f32>;
-    var local_3: vec3<f32>;
-    var phi_965_: vec3<f32>;
-    var phi_960_: f32;
-    var phi_961_: vec3<f32>;
-    var phi_971_: vec4<f32>;
-    var phi_970_: vec4<f32>;
+    var local_2: vec3<f32>;
+    var local_3: vec2<f32>;
+    var local_4: vec3<f32>;
+    var phi_1315_: vec3<f32>;
+    var phi_1310_: f32;
+    var phi_1311_: vec3<f32>;
+    var phi_1324_: vec2<f32>;
+    var phi_1337_: vec3<f32>;
+    var phi_1367_: vec3<f32>;
+    var phi_1394_: vec3<f32>;
+    var phi_1421_: vec3<f32>;
+    var phi_1448_: vec3<f32>;
+    var phi_1475_: vec3<f32>;
+    var phi_1502_: vec3<f32>;
+    var phi_1529_: vec3<f32>;
+    var phi_1328_: vec3<f32>;
+    var phi_1335_: vec4<f32>;
+    var phi_1331_: vec4<f32>;
 
-    let _e50 = i_u002e_pos_1;
-    let _e51 = i_u002e_nrm_1;
-    let _e52 = i_u002e_uv_1;
-    let _e53 = i_u002e_col_1;
-    let _e55 = unnamed_1.flags;
-    if ((_e55 & 128u) != 0u) {
-        local_1 = vec3<f32>(0f, 0f, 0f);
-        let _e59 = i_u002e_boneIdx_1[0i];
-        let _e60 = (_e59 * 3u);
-        let _e62 = i_u002e_boneW_1[0i];
-        let _e67 = unnamed_2.bones[_e60];
-        let _e70 = unnamed_2.bones[(_e60 + 1u)];
-        let _e73 = unnamed_2.bones[(_e60 + 2u)];
-        let _e77 = vec4<f32>(_e50.x, _e50.y, _e50.z, 1f);
-        let _e83 = local_1;
-        local_1 = (_e83 + (vec3<f32>(dot(_e67, _e77), dot(_e70, _e77), dot(_e73, _e77)) * _e62));
-        let _e86 = i_u002e_boneW_1[0i];
-        let _e91 = unnamed_2.bones[_e60];
-        let _e94 = unnamed_2.bones[(_e60 + 1u)];
-        let _e97 = unnamed_2.bones[(_e60 + 2u)];
-        let _e107 = i_u002e_boneIdx_1[1i];
-        let _e108 = (_e107 * 3u);
-        let _e110 = i_u002e_boneW_1[1i];
-        let _e115 = unnamed_2.bones[_e108];
-        let _e118 = unnamed_2.bones[(_e108 + 1u)];
-        let _e121 = unnamed_2.bones[(_e108 + 2u)];
-        let _e125 = vec4<f32>(_e50.x, _e50.y, _e50.z, 1f);
-        let _e131 = local_1;
-        local_1 = (_e131 + (vec3<f32>(dot(_e115, _e125), dot(_e118, _e125), dot(_e121, _e125)) * _e110));
-        let _e134 = i_u002e_boneW_1[1i];
-        let _e139 = unnamed_2.bones[_e108];
-        let _e142 = unnamed_2.bones[(_e108 + 1u)];
-        let _e145 = unnamed_2.bones[(_e108 + 2u)];
-        let _e156 = i_u002e_boneIdx_1[2i];
-        let _e157 = (_e156 * 3u);
-        let _e159 = i_u002e_boneW_1[2i];
-        let _e164 = unnamed_2.bones[_e157];
-        let _e167 = unnamed_2.bones[(_e157 + 1u)];
-        let _e170 = unnamed_2.bones[(_e157 + 2u)];
-        let _e174 = vec4<f32>(_e50.x, _e50.y, _e50.z, 1f);
-        let _e180 = local_1;
-        local_1 = (_e180 + (vec3<f32>(dot(_e164, _e174), dot(_e167, _e174), dot(_e170, _e174)) * _e159));
-        let _e183 = i_u002e_boneW_1[2i];
-        let _e188 = unnamed_2.bones[_e157];
-        let _e191 = unnamed_2.bones[(_e157 + 1u)];
-        let _e194 = unnamed_2.bones[(_e157 + 2u)];
-        let _e205 = i_u002e_boneIdx_1[3i];
-        let _e206 = (_e205 * 3u);
-        let _e208 = i_u002e_boneW_1[3i];
-        let _e213 = unnamed_2.bones[_e206];
-        let _e216 = unnamed_2.bones[(_e206 + 1u)];
-        let _e219 = unnamed_2.bones[(_e206 + 2u)];
-        let _e223 = vec4<f32>(_e50.x, _e50.y, _e50.z, 1f);
-        let _e229 = local_1;
-        local_1 = (_e229 + (vec3<f32>(dot(_e213, _e223), dot(_e216, _e223), dot(_e219, _e223)) * _e208));
-        let _e232 = i_u002e_boneW_1[3i];
-        let _e237 = unnamed_2.bones[_e206];
-        let _e240 = unnamed_2.bones[(_e206 + 1u)];
-        let _e243 = unnamed_2.bones[(_e206 + 2u)];
-        phi_965_ = ((((vec3<f32>(dot(_e91.xyz, _e51), dot(_e94.xyz, _e51), dot(_e97.xyz, _e51)) * _e86) + (vec3<f32>(dot(_e139.xyz, _e51), dot(_e142.xyz, _e51), dot(_e145.xyz, _e51)) * _e134)) + (vec3<f32>(dot(_e188.xyz, _e51), dot(_e191.xyz, _e51), dot(_e194.xyz, _e51)) * _e183)) + (vec3<f32>(dot(_e237.xyz, _e51), dot(_e240.xyz, _e51), dot(_e243.xyz, _e51)) * _e232));
+    let _e59 = i_u002e_pos_1;
+    let _e60 = i_u002e_nrm_1;
+    let _e61 = i_u002e_uv_1;
+    let _e62 = i_u002e_col_1;
+    let _e64 = unnamed_1.flags;
+    if ((_e64 & 128u) != 0u) {
+        local_2 = vec3<f32>(0f, 0f, 0f);
+        let _e68 = i_u002e_boneIdx_1[0i];
+        let _e69 = (_e68 * 3u);
+        let _e71 = i_u002e_boneW_1[0i];
+        let _e76 = unnamed_2.bones[_e69];
+        let _e79 = unnamed_2.bones[(_e69 + 1u)];
+        let _e82 = unnamed_2.bones[(_e69 + 2u)];
+        let _e86 = vec4<f32>(_e59.x, _e59.y, _e59.z, 1f);
+        let _e92 = local_2;
+        local_2 = (_e92 + (vec3<f32>(dot(_e76, _e86), dot(_e79, _e86), dot(_e82, _e86)) * _e71));
+        let _e95 = i_u002e_boneW_1[0i];
+        let _e100 = unnamed_2.bones[_e69];
+        let _e103 = unnamed_2.bones[(_e69 + 1u)];
+        let _e106 = unnamed_2.bones[(_e69 + 2u)];
+        let _e116 = i_u002e_boneIdx_1[1i];
+        let _e117 = (_e116 * 3u);
+        let _e119 = i_u002e_boneW_1[1i];
+        let _e124 = unnamed_2.bones[_e117];
+        let _e127 = unnamed_2.bones[(_e117 + 1u)];
+        let _e130 = unnamed_2.bones[(_e117 + 2u)];
+        let _e134 = vec4<f32>(_e59.x, _e59.y, _e59.z, 1f);
+        let _e140 = local_2;
+        local_2 = (_e140 + (vec3<f32>(dot(_e124, _e134), dot(_e127, _e134), dot(_e130, _e134)) * _e119));
+        let _e143 = i_u002e_boneW_1[1i];
+        let _e148 = unnamed_2.bones[_e117];
+        let _e151 = unnamed_2.bones[(_e117 + 1u)];
+        let _e154 = unnamed_2.bones[(_e117 + 2u)];
+        let _e165 = i_u002e_boneIdx_1[2i];
+        let _e166 = (_e165 * 3u);
+        let _e168 = i_u002e_boneW_1[2i];
+        let _e173 = unnamed_2.bones[_e166];
+        let _e176 = unnamed_2.bones[(_e166 + 1u)];
+        let _e179 = unnamed_2.bones[(_e166 + 2u)];
+        let _e183 = vec4<f32>(_e59.x, _e59.y, _e59.z, 1f);
+        let _e189 = local_2;
+        local_2 = (_e189 + (vec3<f32>(dot(_e173, _e183), dot(_e176, _e183), dot(_e179, _e183)) * _e168));
+        let _e192 = i_u002e_boneW_1[2i];
+        let _e197 = unnamed_2.bones[_e166];
+        let _e200 = unnamed_2.bones[(_e166 + 1u)];
+        let _e203 = unnamed_2.bones[(_e166 + 2u)];
+        let _e214 = i_u002e_boneIdx_1[3i];
+        let _e215 = (_e214 * 3u);
+        let _e217 = i_u002e_boneW_1[3i];
+        let _e222 = unnamed_2.bones[_e215];
+        let _e225 = unnamed_2.bones[(_e215 + 1u)];
+        let _e228 = unnamed_2.bones[(_e215 + 2u)];
+        let _e232 = vec4<f32>(_e59.x, _e59.y, _e59.z, 1f);
+        let _e238 = local_2;
+        local_2 = (_e238 + (vec3<f32>(dot(_e222, _e232), dot(_e225, _e232), dot(_e228, _e232)) * _e217));
+        let _e241 = i_u002e_boneW_1[3i];
+        let _e246 = unnamed_2.bones[_e215];
+        let _e249 = unnamed_2.bones[(_e215 + 1u)];
+        let _e252 = unnamed_2.bones[(_e215 + 2u)];
+        phi_1315_ = ((((vec3<f32>(dot(_e100.xyz, _e60), dot(_e103.xyz, _e60), dot(_e106.xyz, _e60)) * _e95) + (vec3<f32>(dot(_e148.xyz, _e60), dot(_e151.xyz, _e60), dot(_e154.xyz, _e60)) * _e143)) + (vec3<f32>(dot(_e197.xyz, _e60), dot(_e200.xyz, _e60), dot(_e203.xyz, _e60)) * _e192)) + (vec3<f32>(dot(_e246.xyz, _e60), dot(_e249.xyz, _e60), dot(_e252.xyz, _e60)) * _e241));
     } else {
-        let _e255 = unnamed_1.world[0i];
-        let _e258 = unnamed_1.world[1i];
-        let _e261 = unnamed_1.world[2i];
-        let _e265 = vec4<f32>(_e50.x, _e50.y, _e50.z, 1f);
-        local_1 = vec3<f32>(dot(_e255, _e265), dot(_e258, _e265), dot(_e261, _e265));
-        let _e272 = unnamed_1.world[0i];
-        let _e275 = unnamed_1.world[1i];
-        let _e278 = unnamed_1.world[2i];
-        phi_965_ = vec3<f32>(dot(_e272.xyz, _e51), dot(_e275.xyz, _e51), dot(_e278.xyz, _e51));
+        let _e264 = unnamed_1.world[0i];
+        let _e267 = unnamed_1.world[1i];
+        let _e270 = unnamed_1.world[2i];
+        let _e274 = vec4<f32>(_e59.x, _e59.y, _e59.z, 1f);
+        local_2 = vec3<f32>(dot(_e264, _e274), dot(_e267, _e274), dot(_e270, _e274));
+        let _e281 = unnamed_1.world[0i];
+        let _e284 = unnamed_1.world[1i];
+        let _e287 = unnamed_1.world[2i];
+        phi_1315_ = vec3<f32>(dot(_e281.xyz, _e60), dot(_e284.xyz, _e60), dot(_e287.xyz, _e60));
     }
-    let _e287 = phi_965_;
-    let _e289 = unnamed_1.flags;
-    if ((_e289 & 256u) != 0u) {
-        let _e292 = local_1;
-        local_2 = _e292.xy;
+    let _e296 = phi_1315_;
+    let _e298 = unnamed_1.flags;
+    if ((_e298 & 256u) != 0u) {
+        let _e301 = local_2;
+        local_3 = _e301.xy;
         switch bitcast<i32>(0u) {
             default: {
-                let _e297 = unnamed.groundGrid[1u];
-                if (_e297 <= 0f) {
-                    phi_960_ = 0f;
+                let _e306 = unnamed.groundGrid[1u];
+                if (_e306 <= 0f) {
+                    phi_1310_ = 0f;
                     break;
                 }
-                let _e301 = unnamed.groundGrid[3u];
-                if (_e301 > 0f) {
-                    let _e304 = local_2[0u];
-                    let _e307 = unnamed.groundGrid[3u];
-                    let _e312 = unnamed.groundGrid[3u];
-                    let _e315 = local_2[0u];
-                    local_2[0u] = (_e315 - (floor((_e304 / _e307)) * _e312));
+                let _e310 = unnamed.groundGrid[3u];
+                if (_e310 > 0f) {
+                    let _e313 = local_3[0u];
+                    let _e316 = unnamed.groundGrid[3u];
+                    let _e321 = unnamed.groundGrid[3u];
+                    let _e324 = local_3[0u];
+                    local_3[0u] = (_e324 - (floor((_e313 / _e316)) * _e321));
                 }
-                let _e318 = local_2;
-                let _e321 = unnamed.groundGrid[0u];
-                let _e325 = unnamed.groundGrid;
-                let _e328 = textureSampleLevel(groundHeights, groundSampler, (((_e318 * _e321) + vec2<f32>(0.5f, 0.5f)) / _e325.yz), 0f);
-                phi_960_ = _e328.x;
+                let _e327 = local_3;
+                let _e330 = unnamed.groundGrid[0u];
+                let _e334 = unnamed.groundGrid;
+                let _e337 = textureSampleLevel(groundHeights, groundSampler, (((_e327 * _e330) + vec2<f32>(0.5f, 0.5f)) / _e334.yz), 0f);
+                phi_1310_ = _e337.x;
                 break;
             }
         }
-        let _e331 = phi_960_;
-        let _e333 = local_1[2u];
-        local_1[2u] = (_e333 + _e331);
+        let _e340 = phi_1310_;
+        let _e342 = local_2[2u];
+        local_2[2u] = (_e342 + _e340);
     }
-    let _e336 = local_1;
-    local_3 = _e336;
+    let _e345 = local_2;
+    local_4 = _e345;
     switch bitcast<i32>(0u) {
         default: {
-            let _e341 = unnamed.globe[2u];
-            if (_e341 <= 0f) {
-                phi_961_ = _e336;
+            let _e350 = unnamed.globe[2u];
+            let _e354 = unnamed.globeMap[2u];
+            if ((_e350 <= 0f) || (_e354 <= 0f)) {
+                phi_1311_ = _e345;
                 break;
             }
-            let _e345 = unnamed.globe;
-            local = (_e336.xy - _e345.xy);
-            let _e350 = unnamed.globe[3u];
-            if (_e350 > 0f) {
-                let _e354 = unnamed.globe[3u];
-                let _e356 = local[0u];
-                let _e359 = unnamed.globe[3u];
-                let _e364 = local[0u];
-                local[0u] = (_e364 - (_e354 * round((_e356 / _e359))));
-            }
-            let _e367 = local;
-            let _e368 = length(_e367);
-            let _e371 = unnamed.globe[2u];
-            let _e373 = min((_e368 / _e371), 3.14159f);
-            let _e381 = unnamed.globe[2u];
-            let _e383 = local_3[2u];
-            let _e384 = (_e381 + _e383);
-            let _e386 = unnamed.globe;
-            let _e391 = (_e386.xy + ((select(vec2<f32>(0f, 0f), (_e367 / vec2(_e368)), vec2((_e368 > 0.0001f))) * _e384) * sin(_e373)));
-            let _e396 = unnamed.globe[2u];
-            phi_961_ = vec3<f32>(_e391.x, _e391.y, ((_e384 * cos(_e373)) - _e396));
+            let _e358 = local_4[0u];
+            let _e361 = unnamed.globe[0u];
+            let _e365 = unnamed.globe[2u];
+            let _e366 = ((_e358 - _e361) / _e365);
+            let _e368 = local_4[1u];
+            let _e371 = unnamed.globeMap[0u];
+            let _e375 = unnamed.globe[2u];
+            let _e376 = ((_e368 - _e371) / _e375);
+            let _e379 = unnamed.globe[1u];
+            let _e382 = unnamed.globeMap[0u];
+            let _e386 = unnamed.globe[2u];
+            let _e387 = ((_e379 - _e382) / _e386);
+            local = vec3<f32>((cos(_e376) * sin(_e366)), sin(_e376), (cos(_e376) * cos(_e366)));
+            let _e397 = local[0u];
+            let _e399 = local[1u];
+            let _e403 = local[2u];
+            let _e408 = local[1u];
+            let _e412 = local[2u];
+            local_1 = vec3<f32>(_e397, ((_e399 * cos(_e387)) - (_e403 * sin(_e387))), ((_e408 * sin(_e387)) + (_e412 * cos(_e387))));
+            let _e419 = unnamed.globe[2u];
+            let _e421 = local_4[2u];
+            let _e422 = (_e419 + _e421);
+            let _e425 = unnamed.globe[0u];
+            let _e427 = local_1[0u];
+            let _e432 = unnamed.globe[1u];
+            let _e434 = local_1[1u];
+            let _e438 = local_1[2u];
+            let _e442 = unnamed.globe[2u];
+            let _e447 = unnamed.globeMap[2u];
+            phi_1311_ = mix(_e345, vec3<f32>((_e425 + (_e427 * _e422)), (_e432 + (_e434 * _e422)), ((_e438 * _e422) - _e442)), vec3(_e447));
             break;
         }
     }
-    let _e402 = phi_961_;
-    local_1 = _e402;
-    let _e404 = unnamed.eyePos;
-    let _e405 = (_e404 - _e402);
-    let _e407 = unnamed_1.flags;
-    if (((_e407 & 256u) != 0u) && (dot(_e405, _e405) > 1f)) {
-        let _e415 = local_1;
-        local_1 = (_e415 + (normalize(_e405) * 6f));
+    let _e451 = phi_1311_;
+    local_2 = _e451;
+    let _e453 = unnamed.eyePos;
+    let _e454 = (_e453 - _e451);
+    let _e456 = unnamed_1.flags;
+    if (((_e456 & 256u) != 0u) && (dot(_e454, _e454) > 1f)) {
+        let _e464 = local_2;
+        local_2 = (_e464 + (normalize(_e454) * 6f));
     }
-    let _e418 = unnamed.viewProj;
-    let _e420 = local_1;
-    let _e425 = (transpose(_e418) * vec4<f32>(_e420.x, _e420.y, _e420.z, 1f));
-    let _e427 = unnamed_1.treesCut;
-    phi_970_ = _e425;
-    if (_e427 != 0u) {
-        let _e430 = i_u002e_col_1[0u];
-        let _e433 = u32(round((_e430 * 255f)));
-        let _e438 = unnamed_1.treesCut;
-        phi_971_ = _e425;
-        if (((_e433 >= 1u) && (_e433 <= 32u)) && (((_e438 >> bitcast<u32>((_e433 - 1u))) & 1u) != 0u)) {
-            phi_971_ = vec4<f32>(0f, 0f, -1f, 1f);
+    let _e467 = unnamed.viewProj;
+    let _e469 = local_2;
+    let _e474 = (transpose(_e467) * vec4<f32>(_e469.x, _e469.y, _e469.z, 1f));
+    let _e476 = unnamed_1.flags;
+    phi_1324_ = vec2<f32>(0f, 0f);
+    if ((_e476 & 1048576u) != 0u) {
+        let _e479 = local_2;
+        let _e481 = unnamed.eyePos;
+        let _e485 = reflect(normalize((_e479 - _e481)), normalize(_e296));
+        let _e488 = unnamed_1.envAxes[0i];
+        let _e493 = unnamed_1.envAxes[1i];
+        phi_1324_ = ((vec2<f32>(dot(_e485, _e488.xyz), -(dot(_e485, _e493.xyz))) * 0.5f) + vec2<f32>(0.5f, 0.5f));
+    }
+    let _e501 = phi_1324_;
+    let _e503 = unnamed_1.flags;
+    phi_1328_ = vec3<f32>(0f, 0f, 0f);
+    if ((_e503 & 32768u) != 0u) {
+        let _e506 = normalize(_e296);
+        let _e510 = unnamed_3.fixedLightPos[0i][3u];
+        phi_1337_ = vec3<f32>(0f, 0f, 0f);
+        if (_e510 > 0f) {
+            let _e514 = unnamed_3.fixedLightPos[0i];
+            let _e516 = local_2;
+            let _e523 = unnamed_3.fixedLightColor[0i];
+            phi_1337_ = (_e523.xyz * clamp(dot(_e506, normalize((_e514.xyz - _e516))), 0f, 1f));
         }
-        let _e446 = phi_971_;
-        phi_970_ = _e446;
+        let _e527 = phi_1337_;
+        let _e531 = unnamed_3.fixedLightPos[1i][3u];
+        phi_1367_ = _e527;
+        if (_e531 > 0f) {
+            let _e535 = unnamed_3.fixedLightPos[1i];
+            let _e537 = local_2;
+            let _e544 = unnamed_3.fixedLightColor[1i];
+            phi_1367_ = (_e527 + (_e544.xyz * clamp(dot(_e506, normalize((_e535.xyz - _e537))), 0f, 1f)));
+        }
+        let _e549 = phi_1367_;
+        let _e553 = unnamed_3.fixedLightPos[2i][3u];
+        phi_1394_ = _e549;
+        if (_e553 > 0f) {
+            let _e557 = unnamed_3.fixedLightPos[2i];
+            let _e559 = local_2;
+            let _e566 = unnamed_3.fixedLightColor[2i];
+            phi_1394_ = (_e549 + (_e566.xyz * clamp(dot(_e506, normalize((_e557.xyz - _e559))), 0f, 1f)));
+        }
+        let _e571 = phi_1394_;
+        let _e575 = unnamed_3.fixedLightPos[3i][3u];
+        phi_1421_ = _e571;
+        if (_e575 > 0f) {
+            let _e579 = unnamed_3.fixedLightPos[3i];
+            let _e581 = local_2;
+            let _e588 = unnamed_3.fixedLightColor[3i];
+            phi_1421_ = (_e571 + (_e588.xyz * clamp(dot(_e506, normalize((_e579.xyz - _e581))), 0f, 1f)));
+        }
+        let _e593 = phi_1421_;
+        let _e597 = unnamed_3.fixedLightPos[4i][3u];
+        phi_1448_ = _e593;
+        if (_e597 > 0f) {
+            let _e601 = unnamed_3.fixedLightPos[4i];
+            let _e603 = local_2;
+            let _e610 = unnamed_3.fixedLightColor[4i];
+            phi_1448_ = (_e593 + (_e610.xyz * clamp(dot(_e506, normalize((_e601.xyz - _e603))), 0f, 1f)));
+        }
+        let _e615 = phi_1448_;
+        let _e619 = unnamed_3.fixedLightPos[5i][3u];
+        phi_1475_ = _e615;
+        if (_e619 > 0f) {
+            let _e623 = unnamed_3.fixedLightPos[5i];
+            let _e625 = local_2;
+            let _e632 = unnamed_3.fixedLightColor[5i];
+            phi_1475_ = (_e615 + (_e632.xyz * clamp(dot(_e506, normalize((_e623.xyz - _e625))), 0f, 1f)));
+        }
+        let _e637 = phi_1475_;
+        let _e641 = unnamed_3.fixedLightPos[6i][3u];
+        phi_1502_ = _e637;
+        if (_e641 > 0f) {
+            let _e645 = unnamed_3.fixedLightPos[6i];
+            let _e647 = local_2;
+            let _e654 = unnamed_3.fixedLightColor[6i];
+            phi_1502_ = (_e637 + (_e654.xyz * clamp(dot(_e506, normalize((_e645.xyz - _e647))), 0f, 1f)));
+        }
+        let _e659 = phi_1502_;
+        let _e663 = unnamed_3.fixedLightPos[7i][3u];
+        phi_1529_ = _e659;
+        if (_e663 > 0f) {
+            let _e667 = unnamed_3.fixedLightPos[7i];
+            let _e669 = local_2;
+            let _e676 = unnamed_3.fixedLightColor[7i];
+            phi_1529_ = (_e659 + (_e676.xyz * clamp(dot(_e506, normalize((_e667.xyz - _e669))), 0f, 1f)));
+        }
+        let _e681 = phi_1529_;
+        let _e683 = unnamed_1.flags;
+        let _e686 = ((_e683 >> bitcast<u32>(2i)) & 3u);
+        let _e690 = unnamed_1.matEmissive;
+        let _e697 = unnamed_1.matAmbient;
+        let _e704 = unnamed_1.matDiffuse;
+        let _e709 = unnamed_3.fixedAmbient;
+        phi_1328_ = clamp(((select(_e690.xyz, _e62.xyz, vec3((_e686 == 1u))) + (select(_e697.xyz, _e62.xyz, vec3((_e686 == 2u))) * _e709.xyz)) + (select(_e704.xyz, _e62.xyz, vec3((_e686 == 2u))) * _e681)), vec3<f32>(0f, 0f, 0f), vec3<f32>(1f, 1f, 1f));
     }
-    let _e448 = phi_970_;
-    u0040_entryPointOutput_u002e_pos = _e448;
-    u0040_entryPointOutput_u002e_nrm = _e287;
-    u0040_entryPointOutput_u002e_uv = _e52;
-    u0040_entryPointOutput_u002e_col = _e53;
-    u0040_entryPointOutput_u002e_world = _e420;
-    u0040_entryPointOutput_u002e_flat = _e336.xy;
+    let _e717 = phi_1328_;
+    let _e719 = unnamed_1.treesCut;
+    phi_1331_ = _e474;
+    if (_e719 != 0u) {
+        let _e722 = i_u002e_col_1[0u];
+        let _e725 = u32(round((_e722 * 255f)));
+        let _e730 = unnamed_1.treesCut;
+        phi_1335_ = _e474;
+        if (((_e725 >= 1u) && (_e725 <= 32u)) && (((_e730 >> bitcast<u32>((_e725 - 1u))) & 1u) != 0u)) {
+            phi_1335_ = vec4<f32>(0f, 0f, -1f, 1f);
+        }
+        let _e738 = phi_1335_;
+        phi_1331_ = _e738;
+    }
+    let _e740 = phi_1331_;
+    u0040_entryPointOutput_u002e_pos = _e740;
+    u0040_entryPointOutput_u002e_nrm = _e296;
+    u0040_entryPointOutput_u002e_uv = _e61;
+    u0040_entryPointOutput_u002e_col = _e62;
+    u0040_entryPointOutput_u002e_world = _e469;
+    u0040_entryPointOutput_u002e_flat = _e345.xy;
+    u0040_entryPointOutput_u002e_lit = _e717;
+    u0040_entryPointOutput_u002e_env = _e501;
     return;
 }
 
@@ -262,13 +398,15 @@ fn VSMain(@location(0) i_u002e_pos: vec3<f32>, @location(1) i_u002e_nrm: vec3<f3
     i_u002e_boneIdx_1 = i_u002e_boneIdx;
     i_u002e_boneW_1 = i_u002e_boneW;
     VSMain_1();
-    let _e18 = u0040_entryPointOutput_u002e_pos;
-    let _e19 = u0040_entryPointOutput_u002e_nrm;
-    let _e20 = u0040_entryPointOutput_u002e_uv;
-    let _e21 = u0040_entryPointOutput_u002e_col;
-    let _e22 = u0040_entryPointOutput_u002e_world;
-    let _e23 = u0040_entryPointOutput_u002e_flat;
-    return VertexOutput(_e18, _e19, _e20, _e21, _e22, _e23);
+    let _e20 = u0040_entryPointOutput_u002e_pos;
+    let _e21 = u0040_entryPointOutput_u002e_nrm;
+    let _e22 = u0040_entryPointOutput_u002e_uv;
+    let _e23 = u0040_entryPointOutput_u002e_col;
+    let _e24 = u0040_entryPointOutput_u002e_world;
+    let _e25 = u0040_entryPointOutput_u002e_flat;
+    let _e26 = u0040_entryPointOutput_u002e_lit;
+    let _e27 = u0040_entryPointOutput_u002e_env;
+    return VertexOutput(_e20, _e21, _e22, _e23, _e24, _e25, _e26, _e27);
 }
 )wgsl" },
 { "model.hlsl", "PSMain", R"wgsl(diagnostic(off, derivative_uniformity);
@@ -285,12 +423,15 @@ struct Frame {
     groundGrid: vec4<f32>,
     fogGrid: vec4<f32>,
     globe: vec4<f32>,
+    globeMap: vec4<f32>,
     unitLightDir: vec3<f32>,
     pad4_: f32,
     unitLightColor: vec3<f32>,
     pad5_: f32,
     unitAmbientLight: vec3<f32>,
     pad6_: f32,
+    mechLightDir: vec3<f32>,
+    pad7_: f32,
 }
 
 struct Object {
@@ -305,12 +446,8 @@ struct Object {
     alphaFunc: u32,
     alphaRef: f32,
     treesCut: u32,
-}
-
-struct FixedLights {
-    fixedLightPos: array<vec4<f32>, 8>,
-    fixedLightColor: array<vec4<f32>, 8>,
-    fixedAmbient: vec4<f32>,
+    fogPoint: vec4<f32>,
+    envAxes: array<vec4<f32>, 2>,
 }
 
 @group(3) @binding(0) 
@@ -319,8 +456,6 @@ var<uniform> unnamed: Frame;
 var fogPlots: texture_2d<f32>;
 @group(3) @binding(1) 
 var<uniform> unnamed_1: Object;
-@group(3) @binding(3) 
-var<uniform> unnamed_2: FixedLights;
 @group(2) @binding(4) 
 var leaderNormals: texture_2d<f32>;
 @group(2) @binding(16) 
@@ -342,6 +477,8 @@ var<private> i_u002e_uv_1: vec2<f32>;
 var<private> i_u002e_col_1: vec4<f32>;
 var<private> i_u002e_world_1: vec3<f32>;
 var<private> i_u002e_flat_1: vec2<f32>;
+var<private> i_u002e_lit_1: vec3<f32>;
+var<private> i_u002e_env_1: vec2<f32>;
 var<private> front_1: bool;
 var<private> u0040_entryPointOutput: vec4<f32>;
 
@@ -367,548 +504,574 @@ fn PSMain_1() {
     var local_18: vec4<f32>;
     var local_19: vec4<f32>;
     var local_20: vec4<f32>;
-    var phi_2336_: vec3<f32>;
-    var phi_2351_: f32;
-    var phi_2342_: vec3<f32>;
-    var phi_2340_: vec3<f32>;
-    var phi_2350_: f32;
-    var phi_2341_: vec3<f32>;
-    var phi_2339_: vec3<f32>;
-    var phi_2337_: vec3<f32>;
-    var phi_2378_: vec3<f32>;
-    var phi_2683_: vec3<f32>;
-    var phi_2709_: vec3<f32>;
-    var phi_2735_: vec3<f32>;
-    var phi_2761_: vec3<f32>;
-    var phi_2787_: vec3<f32>;
-    var phi_2813_: vec3<f32>;
-    var phi_2839_: vec3<f32>;
-    var phi_2348_: vec3<f32>;
-    var phi_2372_: bool;
-    var phi_2355_: bool;
-    var phi_2357_: f32;
-    var phi_2358_: f32;
-    var phi_2373_: vec4<f32>;
+    var local_21: vec4<f32>;
+    var local_22: vec4<f32>;
+    var local_23: vec3<f32>;
+    var phi_2944_: vec3<f32>;
+    var phi_2954_: f32;
+    var phi_2950_: vec3<f32>;
+    var phi_2948_: vec3<f32>;
+    var phi_2953_: f32;
+    var phi_2949_: vec3<f32>;
+    var phi_2947_: vec3<f32>;
+    var phi_2945_: vec3<f32>;
+    var phi_2951_: vec3<f32>;
+    var phi_2974_: bool;
+    var phi_2955_: vec2<f32>;
+    var phi_2958_: bool;
+    var phi_2960_: f32;
+    var phi_2961_: f32;
+    var phi_2975_: vec4<f32>;
 
-    let _e111 = i_u002e_nrm_1;
-    let _e112 = i_u002e_uv_1;
-    let _e113 = i_u002e_col_1;
-    let _e114 = i_u002e_world_1;
-    let _e115 = front_1;
+    let _e126 = i_u002e_nrm_1;
+    let _e127 = i_u002e_uv_1;
+    let _e128 = i_u002e_col_1;
+    let _e129 = i_u002e_world_1;
+    let _e130 = i_u002e_lit_1;
+    let _e131 = i_u002e_env_1;
+    let _e132 = front_1;
     switch bitcast<i32>(0u) {
         default: {
-            let _e118 = unnamed_1.flags;
-            let _e123 = unnamed.groundGrid[1u];
-            if (((_e118 & 256u) != 0u) && (_e123 > 0f)) {
-                let _e127 = unnamed.groundGrid;
-                let _e132 = unnamed.groundGrid[0u];
-                local_6 = ((_e127.yz - vec2<f32>(1f, 1f)) / vec2(_e132));
-                let _e137 = unnamed.fogGrid[0u];
-                let _e141 = unnamed.fogGrid[3u];
-                let _e148 = unnamed.groundGrid[3u];
-                let _e151 = i_u002e_flat_1[0u];
-                let _e154 = i_u002e_flat_1[0u];
-                let _e156 = local_6[0u];
-                let _e162 = i_u002e_flat_1[1u];
-                let _e165 = i_u002e_flat_1[1u];
-                let _e167 = local_6[1u];
-                if (((_e148 <= 0f) && ((_e151 < 0f) || (_e154 > _e156))) || (!(((_e137 > 0f) && ((u32(_e141) & 2u) != 0u))) && ((_e162 < 0f) || (_e165 > _e167)))) {
+            let _e135 = unnamed_1.flags;
+            let _e140 = unnamed.groundGrid[1u];
+            if (((_e135 & 256u) != 0u) && (_e140 > 0f)) {
+                let _e144 = unnamed.groundGrid;
+                let _e149 = unnamed.groundGrid[0u];
+                local_6 = ((_e144.yz - vec2<f32>(1f, 1f)) / vec2(_e149));
+                let _e154 = unnamed.fogGrid[0u];
+                let _e158 = unnamed.fogGrid[3u];
+                let _e165 = unnamed.groundGrid[3u];
+                let _e168 = i_u002e_flat_1[0u];
+                let _e171 = i_u002e_flat_1[0u];
+                let _e173 = local_6[0u];
+                let _e179 = i_u002e_flat_1[1u];
+                let _e182 = i_u002e_flat_1[1u];
+                let _e184 = local_6[1u];
+                if (((_e165 <= 0f) && ((_e168 < 0f) || (_e171 > _e173))) || (!(((_e154 > 0f) && ((u32(_e158) & 2u) != 0u))) && ((_e179 < 0f) || (_e182 > _e184)))) {
                     discard;
                 }
             }
-            let _e172 = normalize(_e111);
-            phi_2336_ = _e172;
-            if !(_e115) {
-                phi_2336_ = -(_e172);
+            let _e189 = normalize(_e126);
+            phi_2944_ = _e189;
+            if !(_e132) {
+                phi_2944_ = -(_e189);
             }
-            let _e176 = phi_2336_;
-            let _e178 = unnamed_1.flags;
-            let _e180 = ((_e178 & 16384u) != 0u);
-            let _e182 = unnamed.unitLightDir;
-            let _e184 = unnamed.lightDir;
-            let _e191 = unnamed_1.matAmbient;
-            let _e192 = _e191.xyz;
-            let _e194 = unnamed_1.matDiffuse;
-            let _e195 = _e194.xyz;
-            let _e197 = unnamed_1.matEmissive;
-            let _e201 = unnamed_1.matDiffuse[3u];
-            let _e203 = unnamed_1.flags;
-            let _e206 = ((_e203 >> bitcast<u32>(2i)) & 3u);
-            if (_e206 == 1u) {
-                phi_2350_ = _e201;
-                phi_2341_ = _e195;
-                phi_2339_ = _e192;
-                phi_2337_ = _e113.xyz;
+            let _e193 = phi_2944_;
+            let _e195 = unnamed_1.flags;
+            let _e197 = ((_e195 & 16384u) != 0u);
+            let _e199 = unnamed_1.flags;
+            let _e203 = unnamed.mechLightDir;
+            let _e205 = unnamed.unitLightDir;
+            let _e207 = unnamed.lightDir;
+            let _e216 = unnamed_1.matAmbient;
+            let _e217 = _e216.xyz;
+            let _e219 = unnamed_1.matDiffuse;
+            let _e220 = _e219.xyz;
+            let _e222 = unnamed_1.matEmissive;
+            let _e226 = unnamed_1.matDiffuse[3u];
+            let _e228 = unnamed_1.flags;
+            let _e231 = ((_e228 >> bitcast<u32>(2i)) & 3u);
+            if (_e231 == 1u) {
+                phi_2953_ = _e226;
+                phi_2949_ = _e220;
+                phi_2947_ = _e217;
+                phi_2945_ = _e128.xyz;
             } else {
-                phi_2351_ = _e201;
-                phi_2342_ = _e195;
-                phi_2340_ = _e192;
-                if (_e206 == 2u) {
-                    let _e212 = i_u002e_col_1[3u];
-                    phi_2351_ = (_e201 * _e212);
-                    phi_2342_ = _e113.xyz;
-                    phi_2340_ = _e113.xyz;
+                phi_2954_ = _e226;
+                phi_2950_ = _e220;
+                phi_2948_ = _e217;
+                if (_e231 == 2u) {
+                    let _e237 = i_u002e_col_1[3u];
+                    phi_2954_ = (_e226 * _e237);
+                    phi_2950_ = _e128.xyz;
+                    phi_2948_ = _e128.xyz;
                 }
-                let _e215 = phi_2351_;
-                let _e217 = phi_2342_;
-                let _e219 = phi_2340_;
-                phi_2350_ = _e215;
-                phi_2341_ = _e217;
-                phi_2339_ = _e219;
-                phi_2337_ = _e197.xyz;
+                let _e240 = phi_2954_;
+                let _e242 = phi_2950_;
+                let _e244 = phi_2948_;
+                phi_2953_ = _e240;
+                phi_2949_ = _e242;
+                phi_2947_ = _e244;
+                phi_2945_ = _e222.xyz;
             }
-            let _e222 = phi_2350_;
-            let _e224 = phi_2341_;
-            let _e226 = phi_2339_;
-            let _e228 = phi_2337_;
-            let _e230 = unnamed_1.flags;
-            let _e234 = unnamed.unitAmbientLight;
-            let _e236 = unnamed.ambientLight;
-            let _e242 = unnamed.unitLightColor;
-            let _e244 = unnamed.lightColor;
-            let _e253 = unnamed_1.flags;
-            let _e257 = unnamed_1.flags;
-            phi_2348_ = select(_e228, ((_e228 + (_e226 * select(_e236, _e234, vec3(_e180)))) + ((_e224 * select(_e244, _e242, vec3(_e180))) * clamp(dot(_e176, -(select(_e184, _e182, vec3(_e180)))), 0f, 1f))), vec3(((_e230 & 16u) != 0u)));
-            if (((_e253 & 32768u) != 0u) && ((_e257 & 16u) != 0u)) {
-                let _e261 = normalize(_e111);
-                let _e265 = unnamed_2.fixedLightPos[0i][3u];
-                phi_2378_ = vec3<f32>(0f, 0f, 0f);
-                if (_e265 > 0f) {
-                    let _e269 = unnamed_2.fixedLightPos[0i];
-                    let _e277 = unnamed_2.fixedLightColor[0i];
-                    phi_2378_ = (_e277.xyz * clamp(dot(_e261, normalize((_e269.xyz - _e114))), 0f, 1f));
-                }
-                let _e281 = phi_2378_;
-                let _e285 = unnamed_2.fixedLightPos[1i][3u];
-                phi_2683_ = _e281;
-                if (_e285 > 0f) {
-                    let _e289 = unnamed_2.fixedLightPos[1i];
-                    let _e297 = unnamed_2.fixedLightColor[1i];
-                    phi_2683_ = (_e281 + (_e297.xyz * clamp(dot(_e261, normalize((_e289.xyz - _e114))), 0f, 1f)));
-                }
-                let _e302 = phi_2683_;
-                let _e306 = unnamed_2.fixedLightPos[2i][3u];
-                phi_2709_ = _e302;
-                if (_e306 > 0f) {
-                    let _e310 = unnamed_2.fixedLightPos[2i];
-                    let _e318 = unnamed_2.fixedLightColor[2i];
-                    phi_2709_ = (_e302 + (_e318.xyz * clamp(dot(_e261, normalize((_e310.xyz - _e114))), 0f, 1f)));
-                }
-                let _e323 = phi_2709_;
-                let _e327 = unnamed_2.fixedLightPos[3i][3u];
-                phi_2735_ = _e323;
-                if (_e327 > 0f) {
-                    let _e331 = unnamed_2.fixedLightPos[3i];
-                    let _e339 = unnamed_2.fixedLightColor[3i];
-                    phi_2735_ = (_e323 + (_e339.xyz * clamp(dot(_e261, normalize((_e331.xyz - _e114))), 0f, 1f)));
-                }
-                let _e344 = phi_2735_;
-                let _e348 = unnamed_2.fixedLightPos[4i][3u];
-                phi_2761_ = _e344;
-                if (_e348 > 0f) {
-                    let _e352 = unnamed_2.fixedLightPos[4i];
-                    let _e360 = unnamed_2.fixedLightColor[4i];
-                    phi_2761_ = (_e344 + (_e360.xyz * clamp(dot(_e261, normalize((_e352.xyz - _e114))), 0f, 1f)));
-                }
-                let _e365 = phi_2761_;
-                let _e369 = unnamed_2.fixedLightPos[5i][3u];
-                phi_2787_ = _e365;
-                if (_e369 > 0f) {
-                    let _e373 = unnamed_2.fixedLightPos[5i];
-                    let _e381 = unnamed_2.fixedLightColor[5i];
-                    phi_2787_ = (_e365 + (_e381.xyz * clamp(dot(_e261, normalize((_e373.xyz - _e114))), 0f, 1f)));
-                }
-                let _e386 = phi_2787_;
-                let _e390 = unnamed_2.fixedLightPos[6i][3u];
-                phi_2813_ = _e386;
-                if (_e390 > 0f) {
-                    let _e394 = unnamed_2.fixedLightPos[6i];
-                    let _e402 = unnamed_2.fixedLightColor[6i];
-                    phi_2813_ = (_e386 + (_e402.xyz * clamp(dot(_e261, normalize((_e394.xyz - _e114))), 0f, 1f)));
-                }
-                let _e407 = phi_2813_;
-                let _e411 = unnamed_2.fixedLightPos[7i][3u];
-                phi_2839_ = _e407;
-                if (_e411 > 0f) {
-                    let _e415 = unnamed_2.fixedLightPos[7i];
-                    let _e423 = unnamed_2.fixedLightColor[7i];
-                    phi_2839_ = (_e407 + (_e423.xyz * clamp(dot(_e261, normalize((_e415.xyz - _e114))), 0f, 1f)));
-                }
-                let _e428 = phi_2839_;
-                let _e430 = unnamed_2.fixedAmbient;
-                phi_2348_ = ((_e228 + (_e226 * _e430.xyz)) + (_e224 * _e428));
+            let _e247 = phi_2953_;
+            let _e249 = phi_2949_;
+            let _e251 = phi_2947_;
+            let _e253 = phi_2945_;
+            let _e255 = unnamed_1.flags;
+            let _e259 = unnamed.unitAmbientLight;
+            let _e261 = unnamed.ambientLight;
+            let _e267 = unnamed.unitLightColor;
+            let _e269 = unnamed.lightColor;
+            let _e278 = unnamed_1.flags;
+            let _e282 = unnamed_1.flags;
+            phi_2951_ = select(_e253, ((_e253 + (_e251 * select(_e261, _e259, vec3(_e197)))) + ((_e249 * select(_e269, _e267, vec3(_e197))) * clamp(dot(_e193, -(select(select(_e207, _e205, vec3(_e197)), _e203, vec3(((_e199 & 524288u) != 0u))))), 0f, 1f))), vec3(((_e255 & 16u) != 0u)));
+            if (((_e278 & 32768u) != 0u) && ((_e282 & 16u) != 0u)) {
+                phi_2951_ = _e130;
             }
-            let _e437 = phi_2348_;
-            let _e438 = clamp(_e437, vec3<f32>(0f, 0f, 0f), vec3<f32>(1f, 1f, 1f));
-            local_7 = vec4<f32>(_e438.x, _e438.y, _e438.z, _e222);
-            let _e444 = unnamed_1.flags;
-            if ((_e444 & 2048u) != 0u) {
-                let _e449 = unnamed_1.baseUv[0u];
-                let _e451 = unnamed_1.baseUv[1u];
-                let _e454 = vec3<f32>(_e112.x, _e112.y, 1f);
-                let _e459 = vec2<f32>(dot(_e449.xyz, _e454), dot(_e451.xyz, _e454));
-                let _e460 = dpdx(_e114);
-                let _e461 = dpdy(_e114);
-                let _e462 = dpdx(_e459);
-                local_8 = _e462;
-                let _e463 = dpdy(_e459);
-                local_9 = _e463;
-                let _e464 = cross(_e461, _e176);
-                let _e465 = cross(_e176, _e460);
-                let _e467 = local_8[0u];
-                let _e470 = local_9[0u];
-                let _e472 = ((_e464 * _e467) + (_e465 * _e470));
-                let _e474 = local_8[1u];
-                let _e477 = local_9[1u];
-                let _e479 = ((_e464 * _e474) + (_e465 * _e477));
-                let _e484 = inverseSqrt(max(max(dot(_e472, _e472), dot(_e479, _e479)), 0.00000000000000000001f));
-                let _e485 = textureSample(leaderNormals, baseSampler, _e459);
-                local_10 = ((_e485.xyz * 2f) - vec3<f32>(1f, 1f, 1f));
-                let _e491 = local_10[0u];
-                let _e495 = local_10[1u];
-                let _e499 = local_10[2u];
-                let _e502 = normalize(((((_e472 * _e484) * _e491) - ((_e479 * _e484) * _e495)) + (_e176 * _e499)));
-                let _e504 = unnamed.eyePos;
-                let _e506 = normalize((_e504 - _e114));
-                local_11 = _e506;
-                let _e508 = local_11[2u];
-                let _e514 = normalize(cross(_e506, select(vec3<f32>(0f, 1f, 0f), vec3<f32>(0f, 0f, 1f), vec3((abs(_e508) < 0.95f)))));
-                let _e515 = cross(_e514, _e506);
-                local_12 = array<vec3<f32>, 3>(normalize(((_e506 - (_e514 * 0.6f)) + (_e515 * 0.7f))), normalize((_e506 + (_e514 * 0.9f))), normalize(((_e515 * 0.8f) - _e506)));
-                let _e528 = textureSample(leaderSpecular, baseSampler, _e459);
-                let _e529 = _e528.xyz;
-                local_13 = _e529;
-                let _e531 = local_12[0i];
+            let _e287 = phi_2951_;
+            let _e288 = clamp(_e287, vec3<f32>(0f, 0f, 0f), vec3<f32>(1f, 1f, 1f));
+            local_7 = vec4<f32>(_e288.x, _e288.y, _e288.z, _e247);
+            let _e294 = unnamed_1.flags;
+            if ((_e294 & 2048u) != 0u) {
+                let _e299 = unnamed_1.baseUv[0u];
+                let _e301 = unnamed_1.baseUv[1u];
+                let _e304 = vec3<f32>(_e127.x, _e127.y, 1f);
+                let _e309 = vec2<f32>(dot(_e299.xyz, _e304), dot(_e301.xyz, _e304));
+                let _e310 = dpdx(_e129);
+                let _e311 = dpdy(_e129);
+                let _e312 = dpdx(_e309);
+                local_8 = _e312;
+                let _e313 = dpdy(_e309);
+                local_9 = _e313;
+                let _e314 = cross(_e311, _e193);
+                let _e315 = cross(_e193, _e310);
+                let _e317 = local_8[0u];
+                let _e320 = local_9[0u];
+                let _e322 = ((_e314 * _e317) + (_e315 * _e320));
+                let _e324 = local_8[1u];
+                let _e327 = local_9[1u];
+                let _e329 = ((_e314 * _e324) + (_e315 * _e327));
+                let _e334 = inverseSqrt(max(max(dot(_e322, _e322), dot(_e329, _e329)), 0.00000000000000000001f));
+                let _e335 = textureSample(leaderNormals, baseSampler, _e309);
+                local_10 = ((_e335.xyz * 2f) - vec3<f32>(1f, 1f, 1f));
+                let _e341 = local_10[0u];
+                let _e345 = local_10[1u];
+                let _e349 = local_10[2u];
+                let _e352 = normalize(((((_e322 * _e334) * _e341) - ((_e329 * _e334) * _e345)) + (_e193 * _e349)));
+                let _e354 = unnamed.eyePos;
+                let _e356 = normalize((_e354 - _e129));
+                local_11 = _e356;
+                let _e358 = local_11[2u];
+                let _e364 = normalize(cross(_e356, select(vec3<f32>(0f, 1f, 0f), vec3<f32>(0f, 0f, 1f), vec3((abs(_e358) < 0.95f)))));
+                let _e365 = cross(_e364, _e356);
+                local_12 = array<vec3<f32>, 3>(normalize(((_e356 - (_e364 * 0.6f)) + (_e365 * 0.7f))), normalize((_e356 + (_e364 * 0.9f))), normalize(((_e365 * 0.8f) - _e356)));
+                let _e378 = textureSample(leaderSpecular, baseSampler, _e309);
+                let _e379 = _e378.xyz;
+                local_13 = _e379;
+                let _e381 = local_12[0i];
                 local_14 = array<vec3<f32>, 3>(vec3<f32>(0.95f, 0.92f, 0.86f), vec3<f32>(0.3f, 0.32f, 0.36f), vec3<f32>(0.45f, 0.45f, 0.5f));
-                let _e535 = local_14[0i];
-                let _e538 = local_12[0i];
-                let _e544 = local_13[0u];
+                let _e385 = local_14[0i];
+                let _e388 = local_12[0i];
+                let _e394 = local_13[0u];
                 local_15 = array<vec3<f32>, 3>(vec3<f32>(0.95f, 0.92f, 0.86f), vec3<f32>(0.3f, 0.32f, 0.36f), vec3<f32>(0.45f, 0.45f, 0.5f));
-                let _e549 = local_15[0i];
-                let _e553 = local_12[1i];
+                let _e399 = local_15[0i];
+                let _e403 = local_12[1i];
                 local_14 = array<vec3<f32>, 3>(vec3<f32>(0.95f, 0.92f, 0.86f), vec3<f32>(0.3f, 0.32f, 0.36f), vec3<f32>(0.45f, 0.45f, 0.5f));
-                let _e557 = local_14[1i];
-                let _e561 = local_12[1i];
-                let _e567 = local_13[0u];
+                let _e407 = local_14[1i];
+                let _e411 = local_12[1i];
+                let _e417 = local_13[0u];
                 local_15 = array<vec3<f32>, 3>(vec3<f32>(0.95f, 0.92f, 0.86f), vec3<f32>(0.3f, 0.32f, 0.36f), vec3<f32>(0.45f, 0.45f, 0.5f));
-                let _e572 = local_15[1i];
-                let _e577 = local_12[2i];
+                let _e422 = local_15[1i];
+                let _e427 = local_12[2i];
                 local_14 = array<vec3<f32>, 3>(vec3<f32>(0.95f, 0.92f, 0.86f), vec3<f32>(0.3f, 0.32f, 0.36f), vec3<f32>(0.45f, 0.45f, 0.5f));
-                let _e581 = local_14[2i];
-                let _e585 = local_12[2i];
-                let _e591 = local_13[0u];
+                let _e431 = local_14[2i];
+                let _e435 = local_12[2i];
+                let _e441 = local_13[0u];
                 local_15 = array<vec3<f32>, 3>(vec3<f32>(0.95f, 0.92f, 0.86f), vec3<f32>(0.3f, 0.32f, 0.36f), vec3<f32>(0.45f, 0.45f, 0.5f));
-                let _e596 = local_15[2i];
-                let _e606 = textureSample(leaderEnv, baseSampler, ((vec2<f32>(dot(_e502, _e514), -(dot(_e502, _e515))) * 0.5f) + vec2<f32>(0.5f, 0.5f)));
-                let _e608 = textureSample(leaderEnvMask, baseSampler, _e459);
-                let _e612 = unnamed_1.flags;
-                let _e615 = textureSample(baseMap, baseSampler, _e459);
-                local_16 = select(vec4<f32>(1f, 1f, 1f, 1f), _e615, vec4(((_e612 & 1u) != 0u)));
-                let _e619 = unnamed_1.flags;
-                if ((_e619 & 32u) != 0u) {
-                    let _e624 = unnamed_1.decalUv[0u];
-                    let _e626 = unnamed_1.decalUv[1u];
-                    let _e629 = vec3<f32>(_e112.x, _e112.y, 1f);
-                    let _e635 = textureSample(decalMap, decalSampler, vec2<f32>(dot(_e624.xyz, _e629), dot(_e626.xyz, _e629)));
-                    local_17 = _e635;
-                    let _e636 = local_16;
-                    let _e640 = local_17[3u];
-                    let _e642 = mix(_e636.xyz, _e635.xyz, vec3(_e640));
-                    local_16[0u] = _e642.x;
-                    local_16[1u] = _e642.y;
-                    local_16[2u] = _e642.z;
+                let _e446 = local_15[2i];
+                let _e456 = textureSample(leaderEnv, baseSampler, ((vec2<f32>(dot(_e352, _e364), -(dot(_e352, _e365))) * 0.5f) + vec2<f32>(0.5f, 0.5f)));
+                let _e458 = textureSample(leaderEnvMask, baseSampler, _e309);
+                let _e462 = unnamed_1.flags;
+                let _e465 = textureSample(baseMap, baseSampler, _e309);
+                local_16 = select(vec4<f32>(1f, 1f, 1f, 1f), _e465, vec4(((_e462 & 1u) != 0u)));
+                let _e469 = unnamed_1.flags;
+                if ((_e469 & 32u) != 0u) {
+                    let _e474 = unnamed_1.decalUv[0u];
+                    let _e476 = unnamed_1.decalUv[1u];
+                    let _e479 = vec3<f32>(_e127.x, _e127.y, 1f);
+                    let _e485 = textureSample(decalMap, decalSampler, vec2<f32>(dot(_e474.xyz, _e479), dot(_e476.xyz, _e479)));
+                    local_17 = _e485;
+                    let _e486 = local_16;
+                    let _e490 = local_17[3u];
+                    let _e492 = mix(_e486.xyz, _e485.xyz, vec3(_e490));
+                    local_16[0u] = _e492.x;
+                    local_16[1u] = _e492.y;
+                    local_16[2u] = _e492.z;
                 }
-                let _e654 = unnamed.ambientLight;
-                let _e657 = local_16;
-                let _e660 = (((_e529 * clamp(((((_e549 * pow(clamp(dot(_e502, normalize((_e538 + _e506))), 0f, 1f), max((_e544 * 90f), 1f))) * 0.7f) + ((_e572 * pow(clamp(dot(_e502, normalize((_e561 + _e506))), 0f, 1f), max((_e567 * 90f), 1f))) * 0.7f)) + ((_e596 * pow(clamp(dot(_e502, normalize((_e585 + _e506))), 0f, 1f), max((_e591 * 90f), 1f))) * 0.7f)), vec3<f32>(0f, 0f, 0f), vec3<f32>(1f, 1f, 1f))) + (_e606.xyz * _e608.xyz)) + ((clamp((((_e535 * clamp(dot(_e502, _e531), 0f, 1f)) + (_e557 * clamp(dot(_e502, _e553), 0f, 1f))) + (_e581 * clamp(dot(_e502, _e577), 0f, 1f))), vec3<f32>(0f, 0f, 0f), vec3<f32>(1f, 1f, 1f)) + (_e654 * 0.8f)) * _e657.xyz));
-                let _e662 = local_16[3u];
-                local_18 = vec4<f32>(_e660.x, _e660.y, _e660.z, (_e662 * _e222));
-                let _e669 = unnamed_1.flags;
-                let _e673 = local_18[3u];
-                let _e675 = round((_e673 * 255f));
-                let _e677 = unnamed_1.alphaFunc;
-                let _e679 = unnamed_1.alphaRef;
-                switch bitcast<i32>(_e677) {
+                let _e504 = unnamed.ambientLight;
+                let _e507 = local_16;
+                let _e510 = (((_e379 * clamp(((((_e399 * pow(clamp(dot(_e352, normalize((_e388 + _e356))), 0f, 1f), max((_e394 * 90f), 1f))) * 0.7f) + ((_e422 * pow(clamp(dot(_e352, normalize((_e411 + _e356))), 0f, 1f), max((_e417 * 90f), 1f))) * 0.7f)) + ((_e446 * pow(clamp(dot(_e352, normalize((_e435 + _e356))), 0f, 1f), max((_e441 * 90f), 1f))) * 0.7f)), vec3<f32>(0f, 0f, 0f), vec3<f32>(1f, 1f, 1f))) + (_e456.xyz * _e458.xyz)) + ((clamp((((_e385 * clamp(dot(_e352, _e381), 0f, 1f)) + (_e407 * clamp(dot(_e352, _e403), 0f, 1f))) + (_e431 * clamp(dot(_e352, _e427), 0f, 1f))), vec3<f32>(0f, 0f, 0f), vec3<f32>(1f, 1f, 1f)) + (_e504 * 0.8f)) * _e507.xyz));
+                let _e512 = local_16[3u];
+                local_18 = vec4<f32>(_e510.x, _e510.y, _e510.z, (_e512 * _e247));
+                let _e519 = unnamed_1.flags;
+                let _e523 = local_18[3u];
+                let _e525 = round((_e523 * 255f));
+                let _e527 = unnamed_1.alphaFunc;
+                let _e529 = unnamed_1.alphaRef;
+                switch bitcast<i32>(_e527) {
                     case 0: {
-                        phi_2372_ = true;
+                        phi_2974_ = true;
                         break;
                     }
                     case 1: {
-                        phi_2372_ = (_e675 < _e679);
+                        phi_2974_ = (_e525 < _e529);
                         break;
                     }
                     case 2: {
-                        phi_2372_ = (_e675 == _e679);
+                        phi_2974_ = (_e525 == _e529);
                         break;
                     }
                     case 3: {
-                        phi_2372_ = (_e675 <= _e679);
+                        phi_2974_ = (_e525 <= _e529);
                         break;
                     }
                     case 4: {
-                        phi_2372_ = (_e675 > _e679);
+                        phi_2974_ = (_e525 > _e529);
                         break;
                     }
                     case 5: {
-                        phi_2372_ = (_e675 != _e679);
+                        phi_2974_ = (_e525 != _e529);
                         break;
                     }
                     case 6: {
-                        phi_2372_ = (_e675 >= _e679);
+                        phi_2974_ = (_e525 >= _e529);
                         break;
                     }
                     default: {
-                        phi_2372_ = false;
+                        phi_2974_ = false;
                         break;
                     }
                 }
-                let _e688 = phi_2372_;
-                if (((_e669 & 2u) != 0u) && !(_e688)) {
+                let _e538 = phi_2974_;
+                if (((_e519 & 2u) != 0u) && !(_e538)) {
                     discard;
                 }
-                let _e692 = unnamed_1.flags;
-                if ((_e692 & 1024u) != 0u) {
+                let _e542 = unnamed_1.flags;
+                if ((_e542 & 1024u) != 0u) {
                     local_18[3u] = 1f;
                 }
-                let _e696 = local_18;
-                phi_2373_ = _e696;
+                let _e546 = local_18;
+                phi_2975_ = _e546;
                 break;
             }
-            let _e698 = unnamed_1.flags;
-            if ((_e698 & 512u) != 0u) {
-                local_7 = _e113;
+            let _e548 = unnamed_1.flags;
+            if ((_e548 & 512u) != 0u) {
+                local_7 = _e128;
             }
             local_19 = vec4<f32>(1f, 1f, 1f, 1f);
-            let _e702 = unnamed_1.flags;
-            if ((_e702 & 64u) != 0u) {
-                let _e724 = unnamed_1.teamColor;
-                local_19 = _e724;
+            let _e552 = unnamed_1.flags;
+            if ((_e552 & 64u) != 0u) {
+                let _e574 = unnamed_1.teamColor;
+                local_19 = _e574;
             } else {
-                let _e706 = unnamed_1.flags;
-                if ((_e706 & 1u) != 0u) {
-                    let _e711 = unnamed_1.baseUv[0u];
-                    let _e713 = unnamed_1.baseUv[1u];
-                    let _e716 = vec3<f32>(_e112.x, _e112.y, 1f);
-                    let _e722 = textureSample(baseMap, baseSampler, vec2<f32>(dot(_e711.xyz, _e716), dot(_e713.xyz, _e716)));
-                    local_19 = _e722;
+                let _e556 = unnamed_1.flags;
+                if ((_e556 & 1u) != 0u) {
+                    let _e561 = unnamed_1.baseUv[0u];
+                    let _e563 = unnamed_1.baseUv[1u];
+                    let _e566 = vec3<f32>(_e127.x, _e127.y, 1f);
+                    let _e572 = textureSample(baseMap, baseSampler, vec2<f32>(dot(_e561.xyz, _e566), dot(_e563.xyz, _e566)));
+                    local_19 = _e572;
                 }
             }
-            let _e726 = unnamed_1.flags;
-            if ((_e726 & 32u) != 0u) {
-                let _e731 = unnamed_1.decalUv[0u];
-                let _e733 = unnamed_1.decalUv[1u];
-                let _e736 = vec3<f32>(_e112.x, _e112.y, 1f);
-                let _e742 = textureSample(decalMap, decalSampler, vec2<f32>(dot(_e731.xyz, _e736), dot(_e733.xyz, _e736)));
-                local_20 = _e742;
-                let _e744 = unnamed_1.flags;
-                let _e747 = local_19;
-                let _e754 = local_20[3u];
-                let _e758 = select(mix(_e747.xyz, _e742.xyz, vec3(_e754)), (_e747.xyz * _e742.xyz), vec3(((_e744 & 4096u) != 0u)));
-                local_19[0u] = _e758.x;
-                local_19[1u] = _e758.y;
-                local_19[2u] = _e758.z;
+            let _e576 = unnamed_1.flags;
+            if ((_e576 & 65536u) != 0u) {
+                let _e580 = unnamed_1.teamColor;
+                let _e582 = local_19;
+                let _e585 = local_19[3u];
+                let _e587 = mix(_e580.xyz, _e582.xyz, vec3(_e585));
+                local_19 = vec4<f32>(_e587.x, _e587.y, _e587.z, 1f);
             }
-            let _e765 = local_19;
-            let _e766 = local_7;
-            local_7 = (_e766 * _e765);
-            let _e769 = unnamed_1.flags;
-            if ((_e769 & 2097152u) != 0u) {
-                let _e774 = unnamed_1.baseUv[0u];
-                let _e776 = unnamed_1.baseUv[1u];
-                let _e779 = vec3<f32>(_e112.x, _e112.y, 1f);
-                let _e785 = textureSample(leaderEnv, baseSampler, vec2<f32>(dot(_e774.xyz, _e779), dot(_e776.xyz, _e779)));
-                let _e787 = local_7;
-                let _e789 = (_e787.xyz + _e785.xyz);
-                local_7[0u] = _e789.x;
-                local_7[1u] = _e789.y;
-                local_7[2u] = _e789.z;
+            let _e593 = unnamed_1.flags;
+            if ((_e593 & 131072u) != 0u) {
+                local_7[0u] = 1f;
+                local_7[1u] = 1f;
+                local_7[2u] = 1f;
             }
-            let _e797 = unnamed_1.flags;
-            let _e801 = local_7[3u];
-            let _e803 = round((_e801 * 255f));
-            let _e805 = unnamed_1.alphaFunc;
-            let _e807 = unnamed_1.alphaRef;
-            switch bitcast<i32>(_e805) {
+            let _e600 = unnamed_1.flags;
+            if ((_e600 & 32u) != 0u) {
+                let _e605 = unnamed_1.decalUv[0u];
+                let _e607 = unnamed_1.decalUv[1u];
+                let _e610 = vec3<f32>(_e127.x, _e127.y, 1f);
+                let _e616 = textureSample(decalMap, decalSampler, vec2<f32>(dot(_e605.xyz, _e610), dot(_e607.xyz, _e610)));
+                local_20 = _e616;
+                let _e618 = unnamed_1.flags;
+                let _e621 = local_19;
+                let _e628 = local_20[3u];
+                let _e632 = select(mix(_e621.xyz, _e616.xyz, vec3(_e628)), (_e621.xyz * _e616.xyz), vec3(((_e618 & 4096u) != 0u)));
+                local_19[0u] = _e632.x;
+                local_19[1u] = _e632.y;
+                local_19[2u] = _e632.z;
+            }
+            let _e640 = unnamed_1.flags;
+            if ((_e640 & 16777216u) != 0u) {
+                let _e645 = unnamed_1.baseUv[0u];
+                let _e647 = unnamed_1.baseUv[1u];
+                let _e650 = vec3<f32>(_e127.x, _e127.y, 1f);
+                let _e656 = textureSample(baseMap, baseSampler, vec2<f32>(dot(_e645.xyz, _e650), dot(_e647.xyz, _e650)));
+                local_21 = _e656;
+                let _e659 = unnamed_1.decalUv[0u];
+                let _e661 = unnamed_1.decalUv[1u];
+                let _e664 = vec3<f32>(_e127.x, _e127.y, 1f);
+                let _e670 = textureSample(decalMap, decalSampler, vec2<f32>(dot(_e659.xyz, _e664), dot(_e661.xyz, _e664)));
+                local_22 = _e670;
+                let _e672 = local_21[3u];
+                let _e674 = local_7[3u];
+                let _e675 = (_e672 * _e674);
+                let _e677 = local_22[3u];
+                let _e679 = local_7[3u];
+                let _e680 = (_e677 * _e679);
+                let _e684 = (1f - ((1f - _e675) * (1f - _e680)));
+                let _e694 = ((((_e656.xyz * _e675) * (1f - _e680)) + (_e670.xyz * _e680)) / vec3(max(_e684, 0.001f)));
+                local_19 = vec4<f32>(_e694.x, _e694.y, _e694.z, _e684);
+                local_7[3u] = 1f;
+            }
+            let _e700 = local_19;
+            let _e701 = local_7;
+            local_7 = (_e701 * _e700);
+            let _e704 = unnamed_1.flags;
+            if ((_e704 & 67108864u) != 0u) {
+                let _e709 = unnamed_1.baseUv[0u];
+                let _e711 = unnamed_1.baseUv[1u];
+                let _e714 = vec3<f32>(_e127.x, _e127.y, 1f);
+                let _e720 = textureSample(leaderNormals, baseSampler, vec2<f32>(dot(_e709.xyz, _e714), dot(_e711.xyz, _e714)));
+                let _e722 = local_7;
+                let _e724 = (_e722.xyz + _e720.xyz);
+                local_7[0u] = _e724.x;
+                local_7[1u] = _e724.y;
+                local_7[2u] = _e724.z;
+            }
+            let _e732 = unnamed_1.flags;
+            if ((_e732 & 262144u) != 0u) {
+                let _e736 = unnamed.eyePos;
+                local_23 = reflect(normalize((_e129 - _e736)), normalize(_e126));
+                let _e742 = local_23[0u];
+                let _e746 = local_23[2u];
+                let _e751 = textureSample(leaderEnv, baseSampler, vec2<f32>(((0.5f * _e742) + 0.5f), fract((-0.5f - (0.5f * _e746)))));
+                let _e755 = unnamed_1.baseUv[0u];
+                let _e757 = unnamed_1.baseUv[1u];
+                let _e760 = vec3<f32>(_e127.x, _e127.y, 1f);
+                let _e766 = textureSample(leaderEnvMask, baseSampler, vec2<f32>(dot(_e755.xyz, _e760), dot(_e757.xyz, _e760)));
+                let _e769 = local_7;
+                let _e771 = (_e769.xyz + (_e751.xyz * _e766.xyz));
+                local_7[0u] = _e771.x;
+                local_7[1u] = _e771.y;
+                local_7[2u] = _e771.z;
+            }
+            let _e779 = unnamed_1.flags;
+            if ((_e779 & 1048576u) != 0u) {
+                let _e784 = unnamed_1.baseUv[0u];
+                let _e786 = unnamed_1.baseUv[1u];
+                let _e789 = vec3<f32>(_e127.x, _e127.y, 1f);
+                let _e796 = unnamed_1.flags;
+                phi_2955_ = vec2<f32>(dot(_e784.xyz, _e789), dot(_e786.xyz, _e789));
+                if ((_e796 & 32u) == 0u) {
+                    let _e801 = unnamed_1.decalUv[0u];
+                    let _e803 = unnamed_1.decalUv[1u];
+                    let _e806 = vec3<f32>(_e127.x, _e127.y, 1f);
+                    phi_2955_ = vec2<f32>(dot(_e801.xyz, _e806), dot(_e803.xyz, _e806));
+                }
+                let _e813 = phi_2955_;
+                let _e814 = textureSample(leaderEnv, baseSampler, _e131);
+                let _e816 = textureSample(leaderEnvMask, baseSampler, _e813);
+                let _e819 = local_7;
+                let _e821 = (_e819.xyz + (_e814.xyz * _e816.xyz));
+                local_7[0u] = _e821.x;
+                local_7[1u] = _e821.y;
+                local_7[2u] = _e821.z;
+            }
+            let _e829 = unnamed_1.flags;
+            if ((_e829 & 2097152u) != 0u) {
+                let _e834 = unnamed_1.baseUv[0u];
+                let _e836 = unnamed_1.baseUv[1u];
+                let _e839 = vec3<f32>(_e127.x, _e127.y, 1f);
+                let _e845 = textureSample(leaderEnv, baseSampler, vec2<f32>(dot(_e834.xyz, _e839), dot(_e836.xyz, _e839)));
+                let _e847 = local_7;
+                let _e849 = (_e847.xyz + _e845.xyz);
+                local_7[0u] = _e849.x;
+                local_7[1u] = _e849.y;
+                local_7[2u] = _e849.z;
+            }
+            let _e857 = unnamed_1.flags;
+            let _e861 = local_7[3u];
+            let _e863 = round((_e861 * 255f));
+            let _e865 = unnamed_1.alphaFunc;
+            let _e867 = unnamed_1.alphaRef;
+            switch bitcast<i32>(_e865) {
                 case 0: {
-                    phi_2355_ = true;
+                    phi_2958_ = true;
                     break;
                 }
                 case 1: {
-                    phi_2355_ = (_e803 < _e807);
+                    phi_2958_ = (_e863 < _e867);
                     break;
                 }
                 case 2: {
-                    phi_2355_ = (_e803 == _e807);
+                    phi_2958_ = (_e863 == _e867);
                     break;
                 }
                 case 3: {
-                    phi_2355_ = (_e803 <= _e807);
+                    phi_2958_ = (_e863 <= _e867);
                     break;
                 }
                 case 4: {
-                    phi_2355_ = (_e803 > _e807);
+                    phi_2958_ = (_e863 > _e867);
                     break;
                 }
                 case 5: {
-                    phi_2355_ = (_e803 != _e807);
+                    phi_2958_ = (_e863 != _e867);
                     break;
                 }
                 case 6: {
-                    phi_2355_ = (_e803 >= _e807);
+                    phi_2958_ = (_e863 >= _e867);
                     break;
                 }
                 default: {
-                    phi_2355_ = false;
+                    phi_2958_ = false;
                     break;
                 }
             }
-            let _e816 = phi_2355_;
-            if (((_e797 & 2u) != 0u) && !(_e816)) {
+            let _e876 = phi_2958_;
+            if (((_e857 & 2u) != 0u) && !(_e876)) {
                 discard;
             }
+            let _e880 = unnamed_1.flags;
+            let _e884 = unnamed_1.fogPoint;
             switch bitcast<i32>(0u) {
                 default: {
-                    let _e823 = unnamed.fogGrid[0u];
-                    if (_e823 <= 0f) {
-                        phi_2357_ = 1f;
+                    let _e892 = unnamed.fogGrid[0u];
+                    if (_e892 <= 0f) {
+                        phi_2960_ = 1f;
                         break;
                     }
-                    let _e826 = unnamed.fogGrid;
-                    let _e828 = vec2<i32>(_e826.yz);
-                    local = _e828;
-                    let _e831 = unnamed.fogGrid[3u];
-                    let _e832 = u32(_e831);
-                    let _e835 = unnamed.fogGrid[0u];
-                    let _e838 = ((_e114.xy / vec2(_e835)) - vec2<f32>(0.5f, 0.5f));
-                    let _e840 = vec2<i32>(floor(_e838));
-                    local_1 = smoothstep(vec2<f32>(0f, 0f), vec2<f32>(1f, 1f), (_e838 - vec2<f32>(_e840)));
-                    local_2 = _e840;
-                    local_3 = (_e840 - vec2<i32>((vec2<f32>(_e828) * floor(((vec2<f32>(_e840) + vec2<f32>(0.5f, 0.5f)) / vec2<f32>(_e828))))));
-                    let _e856 = local_3[0u];
-                    let _e858 = local_2[0u];
-                    let _e860 = local[0u];
-                    local_2[0u] = select(clamp(_e858, 0i, (_e860 - 1i)), _e856, ((_e832 & 1u) != 0u));
-                    let _e868 = local_3[1u];
-                    let _e870 = local_2[1u];
-                    let _e872 = local[1u];
-                    local_2[1u] = select(clamp(_e870, 0i, (_e872 - 1i)), _e868, ((_e832 & 2u) != 0u));
-                    let _e877 = local_2;
-                    let _e882 = textureLoad(fogPlots, vec3<i32>(_e877.x, _e877.y, 0i).xy, 0i);
-                    let _e886 = u32(round((_e882.w * 65535f)));
-                    local_4[0i] = vec2<f32>(f32(select(0i, 1i, ((_e886 & 4u) != 0u))), f32(select(0i, 1i, ((_e886 & 8u) != 0u))));
-                    let _e897 = (_e840 + vec2<i32>(1i, 0i));
-                    local_2 = _e897;
-                    local_3 = (_e897 - vec2<i32>((vec2<f32>(_e828) * floor(((vec2<f32>(_e897) + vec2<f32>(0.5f, 0.5f)) / vec2<f32>(_e828))))));
-                    let _e910 = local_3[0u];
-                    let _e912 = local_2[0u];
-                    let _e914 = local[0u];
-                    local_2[0u] = select(clamp(_e912, 0i, (_e914 - 1i)), _e910, ((_e832 & 1u) != 0u));
-                    let _e922 = local_3[1u];
-                    let _e924 = local_2[1u];
-                    let _e926 = local[1u];
-                    local_2[1u] = select(clamp(_e924, 0i, (_e926 - 1i)), _e922, ((_e832 & 2u) != 0u));
-                    let _e931 = local_2;
-                    let _e936 = textureLoad(fogPlots, vec3<i32>(_e931.x, _e931.y, 0i).xy, 0i);
-                    let _e940 = u32(round((_e936.w * 65535f)));
-                    local_4[1i] = vec2<f32>(f32(select(0i, 1i, ((_e940 & 4u) != 0u))), f32(select(0i, 1i, ((_e940 & 8u) != 0u))));
-                    let _e951 = (_e840 + vec2<i32>(0i, 1i));
-                    local_2 = _e951;
-                    local_3 = (_e951 - vec2<i32>((vec2<f32>(_e828) * floor(((vec2<f32>(_e951) + vec2<f32>(0.5f, 0.5f)) / vec2<f32>(_e828))))));
-                    let _e964 = local_3[0u];
-                    let _e966 = local_2[0u];
-                    let _e968 = local[0u];
-                    local_2[0u] = select(clamp(_e966, 0i, (_e968 - 1i)), _e964, ((_e832 & 1u) != 0u));
-                    let _e976 = local_3[1u];
-                    let _e978 = local_2[1u];
-                    let _e980 = local[1u];
-                    local_2[1u] = select(clamp(_e978, 0i, (_e980 - 1i)), _e976, ((_e832 & 2u) != 0u));
-                    let _e985 = local_2;
-                    let _e990 = textureLoad(fogPlots, vec3<i32>(_e985.x, _e985.y, 0i).xy, 0i);
-                    let _e994 = u32(round((_e990.w * 65535f)));
-                    local_4[2i] = vec2<f32>(f32(select(0i, 1i, ((_e994 & 4u) != 0u))), f32(select(0i, 1i, ((_e994 & 8u) != 0u))));
-                    let _e1005 = (_e840 + vec2<i32>(1i, 1i));
-                    local_2 = _e1005;
-                    local_3 = (_e1005 - vec2<i32>((vec2<f32>(_e828) * floor(((vec2<f32>(_e1005) + vec2<f32>(0.5f, 0.5f)) / vec2<f32>(_e828))))));
-                    let _e1018 = local_3[0u];
-                    let _e1020 = local_2[0u];
-                    let _e1022 = local[0u];
-                    local_2[0u] = select(clamp(_e1020, 0i, (_e1022 - 1i)), _e1018, ((_e832 & 1u) != 0u));
-                    let _e1030 = local_3[1u];
-                    let _e1032 = local_2[1u];
-                    let _e1034 = local[1u];
-                    local_2[1u] = select(clamp(_e1032, 0i, (_e1034 - 1i)), _e1030, ((_e832 & 2u) != 0u));
-                    let _e1039 = local_2;
-                    let _e1044 = textureLoad(fogPlots, vec3<i32>(_e1039.x, _e1039.y, 0i).xy, 0i);
-                    let _e1048 = u32(round((_e1044.w * 65535f)));
-                    local_4[3i] = vec2<f32>(f32(select(0i, 1i, ((_e1048 & 4u) != 0u))), f32(select(0i, 1i, ((_e1048 & 8u) != 0u))));
-                    let _e1060 = local_4[0i];
-                    let _e1062 = local_4[1i];
-                    let _e1064 = local_1[0u];
-                    let _e1068 = local_4[2i];
-                    let _e1070 = local_4[3i];
-                    let _e1072 = local_1[0u];
-                    let _e1076 = local_1[1u];
-                    local_5 = mix(mix(_e1060, _e1062, vec2(_e1064)), mix(_e1068, _e1070, vec2(_e1072)), vec2(_e1076));
-                    let _e1080 = local_5[0u];
-                    let _e1082 = local_5[1u];
-                    phi_2357_ = (_e1080 * mix(0.55f, 1f, _e1082));
+                    let _e895 = unnamed.fogGrid;
+                    let _e897 = vec2<i32>(_e895.yz);
+                    local = _e897;
+                    let _e900 = unnamed.fogGrid[3u];
+                    let _e901 = u32(_e900);
+                    let _e904 = unnamed.fogGrid[0u];
+                    let _e907 = ((select(_e129.xy, _e884.xy, vec2(((_e880 & 33554432u) != 0u))) / vec2(_e904)) - vec2<f32>(0.5f, 0.5f));
+                    let _e909 = vec2<i32>(floor(_e907));
+                    local_1 = smoothstep(vec2<f32>(0f, 0f), vec2<f32>(1f, 1f), (_e907 - vec2<f32>(_e909)));
+                    local_2 = _e909;
+                    local_3 = (_e909 - vec2<i32>((vec2<f32>(_e897) * floor(((vec2<f32>(_e909) + vec2<f32>(0.5f, 0.5f)) / vec2<f32>(_e897))))));
+                    let _e925 = local_3[0u];
+                    let _e927 = local_2[0u];
+                    let _e929 = local[0u];
+                    local_2[0u] = select(clamp(_e927, 0i, (_e929 - 1i)), _e925, ((_e901 & 1u) != 0u));
+                    let _e937 = local_3[1u];
+                    let _e939 = local_2[1u];
+                    let _e941 = local[1u];
+                    local_2[1u] = select(clamp(_e939, 0i, (_e941 - 1i)), _e937, ((_e901 & 2u) != 0u));
+                    let _e946 = local_2;
+                    let _e951 = textureLoad(fogPlots, vec3<i32>(_e946.x, _e946.y, 0i).xy, 0i);
+                    let _e955 = u32(round((_e951.w * 65535f)));
+                    local_4[0i] = vec2<f32>(f32(select(0i, 1i, ((_e955 & 4u) != 0u))), f32(select(0i, 1i, ((_e955 & 8u) != 0u))));
+                    let _e966 = (_e909 + vec2<i32>(1i, 0i));
+                    local_2 = _e966;
+                    local_3 = (_e966 - vec2<i32>((vec2<f32>(_e897) * floor(((vec2<f32>(_e966) + vec2<f32>(0.5f, 0.5f)) / vec2<f32>(_e897))))));
+                    let _e979 = local_3[0u];
+                    let _e981 = local_2[0u];
+                    let _e983 = local[0u];
+                    local_2[0u] = select(clamp(_e981, 0i, (_e983 - 1i)), _e979, ((_e901 & 1u) != 0u));
+                    let _e991 = local_3[1u];
+                    let _e993 = local_2[1u];
+                    let _e995 = local[1u];
+                    local_2[1u] = select(clamp(_e993, 0i, (_e995 - 1i)), _e991, ((_e901 & 2u) != 0u));
+                    let _e1000 = local_2;
+                    let _e1005 = textureLoad(fogPlots, vec3<i32>(_e1000.x, _e1000.y, 0i).xy, 0i);
+                    let _e1009 = u32(round((_e1005.w * 65535f)));
+                    local_4[1i] = vec2<f32>(f32(select(0i, 1i, ((_e1009 & 4u) != 0u))), f32(select(0i, 1i, ((_e1009 & 8u) != 0u))));
+                    let _e1020 = (_e909 + vec2<i32>(0i, 1i));
+                    local_2 = _e1020;
+                    local_3 = (_e1020 - vec2<i32>((vec2<f32>(_e897) * floor(((vec2<f32>(_e1020) + vec2<f32>(0.5f, 0.5f)) / vec2<f32>(_e897))))));
+                    let _e1033 = local_3[0u];
+                    let _e1035 = local_2[0u];
+                    let _e1037 = local[0u];
+                    local_2[0u] = select(clamp(_e1035, 0i, (_e1037 - 1i)), _e1033, ((_e901 & 1u) != 0u));
+                    let _e1045 = local_3[1u];
+                    let _e1047 = local_2[1u];
+                    let _e1049 = local[1u];
+                    local_2[1u] = select(clamp(_e1047, 0i, (_e1049 - 1i)), _e1045, ((_e901 & 2u) != 0u));
+                    let _e1054 = local_2;
+                    let _e1059 = textureLoad(fogPlots, vec3<i32>(_e1054.x, _e1054.y, 0i).xy, 0i);
+                    let _e1063 = u32(round((_e1059.w * 65535f)));
+                    local_4[2i] = vec2<f32>(f32(select(0i, 1i, ((_e1063 & 4u) != 0u))), f32(select(0i, 1i, ((_e1063 & 8u) != 0u))));
+                    let _e1074 = (_e909 + vec2<i32>(1i, 1i));
+                    local_2 = _e1074;
+                    local_3 = (_e1074 - vec2<i32>((vec2<f32>(_e897) * floor(((vec2<f32>(_e1074) + vec2<f32>(0.5f, 0.5f)) / vec2<f32>(_e897))))));
+                    let _e1087 = local_3[0u];
+                    let _e1089 = local_2[0u];
+                    let _e1091 = local[0u];
+                    local_2[0u] = select(clamp(_e1089, 0i, (_e1091 - 1i)), _e1087, ((_e901 & 1u) != 0u));
+                    let _e1099 = local_3[1u];
+                    let _e1101 = local_2[1u];
+                    let _e1103 = local[1u];
+                    local_2[1u] = select(clamp(_e1101, 0i, (_e1103 - 1i)), _e1099, ((_e901 & 2u) != 0u));
+                    let _e1108 = local_2;
+                    let _e1113 = textureLoad(fogPlots, vec3<i32>(_e1108.x, _e1108.y, 0i).xy, 0i);
+                    let _e1117 = u32(round((_e1113.w * 65535f)));
+                    local_4[3i] = vec2<f32>(f32(select(0i, 1i, ((_e1117 & 4u) != 0u))), f32(select(0i, 1i, ((_e1117 & 8u) != 0u))));
+                    let _e1129 = local_4[0i];
+                    let _e1131 = local_4[1i];
+                    let _e1133 = local_1[0u];
+                    let _e1137 = local_4[2i];
+                    let _e1139 = local_4[3i];
+                    let _e1141 = local_1[0u];
+                    let _e1145 = local_1[1u];
+                    local_5 = mix(mix(_e1129, _e1131, vec2(_e1133)), mix(_e1137, _e1139, vec2(_e1141)), vec2(_e1145));
+                    let _e1149 = local_5[0u];
+                    let _e1151 = local_5[1u];
+                    phi_2960_ = (_e1149 * mix(0.55f, 1f, _e1151));
                     break;
                 }
             }
-            let _e1086 = phi_2357_;
+            let _e1155 = phi_2960_;
             switch bitcast<i32>(0u) {
                 default: {
-                    let _e1089 = unnamed.fogDistance;
-                    if (_e1089 <= 0f) {
-                        phi_2358_ = 1f;
+                    let _e1158 = unnamed.fogDistance;
+                    if (_e1158 <= 0f) {
+                        phi_2961_ = 1f;
                         break;
                     }
-                    let _e1092 = unnamed.eyePos;
-                    let _e1096 = unnamed.fogDistance;
-                    phi_2358_ = clamp(((1.8f - (length((_e114 - _e1092)) / _e1096)) * 1.6666666f), 0f, 1f);
+                    let _e1161 = unnamed.eyePos;
+                    let _e1165 = unnamed.fogDistance;
+                    phi_2961_ = clamp(((1.8f - (length((_e129 - _e1161)) / _e1165)) * 1.6666666f), 0f, 1f);
                     break;
                 }
             }
-            let _e1102 = phi_2358_;
-            let _e1104 = local_7;
-            let _e1106 = (_e1104.xyz * (_e1086 * _e1102));
-            local_7[0u] = _e1106.x;
-            local_7[1u] = _e1106.y;
-            local_7[2u] = _e1106.z;
-            let _e1114 = unnamed_1.flags;
-            if ((_e1114 & 1024u) != 0u) {
+            let _e1171 = phi_2961_;
+            let _e1173 = local_7;
+            let _e1175 = (_e1173.xyz * (_e1155 * _e1171));
+            local_7[0u] = _e1175.x;
+            local_7[1u] = _e1175.y;
+            local_7[2u] = _e1175.z;
+            let _e1183 = unnamed_1.flags;
+            if ((_e1183 & 1024u) != 0u) {
                 local_7[3u] = 1f;
             }
-            let _e1119 = unnamed_1.flags;
-            if ((_e1119 & 8192u) != 0u) {
-                let _e1122 = local_7;
-                let _e1125 = local_7[3u];
-                let _e1126 = (_e1122.xyz * _e1125);
-                let _e1128 = local_7[3u];
-                let _e1130 = local_7[3u];
-                local_7 = vec4<f32>(_e1126.x, _e1126.y, _e1126.z, (_e1128 * _e1130));
+            let _e1188 = unnamed_1.flags;
+            if ((_e1188 & 8192u) != 0u) {
+                let _e1191 = local_7;
+                let _e1194 = local_7[3u];
+                let _e1195 = (_e1191.xyz * _e1194);
+                let _e1197 = local_7[3u];
+                let _e1199 = local_7[3u];
+                local_7 = vec4<f32>(_e1195.x, _e1195.y, _e1195.z, (_e1197 * _e1199));
             }
-            let _e1136 = local_7;
-            phi_2373_ = _e1136;
+            let _e1205 = local_7;
+            phi_2975_ = _e1205;
             break;
         }
     }
-    let _e1138 = phi_2373_;
-    u0040_entryPointOutput = _e1138;
+    let _e1207 = phi_2975_;
+    u0040_entryPointOutput = _e1207;
     return;
 }
 
 @fragment 
-fn PSMain(@location(0) i_u002e_nrm: vec3<f32>, @location(1) i_u002e_uv: vec2<f32>, @location(2) i_u002e_col: vec4<f32>, @location(3) i_u002e_world: vec3<f32>, @location(4) i_u002e_flat: vec2<f32>, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+fn PSMain(@location(0) i_u002e_nrm: vec3<f32>, @location(1) i_u002e_uv: vec2<f32>, @location(2) i_u002e_col: vec4<f32>, @location(3) i_u002e_world: vec3<f32>, @location(4) i_u002e_flat: vec2<f32>, @location(5) i_u002e_lit: vec3<f32>, @location(6) i_u002e_env: vec2<f32>, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     i_u002e_nrm_1 = i_u002e_nrm;
     i_u002e_uv_1 = i_u002e_uv;
     i_u002e_col_1 = i_u002e_col;
     i_u002e_world_1 = i_u002e_world;
     i_u002e_flat_1 = i_u002e_flat;
+    i_u002e_lit_1 = i_u002e_lit;
+    i_u002e_env_1 = i_u002e_env;
     front_1 = front;
     PSMain_1();
-    let _e13 = u0040_entryPointOutput;
-    return _e13;
+    let _e17 = u0040_entryPointOutput;
+    return _e17;
 }
 )wgsl" },
 { "overlay.hlsl", "VSOverlay", R"wgsl(diagnostic(off, derivative_uniformity);
@@ -997,6 +1160,193 @@ fn PSOverlay(@location(0) p_u002e_uv: vec2<f32>, @location(1) p_u002e_color: vec
     return _e5;
 }
 )wgsl" },
+{ "post.hlsl", "VSPost", R"wgsl(diagnostic(off, derivative_uniformity);
+struct VertexOutput {
+    @builtin(position) member: vec4<f32>,
+    @location(0) member_1: vec2<f32>,
+}
+
+var<private> id_1: u32;
+var<private> u0040_entryPointOutput_u002e_pos: vec4<f32> = vec4<f32>(0f, 0f, 0f, 1f);
+var<private> u0040_entryPointOutput_u002e_uv: vec2<f32>;
+
+fn VSPost_1() {
+    var local: vec2<f32>;
+
+    let _e11 = id_1;
+    let _e18 = vec2<f32>(f32(((_e11 << bitcast<u32>(1i)) & 2u)), f32((_e11 & 2u)));
+    local = _e18;
+    let _e20 = local[0u];
+    let _e24 = local[1u];
+    u0040_entryPointOutput_u002e_pos = vec4<f32>(((_e20 * 2f) - 1f), (1f - (_e24 * 2f)), 0f, 1f);
+    u0040_entryPointOutput_u002e_uv = _e18;
+    return;
+}
+
+@vertex 
+fn VSPost(@builtin(vertex_index) id: u32) -> VertexOutput {
+    id_1 = id;
+    VSPost_1();
+    let _e4 = u0040_entryPointOutput_u002e_pos;
+    let _e5 = u0040_entryPointOutput_u002e_uv;
+    return VertexOutput(_e4, _e5);
+}
+)wgsl" },
+{ "post.hlsl", "PSHighPass", R"wgsl(diagnostic(off, derivative_uniformity);
+struct Bloom {
+    factors: vec4<f32>,
+    channelMix: vec4<f32>,
+}
+
+@group(2) @binding(0) 
+var picture: texture_2d<f32>;
+@group(2) @binding(16) 
+var pictureSampler: sampler;
+@group(3) @binding(0) 
+var<uniform> unnamed: Bloom;
+var<private> p_u002e_uv_1: vec2<f32>;
+var<private> u0040_entryPointOutput: vec4<f32>;
+
+fn PSHighPass_1() {
+    let _e11 = p_u002e_uv_1;
+    let _e12 = textureSample(picture, pictureSampler, _e11);
+    let _e13 = _e12.xyz;
+    let _e15 = unnamed.factors;
+    let _e21 = unnamed.factors[2u];
+    let _e23 = clamp(((_e13 * (_e13 - _e15.yyy)) * _e21), vec3<f32>(0f, 0f, 0f), vec3<f32>(1f, 1f, 1f));
+    u0040_entryPointOutput = vec4<f32>(_e23.x, _e23.y, _e23.z, 1f);
+    return;
+}
+
+@fragment 
+fn PSHighPass(@location(0) p_u002e_uv: vec2<f32>) -> @location(0) vec4<f32> {
+    p_u002e_uv_1 = p_u002e_uv;
+    PSHighPass_1();
+    let _e3 = u0040_entryPointOutput;
+    return _e3;
+}
+)wgsl" },
+{ "post.hlsl", "PSBlurH", R"wgsl(diagnostic(off, derivative_uniformity);
+@group(2) @binding(0) 
+var picture: texture_2d<f32>;
+@group(2) @binding(16) 
+var pictureSampler: sampler;
+var<private> p_u002e_uv_1: vec2<f32>;
+var<private> u0040_entryPointOutput: vec4<f32>;
+
+fn PSBlurH_1() {
+    var local: array<f32, 13>;
+    var phi_154_: vec3<f32>;
+    var phi_153_: i32;
+    var local_1: vec3<f32>;
+    var local_2: vec3<f32>;
+    var local_3: vec3<f32>;
+    var local_4: vec3<f32>;
+
+    let _e22 = p_u002e_uv_1;
+    phi_154_ = vec3<f32>(0f, 0f, 0f);
+    phi_153_ = 0i;
+    loop {
+        let _e24 = phi_154_;
+        let _e26 = phi_153_;
+        local_1 = _e24;
+        local_2 = _e24;
+        local_3 = _e24;
+        if (_e26 < 13i) {
+            let _e33 = textureSample(picture, pictureSampler, (_e22 + vec2<f32>((f32((_e26 - 6i)) * 0.0078125f), 0f)));
+            local = array<f32, 13>(0.01799699f, 0.033159047f, 0.054670025f, 0.08065691f, 0.10648267f, 0.12579441f, 0.13298076f, 0.12579441f, 0.10648267f, 0.08065691f, 0.054670025f, 0.033159047f, 0.01799699f);
+            let _e36 = local[_e26];
+            local_4 = (_e24 + (_e33.xyz * _e36));
+            continue;
+        } else {
+            break;
+        }
+        continuing {
+            let _e52 = local_4;
+            phi_154_ = _e52;
+            phi_153_ = (_e26 + 1i);
+        }
+    }
+    let _e41 = local_1;
+    let _e44 = local_2;
+    let _e47 = local_3;
+    u0040_entryPointOutput = vec4<f32>(_e41.x, _e44.y, _e47.z, 1f);
+    return;
+}
+
+@fragment 
+fn PSBlurH(@location(0) p_u002e_uv: vec2<f32>) -> @location(0) vec4<f32> {
+    p_u002e_uv_1 = p_u002e_uv;
+    PSBlurH_1();
+    let _e3 = u0040_entryPointOutput;
+    return _e3;
+}
+)wgsl" },
+{ "post.hlsl", "PSBlurVRecombine", R"wgsl(diagnostic(off, derivative_uniformity);
+struct Bloom {
+    factors: vec4<f32>,
+    channelMix: vec4<f32>,
+}
+
+@group(2) @binding(1) 
+var blurred: texture_2d<f32>;
+@group(2) @binding(17) 
+var blurredSampler: sampler;
+@group(2) @binding(0) 
+var picture: texture_2d<f32>;
+@group(2) @binding(16) 
+var pictureSampler: sampler;
+@group(3) @binding(0) 
+var<uniform> unnamed: Bloom;
+var<private> p_u002e_uv_1: vec2<f32>;
+var<private> u0040_entryPointOutput: vec4<f32>;
+
+fn PSBlurVRecombine_1() {
+    var local: vec3<f32>;
+    var local_1: array<f32, 13>;
+    var local_2: vec4<f32>;
+    var phi_214_: i32;
+
+    let _e31 = p_u002e_uv_1;
+    local = vec3<f32>(0f, 0f, 0f);
+    phi_214_ = 0i;
+    loop {
+        let _e33 = phi_214_;
+        if (_e33 < 13i) {
+            let _e40 = textureSample(blurred, blurredSampler, (_e31 + vec2<f32>(0f, (f32((_e33 - 6i)) * 0.0078125f))));
+            local_1 = array<f32, 13>(0.01799699f, 0.033159047f, 0.054670025f, 0.08065691f, 0.10648267f, 0.12579441f, 0.13298076f, 0.12579441f, 0.10648267f, 0.08065691f, 0.054670025f, 0.033159047f, 0.01799699f);
+            let _e43 = local_1[_e33];
+            let _e45 = local;
+            local = (_e45 + (_e40.xyz * _e43));
+            continue;
+        } else {
+            break;
+        }
+        continuing {
+            phi_214_ = (_e33 + 1i);
+        }
+    }
+    let _e48 = textureSample(picture, pictureSampler, _e31);
+    local_2 = _e48;
+    let _e50 = local[0u];
+    let _e52 = local[1u];
+    let _e55 = local[2u];
+    let _e59 = local;
+    let _e61 = unnamed.channelMix;
+    let _e65 = (_e48.xyz + ((_e59 * _e61.xyz) * (((_e50 + _e52) + _e55) * 0.33333334f)));
+    let _e67 = local_2[3u];
+    u0040_entryPointOutput = vec4<f32>(_e65.x, _e65.y, _e65.z, _e67);
+    return;
+}
+
+@fragment 
+fn PSBlurVRecombine(@location(0) p_u002e_uv: vec2<f32>) -> @location(0) vec4<f32> {
+    p_u002e_uv_1 = p_u002e_uv;
+    PSBlurVRecombine_1();
+    let _e3 = u0040_entryPointOutput;
+    return _e3;
+}
+)wgsl" },
 { "terrain.hlsl", "VSTerrain", R"wgsl(diagnostic(off, derivative_uniformity);
 struct Frame {
     viewProj: mat4x4<f32>,
@@ -1011,12 +1361,15 @@ struct Frame {
     groundGrid: vec4<f32>,
     fogGrid: vec4<f32>,
     globe: vec4<f32>,
+    globeMap: vec4<f32>,
     unitLightDir: vec3<f32>,
     pad4_: f32,
     unitLightColor: vec3<f32>,
     pad5_: f32,
     unitAmbientLight: vec3<f32>,
     pad6_: f32,
+    mechLightDir: vec3<f32>,
+    pad7_: f32,
 }
 
 struct Terrain {
@@ -1058,52 +1411,63 @@ var<private> u0040_entryPointOutput_u002e_drawn: vec3<f32>;
 var<private> u0040_entryPointOutput_u002e_under: f32;
 
 fn VSTerrain_1() {
-    var local: vec2<f32>;
+    var local: vec3<f32>;
     var local_1: vec3<f32>;
-    var phi_380_: vec3<f32>;
+    var local_2: vec3<f32>;
+    var phi_448_: vec3<f32>;
 
-    let _e24 = i_u002e_pos_1;
-    let _e25 = i_u002e_nrm_1;
-    let _e27 = unnamed_1.worldOffset;
-    let _e28 = (_e24 + _e27);
-    local_1 = _e28;
+    let _e23 = i_u002e_pos_1;
+    let _e24 = i_u002e_nrm_1;
+    let _e26 = unnamed_1.worldOffset;
+    let _e27 = (_e23 + _e26);
+    local_2 = _e27;
     switch bitcast<i32>(0u) {
         default: {
-            let _e32 = unnamed.globe[2u];
-            if (_e32 <= 0f) {
-                phi_380_ = _e28;
+            let _e31 = unnamed.globe[2u];
+            let _e35 = unnamed.globeMap[2u];
+            if ((_e31 <= 0f) || (_e35 <= 0f)) {
+                phi_448_ = _e27;
                 break;
             }
-            let _e36 = unnamed.globe;
-            local = (_e28.xy - _e36.xy);
-            let _e41 = unnamed.globe[3u];
-            if (_e41 > 0f) {
-                let _e45 = unnamed.globe[3u];
-                let _e47 = local[0u];
-                let _e50 = unnamed.globe[3u];
-                let _e55 = local[0u];
-                local[0u] = (_e55 - (_e45 * round((_e47 / _e50))));
-            }
-            let _e58 = local;
-            let _e59 = length(_e58);
-            let _e62 = unnamed.globe[2u];
-            let _e64 = min((_e59 / _e62), 3.14159f);
-            let _e72 = unnamed.globe[2u];
-            let _e74 = local_1[2u];
-            let _e75 = (_e72 + _e74);
-            let _e77 = unnamed.globe;
-            let _e82 = (_e77.xy + ((select(vec2<f32>(0f, 0f), (_e58 / vec2(_e59)), vec2((_e59 > 0.0001f))) * _e75) * sin(_e64)));
-            let _e87 = unnamed.globe[2u];
-            phi_380_ = vec3<f32>(_e82.x, _e82.y, ((_e75 * cos(_e64)) - _e87));
+            let _e39 = local_2[0u];
+            let _e42 = unnamed.globe[0u];
+            let _e46 = unnamed.globe[2u];
+            let _e47 = ((_e39 - _e42) / _e46);
+            let _e49 = local_2[1u];
+            let _e52 = unnamed.globeMap[0u];
+            let _e56 = unnamed.globe[2u];
+            let _e57 = ((_e49 - _e52) / _e56);
+            let _e60 = unnamed.globe[1u];
+            let _e63 = unnamed.globeMap[0u];
+            let _e67 = unnamed.globe[2u];
+            let _e68 = ((_e60 - _e63) / _e67);
+            local = vec3<f32>((cos(_e57) * sin(_e47)), sin(_e57), (cos(_e57) * cos(_e47)));
+            let _e78 = local[0u];
+            let _e80 = local[1u];
+            let _e84 = local[2u];
+            let _e89 = local[1u];
+            let _e93 = local[2u];
+            local_1 = vec3<f32>(_e78, ((_e80 * cos(_e68)) - (_e84 * sin(_e68))), ((_e89 * sin(_e68)) + (_e93 * cos(_e68))));
+            let _e100 = unnamed.globe[2u];
+            let _e102 = local_2[2u];
+            let _e103 = (_e100 + _e102);
+            let _e106 = unnamed.globe[0u];
+            let _e108 = local_1[0u];
+            let _e113 = unnamed.globe[1u];
+            let _e115 = local_1[1u];
+            let _e119 = local_1[2u];
+            let _e123 = unnamed.globe[2u];
+            let _e128 = unnamed.globeMap[2u];
+            phi_448_ = mix(_e27, vec3<f32>((_e106 + (_e108 * _e103)), (_e113 + (_e115 * _e103)), ((_e119 * _e103) - _e123)), vec3(_e128));
             break;
         }
     }
-    let _e93 = phi_380_;
-    let _e95 = unnamed.viewProj;
-    u0040_entryPointOutput_u002e_pos = (transpose(_e95) * vec4<f32>(_e93.x, _e93.y, _e93.z, 1f));
-    u0040_entryPointOutput_u002e_world = _e24;
-    u0040_entryPointOutput_u002e_nrm = _e25;
-    u0040_entryPointOutput_u002e_drawn = _e93;
+    let _e132 = phi_448_;
+    let _e134 = unnamed.viewProj;
+    u0040_entryPointOutput_u002e_pos = (transpose(_e134) * vec4<f32>(_e132.x, _e132.y, _e132.z, 1f));
+    u0040_entryPointOutput_u002e_world = _e23;
+    u0040_entryPointOutput_u002e_nrm = _e24;
+    u0040_entryPointOutput_u002e_drawn = _e132;
     u0040_entryPointOutput_u002e_under = 0f;
     return;
 }
@@ -1135,12 +1499,15 @@ struct Frame {
     groundGrid: vec4<f32>,
     fogGrid: vec4<f32>,
     globe: vec4<f32>,
+    globeMap: vec4<f32>,
     unitLightDir: vec3<f32>,
     pad4_: f32,
     unitLightColor: vec3<f32>,
     pad5_: f32,
     unitAmbientLight: vec3<f32>,
     pad6_: f32,
+    mechLightDir: vec3<f32>,
+    pad7_: f32,
 }
 
 struct Terrain {
@@ -2270,12 +2637,15 @@ struct Frame {
     groundGrid: vec4<f32>,
     fogGrid: vec4<f32>,
     globe: vec4<f32>,
+    globeMap: vec4<f32>,
     unitLightDir: vec3<f32>,
     pad4_: f32,
     unitLightColor: vec3<f32>,
     pad5_: f32,
     unitAmbientLight: vec3<f32>,
     pad6_: f32,
+    mechLightDir: vec3<f32>,
+    pad7_: f32,
 }
 
 struct Terrain {
@@ -2317,62 +2687,73 @@ var<private> u0040_entryPointOutput_u002e_drawn: vec3<f32>;
 var<private> u0040_entryPointOutput_u002e_under: f32;
 
 fn VSBorder_1() {
-    var local: vec2<f32>;
+    var local: vec3<f32>;
     var local_1: vec3<f32>;
-    var phi_464_: vec3<f32>;
+    var local_2: vec3<f32>;
+    var phi_533_: vec3<f32>;
 
-    let _e30 = i_u002e_pos_1;
-    let _e31 = i_u002e_nrm_1;
-    let _e33 = i_u002e_pos_1[2u];
-    let _e35 = unnamed_1.waterZ;
-    let _e38 = unnamed_1.plotSize;
-    let _e43 = vec3<f32>(_e30.x, _e30.y, (max(_e33, _e35) + (0.012f * _e38)));
-    let _e45 = unnamed_1.worldOffset;
-    let _e46 = (_e43 + _e45);
-    local_1 = _e46;
+    let _e29 = i_u002e_pos_1;
+    let _e30 = i_u002e_nrm_1;
+    let _e32 = i_u002e_pos_1[2u];
+    let _e34 = unnamed_1.waterZ;
+    let _e37 = unnamed_1.plotSize;
+    let _e42 = vec3<f32>(_e29.x, _e29.y, (max(_e32, _e34) + (0.012f * _e37)));
+    let _e44 = unnamed_1.worldOffset;
+    let _e45 = (_e42 + _e44);
+    local_2 = _e45;
     switch bitcast<i32>(0u) {
         default: {
-            let _e50 = unnamed.globe[2u];
-            if (_e50 <= 0f) {
-                phi_464_ = _e46;
+            let _e49 = unnamed.globe[2u];
+            let _e53 = unnamed.globeMap[2u];
+            if ((_e49 <= 0f) || (_e53 <= 0f)) {
+                phi_533_ = _e45;
                 break;
             }
-            let _e54 = unnamed.globe;
-            local = (_e46.xy - _e54.xy);
-            let _e59 = unnamed.globe[3u];
-            if (_e59 > 0f) {
-                let _e63 = unnamed.globe[3u];
-                let _e65 = local[0u];
-                let _e68 = unnamed.globe[3u];
-                let _e73 = local[0u];
-                local[0u] = (_e73 - (_e63 * round((_e65 / _e68))));
-            }
-            let _e76 = local;
-            let _e77 = length(_e76);
-            let _e80 = unnamed.globe[2u];
-            let _e82 = min((_e77 / _e80), 3.14159f);
-            let _e90 = unnamed.globe[2u];
-            let _e92 = local_1[2u];
-            let _e93 = (_e90 + _e92);
-            let _e95 = unnamed.globe;
-            let _e100 = (_e95.xy + ((select(vec2<f32>(0f, 0f), (_e76 / vec2(_e77)), vec2((_e77 > 0.0001f))) * _e93) * sin(_e82)));
-            let _e105 = unnamed.globe[2u];
-            phi_464_ = vec3<f32>(_e100.x, _e100.y, ((_e93 * cos(_e82)) - _e105));
+            let _e57 = local_2[0u];
+            let _e60 = unnamed.globe[0u];
+            let _e64 = unnamed.globe[2u];
+            let _e65 = ((_e57 - _e60) / _e64);
+            let _e67 = local_2[1u];
+            let _e70 = unnamed.globeMap[0u];
+            let _e74 = unnamed.globe[2u];
+            let _e75 = ((_e67 - _e70) / _e74);
+            let _e78 = unnamed.globe[1u];
+            let _e81 = unnamed.globeMap[0u];
+            let _e85 = unnamed.globe[2u];
+            let _e86 = ((_e78 - _e81) / _e85);
+            local = vec3<f32>((cos(_e75) * sin(_e65)), sin(_e75), (cos(_e75) * cos(_e65)));
+            let _e96 = local[0u];
+            let _e98 = local[1u];
+            let _e102 = local[2u];
+            let _e107 = local[1u];
+            let _e111 = local[2u];
+            local_1 = vec3<f32>(_e96, ((_e98 * cos(_e86)) - (_e102 * sin(_e86))), ((_e107 * sin(_e86)) + (_e111 * cos(_e86))));
+            let _e118 = unnamed.globe[2u];
+            let _e120 = local_2[2u];
+            let _e121 = (_e118 + _e120);
+            let _e124 = unnamed.globe[0u];
+            let _e126 = local_1[0u];
+            let _e131 = unnamed.globe[1u];
+            let _e133 = local_1[1u];
+            let _e137 = local_1[2u];
+            let _e141 = unnamed.globe[2u];
+            let _e146 = unnamed.globeMap[2u];
+            phi_533_ = mix(_e45, vec3<f32>((_e124 + (_e126 * _e121)), (_e131 + (_e133 * _e121)), ((_e137 * _e121) - _e141)), vec3(_e146));
             break;
         }
     }
-    let _e111 = phi_464_;
-    let _e113 = unnamed.eyePos;
-    let _e114 = (_e113 - _e111);
-    let _e116 = unnamed.viewProj;
-    let _e124 = select(_e111, (_e111 + (normalize(_e114) * 8f)), vec3((dot(_e114, _e114) > 100f)));
-    let _e131 = i_u002e_pos_1[2u];
-    let _e133 = unnamed_1.waterZ;
-    u0040_entryPointOutput_u002e_pos = (transpose(_e116) * vec4<f32>(_e124.x, _e124.y, _e124.z, 1f));
-    u0040_entryPointOutput_u002e_world = _e43;
-    u0040_entryPointOutput_u002e_nrm = _e31;
-    u0040_entryPointOutput_u002e_drawn = _e111;
-    u0040_entryPointOutput_u002e_under = f32(select(0i, 1i, (_e131 < _e133)));
+    let _e150 = phi_533_;
+    let _e152 = unnamed.eyePos;
+    let _e153 = (_e152 - _e150);
+    let _e155 = unnamed.viewProj;
+    let _e163 = select(_e150, (_e150 + (normalize(_e153) * 8f)), vec3((dot(_e153, _e153) > 100f)));
+    let _e170 = i_u002e_pos_1[2u];
+    let _e172 = unnamed_1.waterZ;
+    u0040_entryPointOutput_u002e_pos = (transpose(_e155) * vec4<f32>(_e163.x, _e163.y, _e163.z, 1f));
+    u0040_entryPointOutput_u002e_world = _e42;
+    u0040_entryPointOutput_u002e_nrm = _e30;
+    u0040_entryPointOutput_u002e_drawn = _e150;
+    u0040_entryPointOutput_u002e_under = f32(select(0i, 1i, (_e170 < _e172)));
     return;
 }
 
@@ -2403,12 +2784,15 @@ struct Frame {
     groundGrid: vec4<f32>,
     fogGrid: vec4<f32>,
     globe: vec4<f32>,
+    globeMap: vec4<f32>,
     unitLightDir: vec3<f32>,
     pad4_: f32,
     unitLightColor: vec3<f32>,
     pad5_: f32,
     unitAmbientLight: vec3<f32>,
     pad6_: f32,
+    mechLightDir: vec3<f32>,
+    pad7_: f32,
 }
 
 struct Terrain {
@@ -2828,12 +3212,15 @@ struct Frame {
     groundGrid: vec4<f32>,
     fogGrid: vec4<f32>,
     globe: vec4<f32>,
+    globeMap: vec4<f32>,
     unitLightDir: vec3<f32>,
     pad4_: f32,
     unitLightColor: vec3<f32>,
     pad5_: f32,
     unitAmbientLight: vec3<f32>,
     pad6_: f32,
+    mechLightDir: vec3<f32>,
+    pad7_: f32,
 }
 
 struct Water {
@@ -2877,63 +3264,74 @@ var<private> u0040_entryPointOutput_u002e_bed: f32;
 var<private> u0040_entryPointOutput_u002e_drawn: vec3<f32>;
 
 fn VSWater_1() {
-    var local: vec2<f32>;
+    var local: vec3<f32>;
     var local_1: vec3<f32>;
-    var phi_470_: vec3<f32>;
+    var local_2: vec3<f32>;
+    var phi_541_: vec3<f32>;
 
-    let _e28 = i_u002e_pos_1;
-    let _e29 = i_u002e_depth_1;
-    let _e30 = i_u002e_bed_1;
-    let _e32 = unnamed_1.waterOffset;
-    let _e33 = (_e28 + _e32);
-    local_1 = _e33;
+    let _e27 = i_u002e_pos_1;
+    let _e28 = i_u002e_depth_1;
+    let _e29 = i_u002e_bed_1;
+    let _e31 = unnamed_1.waterOffset;
+    let _e32 = (_e27 + _e31);
+    local_2 = _e32;
     switch bitcast<i32>(0u) {
         default: {
-            let _e37 = unnamed.globe[2u];
-            if (_e37 <= 0f) {
-                phi_470_ = _e33;
+            let _e36 = unnamed.globe[2u];
+            let _e40 = unnamed.globeMap[2u];
+            if ((_e36 <= 0f) || (_e40 <= 0f)) {
+                phi_541_ = _e32;
                 break;
             }
-            let _e41 = unnamed.globe;
-            local = (_e33.xy - _e41.xy);
-            let _e46 = unnamed.globe[3u];
-            if (_e46 > 0f) {
-                let _e50 = unnamed.globe[3u];
-                let _e52 = local[0u];
-                let _e55 = unnamed.globe[3u];
-                let _e60 = local[0u];
-                local[0u] = (_e60 - (_e50 * round((_e52 / _e55))));
-            }
-            let _e63 = local;
-            let _e64 = length(_e63);
-            let _e67 = unnamed.globe[2u];
-            let _e69 = min((_e64 / _e67), 3.14159f);
-            let _e77 = unnamed.globe[2u];
-            let _e79 = local_1[2u];
-            let _e80 = (_e77 + _e79);
-            let _e82 = unnamed.globe;
-            let _e87 = (_e82.xy + ((select(vec2<f32>(0f, 0f), (_e63 / vec2(_e64)), vec2((_e64 > 0.0001f))) * _e80) * sin(_e69)));
-            let _e92 = unnamed.globe[2u];
-            phi_470_ = vec3<f32>(_e87.x, _e87.y, ((_e80 * cos(_e69)) - _e92));
+            let _e44 = local_2[0u];
+            let _e47 = unnamed.globe[0u];
+            let _e51 = unnamed.globe[2u];
+            let _e52 = ((_e44 - _e47) / _e51);
+            let _e54 = local_2[1u];
+            let _e57 = unnamed.globeMap[0u];
+            let _e61 = unnamed.globe[2u];
+            let _e62 = ((_e54 - _e57) / _e61);
+            let _e65 = unnamed.globe[1u];
+            let _e68 = unnamed.globeMap[0u];
+            let _e72 = unnamed.globe[2u];
+            let _e73 = ((_e65 - _e68) / _e72);
+            local = vec3<f32>((cos(_e62) * sin(_e52)), sin(_e62), (cos(_e62) * cos(_e52)));
+            let _e83 = local[0u];
+            let _e85 = local[1u];
+            let _e89 = local[2u];
+            let _e94 = local[1u];
+            let _e98 = local[2u];
+            local_1 = vec3<f32>(_e83, ((_e85 * cos(_e73)) - (_e89 * sin(_e73))), ((_e94 * sin(_e73)) + (_e98 * cos(_e73))));
+            let _e105 = unnamed.globe[2u];
+            let _e107 = local_2[2u];
+            let _e108 = (_e105 + _e107);
+            let _e111 = unnamed.globe[0u];
+            let _e113 = local_1[0u];
+            let _e118 = unnamed.globe[1u];
+            let _e120 = local_1[1u];
+            let _e124 = local_1[2u];
+            let _e128 = unnamed.globe[2u];
+            let _e133 = unnamed.globeMap[2u];
+            phi_541_ = mix(_e32, vec3<f32>((_e111 + (_e113 * _e108)), (_e118 + (_e120 * _e108)), ((_e124 * _e108) - _e128)), vec3(_e133));
             break;
         }
     }
-    let _e98 = phi_470_;
-    let _e100 = unnamed.viewProj;
-    let _e109 = unnamed_1.waterUv1_;
-    let _e114 = unnamed_1.waterUv1_;
-    let _e119 = unnamed_1.waterScroll;
-    let _e124 = unnamed_1.waterUv2_;
-    let _e129 = unnamed_1.waterUv2_;
-    let _e134 = unnamed_1.waterScroll;
-    let _e139 = unnamed_1.waterPlotSize;
-    u0040_entryPointOutput_u002e_pos = (transpose(_e100) * vec4<f32>(_e98.x, _e98.y, _e98.z, 1f));
-    u0040_entryPointOutput_u002e_uv1_ = (vec2<f32>(dot(_e28.xy, _e109.xy), dot(_e28.xy, _e114.zw)) + _e119.xy);
-    u0040_entryPointOutput_u002e_uv2_ = (vec2<f32>(dot(_e28.xy, _e124.xy), dot(_e28.xy, _e129.zw)) + _e134.zw);
-    u0040_entryPointOutput_u002e_plot = (_e28.xy / vec2(_e139));
-    u0040_entryPointOutput_u002e_depth = _e29;
-    u0040_entryPointOutput_u002e_bed = _e30;
-    u0040_entryPointOutput_u002e_drawn = _e98;
+    let _e137 = phi_541_;
+    let _e139 = unnamed.viewProj;
+    let _e148 = unnamed_1.waterUv1_;
+    let _e153 = unnamed_1.waterUv1_;
+    let _e158 = unnamed_1.waterScroll;
+    let _e163 = unnamed_1.waterUv2_;
+    let _e168 = unnamed_1.waterUv2_;
+    let _e173 = unnamed_1.waterScroll;
+    let _e178 = unnamed_1.waterPlotSize;
+    u0040_entryPointOutput_u002e_pos = (transpose(_e139) * vec4<f32>(_e137.x, _e137.y, _e137.z, 1f));
+    u0040_entryPointOutput_u002e_uv1_ = (vec2<f32>(dot(_e27.xy, _e148.xy), dot(_e27.xy, _e153.zw)) + _e158.xy);
+    u0040_entryPointOutput_u002e_uv2_ = (vec2<f32>(dot(_e27.xy, _e163.xy), dot(_e27.xy, _e168.zw)) + _e173.zw);
+    u0040_entryPointOutput_u002e_plot = (_e27.xy / vec2(_e178));
+    u0040_entryPointOutput_u002e_depth = _e28;
+    u0040_entryPointOutput_u002e_bed = _e29;
+    u0040_entryPointOutput_u002e_drawn = _e137;
     return;
 }
 
@@ -2967,12 +3365,15 @@ struct Frame {
     groundGrid: vec4<f32>,
     fogGrid: vec4<f32>,
     globe: vec4<f32>,
+    globeMap: vec4<f32>,
     unitLightDir: vec3<f32>,
     pad4_: f32,
     unitLightColor: vec3<f32>,
     pad5_: f32,
     unitAmbientLight: vec3<f32>,
     pad6_: f32,
+    mechLightDir: vec3<f32>,
+    pad7_: f32,
 }
 
 struct Water {
