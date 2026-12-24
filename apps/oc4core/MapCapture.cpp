@@ -1531,6 +1531,7 @@ namespace oc4::host
 
 	const render::MapSnapshot& MapCapture::capture(const Interface* selection)
 	{
+		const bool citySelected = selection && const_cast<Interface*>(selection)->isCitySelection();
 		if (!m_haveArt)
 			captureArt();
 		render::MapSnapshot& s = m_snapshot;
@@ -1745,7 +1746,7 @@ namespace oc4::host
 				CvUnit* const head = selection ? const_cast<Interface*>(selection)->getHeadSelectedUnit() : nullptr;
 				CvUnit* top = nullptr;
 				for (int u = 0; selection && u < count && !top; ++u)
-					if (CvUnit* unit = plot->getUnitByIndex(u); seen(unit) && selection->isSelected(unit))
+					if (CvUnit* unit = plot->getUnitByIndex(u); seen(unit) && !citySelected && selection->isSelected(unit))
 						top = unit;
 				if (!top)
 					top = plot->getBestDefender(activePlayer, NO_PLAYER, nullptr, false, false, true);
@@ -1810,7 +1811,7 @@ namespace oc4::host
 						u.battle = fight->second.second.first, u.attacking = fight->second.second.second;
 					for (int k = 0; selection && k < count && !u.selected; ++k)
 						if (const CvUnit* any = plot->getUnitByIndex(k))
-							u.selected = selection->isSelected(any);
+							u.selected = !citySelected && selection->isSelected(any); // (no ring while a city is selected, as the original's)
 					if (u.selected)
 						if (const CvUnit* head = const_cast<Interface*>(selection)->getHeadSelectedUnit();
 							head && head->plot() == plot && head->getOwner() == GC.getGame().getActivePlayer())
@@ -1973,9 +1974,10 @@ namespace oc4::host
 					GAMETEXT.buildCityBillboardCitySizeString(label, city, NiColorA(1, 1, 1, 1));
 					c.population = std::atoi(gameText(label.getCString()).c_str());
 					label.clear();
-					// (what it builds only for the active team's cities, as the original's bar)
+					// (what it builds only for the active team's cities and those its spies see, as the
+					// original's bar: testgames/shots/pn50-feedback2/a1, m-all-near)
 					const CvGame& g = GC.getGame();
-					c.ownTeam = city->getTeam() == g.getActiveTeam() || g.isDebugMode();
+					c.ownTeam = city->canBeSelected();
 					c.production.clear();
 					c.productionArt.clear();
 					if (c.ownTeam)
@@ -2087,12 +2089,20 @@ namespace oc4::host
 		return s;
 	}
 
-	std::string MapCapture::plotHelp(int x, int y) const
+	std::string MapCapture::plotHelp(int x, int y, bool cityBar) const
 	{
 		CvPlot* plot = GC.getMap().plot(x, y);
 		if (!plot)
 			return {};
 		CvWStringBuffer help;
+		// (the mouse on the city's bar: its growth, production and buildings, and how to select it, as
+		// the original's, seen on Windows; only for a city one may look into, one's own or one the spies
+		// see, CvCity::canBeSelected. Another's bar gives its plot's help: testgames/shots/pn50-feedback2/h1, h3)
+		if (CvCity* city = cityBar ? plot->getPlotCity() : nullptr; city && city->canBeSelected())
+		{
+			GAMETEXT.setCityBarHelp(help, city);
+			return gameMarkup(help.getCString());
+		}
 		GAMETEXT.getPlotHelp(plot, nullptr, nullptr, false, help);
 		return gameMarkup(help.getCString());
 	}
@@ -2138,6 +2148,8 @@ namespace oc4::host
 			out.checked = it.checked;
 			out.width = float(it.width), out.height = float(it.height);
 			out.centred = (it.flags & DLL_FONT_CENTER_JUSTIFY) != 0;
+			// (the SDK's launchEventPopup adds what canDoEvent refuses with bOption false and no id: shown, not a choice)
+			out.enabled = it.widget.m_eWidgetType != WIDGET_CHOOSE_EVENT || it.widget.m_bOption;
 			out.spinStep = it.spinStep;
 			out.spinMin = it.spinMin;
 			out.spinMax = it.spinMax;

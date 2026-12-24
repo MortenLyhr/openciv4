@@ -1,5 +1,6 @@
 #pragma once
 
+#include "render/Input.h"
 #include "audio/Audio.h"
 
 // A window with the map view: the camera (looking north as in the game; drag or arrow keys
@@ -31,6 +32,9 @@
 
 namespace oc4::render
 {
+	// Where a model's landscape is seen from (ModelView.cpp's kSceneCameras, in this order).
+	enum class SceneView { Land, LandUnit, Sea, SeaUnit, Coast, Sky };
+
 	class MapWindow
 	{
 	public:
@@ -89,6 +93,8 @@ namespace oc4::render
 		// Ctrl+Shift+W turns it off (only while on: BtS has the key too): takeWasdPanToggle has what it was changed to since last asked.
 		void setWasdPan(bool on);
 		bool wasdPan() const;
+		// The left button alone drags the map while playing (both buttons always do, as the original's).
+		void setLeftDragPan(bool on);
 		std::optional<bool> takeWasdPanToggle();
 		// Idle turns end by themselves (the game's AutoEndTurn): Ctrl+Shift+E changes it, as above.
 		void setAutoEndTurn(bool on);
@@ -170,6 +176,7 @@ namespace oc4::render
 			bool offScreen = false, onScreen = false;
 		};
 		void setMessagePlaces(std::vector<MessagePlace> places);
+		void setUnitPlaces(std::vector<MessagePlace> places); // (the unit layer's, shown while it is on)
 
 		// A popup to answer (the game's own: what to build, what to research, ...), over the
 		// map; while it is up, clicks and keys go to it.
@@ -193,6 +200,7 @@ namespace oc4::render
 				bool checked = false;
 				float width = 0, height = 0; // a picture: the size it is asked at (0: its own)
 				bool centred = false;        // a button: its text centred on it
+				bool enabled = true;         // a button: whether it can be chosen (an event's choice the player cannot take cannot)
 				int spinStep = 0, spinMin = 0, spinMax = 0; // an edit box that is a spin box: its arrows' step, its bounds
 			};
 			uint64_t serial = 0; // another popup when it changes
@@ -292,6 +300,11 @@ namespace oc4::render
 			// ... or its KFM's clips as layers ("camera=<node>;<event code>:<e|l|o>;...", see
 			// ModelView): the spaceship screen's launch pad.
 			std::string modelLayers;
+			std::string modelScene;   // the landscape it stands in (a NIF), "": on nothing
+			int modelSceneView = 0;   // ... and where that is seen from (a SceneView)
+			std::string modelShadow, modelShadowNode; // a unit's shadow on that ground (a NIF, its art's), under this node
+			float modelShadowScale = 1;
+			int modelClip = 1;        // without an idle, its animation of this event code: 1 not improved, 2 improved, 3 worked
 			// A player's flag (Flag): its era's flag model and KFM, waving, its cloth the decal
 			// (texture; "opaque:" a white flag's) in the item's colour and this one.
 			std::string flagNif, flagKfm;
@@ -456,7 +469,14 @@ namespace oc4::render
 		void setUiHelp(const std::string& text, float x, float y, float width, bool expandRight, bool expandDown, bool framed = false, int fit = 0, bool floating = false);
 
 		// The text shown when the mouse rests on a plot (lines; the game's plot help).
-		void setPlotHelp(std::function<std::string(int x, int y)> help);
+		// (cityBar: the mouse is on the city's bar there)
+		void setPlotHelp(std::function<std::string(int x, int y, bool cityBar)> help);
+		// The plots of the selected cities: their bars glow.
+		void setSelectedCities(std::vector<std::pair<int, int>> cities);
+		// The whole interface is put away (Alt+I): no help for the plot under the mouse either.
+		void setHelpHidden(bool on);
+		// A talk with a leader is up: the arrows do not scroll the map.
+		void setTalking(bool on);
 		// As if these keys were pressed (letters as above), e.g. for screenshots.
 		void pressKeys(const std::string& keys);
 		// The click a press at that pixel of the window would make on the map (a scripted game).
@@ -464,7 +484,7 @@ namespace oc4::render
 		// A left click at that pixel as the mouse makes it (scripted tests): on a popup, the
 		// screens, the action bar or the map, whichever takes it there; with twice, a double click
 		// (its first click, then the second, as the mouse's).
-		void mouseClick(int x, int y, bool twice = false);
+		void mouseClick(int x, int y, bool twice = false, Modifiers held = {});
 		// The mouse moved to that pixel; a button pressed or let go there (a scripted game's drags).
 		void mouseMove(int x, int y);
 		void mouseButton(int x, int y, bool left, bool down);

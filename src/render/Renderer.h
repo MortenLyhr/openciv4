@@ -113,6 +113,7 @@ namespace oc4::render
 			const GpuImage* texture = nullptr; // owned by the renderer's texture cache
 			const GpuImage* decal = nullptr;
 			bool solid = false; // nothing see-through in its texture and vertex colours: blended, it draws as not
+			bool glow = false;      // leader[1] a glow map
 			bool envSphere = false; // leader[0] a node's environment map (sphere mapped), leader[3] the gloss map or none
 			bool envGloss = false; // leader[0] the environment map, leader[3] the gloss map: a unit's gloss shader
 			const GpuImage* leader[4]{}; // the leaders' shader's maps: environment, normals, specular, environment mask
@@ -409,9 +410,11 @@ float distanceFog(float3 p)
 			SDL_GPUTextureFormat format, const void* data);
 		void upload(SDL_GPUBuffer* buffer, uint32_t offset, const void* data, uint32_t bytes);
 		SDL_GPUTransferBufferLocation stage(uint32_t bytes, const std::function<void(uint8_t*)>& write);
+		void submit(SDL_GPUCommandBuffer* cmd);
+		void refused();
 		struct Rows
 		{
-			uint32_t count, bytes, pitch, pixels; // how many, a row's own bytes, the bytes to the next, those as pixels
+			uint32_t count, bytes, pitch, pixels, side; // how many, a row's own bytes, the bytes to the next, those as pixels, a block's side
 		};
 		Rows rowsOf(SDL_GPUTextureFormat format, uint32_t width, uint32_t height) const;
 		using Share = BufferShare;
@@ -455,7 +458,7 @@ float distanceFog(float3 p)
 		SDL_GPUSampler* m_linearClamp = nullptr;
 		std::shared_ptr<GpuImage> m_white, m_noHeights, m_noPlots;
 		SDL_GPUTransferBuffer* m_stage = nullptr; // (stage()'s area, and how much of it is used)
-		uint32_t m_stageUsed = 0, m_rowAlign = 1;
+		uint32_t m_stageUsed = 0, m_rowAlign = 1, m_refused = 0;
 		Share m_meshVertices, m_meshIndices; // (share()'s buffers with room left)
 		const GpuImage* m_ground = nullptr;
 		float m_groundCell = 1, m_groundWrap = 0;
@@ -474,7 +477,6 @@ float distanceFog(float3 p)
 		bool m_inView = false;        // between beginView and endView
 		bool m_fixedLit = false;      // setFixedLights: m_fixedLights hold the lights
 		float m_fixedLights[8 * 4 * 2 + 4]{};
-		bool m_viewOnNothing = false; // ... a view on nothing: what is not blended covers it (alpha 1)
 		bool m_viewAlphaTwice = false; // ... its blended items' alpha counted twice (beginView)
 		bool m_unitLight = false;     // setUnitLight
 		bool m_mechLight = false;     // setMechLight

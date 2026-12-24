@@ -45,6 +45,10 @@ namespace oc4::render
 			float bottomPanel = 0;
 			// The plots' yield symbols (the yield layer; on a city's screen, its plots' always).
 			bool yields = false;
+			// The cities whose bars glow: the selected ones, pulsing, and the one whose bar the mouse
+			// is on, steady.
+			std::vector<std::pair<int, int>> selectedBars;
+			std::pair<int, int> hoveredBar{ -1, -1 };
 		};
 
 		MapView(Renderer& renderer, const AssetResolver& assets);

@@ -64,6 +64,13 @@ namespace oc4::host
 				onAutoSave(bInitial);
 		}
 		std::function<void(bool initial)> onAutoSave;
+		// A save a script names the file of (CyGame.saveGame: BUG's own saves).
+		void SaveGame(CvString& szFilename, SaveGameTypes) override
+		{
+			if (onScriptSave)
+				onScriptSave(szFilename);
+		}
+		std::function<void(const std::string& file)> onScriptSave;
 		// How it saves (AutoSaves.h; the options' OpenCiv4 tab).
 		SharedAutoSaveSettings autoSave;
 		// At most this many frames a second (the ini's SetMaxFrameRate; 0: as many as the display shows).
@@ -80,7 +87,15 @@ namespace oc4::host
 		std::atomic<bool> resourceLayer = false, unitLayer = false, grid = false;
 		void toggleResourceLayer() override { resourceLayer = !resourceLayer; }
 		void setResourceLayer(bool bOn) override { resourceLayer = bOn; }
-		void toggleUnitLayer() override { unitLayer = !unitLayer; }
+		void toggleUnitLayer() override
+		{
+			unitLayer = !unitLayer;
+			globeOption = unitLayer ? unitOption.load() : 0;
+			++globeVersion;
+		}
+		// Which units the unit layer shows (GlobeLayerUnitOptionTypes), as last chosen: at first those of
+		// the enemies in one's own land, as the original has it (testgames/shots/pn50-feedback2/j3).
+		std::atomic<int> unitOption = SHOW_ENEMIES_IN_TERRITORY;
 
 		// The globe view (CONTROL_GLOBELAYER toggles it: the camera back over the whole map) and
 		// the globe's layer shown (CvGame::getGlobeLayers' index, -1 none) with its option: the
@@ -382,6 +397,9 @@ namespace oc4::host
 		void setEdgeScroll(bool on) { m_edgeScroll.set(on); }
 		void forceNoEdgeScroll() { m_edgeScroll.forceOff(); }
 		void chooseEdgeScroll(bool on) { m_edgeScroll.choose(on); }
+		// The left mouse button alone drags the map (an option, off: the original's needs both buttons).
+		bool leftDragPan() const { return m_leftDragPan; }
+		void setLeftDragPan(bool on) { m_leftDragPan = on; }
 		// After the active player's unit attacks, the camera and the selection stay on it until the
 		// player clicks or types (OpenCiv4's option, off: the original selects the next unit).
 		bool keepAttacker() const { return m_keepAttacker; }
@@ -587,6 +605,7 @@ namespace oc4::host
 #endif
 		render::EdgeScrollOption m_edgeScroll;
 		bool m_keepAttacker = false;
+		bool m_leftDragPan = false;
 		std::array<std::atomic<int8_t>, 64> m_graphicOptions{}; // 0 the XML's default, 1 off, 2 on (set by the window's thread, read by the game's)
 		AudioScripts m_audio{ m_assets };
 		Sounds m_sounds{ m_assets, m_audio };
