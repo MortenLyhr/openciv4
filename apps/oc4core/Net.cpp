@@ -6,6 +6,8 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <cstdlib>
+#include <cerrno>
 #include <cstring>
 #include <format>
 #include <map>
@@ -25,7 +27,49 @@ namespace oc4::host
 			kSubmit = 3,  // a player to the host: an order
 			kFrame = 4,   // the host to everyone: a frame's orders
 			kAck = 5,     // a player to the host: a frame run (with the checksum, now and then)
+			kPing = 6,    // either way, every second: still here (read and dropped)
 		};
+
+		// A link that says nothing for this long is gone, though its socket is still open: a
+		// computer asleep, a network lost (TCP alone would wait for ever, and the game with it).
+		// OC4_MP_TIMEOUT=<seconds> changes it.
+		constexpr auto kPingEvery = std::chrono::seconds(1);
+		int timeoutSeconds()
+		{
+			static const int seconds = [] {
+				const char* s = std::getenv("OC4_MP_TIMEOUT");
+				const int v = s ? std::atoi(s) : 0;
+				return v > 0 ? v : 20;
+			}();
+			return seconds;
+		}
+
+		// Every link's socket: no delay, the timeouts both ways, keepalive, and no SIGPIPE (which
+		// would end the program on a send to a player who has just left).
+		void prepare(SOCKET s)
+		{
+			const int on = 1;
+			setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&on), sizeof(on));
+			setsockopt(s, SOL_SOCKET, SO_KEEPALIVE, reinterpret_cast<const char*>(&on), sizeof(on));
+#ifdef _WIN32
+			const DWORD ms = DWORD(timeoutSeconds()) * 1000;
+			setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&ms), sizeof(ms));
+			setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&ms), sizeof(ms));
+#else
+			const timeval tv{ timeoutSeconds(), 0 };
+			setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+			setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+#endif
+#ifdef SO_NOSIGPIPE
+			setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
+#endif
+		}
+
+#ifdef MSG_NOSIGNAL
+		constexpr int kSendFlags = MSG_NOSIGNAL;
+#else
+		constexpr int kSendFlags = 0;
+#endif
 
 		// (how many frames the host may run ahead of the slowest player)
 		constexpr uint32_t kMaxLead = 8;
@@ -80,11 +124,25 @@ namespace oc4::host
 			}
 		};
 
+		// Whether a send or a receive that failed was only cut short by a signal (a child process
+		// that ended, say): with the timeouts set the system does not start it again by itself, off
+		// Windows, and it is no sign of a link gone.
+		bool interrupted()
+		{
+#ifdef _WIN32
+			return false;
+#else
+			return errno == EINTR;
+#endif
+		}
+
 		bool sendAll(SOCKET s, const char* data, size_t size)
 		{
 			while (size > 0)
 			{
-				const int n = ::send(s, data, int(std::min<size_t>(size, 1 << 20)), 0);
+				const int n = ::send(s, data, int(std::min<size_t>(size, 1 << 20)), kSendFlags);
+				if (n < 0 && interrupted())
+					continue;
 				if (n <= 0)
 					return false;
 				data += n;
@@ -98,6 +156,8 @@ namespace oc4::host
 			while (size > 0)
 			{
 				const int n = ::recv(s, data, int(std::min<size_t>(size, 1 << 20)), 0);
+				if (n < 0 && interrupted())
+					continue;
 				if (n <= 0)
 					return false;
 				data += n;
@@ -114,6 +174,7 @@ namespace oc4::host
 		std::mutex sending;
 		std::thread reader;
 		std::atomic<bool> alive = true;
+		bool told = false;               // the game knows it is gone (Net::gone, m_mutex held)
 		std::atomic<uint32_t> acked = 0; // frames it has run
 
 		bool send(uint8_t type, const Bytes& payload)
@@ -124,6 +185,15 @@ namespace oc4::host
 			std::lock_guard lock(sending);
 			return alive && sendAll(socket, reinterpret_cast<const char*>(head.data()), head.size()) &&
 				sendAll(socket, reinterpret_cast<const char*>(payload.data()), payload.size());
+		}
+
+		// "Still here". Not while something else is being sent, which says as much: a player slowly
+		// getting a large save must not keep the others from hearing the host.
+		bool ping()
+		{
+			const std::unique_lock lock(sending, std::try_to_lock);
+			const char message[5] = { 1, 0, 0, 0, char(kPing) };
+			return !lock.owns_lock() || sendAll(socket, message, sizeof(message));
 		}
 
 		bool receive(uint8_t& type, Bytes& payload)
@@ -191,8 +261,7 @@ namespace oc4::host
 			const SOCKET s = ::accept(SOCKET(m_listener), nullptr, nullptr);
 			if (s == INVALID_SOCKET)
 				throw std::runtime_error("multiplayer: accept failed");
-			const BOOL noDelay = TRUE;
-			setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&noDelay), sizeof(noDelay));
+			prepare(s);
 			auto link = std::make_unique<Link>();
 			link->socket = s;
 			uint8_t type = 0;
@@ -204,7 +273,11 @@ namespace oc4::host
 				continue;
 			}
 			std::printf("  multiplayer: player %d joined\n", i + 2);
-			m_links.push_back(std::move(link));
+			{
+				std::lock_guard lock(m_mutex);
+				m_links.push_back(std::move(link));
+			}
+			startPinging();
 		}
 	}
 
@@ -256,15 +329,18 @@ namespace oc4::host
 		freeaddrinfo(found);
 		if (s == INVALID_SOCKET)
 			throw std::runtime_error("multiplayer: cannot reach " + address);
-		const BOOL noDelay = TRUE;
-		setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&noDelay), sizeof(noDelay));
+		prepare(s);
 		auto link = std::make_unique<Link>();
 		link->socket = s;
 		link->send(kHello, {});
-		m_links.push_back(std::move(link));
+		{
+			std::lock_guard lock(m_mutex);
+			m_links.push_back(std::move(link));
+		}
 		m_host = false;
 		Link& host = *m_links.back();
 		host.reader = std::thread([this, &host] { readLoop(host); });
+		startPinging();
 	}
 
 	Net::Welcome Net::awaitWelcome()
@@ -281,7 +357,15 @@ namespace oc4::host
 	void Net::start()
 	{
 		m_active = true;
-		m_running = true;
+		{
+			// A link can be gone already: the ping is at work from the moment a player joins, and a
+			// player's reader from its own joining. What lose() could not say then is said now.
+			std::lock_guard lock(m_mutex);
+			m_running = true;
+			for (auto& link : m_links)
+				if (!link->alive)
+					gone(*link);
+		}
 		if (!m_host)
 			return;
 		for (auto& link : m_links)
@@ -296,6 +380,9 @@ namespace oc4::host
 	{
 		m_running = false;
 		m_active = false;
+		m_pinging = false;
+		if (m_pinger.joinable())
+			m_pinger.join();
 		for (auto& link : m_links)
 		{
 			link->alive = false;
@@ -363,21 +450,75 @@ namespace oc4::host
 				}
 			}
 		}
-		const bool wasAlive = link.alive.exchange(false);
+		lose(link);
+		if (!m_host)
+		{
+			std::lock_guard lock(m_mutex);
+			g_welcomed.notify_all();
+		}
+	}
+
+	// A link gone, however it went (closed, silent too long, a send that failed): once only, so
+	// the host always hands the seat to the AI and a player always hears the host has left.
+	void Net::lose(Link& link)
+	{
+		if (!link.alive.exchange(false))
+			return;
+		shutdown(link.socket, SD_BOTH); // (its reader, waiting in recv, wakes up)
 		std::lock_guard lock(m_mutex);
+		if (m_running)
+			gone(link);
+		if (!m_host)
+			g_welcomed.notify_all();
+	}
+
+	// What a lost link means for the game (m_mutex held; once a link). Before start() there is no
+	// game yet to tell, so start() calls this for the links lost until then.
+	void Net::gone(Link& link)
+	{
+		if (std::exchange(link.told, true))
+			return;
 		if (m_host)
 		{
-			if (wasAlive && m_running && link.seat >= 0)
+			if (link.seat >= 0)
 			{
 				std::printf("  multiplayer: player at seat %d left\n", link.seat);
+				std::fflush(stdout);
 				m_lostSeats.push_back(link.seat);
 			}
 		}
 		else
 		{
-			if (wasAlive && m_running)
-				m_problem = "the host has left";
-			g_welcomed.notify_all();
+			m_problem = "the host has left";
+			std::printf("  multiplayer: the host has left\n");
+			std::fflush(stdout);
+		}
+	}
+
+	void Net::startPinging()
+	{
+		if (m_pinging.exchange(true))
+			return;
+		m_pinger = std::thread([this] { pingLoop(); });
+	}
+
+	void Net::pingLoop()
+	{
+		auto next = std::chrono::steady_clock::now();
+		while (m_pinging)
+		{
+			next += kPingEvery;
+			while (m_pinging && std::chrono::steady_clock::now() < next)
+				std::this_thread::sleep_for(std::chrono::milliseconds(100));
+			std::vector<Link*> links;
+			{
+				std::lock_guard lock(m_mutex);
+				for (auto& link : m_links)
+					links.push_back(link.get());
+			}
+			for (Link* link : links)
+				if (link->alive && !link->ping())
+					lose(*link);
 		}
 	}
 
@@ -419,7 +560,7 @@ namespace oc4::host
 	{
 		for (auto& link : m_links)
 			if (link->alive && !link->send(type, payload))
-				link->alive = false;
+				lose(*link);
 	}
 
 	void Net::deliver(Frame frame)
