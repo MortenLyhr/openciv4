@@ -322,8 +322,7 @@ namespace oc4::render
 		// against the plot it looks at, 19 zoom levels, within 0.15 degrees): level at about
 		// CAMERA_LOWER_PITCH + 1.8 (29.8) up to 1.3 x CAMERA_MIN_DISTANCE (910), then easing in
 		// quadratically with the distance to straight down at 0.86 x CAMERA_SMALLEST_MAX_DISTANCE
-		// (6020). At the start distance (2200) that is 33.6 degrees above the ground; a straight
-		// line from 28 at 700 to 90 at 7000 gave 42.8, looking down far more steeply.
+		// (6020). At the start distance (2200) that is 33.6 degrees above the ground.
 		void updatePitch()
 		{
 			if (cityView)
@@ -1326,7 +1325,7 @@ namespace oc4::render
 			if (sliderDrag)
 			{
 				if (const int item = ui.pressed(); item >= 0)
-					uiClicks.push_back({ item, false, false, false, false, x, y });
+					uiClicks.push_back({ item, false, false, false, false, x, y, true });
 			}
 			else if (ui.barHeld())
 				ui.holdBar(x, y);
@@ -1814,6 +1813,7 @@ namespace oc4::render
 				drawLayers();
 				// Keep city banners legible over yield icons and resource pins.
 				view->drawOverlay(*overlay);
+				drawMessagePlaces();
 				drawPath();
 			}
 			if (ui.active())
@@ -2219,16 +2219,24 @@ namespace oc4::render
 		// black disc with a bevelled rim, on a pin whose tip is the plot. The bubble keeps its size
 		// at every zoom and stands up and away from the middle of the screen: left of the plot on
 		// the left half, right of it on the right half (side: -1 left, 1 right).
-		void drawResourceBubble(float tipX, float tipY, const ButtonArt::Icon& icon, float side, Color rim)
+		void drawResourceBubble(float tipX, float tipY, const ButtonArt::Icon& icon, float side, const Color* owner = nullptr)
 		{
 			constexpr float r = 25.5f, offX = 29, offY = 31;
 			const float cx = tipX + side * offX, cy = tipY - offY;
 			// The pin: from the disc's lower edge down to the plot.
 			const float px[4] = { cx - side * 2.5f, cx - side * 24, tipX, tipX };
 			const float py[4] = { cy + 25, cy + 11, tipY, tipY };
-			overlay->quad(px, py, rim, 0.9f);
-			overlay->line(px[1], py[1], tipX, tipY, { 0.2f, 0.2f, 0.22f }, 0.7f, 1);
-			overlay->line(px[0], py[0], tipX, tipY, { 0.2f, 0.2f, 0.22f }, 0.7f, 1);
+			const Color pin = owner ? *owner : Color{ 0.86f, 0.86f, 0.9f };
+			overlay->quad(px, py, pin, owner ? 1.0f : 0.9f);
+			if (!owner) // (an owner's pin is solid colour, no dark edge: Wine)
+			{
+				overlay->line(px[1], py[1], tipX, tipY, { 0.2f, 0.2f, 0.22f }, 0.7f, 1);
+				overlay->line(px[0], py[0], tipX, tipY, { 0.2f, 0.2f, 0.22f }, 0.7f, 1);
+			}
+			drawBubbleDisc(cx, cy, r, icon, owner ? *owner : Color{ 0.78f, 0.78f, 0.8f });
+		}
+		void drawBubbleDisc(float cx, float cy, float r, const ButtonArt::Icon& icon, const Color& rim)
+		{
 			overlay->circle(cx, cy, r, { 0, 0, 0 }, 1);
 			// (the button's middle fills the disc: its margin is cut away with the corners)
 			const ButtonArt::Icon& round = roundIcon(icon);
@@ -2236,6 +2244,79 @@ namespace oc4::render
 			overlay->image(round.key, round.bgra, round.width, round.height, 1, cx - ir, cy - ir, cx + ir, cy + ir);
 			overlay->ellipse(cx, cy, r - 1.5f, r - 1.5f, rim, 1, 3);
 			overlay->ellipse(cx, cy, r, r, { 0.1f, 0.1f, 0.1f }, 0.8f, 1);
+		}
+
+		// The messages' bubbles, as the original shows them (seen on Windows with messages sent by
+		// CyInterface.addMessage, each pair of flags by itself; the numbers from those pictures at
+		// 1600x900): the message's button, the plot picker's Warning.dds without one, in a disc
+		// whose pin points at the plot. With both flags the disc stands right under the plot, with
+		// the on-screen one alone beside it as a resource's, with neither there is none. A plot out
+		// of view (above 52, below 164 from the bottom, past the sides) has its bubble at the nearest
+		// point of that edge, leaning to the screen's middle, if its message has the off-screen flag.
+		// The pin and rim are the message's colour, once a second flashing towards white.
+		std::vector<MessagePlace> messagePlaces;
+		void drawMessagePlaces()
+		{
+			const auto& map = view->map();
+			if (messagePlaces.empty() || cityView || map.width <= 0)
+				return;
+			// (how white, from the film: up in a quarter second, down in six tenths, 0.74 at most)
+			static constexpr float kFlash[][2] = { { 0, 0 }, { 0.07f, 0.1f }, { 0.13f, 0.35f }, { 0.23f, 0.98f }, { 0.25f, 1 }, { 0.33f, 0.95f },
+				{ 0.45f, 0.82f }, { 0.57f, 0.63f }, { 0.67f, 0.4f }, { 0.75f, 0.2f }, { 0.83f, 0.05f }, { 0.87f, 0 }, { 1, 0 } };
+			const float at = float(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count() % 1000) / 1000;
+			float white = 0;
+			for (size_t i = 1; i < std::size(kFlash); ++i)
+				if (at >= kFlash[i - 1][0] && at <= kFlash[i][0])
+					white = 0.74f * (kFlash[i - 1][1] + (kFlash[i][1] - kFlash[i - 1][1]) * (at - kFlash[i - 1][0]) / (kFlash[i][0] - kFlash[i - 1][0]));
+			const XMMATRIX vp = viewProjection();
+			const float W = overlay->screenWidth(), H = overlay->screenHeight(), top = 52, bottom = H - 164;
+			for (const MessagePlace& m : messagePlaces)
+			{
+				const ButtonArt::Icon* icon = art.icon(m.button.empty() ? "Art/Interface/PlotPicker/Warning.dds" : m.button);
+				if (!icon)
+					continue;
+				float wx = (float(m.x) + 0.5f) * plot(), wy = (float(m.y) + 0.5f) * plot();
+				const float ground = view->groundHeight(wx, wy);
+				const Vec3 size = view->worldSize();
+				if (map.wrapX && size.x > 0)
+					while (std::abs(wx - camera.target.x) > size.x / 2)
+						wx += wx < camera.target.x ? size.x : -size.x;
+				if (map.wrapY && size.y > 0)
+					while (std::abs(wy - camera.target.y) > size.y / 2)
+						wy += wy < camera.target.y ? size.y : -size.y;
+				XMFLOAT4 c;
+				XMStoreFloat4(&c, XMVector4Transform(XMVectorSet(wx, wy, ground, 1), vp));
+				// (one behind the eye: as if just before it, so far out on its own side)
+				const float w = std::max(c.w, 0.05f * plot());
+				const float px = (c.x / w * 0.5f + 0.5f) * W, py = (0.5f - c.y / w * 0.5f) * H;
+				const float tipX = std::clamp(px, 1.0f, W - 1), tipY = std::clamp(py, top, bottom);
+				const bool seen = tipX == px && tipY == py;
+				if (seen ? !m.onScreen : !m.offScreen)
+					continue;
+				const Color color{ m.color.r + (1 - m.color.r) * white, m.color.g + (1 - m.color.g) * white, m.color.b + (1 - m.color.b) * white };
+				if (seen && !m.offScreen)
+				{
+					drawResourceBubble(tipX, tipY, *icon, tipX < W / 2 ? -1.0f : 1.0f, &color);
+					continue;
+				}
+				float dx = 0, dy = 1;
+				if (!seen)
+				{
+					dx = W / 2 - tipX, dy = H / 2 - tipY;
+					const float l = std::max(std::hypot(dx, dy), 1.0f);
+					dx /= l, dy /= l;
+				}
+				// (the disc's middle 36 from the tip straight on, 41 at a slant)
+				constexpr float r = 26.3f;
+				const float slant = 2 * dx * dy, away = 36 + 5 * slant * slant, cx = tipX + dx * away, cy = tipY + dy * away;
+				constexpr float along = 0.7f * r, across = 0.71f * r;
+				const float x[4] = { cx - dx * along - dy * across, cx - dx * along + dy * across, tipX, tipX };
+				const float y[4] = { cy - dy * along + dx * across, cy - dy * along - dx * across, tipY, tipY };
+				overlay->quad(x, y, color, 1);
+				for (int i = 0; i < 2; ++i)
+					overlay->line(x[i], y[i], tipX, tipY, { 0.1f, 0.1f, 0.1f }, 0.6f, 1);
+				drawBubbleDisc(cx, cy, r, *icon, color);
+			}
 		}
 
 		// A button cut to a circle around its middle, made once per button.
@@ -2308,7 +2389,7 @@ namespace oc4::render
 				return sx > -40 && sy > -40 && sx < overlay->screenWidth() + 40 && sy < overlay->screenHeight() + 40;
 			};
 			const float zoom = std::clamp(12 * plot() / camera.distance, 0.6f, 1.4f);
-			struct Bubble { float x, y; const ButtonArt::Icon* icon; float side; Color rim; };
+			struct Bubble { float x, y; const ButtonArt::Icon* icon; float side; const Color* owner; };
 			std::vector<Bubble> bubbles;
 			if (bubbleSides.size() != map.plots.size())
 				bubbleSides.assign(map.plots.size(), 0);
@@ -2326,9 +2407,8 @@ namespace oc4::render
 						if (const ButtonArt::Icon* ic = art.icon(map.bonusButtons[size_t(p.bonus)]))
 						{
 							// The snapshot gives the owner as known to the active team.
-							const Color rim = p.owner >= 0 && size_t(p.owner) < map.players.size()
-								? map.players[size_t(p.owner)].primary : Color{ 0.80f, 0.80f, 0.80f };
-							bubbles.push_back({ sx, sy, ic, bubbleSide(size_t(x) + size_t(y) * size_t(map.width), sx), rim });
+							const Color* owner = p.owner >= 0 && size_t(p.owner) < map.players.size() ? &map.players[size_t(p.owner)].primary : nullptr;
+							bubbles.push_back({ sx, sy, ic, bubbleSide(size_t(x) + size_t(y) * size_t(map.width), sx), owner });
 						}
 					if (low && layers.yields)
 					{
@@ -2356,7 +2436,7 @@ namespace oc4::render
 			// (in the plots' order, south to north and west to east, as the original draws them: where
 			// bubbles crowd, the farther and the more easterly one covers its neighbour)
 			for (const Bubble& b : bubbles)
-				drawResourceBubble(b.x, b.y, *b.icon, b.side, b.rim);
+				drawResourceBubble(b.x, b.y, *b.icon, b.side, b.owner);
 			if (low && layers.units && !cityView)
 				for (const UnitView& u : map.units)
 				{
@@ -2421,25 +2501,34 @@ namespace oc4::render
 			}
 		}
 
-		// The messages as the original's: a see-through black box under the top bar, 606 wide in
-		// the middle, a line of 18 for each, newest at the top, each line a bullet and its text in
-		// its colour with a shadow (measured in Wine at 1600 x 900: box 500-1106 x 50-159 for six
-		// lines, black at a quarter, bullets at 507, text at 514).
+		// The messages as the original's on Windows: a see-through black box under the top bar, 546 wide
+		// in the middle, the newest at the top, each in lines of 18: a grey bullet between two spaces and
+		// the text in its colour with a shadow, broken at 540 and going on under the bullet (seen on
+		// Windows 11 at 1600 x 900: box 530-1076 from 49, black at a quarter, bullets at 537, text at 545,
+		// the second line at 533. In Wine the box is 500-1106.)
 		void drawMessages()
 		{
 			if (messages.empty())
 				return;
-			constexpr float kWidth = 606, kTop = 50, kLine = 18, kBullet = 7, kText = 14;
-			const float size = ui.textSize(2), x0 = std::round(overlay->screenWidth() / 2 - kWidth / 2);
-			const float y1 = kTop + kLine * float(messages.size()) + 1;
-			overlay->rect(x0, kTop, x0 + kWidth, y1, { 0, 0, 0 }, 0.25f, 0);
-			float y = kTop;
-			for (const auto& [text, colour] : messages)
+			constexpr float kWidth = 546, kTop = 49, kLine = 18, kInner = 540;
+			const float size = ui.textSize(2), x0 = std::round(overlay->screenWidth() / 2 - 270); // (3 right of the middle)
+			std::vector<std::pair<std::wstring, float>> lines; // (the markup, its height in whole lines)
+			float height = 0;
+			for (const auto& message : messages)
 			{
-				const float h = overlay->richHeight(text, 4096, size, false), ty = std::round(y + 1 + (kLine - h) / 2);
-				overlay->rect(x0 + kBullet, y + kLine / 2, x0 + kBullet + 2, y + kLine / 2 + 2, { 0.85f, 0.85f, 0.85f }, 1, 0);
-				overlay->richText(text, x0 + kText, ty, size, false, colour, 1, Overlay::Align::Left);
-				y += kLine;
+				std::wstring text = L" <color=217,217,217>\x2022</color> " + message.first;
+				const float h = kLine * std::max(1.0f, std::round(overlay->richHeight(text, kInner, size, false) / kLine));
+				lines.emplace_back(std::move(text), h);
+				height += h;
+			}
+			overlay->rect(x0, kTop, x0 + kWidth, kTop + height + 1, { 0, 0, 0 }, 0.25f, 0);
+			float y = kTop;
+			for (size_t i = 0; i < lines.size(); ++i)
+			{
+				const auto& [text, h] = lines[i];
+				const float ty = std::round(y + 1 + (h - overlay->richHeight(text, kInner, size, false)) / 2);
+				overlay->richBlock(text, x0 + 3, ty, kInner, size, false, messages[i].second);
+				y += h;
 			}
 		}
 
@@ -2625,12 +2714,17 @@ namespace oc4::render
 			const auto& map = view->map();
 			if (pixels.empty() || map.width <= 0 || bx1 <= bx0 || by1 <= by0)
 				return;
+			if (!background)
+				--bx1, --by1; // (its last column and row left out, 200 by 121 of the script's 201 by 122: seen in Wine)
 			const float aspect = float(map.height) / float(map.width);
 			const float w = std::min(bx1 - bx0, (by1 - by0) / aspect), h = w * aspect;
-			const float x1 = bx1, y1 = by1, x0 = x1 - w, y0 = y1 - h;
+			// (in the middle of its place, black beside it, seen in Wine on a map of 150 by 104)
+			const float x0 = std::round((bx0 + bx1 - w) / 2), y0 = std::round((by0 + by1 - h) / 2), x1 = x0 + w, y1 = y0 + h;
 			minimapRect[0] = x0, minimapRect[1] = y0, minimapRect[2] = x1, minimapRect[3] = y1;
 			if (background)
 				overlay->rect(x0 - 4, y0 - 4, x1 + 4, y1 + 4, { 0.05f, 0.06f, 0.08f }, 0.8f, 4);
+			else
+				overlay->rect(bx0, by0, bx1, by1, { 0, 0, 0 }, 1);
 			overlay->image(pixels, uint32_t(map.width), uint32_t(map.height), version, x0, y0, x1, y1);
 			// The ground under the screen's corners.
 			const Vec3 size = view->worldSize();
@@ -2641,7 +2735,10 @@ namespace oc4::render
 			const auto turned = [](float v, float n) { return n > 0 ? v - n * std::floor(v / n) : v; };
 			const float tx = map.wrapX ? turned(camera.target.x - offX, size.x) - camera.target.x : -offX;
 			const float ty = map.wrapY ? turned(camera.target.y - offY, size.y) - camera.target.y : -offY;
-			const auto toMini = [&](Vec3 p) { return std::pair{ x0 + (p.x + tx) / size.x * w, y1 - (p.y + ty) / size.y * h }; };
+			// (from the map's exact place, not the whole pixel it is drawn from: 40 of 44 sides at eleven
+			// zooms on the original's pixel, the others one off)
+			const float px0 = (bx0 + bx1 - w) / 2, py1 = (by0 + by1 + h) / 2;
+			const auto toMini = [&](Vec3 p) { return std::pair{ px0 + (p.x + tx) / size.x * w, py1 - (p.y + ty) / size.y * h }; };
 			const int sw = int(overlay->screenWidth()), sh = int(overlay->screenHeight());
 			const int sx[4] = { 0, sw - 1, sw - 1, 0 }, sy[4] = { 0, 0, sh - 1, sh - 1 };
 			std::pair<float, float> c[4];
@@ -2650,11 +2747,16 @@ namespace oc4::render
 				const auto g = groundAt(sx[i], sy[i], camera.target.z);
 				c[i] = toMini(g ? *g : camera.target);
 			}
-			// (kept to the box only: kept to the map, moved, it would show where the map ends)
-			const float cx0 = x0, cx1 = x1, cy0 = y0, cy1 = y1;
-			for (int i = 0; i < 4; ++i)
-				overlay->line(std::clamp(c[i].first, cx0, cx1), std::clamp(c[i].second, cy0, cy1), std::clamp(c[(i + 1) % 4].first, cx0, cx1),
-					std::clamp(c[(i + 1) % 4].second, cy0, cy1), { 1, 1, 1 }, 0.9f, 1.2f);
+			// (a plain box, as wide as the middle of what is seen, a pixel's line: seen in Wine. Kept to
+			// the place only: kept to the map, moved, it would show where the map ends)
+			const float left = (c[0].first + c[3].first) / 2, right = (c[1].first + c[2].first) / 2;
+			const float top = std::min(c[0].second, c[1].second), bottom = std::max(c[2].second, c[3].second);
+			// (its line through the pixels the sides fall in: seen in Wine at zooms 0.30 to 0.53)
+			const float l = std::clamp(std::floor(std::min(left, right)), bx0, bx1 - 1), r = std::clamp(std::floor(std::max(left, right)) + 1, l + 1, bx1);
+			const float t = std::clamp(std::floor(std::min(top, bottom)), by0, by1 - 1), b = std::clamp(std::floor(std::max(top, bottom)) + 1, t + 1, by1);
+			const Color white{ 1, 1, 1 };
+			overlay->rect(l, t, r, t + 1, white, 1), overlay->rect(l, b - 1, r, b, white, 1);
+			overlay->rect(l, t, l + 1, b, white, 1), overlay->rect(r - 1, t, r, b, white, 1);
 		}
 
 		// A screen's minimap, filling its place (its own map's proportions are the screen's).
@@ -2665,6 +2767,7 @@ namespace oc4::render
 			const int W = s.width > 0 ? s.width : map.width, H = s.height > 0 ? s.height : map.height;
 			if (W <= 0 || H <= 0 || x1 <= x0 || y1 <= y0)
 				return;
+			--x1, --y1; // (its last column and row left out, as the main interface's: the military advisor's in Wine)
 			uint64_t mapVersion = 0;
 			view->minimap(mapVersion);
 			if (screenPixelsFor != std::pair{ s.version, mapVersion })
@@ -2690,15 +2793,17 @@ namespace oc4::render
 			}
 			overlay->rect(x0, y0, x1, y1, { 0, 0, 0 }, 1);
 			overlay->image(1, screenPixels, uint32_t(W), uint32_t(H), (s.version << 24) ^ mapVersion, x0, y0, x1, y1);
-			// (the flashing plots: a square that comes and goes, twice a second)
+			// (the flashing plots: each its own square, from nothing to its whole colour and back in
+			// 0.393 s, whole for a moment at the top: measured on a film of the military advisor in
+			// Wine, 60 pictures a second, within 5 of 100)
 			const float pw = (x1 - x0) / float(W), ph = (y1 - y0) / float(H);
-			const float on = 0.5f + 0.5f * std::sin(float(clock) * 6.283f * 1.5f);
+			const float at = std::fmod(float(std::fmod(clock, 1000.0 * 0.393)) / 0.393f, 1.0f);
+			const float on = std::min(1.0f, 1.13f * (1 - std::abs(2 * at - 1)));
 			for (const auto& f : s.flashes)
 			{
 				const float fx = x0 + float(f.x) * pw, fy = y1 - float(f.y + 1) * ph;
 				const Color c{ float(f.color & 255) / 255, float((f.color >> 8) & 255) / 255, float((f.color >> 16) & 255) / 255 };
-				const float grow = std::max(2.0f, std::min(pw, ph));
-				overlay->rect(fx - grow, fy - grow, fx + pw + grow, fy + ph + grow, c, on * 0.9f);
+				overlay->rect(std::round(fx), std::round(fy), std::max(std::round(fx) + 1, std::round(fx + pw)), std::max(std::round(fy) + 1, std::round(fy + ph)), c, on);
 			}
 		}
 
@@ -3147,6 +3252,7 @@ namespace oc4::render
 		for (const Message& message : messages)
 			m->messages.push_back({ widen(message.text), message.color });
 	}
+	void MapWindow::setMessagePlaces(std::vector<MessagePlace> places) { m->messagePlaces = std::move(places); }
 	void MapWindow::setPopup(const PopupView* popup) { m->popup.set(popup); }
 	std::optional<MapWindow::PopupAnswer> MapWindow::takePopupAnswer() { return m->popup.takeAnswer(); }
 	void MapWindow::setBusy(bool busy) { m->busy = busy; }
@@ -3251,11 +3357,16 @@ namespace oc4::render
 	{
 		return int(std::ceil(m->overlay->richHeight(widen(markup), float(std::max(20, width)), m->ui.textSize(font), font == 0 || font == 4)));
 	}
-	std::array<float, 4> MapWindow::tableRow(const std::string& style) const
+	std::array<float, 8> MapWindow::tableRow(const std::string& style) const
 	{
 		if (const Theme::Table* t = m->theme.loaded() ? m->theme.table(style) : nullptr)
-			return { t->cellHeight, t->content[1], t->content[3], t->headerHeight };
-		return { 24, 2, 2, 22 };
+			return { t->cellHeight, t->content[1], t->content[3], t->headerHeight, t->border[0], t->border[1], t->border[2], t->border[3] };
+		return { 24, 2, 2, 22, 0, 0, 0, 0 };
+	}
+	std::array<float, 6> MapWindow::panelLayout(const std::string& style) const
+	{
+		const Theme::Panel* p = m->theme.loaded() ? m->theme.panel(style) : nullptr;
+		return p ? std::array<float, 6>{ p->emptyTitle, p->margin[0], p->margin[1], p->margin[2], p->margin[3], p->stoneTitle ? 1.0f : 0.0f } : std::array<float, 6>{};
 	}
 	std::pair<int, int> MapWindow::mousePosition() const { return { m->mouseX, m->mouseY }; }
 	std::string MapWindow::cameraText() const
@@ -3264,7 +3375,7 @@ namespace oc4::render
 		return std::format("camera at {:.1f},{:.1f} (height {:.0f}), {:.1f} plots away, pitch {:.2f}", m->camera.target.x / p, m->camera.target.y / p,
 			m->camera.target.z, m->camera.distance / p, m->camera.pitch);
 	}
-	void MapWindow::setUiHelp(const std::string& text, float x, float y, float width, bool expandRight, bool expandDown, bool framed, bool fit, bool floating)
+	void MapWindow::setUiHelp(const std::string& text, float x, float y, float width, bool expandRight, bool expandDown, bool framed, int fit, bool floating)
 	{
 		m->ui.setHelp(text, x, y, width, expandRight, expandDown, framed, fit, floating);
 	}

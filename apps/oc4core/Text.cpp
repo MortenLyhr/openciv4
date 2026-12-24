@@ -35,10 +35,14 @@ namespace oc4::host
 			{
 				if (s[i] != L'%' || i + 2 > s.size())
 					continue;
-				const wchar_t kind = s[i + 1];
+				// "%[s1_CivName]": the same placeholder in square brackets, which then ends at the
+				// "]" (the original's own texts: TXT_KEY_COMBAT_MESSAGE_HIT and the other combat
+				// lines in CIV4GameText_Misc1.xml, used by BULL's combat log).
+				const bool bracket = s[i + 1] == L'[' && i + 2 < s.size();
+				const wchar_t kind = s[i + (bracket ? 2 : 1)];
 				if (kind != L's' && kind != L'd' && kind != L'D' && kind != L'f' && kind != L'F')
 					continue;
-				size_t j = i + 2;
+				size_t j = i + (bracket ? 3 : 2);
 				int index = 0;
 				while (j < s.size() && std::iswdigit(s[j]))
 					index = index * 10 + (s[j++] - L'0');
@@ -71,6 +75,14 @@ namespace oc4::host
 						underscore |= s[k++] == L'_';
 					if (underscore)
 						j = k;
+				}
+				if (bracket)
+				{
+					// (the name inside the brackets may be any word: everything up to the "]")
+					const size_t close = s.find(L']', j);
+					if (close == std::wstring::npos || s.find(L'[', j) < close)
+						continue;
+					j = close + 1;
 				}
 				out.push_back({ i, j, kind, index, form });
 				i = j - 1;
@@ -115,7 +127,7 @@ namespace oc4::host
 		if (tag == L"NEWLINE")
 			out = L"\n";
 		else if (tag == L"TAB")
-			out = L"\t";
+			out = L"<tab>";
 		else if (tag == L"SPACE")
 			out = L" ";
 		else if (tag == L"COLOR_REVERT")
@@ -133,15 +145,19 @@ namespace oc4::host
 			out = L"<i>";
 		else if (tag == L"\\ITALIC")
 			out = L"</i>";
+		// (a heading on lines of its own, and a paragraph as many new lines as it says and a tab: as
+		// the original's CyTranslator gives them, printed from its Python for every text)
 		else if (tag == L"H1")
-			out = L"<font=4b>";
+			out = L"\n<font=4b>";
 		else if (tag == L"H2")
-			out = L"<font=3b>";
+			out = L"\n<font=3b>";
 		else if (tag == L"\\H1" || tag == L"\\H2")
-			out = L"</font>";
-		// A paragraph: a new line, and a blank one before it for [PARAGRAPH:2].
+			out = L"</font>\n";
 		else if (tag.starts_with(L"PARAGRAPH:"))
-			out.assign(tag.ends_with(L'2') ? 2 : tag.ends_with(L'1') ? 1 : 0, L'\n');
+		{
+			out.assign(tag.size() > 10 && tag[10] >= L'0' && tag[10] <= L'9' ? size_t(tag[10] - L'0') : 0, L'\n');
+			out += L"<tab>";
+		}
 		else
 			return m_resolver && m_resolver(tag, out);
 		return true;
@@ -163,9 +179,6 @@ namespace oc4::host
 				if (const size_t close = text.find(L']', i + 1); close != std::wstring_view::npos)
 					if (std::wstring resolved; resolveTag(text.substr(i + 1, close - i - 1), resolved))
 					{
-						// (a paragraph after a line break is one line less)
-						if (text.substr(i + 1).starts_with(L"PARAGRAPH:") && !resolved.empty() && !out.empty() && out.back() == L'\n')
-							resolved.pop_back();
 						out += resolved;
 						i = close;
 						continue;

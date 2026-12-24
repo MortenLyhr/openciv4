@@ -178,6 +178,7 @@ add_library(oc4_render STATIC
 	src/render/ButtonArt.cpp
 	src/render/Cursor.cpp
 	$<IF:$<BOOL:${OC4_FREETYPE}>,src/render/FontFreeType.cpp,src/render/Font.cpp>
+	src/render/FontSmoothing.cpp
 	src/render/FontVdmx.cpp
 	src/render/Input.cpp
 	src/render/Leaderhead.cpp
@@ -466,6 +467,12 @@ target_include_directories(flag_art_test PRIVATE src)
 target_link_libraries(flag_art_test PRIVATE oc4_options oc4_render)
 add_test(NAME flag_art COMMAND flag_art_test)
 set_target_properties(flag_art_test PROPERTIES FOLDER "tests")
+
+add_executable(font_icons_test tests/font_icons_test.cpp)
+target_include_directories(font_icons_test PRIVATE src)
+target_link_libraries(font_icons_test PRIVATE oc4_options oc4_render)
+add_test(NAME font_icons COMMAND font_icons_test)
+set_target_properties(font_icons_test PROPERTIES FOLDER "tests")
 # The minimap's toggles kept in the player's profile (oc4options.py, with a stand-in host).
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
@@ -477,6 +484,12 @@ target_include_directories(game_fonts_test PRIVATE src)
 target_link_libraries(game_fonts_test PRIVATE oc4_options oc4_render)
 add_test(NAME game_fonts COMMAND game_fonts_test)
 set_target_properties(game_fonts_test PROPERTIES FOLDER "tests")
+add_executable(text_args_test tests/text_args_test.cpp apps/oc4core/Text.cpp)
+target_include_directories(text_args_test PRIVATE apps/oc4core)
+target_link_libraries(text_args_test PRIVATE oc4_options)
+add_test(NAME text_args COMMAND text_args_test)
+set_target_properties(text_args_test PROPERTIES FOLDER "tests")
+
 add_executable(theme_table_test tests/theme_table_test.cpp)
 target_include_directories(theme_table_test PRIVATE src)
 target_link_libraries(theme_table_test PRIVATE oc4_options oc4_render)
@@ -497,7 +510,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 
 if(WIN32 AND TARGET freetype)
-	add_executable(text_layout_freetype_test tests/text_layout_test.cpp src/render/TextLayout.cpp src/render/FontFreeType.cpp src/render/FontVdmx.cpp)
+	add_executable(text_layout_freetype_test tests/text_layout_test.cpp src/render/TextLayout.cpp src/render/FontFreeType.cpp src/render/FontSmoothing.cpp src/render/FontVdmx.cpp)
 	target_include_directories(text_layout_freetype_test PRIVATE src)
 	target_link_libraries(text_layout_freetype_test PRIVATE oc4_options freetype dwrite)
 	add_test(NAME text_layout_freetype COMMAND text_layout_freetype_test)

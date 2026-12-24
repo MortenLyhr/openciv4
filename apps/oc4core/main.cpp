@@ -34,7 +34,7 @@
 // "[x,y]" left clicks it, "%u", "%d", "%l", "%r", "%e", "%t" and "%b" type an arrow, Return, Tab or Backspace into the window ("^%l" with Ctrl held, as a game hotkey), "<x,y>" clicks that pixel of the window (a figure there: its unit), "<x,y:x2,y2>" drags from one to the other with the left button, "#n" picks the n-th button of the popup up (OK if it has none), a
 // popup nothing answers gets its first, 'text' goes into its next edit box, "{Name}" or
 // "{Name/part}" clicks the interface's widget so named, "^{Name}" with Ctrl held, "?{Name}" rests
-// the mouse on it); with
+// the mouse on it); a '|' before one types it at once, while the others move too; with
 // --screenshot and --view-seconds that game is played offscreen. OC4_PLAY_LOG=1 prints the
 // popups as they come, the actions the keys run and the widgets clicked; OC4_UI_DUMP=<file>
 // writes the interface's widgets there when they change.
@@ -397,11 +397,11 @@ namespace
 	// The game's code (FInputDevice::KB_..., as its hotkeys have it) of a Windows key; -1 none.
 	unsigned scriptedKey(char c)
 	{
-		// ("%1" ... "%9", "%0", "%=": F1 ... F10, F12, the advisors' keys)
+		// ("%1" ... "%9", "%0", "%-", "%=": F1 ... F12, the advisors' keys and F11 the globe)
 		if (c >= '1' && c <= '9')
 			return render::key::F1 + unsigned(c - '1');
-		if (c == '0' || c == '=')
-			return render::key::F1 + (c == '0' ? 9u : 11u);
+		if (c == '0' || c == '-' || c == '=')
+			return render::key::F1 + (c == '0' ? 9u : c == '-' ? 10u : 11u);
 		switch (c)
 		{
 		case 'u': return render::key::Up;
@@ -510,7 +510,6 @@ namespace
 		case CONTROL_SIGN:
 		case CONTROL_CHAT_ALL:
 		case CONTROL_CHAT_TEAM:
-		case CONTROL_ADMIN_DETAILS:
 		case CONTROL_DIPLOMACY:
 		case CONTROL_ORTHO_CAMERA:
 		case CONTROL_CYCLE_CAMERA_FLYING_MODES:
@@ -603,8 +602,13 @@ namespace
 		};
 		const float cameraNearest = cameraPlots("CAMERA_MIN_DISTANCE", 700), cameraStart = cameraPlots("CAMERA_START_DISTANCE", 2200),
 			cameraTop = std::max(cameraPlots("CAMERA_SMALLEST_MAX_DISTANCE", 7000), cameraNearest + 1);
-		const auto hear = [&] {
+		// (busy: the game and Python are the worker's. Only a map with viewports of a mod's own needs Python for
+		// a plot's place in the window: its pictures then stay as they were until the worker is done.)
+		const bool viewports = host::plotsTranslated();
+		const auto hear = [&](bool busy) {
 			const auto look = window.look();
+			ui.cameraPlotX = static_cast<int>(std::floor(look.x)); // (for Home and End with no city selected)
+			ui.cameraPlotY = static_cast<int>(std::floor(look.y));
 			const float closeness = std::clamp((cameraTop - look.distance) / (cameraTop - cameraNearest), 0.0f, 1.0f);
 			sounds.update({ look.x, look.y, look.distance, closeness, look.eyeX, look.eyeY, look.eyeZ }, era);
 			std::vector<render::MapWindow::Message> lines;
@@ -613,6 +617,17 @@ namespace
 				for (const auto& m : ui.shownMessages())
 					lines.push_back({ host::gameMarkup(m.text.c_str()), { m.color.r, m.color.g, m.color.b } });
 			window.setMessages(std::move(lines));
+			if (!viewports || !busy)
+			{
+				std::vector<render::MapWindow::MessagePlace> places;
+				if (!utility.diplomacy().active())
+					for (auto& p : ui.messagePlaces())
+					{
+						const auto [x, y] = viewports ? host::windowPlot({ p.x, p.y }) : std::pair{ p.x, p.y };
+						places.push_back({ std::move(p.icon), { p.color.r, p.color.g, p.color.b }, x, y, p.offScreen, p.onScreen });
+					}
+				window.setMessagePlaces(std::move(places));
+			}
 			// (and what the game's controls show of the map)
 			window.setLayers({ ui.showYields || ui.foundYields, utility.engine().resourceLayer, utility.engine().unitLayer, ui.bareMap, utility.engine().grid });
 			const auto option = [&](const char* type) {
@@ -728,6 +743,7 @@ namespace
 		host::Screens::setTextWidth([&window](const std::string& markup, int font) { return window.textWidth(markup, font); });
 		host::Screens::setTextHeight([&window](const std::string& markup, int width, int font) { return window.textHeight(markup, width, font); });
 		host::Screens::setTableRow([&window](const std::string& style) { return window.tableRow(style); });
+		host::Screens::setPanelLayout([&window](const std::string& style) { return window.panelLayout(style); });
 		window.setUiWheel([&screens](int x, int y, int delta) { return screens.wheel(x, y, delta); });
 		struct ForgetWheel
 		{
@@ -818,13 +834,16 @@ namespace
 		// them); Esc leaves the interface mode, the city screen or the screen on top.
 		// The action a key is the hotkey of that can be done now (the highest priority of them), -1
 		// none; only the screens' (the advisors, the Civilopedia) when asked.
-		const auto hotkeyAction = [&](const render::MapWindow::KeyPress& k, int code, bool screensOnly) {
+		const auto hotkeyAction = [&](const render::MapWindow::KeyPress& k, int code, bool screensOnly, bool screenHolds = false) {
 			int best = -1, bestPriority = 0;
 			utility.setModifierKeys(k.shift, k.ctrl, k.alt);
 			for (int i = 0; code >= 0 && i < GC.getNumActionInfos(); ++i)
 			{
 				const CvActionInfo& a = GC.getActionInfo(i);
 				if (screensOnly && !screenControl(a.getControlType()))
+					continue;
+				// (under a screen that holds the input: not the units' orders, nor selecting, cycling or ending the turn)
+				if (screenHolds && a.getControlType() <= CONTROL_AUTOMOVES)
 					continue;
 				const bool first = a.getHotKeyVal() == code && a.isShiftDown() == k.shift && a.isCtrlDown() == k.ctrl && a.isAltDown() == k.alt;
 				const bool second = a.getHotKeyValAlt() == code && a.isShiftDownAlt() == k.shift && a.isCtrlDownAlt() == k.ctrl && a.isAltDownAlt() == k.alt;
@@ -839,6 +858,10 @@ namespace
 			return best;
 		};
 		const auto press = [&](const render::MapWindow::KeyPress& k) {
+			// (the screen on top hears it first, down and up: the Civilopedia's leaders move at 1 to 7)
+			const int heard = gameKey(k.key);
+			screens.character(heard, true, k.shift, k.ctrl, k.alt);
+			screens.character(heard, false, k.shift, k.ctrl, k.alt);
 			// In a talk the advisors' and the Civilopedia's keys still open them, over it, as the
 			// original's do (seen in Wine: F1, F5, F6, F8, F9, F12 from an AI's talk); the talk
 			// stays under them and has its keys back when they close.
@@ -850,9 +873,19 @@ namespace
 					act(a, k.shift, k.ctrl, k.alt);
 					return;
 				}
+			// (Enter with a screen of its own over a talk closes that screen; the talk stays unanswered, seen in Wine)
+			if (k.key == render::key::Return && !k.shift && !k.ctrl && !k.alt && utility.diplomacy().active() && screens.closeTop())
+			{
+				if (log)
+					std::printf("  key %u: closes the screen over the talk\n", k.key);
+				return;
+			}
 			if (screens.diploKey(k.key))
 				return;
-			if (k.key == render::key::Escape)
+			// (on the city screen Return leaves it, as Esc does: seen in Wine; the core's Return
+			// actions, Cycle Units and End Turn, wait while a screen has the focus, isFocused)
+			const bool cityReturn = k.key == render::key::Return && !k.shift && !k.ctrl && !k.alt && ui.isCityScreenUp();
+			if (k.key == render::key::Escape || cityReturn)
 			{
 				if (ui.getInterfaceMode() != INTERFACEMODE_SELECTION)
 					ui.setInterfaceMode(INTERFACEMODE_SELECTION);
@@ -864,6 +897,15 @@ namespace
 				// original's Esc.
 				else if (!ui.shownPopup() && !ui.isDiploOrPopupWaiting())
 					ui.addPopup(new CvPopupInfo(BUTTONPOPUP_MAIN_MENU), game.getActivePlayer(), true, false);
+				return;
+			}
+			// (a screen that holds the input, as the original's: Enter closes it; the map's and units' keys do nothing)
+			const bool screenHolds = screens.holdsInput();
+			if (screenHolds && k.key == render::key::Return && !k.shift && !k.ctrl && !k.alt)
+			{
+				screens.escape();
+				if (log)
+					std::printf("  key %u: closes the screen up\n", k.key);
 				return;
 			}
 			const int code = gameKey(k.key);
@@ -881,7 +923,7 @@ namespace
 			}
 			// The numpad's digits move the selected units a plot that way, as the original's do (its
 			// engine's own keys, no action's hotkey; the gamepad's stick flicked sends them, PadMap.h).
-			if (!k.shift && !k.ctrl && !k.alt && k.key > render::key::Numpad0 && k.key <= render::key::Numpad9 && k.key != render::key::Numpad0 + 5)
+			if (!screenHolds && !k.shift && !k.ctrl && !k.alt && k.key > render::key::Numpad0 && k.key <= render::key::Numpad9 && k.key != render::key::Numpad0 + 5)
 				if (CvUnit* unit = ui.getHeadSelectedUnit())
 				{
 					// (not under the city screen: the units stay selected there but take no orders, as
@@ -897,7 +939,25 @@ namespace
 					}
 					return;
 				}
-			const int best = hotkeyAction(k, code, false);
+			// On the city screen Left and Right go to the previous and the next city, as the
+			// original's do (seen in Wine on the TestMap: Left went from Roma to Antium, Right from
+			// Roma to Cumae, the core's Previous and Next City; Up and W A S D did nothing). No action
+			// has them as its hotkey (CIV4ControlInfos.xml: Home and End, the numpad's + and -), so
+			// they run those two here; Up and Down stay nothing.
+			if (ui.isCityScreenUp() && !k.shift && !k.ctrl && !k.alt && (k.key == render::key::Left || k.key == render::key::Right))
+			{
+				const ControlTypes control = k.key == render::key::Right ? CONTROL_NEXTCITY : CONTROL_PREVCITY;
+				for (int i = 0; i < GC.getNumActionInfos(); ++i)
+					if (GC.getActionInfo(i).getControlType() == control)
+					{
+						if (log)
+							std::printf("  key %u: action %d %s (the city screen)\n", k.key, i, host::gameText(GC.getActionInfo(i).getDescription()).c_str());
+						act(i, false, false, false);
+						break;
+					}
+				return;
+			}
+			const int best = hotkeyAction(k, code, false, screenHolds);
 			if (log)
 				std::printf("  key %u%s%s%s: action %d %s\n", k.key, k.shift ? "+shift" : "", k.ctrl ? "+ctrl" : "", k.alt ? "+alt" : "", best,
 					best >= 0 ? host::gameText(GC.getActionInfo(best).getDescription()).c_str() : "(none)");
@@ -1070,7 +1130,7 @@ namespace
 				if (!worker.finish())
 				{
 					const auto now = Clock::now();
-					hear();
+					hear(true);
 					window.frame(std::min(std::chrono::duration<float>(now - last).count(), 0.1f));
 					last = now;
 					continue;
@@ -1271,16 +1331,22 @@ namespace
 				ui.cameraX = int(std::floor(look.x)), ui.cameraY = int(std::floor(look.y));
 			}
 			auto clicks = window.takeClicks();
+			// (a screen of its own up keeps the map's clicks: one beside it goes nowhere, as the original's)
+			if (!clicks.empty() && screens.holdsInput())
+				clicks.clear();
 			// (a scripted game answers what it does not expect with the popup's first button)
 			// (the mouse on the popup, "?<x,y>", "<x,y>", "!<x,y>" and ";<x,y>", goes to it as it is)
 			const auto onPopup = [&] { return script.front() == '#' || script.front() == '\'' || script.front() == '%' ||
 				((script.front() == '?' || script.front() == '<' || script.front() == '!' || script.front() == ';') && script.size() > 1 && script[1] != '{'); };
 			if (!script.empty() && !onPopup() && ui.shownPopup() && Clock::now() - typed > std::chrono::milliseconds(1500))
 				script.insert(0, "#0");
-			if (const auto now = Clock::now(); player.isTurnActive() && !script.empty() && now - typed > std::chrono::milliseconds(400) &&
-				(onPopup() || !ui.shownPopup())) // (the rest waits for the popup's answer)
+			if (const auto now = Clock::now(); (player.isTurnActive() || (script.starts_with('|') && script.size() > 1)) && !script.empty() &&
+				now - typed > std::chrono::milliseconds(400) &&
+				(onPopup() || script.front() == '|' || !ui.shownPopup())) // (the rest waits for the popup's answer)
 			{
 				typed = now;
+				if (script.front() == '|')
+					script.erase(0, 1); // (typed at once, the others moving or not)
 				render::MapWindow::PlotClick click;
 				int button = -1;
 				if (script.front() == '%' && script.size() > 1)
@@ -1292,12 +1358,16 @@ namespace
 				}
 				else if (script.front() == '\'')
 				{
-					// 'text': what the popup's next edit box gets when it is answered.
+					// 'text': what the popup's next edit box gets when it is answered; with no popup up,
+					// typed into the screens' edit box that has the keys (the Event Log's chat box)
 					const size_t end = script.find('\'', 1);
 					const std::string text = script.substr(1, end == std::string::npos ? std::string::npos : end - 1);
 					std::wstring w(text.size(), L'\0');
 					w.resize(size_t(MultiByteToWideChar(CP_UTF8, 0, text.data(), int(text.size()), w.data(), int(w.size()))));
-					scriptEdits.push_back(std::move(w));
+					if (!ui.shownPopup())
+						window.typeText(text);
+					else
+						scriptEdits.push_back(std::move(w));
 					script.erase(0, end == std::string::npos ? script.size() : end + 1);
 				}
 				else if (script.front() == '#' && std::sscanf(script.c_str() + 1, "%d", &button) == 1)
@@ -1530,6 +1600,14 @@ namespace
 					std::fprintf(stderr, "[oc4core] world builder: %s\n", e.what());
 				}
 			}
+			// (while the others move, the map takes no clicks, as the original's: no city screen, no
+			// selection and no orders then, seen in Wine)
+			if (!player.isTurnActive() && !ui.worldBuilder() && !clicks.empty())
+			{
+				if (log)
+					std::printf("  %zu map click(s) while the others move: dropped\n", clicks.size());
+				clicks.clear();
+			}
 			for (auto click : clicks)
 			{
 				CvPlot* plot = GC.getMap().plot(click.x, click.y);
@@ -1659,8 +1737,11 @@ namespace
 					for (int i = 0; i < plot->getNumUnits() && !own; ++i)
 						if (CvUnit* u = plot->getUnitByIndex(i); u && u->getOwner() == me)
 							own = u;
+					// (a double click selects the whole stack, as Alt does, and so groups it: "Double
+					// clicking on a stack of units will group them together", TXT_KEY_HINT_INTERFACE_6;
+					// seen in Wine, backlog #113)
 					if (own)
-						ui.selectGroup(own, click.shift, click.ctrl, click.alt);
+						ui.selectGroup(own, click.shift, click.ctrl, click.alt || click.twice);
 					else
 						ui.clearSelectionList();
 					// (as the original's: the camera goes to the plot clicked, a unit there or not, but
@@ -1689,6 +1770,14 @@ namespace
 				// others move)
 				else if (key.key == render::key::Escape)
 					screens.escape();
+				// (and the advisors' and the Civilopedia's keys still open them, as the original's: F1
+				// while the others move, seen in Wine; the map's and the units' keys do nothing)
+				else if (const int a = hotkeyAction(key, gameKey(key.key), true); a >= 0)
+				{
+					if (log)
+						std::printf("  key %u: screen action %d while the others move\n", key.key, a);
+					act(a, key.shift, key.ctrl, key.alt);
+				}
 				changed = true;
 			}
 			if (const auto a = window.takeActionClick(); a && size_t(*a) < actionIds.size())
@@ -1848,6 +1937,16 @@ namespace
 			// The game's screens: their input, then their update (and redraw) for this frame.
 			screens.input(window);
 			screens.frame(window, int(window.width()), int(window.height()));
+			// (asked here, on this thread, once a frame: the game core asks isFocused on the worker too)
+			if (const bool focus = ui.screenUp && ui.screenUp(); focus != ui.screenFocus)
+			{
+				// (the flag, the help and the menu button go while a screen is up: seen in Wine)
+				ui.screenFocus = focus;
+				ui.setDirty(MiscButtons_DIRTY_BIT, true);
+			}
+			ui.screensHoldInput = screens.holdsMessages();
+			ui.screenQueued = ui.screenPopupQueued();
+			ui.passMessageTime(ui.screensHoldInput || ui.isPopupUp());
 			// The game: the orders sent (the others' turns after ours: on the worker, below).
 			// (on the worker too: the update that ends our turn does the turn's work, half a
 			// second and more in a big mod; one that takes longer than a frame leaves the window
@@ -1948,7 +2047,7 @@ namespace
 				}
 				captured = now;
 			}
-			hear();
+			hear(false);
 			window.frame(std::min(std::chrono::duration<float>(now - last).count(), 0.1f));
 			last = now;
 			// Not our turn: the others move, a tenth of a second of the game at a time (or one of
@@ -2144,6 +2243,7 @@ namespace
 		host::Screens::setTextWidth([&window](const std::string& markup, int font) { return window.textWidth(markup, font); });
 		host::Screens::setTextHeight([&window](const std::string& markup, int width, int font) { return window.textHeight(markup, width, font); });
 		host::Screens::setTableRow([&window](const std::string& style) { return window.tableRow(style); });
+		host::Screens::setPanelLayout([&window](const std::string& style) { return window.panelLayout(style); });
 		window.setUiWheel([&screens](int x, int y, int delta) { return screens.wheel(x, y, delta); });
 		std::vector<std::pair<fs::path, std::string>> saveFolders;
 		if (const fs::path documents = documentsFolder(); !documents.empty())
@@ -2244,6 +2344,16 @@ namespace
 		return choice;
 	}
 
+	// The game font's icons, from the game core's groups: before anything in the window measures a text
+	// with one (BUG's scoreboard does as a game loads, for the widths of its columns).
+	void giveFontLayout(render::MapWindow& window)
+	{
+		std::vector<render::ButtonArt::FontGroup> groups;
+		for (const auto& [codes, rows] : host::fontSymbolGroups())
+			groups.push_back({ codes, rows });
+		window.setGameFontLayout(std::move(groups));
+	}
+
 	// The map in a window while the AI plays, or rendered into a file.
 	void runMapView(const Options& opt, const AssetResolver& assets, host::GameSession& session, host::Utility& utility, render::MapWindow* menuWindow = nullptr)
 	{
@@ -2254,12 +2364,7 @@ namespace
 		// (the menu's window goes on with the game chosen there)
 		std::optional<render::MapWindow> ownWindow;
 		render::MapWindow& window = menuWindow ? *menuWindow : ownWindow.emplace(assets, opt.viewWidth, opt.viewHeight, offscreen);
-		{
-			std::vector<render::ButtonArt::FontGroup> groups;
-			for (const auto& [codes, rows] : host::fontSymbolGroups())
-				groups.push_back({ codes, rows });
-			window.setGameFontLayout(std::move(groups));
-		}
+		giveFontLayout(window);
 		host::MapCapture capture(assets);
 		const auto t0 = Clock::now();
 		const render::MapSnapshot& first = capture.capture();
@@ -2542,7 +2647,7 @@ int wmain(int argc, wchar_t** argv)
 			std::optional<render::MapWindow> menuWindow;
 			if (opt.menu)
 			{
-				menuWindow.emplace(assets, opt.viewWidth, opt.viewHeight, !opt.screenshot.empty());
+				giveFontLayout(menuWindow.emplace(assets, opt.viewWidth, opt.viewHeight, !opt.screenshot.empty()));
 				std::vector<std::string> maps;
 				std::set<std::string> seen;
 				for (const fs::path& dir : mapDirs)
@@ -2665,6 +2770,11 @@ int wmain(int argc, wchar_t** argv)
 			}
 			if (!opt.execFirst.empty())
 			{
+				if (opt.lookX >= 0) // (the camera's plot before the first frame: where it will look)
+				{
+					utility.gameInterface().cameraPlotX = opt.lookX;
+					utility.gameInterface().cameraPlotY = opt.lookY;
+				}
 				const auto bytes = readWholeFile(opt.execFirst);
 				python.run(std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
 			}
@@ -2699,7 +2809,7 @@ int wmain(int argc, wchar_t** argv)
 				std::fflush(stdout);
 				// (the window up and live meanwhile, saying who has come; closing it gives up)
 				if (!menuWindow && played.view)
-					menuWindow.emplace(assets, opt.viewWidth, opt.viewHeight, !opt.screenshot.empty());
+					giveFontLayout(menuWindow.emplace(assets, opt.viewWidth, opt.viewHeight, !opt.screenshot.empty()));
 				net.acceptPlayers(int(humans.size()) - 1, [&](int joined) {
 					if (!menuWindow)
 						return true;
