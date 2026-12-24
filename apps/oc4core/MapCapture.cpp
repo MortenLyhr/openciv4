@@ -2203,7 +2203,8 @@ namespace oc4::host
 			if (const CvUnit* first = player(active).firstUnit(&iter)) // no city yet: the settlers
 				return { first->getX(), first->getY() };
 			// (Advanced Start: neither yet; its screen looks at the starting plot, CvWorldBuilderScreen.interfaceScreen)
-			if (const CvPlot* start = player(active).getStartingPlot(); start && player(active).getAdvancedStartPoints() >= 0)
+			// (the option, not the player's points: getAdvancedStartPoints is not in every mod's game core, AdvCiv's for one)
+			if (const CvPlot* start = player(active).getStartingPlot(); start && player(active).isAlive() && GC.getGame().isOption(GAMEOPTION_ADVANCED_START))
 				return { start->getX(), start->getY() };
 		}
 		if (!m_snapshot.cities.empty()) // the active player has none: someone's
