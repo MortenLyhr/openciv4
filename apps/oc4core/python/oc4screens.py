@@ -2214,7 +2214,7 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 		# (a row of larger letters taller by its line: the Civilopedia's "STRENGTH: 2" ones 30 in Wine)
 		pad = _tableRow(style)
 		pad = pad[1] + pad[2]
-		heights = [max(rowHeight, _textHeight(item[0], 4096, 3) + pad) if u'<font=' in item[0] else rowHeight for item in items]
+		heights = [max(rowHeight, _textHeight(item[0], 4096, 3) + pad) if u'<font=' in item[0] and not w.rowHeight else rowHeight for item in items]
 		room = 0
 		if w.wrap:
 			# (a row a line taller for each line its text wraps to, at the cell's width less its

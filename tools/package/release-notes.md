@@ -3,6 +3,28 @@ release workflow from commit {COMMIT}. It is temporary: it comes down once the o
 publishes builds for these systems. Report problems with it at https://github.com/{REPO}/issues,
 not upstream.
 
+**New in beta.22.** The AdvCiv mod, Advanced Start, and a first turn for everyone in network games.
+
+- **AdvCiv 1.13** (Advanced Civ) installs from the Mods page. AdvCiv is by f1rpo, who has no objection to this; its
+  manual covers the work it builds on. We are not its author, and this is not an official version. OpenCiv4 downloads
+  the mod's files from f1rpo's own repository (about 22 MB), and a 64-bit rules file from
+  https://github.com/MortenLyhr/AdvCiv-x64 (up to 5 MB). Say yes when OpenCiv4 asks whether the mod may write its
+  files: its settings are kept there. Settings you made in the original game's AdvCiv are not taken over. Saves from the original
+  game's AdvCiv have not been tried.
+- **Advanced Start works.** With that option in a custom game you now get the original's buying screen: cities,
+  population, culture, buildings, units, roads, improvements, sight and technologies for your points. The left button
+  buys, the right button takes back. Automate lets the game choose, and Begin! starts the game. Before, the whole World
+  Builder opened, with no way to buy anything.
+- **Network games: everyone plays the first turn.** Only the host did, so the friends and the computer players could found
+  their cities a turn later. The same goes for a single player's game that you host later on. Everyone in a network
+  game needs this same beta.
+- **BUG, and BUG + BULL, newly installed:** no more "BugConfig - failure parsing" in the first game, and the autolog and
+  the reminders work.
+- **Mods on Mac and Linux:** a mod's own look for buttons and windows is found. It was missing, and buttons showed letters.
+- **The game's own scenario maps start:** 37 of the 42; the other five say which mod they need. All but one of them
+  crashed before. The menu does not list them yet: start OpenCiv4 with `--map` and the file.
+- Two functions that the game's scripts and some mods ask for were missing, and gave errors.
+
 **New in beta.21.** Blue Marble, switched on and off while you play, and fixes from players' reports.
 
 - **Blue Marble 4.50** installs from the Mods page. Options then has a Blue Marble tab with a switch for each part:
