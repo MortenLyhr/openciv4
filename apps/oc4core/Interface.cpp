@@ -764,13 +764,23 @@ namespace oc4::host
 	{
 		if (bTurnOn == m_worldBuilder)
 			return;
+		// Advanced Start's Begin! button, which the script answers with setWorldBuilder(false): the player is
+		// done, told to the game core as every other purchase is (ADVANCEDSTARTACTION_EXIT, which nothing in
+		// the core or the scripts sends for a human). It ends the mode (setInAdvancedStart) when it is carried out.
+		if (!bTurnOn && m_advancedStart)
+		{
+			CvMessageControl::getInstance().sendAdvancedStartAction(ADVANCEDSTARTACTION_EXIT, GC.getGame().getActivePlayer(), -1, -1, -1, true);
+			return;
+		}
 		m_worldBuilder = bTurnOn;
 		if (bTurnOn)
 		{
 			m_showBeforeWorldBuilder = m_show;
 			// (the original's, logged on Windows: in the WorldBuilder only the minimap stays, bare in its
 			// corner, and nothing is selected any more)
-			m_show = INTERFACE_MINIMAP_ONLY;
+			// (in Advanced Start INTERFACE_ADVANCED_START, logged on Windows: the minimap with its buttons and
+			// the scores too)
+			m_show = m_advancedStart ? INTERFACE_ADVANCED_START : INTERFACE_MINIMAP_ONLY;
 			clearSelectionList();
 		}
 		else
@@ -783,8 +793,10 @@ namespace oc4::host
 		CvGame& game = GC.getGame();
 		if (bTurnOn)
 		{
-			game.updateDebugModeCache();
-			m_debugForWorldBuilder = !game.isDebugMode();
+			if (!m_advancedStart)
+				game.updateDebugModeCache();
+			// (not in Advanced Start: there the original logs 0)
+			m_debugForWorldBuilder = !m_advancedStart && !game.isDebugMode();
 			if (m_debugForWorldBuilder)
 				game.toggleDebugMode();
 		}
@@ -812,8 +824,21 @@ namespace oc4::host
 		}
 	}
 
+	void Interface::setInAdvancedStart(bool bAdvancedStart)
+	{
+		if (bAdvancedStart == m_advancedStart)
+			return;
+		m_advancedStart = bAdvancedStart;
+		m_endTurnMessage = m_forcePopup = false; // (nor "Press <ENTER>" over the buying)
+		m_dirty.set();
+		if (!bAdvancedStart)
+			setWorldBuilder(false);
+	}
+
 	void Interface::toggleInterface(InterfaceVisibility eHidden)
 	{
+		if (m_advancedStart)
+			return; // (Ctrl+I changes nothing in Advanced Start: logged in the original on Windows)
 		// (in the WorldBuilder either key first brings the whole interface back, as the original's on Windows)
 		m_show = m_show == eHidden || m_show == INTERFACE_MINIMAP_ONLY ? INTERFACE_SHOW : eHidden;
 		m_dirty.set();
@@ -1419,7 +1444,7 @@ namespace oc4::host
 		m_interfaceMode = INTERFACEMODE_SELECTION;
 		m_dirty.set();
 		m_show = INTERFACE_SHOW;
-		m_worldBuilder = false;
+		m_worldBuilder = m_advancedStart = false;
 		m_debugForWorldBuilder = false; // (the next game's core starts out of debug mode)
 		m_showBeforeWorldBuilder = INTERFACE_SHOW;
 		m_cities.clear();

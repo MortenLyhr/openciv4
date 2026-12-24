@@ -6768,8 +6768,16 @@ float4 PSWater(WaterOut i) : SV_Target
 		// (the smoke and dust of the cities and improvements, before the units: a unit in an
 		// angry or sick city is not behind them, whatever way it is seen from)
 		m->renderer.drawParticlesNow();
-		if (borders)
+		// (bright over the fog of war: the original's recommended city place in Advanced Start, whose
+		// plots are all fogged, seen on Windows)
+		if (borders && !m->groundCircles.empty())
+		{
+			m->renderer.setFog(nullptr, m->S(), uint32_t(m->map.width), uint32_t(m->map.height), m->map.wrapX, m->map.wrapY);
 			m->drawGroundCircles(frustum);
+			m->renderer.drawBlendedNow();
+			m->renderer.setFog(options.fog ? m->plotTex.get() : nullptr, m->S(), uint32_t(m->map.width), uint32_t(m->map.height),
+				m->map.wrapX, m->map.wrapY);
+		}
 		m->drawYieldSymbols(frustum, options, true);
 		if (unitsDrawn)
 		{

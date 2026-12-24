@@ -1615,7 +1615,8 @@ namespace oc4::host
 
 		const TeamTypes active = game.getActiveTeam();
 		// (the WorldBuilder shows the map as it is, not as the active team knows it)
-		const bool everything = gDLL->GetWorldBuilderMode() || game.isDebugMode();
+		// (but Advanced Start's buying screen only what the player knows, seen in the original on Windows)
+		const bool everything = (gDLL->GetWorldBuilderMode() && !gDLL->getInterfaceIFace()->isInAdvancedStart()) || game.isDebugMode();
 		const CvCity* selectedCity = selection && gDLL->getInterfaceIFace()->isCityScreenUp() ? gDLL->getInterfaceIFace()->getHeadSelectedCity() : nullptr;
 		std::vector<bool> cityWorkable(size_t(s.width) * size_t(s.height), false);
 		// Under a city's screen the land that is not its own is darkened as land out of sight is
@@ -2201,6 +2202,9 @@ namespace oc4::host
 			int iter = 0;
 			if (const CvUnit* first = player(active).firstUnit(&iter)) // no city yet: the settlers
 				return { first->getX(), first->getY() };
+			// (Advanced Start: neither yet; its screen looks at the starting plot, CvWorldBuilderScreen.interfaceScreen)
+			if (const CvPlot* start = player(active).getStartingPlot(); start && player(active).getAdvancedStartPoints() >= 0)
+				return { start->getX(), start->getY() };
 		}
 		if (!m_snapshot.cities.empty()) // the active player has none: someone's
 			return { m_snapshot.cities.front().x, m_snapshot.cities.front().y };

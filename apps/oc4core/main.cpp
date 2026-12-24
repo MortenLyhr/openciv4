@@ -2229,14 +2229,15 @@ namespace
 					else if (ui.getCycleSelectionCounter() == 0 && !ui.getHeadSelectedUnit() && !ui.getHeadSelectedCity() && player.isTurnActive() &&
 						!ui.worldBuilder() && !ui.isDiploOrPopupWaiting() && !keptAttacker && !ui.isCityScreenUp())
 						game.updateSelectionList();
-					if (!ui.isDiploOrPopupWaiting())
+					// (no end of turn in Advanced Start: the original asks for none there, seen on Windows)
+					if (!ui.isDiploOrPopupWaiting() && !ui.isInAdvancedStart())
 						game.updateTestEndTurn();
 					// Ending idle turns (the option): the "press Enter" lasting, nothing up over the map.
 					const host::AutoEndTurnView idle{
 						.on = utility.autoEndTurn(),
 						.turnActive = player.isTurnActive(),
 						.endTurnMessage = ui.isEndTurnMessage(),
-						.blocked = ui.isDiploOrPopupWaiting() || ui.shownPopup() || ui.isCitySelection() || screens.menuUp() || game.isHotSeat() || game.isPbem(),
+						.blocked = ui.isInAdvancedStart() || ui.isDiploOrPopupWaiting() || ui.shownPopup() || ui.isCitySelection() || screens.menuUp() || game.isHotSeat() || game.isPbem(),
 						.turn = game.getGameTurn(),
 						.inputs = window.inputCount(),
 					};
@@ -2566,7 +2567,7 @@ namespace
 					changed = true;
 				}
 			}
-			window.setWorldBuilder(ui.worldBuilder());
+			window.setWorldBuilder(ui.worldBuilder() && !ui.isInAdvancedStart()); // (the fog stays in Advanced Start)
 			// (CvMainInterface.updateHelpStrings: none with INTERFACE_HIDE_ALL; none in the WorldBuilder either, seen in Wine)
 			window.setHelpHidden(ui.getShowInterface() == INTERFACE_HIDE_ALL || ui.getShowInterface() == INTERFACE_MINIMAP_ONLY);
 			window.setTalking(utility.diplomacy().active());
@@ -3036,7 +3037,8 @@ namespace
 			// live until it is done, and this frame's rest waits for it)
 			const int turn = game.getGameTurn();
 			// (a battle shown: the game goes on a battle slice at a time, as its animation)
-			if (player.isTurnActive() && !host::Entities::battleWait() && !ui.worldBuilder())
+			// (not in the WorldBuilder, but in Advanced Start: what is bought there is carried out by the game)
+			if (player.isTurnActive() && !host::Entities::battleWait() && (!ui.worldBuilder() || ui.isInAdvancedStart()))
 			{
 				worker.start([&session] {
 					session.update();
