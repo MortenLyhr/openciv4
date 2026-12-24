@@ -77,6 +77,7 @@ cbuffer Object : register(b1, UNIFORMS)
 	uint alphaFunc;
 	float alphaRef;
 	uint treesCut;      // a forest piece (its vertices' red: the tree, 1-based): trees 1..32 by bit not drawn
+	float4 fogPoint;    // xy: with flags bit 25, the point whose fog of war the whole draw takes
 };
 
 cbuffer Bones : register(b2, UNIFORMS)
@@ -360,7 +361,7 @@ float4 PSMain(PSIn i, bool front : SV_IsFrontFace) : SV_Target
 		c.rgb += leaderEnv.Sample(baseSampler, uvXform(baseUv, i.uv)).rgb;
 	if ((flags & 2) && !passes(alphaFunc, round(c.a * 255.0), alphaRef))
 		discard;
-	c.rgb *= fogAt(i.world.xy) * distanceFog(i.world);
+	c.rgb *= fogAt((flags & 33554432) ? fogPoint.xy : i.world.xy) * distanceFog(i.world);
 	if (flags & 1024)
 		c.a = 1; // (opaque on a picture on nothing: its texture's alpha is no coverage)
 	if (flags & 8192)
@@ -452,6 +453,7 @@ float4 PSOverlay(Out p) : SV_Target
 			uint32_t alphaFunc;
 			float alphaRef;
 			uint32_t treesCut;
+			XMFLOAT4 fogPoint;
 		};
 
 		struct OverlayConstants
@@ -884,7 +886,7 @@ float4 PSOverlay(Out p) : SV_Target
 		ci.rasterizer_state.enable_depth_clip = true;
 		ci.depth_stencil_state.enable_depth_test = key.zTest;
 		ci.depth_stencil_state.enable_depth_write = key.zWrite;
-		ci.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
+		ci.depth_stencil_state.compare_op = key.zAlways ? SDL_GPU_COMPAREOP_ALWAYS : SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
 		SDL_GPUColorTargetDescription target{};
 		target.format = colorFormat();
 		auto& b = target.blend_state;
@@ -916,6 +918,8 @@ float4 PSOverlay(Out p) : SV_Target
 		key.dst = int(toSdl(m.alphaBlend ? m.dstBlend : scene::Blend::InvSrcAlpha));
 		key.zTest = m.zTest;
 		key.zWrite = !particles && m.zWrite && (!blended(m) || m.alphaTest || m.blendWritesDepth);
+		if (!m.zTest && m.zWriteUntested && key.zWrite)
+			key.zTest = key.zAlways = true;
 		key.cull = particles ? int(scene::Cull::None) : int(m.cull);
 		return pipeline(key);
 	}
@@ -1395,6 +1399,11 @@ float4 PSOverlay(Out p) : SV_Target
 		oc.alphaFunc = static_cast<uint32_t>(m.alphaFunc);
 		oc.alphaRef = m.alphaRef;
 		oc.treesCut = m.treesCut;
+		if (m.fogAtPoint)
+		{
+			oc.flags |= 33554432u; // (bit 25)
+			oc.fogPoint = { m.fogPoint[0], m.fogPoint[1], 0, 0 };
+		}
 		SDL_PushGPUVertexUniformData(m_cmd, 1, &oc, sizeof(oc));
 		SDL_PushGPUFragmentUniformData(m_cmd, 1, &oc, sizeof(oc));
 		if (mesh.skinned)
@@ -1677,6 +1686,27 @@ float4 PSOverlay(Out p) : SV_Target
 		std::ranges::stable_sort(ground, std::greater<>(), &Deferred::distance);
 		for (const auto& d : ground)
 			drawMesh(*d.mesh, m_deferredMaterials[d.material], m_deferredWorlds[d.world], d.teamColor, d.onGround, d.unitLight);
+	}
+
+	void Renderer::drawBlendedNow()
+	{
+		std::ranges::stable_sort(m_deferred, std::greater<>(), &Deferred::distance);
+		for (const auto& d : m_deferred)
+			drawMesh(*d.mesh, m_deferredMaterials[d.material], m_deferredWorlds[d.world], d.teamColor, d.onGround, d.unitLight);
+		m_deferred.clear();
+	}
+
+	void Renderer::drawBlendedFrom(size_t mark)
+	{
+		if (mark >= m_deferred.size())
+			return;
+		std::ranges::stable_sort(m_deferred.begin() + std::ptrdiff_t(mark), m_deferred.end(), std::greater<>(), &Deferred::distance);
+		for (size_t i = mark; i < m_deferred.size(); ++i)
+		{
+			const Deferred& d = m_deferred[i];
+			drawMesh(*d.mesh, m_deferredMaterials[d.material], m_deferredWorlds[d.world], d.teamColor, d.onGround, d.unitLight);
+		}
+		m_deferred.resize(mark);
 	}
 
 	void Renderer::endFrame()

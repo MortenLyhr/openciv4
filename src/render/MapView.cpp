@@ -1149,9 +1149,13 @@ float4 PSWater(WaterOut i) : SV_Target
 				mat.baseClamp = scene::TexClamp::ClampClamp;
 				mat.lightingMode = 0;
 				mat.alphaBlend = true;
-				mat.zTest = true;
-				// (its depth where it shows: the pieces laid lower on the ground, rivers and roads,
-				// blended and drawn after it or before, cannot cover it; what stands on it can)
+				// Drawn where it is drawn, after what stands on the plot and before the units, testing
+				// no depth: the original draws it over a city's buildings (seen in Wine, the city
+				// screen of a riverside Roma) and a farm's crops, and the units standing on it cover it.
+				// (its depth where it shows: the blended pieces laid lower on the ground, rivers and
+				// roads, drawn after it cannot cover it)
+				mat.blendUnsorted = true;
+				mat.zTest = false;
 				mat.zWrite = true;
 				mat.alphaTest = true;
 				mat.alphaFunc = scene::Compare::Greater;
@@ -1164,6 +1168,10 @@ float4 PSWater(WaterOut i) : SV_Target
 			}
 			if (!circleGpu)
 				return;
+			// (the cities' and improvements' blended pieces first, which would otherwise come at
+			// the frame's end, over the circles: a city's paving hid its own plot's circle and the
+			// parts of its neighbours' circles it reaches into)
+			renderer.drawBlendedNow();
 			std::vector<scene::Material> material(1, circleModel.items[0].material);
 			const uint8_t visible[] = { 1 };
 			for (const auto& c : groundCircles)
@@ -4284,6 +4292,183 @@ float4 PSWater(WaterOut i) : SV_Target
 			}
 		}
 
+		// The plots' yield symbols as the original's (Art/Interface/Symbols/*.nif, from
+		// CIV4YieldInfos.xml's SymbolPaths): a quad facing the camera in the scene, its bottom on
+		// the ground. Seen in Wine: a unit standing in front of it hides it, but it stands whole
+		// over a hill's slope, a mine, a cottage and a city's houses. So it is drawn after the
+		// ground, the improvements and the cities, over them, and before the units, which then
+		// cover it. Its size: CvPlot::getSymbolSize (on the map 0.8, a worked plot's
+		// 1.2; on a city's screen, its plots' 1.2 and a worked one's 1.6) times 0.26 of a plot (seen
+		// in Wine at zooms 0.15 to 0.45: a coin 0.105 of a plot times that size); its opacity
+		// CvPlot::updateSymbolDisplay's. Each yield's stacks side by side, centred on the plot.
+		struct Symbol { std::unique_ptr<GpuModel> gpu; scene::Material material; };
+		std::unordered_map<std::string, Symbol> symbolGpu;
+		scene::Model symbolModel(const std::string& texture) const
+		{
+			scene::Model m;
+			m.nodes.push_back({ "Symbol" });
+			scene::DrawItem quad;
+			quad.node = 0;
+			// (x across, z up, facing -y; its bottom middle at its origin)
+			for (const auto [x, z, u, v] : { std::array{ -0.5f, 0.0f, 0.0f, 1.0f }, { 0.5f, 0.0f, 1.0f, 1.0f }, { 0.5f, 1.0f, 1.0f, 0.0f }, { -0.5f, 1.0f, 0.0f, 0.0f } })
+			{
+				scene::Vertex vertex{ { x, 0, z }, { 0, -1, 0 } };
+				vertex.uv = { u, v };
+				quad.vertices.push_back(vertex);
+			}
+			quad.indices = { 0, 1, 2, 0, 2, 3 };
+			quad.material.baseTexture = texture;
+			quad.material.baseClamp = scene::TexClamp::ClampClamp;
+			quad.material.lightingMode = 0;
+			quad.material.emissive = { 1, 1, 1 };
+			quad.material.alphaBlend = true;
+			// (over the ground, the improvements and the cities, drawn when it comes, between them
+			// and the units (see drawYieldSymbols); against the units by depth: a unit in front of a
+			// symbol hides it, a symbol in front of a unit covers it (seen in Wine: Roma's units,
+			// and the films of backlog #132, the bread on a selected settler's plot over the man).
+			// So no depth test, but its depth written where it is drawn: the units after it test
+			// against that.)
+			quad.material.zTest = false;
+			quad.material.zWrite = quad.material.zWriteUntested = true;
+			quad.material.alphaTest = true;
+			quad.material.alphaRef = 64;
+			quad.material.blendUnsorted = true;
+			quad.material.cull = scene::Cull::None;
+			m.items.push_back(std::move(quad));
+			return m;
+		}
+
+		// In two goes. Before the units (clearOnly): each symbol's shape pushed out to the far
+		// plane, its depth alone, so that nothing drawn before it (a hill, a mine, a city) hides
+		// the symbol later. After the units: the symbols, blended, depth tested and not written,
+		// as their NIFs say ("zMode10", NiAlphaProperty blend SrcAlpha/InvSrcAlpha): a unit in
+		// front hides a symbol, a unit behind shows through it. Seen in Wine
+		// (wine-settler/select-settler.png): the selected settler's legs through the bread.
+		void drawYieldSymbols(const Frustum& frustum, const MapView::Options& options, bool clearOnly)
+		{
+			// (only near the ground: none from 32 plots away, as the original's beyond zoom 0.5)
+			if (!options.yields || renderer.camera().distance > 32 * S())
+				return;
+			const Camera& camera = renderer.camera();
+			const Vec3 eye = camera.eye();
+			Vec3 toward{ eye.x - camera.target.x, eye.y - camera.target.y, 0 };
+			const float length = std::sqrt(toward.x * toward.x + toward.y * toward.y);
+			toward = length > 1e-3f ? toward * (1 / length) : Vec3{ 0, -1, 0 };
+			const Vec3 right{ -toward.y, toward.x, 0 }, up = camera.up(), facing = cross(up, right);
+			const int stackSize = std::max(map.maxYieldStack, 1);
+			std::vector<scene::Material> material(1);
+			// (the cities' and improvements' blended pieces first, which would otherwise come at
+			// the frame's end, over the symbols)
+			renderer.drawBlendedNow();
+			for (int y = 0; y < map.height; ++y)
+				for (int x = 0; x < map.width; ++x)
+				{
+					const PlotView& p = map.plots[size_t(x) + size_t(y) * size_t(map.width)];
+					if ((options.cityScreen && !p.cityWorkable) || (fog && !p.revealed))
+						continue;
+					// (CvPlot::updateSymbols: a symbol per MAX_YIELD_STACK of the largest yield; each
+					// holds every yield the plot has, up to a stack of it, in its own place)
+					int types = 0, maxYield = 0;
+					for (int k = 0; k < 3; ++k)
+						if (p.yields[k] > 0)
+							++types, maxYield = std::max(maxYield, int(p.yields[k]));
+					if (types == 0)
+						continue;
+					const int layers = (maxYield + stackSize - 1) / stackSize;
+					const float symbol = options.cityScreen ? (p.worked ? 1.6f : 1.2f) : (p.worked ? 1.2f : 0.8f);
+					const float alpha = options.cityScreen ? (p.worked ? 1.0f : 0.8f) : (p.worked ? 0.8f : 0.6f);
+					// (the yields 0.7 of a symbol apart, as #55 had it: in Wine 0.14 to 0.16 of a plot
+					// at size 0.8, a little more than CvPlot::getSymbolOffsetX's 28 units times the size)
+					const float size = 0.26f * S() * symbol, step = size * 0.7f;
+					Vec3 centre{ (float(x) + 0.5f) * S(), (float(y) + 0.5f) * S(), 0 };
+					centre.x += wrapOffset(centre.x);
+					if (!frustum.sphere(centre, S()))
+						continue;
+					// (the yields side by side, centred on the plot; each further symbol drawn over the
+					// one before, a little to the right and nearer the camera: seen in Wine, the slice
+					// of a sixth food in front of the five's loaf, low on it, the single hammer and
+					// coin in front of their piles; about 0.02 of a plot to the right at size 0.8)
+					for (int layer = 0; layer < layers; ++layer)
+						for (int k = 0, slot = 0; k < 3; ++k)
+						{
+							if (p.yields[k] <= 0)
+								continue;
+							const float along = step * (float(slot++) - float(types - 1) / 2) + float(layer) * 5 * symbol * S() / 180;
+							const int count = std::min(int(p.yields[k]) - layer * stackSize, stackSize);
+							if (count <= 0)
+								continue;
+							const auto& icons = map.yieldIcons[size_t(k)];
+							if (size_t(count) > icons.size() || icons[size_t(count - 1)].empty())
+								continue;
+							const std::string& texture = icons[size_t(count - 1)];
+							auto& sym = symbolGpu[texture];
+							if (!sym.gpu)
+							{
+								const scene::Model m = symbolModel(texture);
+								sym.material = m.items[0].material;
+								sym.gpu = renderer.upload(m, assets, AssetLocation{});
+							}
+							if (!sym.gpu)
+								continue;
+							// (CvPlot::getSymbolOffsetY: 40 of the original's units south of the plot's
+							// middle; the NIF's quad stands 1 unit over the ground, or over the water)
+							Vec3 at = centre + right * along + toward * (float(layer) * 12 * symbol * S() / 180) + Vec3{ 0, -40 * S() / 180, 0 };
+							at.z = std::max(ground(at.x, at.y), 0.012f * S()) + S() / 180;
+							// (in front of its own plot's units, behind the next plot's: half a plot
+							// nearer the eye along its line of sight, as much smaller, so it covers the
+							// same pixels. Seen in Wine: the bread on a selected settler's plot over the
+							// man, the films of backlog #132; a unit on the plot in front over a symbol.)
+							float scale = size;
+							const Vec3 d = eye - at;
+							if (const float dl = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z); dl > 1e-3f)
+							{
+								const float k = std::min(0.5f * S(), 0.5f * dl) / dl;
+								at = at + d * k;
+								scale = size * (1 - k);
+							}
+							Affine place;
+							place.translation = at;
+							for (int r = 0; r < 3; ++r)
+							{
+								place.rotation.m[size_t(r)][0] = (r == 0 ? right.x : r == 1 ? right.y : right.z) * scale;
+								place.rotation.m[size_t(r)][1] = r == 0 ? facing.x : r == 1 ? facing.y : facing.z;
+								place.rotation.m[size_t(r)][2] = (r == 0 ? up.x : r == 1 ? up.y : up.z) * scale;
+							}
+							material[0] = sym.material;
+							material[0].alpha = alpha;
+							// (the fog of war of its own plot, all over it: drawn south of the plot's
+							// middle and moved towards the eye, it lies over the plot in front, and a
+							// visible plot's symbols were dimmed by that plot's fog. A hill seen from
+							// two plots away is visible while the plot in front of it is not.)
+							material[0].fogAtPoint = true;
+							material[0].fogPoint[0] = centre.x;
+							material[0].fogPoint[1] = centre.y;
+							if (clearOnly)
+							{
+								// (the same pixels from the eye, 0.9 of the way to the far plane)
+								const Vec3 ray = place.translation - eye;
+								const float rl = std::sqrt(ray.x * ray.x + ray.y * ray.y + ray.z * ray.z);
+								const float push = rl > 1e-3f ? std::max(1.0f, 0.9f * (camera.distance * 20 + 1000) / rl) : 1.0f;
+								place.translation = eye + ray * push;
+								for (auto& row : place.rotation.m)
+									for (float& v : row)
+										v *= push;
+								material[0].alpha = 1;
+								material[0].srcBlend = scene::Blend::Zero;
+								material[0].dstBlend = scene::Blend::One;
+							}
+							else
+							{
+								material[0].zTest = true;
+								material[0].zWrite = material[0].zWriteUntested = false;
+							}
+							const Affine world[] = { place };
+							const uint8_t visible[] = { 1 };
+							renderer.draw(*sym.gpu, world, visible, material);
+						}
+				}
+		}
+
 		void drawFlags(const Frustum& frustum)
 		{
 			flagDraws.clear();
@@ -5302,6 +5487,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		}
 
 		// laid: -1 every instance, 1 only those laid on the terrain (Instance::laid), 0 the others.
+		int afloatPass = 0; // drawInstances: 1 only the figures afloat, 2 all but those, 0 all
 		void drawInstances(const std::vector<Instance>& list, const Frustum& frustum, bool needsSight = false, int laid = -1)
 		{
 			std::vector<Affine> world;
@@ -5313,6 +5499,14 @@ float4 PSWater(WaterOut i) : SV_Target
 					continue;
 				if (fogged(inst, needsSight))
 					continue;
+				// (afloat: a figure on a water plot, not in the air. Drawn before the sea's water,
+				// drawFrame)
+				if (afloatPass)
+				{
+					const bool afloat = inst.figure && inst.idleHeight == 0 && ground(inst.anchor.x, inst.anchor.y) < kWaterLevel;
+					if (afloat != (afloatPass == 1))
+						continue;
+				}
 				// (each figure of a walking stack a little behind the first: the original's figures
 				// run one by one; a Wine stack of 3 axemen took 1.7 s where a scout takes 1 s)
 				const Motion* motion = nullptr;
@@ -5729,25 +5923,49 @@ float4 PSWater(WaterOut i) : SV_Target
 		// The sea's water over what is under it: the rivers' water laid on the ground (a delta's,
 		// out at sea, seen through the sea's) and what stands in the water.
 		m->renderer.drawGroundBlended();
+		// The ships, before the water: it is blended over what lies under its surface (Water.fx:
+		// AlphaBlendEnable, SrcAlpha / InvSrcAlpha, f3WaterAlpha), so a submarine's hull and a
+		// ship's below its waterline show through the water, and its shadow on the sea floor
+		// faintly. Seen in Wine (testgames/shots/wine-allunits/ua-120-submarine.png,
+		// ua-121-attack-submarine.png, ua-116-destroyer.png): the submarines' hulls pale blue
+		// with the tower clear above, the destroyer's red bottom all but gone, the shadows soft.
+		// Drawn after the water they stood whole and bright on it.
+		const bool unitsDrawn = options.units && !options.cityScreen;
+		m->figureHits.clear();
+		m->flagDraws.clear();
+		if (unitsDrawn)
+		{
+			const size_t mark = m->renderer.blendedMark();
+			m->afloatPass = 1;
+			m->drawInstances(m->units, frustum, true);
+			m->afloatPass = 0;
+			m->renderer.drawBlendedFrom(mark);
+			m->renderer.setUnitLight(false);
+			m->renderer.setMechLight(false);
+		}
 		m->drawWater(frustum, options);
 		m->drawBorders(frustum, options, 2);
 		if (options.cities && (options.globeBuildings || !m->renderer.globe()))
 			m->drawInstances(m->cities, frustum);
 		m->drawGroundCircles(frustum);
-		m->figureHits.clear();
-		m->flagDraws.clear();
+		m->drawYieldSymbols(frustum, options, true);
 		if (options.units && !options.cityScreen)
 		{
 			m->drawPromotionGlows(frustum);
 			// (the selection rings under the units: the figures on them cover them)
 			m->ringsDrawn = m->drawRings();
+			m->afloatPass = 2;
 			m->drawInstances(m->units, frustum, true);
+			m->afloatPass = 0;
+			m->drawYieldSymbols(frustum, options, false);
 			if (options.flags && !options.battleZoom)
 				m->drawFlags(frustum);
 			if (options.flags && !options.battleZoom && options.healthBars && m->renderer.camera().distance > m->map.cameraMinDistance + 0.5f &&
 				m->renderer.camera().distance < 22 * m->S())
 				m->drawHealthBars(frustum);
 		}
+		else
+			m->drawYieldSymbols(frustum, options, false);
 		m->drawBursts(frustum);
 		// (the particles of what is no longer drawn: gone)
 		std::erase_if(m->effects, [&](const auto& e) { return e.second.drawn != m->effectFrame; });
