@@ -173,6 +173,7 @@ namespace oc4::host
 		// profile is read): Screens::frame keeps it so when one is switched.
 		std::optional<std::array<bool, 4>> g_profileToggles;
 		std::function<int(const std::string&, int, int)> g_textHeight; // how high it is, wrapped at a width
+		std::function<std::array<float, 4>(const std::string&)> g_tableRow; // a table style's row: least height, room above and below; its headers' height
 
 		// (before the window is up: its markup left out, a symbol about two letters wide)
 		int estimatedWidth(const std::wstring& text)
@@ -259,6 +260,20 @@ namespace oc4::host
 		});
 
 		// dirty bits, what shows
+		// The game core's help for a widget type and its data (the World Builder's palette: its
+		// items' help is a unit's, a building's, ..., though a click on them is the palette's).
+		host.def("widget_help", [](int type, int data1, int data2) {
+			CvWStringBuffer text;
+			CvWidgetDataStruct w{ data1, data2, false, static_cast<WidgetTypes>(type) };
+			CvDLLWidgetData::getInstance().parseHelp(text, w);
+			return std::wstring(text.getCString());
+		});
+		// A feature variety's button (CIV4ArtDefines_Feature's VarietyButton: the forest's leafy,
+		// evergreen and snowy ones), as the World Builder's palette shows them; "" for none.
+		host.def("feature_variety_button", [](int feature, int variety) {
+			const CvArtInfoFeature* art = feature >= 0 && feature < GC.getNumFeatureInfos() ? GC.getFeatureInfo(static_cast<FeatureTypes>(feature)).getArtInfo() : nullptr;
+			return art && variety >= 0 && variety < art->getNumVarieties() ? std::string(art->getVariety(variety).getVarietyButton().c_str()) : std::string();
+		});
 		host.def("ui_is_dirty", [&ui](int bit) { return ui.isDirty(static_cast<InterfaceDirtyBits>(bit)); });
 		host.def("ui_set_dirty", [&ui](int bit, bool value) { ui.setDirty(static_cast<InterfaceDirtyBits>(bit), value); });
 		host.def("ui_make_dirty", [&ui] { ui.makeInterfaceDirty(); });
@@ -305,9 +320,9 @@ namespace oc4::host
 		// CyEngine's marks on the map (the game core's coordinates): coloured plots, outlines,
 		// signs and landmarks
 		Engine& engine = utility.engine();
-		host.def("engine_mark", [&engine](int x, int y, float r, float g, float b, float a, int layer, bool border) {
-			engine.mark({ x, y, r, g, b, a, layer, border, true });
-		});
+		host.def("engine_mark", [&engine](int x, int y, float r, float g, float b, float a, int layer, bool border, int style) {
+			engine.mark({ x, y, r, g, b, a, layer, border, true, style });
+		}, py::arg("x"), py::arg("y"), py::arg("r"), py::arg("g"), py::arg("b"), py::arg("a"), py::arg("layer"), py::arg("border"), py::arg("style") = -1);
 		host.def("engine_effect", [&engine](int effect, float x, float y, float z, float rotation) { engine.TriggerEffect(effect, NiPoint3(x, y, z), rotation); });
 		// The interface clock's form (getClockText): the user's own short time, as the original
 		// takes Windows' (its "HH.mm" on a Danish Mac in Wine); an ICU/Windows pattern such as "h:mm a".
@@ -654,6 +669,12 @@ namespace oc4::host
 			return g_textHeight ? g_textHeight(gameMarkup(toWide(text).c_str()), width, font) : (int(toWide(text).size()) * 7 / std::max(1, width) + 1) * 16;
 		});
 
+		// a table style's row, as the theme has it: (least height, room above, room below its content, its headers' height)
+		host.def("ui_table_row", [](const std::string& style) {
+			const std::array<float, 4> r = g_tableRow ? g_tableRow(style) : std::array<float, 4>{ 24, 2, 2, 22 };
+			return py::make_tuple(r[0], r[1], r[2], r[3]);
+		});
+
 		// the plot list (the main interface's row size for the DLL's clicks on it)
 		host.def("ui_plot_list_offset", [&ui] { return ui.getPlotListOffset(); });
 		host.def("ui_plot_list_column", [&ui] { return ui.getPlotListColumn(); });
@@ -829,6 +850,7 @@ if _walls:
 
 	void Screens::setTextWidth(std::function<int(const std::string&, int)> width) { g_textWidth = std::move(width); }
 	void Screens::setTextHeight(std::function<int(const std::string&, int, int)> height) { g_textHeight = std::move(height); }
+	void Screens::setTableRow(std::function<std::array<float, 4>(const std::string&)> row) { g_tableRow = std::move(row); }
 
 	bool Screens::start(int width, int height)
 	{
@@ -837,6 +859,7 @@ if _walls:
 			py::module_ screens = py::module_::import("oc4screens");
 			screens.attr("setResolution")(width, height);
 			m_mainId = py::module_::import("CvScreenEnums").attr("MAIN_INTERFACE").cast<int>();
+			m_techChooserId = py::module_::import("CvScreenEnums").attr("TECH_CHOOSER").cast<int>();
 			py::module_::import("CvScreensInterface").attr("showMainInterface")();
 			m_utility.gameInterface().makeInterfaceDirty();
 			m_utility.gameInterface().techSplash = true;
@@ -1172,9 +1195,28 @@ if _walls:
 			// plays its turns so, the military advisor's flashing plots end so).
 			const float dt = m_lastUpdate.time_since_epoch().count() ? std::min(std::chrono::duration<float>(now - m_lastUpdate).count(), 0.25f) : 0.0f;
 			m_lastUpdate = now;
+			bool techChooser = false;
 			for (py::handle id : screens.attr("shownScreens")().cast<py::list>())
 				if (const int screen = id.cast<int>(); screen != kDiplomacyScreen)
+				{
 					entry.attr("update")(py::make_tuple(screen, dt));
+					techChooser = techChooser || screen == m_techChooserId;
+				}
+			// The tech advisor told when the research changes, as the original engine does
+			// (CvScreensInterface.forceScreenUpdate: "forced from net message"): a tech clicked,
+			// queued with Shift, learnt, the turns left. Its techs then take their colours and
+			// numbers again (CvTechChooser.updateTechRecords).
+			// (read through the scripts' CyPlayer and CyTeam, oc4screens.researchState: the core's
+			// own functions are not all exported to the engine on Windows)
+			const std::string research = techChooser ? screens.attr("researchState")().cast<std::string>() : std::string();
+			if (research.empty())
+				m_research.clear();
+			else if (research != m_research)
+			{
+				// (redrawn when it comes up: the original's shows the turns left at once)
+				entry.attr(m_research.empty() ? "forceScreenRedraw" : "forceScreenUpdate")(py::make_tuple(m_techChooserId));
+				m_research = research;
+			}
 			if (ui.anyDirty())
 				entry.attr("forceScreenRedraw")(py::make_tuple(m_mainId));
 			// Diplomacy: the next talk waiting, when nothing is up (the game's script says what the
@@ -1268,10 +1310,25 @@ if _walls:
 			m_hovered = hovered;
 			const std::string text = hovered >= 0 && size_t(hovered) < m_items.size() ? help(m_items[size_t(hovered)]) : std::string();
 			float x = 7, y = float(height) - 172, w = 300;
-			bool right = true, down = false, framed = false, floating = false;
+			bool right = true, down = false, framed = false, fit = false, floating = false;
 			try
 			{
-				if (py::object area = py::module_::import("oc4screens").attr("helpArea")(); !area.is_none())
+				// (a tooltip at the widget where the original shows one: the World Builder's)
+				const auto [mx, my] = window.mousePosition();
+				const Item* it = hovered >= 0 && size_t(hovered) < m_items.size() ? &m_items[size_t(hovered)] : nullptr;
+				if (py::object tip = it && !text.empty() ? py::module_::import("oc4screens").attr("tooltipPlace")(it->screen, it->name, it->x0, it->y0, it->x1, it->y1, mx, my, width)
+						: py::none(); !tip.is_none())
+				{
+					auto t = tip.cast<py::tuple>();
+					x = t[0].cast<float>();
+					y = t[1].cast<float>();
+					w = t[2].cast<float>();
+					right = t[3].cast<bool>();
+					down = t[4].cast<bool>();
+					// (in the theme's tooltip, as Wine's: the map under it at 15 %)
+					fit = framed = true;
+				}
+				else if (py::object area = py::module_::import("oc4screens").attr("helpArea")(); !area.is_none())
 				{
 					auto t = area.cast<py::tuple>();
 					x = t[0].cast<float>();
@@ -1290,7 +1347,7 @@ if _walls:
 			{
 				printPythonError(e);
 			}
-			window.setUiHelp(text, x, y, w, right, down, framed, floating);
+			window.setUiHelp(text, x, y, w, right, down, framed, fit, floating);
 		}
 	}
 
@@ -1301,12 +1358,17 @@ if _walls:
 			CvWStringBuffer text;
 			CvWidgetDataStruct w{ item.data1, item.data2, item.option, static_cast<WidgetTypes>(item.widget) };
 			CvDLLWidgetData::getInstance().parseHelp(text, w);
-			g_help = text.getCString();
-			return gameMarkup(text.getCString());
+			if (!text.isEmpty())
+			{
+				g_help = text.getCString();
+				return gameMarkup(text.getCString());
+			}
+			// (a widget type the game core has no help for, as the World Builder's buttons: the
+			// script's own help text, else oc4screens.hostWidgetHelp's)
 		}
 		try
 		{
-			const std::wstring text = toWide(py::module_::import("oc4screens").attr("widgetText")(item.screen, item.name));
+			const std::wstring text = toWide(py::module_::import("oc4screens").attr("widgetText")(item.screen, item.name, item.widget != WIDGET_GENERAL ? item.widget : -1, item.data1, item.data2, item.option));
 			g_help = text;
 			return gameMarkup(text.c_str());
 		}
@@ -1325,7 +1387,7 @@ if _walls:
 			{ "bar", Kind::Bar }, { "line", Kind::Line }, { "header", Kind::Header }, { "cell", Kind::Cell }, { "dropdown", Kind::Dropdown },
 			{ "endturn", Kind::EndTurnText }, { "endbutton", Kind::EndTurnButton }, { "minimap", Kind::Minimap }, { "graphic", Kind::Graphic },
 			{ "separator", Kind::Separator }, { "edit", Kind::Edit }, { "slider", Kind::Slider }, { "option", Kind::Cell }, { "flag", Kind::Flag }, { "scrollbar", Kind::Scrollbar },
-			{ "leaderhead", Kind::Leaderhead }, { "model", Kind::Model }, { "movie", Kind::Movie } };
+			{ "leaderhead", Kind::Leaderhead }, { "model", Kind::Model }, { "movie", Kind::Movie }, { "row", Kind::Row } };
 		std::vector<render::MapWindow::UiItem> items;
 		m_items.clear();
 		if (const char* dump = std::getenv("OC4_UI_DUMP"))
@@ -1377,6 +1439,7 @@ if _walls:
 			info.data1 = t[18].cast<int>();
 			info.data2 = t[19].cast<int>();
 			info.option = t[20].cast<bool>();
+			info.x0 = item.x0, info.y0 = item.y0, info.x1 = item.x1, info.y1 = item.y1;
 			info.checkbox = item.kind == Kind::CheckBox;
 			if (item.kind == Kind::Movie)
 				info.movie = item.texture;
@@ -1463,6 +1526,7 @@ if _walls:
 		if (!m_active)
 			return;
 		m_mouse = window.mousePosition();
+		moveOnOff(window);
 		// A movie at its end: its screen hears NOTIFY_MOVIE_DONE.
 		constexpr int kMovieDone = 12; // NotifyCode in oc4engine.py
 		// Keys typed into an edit box, and whether one takes them.
@@ -1505,6 +1569,19 @@ if _walls:
 					printPythonError(e);
 				}
 			}
+			else if (size_t(click.item) < m_items.size() && (click.barTo >= 0 || click.barStep != 0))
+			{
+				// A scroll bar held: what it scrolls follows its grip, or steps a line or a page.
+				const Item& it = m_items[size_t(click.item)];
+				try
+				{
+					py::module_::import("oc4screens").attr("scrollBar")(it.screen, it.name, it.part, click.barTo, click.barStep);
+				}
+				catch (py::error_already_set& e)
+				{
+					printPythonError(e);
+				}
+			}
 			else if (size_t(click.item) < m_items.size())
 			{
 				if (click.x >= 0)
@@ -1513,6 +1590,38 @@ if _walls:
 					std::printf("  mouse on %d/%s/%d\n", m_items[size_t(click.item)].screen, m_items[size_t(click.item)].name.c_str(), m_items[size_t(click.item)].part);
 				this->click(m_items[size_t(click.item)], click.right, click.shift, click.ctrl, click.alt);
 			}
+	}
+
+	void Screens::moveOnOff(render::MapWindow& window)
+	{
+		// The mouse onto a widget and off it: its script hears NOTIFY_CURSOR_MOVE_ON and _OFF, as
+		// the original's widgets tell it (the civics screen shows the civic under the mouse in its
+		// column's help, the religion screen and BUG's unit list theirs). The widget is known by
+		// its screen, name and part: a script that redraws on it (new widgets, the same name) hears
+		// it once. Only the game's screens (not the host's menu, options, turn log or talks).
+		constexpr int kMoveOn = 4, kMoveOff = 5;
+		const int hovered = m_menu ? -1 : window.uiHovered();
+		std::optional<Item> now;
+		if (hovered >= 0 && size_t(hovered) < m_items.size())
+		{
+			const Item& it = m_items[size_t(hovered)];
+			if (it.screen != kDiplomacyScreen && it.screen != kOptionsScreen && it.screen != kTurnLogScreen && !it.name.empty() &&
+				!it.name.starts_with("OC4") && it.kind != "option" && it.kind != "header" && it.kind != "scrollbar")
+				now = it;
+		}
+		const auto same = [](const Item& a, const Item& b) { return a.screen == b.screen && a.name == b.name && a.part == b.part; };
+		if (now ? m_movedOn && same(*m_movedOn, *now) : !m_movedOn)
+			return;
+		const std::optional<Item> before = std::exchange(m_movedOn, now);
+		// (getMouseX is the mouse's x in pixels then, as in the original, not a table's column: BUG's
+		// religion and domestic advisors zoom to a row's city when it is 0, whatever the notify)
+		const int mouseX = window.mousePosition().first;
+		if (before)
+			// (to the widget as it is now, if it is still there)
+			if (const auto it = std::ranges::find_if(m_items, [&](const Item& i) { return same(i, *before); }); it != m_items.end())
+				scriptInput(Item(*it), kMoveOff, it->part < 0 ? 0 : (it->part & 0xFFFF), mouseX, false, false, false, false);
+		if (now)
+			scriptInput(*now, kMoveOn, now->part < 0 ? 0 : (now->part & 0xFFFF), mouseX, false, false, false, false);
 	}
 
 	bool Screens::click(const std::string& name, int part, bool shift, bool ctrl, bool alt)
@@ -1720,6 +1829,23 @@ if _walls:
 		}
 		m_utility.setModifierKeys(false, false, false);
 		return taken;
+	}
+
+	void Screens::mouseOverPlot()
+	{
+		if (!m_active || m_menu)
+			return;
+		try
+		{
+			py::module_ entry = py::module_::import("CvScreensInterface");
+			for (py::handle id : py::module_::import("oc4screens").attr("shownScreens")().cast<py::list>())
+				if (const int screen = id.cast<int>(); screen != kDiplomacyScreen)
+					entry.attr("mouseOverPlot")(py::make_tuple(screen));
+		}
+		catch (py::error_already_set& e)
+		{
+			printPythonError(e);
+		}
 	}
 
 	bool Screens::diploKey(unsigned key)

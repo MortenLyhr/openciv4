@@ -224,7 +224,8 @@ namespace oc4::render
 			enum class Kind : uint8_t
 			{
 				Panel, Image, ImageButton, Button, CheckBox, Label, Text, Multiline, Bar, Line, Header, Cell, Dropdown, EndTurnText,
-				EndTurnButton, Minimap, Graphic, Separator, Edit, Slider, Flag, Scrollbar, Leaderhead, Model, Movie
+				EndTurnButton, Minimap, Graphic, Separator, Edit, Slider, Flag, Scrollbar, Leaderhead, Model, Movie,
+				Row // a table's or list box's row, under its cells (flags 1: an Alt_ one; state: selected; flags 2: the table's background)
 			};
 			Kind kind = Kind::Panel;
 			float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
@@ -332,6 +333,7 @@ namespace oc4::render
 				bool border = false;
 				bool fill = false; // the whole plot coloured (a globe layer's)
 				bool hatched = false; // (borders) as the original's AreaBorder texture: rounded, a glow inside, hatched
+				int style = -1; // (coloured plots) the original's PlotStyles: 23 a dot in four corners (BUG's dot map); else a circle
 			};
 			struct Sign
 			{
@@ -371,6 +373,11 @@ namespace oc4::render
 			int item = -1; // -1: on the screens but on none of their widgets
 			bool right = false, shift = false, ctrl = false, alt = false;
 			int x = -1, y = -1; // where the mouse was (a slider's: where it is set to)
+			// A scroll bar held: its grip dragged to barTo (how far along what it scrolls, as a part
+			// of all that it holds; -1 not dragged), or a step of a line (barStep +-1, its arrows) or
+			// a page (+-2, its shaft).
+			float barTo = -1;
+			int barStep = 0;
 		};
 		std::vector<UiClick> takeUiClicks();
 		// A folder chosen by the player in the system's folder dialog (from `start`), once
@@ -384,6 +391,9 @@ namespace oc4::render
 		// How high a text with the screens' markup is when it wraps at a width, in a widget's
 		// font (FontTypes), as the screens draw their multi-line texts.
 		int textHeight(const std::string& markup, int width, int font) const;
+		// A table style's row (the theme's): its least height, and the room above and below a
+		// cell's content.
+		std::array<float, 4> tableRow(const std::string& style) const;
 		// The interactive item under the mouse, -1 none.
 		int uiHovered() const;
 		// As if the mouse rested on that item (a scripted game's look at its help).
@@ -393,7 +403,8 @@ namespace oc4::render
 		// Where the mouse is, in window pixels ((-1, -1) before it came in).
 		std::pair<int, int> mousePosition() const;
 		// The help for what is under the mouse, in the screens' help area.
-		void setUiHelp(const std::string& text, float x, float y, float width, bool expandRight, bool expandDown, bool framed = false, bool floating = false);
+		// fit: a tooltip as wide as its text (up to width), not the help area's width.
+		void setUiHelp(const std::string& text, float x, float y, float width, bool expandRight, bool expandDown, bool framed = false, bool fit = false, bool floating = false);
 
 		// The text shown when the mouse rests on a plot (lines; the game's plot help).
 		void setPlotHelp(std::function<std::string(int x, int y)> help);

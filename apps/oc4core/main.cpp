@@ -77,6 +77,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "CvArtFileMgr.h"
+#include "CvEventReporter.h"
 #include "CvGameAI.h"
 #include "CvPopupInfo.h"
 #include "CvGameTextMgr.h"
@@ -112,6 +113,7 @@ extern char** environ;
 #include <optional>
 #include <random>
 #include <set>
+#include <tuple>
 #include <unordered_map>
 #include <string>
 
@@ -725,6 +727,7 @@ namespace
 		};
 		host::Screens::setTextWidth([&window](const std::string& markup, int font) { return window.textWidth(markup, font); });
 		host::Screens::setTextHeight([&window](const std::string& markup, int width, int font) { return window.textHeight(markup, width, font); });
+		host::Screens::setTableRow([&window](const std::string& style) { return window.tableRow(style); });
 		window.setUiWheel([&screens](int x, int y, int delta) { return screens.wheel(x, y, delta); });
 		struct ForgetWheel
 		{
@@ -784,6 +787,9 @@ namespace
 		std::vector<int> actionIds; // the action of each button the window shows
 		std::optional<std::pair<int, int>> pathShown; // where the way the window shows leads
 		std::optional<std::vector<IDInfo>> selectedBeforeClick; // (the units selected before the last left click on the map)
+		bool heldSeen[2] = {};       // (the mouse buttons a frame saw held, for the scripts' isLeftMouseDown, ...)
+		std::tuple<int, int, int> highlighted{ -2, -2, -2 }; // (the plot the interface mode outlines, and the mode)
+		bool pickPress = false;      // (a press begun while a script picks a plot, still held)
 		std::pair<const void*, int> pathFrom{};        // (the unit it starts from and its plot: the gamepad's plot cursor shows it all the while)
 		std::tuple<const void*, const void*, int, int> coloredFor{}; // what was selected when the plots were last coloured
 		uint64_t marksShown = ~0ull; // the marks the window has
@@ -1423,6 +1429,64 @@ namespace
 			// The WorldBuilder: the mouse over the map is its screen's (where it is, its buttons held,
 			// its clicks: CvScreensInterface's mouseOverPlot, leftMouseDown, rightMouseDown), and the
 			// plot its brush is on outlined (WorldBuilderGetHighlightPlot); the game's clicks wait.
+			// Out of it, the mouse over the map as the original engine keeps it for the scripts
+			// (CyInterface's getMouseOverPlot, isLeftMouseDown, isRightMouseDown; BUG's dot map editor
+			// reads them every frame and draws its city where the mouse is): the plot under it, the
+			// screens over the map told when it moves to another, and its buttons held. A click
+			// whose press no frame saw (a scripted one, or one quicker than a frame) is held for this
+			// frame, so that it is seen once.
+			if (!ui.worldBuilder() && !opt.ownInterface)
+			{
+				const auto [hx, hy] = window.hoveredPlot();
+				ui.mouseOverMap = hx >= 0 && window.uiHovered() < 0;
+				int px = ui.mouseOverMap ? hx : ui.mouseX, py = ui.mouseOverMap ? hy : ui.mouseY;
+				bool clicked[2] = {};
+				for (const auto& click : clicks)
+					if (!click.clear && !click.either)
+					{
+						clicked[click.right ? 1 : 0] = true;
+						px = click.x, py = click.y;
+					}
+				if (px != ui.mouseX || py != ui.mouseY)
+				{
+					ui.mouseX = px, ui.mouseY = py;
+					if (px >= 0)
+						screens.mouseOverPlot();
+				}
+				bool down[2];
+				for (int b = 0; b < 2; ++b)
+				{
+					const bool held = render::mouseHeld(b == 0);
+					down[b] = (ui.mouseOverMap && held) || (clicked[b] && !heldSeen[b]);
+					heldSeen[b] = held || (heldSeen[b] && !clicked[b]);
+				}
+				ui.mouseLeft = down[0], ui.mouseRight = down[1];
+			}
+			// An interface mode that outlines the plot under the mouse (its InterfaceModeInfo's
+			// bHighlightPlot: Python's pick plot, ping, sign, the air missions), in the game core's
+			// colour for it (CvGame::getNewHighlightPlot, getPlotHighlightColor: green; dark grey where
+			// the units can't go; none where it isn't known or the script can't pick it), as the
+			// WorldBuilder's brush (Wine: BUG's dot map editor, a green plot under the mouse).
+			// Asked again only when the mode or the plot changes (pick plot asks the scripts).
+			if (ui.worldBuilder())
+				highlighted = { -2, -2, -2 }; // (the WorldBuilder's brush is drawn in that layer meanwhile)
+			else
+			{
+				const InterfaceModeTypes mode = ui.getInterfaceMode();
+				CvPlot* h = ui.mouseOverMap && !opt.ownInterface && mode != NO_INTERFACEMODE && mode != INTERFACEMODE_SELECTION
+					? game.getNewHighlightPlot() : nullptr;
+				if (const std::tuple<int, int, int> now{ h ? h->getX() : -1, h ? h->getY() : -1, int(mode) }; now != highlighted)
+				{
+					highlighted = now;
+					utility.engine().clear(AREA_BORDER_LAYER_HIGHLIGHT_PLOT, true);
+					if (const ColorTypes color = h ? game.getPlotHighlightColor(h) : NO_COLOR; color != NO_COLOR)
+					{
+						const NiColorA c = GC.getColorInfo(color).getColor();
+						utility.engine().mark({ h->getX(), h->getY(), c.r, c.g, c.b, 0.9f, AREA_BORDER_LAYER_HIGHLIGHT_PLOT, true, false });
+					}
+					changed = true;
+				}
+			}
 			window.setWorldBuilder(ui.worldBuilder());
 			if (ui.worldBuilder())
 			{
@@ -1512,7 +1576,27 @@ namespace
 					click.right = ui.getInterfaceMode() == INTERFACEMODE_SELECTION && head && !own;
 				}
 				// The interface mode wants a plot: its mission there (a right click leaves it).
-				if (const InterfaceModeTypes mode = ui.getInterfaceMode(); mode != INTERFACEMODE_SELECTION)
+				// Python's pick plot is the scripts': a left click on a plot they can pick (the game
+				// core's highlight colour for it: revealed, CvGameInterface.canPickPlot) ends the mode
+				// and gives them the plot (CvEventReporter::plotPicked, their onPlotPicked), as the
+				// shipped mods' scripts expect (Gods of Old's prophets set the mode and never end it);
+				// the selected units get no order. BUG's dot map editor reads the mouse itself (a city
+				// placed with the left button, taken away with the right) and sets the mode again
+				// after each click, later in the frame (its screen's update), so it stays on there, as
+				// in the original under Wine.
+				if (const InterfaceModeTypes mode = ui.getInterfaceMode(); mode == INTERFACEMODE_PYTHON_PICK_PLOT)
+				{
+					const bool pick = !click.right && game.getPlotHighlightColor(plot) != NO_COLOR;
+					if (log)
+						std::printf("  %s at %d,%d: %s\n", GC.getInterfaceModeInfo(mode).getType(), plot->getX(), plot->getY(),
+							click.right ? "cancelled" : pick ? "picked" : "not to be picked");
+					if (click.right || pick)
+						ui.setInterfaceMode(INTERFACEMODE_SELECTION);
+					if (pick)
+						CvEventReporter::getInstance().plotPicked(plot);
+					continue;
+				}
+				else if (mode != INTERFACEMODE_SELECTION)
 				{
 					CvSelectionGroup* group = ui.getSelectionList();
 					if (log)
@@ -1623,7 +1707,17 @@ namespace
 			const InterfaceModeTypes pathMode = ui.getInterfaceMode();
 			window.setGoingTo(playing && pathMode > NO_INTERFACEMODE && pathMode < NUM_INTERFACEMODE_TYPES && GC.getInterfaceModeInfo(pathMode).getGotoPlot() &&
 				pathHead && pathHead->getOwner() == me);
-			if (const auto target = playing ? window.pathTarget() : std::nullopt; target != pathShown || (target && from != pathFrom))
+			// None while a script picks a plot (BUG's dot map editor, whose right button takes a city
+			// away): there the original shows no way to it, neither with the button held nor for a
+			// press begun in that mode and still held after the mode ends.
+			std::optional<std::pair<int, int>> pointed = playing ? window.pathTarget() : std::nullopt;
+			if (!pointed)
+				pickPress = false;
+			else if (ui.getInterfaceMode() == INTERFACEMODE_PYTHON_PICK_PLOT)
+				pickPress = true;
+			if (pickPress)
+				pointed.reset();
+			if (const auto target = pointed; target != pathShown || (target && from != pathFrom))
 			{
 				pathShown = target;
 				pathFrom = from;
@@ -1726,11 +1820,12 @@ namespace
 				for (const auto& m : marks)
 				{
 					const auto [x, y] = m.core ? host::windowPlot({ m.x, m.y }) : std::pair{ m.x, m.y };
-					// (the WorldBuilder's plot and brush, a settler's founding border and a settler's view of the
-					// cities' plots (Show City Radius), in the original's area border style)
+					// (the WorldBuilder's plot and brush, a settler's founding border, a settler's view of the
+					// cities' plots (Show City Radius), and the layers past the game's own that scripts draw
+					// (BUG's dot map's cities), in the original's area border style)
 					const bool hatched = m.border && (m.layer == AREA_BORDER_LAYER_HIGHLIGHT_PLOT || m.layer == AREA_BORDER_LAYER_WORLD_BUILDER ||
-						m.layer == AREA_BORDER_LAYER_FOUNDING_BORDER || m.layer == AREA_BORDER_LAYER_CITY_RADIUS);
-					shownMarks.marks.push_back({ x, y, m.layer, { m.r, m.g, m.b }, m.a, m.border, false, hatched });
+						m.layer == AREA_BORDER_LAYER_FOUNDING_BORDER || m.layer == AREA_BORDER_LAYER_CITY_RADIUS || m.layer >= NUM_AREA_BORDER_LAYERS);
+					shownMarks.marks.push_back({ x, y, m.layer, { m.r, m.g, m.b }, m.a, m.border, false, hatched, m.style });
 				}
 				for (const auto& s : signs)
 				{
@@ -2048,6 +2143,7 @@ namespace
 		host::Screens screens(utility);
 		host::Screens::setTextWidth([&window](const std::string& markup, int font) { return window.textWidth(markup, font); });
 		host::Screens::setTextHeight([&window](const std::string& markup, int width, int font) { return window.textHeight(markup, width, font); });
+		host::Screens::setTableRow([&window](const std::string& style) { return window.tableRow(style); });
 		window.setUiWheel([&screens](int x, int y, int delta) { return screens.wheel(x, y, delta); });
 		std::vector<std::pair<fs::path, std::string>> saveFolders;
 		if (const fs::path documents = documentsFolder(); !documents.empty())

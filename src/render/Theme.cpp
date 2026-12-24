@@ -262,6 +262,10 @@ namespace oc4::render
 				{ "BUTTON_STYLE_CITY_B03BC", "Button_CityBtn10_Style" }, { "BUTTON_STYLE_CITY_B03BR", "Button_CityBtn11_Style" },
 				{ "BUTTON_STYLE_CITY_PLUS", "Button_Plus_Style" }, { "BUTTON_STYLE_CITY_MINUS", "Button_Minus_Style" },
 				{ "BUTTON_STYLE_ARROW_LEFT", "Button_CityArrowL_Style" }, { "BUTTON_STYLE_ARROW_RIGHT", "Button_CityArrowR_Style" },
+				// (TableStyles, by their names: Civ4Theme_Custom.thm's custom tables)
+				{ "TABLE_STYLE_STANDARD", "GFC_Control_StandardTable_Style" }, { "TABLE_STYLE_EMPTY", "Table_Empty_Style" },
+				{ "TABLE_STYLE_ALTEMPTY", "Table_AltEmpty_Style" }, { "TABLE_STYLE_CITY", "Table_City_Style" },
+				{ "TABLE_STYLE_EMPTYSELECTINACTIVE", "Table_EmptySelectInactive_Style" }, { "TABLE_STYLE_ALTDEFAULT", "Table_AltStandard_Style" },
 			};
 			return m;
 		}
@@ -287,6 +291,7 @@ namespace oc4::render
 		std::map<std::string, std::unique_ptr<Panel>, std::less<>> panels;   // (null: the theme has none)
 		std::map<std::string, std::unique_ptr<Button>, std::less<>> buttons;
 		std::map<std::string, std::unique_ptr<Progress>, std::less<>> progresses;
+		std::map<std::string, std::unique_ptr<Table>, std::less<>> tables;
 		std::vector<std::string> problems;
 		std::set<std::string> told;
 		bool loaded = false;
@@ -725,7 +730,17 @@ namespace oc4::render
 			if (const Value* f = has("FactorColor"))
 				if (const Value* combine = resolve(s, has("FactorCombine"));
 					combine && combine->kind == Value::Kind::Call && !combine->args.empty() && combine->args[0].text == "Modulate")
+				{
 					tinted = colour(s, f, tint, tintAlpha);
+					l.panelColour = tinted && f->kind == Value::Kind::Name && f->text == "GFC_Control_Panel_Color_Inner";
+					l.tintAlpha = tintAlpha;
+				}
+			// (FactorCombine's second part is the alpha's: "Source" keeps the image's own, the colour
+			// tints only; PANEL_STYLE_MAIN's, opaque as in the original, so the military advisor's
+			// SIT-REP panel hides what is under it)
+			if (const Value* combine = resolve(s, has("FactorCombine"));
+				tinted && combine && combine->args.size() > 1 && combine->args[1].text == "Source")
+				tintAlpha = l.tintAlpha = 1;
 			if (const Value* v = has("Image"))
 				l.image = bitmap(s, v, tinted ? &tint : nullptr, tintAlpha);
 			if (const Value* v = has("Center"))
@@ -961,6 +976,52 @@ namespace oc4::render
 		return (m->progresses[key] = std::move(p)).get();
 	}
 
+	const Theme::Table* Theme::table(std::string_view style)
+	{
+		if (const auto it = m->tables.find(style); it != m->tables.end())
+			return it->second.get();
+		std::unique_ptr<Table> t;
+		const Style* s = m->loaded ? m->styleFor(style) : nullptr;
+		if (!s && m->loaded)
+			s = m->findStyle("GFC_Control_StandardTable_Style");
+		if (s)
+		{
+			// (Civ4Theme_Table.thm: the standard table's rows are blank, every other one
+			// selection.tga in AltCell, a selected one in Select; Table_StandardCiv_Style adds the
+			// Rollover gold; GFC_Control_Size_ListItem, 24, is the cell's height)
+			t = std::make_unique<Table>();
+			static const char* const kRow[] = { "Default", "Rollover", "Select", "SelectRollover" };
+			for (size_t alt = 0; alt < 2; ++alt)
+				for (size_t i = 0; i < Table::RowCount; ++i)
+					t->row[alt][i] = m->skin(s, m->property(s, std::string("GFC_CtrlTheme_Bitmap_Control_Table_Skin_Row_") + (alt ? "Alt_" : "") + kRow[i]));
+			if (const Value* v = m->resolve(s, m->property(s, "GFC_Control_Table_Size_CellHeight")); v && v->kind == Value::Kind::Number && v->number > 0)
+				t->cellHeight = float(v->number);
+			if (const Value* v = m->resolve(s, m->property(s, "GFC_Control_Table_Size_Header"));
+				v && v->kind == Value::Kind::Call && v->args.size() >= 2 && v->args[1].kind == Value::Kind::Number && v->args[1].number > 0)
+				t->headerHeight = float(v->args[1].number);
+			if (const Value* h = m->resolve(s, m->property(s, "GFC_Control_Table_StyleId_HHeader"));
+				h && h->kind == Value::Kind::Call && h->text == "GPropertyId" && !h->args.empty())
+				if (const Style* hs = m->findStyle(h->args[0].text))
+				{
+					if (const Value* b = m->resolve(hs, m->property(hs, "GFC_Control_Header_StyleId_HButton"));
+						b && b->kind == Value::Kind::Call && b->text == "GPropertyId" && !b->args.empty())
+						t->header = button(b->args[0].text);
+					static const char* const kSort[] = { "GFC_Control_Header_StyleId_HSortAscendButton", "GFC_Control_Header_StyleId_HSortDescendButton" };
+					for (size_t d = 0; d < 2; ++d)
+						if (const Value* b = m->resolve(hs, m->property(hs, kSort[d]));
+							b && b->kind == Value::Kind::Call && b->text == "GPropertyId" && !b->args.empty())
+							if (const Button* arrow = button(b->args[0].text))
+								t->sortArrow[d] = arrow->image[size_t(State::Default)];
+				}
+			m->margins(s, m->property(s, "GFC_Control_Table_Size_CellContentMargin"), t->content);
+			// (the standard table's: table_innerTB.tga in the theme's BG; a GFlags(...) NoInnerFill none)
+			const Value* noFill = m->resolve(s, m->property(s, "GFC_Control_Table_Flag_NoInnerFill"));
+			if (!noFill || noFill->kind != Value::Kind::Call)
+				t->inner = m->skin(s, m->property(s, "GFC_CtrlTheme_Bitmap_Control_Table_Skin_Inner_Default"));
+		}
+		return (m->tables[std::string(style)] = std::move(t)).get();
+	}
+
 	Theme::Bitmap Theme::modulate(const Bitmap& b, Color c, float alpha)
 	{
 		if (!b)
@@ -981,6 +1042,18 @@ namespace oc4::render
 		if (m->loaded && !m->colour(nullptr, m->anywhere(std::string(name)), c, alpha))
 			c = fallback;
 		return c;
+	}
+
+	Theme::Skin Theme::recoloured(const Skin& skin, Color colour)
+	{
+		Skin out = skin;
+		for (Layer& l : out)
+			if (l.panelColour)
+			{
+				l.image = modulate(l.image, colour, l.tintAlpha);
+				l.center = modulate(l.center, colour, l.tintAlpha);
+			}
+		return out;
 	}
 
 	Theme::Bitmap Theme::addSigned(const Bitmap& b, Color c)
