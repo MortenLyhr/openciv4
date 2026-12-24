@@ -475,6 +475,8 @@ namespace oc4::host
 		host.def("reset_player_options", [&utility] { utility.resetProfilePlayerOptions(); });
 		host.def("player_option_state", [&utility](int option) { return utility.profilePlayerOptionState(option); });
 		host.def("set_keep_attacker", [&utility](bool on) { utility.setKeepAttacker(on); });
+		host.def("set_left_drag_pan", [&utility](bool on) { utility.setLeftDragPan(on); });
+		host.def("left_drag_pan", [&utility] { return utility.leftDragPan(); });
 		host.def("keep_attacker", [&utility] { return utility.keepAttacker(); });
 		host.def("ui_size_at", [](int percent) {
 			const float scale = render::uiScaleFor(percent, g_display.density, g_display.width, g_display.height);
@@ -1240,6 +1242,7 @@ if _walls:
 			}
 		}
 		window.setWasdPan(m_utility.wasdPan());
+		window.setLeftDragPan(m_utility.leftDragPan());
 		render::setMacKeys(m_utility.macKeys());
 		// (Ctrl+Shift+E: the same)
 		if (const auto toggled = window.takeAutoEndTurnToggle())
@@ -1890,9 +1893,21 @@ if _walls:
 		try
 		{
 			py::module_ screens = py::module_::import("oc4screens");
-			// (a button's click is heard, as the original's interface plays it)
-			if (it.kind == "button" || it.kind == "imagebutton" || it.kind == "checkbox" || it.kind == "endbutton" || it.kind == "dropdown" || it.kind == "option")
-				m_utility.sounds().play(it.kind == "checkbox" ? "AS2D_IF_CHECKBOX" : "AS2D_IF_SELECT");
+			// What a click sounds like, told from a recording of the original on Windows with its ambience off, each
+			// click matched against the game's SND_IF files (testgames/shots/pn50-feedback2/s25.sh, snd2.m4a): a tech
+			// of the tech advisor, a civic's name, the victory and info advisors' tabs SND_IF_SELECT; a religion, a
+			// check box turned on, SND_IF_TOGGLEON; a unit in the city's list SND_IF_SCREENMULTI. (Their scripts'
+			// names are Audio2DScripts.xml's; that one turned off is TOGGLEOFF follows from the name.)
+			if (!right)
+			{
+				const bool takes = it.widget >= 0 && it.widget != WIDGET_GENERAL;
+				if (it.kind == "checkbox")
+					m_utility.sounds().play(screens.attr("isChecked")(it.screen, it.name).cast<bool>() ? "AS2D_IF_TOGGLEOFF" : "AS2D_IF_TOGGLEON");
+				else if (it.kind == "imagebutton" && it.part >= 0) // (a button list's: addMultiListControlGFC)
+					m_utility.sounds().play("AS2D_IF_MULTIBUTTONCLICK");
+				else if (it.kind == "button" || it.kind == "imagebutton" || it.kind == "endbutton" || it.kind == "dropdown" || it.kind == "option" || it.kind == "text" || (takes && it.kind != "label" && it.kind != "cell"))
+					m_utility.sounds().play("AS2D_IF_SELECT");
+			}
 			// (a click on an edit box types into it; on anything else, into none)
 			screens.attr("focusEdit")(it.kind == "edit" && !right ? it.screen : -1, it.name);
 			if (it.kind == "header")
@@ -2233,6 +2248,21 @@ if _walls:
 		try
 		{
 			return py::module_::import("oc4screens").attr("holdsMessages")().cast<bool>();
+		}
+		catch (py::error_already_set& e)
+		{
+			printPythonError(e);
+		}
+		return false;
+	}
+
+	bool Screens::onlyTurnLog()
+	{
+		if (!m_active || m_menu)
+			return false;
+		try
+		{
+			return py::module_::import("oc4screens").attr("onlyTurnLog")().cast<bool>();
 		}
 		catch (py::error_already_set& e)
 		{

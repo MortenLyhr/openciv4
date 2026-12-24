@@ -92,6 +92,8 @@ namespace oc4::render
 		// Ctrl+Shift+W turns it off (only while on: BtS has the key too): takeWasdPanToggle has what it was changed to since last asked.
 		void setWasdPan(bool on);
 		bool wasdPan() const;
+		// The left button alone drags the map while playing (both buttons always do, as the original's).
+		void setLeftDragPan(bool on);
 		std::optional<bool> takeWasdPanToggle();
 		// Idle turns end by themselves (the game's AutoEndTurn): Ctrl+Shift+E changes it, as above.
 		void setAutoEndTurn(bool on);
@@ -173,6 +175,7 @@ namespace oc4::render
 			bool offScreen = false, onScreen = false;
 		};
 		void setMessagePlaces(std::vector<MessagePlace> places);
+		void setUnitPlaces(std::vector<MessagePlace> places); // (the unit layer's, shown while it is on)
 
 		// A popup to answer (the game's own: what to build, what to research, ...), over the
 		// map; while it is up, clicks and keys go to it.

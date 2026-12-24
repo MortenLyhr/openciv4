@@ -2887,6 +2887,13 @@ def toggle(fileId, name):
 		_changed()
 
 
+def isChecked(fileId, name):
+	"""The host: whether a checkbox is on (before the click on it turns it)."""
+	s = _screens.get(fileId)
+	w = s.get(name) if s is not None else None
+	return bool(w is not None and w.kind == 'checkbox' and w.state)
+
+
 def closeOnEscape(fileId):
 	s = _screens.get(fileId)
 	return s is not None and s.shown and not s.main and s.closeOnEscape
@@ -3045,6 +3052,13 @@ def endGame():
 	_heads.clear()
 	_spaceship.update({'project': -1, 'zoom': None, 'appear': set(), 'launched': False})
 	_changed()
+
+
+def onlyTurnLog():
+	"""The host: whether the Event Log's window is up and no other screen of its own."""
+	import oc4turnlog
+	up = [s.id for s in _screens.values() if s.shown and not s.main and s.id != _DIPLO]
+	return up == [oc4turnlog.TURN_LOG]
 
 
 def modalUp():
