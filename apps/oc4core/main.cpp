@@ -38,6 +38,10 @@
 // --screenshot and --view-seconds that game is played offscreen. OC4_PLAY_LOG=1 prints the
 // popups as they come, the actions the keys run and the widgets clicked; OC4_UI_DUMP=<file>
 // writes the interface's widgets there when they change.
+// In --keys, "?<x,y>" also moves the mouse to that pixel of the window, "/<x,y>" presses the
+// right button there and holds it, "\<x,y>" lets it go there (a drag, as the mouse's), "!<x,y>"
+// and ";<x,y>" do the same with the left button, and "%x" types Esc into the window (where '~'
+// is the game's Esc). The mouse's ("?<x,y>", "<x,y>", "!<x,y>", ";<x,y>") reaches a popup up.
 //
 // --menu (and no options at all) opens the window on a temporary main menu: a new game, with
 // the leader, map script, world and difficulty to choose, or a saved one, played as with
@@ -373,6 +377,9 @@ namespace
 		for (fs::path* p : { &o.civ4Root, &o.pythonHome, &o.logDir, &o.probeSave, &o.load, &o.save, &o.exec, &o.execFirst, &o.profileOut, &o.screenshot })
 			if (!p->empty())
 				*p = fs::absolute(*p);
+		// (--map is a map script's name, or a scenario's file: a file here is resolved too)
+		if (std::error_code ec; !o.game.mapScript.empty() && fs::is_regular_file(o.game.mapScript, ec))
+			o.game.mapScript = fs::absolute(o.game.mapScript).string();
 		return o;
 	}
 
@@ -402,6 +409,7 @@ namespace
 		case 'e': return render::key::Return;
 		case 't': return render::key::Tab;
 		case 'b': return render::key::Back;
+		case 'x': return render::key::Escape; // (into the window: what holds the right button sees it first)
 		default: return 0;
 		}
 	}
@@ -597,11 +605,11 @@ namespace
 			const auto look = window.look();
 			const float closeness = std::clamp((cameraTop - look.distance) / (cameraTop - cameraNearest), 0.0f, 1.0f);
 			sounds.update({ look.x, look.y, look.distance, closeness, look.eyeX, look.eyeY, look.eyeZ }, era);
-			std::vector<std::pair<std::string, float>> lines;
+			std::vector<render::MapWindow::Message> lines;
 			// (none over a talk: the leader's face is where they are; the turn log keeps them)
 			if (!utility.diplomacy().active())
 				for (const auto& m : ui.shownMessages())
-					lines.push_back({ host::gameMarkup(m.text.c_str()), m.alpha });
+					lines.push_back({ host::gameMarkup(m.text.c_str()), { m.color.r, m.color.g, m.color.b } });
 			window.setMessages(std::move(lines));
 			// (and what the game's controls show of the map)
 			window.setLayers({ ui.showYields || ui.foundYields, utility.engine().resourceLayer, utility.engine().unitLayer, ui.bareMap, utility.engine().grid });
@@ -775,6 +783,7 @@ namespace
 
 		std::vector<int> actionIds; // the action of each button the window shows
 		std::optional<std::pair<int, int>> pathShown; // where the way the window shows leads
+		std::optional<std::vector<IDInfo>> selectedBeforeClick; // (the units selected before the last left click on the map)
 		std::pair<const void*, int> pathFrom{};        // (the unit it starts from and its plot: the gamepad's plot cursor shows it all the while)
 		std::tuple<const void*, const void*, int, int> coloredFor{}; // what was selected when the plots were last coloured
 		uint64_t marksShown = ~0ull; // the marks the window has
@@ -869,6 +878,11 @@ namespace
 			if (!k.shift && !k.ctrl && !k.alt && k.key > render::key::Numpad0 && k.key <= render::key::Numpad9 && k.key != render::key::Numpad0 + 5)
 				if (CvUnit* unit = ui.getHeadSelectedUnit())
 				{
+					// (not under the city screen: the units stay selected there but take no orders, as
+					// the original's, seen in Wine; the game core refuses their actions while a city is
+					// selected, CvGame::canHandleAction, and this move is the host's own)
+					if (ui.isCityScreenUp())
+						return;
 					const int d = int(k.key - render::key::Numpad0) - 1;
 					if (CvPlot* to = plotXY(unit->getX(), unit->getY(), d % 3 - 1, d / 3 - 1))
 					{
@@ -1244,12 +1258,21 @@ namespace
 				}
 				changed = true;
 			}
+			// (the plot the camera looks at, for the game's getLookAtPlot: next/previous city with
+			// no city selected picks the city nearest it)
+			{
+				const auto look = window.look();
+				ui.cameraX = int(std::floor(look.x)), ui.cameraY = int(std::floor(look.y));
+			}
 			auto clicks = window.takeClicks();
 			// (a scripted game answers what it does not expect with the popup's first button)
-			if (!script.empty() && script.front() != '#' && script.front() != '\'' && script.front() != '%' && ui.shownPopup() && Clock::now() - typed > std::chrono::milliseconds(1500))
+			// (the mouse on the popup, "?<x,y>", "<x,y>", "!<x,y>" and ";<x,y>", goes to it as it is)
+			const auto onPopup = [&] { return script.front() == '#' || script.front() == '\'' || script.front() == '%' ||
+				((script.front() == '?' || script.front() == '<' || script.front() == '!' || script.front() == ';') && script.size() > 1 && script[1] != '{'); };
+			if (!script.empty() && !onPopup() && ui.shownPopup() && Clock::now() - typed > std::chrono::milliseconds(1500))
 				script.insert(0, "#0");
 			if (const auto now = Clock::now(); player.isTurnActive() && !script.empty() && now - typed > std::chrono::milliseconds(400) &&
-				(script.front() == '#' || script.front() == '\'' || script.front() == '%' || !ui.shownPopup())) // (the rest waits for the popup's answer)
+				(onPopup() || !ui.shownPopup())) // (the rest waits for the popup's answer)
 			{
 				typed = now;
 				render::MapWindow::PlotClick click;
@@ -1315,6 +1338,18 @@ namespace
 					clicks.push_back(click);
 					script.erase(0, close + 1);
 				}
+				else if (int px = 0, py = 0; (script.front() == '?' || script.front() == '/' || script.front() == '\\' || script.front() == '!' || script.front() == ';') &&
+					script.size() > 1 && script[1] == '<' && script.find('>') != std::string::npos && std::sscanf(script.c_str() + 2, "%d,%d", &px, &py) == 2)
+				{
+					// "?<x,y>": the mouse moved to that pixel; "/<x,y>" the right button pressed there and
+					// held, "\<x,y>" let go there (a drag, as the mouse's); "!<x,y>" and ";<x,y>" the same
+					// with the left button.
+					if (script.front() == '?')
+						window.mouseMove(px, py);
+					else
+						window.mouseButton(px, py, script.front() == '!' || script.front() == ';', script.front() == '/' || script.front() == '!');
+					script.erase(0, script.find('>') + 1);
+				}
 				else if (int px = 0, py = 0, qx = 0, qy = 0; script.front() == '<' && script.find('>') != std::string::npos &&
 						 std::sscanf(script.c_str() + 1, "%d,%d:%d,%d", &px, &py, &qx, &qy) == 4)
 				{
@@ -1324,14 +1359,16 @@ namespace
 					window.mouseDrag(px, py, qx, qy);
 					script.erase(0, script.find('>') + 1);
 				}
-				else if (int px = 0, py = 0; script.front() == '<' && script.find('>') != std::string::npos && std::sscanf(script.c_str() + 1, "%d,%d", &px, &py) == 2)
+				else if (int px = 0, py = 0, twice = script.starts_with("*<"); (script.front() == '<' || twice) && script.find('>') != std::string::npos &&
+					std::sscanf(script.c_str() + 1 + twice, "%d,%d", &px, &py) == 2)
 				{
 					// "<x,y>": a left click at that pixel of the window, on what is there (a popup, the
-					// screens, a unit's figure, a plot), as the mouse's.
+					// screens, a unit's figure, a city's bar, a plot), as the mouse's; "*<x,y>" a double click.
 					if (log)
 						if (const auto c = window.clickAt(px, py, false))
-							std::printf("  click at %d,%d: plot %d,%d%s\n", px, py, c->x, c->y, c->onFigure ? " (a unit's figure)" : "");
-					window.mouseClick(px, py);
+							std::printf("  %s at %d,%d: plot %d,%d%s\n", twice ? "double click" : "click", px, py, c->x, c->y,
+								c->onFigure ? " (a unit's figure)" : c->onCityBar ? " (a city's bar)" : "");
+					window.mouseClick(px, py, twice);
 					script.erase(0, script.find('>') + 1);
 				}
 				else if (const size_t mods = script.find_first_not_of("^@+"), end = script.find('}');
@@ -1444,6 +1481,23 @@ namespace
 						ui.clearSelectionList();
 					continue;
 				}
+				// The city screen up: the clicks are the game core's, as the original engine hands them
+				// over. A plot the city can work is worked or let go (CvCity::alterWorkingPlot: the
+				// city's own plot gives its citizens back to the governor); a right click takes away
+				// the forced choice; a click outside closes the screen (CITY_SCREEN_CLICK_WILL_EXIT),
+				// as does a double click on the city.
+				if (CvCity* city = ui.isCityScreenUp() ? ui.getHeadSelectedCity() : nullptr)
+				{
+					if (log)
+						std::printf("  city screen %s at %d,%d\n", click.right && !click.either ? "right click" : click.twice ? "double click" : "click", plot->getX(), plot->getY());
+					if (click.right && !click.either)
+						game.handleCityScreenPlotRightPicked(city, plot, click.alt, click.shift, click.ctrl);
+					else if (click.twice)
+						game.handleCityScreenPlotDoublePicked(city, plot, click.alt, click.shift, click.ctrl);
+					else
+						game.handleCityScreenPlotPicked(city, plot, click.alt, click.shift, click.ctrl);
+					continue;
+				}
 				// The gamepad's plot cursor: one's own units or city there are selected, as a left click;
 				// anywhere else the selected units go there, as a right one (an interface mode's plot is a left click).
 				if (click.either)
@@ -1475,13 +1529,45 @@ namespace
 						ui.setInterfaceMode(INTERFACEMODE_SELECTION);
 					continue;
 				}
-				// A click on one's city: its screen (the units there are in the plot list then); on
-				// one of the figures in it, as anywhere, its unit.
-				if (!click.right && !click.onFigure && !opt.ownInterface && screens.active())
-					if (CvCity* city = plot->getPlotCity(); city && city->getOwner() == me)
+				// One's city, as the original's: a double click on it or its name bar opens its screen
+				// (the units there are in the plot list then), one click on the bar selects the city
+				// (what it builds in the bottom panel); one click on its plot is any plot's (its
+				// units). One click on one of the figures in it is, as anywhere, its unit's; a double
+				// click there opens the city too (Wine). OpenCiv4's option opens the
+				// screen with one click on the city or its bar.
+				// The first click of a double click is a click (it selects the units there); the city's
+				// screen then opens with the units selected before it, the ones Esc gives back (Wine:
+				// on its plot, its bar or a figure in it).
+				CvCity* ownCity = plot->getPlotCity() && plot->getPlotCity()->getOwner() == me ? plot->getPlotCity() : nullptr;
+				const auto before = std::exchange(selectedBeforeClick, std::nullopt);
+				if (!click.right && !click.twice)
+				{
+					selectedBeforeClick.emplace();
+					for (CLLNode<IDInfo>* n = ui.headSelectionListNode(); n; n = ui.nextSelectionListNode(n))
+						selectedBeforeClick->push_back(n->m_data);
+				}
+				if (!click.right && (!click.onFigure || click.twice) && !opt.ownInterface && screens.active())
+					if (CvCity* city = ownCity)
 					{
-						ui.selectCity(city, true);
-						continue;
+						if (click.twice || utility.cityOneClick())
+						{
+							if (click.twice && before)
+							{
+								ui.clearSelectionList();
+								for (const IDInfo& id : *before)
+									if (CvUnit* u = CvPlayerAI::getPlayerNonInl(id.eOwner).getUnit(id.iID); u && u->getOwner() == me)
+										ui.insertIntoSelectionList(u, false, false, false, false, true);
+							}
+							ui.selectCity(city, true);
+							continue;
+						}
+						if (click.onCityBar)
+						{
+							ui.clearSelectionList();
+							ui.clearSelectedCities();
+							ui.addSelectedCity(city, false);
+							continue;
+						}
 					}
 				if (!click.right)
 				{
@@ -1493,9 +1579,11 @@ namespace
 						ui.selectGroup(own, click.shift, click.ctrl, click.alt);
 					else
 						ui.clearSelectionList();
-					// (as the original's: the camera goes to the plot clicked, a unit there or not;
-					// a scripted game told where to look keeps looking there)
-					if (opt.lookX < 0 || opt.viewSeconds <= 0)
+					// (as the original's: the camera goes to the plot clicked, a unit there or not, but
+					// not to one's own city, its plot or a figure in it (Wine: so a double
+					// click's second click lands where the first did); a scripted game told where to
+					// look keeps looking there)
+					if (!ownCity && (opt.lookX < 0 || opt.viewSeconds <= 0 || std::getenv("OC4_FOLLOW_CAMERA")))
 						window.centerOn(plot->getX(), plot->getY());
 				}
 				else if (ui.getHeadSelectedUnit())

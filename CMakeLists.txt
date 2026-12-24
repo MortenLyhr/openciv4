@@ -384,6 +384,11 @@ target_include_directories(edge_scroll_test PRIVATE src)
 add_test(NAME edge_scroll COMMAND edge_scroll_test)
 set_target_properties(edge_scroll_test PROPERTIES FOLDER "tests")
 
+add_executable(double_click_test tests/double_click_test.cpp)
+target_include_directories(double_click_test PRIVATE src)
+add_test(NAME double_click COMMAND double_click_test)
+set_target_properties(double_click_test PROPERTIES FOLDER "tests")
+
 add_executable(auto_end_turn_test tests/auto_end_turn_test.cpp)
 target_include_directories(auto_end_turn_test PRIVATE apps/oc4core)
 target_link_libraries(auto_end_turn_test PRIVATE oc4_options)
@@ -467,6 +472,11 @@ if(Python3_Interpreter_FOUND)
 	add_test(NAME minimap_toggles COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/minimap_toggles_test.py
 		${CMAKE_CURRENT_SOURCE_DIR}/apps/oc4core/python)
 endif()
+add_executable(game_fonts_test tests/game_fonts_test.cpp)
+target_include_directories(game_fonts_test PRIVATE src)
+target_link_libraries(game_fonts_test PRIVATE oc4_options oc4_render)
+add_test(NAME game_fonts COMMAND game_fonts_test)
+set_target_properties(game_fonts_test PROPERTIES FOLDER "tests")
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 	option(OC4_VULKAN_TEST "Run the Vulkan smoke test (requires a display and Vulkan driver)" OFF)

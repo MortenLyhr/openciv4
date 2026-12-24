@@ -353,6 +353,8 @@ namespace oc4::host
 		host.def("set_wasd_pan", [&utility](bool on) { utility.setWasdPan(on); });
 		host.def("choose_wasd_pan", [&utility](bool on) { utility.chooseWasdPan(on); });
 		host.def("wasd_pan", [&utility] { return utility.wasdPan(); });
+		host.def("set_city_one_click", [&utility](bool on) { utility.setCityOneClick(on); });
+		host.def("city_one_click", [&utility] { return utility.cityOneClick(); });
 		// Ending idle turns: the same.
 		host.def("set_auto_end_turn", [&utility](bool on) { utility.setAutoEndTurn(on); });
 		host.def("choose_auto_end_turn", [&utility](bool on) { utility.chooseAutoEndTurn(on); });
@@ -495,8 +497,10 @@ namespace oc4::host
 		// actions
 		host.def("ui_interface_mode", [&ui] { return int(ui.getInterfaceMode()); });
 		host.def("ui_set_interface_mode", [&ui](int m) { ui.setInterfaceMode(static_cast<InterfaceModeTypes>(m)); });
-		host.def("ui_can_handle_action", [](int action, bool visible) {
-			return action >= 0 && action < GC.getNumActionInfos() && GC.getGame().canHandleAction(action, nullptr, visible);
+		// (with the right button held, the actions are those for the goto plot, as the original's: a
+		// worker's buttons there are that plot's builds; CvGame::canHandleAction takes the plot)
+		host.def("ui_can_handle_action", [&ui](int action, bool visible) {
+			return action >= 0 && action < GC.getNumActionInfos() && GC.getGame().canHandleAction(action, ui.getGotoPlot(), visible);
 		});
 		host.def("ui_actions_to_show", [&ui] {
 			// What the selected units can do, as the action buttons show it: in the game's order.
@@ -505,7 +509,7 @@ namespace oc4::host
 				for (int i = 0; i < GC.getNumActionInfos(); ++i)
 				{
 					const CvActionInfo& a = GC.getActionInfo(i);
-					if (a.isVisible() && a.getControlType() == NO_CONTROL && GC.getGame().canHandleAction(i, nullptr, true))
+					if (a.isVisible() && a.getControlType() == NO_CONTROL && GC.getGame().canHandleAction(i, ui.getGotoPlot(), true))
 						order.push_back({ a.getOrderPriority(), i });
 				}
 			std::stable_sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
@@ -524,7 +528,9 @@ namespace oc4::host
 			const PlayerTypes me = GC.getGame().getActivePlayer();
 			return me != NO_PLAYER && CvPlayerAI::getPlayerNonInl(me).isTurnActive() && ui.isEndTurnMessage();
 		});
-		host.def("ui_end_turn_state", [&ui] { return int(ui.isEndTurnMessage() ? END_TURN_GO : END_TURN_OVER_HIGHLIGHT); });
+		// (the original's: END_TURN_GO, a green button, while units can still move; the turn over,
+		// the end of turn message up, END_TURN_OVER_HIGHLIGHT, a red one)
+		host.def("ui_end_turn_state", [&ui] { return int(ui.isEndTurnMessage() ? END_TURN_OVER_HIGHLIGHT : END_TURN_GO); });
 		host.def("ui_should_show_research", [&ui] {
 			const PlayerTypes me = GC.getGame().getActivePlayer();
 			return me != NO_PLAYER && CvPlayerAI::getPlayerNonInl(me).getCurrentResearch() == NO_TECH && !ui.isCityScreenUp();
@@ -1261,8 +1267,8 @@ if _walls:
 		{
 			m_hovered = hovered;
 			const std::string text = hovered >= 0 && size_t(hovered) < m_items.size() ? help(m_items[size_t(hovered)]) : std::string();
-			float x = 7, y = float(height) - 172, w = 350;
-			bool right = true, down = false;
+			float x = 7, y = float(height) - 172, w = 300;
+			bool right = true, down = false, framed = false, floating = false;
 			try
 			{
 				if (py::object area = py::module_::import("oc4screens").attr("helpArea")(); !area.is_none())
@@ -1270,16 +1276,21 @@ if _walls:
 					auto t = area.cast<py::tuple>();
 					x = t[0].cast<float>();
 					y = t[1].cast<float>();
-					w = t[2].cast<float>();
+					// (the original wraps at the minimum width when there is one: the main
+					// interface's 300 of 350)
+					const float minWidth = t[3].cast<float>();
+					w = minWidth > 0 ? minWidth : t[2].cast<float>();
 					right = t[4].cast<bool>();
 					down = t[5].cast<bool>();
+					framed = t.size() > 6 && t[6].cast<bool>();
+					floating = t.size() > 7 && t[7].cast<bool>();
 				}
 			}
 			catch (py::error_already_set& e)
 			{
 				printPythonError(e);
 			}
-			window.setUiHelp(text, x, y, w, right, down);
+			window.setUiHelp(text, x, y, w, right, down, framed, floating);
 		}
 	}
 
@@ -1369,6 +1380,10 @@ if _walls:
 			info.checkbox = item.kind == Kind::CheckBox;
 			if (item.kind == Kind::Movie)
 				info.movie = item.texture;
+			if (item.kind == Kind::ImageButton && t.size() >= 24)
+				item.pulse = t[23].cast<bool>();
+			if (item.kind == Kind::ImageButton && t.size() >= 25)
+				item.listItem = t[24].cast<bool>();
 			if ((item.kind == Kind::Bar || item.kind == Kind::Scrollbar || item.kind == Kind::Slider) && t.size() >= 25)
 			{
 				item.barStart = t[23].cast<float>();
