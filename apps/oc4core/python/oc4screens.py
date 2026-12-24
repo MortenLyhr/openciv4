@@ -125,7 +125,7 @@ class _Widget(object):
 		'bars', 'lists', 'columns', 'rows', 'headers', 'iconw', 'iconh', 'items', 'selected', 'color', 'size', 'defw', 'defh', 'points',
 		'offset', 'extent', 'picked', 'hoffset', 'hextent', 'cells', 'sort', 'inset', 'maxChars',
 		'allowed', 'minimum', 'maximum', 'value', 'upright', 'fill', 'grow', 'grid', 'helpWidget',
-		'selectable', 'hoverLight', 'wrap', 'below', 'bar', 'own', 'view', 'tree')
+		'selectable', 'rowHeight', 'hoverLight', 'wrap', 'below', 'bar', 'own', 'view', 'tree')
 
 	def __init__(self, name, kind):
 		self.name = name
@@ -137,6 +137,7 @@ class _Widget(object):
 		self.mode = 'abs'      # abs / rel (to the parent) / flow (in the parent's layout)
 		self.tree = None       # a table's rows' own (height, indent, a group's box open or not), the trade table's
 		self.wrap = False      # a list box's long lines wrapped, each row as tall as its text (the host's own: oc4turnlog)
+		self.rowHeight = 0     # a list box's rows, 0 for the usual
 		self.x = self.y = self.w = self.h = 0
 		self.z = 0.0
 		self.style = ''
@@ -2130,11 +2131,11 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 		style = w.style or w.pstyle
 		x, y, width, height = _tableBorder(base, x, y, width, height, clip, style, w, out)
 		box = _clipTo(clip, (x, y, x + width, y + height)) if height else clip
-		rowHeight = _rowHeight(style, 3)
+		rowHeight = w.rowHeight or _rowHeight(style, 3)  # (the host's own lists set theirs: oc4flyout)
 		# (a row of larger letters taller by its line: the Civilopedia's "STRENGTH: 2" ones 30 in Wine)
 		pad = _tableRow(style)
 		pad = pad[1] + pad[2]
-		heights = [max(rowHeight, _textHeight(item[0], 4096, 3) + pad) if u'<font=' in item[0] else rowHeight for item in items]
+		heights = [max(rowHeight, _textHeight(item[0], 4096, 3) + pad) if u'<font=' in item[0] and not w.rowHeight else rowHeight for item in items]
 		room = 0
 		if w.wrap:
 			# (a row a line taller for each line its text wraps to, at the cell's width less its

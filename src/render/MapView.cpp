@@ -745,6 +745,8 @@ float4 PSWater(WaterOut i) : SV_Target
 			bool figure = false;
 			Vec3 anchor, offset;
 			float yaw = 0, scale = 1;
+			float turn = 0;        // a figure's turn from the unit's facing, where its formation stands (radians)
+			bool spread = false;   // its offset grows with the figures (the grid; a formation's spots do not)
 			bool onGround = false; // heights over the terrain (roads)
 			bool route = false;    // a road or railroad piece: trees beside it go (cutTrees)
 			bool laid = false;     // a piece laid on the terrain (rivers, roads, a farm's crops): drawn before the culture borders
@@ -763,6 +765,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			int work = -1;       // at work: UnitView::work
 			int damage = 0;      // its damage state: 0 none, 1..4 the model's damage layers
 			bool air = false;    // a plane (UnitView::air)
+			float idleHeight = 0; // how high it idles over the ground (UnitView::idleHeight)
 			int actionX = -1, actionY = -1;
 			int action = -1;     // acting (UnitView::action): since when (this view's clock), how long
 			float actionStart = 0, actionLength = 0;
@@ -879,6 +882,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		};
 		std::unordered_map<uint64_t, std::deque<Motion>> motions;
 		std::unordered_map<uint64_t, Vec3> unitPositions; // the plot where each unit was last shown
+		std::unordered_map<uint64_t, UnitView> walkers; // units walking into a stack (MapSnapshot::walkers), till they are there
 		// Where each unit's figure was drawn last (round its middle), for clicks on them.
 		struct FigureHit
 		{
@@ -974,6 +978,76 @@ float4 PSWater(WaterOut i) : SV_Target
 		}
 
 		// Under each selected stack the game's ring (false: its art is missing).
+		// A selected unit's bubble, as the original draws it when the unit is down under the
+		// interface's action buttons (seen in Wine: testgames/shots/wine-batch3/s1-galley-low,
+		// s6-settler-low; from 2.95 plots below the camera's look-at on land, 2.85 at sea,
+		// wine-batch4/cut-*): the plot picker's art (CIV4ArtDefines_Interface: PickerBase, a white
+		// disc with a black rim; the button cut by PickerIconMask64, PickerBorderBevel64 over
+		// it; all three 80 points across, so the button shows 64 across in a thin white rim;
+		// PickerArrow turned to point down, its tip 20 points under the disc), over the unit,
+		// the tip at its flag's foot. Its size does not change with the zoom.
+		struct PickerArt
+		{
+			bool tried = false;
+			const ButtonArt::Icon *base = nullptr, *bevel = nullptr, *mask = nullptr;
+			ButtonArt::Icon arrow; // PickerArrow, turned to point down
+			std::unordered_map<uint64_t, ButtonArt::Icon> masked; // by the button's key
+		} picker;
+
+		void drawUnitBubble(Overlay& overlay, float tipX, float tipY, const std::string& button)
+		{
+			if (!picker.tried)
+			{
+				picker.tried = true;
+				picker.base = flagArt.icon("Art/Interface/PlotPicker/PickerBase.dds");
+				picker.bevel = flagArt.icon("Art/Interface/PlotPicker/PickerBorderBevel64.tga");
+				picker.mask = flagArt.icon("Art/Interface/PlotPicker/PickerIconMask64.tga");
+				// (it points right: a quarter turn clockwise)
+				if (const ButtonArt::Icon* a = flagArt.icon("Art/Interface/PlotPicker/PickerArrow.dds"))
+				{
+					picker.arrow = *a;
+					picker.arrow.key = a->key ^ 0x4172726f77446f77ull;
+					picker.arrow.width = a->height;
+					picker.arrow.height = a->width;
+					for (uint32_t y = 0; y < picker.arrow.height; ++y)
+						for (uint32_t x = 0; x < picker.arrow.width; ++x)
+							std::copy_n(&a->bgra[(size_t(a->height - 1 - x) * a->width + y) * 4], 4, &picker.arrow.bgra[(size_t(y) * picker.arrow.width + x) * 4]);
+				}
+			}
+			const ButtonArt::Icon* icon = flagArt.icon(button);
+			if (!picker.base || !icon)
+				return;
+			constexpr float kDisc = 80, kIcon = 80, kTip = 20, kArrow = 32;
+			const float cx = std::round(tipX), cy = std::round(tipY - kTip - kDisc / 2);
+			if (picker.arrow.width)
+				overlay.image(picker.arrow.key, picker.arrow.bgra, picker.arrow.width, picker.arrow.height, 1, cx - kArrow / 2, tipY - kArrow, cx + kArrow / 2,
+					tipY);
+			overlay.image(picker.base->key, picker.base->bgra, picker.base->width, picker.base->height, 1, cx - kDisc / 2, cy - kDisc / 2, cx + kDisc / 2,
+				cy + kDisc / 2);
+			// (the button through the mask's alpha, made once a button)
+			auto [it, added] = picker.masked.try_emplace(icon->key);
+			ButtonArt::Icon& cut = it->second;
+			if (added)
+			{
+				cut = *icon;
+				cut.key = icon->key ^ 0x5069636b65724d61ull;
+				if (picker.mask)
+					for (uint32_t y = 0; y < cut.height; ++y)
+						for (uint32_t x = 0; x < cut.width; ++x)
+						{
+							const uint32_t mx = x * picker.mask->width / cut.width, my = y * picker.mask->height / cut.height;
+							const float a = float(picker.mask->bgra[(size_t(my) * picker.mask->width + mx) * 4 + 3]) / 255;
+							uint8_t* px = &cut.bgra[(size_t(y) * cut.width + x) * 4];
+							for (int c = 0; c < 4; ++c) // (premultiplied: every channel)
+								px[c] = uint8_t(float(px[c]) * a + 0.5f);
+						}
+			}
+			overlay.image(cut.key, cut.bgra, cut.width, cut.height, 1, cx - kIcon / 2, cy - kIcon / 2, cx + kIcon / 2, cy + kIcon / 2);
+			if (picker.bevel)
+				overlay.image(picker.bevel->key, picker.bevel->bgra, picker.bevel->width, picker.bevel->height, 1, cx - kIcon / 2, cy - kIcon / 2,
+					cx + kIcon / 2, cy + kIcon / 2);
+		}
+
 		bool drawRings()
 		{
 			if (!ring.tried)
@@ -3483,11 +3557,25 @@ float4 PSWater(WaterOut i) : SV_Target
 					}
 				}
 			std::erase_if(battleStarts, [&](const auto& e) { return time - e.second > 300; });
-			std::unordered_set<int> cityPlots;
-			for (const CityView& c : map.cities)
-				cityPlots.insert(c.x + c.y * map.width);
+			// The stacks' shown units, and the units walking into a stack, drawn while they walk and gone
+			// when they are there (as the original's: seen in Wine, backlog #110). A walker's walk is in
+			// one snapshot only; it is kept here until its last figure arrives.
+			const auto unitKey = [](const UnitView& u) { return uint64_t(uint32_t(u.owner)) << 32 | uint32_t(u.id); };
+			std::unordered_set<uint64_t> shownUnits;
 			for (const UnitView& u : map.units)
+				shownUnits.insert(unitKey(u));
+			std::erase_if(walkers, [&](const auto& w) { return shownUnits.contains(w.first) || (w.second.moveSteps.empty() && !motions.contains(w.first)); });
+			for (const UnitView& w : map.walkers)
+				if (!shownUnits.contains(unitKey(w)))
+					walkers[unitKey(w)] = w;
+			std::vector<const UnitView*> drawn;
+			for (const UnitView& u : map.units)
+				drawn.push_back(&u);
+			for (const auto& w : walkers)
+				drawn.push_back(&w.second);
+			for (const UnitView* const each : drawn)
 			{
+				const UnitView& u = *each;
 				// DirectionTypes: north 0, clockwise in eighths. Models face -Y. (Acting at another
 				// plot: facing it.)
 				float yaw = -float(u.direction) * std::numbers::pi_v<float> / 4 + std::numbers::pi_v<float>;
@@ -3498,9 +3586,8 @@ float4 PSWater(WaterOut i) : SV_Target
 						dx -= std::copysign(float(map.width), dx);
 					yaw = std::atan2(float(u.actionY - u.y), dx) + std::numbers::pi_v<float> / 2;
 				}
+				// (in a city too: the original's stand at its plot's centre, seen in Wine)
 				Vec3 center{ (float(u.x) + 0.5f) * S(), (float(u.y) + 0.5f) * S(), 0 };
-				if (cityPlots.contains(u.x + u.y * map.width))
-					center.y -= 0.3f * S();
 				// A unit seen on another plot before walks there, plot by plot through those the game
 				// moved it through (a whole Go To this turn is one game update: the snapshots alone
 				// see only its end). As the original's: the plots one order walked, in a second
@@ -3525,10 +3612,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					};
 					for (const UnitView::MoveStep& step : u.moveSteps)
 					{
-						Vec3 to{ (float(step.x) + 0.5f) * S(), (float(step.y) + 0.5f) * S(), 0 };
-						if (cityPlots.contains(step.x + step.y * map.width))
-							to.y -= 0.3f * S();
-						add(to);
+						add({ (float(step.x) + 0.5f) * S(), (float(step.y) + 0.5f) * S(), 0 });
 					}
 					add(center);
 					float total = 0;
@@ -3554,6 +3638,22 @@ float4 PSWater(WaterOut i) : SV_Target
 				else if (!restingSince.contains(key))
 					restingSince[key] = unitPositions.contains(key) ? time : time - 1000;
 				unitPositions[key] = center;
+				// (the stack's hidden units are on its plot, as they are: one shown later stands
+				// there, fortified if it is, instead of walking in from where it was last shown)
+				for (const UnitView::Hidden& h : u.hidden)
+				{
+					const uint64_t hiddenKey = uint64_t(uint32_t(h.owner)) << 32 | uint32_t(h.id);
+					if (walkers.contains(hiddenKey)) // (walking in: its walk is drawn)
+						continue;
+					unitPositions[hiddenKey] = center;
+					motions.erase(hiddenKey);
+					if (!h.resting)
+						restingSince.erase(hiddenKey);
+					else if (!restingSince.contains(hiddenKey))
+						restingSince[hiddenKey] = time - 1000;
+				}
+				if (!shownUnits.contains(key) && !motions.contains(key))
+					continue;
 				const size_t n = u.models.size();
 				const int columns = int(std::ceil(std::sqrt(double(n))));
 				const int rows = int((n + size_t(columns) - 1) / size_t(std::max(columns, 1)));
@@ -3575,10 +3675,20 @@ float4 PSWater(WaterOut i) : SV_Target
 					LoadedModel* lm = model(art.nif, art.kfm);
 					if (!lm)
 						continue;
-					// (the general beside the formation, on its right; the tower ahead of it, to the left)
-					const float ox = role == 1 ? (float(columns) / 2 + 0.6f) * spacing : role == 2 ? -0.25f * S()
-																								: (float(int(i) % columns) - float(columns - 1) / 2) * spacing;
-					const float oy = role ? 0.0f : (float(int(i) / columns) - float(rows - 1) / 2) * spacing;
+					// The original's formation (CIV4FormationInfos.xml), where one fits: each figure at its
+					// entry's spot, x to the right and y back in half plots (seen in Wine: two workers at
+					// x -0.48 and 0.45 stand 0.47 plots apart, at every camera distance), turned as the
+					// entry says. The middle of the plot stays free for what stands there: a mine, dye.
+					std::optional<UnitView::Spot> spot;
+					if (u.spots.size() == n)
+						spot = role == 1 ? u.leaderSpot : role == 2 ? u.towerSpot : std::optional(u.spots[i]);
+					const bool spotted = spot.has_value();
+					// (none: a square grid; the general beside it, on its right; the tower ahead of it, to the left)
+					const float ox = spotted ? spot->x * 0.5f * S()
+						: role == 1			 ? (float(columns) / 2 + 0.6f) * spacing
+						: role == 2			 ? -0.25f * S()
+											 : (float(int(i) % columns) - float(columns - 1) / 2) * spacing;
+					const float oy = spotted ? spot->y * 0.5f * S() : role ? 0.0f : (float(int(i) / columns) - float(rows - 1) / 2) * spacing;
 					const float c = std::cos(yaw), s = std::sin(yaw);
 					Instance inst;
 					inst.model = lm;
@@ -3586,10 +3696,15 @@ float4 PSWater(WaterOut i) : SV_Target
 					inst.anchor = center;
 					inst.offset = { ox * c - oy * s, ox * s + oy * c, 0 };
 					inst.yaw = yaw;
-					// The game draws a lone figure larger (SINGLE_UNIT_GFX_EXTRA_SCALE).
-					inst.scale = art.scale * (n == 1 ? 1.25f : 1.0f);
+					inst.spread = !spotted;
+					// (Direction: pi faces ahead; less turns it clockwise seen from above, as the yaw)
+					if (spotted)
+						inst.turn = spot->facing - std::numbers::pi_v<float>;
+					// (larger with the single unit graphics option only: a unit of one figure is as
+					// large as each of a formation's)
+					inst.scale = art.scale * map.singleUnitScale;
 					inst.center = center;
-					inst.radius = lm->bounds.radius() * inst.scale * 2.5f + spacing * float(columns);
+					inst.radius = lm->bounds.radius() * inst.scale * 2.5f + (spotted ? 0.6f * S() : spacing * float(columns));
 					inst.team = teamColor(u.shownOwner);
 					inst.animated = lm->idle.has_value();
 					inst.phase = unitFloat(hash(u.x, u.y, int(i))) * 10;
@@ -3609,6 +3724,7 @@ float4 PSWater(WaterOut i) : SV_Target
 						inst.damage = std::clamp(int((1 - u.health) * float(states + 1)), 0, states);
 					}
 					inst.air = u.air;
+					inst.idleHeight = u.idleHeight;
 					if (u.action >= 0)
 					{
 						inst.action = u.action, inst.actionStart = time - u.actionSince, inst.actionLength = u.actionLength;
@@ -3657,6 +3773,10 @@ float4 PSWater(WaterOut i) : SV_Target
 					units.push_back(std::move(inst));
 				}
 			}
+			// (a walker's walk is laid out; one that has none, never shown before, is not drawn)
+			for (auto& w : walkers)
+				w.second.moveSteps.clear();
+			std::erase_if(walkers, [&](const auto& w) { return !motions.contains(w.first); });
 		}
 
 		// ------------------------------------------------------------ drawing
@@ -4040,8 +4160,9 @@ float4 PSWater(WaterOut i) : SV_Target
 		static constexpr float kShoreDepth = 0.042f;
 		static constexpr float kShoreWidth = 0.003f;
 
-		// Units grow as the camera moves away, as in the game (ALLOW_UNIT_SCALE_ADJUST_ON_ZOOM).
-		float figureZoom() const { return std::clamp(1 + (renderer.camera().distance / S() - 5) / 8, 1.0f, 2.2f); }
+		// Units grow as the camera moves away, as in the game (ALLOW_UNIT_SCALE_ADJUST_ON_ZOOM): by
+		// CIV4DetailManager's UNIT_SCALE at the camera's distance.
+		float figureZoom() const { return fader(map.unitScale, 1); }
 
 		// Hidden by the fog of war: units the active team does not see; the rest where nothing
 		// around has been seen (next to what has, it fades out with the ground: the shader
@@ -4852,6 +4973,10 @@ float4 PSWater(WaterOut i) : SV_Target
 					anchor = anchor + inst.step * battle.step;
 				float lift = 0;
 				const bool flying = inst.figure && flight(inst, anchor, yaw, lift);
+				// (a plane idles in the air, and flies its missions no lower: as high as its figure is
+				// large, AIR_IDLE_HEIGHT times the units' scale; measured in Wine at zoom 0.2, 141 world
+				// units by its shadow, scale 1.32)
+				lift = std::max(lift, inst.idleHeight * zoom);
 				if (motion)
 				{
 					// Walking: from where it was, facing the way, on its way to the plot.
@@ -4872,9 +4997,13 @@ float4 PSWater(WaterOut i) : SV_Target
 				{
 					const float c = std::cos(yaw - inst.yaw), s = std::sin(yaw - inst.yaw);
 					const Vec3 offset{ inst.offset.x * c - inst.offset.y * s, inst.offset.x * s + inst.offset.y * c, 0 };
-					Vec3 at = anchor + offset * std::min(zoom, 1.6f);
-					at.z = ground(at.x, at.y) + lift;
-					place = placement(at, yaw, inst.scale * zoom);
+					Vec3 at = anchor + offset * (inst.spread ? std::min(zoom, 1.6f) : 1.0f);
+					// (on the water's surface, not its floor: a ship sat 0.05 plot deep, and the water hid
+					// what reaches below its hull, the trireme's and galley's oars; in Wine they lie whole over
+					// the water, film cb19)
+					at.z = std::max(ground(at.x, at.y), kWaterLevel) + lift;
+					// (standing, each as its formation turns it; walking and fighting, the way it goes)
+					place = placement(at, motion || battle.fighting || flying ? yaw : yaw + inst.turn, inst.scale * zoom);
 					if (!lm.bounds.empty())
 					{
 						// (as round as the figure is tall, a quarter of it: its weapons stick out of its bounds)
@@ -5226,9 +5355,9 @@ float4 PSWater(WaterOut i) : SV_Target
 			// (the selection rings under the units: the figures on them cover them)
 			m->ringsDrawn = m->drawRings();
 			m->drawInstances(m->units, frustum, true);
-			if (options.flags)
+			if (options.flags && !options.battleZoom)
 				m->drawFlags(frustum);
-			if (options.flags && options.healthBars && m->renderer.camera().distance > m->map.cameraMinDistance + 0.5f &&
+			if (options.flags && !options.battleZoom && options.healthBars && m->renderer.camera().distance > m->map.cameraMinDistance + 0.5f &&
 				m->renderer.camera().distance < 22 * m->S())
 				m->drawHealthBars(frustum);
 		}
@@ -5304,7 +5433,10 @@ float4 PSWater(WaterOut i) : SV_Target
 			return x > -50 && x < W + 50 && y > -50 && y < H + 50;
 		};
 		// The units' flags: the visible owner's decal and colours, health, and stack count.
-		if (options.flags && options.units && distance < 22 && m->renderer.camera().distance > m->map.cameraMinDistance + 0.5f)
+		const UnitView* bubble = nullptr;
+		std::pair<float, float> bubbleTip;
+		// (none while the camera is in close over a battle: Combat Zoom, as drawFlags)
+		if (options.flags && !options.battleZoom && options.units && distance < 22 && m->renderer.camera().distance > m->map.cameraMinDistance + 0.5f)
 			for (const UnitView& u : m->map.units)
 			{
 				const int plot = u.x + u.y * m->map.width;
@@ -5334,10 +5466,20 @@ float4 PSWater(WaterOut i) : SV_Target
 					}
 				}
 				p.z = m->ground(p.x, p.y);
+				// (a selected unit whose plot's centre, on the ground, is under the top of the
+				// interface's action buttons: its bubble, pointing at it from above)
+				if (u.selected && !walking && options.bottomPanel > 0 && !u.button.empty())
+				{
+					float gx = 0, gy = 0;
+					if (toScreen(p, gx, gy) && gy > H - options.bottomPanel)
+						bubble = &u;
+				}
 				p.z += 0.3f * m->S() * m->figureZoom();
 				float x = 0, y = 0;
 				if (!toScreen(p, x, y))
 					continue;
+				if (bubble == &u)
+					bubbleTip = { x, y };
 				const PlayerView* owner = u.shownOwner >= 0 && size_t(u.shownOwner) < m->map.players.size() ? &m->map.players[size_t(u.shownOwner)] : nullptr;
 				const Color primary = owner ? owner->primary : Color{}, secondary = owner ? owner->secondary : Color{ 0, 0, 0 };
 				const float flagScale = scale * std::clamp(18 / std::max(distance, 1.0f), 0.8f, 2.0f);
@@ -5361,6 +5503,8 @@ float4 PSWater(WaterOut i) : SV_Target
 				if (u.count > 1 && (drawn == m->flagDraws.end() || !drawn->second.medallions))
 					overlay.text(std::to_wstring(u.count), x + fw / 2 + 2, topY - 1, 10 * scale, { 1, 1, 1 }, 0.95f, true);
 			}
+		if (bubble)
+			m->drawUnitBubble(overlay, bubbleTip.first, bubbleTip.second, bubble->button);
 		// The city bars, as the original's CityBar.nif lays them out (in its units: the banner
 		// 128 x 32 with its top at the origin, the population's circle at its left end, the
 		// production symbol at its right end, the icon line above), facing the screen.

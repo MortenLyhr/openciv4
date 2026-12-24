@@ -9,6 +9,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -166,12 +167,30 @@ namespace oc4::render
 		int direction = 4; // DirectionTypes the unit faces (south)
 		std::vector<MoveStep> moveSteps; // the plots it walked through since the last snapshot, in order
 		float moveSeconds = 0; // how long the walk through them takes (0: as long as their plots make it)
-		std::vector<int> models; // one per figure of the formation, into MapSnapshot::models
+		std::vector<int> models; // one per figure of the formation still alive, into MapSnapshot::models
+		int formation = 1;       // the formation's figures at full health
+		// Where each of them stands (CIV4FormationInfos.xml: the formation for the unit's entity
+		// event, its type and its number of figures): x to the right, y back, in half plots; the
+		// way it faces (radians, pi: ahead). Empty: no formation fits.
+		struct Spot
+		{
+			float x = 0, y = 0, facing = 3.14159265f;
+		};
+		std::vector<Spot> spots;
+		std::optional<Spot> leaderSpot, towerSpot; // (with spots: the formation's general and siege tower)
 		// More figures, into MapSnapshot::models (none: -1): the great general leading it (its era's
 		// warlord: beside the formation, it strikes with it and falls with its last), and, an
 		// attacker the game core gave a siege tower (walls, a city attack bonus), the tower before it.
 		int leader = -1, siegeTower = -1;
 		int count = 1;           // units on the plot
+		// The plot's other units, under the shown one (the original draws only its centre unit):
+		// they are on the plot when one of them is shown, not where they were last seen.
+		struct Hidden
+		{
+			int owner = -1, id = -1;
+			bool resting = false;
+		};
+		std::vector<Hidden> hidden;
 		float health = 1;
 		float healthBar = 0; // its health bar's length in the original's units (its strength now)
 		std::string button; // the shown unit's button art (the unit layer's icons)
@@ -203,6 +222,10 @@ namespace oc4::render
 		int actionX = -1, actionY = -1;
 		std::string actionEffect;
 		bool air = false; // a plane: its missions are flown to their plot and back
+		// How high it idles over its plot, world units (a plot is 180): a plane's GlobalDefines
+		// AIR_IDLE_HEIGHT, unless its art acts as a land unit (bActAsLand: the tactical nuke stands
+		// on the ground); 0 for the rest.
+		float idleHeight = 0;
 		// The flag's medallions: one a unit seen on the plot (up to 7), its state as
 		// Medallions.kfm's (1 can move, 2 cannot, 3 white: not selected, 4 moved, can go on).
 		std::vector<uint8_t> medallions;
@@ -275,8 +298,14 @@ namespace oc4::render
 		// 7, white, or for the selected units how they can move; into models.
 		int flagMedallions = -1;
 		struct { float x = -0.667f, y = 0; } flagOffset; // GlobalDefines, relative to half a plot
+		// Each unit's figure's scale with the single unit graphics option on (GlobalDefines'
+		// SINGLE_UNIT_GFX_EXTRA_SCALE), else 1.
+		float singleUnitScale = 1;
 		// CIV4DetailManager's FLAG_SCALE: camera distance, model scale multiplier.
 		std::vector<std::pair<float, float>> flagScale{ { 700, 0.6f }, { 1500, 0.7f }, { 3000, 0.9f }, { 5000, 1.2f } };
+		// CIV4DetailManager's UNIT_SCALE: camera distance, the units' figures' scale multiplier (they
+		// grow as the camera moves away; GlobalDefines' ALLOW_UNIT_SCALE_ADJUST_ON_ZOOM).
+		std::vector<std::pair<float, float>> unitScale{ { 700, 1.0f }, { 1500, 1.3f }, { 3000, 1.6f }, { 5000, 2.0f } };
 		// A unit's health bar (CIV4DetailManager's UNIT_HEALTH_BILLBOARD_* by camera distance): its
 		// scale (how thick it is), its height over the ground, and how far from the plot's middle
 		// towards the camera it stands (less: behind it).
@@ -354,6 +383,10 @@ namespace oc4::render
 		std::vector<PlotView> plots; // x + y * width
 		std::vector<PlayerView> players;
 		std::vector<UnitView> units;
+		// Units that walked into a stack since the last snapshot (not its shown unit): the original's
+		// walk in over the shown unit and are gone when they are there. Drawn for their walk only (their
+		// moveSteps), with no flag, ring or health bar.
+		std::vector<UnitView> walkers;
 		std::vector<BattleView> battles;
 		std::vector<CityView> cities;
 		int turn = 0;

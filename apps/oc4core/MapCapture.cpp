@@ -264,8 +264,8 @@ namespace oc4::host
 		m_haveArt = true;
 	}
 
-	// Flags have their own zoom-dependent scale, separate from UNIT_SCALE; the health bars their
-	// size and place. Mods may replace them.
+	// The units' figures' zoom-dependent scale (UNIT_SCALE), the flags' own (FLAG_SCALE); the health
+	// bars their size and place. Mods may replace them.
 	void MapCapture::loadFlagScale()
 	{
 		const auto loc = m_assets.locate("xml/misc/civ4detailmanager.xml");
@@ -275,7 +275,7 @@ namespace oc4::host
 		const auto doc = parseXml(m_assets.read(*loc), error);
 		if (!doc)
 			return;
-		const std::pair<const wchar_t*, std::vector<std::pair<float, float>>*> wanted[] = { { L"FLAG_SCALE", &m_snapshot.flagScale },
+		const std::pair<const wchar_t*, std::vector<std::pair<float, float>>*> wanted[] = { { L"UNIT_SCALE", &m_snapshot.unitScale }, { L"FLAG_SCALE", &m_snapshot.flagScale },
 			{ L"UNIT_HEALTH_BILLBOARD_SCALE", &m_snapshot.healthScale }, { L"UNIT_HEALTH_BILLBOARD_Z", &m_snapshot.healthZ },
 			{ L"UNIT_HEALTH_BILLBOARD_RADIUS", &m_snapshot.healthRadius } };
 		for (const auto& node : doc->children)
@@ -286,7 +286,7 @@ namespace oc4::host
 					const auto target = name ? std::ranges::find(wanted, name->text, [](const auto& w) { return std::wstring_view(w.first); }) : std::end(wanted);
 					if (target == std::end(wanted))
 						continue;
-					const bool scale = target->second == &m_snapshot.flagScale || target->second == &m_snapshot.healthScale;
+					const bool scale = target->second == &m_snapshot.unitScale || target->second == &m_snapshot.flagScale || target->second == &m_snapshot.healthScale;
 					std::vector<std::pair<float, float>> keys;
 					for (const auto& key : fader->children)
 						if (key->type == XmlNode::Type::Element && key->name == "Key")
@@ -1236,6 +1236,11 @@ namespace oc4::host
 		const auto actions = Entities::actions();
 		s.plots.assign(size_t(s.width) * size_t(s.height), {});
 		s.units.clear();
+		// (the single unit graphics option draws one figure a unit, larger: SINGLE_UNIT_GFX_EXTRA_SCALE;
+		// without it a unit of one figure is as large as each of a formation's, seen in Wine)
+		const float singleScale = GC.getDefineFLOAT("SINGLE_UNIT_GFX_EXTRA_SCALE");
+		s.singleUnitScale = gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS) && singleScale > 0 ? singleScale : 1;
+		s.walkers.clear();
 		s.cities.clear();
 		// The battles on: their units stand for their plots while they fight.
 		const auto battles = Entities::battles();
@@ -1313,39 +1318,72 @@ namespace oc4::host
 				int seenCount = 0;
 				for (int u = 0; u < count; ++u)
 					seenCount += seen(plot->getUnitByIndex(u)) ? 1 : 0;
-				// The unit standing for the stack: one of the plot's own domain, if any.
-				CvUnit* shown = nullptr;
-				for (int u = 0; u < count && !shown; ++u)
-				{
-					CvUnit* unit = plot->getUnitByIndex(u);
-					if (seen(unit) && (unit->getDomainType() == DOMAIN_SEA) == plot->isWater())
-						shown = unit;
-				}
-				for (int u = 0; u < count && !shown; ++u)
+				// The unit standing for the stack: the plot's centre unit, in the order of the game
+				// core's CvPlot::updateCenterUnit (which does nothing here: the host keeps the
+				// graphics flag off): the first selected one; else the active player's best
+				// defender that can still move, then any of its own; else the best defender against
+				// the active player (at war with it, then any), with the head selected unit as the
+				// attacker, then without it.
+				const PlayerTypes activePlayer = GC.getGame().getActivePlayer();
+				CvUnit* const head = selection ? const_cast<Interface*>(selection)->getHeadSelectedUnit() : nullptr;
+				CvUnit* top = nullptr;
+				for (int u = 0; selection && u < count && !top; ++u)
+					if (CvUnit* unit = plot->getUnitByIndex(u); seen(unit) && selection->isSelected(unit))
+						top = unit;
+				if (!top)
+					top = plot->getBestDefender(activePlayer, NO_PLAYER, nullptr, false, false, true);
+				if (!top)
+					top = plot->getBestDefender(activePlayer);
+				if (!top)
+					top = plot->getBestDefender(NO_PLAYER, activePlayer, head, true);
+				if (!top)
+					top = plot->getBestDefender(NO_PLAYER, activePlayer, head);
+				if (!top)
+					top = plot->getBestDefender(NO_PLAYER, activePlayer);
+				if (top && !seen(top))
+					top = nullptr;
+				for (int u = 0; u < count && !top; ++u)
 					if (CvUnit* unit = plot->getUnitByIndex(u); seen(unit))
-						shown = unit;
+						top = unit;
 				// (one intercepting a plane: it, while it shoots)
 				for (int u = 0; u < count; ++u)
 					if (CvUnit* unit = plot->getUnitByIndex(u); seen(unit))
 						for (const Entities::Action& a : actions)
 							if (a.mission == 4 && a.unit.eOwner == unit->getOwner() && a.unit.iID == unit->getID())
-								shown = unit;
+								top = unit;
 				const auto fight = fighting.find(plot->getX() + plot->getY() * s.width);
 				if (fight != fighting.end())
 					for (int u = 0; u < count; ++u)
 						if (CvUnit* unit = plot->getUnitByIndex(u); unit && unit->getOwner() == fight->second.first.eOwner && unit->getID() == fight->second.first.iID)
-							shown = unit;
+							top = unit;
 				// (a plane flying a mission from there: it, while it flies)
 				for (int u = 0; u < count; ++u)
 					if (CvUnit* unit = plot->getUnitByIndex(u); seen(unit) && unit->getDomainType() == DOMAIN_AIR)
 						for (const Entities::Action& a : actions)
 							if (a.unit.eOwner == unit->getOwner() && a.unit.iID == unit->getID())
-								shown = unit;
-				if (shown && shown->getOwner() >= 0)
+								top = unit;
+				// The stack's shown unit, and the units that walked into the stack since the last snapshot: in
+				// the original one walks in, over the shown one, and is gone when it is there (seen in Wine,
+				// backlog #110: a warrior walking onto a tank's plot). The plot's other units are on it, under
+				// the shown one: their walks here are taken now. (Kept, a unit shown later, when the one above
+				// it leaves, walked them again: a worker that came from the north ran north and back to its plot.)
+				std::vector<std::pair<CvUnit*, std::optional<Entities::Movement>>> drawn;
+				if (top && top->getOwner() >= 0)
 				{
-					render::UnitView& u = s.units.emplace_back();
+					drawn.emplace_back(top, Entities::movement(top->getIDInfo(), plot->getX(), plot->getY()));
+					for (int k = 0; k < count; ++k)
+						if (CvUnit* any = plot->getUnitByIndex(k); any && any != top)
+							if (auto walk = Entities::movement(any->getIDInfo(), plot->getX(), plot->getY());
+								walk && !walk->plots.empty() && seen(any) && any->getOwner() >= 0 && any->getDomainType() == top->getDomainType())
+								drawn.emplace_back(any, std::move(walk));
+				}
+				for (const auto& d : drawn)
+				{
+					CvUnit* const shown = d.first;
+					const std::optional<Entities::Movement>& movement = d.second;
+					render::UnitView& u = shown == top ? s.units.emplace_back() : s.walkers.emplace_back();
 					u.id = shown->getID();
-					if (const auto movement = Entities::movement(shown->getIDInfo(), plot->getX(), plot->getY()))
+					if (movement)
 					{
 						for (const auto [x, y] : movement->plots)
 							u.moveSteps.push_back({ x, y });
@@ -1393,6 +1431,10 @@ namespace oc4::host
 						if (const CvUnit* any = plot->getUnitByIndex(k); seen(any))
 							u.medallions.push_back(!selection || any->getOwner() != GC.getGame().getActivePlayer() || any->isWaiting() ? 3
 								: !any->canMove() ? 2 : any->hasMoved() ? 4 : 1);
+					// (the stack's other units, hidden under it: they stay on its plot; a walker has none)
+					for (int k = 0; shown == top && k < count; ++k)
+						if (const CvUnit* any = plot->getUnitByIndex(k); seen(any) && any != shown)
+							u.hidden.push_back({ any->getOwner(), any->getID(), Entities::resting(*any) });
 					u.health = shown->maxHitPoints() > 0 ? float(shown->currHitPoints()) / float(shown->maxHitPoints()) : 1.0f;
 					// (the health bar's length, as the engine asks the DLL for it: the unit's strength
 					// now times CvUnit::getHealthBarModifier, HEALTH_BAR_WIDTH over twice the best land
@@ -1417,6 +1459,12 @@ namespace oc4::host
 							art.push_back(d);
 					for (int k = int(art.size()); definitions > 0 && k < figures; ++k)
 						art.push_back(k % definitions);
+					// (a hurt unit shows only the figures still alive, CvUnit::getSubUnitsAlive: the
+					// original's swordsmen 3 at full health, 2 at 90-66%, 1 at 60% and below; in a
+					// battle all of them, the battle's rounds fell those dead before it and in it)
+					u.formation = figures;
+					if (u.battle < 0 && !art.empty())
+						art.resize(size_t(std::clamp(shown->getSubUnitsAlive(), 1, int(art.size()))));
 					for (const int d : art)
 						if (const CvArtInfoUnit* info = shown->getArtInfo(d, era))
 						{
@@ -1425,12 +1473,54 @@ namespace oc4::host
 							s.models[size_t(u.models.back())].ranged = info->getActAsRanged();
 							s.models[size_t(u.models.back())].battleDistance = info->getBattleDistance();
 						}
-					// (the great general's figure: its era's warlord, as CvUnitInfo::getArtInfo picks the
-					// early, middle or late art; the tags are not exported, BtS names them)
+					// Where they stand: the formation (CvUnitFormationInfo, CIV4FormationInfos.xml) of the
+					// unit's FormationType for what it does (its entity event: a battle's, a worker's
+					// build's, the mission a waiting unit was told; else idle), the first with as many
+					// unit entries as it has figures; and where its general and its siege tower stand.
+					{
+						// (the events are infos: CIV4EntityEventInfos.xml)
+						EntityEventTypes event = EntityEventTypes(GC.getInfoTypeForString("ENTITY_EVENT_IDLE", true));
+						if (u.battle >= 0)
+							event = EntityEventTypes(GC.getInfoTypeForString("ENTITY_EVENT_BEGIN_COMBAT", true));
+						else if (const BuildTypes build = shown->getBuildType(); build != NO_BUILD && GC.getBuildInfo(build).getEntityEvent() >= 0)
+							event = EntityEventTypes(GC.getBuildInfo(build).getEntityEvent());
+						else if (const int told = Entities::restingEvent(*shown); told >= 0)
+							event = EntityEventTypes(told);
+						const auto spot = [](const CvUnitEntry& e) { return render::UnitView::Spot{ e.m_position.x, e.m_position.y, e.m_fFacingDirection }; };
+						// (a type with no formation for the event, the default type's: the ranged units have
+						// only BOW BATTLE formations, and at rest the original stands them in the default
+						// IDLE ones, a line half a plot wide, as the warriors. Seen in Wine, backlog #131:
+						// archers, musketmen, riflemen and infantry at full, 2/3 and 1/3 health.)
+						const char* type = shown->getFormationType();
+						for (const char* t : { type, "FORMATION_TYPE_DEFAULT" })
+							for (int k = 0; t && k < GC.getNumUnitFormationInfos() && u.spots.empty(); ++k)
+							{
+								const CvUnitFormationInfo& f = GC.getUnitFormationInfo(k);
+								if (f.getNumUnitEntries() != int(u.models.size()) || std::strcmp(f.getFormationType(), t) != 0 ||
+									std::ranges::find(f.getEventTypes(), event) == f.getEventTypes().end())
+									continue;
+								for (int e = 0; e < f.getNumUnitEntries(); ++e)
+									u.spots.push_back(spot(f.getUnitEntry(e)));
+								if (f.getNumGreatUnitEntries() > 0)
+									u.leaderSpot = spot(f.getGreatUnitEntry(0));
+								if (f.getNumSiegeUnitEntries() > 0)
+									u.towerSpot = spot(f.getSiegeUnitEntry(0));
+							}
+					}
+					// (a plane idles in the air over its plot, AIR_IDLE_HEIGHT, as the original's do on bare
+					// ground and in a city; one whose art acts as a land unit stands on the ground. Seen
+					// in Wine, backlog #131: the fighters, bombers, airship and guided missile fly, the
+					// tactical nuke and the ICBM stand.)
+					if (u.air)
+						if (const CvArtInfoUnit* info = shown->getArtInfo(0, era); info && !info->getActAsLand())
+							u.idleHeight = GC.getDefineFLOAT("AIR_IDLE_HEIGHT");
+					// (the great general's figure: the warlord of the era the unit's entity was made in, as
+					// CvUnitInfo::getArtInfo picks the early, middle or late art; the tags are not exported,
+					// BtS names them. Not the owner's era now: an era change leaves it, see entityEra)
 					if (shown->getLeaderUnitType() != NO_UNIT)
 					{
-						const int eras = GC.getNumEraInfos();
-						const char* tag = era > eras / 2 ? "ART_DEF_UNIT_WARLORD_MODERN" : era > eras / 4 ? "ART_DEF_UNIT_WARLORD_MEDIEVAL" : "ART_DEF_UNIT_WARLORD_ANCIENT";
+						const int eras = GC.getNumEraInfos(), made = Entities::entityEra(*shown, era);
+						const char* tag = made > eras / 2 ? "ART_DEF_UNIT_WARLORD_MODERN" : made > eras / 4 ? "ART_DEF_UNIT_WARLORD_MEDIEVAL" : "ART_DEF_UNIT_WARLORD_ANCIENT";
 						if (const CvArtInfoUnit* info = ARTFILEMGR.getUnitArtInfo(tag))
 							u.leader = modelIndex(info, info->getNIF(), info->getKFM(), info->getScale(), info->getShadowNIF(), info->getShadowAttachNode(),
 								info->getShadowScale());
@@ -1573,6 +1663,7 @@ namespace oc4::host
 					info->getShadowScale()));
 				s.models[size_t(u.models.back())].ranged = info->getActAsRanged();
 			}
+			u.formation = int(u.models.size());
 		}
 		return s;
 	}
