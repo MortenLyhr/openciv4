@@ -870,7 +870,7 @@ namespace oc4::host
 	{
 		CvInitCore& ic = GC.getInitCore();
 		ic.setType(GAME_MP_LOAD);
-		ic.setMPOption(MPOPTION_SIMULTANEOUS_TURNS, true);
+		const bool oneByOne = !ic.getMPOption(MPOPTION_SIMULTANEOUS_TURNS); // (a single player's save, a new game's too)
 		for (int p = 0; p < maxCivPlayers(); ++p)
 		{
 			const bool human = std::ranges::find(humans, p) != humans.end();
@@ -882,6 +882,24 @@ namespace oc4::host
 			player(p).updateHuman();
 		}
 		GC.getGame().setActivePlayer(static_cast<PlayerTypes>(seat));
+		// (the mods' scripts draw from Python's random module too: the same numbers in every game)
+		seedScripts();
+		// A single player's game goes round the players one by one (CvPlayer::setTurnActive), and in its save the round is
+		// at the host. With all turns at once nobody would come after them: the friends, and the computer players, would
+		// miss this turn, the very first in a new game. So they get it now, beside the host's, as they would have got it in
+		// their round: before the option is set, with which a turn's beginning also counts the cities' (which the end of
+		// the last turn has done here).
+		if (oneByOne)
+		{
+			int last = -1;
+			for (int p = 0; p < maxPlayers(); ++p)
+				if (player(p).isAlive() && player(p).isTurnActive())
+					last = p;
+			for (int p = last + 1; last >= 0 && p < maxPlayers(); ++p)
+				if (player(p).isAlive())
+					player(p).setTurnActive(true);
+		}
+		ic.setMPOption(MPOPTION_SIMULTANEOUS_TURNS, true);
 		// The turns' time limit, the host's choice: counted here (TurnClock.h), not by the game core, whose own has
 		// four slices a second in mind and would be over eight times as fast.
 		ic.setMPOption(MPOPTION_TURN_TIMER, false);
@@ -890,8 +908,6 @@ namespace oc4::host
 		if (timed)
 			ic.setTurnTimer(static_cast<TurnTimerTypes>(timer));
 		m_clock.start(timed);
-		// (the mods' scripts draw from Python's random module too: the same numbers in every game)
-		seedScripts();
 		// What the others' orders are checked with, the same in every game.
 		OrderLimits limits;
 		limits.players = GC.getMAX_PLAYERS();
