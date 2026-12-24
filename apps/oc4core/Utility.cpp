@@ -78,9 +78,43 @@ namespace oc4::host
 		++cameraVersion;
 	}
 
-	void Engine::toggleGlobeview()
+	void Engine::PushFogOfWar(FogOfWarModeTypes eNewMode)
 	{
-		globeUp = !globeUp;
+		std::lock_guard lock(m_fogMutex);
+		m_fogStack.push_back(eNewMode);
+	}
+
+	FogOfWarModeTypes Engine::PopFogOfWar()
+	{
+		std::lock_guard lock(m_fogMutex);
+		if (m_fogStack.empty())
+			return FOGOFWARMODE_NOVIS;
+		const FogOfWarModeTypes mode = m_fogStack.back();
+		m_fogStack.pop_back();
+		return mode;
+	}
+
+	void Engine::setFogOfWarFromStack()
+	{
+		std::lock_guard lock(m_fogMutex);
+		fogMode = m_fogStack.empty() ? FOGOFWARMODE_NOVIS : m_fogStack.back();
+		++fogVersion;
+	}
+
+	void Engine::resetFogOfWar()
+	{
+		{
+			std::lock_guard lock(m_fogMutex);
+			m_fogStack.clear();
+		}
+		setFogOfWarFromStack();
+	}
+
+	void Engine::toggleGlobeview() { setGlobeviewUp(!globeUp); }
+
+	void Engine::setGlobeviewUp(bool up)
+	{
+		globeUp = up;
 		++globeVersion;
 		// (the whole interface again: its buttons are the globe's, or the map's)
 		if (CvDLLInterfaceIFaceBase* ui = gDLL->getInterfaceIFace())

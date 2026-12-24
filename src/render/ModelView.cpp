@@ -101,8 +101,16 @@ namespace oc4::render
 								clips.push_back({ a.kfFile, a.eventCode, std::move(s) });
 							}
 			if (clips.empty() && !m_layered)
-				if (anim::Sequence own = anim::Sequence::embedded(m_file, m_model); own.channelCount() > 0)
+			{
+				// (a scene with a camera of its own is a movie, a religion's founding: it plays once,
+				// as its controllers say, and holds its last picture, as the original's does, seen in
+				// Wine, wine-films/fm-rl01-confucianism-hold36: the camera comes close and stays)
+				bool movie = false;
+				for (const auto& b : m_file->blocks)
+					movie = movie || dynamic_cast<const nif::NiCamera*>(b.get()) != nullptr;
+				if (anim::Sequence own = anim::Sequence::embedded(m_file, m_model, movie); own.channelCount() > 0)
 					clips.push_back({ "embedded", 0, std::move(own) });
+			}
 			m_player = anim::Player(std::move(clips), std::move(anims));
 			if (!m_player.clips().empty())
 			{
@@ -126,6 +134,66 @@ namespace oc4::render
 							m_frustumFar = cam->frustumFar > m_frustumNear ? cam->frustumFar : m_frustumNear * 10000;
 							break;
 						}
+			// (its bloom: the lights "BloomFactors" and "BloomColorChannelMix" carry the shader's
+			// settings, "GSC:g_f3BloomFactors=diffuse" in their extra data, as diffuse times dimmer:
+			// in Con_Found.nif (0, 0.22, 1) x 3.16 and (0.9, 0.9, 1) x 2, Civ4Bloom.fx's defaults)
+			// (its own lights, as a leaderhead's: those its nodes hold in their effects lists, point
+			// lights as Direct3D has them, not the two that carry the bloom's settings)
+			if (m_cameraNode >= 0)
+			{
+				std::vector<nif::Ref> held;
+				for (size_t b = 0; b < m_file->blocks.size(); ++b)
+					if (const auto* node = m_file->get<nif::NiNode>(nif::Ref(b)))
+						for (const nif::Ref e : node->effects)
+							if (std::find(held.begin(), held.end(), e) == held.end())
+								held.push_back(e);
+				for (const nif::Ref r : held)
+				{
+					const auto* light = m_file->get<nif::NiLight>(r);
+					if (!light || !light->switchState || light->name.starts_with("Bloom"))
+						continue;
+					m_lightsAmbient = m_lightsAmbient + Vec3{ light->ambient.r * light->dimmer, light->ambient.g * light->dimmer, light->ambient.b * light->dimmer };
+					if (m_file->typeOf(r) != "NiPointLight")
+						continue;
+					for (size_t i = 0; i < m_model.nodes.size(); ++i)
+						if (m_model.nodes[i].block == r)
+							m_lights.push_back({ int(i), { light->diffuse.r * light->dimmer, light->diffuse.g * light->dimmer, light->diffuse.b * light->dimmer } });
+				}
+			}
+			if (m_cameraNode >= 0)
+			{
+				const auto bind = m_model.worldTransforms(m_model.bindLocals());
+				const Vec3 centre = m_model.bounds.empty() ? Vec3{} : (m_model.bounds.min + m_model.bounds.max) * 0.5f;
+				ViewLight sceneLight;
+				bool key = false;
+				for (size_t i = 0; i < m_model.nodes.size() && i < bind.size(); ++i)
+					if (const auto* light = m_file->get<nif::NiLight>(m_model.nodes[i].block))
+					{
+						std::string name = m_model.nodes[i].name;
+						std::ranges::transform(name, name.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+						const Vec3 colour{ light->diffuse.r * light->dimmer, light->diffuse.g * light->dimmer, light->diffuse.b * light->dimmer };
+						if (name.find("key_diffuse") != std::string::npos)
+						{
+							sceneLight.direction = normalize(centre - bind[i].translation);
+							sceneLight.color = colour;
+							key = true;
+						}
+						else if (name.find("ambient") != std::string::npos)
+							sceneLight.ambient = colour;
+					}
+				if (key)
+					m_sceneLight = sceneLight;
+			}
+			if (m_cameraNode >= 0)
+				for (const auto& block : m_file->blocks)
+					if (const auto* light = dynamic_cast<const nif::NiLight*>(block.get()))
+					{
+						const Vec3 value{ light->diffuse.r * light->dimmer, light->diffuse.g * light->dimmer, light->diffuse.b * light->dimmer };
+						if (light->name == "BloomFactors")
+							m_bloom = true, m_bloomFactors = value;
+						else if (light->name == "BloomColorChannelMix")
+							m_bloom = true, m_bloomMix = value;
+					}
 			m_particles = Particles(m_model, 7);
 			m_gpu = renderer.upload(m_model, assets, *at, decal);
 		}
@@ -224,7 +292,16 @@ namespace oc4::render
 			XMStoreFloat4x4(&m, view * proj);
 			ViewLight light;
 			light.direction = normalize(forward + Vec3{ 0.3f, 0.2f, -0.5f });
+			if (m_sceneLight)
+				light = *m_sceneLight;
 			m_renderer.beginView(m_target, width, height, std::span<const float, 16>(&m._11, 16), eye, light, { 0, 0, 0 }, 0.0f);
+			if (!m_lights.empty())
+			{
+				std::vector<PointLight> lights;
+				for (const SceneLight& l : m_lights)
+					lights.push_back({ world[size_t(l.node)].translation, l.color });
+				m_renderer.setFixedLights(lights, m_lightsAmbient);
+			}
 			std::vector<scene::Material> materials;
 			materials.reserve(m_model.items.size());
 			for (const auto& item : m_model.items)
@@ -239,6 +316,8 @@ namespace oc4::render
 					m_renderer.drawParticles(*m_gpu, i, m_particles.material(i), std::move(quads));
 			}
 			m_renderer.endView();
+			if (m_bloom)
+				return m_renderer.bloom(m_target, m_bloomFactors, m_bloomMix);
 			return m_renderer.targetImage(m_target);
 		}
 		const Bounds& b = m_frame;

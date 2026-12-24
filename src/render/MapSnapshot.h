@@ -338,6 +338,8 @@ namespace oc4::render
 			// to what it aims at, fSpeed world units a second (a plot is 180), then its explosion)
 			bool projectile = false;
 			float speed = 0;
+			// (effects: how much faster than its own time it plays, fUpdateRate)
+			float rate = 1;
 		};
 		std::vector<Attachable> attachables;
 		// The Great Wall (a building that is an area border obstacle) as the engine laid it when it
@@ -387,6 +389,16 @@ namespace oc4::render
 		// tilts between, in degrees below the horizon: the lower one at the closest zoom, the upper
 		// one (straight down) from the smallest of the farthest zooms out.
 		float cameraFov = 42, cameraMinDistance = 700, cameraStartDistance = 2200, cameraTopDistance = 7000, cameraCityDistance = 3500;
+		// The globe view (CIV4DetailManager): DF_GLOBE_TERRAIN's last key, the camera distance past
+		// which the globe view is up (the map's own ground gone); DF_GLOBE_MORPH's keys, from which
+		// distance the flat map bends into the globe, all round at that share of the camera's
+		// farthest distance ("%CAMERA_MAX_DISTANCE*0.97").
+		float globeDistance = 6400, globeMorphFrom = 6400, globeMorphTo = 0.97f;
+		// The world view's clouds (ART_GLOBEVIEW_CLOUDS's picture, GLOBE_SKY_HEIGHT over the ground) and
+		// how strong they are by the camera's distance (DF_SKY).
+		std::string cloudTexture;
+		float cloudHeight = 65;
+		std::vector<std::pair<float, float>> skyFade{ { 6000.0f, 0.0f }, { 6400.0f, 1.0f } };
 		float cameraTravelDistance = 3000; // (CAMERA_MAX_TRAVEL_DISTANCE: farther, the camera jumps instead of gliding)
 		float cameraLowerPitch = 28, cameraUpperPitch = 90;
 		std::vector<PlotView> plots; // x + y * width

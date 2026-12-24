@@ -396,6 +396,53 @@ float4 PSOverlay(Out p) : SV_Target
 }
 )hlsl";
 
+		// The original's bloom (Beyond the Sword/Shaders/FX/Civ4Bloom.fx, its shader 2.0 techniques
+		// TBloom_T1..T3): a high pass of the picture, blurred across then down (13 taps, a tap
+		// every 2/256 of the picture), added back to it by its brightness times the channel mix.
+		constexpr char kPostHlsl[] = R"hlsl(
+cbuffer Bloom : register(b0, UNIFORMS)
+{
+	float4 factors;    // g_f3BloomFactors: .y the high pass's floor, .z its scale
+	float4 channelMix; // g_f3BloomColorChannelMix
+};
+Texture2D picture : register(t0, space2);
+SamplerState pictureSampler : register(s0, space2);
+Texture2D blurred : register(t1, space2);
+SamplerState blurredSampler : register(s1, space2);
+struct Out { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
+Out VSPost(uint id : SV_VertexID)
+{
+	Out o;
+	o.uv = float2((id << 1) & 2, id & 2);
+	o.pos = float4(o.uv.x * 2 - 1, 1 - o.uv.y * 2, 0, 1);
+	return o;
+}
+static const float kTexel = 2.0 / 256.0;
+static const float kBlur[13] = { 0.017996989, 0.033159046, 0.054670025, 0.080656908, 0.106482669, 0.125794409, 0.13298076,
+	0.125794409, 0.106482669, 0.080656908, 0.054670025, 0.033159046, 0.017996989 };
+float4 PSHighPass(Out p) : SV_Target
+{
+	const float3 c = picture.Sample(pictureSampler, p.uv).rgb;
+	return float4(saturate(c * (c - factors.yyy) * factors.z), 1);
+}
+float4 PSBlurH(Out p) : SV_Target
+{
+	float3 c = 0;
+	for (int i = 0; i < 13; ++i)
+		c += picture.Sample(pictureSampler, p.uv + float2((i - 6) * kTexel, 0)).rgb * kBlur[i];
+	return float4(c, 1);
+}
+float4 PSBlurVRecombine(Out p) : SV_Target
+{
+	float3 c = 0;
+	for (int i = 0; i < 13; ++i)
+		c += blurred.Sample(blurredSampler, p.uv + float2(0, (i - 6) * kTexel)).rgb * kBlur[i];
+	const float4 base = picture.Sample(pictureSampler, p.uv);
+	const float luminosity = (c.r + c.g + c.b) / 3.0;
+	return float4(base.rgb + luminosity * (c * channelMix.rgb), base.a);
+}
+)hlsl";
+
 		struct FrameConstants
 		{
 			XMFLOAT4X4 viewProj;
@@ -410,6 +457,7 @@ float4 PSOverlay(Out p) : SV_Target
 			XMFLOAT4 groundGrid;
 			XMFLOAT4 fogGrid;
 			XMFLOAT4 globe;
+			XMFLOAT4 globeMap;
 			XMFLOAT3 unitLightDir;
 			float pad4;
 			XMFLOAT3 unitLightColor;
@@ -644,6 +692,12 @@ float4 PSOverlay(Out p) : SV_Target
 			SDL_ReleaseGPUFence(m_device, fence);
 		for (auto& [key, p] : m_pipelines)
 			SDL_ReleaseGPUGraphicsPipeline(m_device, p);
+		for (SDL_GPUGraphicsPipeline* p : m_postPipelines)
+			if (p)
+				SDL_ReleaseGPUGraphicsPipeline(m_device, p);
+		for (SDL_GPUShader* s : { m_postVs, m_postPs[0], m_postPs[1], m_postPs[2] })
+			if (s)
+				SDL_ReleaseGPUShader(m_device, s);
 		for (SDL_GPUShader* s : { m_vs, m_ps, m_overlayVs, m_overlayPs })
 			SDL_ReleaseGPUShader(m_device, s);
 		for (SDL_GPUSampler* s : m_samplers)
@@ -827,6 +881,10 @@ float4 PSOverlay(Out p) : SV_Target
 		m_ps = compile(source, "model.hlsl", "PSMain", SDL_GPU_SHADERSTAGE_FRAGMENT, 7, 0, 4);
 		m_overlayVs = compile(kOverlayHlsl, "overlay.hlsl", "VSOverlay", SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, 2);
 		m_overlayPs = compile(kOverlayHlsl, "overlay.hlsl", "PSOverlay", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0, 2);
+		m_postVs = compile(kPostHlsl, "post.hlsl", "VSPost", SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, 0);
+		m_postPs[0] = compile(kPostHlsl, "post.hlsl", "PSHighPass", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 0, 1);
+		m_postPs[1] = compile(kPostHlsl, "post.hlsl", "PSBlurH", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 0, 1);
+		m_postPs[2] = compile(kPostHlsl, "post.hlsl", "PSBlurVRecombine", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 0, 1);
 
 		makeSamplers();
 		SDL_GPUSamplerCreateInfo gd{};
@@ -1330,6 +1388,7 @@ float4 PSOverlay(Out p) : SV_Target
 		for (const auto& p : model.particles)
 		{
 			gpu->m_particleTextures.push_back(p.material.baseTexture.empty() ? nullptr : texture(assets, modelLocation, p.material.baseTexture, &stats));
+			gpu->m_glowsOnly &= !p.material.zTest && !p.material.zWrite;
 			gpu->m_particleGlows.push_back(p.material.glowTexture.empty() ? nullptr : texture(assets, modelLocation, p.material.glowTexture, &stats));
 		}
 		return gpu;
@@ -1486,7 +1545,8 @@ float4 PSOverlay(Out p) : SV_Target
 		const Vec3 up = camera.up();
 		const XMMATRIX view = XMMatrixLookAtRH(XMVectorSet(eye.x, eye.y, eye.z, 1),
 			XMVectorSet(camera.target.x, camera.target.y, camera.target.z, 1), XMVectorSet(up.x, up.y, up.z, 0));
-		const XMMATRIX proj = camera.projection(float(m_width) / float(m_height), nearZ, camera.distance * 20 + 1000);
+		const uint32_t w = m_target.color ? m_target.width : m_width, h = m_target.color ? m_target.height : m_height;
+		const XMMATRIX proj = camera.projection(float(w) / float(std::max(h, 1u)), nearZ, camera.distance * 20 + 1000);
 
 		FrameConstants fc{};
 		XMStoreFloat4x4(&fc.viewProj, XMMatrixTranspose(view * proj));
@@ -1500,8 +1560,10 @@ float4 PSOverlay(Out p) : SV_Target
 		fc.ambientLight = { 0.247f, 0.235f, 0.302f };
 		writeUnitLight(fc);
 		fc.eyePos = { eye.x, eye.y, eye.z };
-		fc.fogDistance = camera.distance;
+		// (none on the globe: its far side and limb are as bright as its middle, seen in Wine)
+		fc.fogDistance = globe() ? 0 : camera.distance;
 		fc.globe = { m_globe[0], m_globe[1], m_globe[2], m_globe[3] };
+		fc.globeMap = { m_globeMap[0], m_globeMap[1], m_globeMap[2], m_globeMap[3] };
 		fc.groundGrid = m_ground ? XMFLOAT4{ 1.0f / m_groundCell, float(m_groundColumns), float(m_groundRows), m_groundWrap } : XMFLOAT4{ 0, 0, 0, 0 };
 		fc.fogGrid = m_fog ? XMFLOAT4{ m_fogPlot, float(m_fogColumns), float(m_fogRows), float(m_fogWrap) } : XMFLOAT4{ 0, 0, 0, 0 };
 		std::memcpy(m_frame, &fc, sizeof(fc));
@@ -1671,6 +1733,7 @@ float4 PSOverlay(Out p) : SV_Target
 		d.texture = system < model.m_particleTextures.size() ? model.m_particleTextures[system] : nullptr;
 		d.glow = system < model.m_particleGlows.size() ? model.m_particleGlows[system] : nullptr;
 		d.material = material;
+		d.under = model.m_glowsOnly;
 		d.vertices = std::move(vertices);
 		m_particleDraws.push_back(std::move(d));
 	}
@@ -1711,6 +1774,19 @@ float4 PSOverlay(Out p) : SV_Target
 
 	void Renderer::endFrame()
 	{
+		flushParticles(true);
+	}
+
+	void Renderer::drawParticlesNow()
+	{
+		if (!m_particleDraws.empty())
+			flushParticles(false);
+	}
+
+	// The particles queued so far and, between those that leave depth alone and the others,
+	// the blended models (blended: at the frame's end).
+	void Renderer::flushParticles(bool blended)
+	{
 		// Far to near, as the blended models (by the middle of each cloud): in Wine a burning wreck's
 		// smoke, higher and so nearer the eye, covers its flames.
 		const Vec3 eye = m_inView ? m_viewEye : m_camera.eye();
@@ -1740,11 +1816,11 @@ float4 PSOverlay(Out p) : SV_Target
 				m_particleVb = createBuffer(SDL_GPU_BUFFERUSAGE_VERTEX, nullptr, std::max(bytes * 2, 256u * 1024));
 			upload(m_particleVb->buffer, 0, particles.data(), bytes);
 		}
-		// The particles (unlit, their texture by their colour, without writing depth) and the blended
-		// models, far to near together: in Wine the nuclear explosion's stalk (a model) stands out of
-		// its dust (particles), the dust behind it hidden, some in front.
-		uint32_t first = 0;
-		const auto drawParticle = [&](const ParticleDraw& p) {
+		// (where each particle draw's vertices start in that buffer)
+		std::vector<uint32_t> firsts;
+		for (uint32_t first = 0; const auto& p : m_particleDraws)
+			firsts.push_back(first), first += uint32_t(p.vertices.size());
+		const auto drawParticle = [&](const ParticleDraw& p, uint32_t first) {
 			reserveSamplers(8);
 			pass();
 			scene::Material m = p.material;
@@ -1775,30 +1851,41 @@ float4 PSOverlay(Out p) : SV_Target
 			const SDL_GPUBufferBinding vb{ m_particleVb->buffer, 0 };
 			SDL_BindGPUVertexBuffers(m_pass, 0, &vb, 1);
 			SDL_DrawGPUPrimitives(m_pass, uint32_t(p.vertices.size()), 1, first, 0);
-			first += uint32_t(p.vertices.size());
 		};
-		size_t next = 0;
+		// An effect whose particles all neither test nor write depth (their NiZBufferProperty off: a
+		// great person's highlight, fx_GreatPeople_*_Highlight.nif) goes under the blended models: in
+		// Wine the Great General stands in front of his glow, olive; drawn last, it tinted him brown.
+		// Beside particles that do test it, such a glow takes its turn by its distance: in Wine the
+		// omen horseman's orange glow (OMEN_HORSEMAN_EFFECT.nif) lies over his fire, whose white core
+		// it makes creamy.
+		for (size_t k = 0; k < m_particleDraws.size(); ++k)
+			if (m_particleDraws[k].under)
+				drawParticle(m_particleDraws[k], firsts[k]);
+		// The other particles (unlit, their texture by their colour, without writing depth) and the
+		// blended models, far to near together: in Wine the nuclear explosion's stalk (a model) stands
+		// out of its dust (particles), the dust behind it hidden, some in front.
+		size_t k = 0;
 		const auto drawParticlesTo = [&](float distance) {
-			while (next < m_particleDraws.size() && m_particleDraws[next].distance >= distance)
-				drawParticle(m_particleDraws[next++]);
+			for (; k < m_particleDraws.size() && m_particleDraws[k].distance >= distance; ++k)
+				if (!m_particleDraws[k].under)
+					drawParticle(m_particleDraws[k], firsts[k]);
 		};
-		std::ranges::stable_sort(m_deferred, std::greater<>(), &Deferred::distance);
-		for (const auto& d : m_deferred)
+		if (blended)
 		{
-			drawParticlesTo(d.distance);
-			drawMesh(*d.mesh, m_deferredMaterials[d.material], m_deferredWorlds[d.world], d.teamColor, d.onGround, d.unitLight);
+			std::ranges::stable_sort(m_deferred, std::greater<>(), &Deferred::distance);
+			for (const auto& d : m_deferred)
+			{
+				drawParticlesTo(d.distance);
+				drawMesh(*d.mesh, m_deferredMaterials[d.material], m_deferredWorlds[d.world], d.teamColor, d.onGround, d.unitLight);
+			}
+			m_deferred.clear();
 		}
-		m_deferred.clear();
 		drawParticlesTo(-1);
 		m_particleDraws.clear();
 	}
 
-	void Renderer::beginView(OffscreenTarget& t, uint32_t width, uint32_t height, std::span<const float, 16> viewProj, Vec3 eye, const ViewLight& light,
-		Vec3 clearColor, float clearAlpha, bool alphaTwice)
+	void Renderer::makeTarget(OffscreenTarget& t, uint32_t width, uint32_t height)
 	{
-		width = std::max(width, 1u);
-		height = std::max(height, 1u);
-		endPass();
 		if (!t.color || t.width != width || t.height != height)
 		{
 			t = {};
@@ -1824,6 +1911,43 @@ float4 PSOverlay(Out p) : SV_Target
 			t.width = width;
 			t.height = height;
 		}
+	}
+
+	void Renderer::beginInset(OffscreenTarget& t, uint32_t width, uint32_t height, const Camera& camera, Vec3 clearColor)
+	{
+		width = std::max(width, 1u);
+		height = std::max(height, 1u);
+		endPass();
+		makeTarget(t, width, height);
+		m_frameCamera = m_camera;
+		m_camera = camera;
+		m_deferred.clear();
+		m_deferredWorlds.clear();
+		m_deferredMaterials.clear();
+		m_particleDraws.clear();
+		m_target = { t.color->texture, t.depth->texture, width, height };
+		m_clearColor = m_clearDepth = true;
+		m_clear[0] = clearColor.x, m_clear[1] = clearColor.y, m_clear[2] = clearColor.z, m_clear[3] = 1;
+		uploadFrameConstants();
+	}
+
+	void Renderer::endInset()
+	{
+		endFrame();
+		pass(); // (an inset with nothing drawn is still cleared)
+		endPass();
+		m_camera = m_frameCamera;
+		m_target = { m_color->texture, m_depth->texture, m_width, m_height };
+		uploadFrameConstants();
+	}
+
+	void Renderer::beginView(OffscreenTarget& t, uint32_t width, uint32_t height, std::span<const float, 16> viewProj, Vec3 eye, const ViewLight& light,
+		Vec3 clearColor, float clearAlpha, bool alphaTwice)
+	{
+		width = std::max(width, 1u);
+		height = std::max(height, 1u);
+		endPass();
+		makeTarget(t, width, height);
 		m_inView = true;
 		m_viewEye = eye;
 		m_deferred.clear();
@@ -1868,6 +1992,75 @@ float4 PSOverlay(Out p) : SV_Target
 		m_fixedLit = false;
 		m_target = { m_color->texture, m_depth->texture, m_width, m_height };
 		uploadFrameConstants();
+	}
+
+	void Renderer::postPass(SDL_GPUTexture* into, uint32_t width, uint32_t height, int stage, SDL_GPUTexture* picture, SDL_GPUTexture* blurred,
+		const float (&uniforms)[8])
+	{
+		if (!m_postPipelines[stage])
+		{
+			SDL_GPUGraphicsPipelineCreateInfo ci{};
+			ci.vertex_shader = m_postVs;
+			ci.fragment_shader = m_postPs[stage];
+			ci.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+			ci.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+			ci.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+			SDL_GPUColorTargetDescription target{};
+			target.format = colorFormat();
+			ci.target_info.color_target_descriptions = &target;
+			ci.target_info.num_color_targets = 1;
+			if (!(m_postPipelines[stage] = SDL_CreateGPUGraphicsPipeline(m_device, &ci)))
+				fail("SDL_CreateGPUGraphicsPipeline(bloom)");
+		}
+		SDL_GPUColorTargetInfo color{};
+		color.texture = into;
+		color.load_op = SDL_GPU_LOADOP_DONT_CARE;
+		color.store_op = SDL_GPU_STOREOP_STORE;
+		SDL_GPURenderPass* p = SDL_BeginGPURenderPass(commands(), &color, 1, nullptr);
+		if (!p)
+			fail("SDL_BeginGPURenderPass(bloom)");
+		const SDL_GPUViewport vp{ 0, 0, float(width), float(height), 0, 1 };
+		SDL_SetGPUViewport(p, &vp);
+		SDL_BindGPUGraphicsPipeline(p, m_postPipelines[stage]);
+		const SDL_GPUTextureSamplerBinding samplers[2]{ { picture, m_linearClamp }, { blurred ? blurred : picture, m_linearClamp } };
+		SDL_BindGPUFragmentSamplers(p, 0, samplers, 2);
+		SDL_PushGPUFragmentUniformData(commands(), 0, uniforms, sizeof(uniforms));
+		SDL_DrawGPUPrimitives(p, 3, 1, 0, 0);
+		SDL_EndGPURenderPass(p);
+	}
+
+	const GpuImage* Renderer::bloom(OffscreenTarget& t, Vec3 factors, Vec3 channelMix)
+	{
+		if (!t.color)
+			return nullptr;
+		endPass();
+		const auto make = [&](std::shared_ptr<GpuImage>& image, uint32_t width, uint32_t height) {
+			if (image && image->width == width && image->height == height)
+				return;
+			SDL_GPUTextureCreateInfo ci{};
+			ci.type = SDL_GPU_TEXTURETYPE_2D;
+			ci.format = colorFormat();
+			ci.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+			ci.width = width;
+			ci.height = height;
+			ci.layer_count_or_depth = 1;
+			ci.num_levels = 1;
+			SDL_GPUTexture* texture = SDL_CreateGPUTexture(m_device, &ci);
+			if (!texture)
+				fail("SDL_CreateGPUTexture(bloom)");
+			image = std::make_shared<GpuImage>(m_device, texture);
+			image->width = width, image->height = height;
+		};
+		// (the high pass and its blur at 256 x 256: Civ4Bloom.fx's taps are 2/256 of the picture apart)
+		make(t.highPass, 256, 256);
+		make(t.blurred, 256, 256);
+		make(t.bloomed, t.width, t.height);
+		const float uniforms[8]{ factors.x, factors.y, factors.z, 0, channelMix.x, channelMix.y, channelMix.z, 0 };
+		postPass(t.highPass->texture, 256, 256, 0, t.color->texture, nullptr, uniforms);
+		postPass(t.blurred->texture, 256, 256, 1, t.highPass->texture, nullptr, uniforms);
+		postPass(t.bloomed->texture, t.width, t.height, 2, t.color->texture, t.blurred->texture, uniforms);
+		m_bound = nullptr;
+		return t.bloomed.get();
 	}
 
 	void Renderer::drawOverlay(std::span<const OverlayVertex> vertices, std::span<const OverlayDraw> draws)

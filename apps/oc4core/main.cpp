@@ -658,6 +658,66 @@ namespace
 		for (const FAStarNode* n = gDLL->getFAStarIFace()->GetLastNode(finder); n; n = n->m_pParent)
 			way.points.push_back({ n->m_iX, n->m_iY, n->m_iData2 });
 		std::ranges::reverse(way.points);
+		// (an enemy the units see there: the move ends in an attack, its ring red; a worker's road
+		// there, Route To: its rings green)
+		way.attack = GC.getMap().plot(destX, destY)->isVisibleEnemyUnit(head->getOwner());
+		way.route = ui.getInterfaceMode() == INTERFACEMODE_ROUTE_TO;
+		return way;
+	}
+
+	// The selected units' own way, as the original draws it while they are selected with no button
+	// held (seen in Wine, testgames/shots/wine-gopath): the Go To orders their group already has
+	// (MISSION_MOVE_TO from the head of its mission queue on), each a leg from where the one
+	// before ends. The first has its turns' rings; those queued after it (Shift) are dots to a
+	// green ring without a number. The key says what it was found for.
+	using MissionKey = std::vector<int>;
+	MissionKey missionKey(host::Interface& ui)
+	{
+		MissionKey key;
+		const CvUnit* head = ui.getHeadSelectedUnit();
+		const CvSelectionGroup* group = head ? head->getGroup() : nullptr;
+		if (!group || head->getOwner() != GC.getGame().getActivePlayer() || !group->plot())
+			return key;
+		key = { group->plot()->getX(), group->plot()->getY(), GC.getGame().getGameTurn() };
+		for (CLLNode<MissionData>* n = group->headMissionQueueNode(); n && n->m_data.eMissionType == MISSION_MOVE_TO; n = group->nextMissionQueueNode(n))
+			key.insert(key.end(), { n->m_data.iData1, n->m_data.iData2 });
+		return key.size() > 3 ? key : MissionKey{};
+	}
+	render::MapWindow::PathView missionPath(host::Interface& ui, const MissionKey& key)
+	{
+		render::MapWindow::PathView way;
+		way.mission = true;
+		CvUnit* head = ui.getHeadSelectedUnit();
+		CvSelectionGroup* group = head ? head->getGroup() : nullptr;
+		if (key.size() < 5 || !group)
+			return way;
+		FAStar* finder = &GC.getInterfacePathFinder();
+		gDLL->getFAStarIFace()->SetData(finder, group);
+		int x = key[0], y = key[1];
+		way.points.push_back({ x, y, 1 });
+		for (size_t i = 3; i + 1 < key.size(); i += 2)
+		{
+			const int toX = key[i], toY = key[i + 1];
+			if (toX == x && toY == y)
+				continue;
+			// (a leg the pathfinder finds no way for ends the way there)
+			if (!gDLL->getFAStarIFace()->GeneratePath(finder, x, y, toX, toY, false, MOVE_DECLARE_WAR, true))
+				break;
+			// (the orders queued after the first: their plots without turns, turn 0; the window draws
+			// them as dots to a green ring without a number)
+			const bool queued = !way.legEnds.empty();
+			std::vector<render::MapWindow::PathView::Point> leg;
+			for (const FAStarNode* n = gDLL->getFAStarIFace()->GetLastNode(finder); n && n->m_pParent; n = n->m_pParent)
+				leg.push_back({ n->m_iX, n->m_iY, queued ? 0 : n->m_iData2 });
+			std::ranges::reverse(leg);
+			way.points.insert(way.points.end(), leg.begin(), leg.end());
+			way.legEnds.push_back(way.points.size() - 1);
+			x = toX, y = toY;
+		}
+		if (way.points.size() < 2)
+			way.points.clear();
+		else
+			way.legEnds.pop_back(); // (the last is the way's end)
 		return way;
 	}
 
@@ -899,10 +959,13 @@ namespace
 		std::tuple<int, int, int> highlighted{ -2, -2, -2 }; // (the plot the interface mode outlines, and the mode)
 		bool pickPress = false;      // (a press begun while a script picks a plot, still held)
 		std::pair<const void*, int> pathFrom{};        // (the unit it starts from and its plot: the gamepad's plot cursor shows it all the while)
+		int pathFoundIn = NO_INTERFACEMODE;            // (the interface mode it was found in: Route To's rings are green)
+		MissionKey pathMission;                        // (with none pointed at: the selected units' orders it shows)
 		std::tuple<const void*, const void*, int, int> coloredFor{}; // what was selected when the plots were last coloured
 		uint64_t marksShown = ~0ull; // the marks the window has
 		uint64_t cameraShown = 0;     // the game's camera turn and tilt the window has (engine.cameraVersion)
 		uint64_t globeShown = 0;      // ... and the globe's state it shows (engine.globeVersion)
+		uint64_t fogShown = ~0ull;    // ... and the fog of war's mode (engine.fogVersion)
 		int globeTurn = -1;
 		std::vector<render::MapWindow::PlotMarks::Mark> globeMarks;
 		uint64_t greatWallShown = 0; // the Great Wall the capture has (engine.greatWallVersion)
@@ -1936,13 +1999,22 @@ namespace
 				pickPress = true;
 			if (pickPress)
 				pointed.reset();
-			if (const auto target = pointed; target != pathShown || (target && from != pathFrom))
+			if (const auto target = pointed; target != pathShown || (target && (from != pathFrom || pathMode != pathFoundIn)))
 			{
 				pathShown = target;
 				pathFrom = from;
+				pathFoundIn = ui.getInterfaceMode();
 				ui.setGotoPlot(target ? GC.getMap().plot(target->first, target->second) : nullptr);
 				window.setPath(target ? findPath(ui, *target) : render::MapWindow::PathView{});
+				pathMission.clear();
 			}
+			// (no plot pointed at: the selected units' own Go To orders, if they have any)
+			if (!pathShown)
+				if (auto key = playing ? missionKey(ui) : MissionKey{}; key != pathMission)
+				{
+					pathMission = std::move(key);
+					window.setPath(missionPath(ui, pathMission));
+				}
 			// (development: OC4_MP_MOUSE=<seed> rests the mouse on another plot each frame, as far as the
 			// game core can tell: the plot's help, and the selected units' way there)
 			if (const char* wander = std::getenv("OC4_MP_MOUSE"))
@@ -1992,6 +2064,18 @@ namespace
 			{
 				cameraShown = c;
 				window.setCameraAngles(engine.baseTurn, engine.basePitch, engine.satellite);
+			}
+			// The globe: up while the camera is out past where it starts (wheeled out or in there
+			// too, seen in Wine), F11 taking it out or back in.
+			if (engine.globeVersion == globeShown && window.globeShown() != engine.globeUp)
+			{
+				engine.setGlobeviewUp(window.globeShown());
+			}
+			// The fog of war's mode on top of the engine's stack: none in debug mode (CvGame::toggleDebugMode).
+			if (const uint64_t f = engine.fogVersion; f != fogShown)
+			{
+				fogShown = f;
+				window.setFogOfWarOff(engine.fogMode == FOGOFWARMODE_OFF);
 			}
 			// The globe: its view, and its layer's plots coloured (the game core's colours for the
 			// active player, again each turn).
@@ -2057,12 +2141,12 @@ namespace
 			// The effects the game core set off: at their plots, as they look.
 			for (const auto& e : engine.takeEffects())
 			{
-				const auto [path, scale] = host::effectArt(e.type);
+				const auto [path, scale, rate] = host::effectArt(e.type);
 				if (path.empty())
 					continue;
 				// (at the window's plots already: the game core gives their places in its viewport's
 				// coordinates, CvPlot::getPoint, as the map is captured)
-				window.triggerEffect(path, e.x, e.y, e.fx, e.fy, e.rotation, scale);
+				window.triggerEffect(path, e.x, e.y, e.fx, e.fy, e.rotation, scale, rate);
 			}
 			// The game's screens: their input, then their update (and redraw) for this frame.
 			screens.input(window);
@@ -2131,12 +2215,15 @@ namespace
 			{
 				if (opt.lookX < 0 || opt.viewSeconds <= 0 || std::getenv("OC4_FOLLOW_CAMERA"))
 				{
-					if (ui.lookAtBattleZoom)
+					if (ui.lookAtJumpDistance > 0)
+						window.lookAtPoint(ui.lookAtPointX, ui.lookAtPointY, ui.lookAtJumpDistance);
+					else if (ui.lookAtBattleZoom)
 						window.enterBattleView(ui.lookAtPointX, ui.lookAtPointY, ui.lookAtBattleDirX);
 					else
-						window.centerOnPoint(ui.lookAtPointX, ui.lookAtPointY);
+						window.panToBattle(ui.lookAtPointX, ui.lookAtPointY);
 				}
 				ui.lookAtPointX = ui.lookAtPointY = -1;
+				ui.lookAtJumpDistance = -1;
 			}
 			if (std::exchange(ui.releaseCamera, false))
 				window.leaveBattleView();
@@ -2168,7 +2255,7 @@ namespace
 				window.setMap(capture.capture(ui.worldBuilder() ? nullptr : &ui));
 				if (sounds.started())
 				{
-					sounds.setSoundscape(soundscapeHere());
+					sounds.setSoundscape(host::Sounds::worldSounds() ? soundscapeHere() : -1);
 					sounds.setTerritoryMusic(territoryMusicHere());
 				}
 				std::string state = game.getGameState() == GAMESTATE_OVER ? "the game is over" : !player.isAlive() ? "you have been defeated"

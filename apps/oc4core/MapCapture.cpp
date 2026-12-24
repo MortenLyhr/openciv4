@@ -301,12 +301,37 @@ namespace oc4::host
 			return;
 		const std::pair<const wchar_t*, std::vector<std::pair<float, float>>*> wanted[] = { { L"UNIT_SCALE", &m_snapshot.unitScale }, { L"FLAG_SCALE", &m_snapshot.flagScale },
 			{ L"UNIT_HEALTH_BILLBOARD_SCALE", &m_snapshot.healthScale }, { L"UNIT_HEALTH_BILLBOARD_Z", &m_snapshot.healthZ },
-			{ L"UNIT_HEALTH_BILLBOARD_RADIUS", &m_snapshot.healthRadius } };
+			{ L"UNIT_HEALTH_BILLBOARD_RADIUS", &m_snapshot.healthRadius }, { L"DF_SKY", &m_snapshot.skyFade } };
 		for (const auto& node : doc->children)
 			if (node->type == XmlNode::Type::Element)
 				for (const auto& fader : node->children)
 				{
 					const XmlNode* name = fader->type == XmlNode::Type::Element && fader->name == "Fader" ? fader->firstChildElement("Name") : nullptr;
+					// (the globe view's: DF_GLOBE_TERRAIN's last distance; DF_GLOBE_MORPH's first,
+					// and its last as a share of the farthest, "%CAMERA_MAX_DISTANCE*0.97")
+					if (name && (name->text == L"DF_GLOBE_TERRAIN" || name->text == L"DF_GLOBE_MORPH"))
+					{
+						const bool morph = name->text == L"DF_GLOBE_MORPH";
+						bool first = true;
+						for (const auto& key : fader->children)
+							if (key->type == XmlNode::Type::Element && key->name == "Key")
+							{
+								float distance = 0, share = 0, value = 0;
+								if (morph && std::swscanf(key->text.c_str(), L" %%CAMERA_MAX_DISTANCE * %f", &share) == 1 && share > 0)
+									m_snapshot.globeMorphTo = share;
+								else if (std::swscanf(key->text.c_str(), L"%f , %f", &distance, &value) == 2 && distance > 0)
+								{
+									if (!morph)
+										m_snapshot.globeDistance = distance;
+									else if (first)
+										m_snapshot.globeMorphFrom = distance;
+								}
+								first = false;
+							}
+						continue;
+					}
+					if (const XmlNode* value = name && name->text == L"GLOBE_SKY_HEIGHT" ? fader->firstChildElement("Value") : nullptr)
+						std::swscanf(value->text.c_str(), L"%f", &m_snapshot.cloudHeight);
 					const auto target = name ? std::ranges::find(wanted, name->text, [](const auto& w) { return std::wstring_view(w.first); }) : std::end(wanted);
 					if (target == std::end(wanted))
 						continue;
@@ -458,6 +483,9 @@ namespace oc4::host
 				a.projectile = projectile->text == L"1";
 			if (const XmlNode* speed = n->firstChildElement("fSpeed"))
 				a.speed = std::wcstof(speed->text.c_str(), nullptr);
+			if (const XmlNode* rate = n->firstChildElement("fUpdateRate"))
+				if (const float r = std::wcstof(rate->text.c_str(), nullptr); r > 0 && r < 100)
+					a.rate = r;
 		}
 	}
 
@@ -1525,6 +1553,10 @@ namespace oc4::host
 			return art ? modelIndex(art, art->getNIF(), art->getKFM(), art->getScale()) : -1;
 		};
 		s.flagGlow = miscModel("ART_UNITGROUP_FLAG_GLOW");
+		s.cloudTexture.clear();
+		if (const CvArtInfoMisc* clouds = ARTFILEMGR.getMiscArtInfo("ART_GLOBEVIEW_CLOUDS"); clouds && clouds->getPath())
+			if (const auto image = m_assets.locate(clouds->getPath()))
+				s.cloudTexture = image->key;
 		// (no art define names the flag's medallions: the engine's own files, as the original's)
 		static const char medallionsArt = 0;
 		s.flagMedallions = modelIndex(&medallionsArt, "Art/Units/Flag/Medallions.nif", "Art/Units/Flag/Medallions.kfm", 1);
@@ -1607,7 +1639,7 @@ namespace oc4::host
 			render::BattleView& v = s.battles.emplace_back();
 			v.serial = b.serial;
 			v.elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - b.start).count();
-			v.slices = b.slices;
+			v.slices = b.slices + b.held;
 			v.collateral = b.collateral;
 			v.surrender = b.surrender;
 			v.firstStrikes[0] = b.firstStrikes[0], v.firstStrikes[1] = b.firstStrikes[1];

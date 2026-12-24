@@ -432,6 +432,7 @@ namespace oc4::host
 		m_engineData.clear();
 		m_utility.setGameInitializing(true);
 		m_utility.engine().resetGreatWalls({}, false);
+		m_utility.engine().resetFogOfWar(); // (the fog of war's stack of the game before, its debug mode's, gone)
 		m_python.run(std::format("import random\nrandom.seed({})\n", settings.seed));
 		setupScenarioInitCore(settings);
 		CvInitCore& ic = GC.getInitCore();
@@ -491,6 +492,7 @@ namespace oc4::host
 		m_engineData.clear();
 		m_utility.setGameInitializing(true);
 		m_utility.engine().resetGreatWalls({}, false);
+		m_utility.engine().resetFogOfWar(); // (the fog of war's stack of the game before, its debug mode's, gone)
 		setupInitCore(settings);
 		CvInitCore& ic = GC.getInitCore();
 		CvGame& game = GC.getGame();
@@ -809,6 +811,7 @@ namespace oc4::host
 		checkMod(path, save, m_modFolder);
 
 		m_utility.setGameInitializing(true);
+		m_utility.engine().resetFogOfWar(); // (the fog of war's stack of the game before, its debug mode's, gone)
 		readInitCore(save);
 		CvInitCore& ic = GC.getInitCore();
 		switch (ic.getType())

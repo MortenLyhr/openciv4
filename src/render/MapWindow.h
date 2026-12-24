@@ -55,6 +55,10 @@ namespace oc4::render
 		// The same over a point of the map, in plots (10.5: the middle of the plot 10): a battle's,
 		// between the attacker's plot and the defender's.
 		void centerOnPoint(float x, float y);
+		// A battle without Combat Zoom: over its point, and back at its end (leaveBattleView).
+		void panToBattle(float x, float y);
+		// Jumps over a point of the map (plots) at this eye distance (plots): no travel.
+		void lookAtPoint(float x, float y, float distanceInPlots);
 		// Combat Zoom: the camera glides in close over a battle's point (in plots), turned towards the
 		// attack (dirX: its east-west share, -1..1), and back out to where it was at the battle's end.
 		void enterBattleView(float x, float y, float dirX);
@@ -247,7 +251,8 @@ namespace oc4::render
 			{
 				Panel, Image, ImageButton, Button, CheckBox, Label, Text, Multiline, Bar, Line, Header, Cell, Dropdown, EndTurnText,
 				EndTurnButton, Minimap, Graphic, Separator, Edit, Slider, Flag, Scrollbar, Leaderhead, Model, Movie,
-				Row // a table's or list box's row, under its cells (flags 1: an Alt_ one; state: selected; flags 2: the table's background)
+				Row, // a table's or list box's row, under its cells (flags 1: an Alt_ one; state: selected; flags 2: the table's background)
+				Plot
 			};
 			Kind kind = Kind::Panel;
 			float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
@@ -290,6 +295,10 @@ namespace oc4::render
 			// (texture; "opaque:" a white flag's) in the item's colour and this one.
 			std::string flagNif, flagKfm;
 			Color flagSecondary{};
+			// The map around a plot (Plot: a screen's live picture of a city, BUG's Info screen),
+			// looked at from that far (the engine's units, 180 a plot).
+			int plotX = -1, plotY = -1;
+			float plotDistance = 0;
 		};
 		void setUi(std::vector<UiItem> items);
 		// A screen's own minimap (a UiItem::Minimap of style "__screenmap": the military advisor's,
@@ -335,14 +344,19 @@ namespace oc4::render
 		void setGraphics(Graphics graphics);
 		// Full screen or windowed (the profile's option; the menu's too, not only a game's).
 		void setFullscreen(bool on);
-		// The globe view: the camera back over the whole map (on), where it was (off).
+		// The globe view: the camera out to its farthest (on), back where it was (off); whether it
+		// is up (the camera out past where the globe starts, the wheel's too).
 		void setGlobeView(bool up);
+		bool globeShown() const;
 		// The game's turn and tilt of the view, in the original's degrees (CyCamera's base turn,
 		// Ctrl+Left/Right; its base pitch, which tilts the view up) and its satellite view (Alt+F:
 		// straight down, north up). The camera glides there.
 		void setCameraAngles(float turnDegrees, float pitchDegrees, bool satellite);
 		void setYieldSymbols(std::array<std::string, 3> symbols);
 		void setWorldBuilder(bool on);
+		// The game's fog of war off (the engine's FOGOFWARMODE_OFF on top of its stack: debug
+		// mode), or back to the player's.
+		void setFogOfWarOff(bool off);
 
 		// The plots the game marks (in the window's coordinates): a circle on a plot, or the
 		// outline round each set of plots of one layer and colour (a city's radius, a ranged
@@ -387,10 +401,17 @@ namespace oc4::render
 			};
 			std::vector<Point> points;
 			bool reachable = true;
+			bool attack = false; // the move ends in an attack: its last ring red
+			bool route = false;  // a worker's road there (Route To): green rings, no turns
+			// The selected units' own Go To orders: drawn with no button held. Each queued order
+			// is a leg; legEnds are the points (not the last) where one ends, each with its ring.
+			// The legs after the first have turn 0: dots to a green ring without a number.
+			bool mission = false;
+			std::vector<size_t> legEnds;
 		};
 		void setPath(PathView path);
 		// An effect the game sets off there (MapView::triggerEffect).
-		void triggerEffect(const std::string& nif, int x, int y, float fx, float fy, float degrees, float scale);
+		void triggerEffect(const std::string& nif, int x, int y, float fx, float fy, float degrees, float scale, float rate = 1);
 		bool uiActive() const;
 		struct UiClick
 		{

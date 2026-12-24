@@ -213,6 +213,8 @@ class _Screen(object):
 		self.shownAt = 0       # when it was last shown (_shownSeq): the newest is on top
 		self.group = 0         # setScreenGroup: the Civilopedia's 1 (see _closeOthers)
 		self.passInput = False # (showScreen's bPassInput: the map under it still takes clicks and keys)
+		self.worldOff = False  # (enableWorldSounds(False): the map's sounds off while it is up)
+		self.bgHidden = False  # (hide("Background"): the whole screen hidden, its widgets kept)
 
 	def add(self, name, kind, parent=None, mode='abs'):
 		name = _str(name)
@@ -485,6 +487,9 @@ class CyGInterfaceScreen(object):
 			_forget(self._s)
 			_changed()
 			_screenMusic(self._s, False)
+			self._s.worldOff = False
+			self._s.bgHidden = False
+			_worldSounds()
 			oc4host.screen_closed(self._s.id)
 
 	def isActive(self):
@@ -523,7 +528,11 @@ class CyGInterfaceScreen(object):
 	def setDying(self, b): pass
 	def setShowFor(self, iMilliseconds): pass
 	def setExitText(self, *args): pass
-	def enableWorldSounds(self, b): pass
+	def enableWorldSounds(self, b):
+		# (the screen's own wish, while it is up: CvWonderMovieScreen and CvTechSplashScreen
+		# turn the map's sounds off; they come back as it closes)
+		self._s.worldOff = not b
+		_worldSounds()
 	def setFocus(self, szName): pass
 	def setActivation(self, szName, activation): pass
 	def setToolTipAlignment(self, szName, eAlign): pass
@@ -601,11 +610,19 @@ class CyGInterfaceScreen(object):
 		w = self._s.get(szName)
 		if w is not None:
 			_set(w, 'shown', True)
+		elif _str(szName) == 'Background':
+			_set(self._s, 'bgHidden', False)
 
 	def hide(self, szName):
 		w = self._s.get(szName)
 		if w is not None:
 			_set(w, 'shown', False)
+		elif _str(szName) == 'Background':
+			# (the screen's own background, which every widget is on: hidden, the screen draws
+			# nothing until it is shown again. CvWonderMovieScreen hides it while the camera goes
+			# to the city and shows it with the movie 1.5 s later; seen in Wine,
+			# wine-films/fm-rl01-confucianism-hold36: no window until the movie, at 9.4 s)
+			_set(self._s, 'bgHidden', True)
 
 	def enable(self, szName, bEnable):
 		w = self._s.get(szName)
@@ -890,7 +907,20 @@ class CyGInterfaceScreen(object):
 		w.tex2 = ''
 		w.text = u'0 0 1 1|'
 		return w
-	def addPlotGraphicGFC(self, *args): _log('CyGInterfaceScreen.addPlotGraphicGFC')
+	def addPlotGraphicGFC(self, szName, iX, iY, iWidth, iHeight, pPlot, iDistance, bOption=False, eWidgetType=-1, iData1=-1, iData2=-1):
+		"""A live picture of the map around one plot (BUG's Info screen, F9: the top five cities):
+		the host draws the map view looking at the plot from iDistance (the engine's units, 180 a
+		plot) into the widget (text: "x y distance"). The bool's meaning is not known; it is kept."""
+		x = y = -1
+		try:
+			x, y = int(pPlot.getX()), int(pPlot.getY())
+		except Exception:
+			pass
+		if x < 0 or y < 0:
+			return self._graphic(szName, None, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, '')
+		w = self._image('plot', szName, None, '', iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, 'abs')
+		w.text = u'%d %d %d %d' % (x, y, _int(iDistance), 1 if bOption else 0)
+		return w
 	# (the models are the engine's; their buttons stand in for them, as for units and buildings)
 	def addImprovementGraphicGFC(self, szName, iImprovement, iX, iY, iWidth, iHeight, eWidgetType=-1, iData1=-1, iData2=-1, fXRot=0, fZRot=0,
 			fScale=1, bAnimate=True):
@@ -2347,7 +2377,7 @@ def display():
 	_sliders.clear()
 	# (the main interface first, then the screens in the order they were shown: the newest on top)
 	for s in sorted(_screens.values(), key=lambda s: (not s.main, s.shownAt, s.id)):
-		if not (s.main or s.shown):
+		if not (s.main or s.shown) or s.bgHidden:
 			continue
 		items = []
 		# (a screen's widgets are placed from its own corner, setDimensions: the 1024x768 screens
@@ -2897,6 +2927,21 @@ def hide(fileId):
 		_forget(s)
 		_changed()
 		_screenMusic(s, False)
+		s.worldOff = False
+		s.bgHidden = False
+		_worldSounds()
+
+
+def _worldSounds():
+	"""The map's sounds (its soundscape and the sounds on it) off while a screen that asked so
+	(enableWorldSounds(False)) is up, on again when none is: the original is silent under a
+	religion's or a wonder's movie (seen in Wine, fm-rl01-confucianism: after the movie's sound
+	nothing is heard until it closes)."""
+	off = False
+	for s in _screens.values():
+		if s.shown and s.worldOff:
+			off = True
+	oc4host.world_sounds(not off)
 
 
 def _screenMusic(s, shown):
@@ -2962,8 +3007,10 @@ def endGame():
 		if s.shown:
 			s.shown = False
 			_screenMusic(s, False)
+		s.worldOff = False
 		s.widgets, s.order, s.hideLists = {}, [], {}
 		s.minimap, s.mm, s.helpArea, s.endTurn = None, None, None, None
+	_worldSounds()
 	_drop[0], _drop[1] = None, 0
 	_editFocus[0] = None
 	_citySelection[0] = ()
@@ -3185,7 +3232,22 @@ class CyInterface(object):
 	def ctrlKey(self): return oc4host.ui_key(1)
 	def altKey(self): return oc4host.ui_key(2)
 	def lookAtCityOffset(self, iCity): oc4host.ui_look_at_city(int(iCity))
-	def lookAtCityBuilding(self, iCity, iBuilding): oc4host.ui_look_at_city(int(iCity))
+	def lookAtCityBuilding(self, iCity, iBuilding):
+		oc4host.ui_look_at_city_building(int(iCity))
+		# (and a beam of light over the city, as the original shows it: seen in Wine, this call
+		# alone puts a bright column over the city that fades by 0.9 s, as EFFECT_CREATION_BIG_FAST
+		# does played there by itself (wine-films/rl-beam2/fm-rlfx-apart-hold50, at 2.2 s and at
+		# 26.2 s); the religion movie's (wine-films/fm-rl01-confucianism-hold36, 7.6 to 8.4 s).
+		# Which effect the original plays is inferred from those films, not documented)
+		try:
+			gc = _cpe.CyGlobalContext()
+			city = gc.getPlayer(gc.getGame().getActivePlayer()).getCity(int(iCity))
+			effect = gc.getInfoTypeForString('EFFECT_CREATION_BIG_FAST')
+			if not city.isNone() and effect >= 0:
+				CyEngine().triggerEffect(effect, city.plot().getPoint(), 0.0)
+		except Exception:
+			import traceback
+			traceback.print_exc()
 
 	def addMessage(self, iPlayer, bForce, iLength, szString, szSound='', eType=0, szIcon='', eFlashColor=-1, iFlashX=-1, iFlashY=-1,
 			bShowOffScreenArrows=False, bShowOnScreenArrows=False):

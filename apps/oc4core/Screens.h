@@ -35,7 +35,15 @@ namespace oc4::host
 	std::pair<int, int> windowPlot(std::pair<int, int> gameCore);
 	// An effect's art (CvEffectInfo: its NIF and scale), through the scripts' view of the infos
 	// (the mod's layout of them is its own). Cached; an unknown one: no path.
-	std::pair<std::string, float> effectArt(int effect);
+	// An effect's art: its NIF, its scale and its update rate (CIV4EffectInfos.xml: fUpdateRate,
+	// how much faster than its NIF's own time it plays; EFFECT_CREATION_BIG_FAST is
+	// fx_creation_bright.nif at 6.6).
+	struct EffectArt
+	{
+		std::string path;
+		float scale = 1, rate = 1;
+	};
+	EffectArt effectArt(int effect);
 	// The cities with a building that is an area border obstacle (the Great Wall), their plots
 	// in the game core's coordinates: through the scripts (the infos' layout is the mod's).
 	std::vector<std::pair<int, int>> greatWallCities();

@@ -333,6 +333,7 @@ namespace oc4::host
 		host.def("ui_clear_cities", [&ui] { ui.clearSelectedCities(); });
 		host.def("ui_city_selected", [&ui](int owner, int id) { return ui.isCitySelected(cityOf(owner, id)); });
 		host.def("ui_look_at_city", [&ui](int id) { ui.lookAtCityOffset(id); });
+		host.def("ui_look_at_city_building", [&ui](int id) { ui.lookAtCityBuilding(id); });
 		// the turn log: the active player's messages the game core keeps, (turn, text, plot x, y,
 		// type, colour), oldest first; a look at one's plot (the game core's coordinates). The
 		// colour is the message's own (addMessage's: a war declared COLOR_WARNING_TEXT, a great
@@ -480,6 +481,7 @@ namespace oc4::host
 		host.def("set_music_folder", [](const std::string& folder) { Sounds::setMusicFolder(folder); });
 		host.def("audio_devices", [](bool recording) { return audio::deviceNames(recording); });
 		host.def("choose_folder", [](const std::string& start) { g_folderRequest = start; });
+		host.def("world_sounds", [](bool on) { Sounds::setWorldSounds(on); });
 		host.def("set_volumes", [](std::vector<float> volumes) {
 			float v[6] = { 1, 1, 1, 1, 1, 1 };
 			for (size_t i = 0; i < 6 && i < volumes.size(); ++i)
@@ -894,21 +896,25 @@ namespace oc4::host
 	std::pair<int, int> gameCorePlot(std::pair<int, int> window) { return translatePlot(window, "getMapXFromViewportX", "getMapYFromViewportY"); }
 	std::pair<int, int> windowPlot(std::pair<int, int> gameCore) { return translatePlot(gameCore, "getViewportXFromMapX", "getViewportYFromMapY"); }
 
-	std::pair<std::string, float> effectArt(int effect)
+	EffectArt effectArt(int effect)
 	{
-		static std::unordered_map<int, std::pair<std::string, float>> cache;
+		static std::unordered_map<int, EffectArt> cache;
 		if (const auto it = cache.find(effect); it != cache.end())
 			return it->second;
-		std::pair<std::string, float> art{ {}, 1.0f };
+		EffectArt art;
 		try
 		{
 			py::object info = py::module_::import("CvPythonExtensions").attr("CyGlobalContext")().attr("getEffectInfo")(effect);
 			if (!info.is_none())
 			{
-				art.first = info.attr("getPath")().cast<std::string>();
+				art.path = info.attr("getPath")().cast<std::string>();
 				if (py::hasattr(info, "getScale"))
-					art.second = info.attr("getScale")().cast<float>();
+					art.scale = info.attr("getScale")().cast<float>();
 			}
+			// (not offered to Python: CvEffectInfo::getUpdateRate, DllExport)
+			if (effect >= 0 && effect < GC.getNumEffectInfos())
+				if (const float rate = GC.getEffectInfo(effect).getUpdateRate(); rate > 0 && rate < 100)
+					art.rate = rate;
 		}
 		catch (py::error_already_set& e)
 		{
@@ -1533,7 +1539,7 @@ if _walls:
 			{ "bar", Kind::Bar }, { "line", Kind::Line }, { "header", Kind::Header }, { "cell", Kind::Cell }, { "dropdown", Kind::Dropdown },
 			{ "endturn", Kind::EndTurnText }, { "endbutton", Kind::EndTurnButton }, { "minimap", Kind::Minimap }, { "graphic", Kind::Graphic },
 			{ "separator", Kind::Separator }, { "edit", Kind::Edit }, { "slider", Kind::Slider }, { "option", Kind::Cell }, { "flag", Kind::Flag }, { "scrollbar", Kind::Scrollbar },
-			{ "leaderhead", Kind::Leaderhead }, { "model", Kind::Model }, { "movie", Kind::Movie }, { "row", Kind::Row } };
+			{ "leaderhead", Kind::Leaderhead }, { "model", Kind::Model }, { "movie", Kind::Movie }, { "row", Kind::Row }, { "plot", Kind::Plot } };
 		std::vector<render::MapWindow::UiItem> items;
 		m_items.clear();
 		if (const char* dump = std::getenv("OC4_UI_DUMP"))
@@ -1635,6 +1641,13 @@ if _walls:
 				}
 				item.text.clear();
 			}
+			if (item.kind == Kind::Plot)
+			{
+				// ("x y distance option": the map around that plot, seen from that far)
+				int option = 0;
+				std::sscanf(item.text.c_str(), "%d %d %f %d", &item.plotX, &item.plotY, &item.plotDistance, &option);
+				item.text.clear();
+			}
 			if (item.kind == Kind::Model)
 			{
 				// (a unit's or a resource's model: its art's SHADERNIF, as on the map)
@@ -1670,7 +1683,7 @@ if _walls:
 			item.interactive = hitTest != HITTEST_NOHIT && (buttonLike || item.kind == Kind::Text || item.kind == Kind::Movie || (info.widget >= 0 && info.widget != WIDGET_GENERAL) ||
 				(item.kind == Kind::Header && info.part <= -100)); // (a sorting table's header)
 			item.blocks = (info.screen != m_mainId && (item.kind == Kind::Panel || item.kind == Kind::Image || item.kind == Kind::Graphic || item.kind == Kind::Leaderhead ||
-				item.kind == Kind::Model || item.kind == Kind::Movie)) ||
+				item.kind == Kind::Model || item.kind == Kind::Movie || item.kind == Kind::Plot)) ||
 				item.style == "__droplist";
 			items.push_back(std::move(item));
 			m_items.push_back(std::move(info));

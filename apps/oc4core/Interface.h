@@ -97,11 +97,18 @@ namespace oc4::host
 		// No Combat Zoom off): close in, turned towards the attack (its east-west share); then let go
 		// at the battle's end (releaseLockedCamera).
 		bool lookAtBattleZoom = false;
+		// ... and jumping there at this eye distance (plots; -1: none): a wonder's or religion's
+		// movie screen looking at its city (lookAtCityBuilding).
+		float lookAtJumpDistance = -1;
 		float lookAtBattleDirX = 0;
 		bool releaseCamera = false;
 		void releaseLockedCamera() override { releaseCamera = true; }
 		bool isSelected(const CvUnit* pUnit) const { return selected(pUnit); }
 		void lookAtCityOffset(int iCity) override;
+		// The scripts' CyInterface.lookAtCityBuilding (CvWonderMovieScreen, before a wonder's,
+		// religion's or project's movie): the camera jumps close to the city, which shows to the
+		// left of the movie's window.
+		void lookAtCityBuilding(int iCity);
 
 		// Actions as the original's interface asks the game about them (its action buttons and
 		// hotkeys run CvGame::handleAction), and the interface mode that waits for a plot (go
@@ -576,13 +583,15 @@ namespace oc4::host
 			std::vector<Round> rounds;
 			int firstStrikes[2]{}; // attacker, defender: the first strikes it had (CvBattleDefinition; ranged units only)
 			int slices = 0; // the game updates it lasts (CvUnit::planBattle's turns)
+			int held = 0;   // slices it is shown on after them (a lone figure's death: see addBattle)
 			int collateral = 0; // the other units on the defender's plot the attacker's collateral damage hit
 			// A unit that cannot defend gives itself up (MISSION_SURRENDER: a worker or a settler alone,
 			// captured or killed): no rounds; the attacker steps up, it surrenders and fades out.
 			bool surrender = false;
 			std::chrono::steady_clock::time_point start;
+			bool shown = false; // (its clock started: when first taken for drawing)
 		};
-		static std::vector<Battle> battles(); // those still on (any thread)
+		static std::vector<Battle> battles(); // those still on (any thread); starts the clock of new ones
 
 		// A settler that founded a city where the active player sees (MISSION_FOUND; the game
 		// removes it right after): its figures, kept a few seconds to play their founding.
