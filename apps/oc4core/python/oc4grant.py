@@ -10,6 +10,7 @@
 import __builtin__
 import errno
 import os
+import sys
 
 _open = __builtin__.open
 _asked = {}
@@ -58,5 +59,72 @@ def open(name, mode='r', buffering=-1):
 		raise e
 
 
+# K-Mod's change to BUG's BugPath.initDataFolder, which AdvCiv and Realism Invictus have too, keeps the settings
+# in "My Games/Beyond the Sword/<mod>/Settings", copied there from the mod's own Settings (read in the mods'
+# Python). Locked in no mod writes there: a new player got messages at every start, and one with that folder
+# from the original game could not save a setting. So there such a mod is pointed at its own folder, the one the
+# player is asked about. The folder in My Games is left as it is, and not read. BUG's own BugPath is not touched.
+def _ownSettings(m):
+	first = m.initDataFolder
+	if 'copytree' not in first.func_code.co_names:
+		return
+	findDir, makeDir = m.findDir, m.makeDir
+	own = []
+
+	def initDataFolder():
+		if not m._dataFolderInitDone and m.setDataDir(m.getModDir()):
+			own.append(m._settingsDir)
+			info = m.join(m._dataDir, m.INFO_FOLDER)
+			if m.isdir(info):
+				m._infoDir = info
+			m._dataFolderInitDone = True
+		return first() # (nothing more to do, or no Settings in the mod's folder: as ever)
+
+	# A folder a script wants beside Settings (the Autolog's): in it, the only place that may be written in.
+	def find(name):
+		path = findDir(name)
+		if path is None and own and m.isdir(m.join(own[0], name)):
+			path = m.join(own[0], name)
+		return path
+
+	def make(name):
+		m.initDataFolder()
+		if own:
+			path = m.join(own[0], name)
+			try:
+				if not m.isdir(path):
+					os.makedirs(path)
+				return path
+			except OSError:
+				pass
+		return makeDir(name)
+
+	m.initDataFolder, m.findDir, m.makeDir = initDataFolder, find, make
+
+
+# Asked before the game's own importer, which then loads the module.
+class _BugPath(object):
+	def find_module(self, fullname, path=None):
+		if fullname != 'BugPath':
+			return None
+		for finder in sys.meta_path:
+			if finder is not self:
+				self._loader = finder.find_module(fullname, path)
+				if self._loader is not None:
+					return self
+		return None
+
+	def load_module(self, fullname):
+		known = fullname in sys.modules
+		module = self._loader.load_module(fullname)
+		if not known:
+			try:
+				_ownSettings(module)
+			except AttributeError:
+				pass # (another BugPath than the ones known: as it is)
+		return module
+
+
 def install():
 	__builtin__.open = open
+	sys.meta_path.insert(0, _BugPath())
