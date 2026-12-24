@@ -646,7 +646,7 @@ namespace oc4::host
 	{
 		CvInitCore& ic = GC.getInitCore();
 		ic.setType(GAME_MP_LOAD);
-		ic.setMPOption(MPOPTION_SIMULTANEOUS_TURNS, true);
+		const bool oneByOne = !ic.getMPOption(MPOPTION_SIMULTANEOUS_TURNS); // (a single player's save, a new game's too)
 		for (int p = 0; p < maxCivPlayers(); ++p)
 		{
 			const bool human = std::ranges::find(humans, p) != humans.end();
@@ -660,6 +660,22 @@ namespace oc4::host
 		GC.getGame().setActivePlayer(static_cast<PlayerTypes>(seat));
 		// (the mods' scripts draw from Python's random module too: the same numbers in every game)
 		m_python.run(std::format("import random\nrandom.seed({})\n", ic.getSyncRandSeed() ^ unsigned(GC.getGame().getGameTurn())));
+		// A single player's game goes round the players one by one (CvPlayer::setTurnActive), and in its save the round is
+		// at the host. With all turns at once nobody would come after them: the friends, and the computer players, would
+		// miss this turn, the very first in a new game. So they get it now, beside the host's, as they would have got it in
+		// their round: before the option is set, with which a turn's beginning also counts the cities' (which the end of
+		// the last turn has done here).
+		if (oneByOne)
+		{
+			int last = -1;
+			for (int p = 0; p < maxPlayers(); ++p)
+				if (player(p).isAlive() && player(p).isTurnActive())
+					last = p;
+			for (int p = last + 1; last >= 0 && p < maxPlayers(); ++p)
+				if (player(p).isAlive())
+					player(p).setTurnActive(true);
+		}
+		ic.setMPOption(MPOPTION_SIMULTANEOUS_TURNS, true);
 		setInterfaceTime(true); // (from now on, between frames)
 	}
 
