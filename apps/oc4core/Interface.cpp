@@ -750,7 +750,10 @@ namespace oc4::host
 		if (bTurnOn)
 		{
 			m_showBeforeWorldBuilder = m_show;
-			m_show = INTERFACE_HIDE_ALL;
+			// (the original's, logged on Windows: in the WorldBuilder only the minimap stays, bare in its
+			// corner, and nothing is selected any more)
+			m_show = INTERFACE_MINIMAP_ONLY;
+			clearSelectionList();
 		}
 		else
 			m_show = m_showBeforeWorldBuilder;
@@ -789,6 +792,13 @@ namespace oc4::host
 		{
 			std::fprintf(stderr, "[oc4core] world builder: %s\n", e.what());
 		}
+	}
+
+	void Interface::toggleInterface(InterfaceVisibility eHidden)
+	{
+		// (in the WorldBuilder either key first brings the whole interface back, as the original's on Windows)
+		m_show = m_show == eHidden || m_show == INTERFACE_MINIMAP_ONLY ? INTERFACE_SHOW : eHidden;
+		m_dirty.set();
 	}
 
 	CvPlot* Interface::getMouseOverPlot() { return mouseX >= 0 ? GC.getMap().plot(mouseX, mouseY) : nullptr; }
@@ -872,7 +882,7 @@ namespace oc4::host
 
 		std::chrono::steady_clock::time_point battleEnd(const Entities::Battle& b)
 		{
-			return b.start + std::chrono::milliseconds(int(1000 * render::kBattleSliceSeconds * float(b.slices)) + 500);
+			return b.start + std::chrono::milliseconds(int(1000 * render::kBattleSliceSeconds * float(b.slices + b.held)) + 500);
 		}
 	}
 
@@ -992,8 +1002,22 @@ namespace oc4::host
 		// (its length in the DLL's updates: the combat timer it set, as the mission time says at
 		// Utility::getSecsPerTurn's 1 second a turn)
 		b.slices = std::max(1, int(std::lround(def.getMissionTime() / 1.0f)));
+		// (a battle a lone figure loses, a vehicle's or a ship's, is shown a slice longer, its wreck
+		// standing still after its death clip: seen in Wine, the lengths against the slices planned,
+		// within 0.07 s in seven battles lost by formations (fm-cb01, cb02, cb03, cb05, cb11, cb12,
+		// cb16) and 0.14 to 0.20 s over in all four lost by one figure (fm-cb13 an armor, cb15 a tank,
+		// cb19 a trireme, cb20 a frigate); in cb15 the tank's fire stops at its clip's end, 9.73 s,
+		// and the battle ends at 9.97 s. The rule is inferred: the SDK's planBattle has no such turn.
+		// The game core's updates wait for it: see battleWait.)
+		for (int side = 0; side < BATTLE_UNIT_COUNT; ++side)
+			if (!b.rounds.empty() && b.rounds.back().alive[side] == 0 && b.rounds.front().alive[side] + b.rounds.front().killed[side] == 1)
+				b.held = 1;
 		b.start = std::chrono::steady_clock::now();
 		std::lock_guard lock(g_battleMutex);
+		// (its first update a slice from now, not at once: the timer's last one, which ends the battle
+		// and takes the dead away, then falls at its end, as in Wine, where a tank killed in a battle
+		// of 20 slices goes 5.2 s after the battle began (fm-cb15), not 19 slices after)
+		g_lastSlice = b.start;
 		b.serial = ++g_battleSerial;
 		g_battles.push_back(std::move(b));
 		if (std::getenv("OC4_PLAY_LOG"))
@@ -1006,6 +1030,17 @@ namespace oc4::host
 		const auto now = std::chrono::steady_clock::now();
 		std::lock_guard lock(g_battleMutex);
 		std::erase_if(g_battles, [&](const Battle& b) { return now > battleEnd(b); });
+		// (a new battle's clock starts when it is first taken for drawing, not where the game core
+		// planned it: the rest of that game update, 0.04 to 0.1 s, would otherwise be gone from
+		// the run-up before its first frame. Seen in Wine, fm-cb02-axe-spear-hold30: the picture
+		// stands still about 0.2 s as the battle begins (4.93 to 5.13 s), then the attackers run
+		// up from where they stood; ours showed them 40% of the way in on the first frame)
+		for (Battle& b : g_battles)
+			if (!b.shown)
+			{
+				b.shown = true;
+				b.start = g_lastSlice = now;
+			}
 		return g_battles;
 	}
 
@@ -1016,8 +1051,15 @@ namespace oc4::host
 		std::erase_if(g_battles, [&](const Battle& b) { return now > battleEnd(b); });
 		if (g_battles.empty())
 			return false;
-		if (now - g_lastSlice < std::chrono::milliseconds(int(1000 * render::kBattleSliceSeconds)))
+		const auto slice = std::chrono::milliseconds(int(1000 * render::kBattleSliceSeconds));
+		if (now - g_lastSlice < slice)
 			return true;
+		// (a battle shown longer: the game core's updates that end it, which take the dead unit
+		// away, wait until it is over as shown. Logged: it is gone after the update a slice
+		// before the planned end, about 4.85 s into a battle of 20 slices.)
+		for (const Battle& b : g_battles)
+			if (b.held > 0 && now >= b.start + slice * (b.slices - 1) && now < b.start + slice * (b.slices + b.held))
+				return true;
 		g_lastSlice = now;
 		return false;
 	}
@@ -1204,6 +1246,29 @@ namespace oc4::host
 		{
 			lookAtX = city->getX();
 			lookAtY = city->getY();
+		}
+	}
+
+	void Interface::lookAtCityBuilding(int iCity)
+	{
+		// As the original, seen in Wine (testgames/shots/wine-films/fm-rl01-confucianism-hold36,
+		// its camera log): as the movie's screen comes up the camera jumps from zoom 0.200 to 0.096
+		// (CyCamera.GetZoom), an eye distance of 5.1 plots (oc4-film.sh's table of the original's
+		// zooms), and the city shows at 17% of the view's width and 46% of its height (x 265 of
+		// 1600, y 415 of 900), left of the window. The look-at point that puts it there, 1 plot
+		// east and 0.4 north of the city, is measured on OpenCiv4's view at that distance (the
+		// look-at plot drawn at x 790, y 330; a plot east moves the city 480 px left, a plot
+		// north 210 px down), not documented.
+		constexpr float kDistance = 5.1f, kRight = 1.0f, kUp = 0.4f;
+		const PlayerTypes active = GC.getGame().getActivePlayer();
+		if (active == NO_PLAYER || m_quietFocus)
+			return;
+		if (const CvCity* city = CvPlayerAI::getPlayerNonInl(active).getCity(iCity))
+		{
+			lookAtPointX = float(city->getX()) + 0.5f + kRight;
+			lookAtPointY = float(city->getY()) + 0.5f + kUp;
+			lookAtBattleZoom = false;
+			lookAtJumpDistance = kDistance;
 		}
 	}
 

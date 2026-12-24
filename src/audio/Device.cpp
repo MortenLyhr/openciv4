@@ -42,7 +42,8 @@ namespace oc4::audio
 			if (p.sound->channels == 1)
 			{
 				const float a = (pan + 1) * 0.25f * 3.14159265f;
-				p.gain = { std::min(volume * std::cos(a) * 1.4142f, volume), 0, std::min(volume * std::sin(a) * 1.4142f, volume), 0 };
+				// (both sides at the volume in the middle; to a side, as much power in all)
+				p.gain = { volume * std::cos(a) * 1.4142f, 0, volume * std::sin(a) * 1.4142f, 0 };
 			}
 			else
 				p.gain = { volume * std::min(1.0f, 1 - pan), 0, 0, volume * std::min(1.0f, 1 + pan) };

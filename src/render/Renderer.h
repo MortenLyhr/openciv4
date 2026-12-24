@@ -7,6 +7,7 @@
 // constants (kFrameConstantsHlsl, uniform slot 0 of both stages).
 
 #include "core/AssetResolver.h"
+#include "render/GlobeBend.h"
 #include "scene/NifScene.h"
 
 #include <deque>
@@ -112,6 +113,7 @@ namespace oc4::render
 			const GpuImage* texture = nullptr; // owned by the renderer's texture cache
 			const GpuImage* decal = nullptr;
 			bool solid = false; // nothing see-through in its texture and vertex colours: blended, it draws as not
+			bool glow = false;      // leader[1] a glow map
 			bool envSphere = false; // leader[0] a node's environment map (sphere mapped), leader[3] the gloss map or none
 			bool envGloss = false; // leader[0] the environment map, leader[3] the gloss map: a unit's gloss shader
 			const GpuImage* leader[4]{}; // the leaders' shader's maps: environment, normals, specular, environment mask
@@ -127,6 +129,7 @@ namespace oc4::render
 		std::vector<const GpuImage*> m_particleTextures, m_particleGlows; // by scene::Model::particles
 		// The model's nodes' parents and billboard modes (-1: none), if it has a billboard node.
 		std::vector<int> m_parents, m_billboards;
+		bool m_glowsOnly = true; // no particle system of it tests or writes depth
 		RenderStats m_stats;
 	};
 
@@ -143,26 +146,28 @@ cbuffer Frame : register(b0, UNIFORMS)
 	float4 groundGrid;   // terrain heights: 1 / cell size, columns, rows, wrap width (0: none)
 	float4 fogGrid;      // the fog of war: plot size (0: none), columns, rows, wrap (1 X, 2 Y)
 	float4 globe;        // the globe view: the point it is centred on (xy), its radius (z, 0: flat), the map's wrap width (w)
+	float4 globeMap;     // ... the map's middle row (x), how far the flat map has bent into it (z: 0 flat, 1 the globe)
 	float3 unitLightDir;     float pad4; // the units' own light (flags bit 14): Art/Terrain/Lights/UnitLight.nif
 	float3 unitLightColor;   float pad5;
 	float3 unitAmbientLight; float pad6;
 	float3 mechLightDir;     float pad7; // the mech units' light (flags bit 19): Art/Terrain/Lights/mechlight.nif, the unit light's colours
 };
 
-// The globe view: the map wrapped round a sphere centred under the point looked at, its width
-// once round (heights above the sphere's surface).
+// The globe view (a map that wraps east-west): the flat map laid on a sphere at its own scale
+// (a world unit of the map a world unit of arc), its middle row on the equator and the point looked
+// at on top (heights above the surface); morphed from the flat map by globeMap.z. Each copy of a
+// wrapping map goes on round the sphere. The same as GlobeBend.h's.
 float3 globeBend(float3 p)
 {
-	if (globe.z <= 0)
+	if (globe.z <= 0 || globeMap.z <= 0)
 		return p;
-	float2 d = p.xy - globe.xy;
-	if (globe.w > 0)
-		d.x -= globe.w * round(d.x / globe.w);
-	const float len = length(d);
-	const float a = min(len / globe.z, 3.14159);
-	const float2 dir = len > 1e-4 ? d / len : float2(0, 0);
+	const float lon = (p.x - globe.x) / globe.z;
+	const float lat = (p.y - globeMap.x) / globe.z, lat0 = (globe.y - globeMap.x) / globe.z;
+	const float3 u = float3(cos(lat) * sin(lon), sin(lat), cos(lat) * cos(lon));
+	const float3 r = float3(u.x, u.y * cos(lat0) - u.z * sin(lat0), u.y * sin(lat0) + u.z * cos(lat0));
 	const float h = globe.z + p.z;
-	return float3(globe.xy + dir * h * sin(a), h * cos(a) - globe.z);
+	const float3 s = float3(globe.x + r.x * h, globe.y + r.y * h, r.z * h - globe.z);
+	return lerp(p, s, globeMap.z);
 }
 
 // The original's distance fog (the landscape's iFogR/G/B: black), linear in the distance from the
@@ -198,6 +203,8 @@ float distanceFog(float3 p)
 	{
 		std::shared_ptr<GpuImage> color, depth;
 		uint32_t width = 0, height = 0;
+		// (Renderer::bloom's: the high pass and its blur, 256 x 256, and the bloomed picture)
+		std::shared_ptr<GpuImage> highPass, blurred, bloomed;
 	};
 
 	// The light of a view: the direction it shines in, its colour, the ambient light.
@@ -254,9 +261,19 @@ float distanceFog(float3 p)
 		void setMechLight(bool on) { m_mechLight = on; }
 		// Draws the blended items of this frame's instances, back to front, then the particles.
 		void endFrame();
+		// Draws now the particles queued so far, so that what is drawn next (the units) goes
+		// over them.
+		void drawParticlesNow();
 		// Draws now the blended items laid on the ground (rivers' water, roads) queued so far, back
 		// to front, so that what is drawn next (the sea's water) goes over them.
 		void drawGroundBlended();
+		// Everything blended drawn so far, now (farthest first), instead of at endFrame: what comes
+		// after it is drawn over it.
+		void drawBlendedNow();
+		// How many blended meshes wait to be drawn, and those from a mark on drawn now, far to near
+		// (what was drawn since the mark, before what covers it: the ships before the sea's water).
+		size_t blendedMark() const { return m_deferred.size(); }
+		void drawBlendedFrom(size_t mark);
 		// Draws models into a target of its own (made width x height), as a camera of its own
 		// sees them: viewProj is its view * projection (DirectXMath's row vectors, p * M), at eye;
 		// no ground, no fog. endView draws its blended items and goes back to the frame's own
@@ -267,6 +284,11 @@ float distanceFog(float3 p)
 		void beginView(OffscreenTarget& target, uint32_t width, uint32_t height, std::span<const float, 16> viewProj, Vec3 eye, const ViewLight& light,
 			Vec3 clearColor, float clearAlpha = 1.0f, bool alphaTwice = false);
 		void endView();
+		// The map drawn into a target of its own (made width x height) as this camera sees it (a
+		// screen's live picture of a plot): as beginFrame, with the ground and the fog, into the
+		// target. endInset draws its blended items and goes back to the frame's target and camera.
+		void beginInset(OffscreenTarget& target, uint32_t width, uint32_t height, const Camera& camera, Vec3 clearColor);
+		void endInset();
 		// In a view: what was drawn so far (its blended items too) becomes the backdrop of what
 		// comes next, which nothing of it hides (a leader in front of the scene behind him).
 		void viewLayer();
@@ -277,6 +299,10 @@ float distanceFog(float3 p)
 		void setFixedLights(std::span<const PointLight> lights, Vec3 ambient);
 		void clearFixedLights();
 		const GpuImage* targetImage(OffscreenTarget& target) { return target.color.get(); }
+		// After endView: the target's picture bloomed as the original blooms a scene
+		// (Civ4Bloom.fx): factors its g_f3BloomFactors (.y the high pass's floor, .z its scale),
+		// channelMix its g_f3BloomColorChannelMix. Returns the bloomed picture.
+		const GpuImage* bloom(OffscreenTarget& target, Vec3 factors, Vec3 channelMix);
 		void present();
 
 		static constexpr size_t kMaxBones = 128;
@@ -327,10 +353,13 @@ float distanceFog(float3 p)
 		SDL_GPUShader* compile(std::string_view source, const char* name, const char* entry, SDL_GPUShaderStage stage, uint32_t samplers,
 			uint32_t storageBuffers, uint32_t uniformBuffers) const;
 		const Camera& camera() const { return m_camera; }
-		// The globe view: the map bent round a sphere centred under (x, y) of this radius (0: flat),
-		// wrapping every wrapWidth (0: not).
-		void setGlobe(float x, float y, float radius, float wrapWidth) { m_globe[0] = x, m_globe[1] = y, m_globe[2] = radius, m_globe[3] = wrapWidth; }
-		bool globe() const { return m_globe[2] > 0; }
+		// The globe view: the map bent round a sphere (GlobeBend.h; radius or morph 0: flat).
+		void setGlobe(const GlobeShape& g)
+		{
+			m_globe[0] = g.x, m_globe[1] = g.y, m_globe[2] = g.radius, m_globe[3] = g.wrapWidth;
+			m_globeMap[0] = g.equator, m_globeMap[2] = g.morph;
+		}
+		bool globe() const { return m_globe[2] > 0 && m_globeMap[2] > 0; }
 		// Low resolution textures (the game's graphic option): every texture with mipmaps drawn
 		// from its half size level (the samplers' lowest level 1); from the next beginFrame.
 		void setLowResTextures(bool on) { m_lowResWanted = on; }
@@ -362,7 +391,7 @@ float distanceFog(float3 p)
 			int kind = 0; // 0 a model's, 1 the overlay's
 			bool blend = false;
 			int src = 0, dst = 0;
-			bool zTest = true, zWrite = true;
+			bool zTest = true, zWrite = true, zAlways = false;
 			int cull = 0;
 			uint32_t samples = 1;
 			auto operator<=>(const PipelineKey&) const = default;
@@ -370,6 +399,7 @@ float distanceFog(float3 p)
 
 		void createTargets();
 		void createSampleTargets();
+		void makeTarget(OffscreenTarget& target, uint32_t width, uint32_t height);
 		void createPipelines();
 		SDL_GPUGraphicsPipeline* pipeline(const PipelineKey& key);
 		SDL_GPUGraphicsPipeline* modelPipeline(const scene::Material& m, bool particles = false);
@@ -381,9 +411,11 @@ float distanceFog(float3 p)
 			SDL_GPUTextureFormat format, const void* data);
 		void upload(SDL_GPUBuffer* buffer, uint32_t offset, const void* data, uint32_t bytes);
 		SDL_GPUTransferBufferLocation stage(uint32_t bytes, const std::function<void(uint8_t*)>& write);
+		void submit(SDL_GPUCommandBuffer* cmd);
+		void refused();
 		struct Rows
 		{
-			uint32_t count, bytes, pitch, pixels; // how many, a row's own bytes, the bytes to the next, those as pixels
+			uint32_t count, bytes, pitch, pixels, side; // how many, a row's own bytes, the bytes to the next, those as pixels, a block's side
 		};
 		Rows rowsOf(SDL_GPUTextureFormat format, uint32_t width, uint32_t height) const;
 		using Share = BufferShare;
@@ -413,6 +445,11 @@ float distanceFog(float3 p)
 		SDL_GPUShader* m_ps = nullptr;
 		SDL_GPUShader* m_overlayVs = nullptr;
 		SDL_GPUShader* m_overlayPs = nullptr;
+		SDL_GPUShader* m_postVs = nullptr;
+		SDL_GPUShader* m_postPs[3]{}; // the high pass, the blur across, the blur down and recombine
+		SDL_GPUGraphicsPipeline* m_postPipelines[3]{};
+		void postPass(SDL_GPUTexture* into, uint32_t width, uint32_t height, int stage, SDL_GPUTexture* picture, SDL_GPUTexture* blurred,
+			const float (&uniforms)[8]);
 		std::map<PipelineKey, SDL_GPUGraphicsPipeline*> m_pipelines;
 		SDL_GPUSampler* m_samplers[4]{}; // by scene::TexClamp
 		SDL_GPUSampler* m_trilinearSamplers[4]{}; // the same without anisotropy
@@ -422,7 +459,7 @@ float distanceFog(float3 p)
 		SDL_GPUSampler* m_linearClamp = nullptr;
 		std::shared_ptr<GpuImage> m_white, m_noHeights, m_noPlots;
 		SDL_GPUTransferBuffer* m_stage = nullptr; // (stage()'s area, and how much of it is used)
-		uint32_t m_stageUsed = 0, m_rowAlign = 1;
+		uint32_t m_stageUsed = 0, m_rowAlign = 1, m_refused = 0;
 		Share m_meshVertices, m_meshIndices; // (share()'s buffers with room left)
 		const GpuImage* m_ground = nullptr;
 		float m_groundCell = 1, m_groundWrap = 0;
@@ -432,14 +469,14 @@ float distanceFog(float3 p)
 		uint32_t m_fogColumns = 0, m_fogRows = 0, m_fogWrap = 0;
 		std::map<std::string, std::shared_ptr<GpuImage>> m_textures; // by asset key
 
-		Camera m_camera;
-		float m_frame[60]{}; // the frame constants pushed with each pass
+		Camera m_camera, m_frameCamera; // (m_frameCamera: the frame's, kept while an inset draws)
+		float m_frame[64]{}; // the frame constants pushed with each pass
 		float m_viewProj[16]{};
 		float m_globe[4]{};
+		float m_globeMap[4]{};
 		bool m_inView = false;        // between beginView and endView
 		bool m_fixedLit = false;      // setFixedLights: m_fixedLights hold the lights
 		float m_fixedLights[8 * 4 * 2 + 4]{};
-		bool m_viewOnNothing = false; // ... a view on nothing: what is not blended covers it (alpha 1)
 		bool m_viewAlphaTwice = false; // ... its blended items' alpha counted twice (beginView)
 		ViewLight m_sun{ { -0.567f, 0.434f, -0.700f }, { 0.96f, 0.94f, 0.87f }, { 0.35f, 0.40f, 0.52f } };
 		bool m_unitLight = false;     // setUnitLight
@@ -465,8 +502,10 @@ float distanceFog(float3 p)
 			scene::Material material;
 			std::vector<scene::Vertex> vertices;
 			float distance = 0; // from the eye to its middle
+			bool under = false; // under the blended models, whatever its distance
 		};
 		std::vector<ParticleDraw> m_particleDraws;
+		void flushParticles(bool blended);
 		std::shared_ptr<GpuBuffer> m_particleVb, m_overlayVb;
 		std::vector<std::vector<Affine>> m_deferredWorlds;
 		std::vector<scene::Material> m_deferredMaterials;

@@ -78,9 +78,43 @@ namespace oc4::host
 		++cameraVersion;
 	}
 
-	void Engine::toggleGlobeview()
+	void Engine::PushFogOfWar(FogOfWarModeTypes eNewMode)
 	{
-		globeUp = !globeUp;
+		std::lock_guard lock(m_fogMutex);
+		m_fogStack.push_back(eNewMode);
+	}
+
+	FogOfWarModeTypes Engine::PopFogOfWar()
+	{
+		std::lock_guard lock(m_fogMutex);
+		if (m_fogStack.empty())
+			return FOGOFWARMODE_NOVIS;
+		const FogOfWarModeTypes mode = m_fogStack.back();
+		m_fogStack.pop_back();
+		return mode;
+	}
+
+	void Engine::setFogOfWarFromStack()
+	{
+		std::lock_guard lock(m_fogMutex);
+		fogMode = m_fogStack.empty() ? FOGOFWARMODE_NOVIS : m_fogStack.back();
+		++fogVersion;
+	}
+
+	void Engine::resetFogOfWar()
+	{
+		{
+			std::lock_guard lock(m_fogMutex);
+			m_fogStack.clear();
+		}
+		setFogOfWarFromStack();
+	}
+
+	void Engine::toggleGlobeview() { setGlobeviewUp(!globeUp); }
+
+	void Engine::setGlobeviewUp(bool up)
+	{
+		globeUp = up;
 		++globeVersion;
 		// (the whole interface again: its buttons are the globe's, or the map's)
 		if (CvDLLInterfaceIFaceBase* ui = gDLL->getInterfaceIFace())
@@ -157,9 +191,15 @@ namespace oc4::host
 			const GlobeLayerTypes type = chosen >= 0 && size_t(chosen) < layers.size() ? layers[size_t(chosen)].m_eType : GLOBE_LAYER_STRATEGY;
 			e.resourceLayer = type == GLOBE_LAYER_RESOURCE;
 			e.unitLayer = type == GLOBE_LAYER_UNIT;
+			if (e.unitLayer)
+				e.globeOption = e.unitOption.load();
 		}
 		else
+		{
 			e.globeOption = index;
+			if (e.unitLayer)
+				e.unitOption = index;
+		}
 		++e.globeVersion;
 		if (CvDLLInterfaceIFaceBase* ui = gDLL->getInterfaceIFace())
 		{

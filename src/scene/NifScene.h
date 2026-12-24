@@ -94,18 +94,30 @@ namespace oc4::scene
 		// A NiTextureEffect environment map on the mesh's node (sphere mapped): envMap added to
 		// the lit colour, through glossMap where the mesh has a gloss map (the ICBM's metal).
 		bool envSphere = false;
+		int envNode = -1; // the effect's own node: the map turns with it
 		std::string glossMap;
 		// The gloss map's coordinates where it has a set of its own (the rice's water mask lies in
 		// another part of its picture): 2x3 rows from the mesh's base coordinates.
 		bool glossUvOwn = false;
 		float glossUv[2][3] = { { 1, 0, 0 }, { 0, 1, 0 } };
 		bool mechUnlit = false; // TCiv4MechNonShader: fixed-function stages that never take the lighting
-		// A particle system's glow map: light of its own, added to the coloured base map (the
-		// flames' light on the smoke over a burning wreck).
+		// The glow map of a particle system, or of a mesh without a shader: light of its own, added to
+		// the coloured base map (the flames' light on the smoke over a burning wreck; the gems' own
+		// picture again).
 		std::string glowTexture;
 		std::string decalTexture;
 		UvTransform decalUv;
 		TexClamp decalClamp = TexClamp::WrapWrap;
+		size_t decalSlot = nif::kTexDecal0; // TexSlot the decal came from (its animated coordinates')
+		bool decalMultiplies = false;       // ... the dark map, the base's colour times its, not laid over it
+		// The decal's coordinates where it has a set of its own that is the base set moved, turned or
+		// stretched: 2x3 rows from the base set's. Used where decalUvOwn says so (a model's landscape).
+		bool decalUvFits = false, decalUvOwn = false;
+		float decalOwnUv[2][3] = { { 1, 0, 0 }, { 0, 1, 0 } };
+		// The dark map (slot 1), kept for a model's landscape: the cloud shadows on its grass.
+		std::string darkTexture;
+		UvTransform darkUv;
+		TexClamp darkClamp = TexClamp::WrapWrap;
 		// The leaders' shader's maps (TLeaderheadShader*: the texturing property's shader maps,
 		// Civ4LeaderheadShader.fx's order): the sphere map reflected, the tangent space normals,
 		// the specular intensity (its red: the shininess too), the reflection's mask.
@@ -120,12 +132,17 @@ namespace oc4::scene
 
 		bool zTest = true;
 		bool zWrite = true;
+		// With zTest off, its depth written all the same (D3D9's ZENABLE with ZFUNC_ALWAYS; SDL's GPU
+		// API writes no depth with the test off, so the test stays on and always passes).
+		bool zWriteUntested = false;
 		// Blended, and its depth written all the same (the leaders' shader: what it draws hides
 		// what comes after it, its see-through parts too).
 		bool blendWritesDepth = false;
+		bool zWriteFile = true; // what the file says of writing depth, for an additive layer too (zWrite: never)
 		// Blended, but drawn where its model has it, not sorted by distance with the scene's
 		// other blended things (Gamebryo's alpha property's "no sorter", or no such property).
 		bool blendUnsorted = false;
+		bool decalIsLayer = false; // blended: its decal a second layer over it, as see-through as itself
 		// The alpha property's "no sorter" (Gamebryo draws such a blended mesh where its model has
 		// it, not sorted by distance with the rest).
 		bool alphaNoSorter = false;
@@ -142,6 +159,11 @@ namespace oc4::scene
 
 		// A forest piece's trees not drawn (DrawItem::trees): tree i by bit i - 1.
 		uint32_t treesCut = 0;
+
+		// The whole draw takes the fog of war of this one point of the map (x, y), not each
+		// pixel its own: a yield symbol, its plot's.
+		bool fogAtPoint = false;
+		float fogPoint[2] = { 0, 0 };
 	};
 
 	struct Node
@@ -275,4 +297,8 @@ namespace oc4::scene
 	};
 
 	Model buildModel(const nif::File& file);
+
+	// Cuts the item's triangles in four at their edges' middles, at most `times` times over, until
+	// no edge is longer than `edge`: the same picture, with points enough to follow the terrain.
+	void subdivide(DrawItem& item, float edge, int times);
 }

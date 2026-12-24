@@ -35,7 +35,15 @@ namespace oc4::host
 	std::pair<int, int> windowPlot(std::pair<int, int> gameCore);
 	// An effect's art (CvEffectInfo: its NIF and scale), through the scripts' view of the infos
 	// (the mod's layout of them is its own). Cached; an unknown one: no path.
-	std::pair<std::string, float> effectArt(int effect);
+	// An effect's art: its NIF, its scale and its update rate (CIV4EffectInfos.xml: fUpdateRate,
+	// how much faster than its NIF's own time it plays; EFFECT_CREATION_BIG_FAST is
+	// fx_creation_bright.nif at 6.6).
+	struct EffectArt
+	{
+		std::string path;
+		float scale = 1, rate = 1;
+	};
+	EffectArt effectArt(int effect);
 	// The cities with a building that is an area border obstacle (the Great Wall), their plots
 	// in the game core's coordinates: through the scripts (the infos' layout is the mod's).
 	std::vector<std::pair<int, int>> greatWallCities();
@@ -115,6 +123,7 @@ namespace oc4::host
 		bool holdsInput();
 		// ... one that new messages wait for too (all but the Event Log's window).
 		bool holdsMessages();
+		bool onlyTurnLog(); // the Event Log's window up, and no other screen of its own
 		bool diploKey(unsigned key); // a key while a talk is up: the talk's (Enter, 1 to 9, Esc)
 		// A left click on the widget so named (its part `part`, or the first), as from the
 		// window (a scripted game); false if no such widget is shown.

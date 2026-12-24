@@ -92,9 +92,11 @@ namespace oc4::host
 		// dialog, from there), until the window opens it.
 		std::optional<std::string> g_folderRequest;
 
-		// The model a unit's or a resource's art shows where shaders are on: the SHADERNIF of
-		// the art define whose NIF this is ("the NIF used if the graphics card supports
-		// shaders", CvInfos.h); the model itself where no art has one.
+		// The model a unit's art shows where shaders are on: the SHADERNIF of the art define whose
+		// NIF this is ("the NIF used if the graphics card supports shaders", CvInfos.h); the model
+		// itself where no art has one. Not a resource's: the Civilopedia's animals (ivory, cows) are
+		// the plain models, lit by the landscape's lights, warm from the right (seen in Wine and on
+		// Windows).
 		std::string shaderModel(const std::string& nif)
 		{
 			const auto same = [&](const char* other) {
@@ -106,10 +108,48 @@ namespace oc4::host
 			for (int i = 0; i < ARTFILEMGR.getNumUnitArtInfos(); ++i)
 				if (const CvArtInfoUnit& art = ARTFILEMGR.getUnitArtInfo(i); same(art.getNIF()))
 					return art.getShaderNIF() && *art.getShaderNIF() ? art.getShaderNIF() : nif;
-			for (int i = 0; i < ARTFILEMGR.getNumBonusArtInfos(); ++i)
-				if (const CvArtInfoBonus& art = ARTFILEMGR.getBonusArtInfo(i); same(art.getNIF()))
-					return art.getShaderNIF() && *art.getShaderNIF() ? art.getShaderNIF() : nif;
 			return nif;
+		}
+
+		// The landscape the Civilopedia shows a model in, and its size there: the art defines'
+		// CIVILOPEDIA_... scenes (CIV4ArtDefines_Interface.xml), the script's scale times the art's
+		// fScale and fInterfaceScale (measured in Wine on a library, a pyramid, a windmill and marble). Which one, as seen in Wine (testgames/shots/wine-pedia3d): ships, and
+		// improvements and resources of the water, at sea; buildings of the water on the coast; air
+		// units in the sky, but for one that acts as a land unit (bActAsLand: the tactical nuke).
+		void modelScene(render::MapWindow::UiItem& item, char kind, char place, const char* tag)
+		{
+			const CvScalableInfo* scales = nullptr;
+			if (kind == 'u')
+			{
+				const CvArtInfoUnit* art = ARTFILEMGR.getUnitArtInfo(tag);
+				if (art && place == 'a' && art->getActAsLand())
+					place = 'l';
+				scales = art;
+				if (art && (place == 'l' || place == 's') && art->getShadowNIF()) // (ships too: seen on Windows)
+				{
+					item.modelShadow = art->getShadowNIF();
+					item.modelShadowNode = art->getShadowAttachNode() ? art->getShadowAttachNode() : "";
+					item.modelShadowScale = art->getShadowScale();
+				}
+			}
+			else if (kind == 'b')
+				scales = ARTFILEMGR.getBuildingArtInfo(tag);
+			else if (kind == 'i')
+				scales = ARTFILEMGR.getImprovementArtInfo(tag);
+			else if (kind == 'r')
+				scales = ARTFILEMGR.getBonusArtInfo(tag);
+			const CvArtInfoInterface* scene = ARTFILEMGR.getInterfaceArtInfo(place == 's' ? "CIVILOPEDIA_WATER_ENVIRONMENT" : place == 'a' ? "CIVILOPEDIA_SKY_ENVIRONMENT" :
+				place == 'c' ? "CIVILOPEDIA_AMPHIB_ENVIRONMENT" : "CIVILOPEDIA_ANCIENT_BATTLEGROUND");
+			if (!scales || !scene || !scene->getPath() || !*scene->getPath())
+				return;
+			item.modelScene = scene->getPath();
+			const bool unit = kind == 'u';
+			item.modelSceneView = int(place == 's' ? (unit ? render::SceneView::SeaUnit : render::SceneView::Sea) : place == 'a' ? render::SceneView::Sky :
+				place == 'c' ? render::SceneView::Coast : unit ? render::SceneView::LandUnit : render::SceneView::Land);
+			item.modelScale *= scales->getScale() * scales->getInterfaceScale();
+			// (seen in Wine: an improvement is worked, its windows lit, its boat's net out; a resource is
+			// not improved, the wine one vine)
+			item.modelClip = kind == 'i' ? 3 : 1;
 		}
 
 		std::wstring toWide(py::handle o)
@@ -333,6 +373,7 @@ namespace oc4::host
 		host.def("ui_clear_cities", [&ui] { ui.clearSelectedCities(); });
 		host.def("ui_city_selected", [&ui](int owner, int id) { return ui.isCitySelected(cityOf(owner, id)); });
 		host.def("ui_look_at_city", [&ui](int id) { ui.lookAtCityOffset(id); });
+		host.def("ui_look_at_city_building", [&ui](int id) { ui.lookAtCityBuilding(id); });
 		// the turn log: the active player's messages the game core keeps, (turn, text, plot x, y,
 		// type, colour), oldest first; a look at one's plot (the game core's coordinates). The
 		// colour is the message's own (addMessage's: a war declared COLOR_WARNING_TEXT, a great
@@ -434,6 +475,8 @@ namespace oc4::host
 		host.def("reset_player_options", [&utility] { utility.resetProfilePlayerOptions(); });
 		host.def("player_option_state", [&utility](int option) { return utility.profilePlayerOptionState(option); });
 		host.def("set_keep_attacker", [&utility](bool on) { utility.setKeepAttacker(on); });
+		host.def("set_left_drag_pan", [&utility](bool on) { utility.setLeftDragPan(on); });
+		host.def("left_drag_pan", [&utility] { return utility.leftDragPan(); });
 		host.def("keep_attacker", [&utility] { return utility.keepAttacker(); });
 		host.def("ui_size_at", [](int percent) {
 			const float scale = render::uiScaleFor(percent, g_display.density, g_display.width, g_display.height);
@@ -480,6 +523,7 @@ namespace oc4::host
 		host.def("set_music_folder", [](const std::string& folder) { Sounds::setMusicFolder(folder); });
 		host.def("audio_devices", [](bool recording) { return audio::deviceNames(recording); });
 		host.def("choose_folder", [](const std::string& start) { g_folderRequest = start; });
+		host.def("world_sounds", [](bool on) { Sounds::setWorldSounds(on); });
 		host.def("set_volumes", [](std::vector<float> volumes) {
 			float v[6] = { 1, 1, 1, 1, 1, 1 };
 			for (size_t i = 0; i < 6 && i < volumes.size(); ++i)
@@ -894,21 +938,25 @@ namespace oc4::host
 	std::pair<int, int> gameCorePlot(std::pair<int, int> window) { return translatePlot(window, "getMapXFromViewportX", "getMapYFromViewportY"); }
 	std::pair<int, int> windowPlot(std::pair<int, int> gameCore) { return translatePlot(gameCore, "getViewportXFromMapX", "getViewportYFromMapY"); }
 
-	std::pair<std::string, float> effectArt(int effect)
+	EffectArt effectArt(int effect)
 	{
-		static std::unordered_map<int, std::pair<std::string, float>> cache;
+		static std::unordered_map<int, EffectArt> cache;
 		if (const auto it = cache.find(effect); it != cache.end())
 			return it->second;
-		std::pair<std::string, float> art{ {}, 1.0f };
+		EffectArt art;
 		try
 		{
 			py::object info = py::module_::import("CvPythonExtensions").attr("CyGlobalContext")().attr("getEffectInfo")(effect);
 			if (!info.is_none())
 			{
-				art.first = info.attr("getPath")().cast<std::string>();
+				art.path = info.attr("getPath")().cast<std::string>();
 				if (py::hasattr(info, "getScale"))
-					art.second = info.attr("getScale")().cast<float>();
+					art.scale = info.attr("getScale")().cast<float>();
 			}
+			// (not offered to Python: CvEffectInfo::getUpdateRate, DllExport)
+			if (effect >= 0 && effect < GC.getNumEffectInfos())
+				if (const float rate = GC.getEffectInfo(effect).getUpdateRate(); rate > 0 && rate < 100)
+					art.rate = rate;
 		}
 		catch (py::error_already_set& e)
 		{
@@ -1194,6 +1242,7 @@ if _walls:
 			}
 		}
 		window.setWasdPan(m_utility.wasdPan());
+		window.setLeftDragPan(m_utility.leftDragPan());
 		render::setMacKeys(m_utility.macKeys());
 		// (Ctrl+Shift+E: the same)
 		if (const auto toggled = window.takeAutoEndTurnToggle())
@@ -1479,10 +1528,11 @@ if _walls:
 					auto t = area.cast<py::tuple>();
 					x = t[0].cast<float>();
 					y = t[1].cast<float>();
-					// (the original wraps at the minimum width when there is one: the main
-					// interface's 300 of 350)
+					// (the original wraps at the minimum width when there is one, BUG's main interface's
+					// 300 of 350; the plain game's 150 gives 267 on a screen 1600 wide, whatever the text
+					// and whatever is asked for later: taken as a sixth of the screen at least)
 					const float minWidth = t[3].cast<float>();
-					w = minWidth > 0 ? minWidth : t[2].cast<float>();
+					w = minWidth > 0 ? std::max(minWidth, float(width) / 6) : t[2].cast<float>();
 					right = t[4].cast<bool>();
 					down = t[5].cast<bool>();
 					framed = t.size() > 6 && t[6].cast<bool>();
@@ -1533,7 +1583,7 @@ if _walls:
 			{ "bar", Kind::Bar }, { "line", Kind::Line }, { "header", Kind::Header }, { "cell", Kind::Cell }, { "dropdown", Kind::Dropdown },
 			{ "endturn", Kind::EndTurnText }, { "endbutton", Kind::EndTurnButton }, { "minimap", Kind::Minimap }, { "graphic", Kind::Graphic },
 			{ "separator", Kind::Separator }, { "edit", Kind::Edit }, { "slider", Kind::Slider }, { "option", Kind::Cell }, { "flag", Kind::Flag }, { "scrollbar", Kind::Scrollbar },
-			{ "leaderhead", Kind::Leaderhead }, { "model", Kind::Model }, { "movie", Kind::Movie }, { "row", Kind::Row } };
+			{ "leaderhead", Kind::Leaderhead }, { "model", Kind::Model }, { "movie", Kind::Movie }, { "row", Kind::Row }, { "plot", Kind::Plot } };
 		std::vector<render::MapWindow::UiItem> items;
 		m_items.clear();
 		if (const char* dump = std::getenv("OC4_UI_DUMP"))
@@ -1635,6 +1685,13 @@ if _walls:
 				}
 				item.text.clear();
 			}
+			if (item.kind == Kind::Plot)
+			{
+				// ("x y distance option": the map around that plot, seen from that far)
+				int option = 0;
+				std::sscanf(item.text.c_str(), "%d %d %f %d", &item.plotX, &item.plotY, &item.plotDistance, &option);
+				item.text.clear();
+			}
 			if (item.kind == Kind::Model)
 			{
 				// (a unit's or a resource's model: its art's SHADERNIF, as on the map)
@@ -1642,7 +1699,10 @@ if _walls:
 				// ("tilt turn scale animated|button", "...|button|layers")
 				int animated = 1;
 				int owner = -1;
-				std::sscanf(item.text.c_str(), "%f %f %f %d %d", &item.modelTilt, &item.modelTurn, &item.modelScale, &animated, &owner);
+				char kind = 0, place = 0, tag[128] = "";
+				std::sscanf(item.text.c_str(), "%f %f %f %d %d %c %c %127[^| ]", &item.modelTilt, &item.modelTurn, &item.modelScale, &animated, &owner, &kind, &place, tag);
+				if (*tag)
+					modelScene(item, kind, place, tag);
 				// (the player whose colour the model wears: the primary colour, as on the map)
 				if (owner >= 0 && owner < MAX_PLAYERS)
 					if (const int pc = CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(owner)).getPlayerColor(); pc >= 0 && pc < GC.getNumPlayerColorInfos())
@@ -1670,7 +1730,7 @@ if _walls:
 			item.interactive = hitTest != HITTEST_NOHIT && (buttonLike || item.kind == Kind::Text || item.kind == Kind::Movie || (info.widget >= 0 && info.widget != WIDGET_GENERAL) ||
 				(item.kind == Kind::Header && info.part <= -100)); // (a sorting table's header)
 			item.blocks = (info.screen != m_mainId && (item.kind == Kind::Panel || item.kind == Kind::Image || item.kind == Kind::Graphic || item.kind == Kind::Leaderhead ||
-				item.kind == Kind::Model || item.kind == Kind::Movie)) ||
+				item.kind == Kind::Model || item.kind == Kind::Movie || item.kind == Kind::Plot)) ||
 				item.style == "__droplist";
 			items.push_back(std::move(item));
 			m_items.push_back(std::move(info));
@@ -1833,9 +1893,21 @@ if _walls:
 		try
 		{
 			py::module_ screens = py::module_::import("oc4screens");
-			// (a button's click is heard, as the original's interface plays it)
-			if (it.kind == "button" || it.kind == "imagebutton" || it.kind == "checkbox" || it.kind == "endbutton" || it.kind == "dropdown" || it.kind == "option")
-				m_utility.sounds().play(it.kind == "checkbox" ? "AS2D_IF_CHECKBOX" : "AS2D_IF_SELECT");
+			// What a click sounds like, told from a recording of the original on Windows with its ambience off, each
+			// click matched against the game's SND_IF files (testgames/shots/pn50-feedback2/s25.sh, snd2.m4a): a tech
+			// of the tech advisor, a civic's name, the victory and info advisors' tabs SND_IF_SELECT; a religion, a
+			// check box turned on, SND_IF_TOGGLEON; a unit in the city's list SND_IF_SCREENMULTI. (Their scripts'
+			// names are Audio2DScripts.xml's; that one turned off is TOGGLEOFF follows from the name.)
+			if (!right)
+			{
+				const bool takes = it.widget >= 0 && it.widget != WIDGET_GENERAL;
+				if (it.kind == "checkbox")
+					m_utility.sounds().play(screens.attr("isChecked")(it.screen, it.name).cast<bool>() ? "AS2D_IF_TOGGLEOFF" : "AS2D_IF_TOGGLEON");
+				else if (it.kind == "imagebutton" && it.part >= 0) // (a button list's: addMultiListControlGFC)
+					m_utility.sounds().play("AS2D_IF_MULTIBUTTONCLICK");
+				else if (it.kind == "button" || it.kind == "imagebutton" || it.kind == "endbutton" || it.kind == "dropdown" || it.kind == "option" || it.kind == "text" || (takes && it.kind != "label" && it.kind != "cell"))
+					m_utility.sounds().play("AS2D_IF_SELECT");
+			}
 			// (a click on an edit box types into it; on anything else, into none)
 			screens.attr("focusEdit")(it.kind == "edit" && !right ? it.screen : -1, it.name);
 			if (it.kind == "header")
@@ -2176,6 +2248,21 @@ if _walls:
 		try
 		{
 			return py::module_::import("oc4screens").attr("holdsMessages")().cast<bool>();
+		}
+		catch (py::error_already_set& e)
+		{
+			printPythonError(e);
+		}
+		return false;
+	}
+
+	bool Screens::onlyTurnLog()
+	{
+		if (!m_active || m_menu)
+			return false;
+		try
+		{
+			return py::module_::import("oc4screens").attr("onlyTurnLog")().cast<bool>();
 		}
 		catch (py::error_already_set& e)
 		{

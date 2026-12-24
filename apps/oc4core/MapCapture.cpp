@@ -3,6 +3,8 @@
 #include "GameFont.h"
 #include "Interface.h"
 #include "Xml.h"
+#include "nif/NifBlocks.h"
+#include "nif/NifFile.h"
 
 #include "CvGameCoreDLL.h"
 #include "CvArtFileMgr.h"
@@ -20,6 +22,8 @@
 #include "CvSelectionGroup.h"
 #include "CvTeamAI.h"
 #include "CvUnit.h"
+
+#include <pybind11/pybind11.h>
 
 #include <windows.h>
 
@@ -260,6 +264,7 @@ namespace oc4::host
 			CvRouteModelInfo& info = GC.getRouteModelInfo(r);
 			s.routes.push_back({ int(info.getRouteType()), text(info.getModelFile()), directionMask(info.getConnectString()), numbers(info.getRotateString()) });
 		}
+		loadYieldArt();
 		loadCityLSystem();
 		loadPlotLSystem();
 		loadFlagScale();
@@ -296,12 +301,37 @@ namespace oc4::host
 			return;
 		const std::pair<const wchar_t*, std::vector<std::pair<float, float>>*> wanted[] = { { L"UNIT_SCALE", &m_snapshot.unitScale }, { L"FLAG_SCALE", &m_snapshot.flagScale },
 			{ L"UNIT_HEALTH_BILLBOARD_SCALE", &m_snapshot.healthScale }, { L"UNIT_HEALTH_BILLBOARD_Z", &m_snapshot.healthZ },
-			{ L"UNIT_HEALTH_BILLBOARD_RADIUS", &m_snapshot.healthRadius } };
+			{ L"UNIT_HEALTH_BILLBOARD_RADIUS", &m_snapshot.healthRadius }, { L"DF_SKY", &m_snapshot.skyFade } };
 		for (const auto& node : doc->children)
 			if (node->type == XmlNode::Type::Element)
 				for (const auto& fader : node->children)
 				{
 					const XmlNode* name = fader->type == XmlNode::Type::Element && fader->name == "Fader" ? fader->firstChildElement("Name") : nullptr;
+					// (the globe view's: DF_GLOBE_TERRAIN's last distance; DF_GLOBE_MORPH's first,
+					// and its last as a share of the farthest, "%CAMERA_MAX_DISTANCE*0.97")
+					if (name && (name->text == L"DF_GLOBE_TERRAIN" || name->text == L"DF_GLOBE_MORPH"))
+					{
+						const bool morph = name->text == L"DF_GLOBE_MORPH";
+						bool first = true;
+						for (const auto& key : fader->children)
+							if (key->type == XmlNode::Type::Element && key->name == "Key")
+							{
+								float distance = 0, share = 0, value = 0;
+								if (morph && std::swscanf(key->text.c_str(), L" %%CAMERA_MAX_DISTANCE * %f", &share) == 1 && share > 0)
+									m_snapshot.globeMorphTo = share;
+								else if (std::swscanf(key->text.c_str(), L"%f , %f", &distance, &value) == 2 && distance > 0)
+								{
+									if (!morph)
+										m_snapshot.globeDistance = distance;
+									else if (first)
+										m_snapshot.globeMorphFrom = distance;
+								}
+								first = false;
+							}
+						continue;
+					}
+					if (const XmlNode* value = name && name->text == L"GLOBE_SKY_HEIGHT" ? fader->firstChildElement("Value") : nullptr)
+						std::swscanf(value->text.c_str(), L"%f", &m_snapshot.cloudHeight);
 					const auto target = name ? std::ranges::find(wanted, name->text, [](const auto& w) { return std::wstring_view(w.first); }) : std::end(wanted);
 					if (target == std::end(wanted))
 						continue;
@@ -372,6 +402,58 @@ namespace oc4::host
 		s.railroadRoute = GC.getInfoTypeForString("ROUTE_RAILROAD", true);
 	}
 
+	void MapCapture::loadYieldArt()
+	{
+		auto& s = m_snapshot;
+		s.yieldIcons = {};
+		s.maxYieldStack = std::max(1, GC.getDefineINT("MAX_YIELD_STACK"));
+		static const char* const types[3] = { "YIELD_FOOD", "YIELD_PRODUCTION", "YIELD_COMMERCE" };
+		const auto loc = m_assets.locate("xml/terrain/civ4yieldinfos.xml");
+		if (!loc)
+			return;
+		std::string error;
+		const auto doc = parseXml(m_assets.read(*loc), error);
+		if (!doc)
+			return;
+		std::vector<const XmlNode*> nodes{ doc.get() };
+		while (!nodes.empty())
+		{
+			const XmlNode* n = nodes.back();
+			nodes.pop_back();
+			for (const auto& child : n->children)
+				nodes.push_back(child.get());
+			if (n->name != "YieldInfo")
+				continue;
+			const XmlNode* type = n->firstChildElement("Type"), *paths = n->firstChildElement("SymbolPaths");
+			if (!type || !paths)
+				continue;
+			for (int k = 0; k < 3; ++k)
+			{
+				if (utf8(type->text.c_str()) != types[k])
+					continue;
+				for (const auto& path : paths->children)
+				{
+					if (path->name != "SymbolPath")
+						continue;
+					std::string texture;
+					if (const auto model = m_assets.locate(utf8(path->text.c_str())))
+					{
+						// The game's yield symbols are billboard quads with the whole stack in their texture.
+						const auto file = nif::parseFile(m_assets.read(*model));
+						for (const auto& block : file.blocks)
+							if (const auto* source = dynamic_cast<const nif::NiSourceTexture*>(block.get()); source && source->external)
+								if (const auto image = m_assets.locateTexture(*model, source->fileName))
+								{
+									texture = image->key;
+									break;
+								}
+					}
+					s.yieldIcons[size_t(k)].push_back(std::move(texture));
+				}
+			}
+		}
+	}
+
 	void MapCapture::loadArtList(std::vector<render::MapSnapshot::Attachable>& out, const char* file, const char* element)
 	{
 		const auto loc = m_assets.locate(file);
@@ -401,6 +483,9 @@ namespace oc4::host
 				a.projectile = projectile->text == L"1";
 			if (const XmlNode* speed = n->firstChildElement("fSpeed"))
 				a.speed = std::wcstof(speed->text.c_str(), nullptr);
+			if (const XmlNode* rate = n->firstChildElement("fUpdateRate"))
+				if (const float r = std::wcstof(rate->text.c_str(), nullptr); r > 0 && r < 100)
+					a.rate = r;
 		}
 	}
 
@@ -1446,6 +1531,7 @@ namespace oc4::host
 
 	const render::MapSnapshot& MapCapture::capture(const Interface* selection)
 	{
+		const bool citySelected = selection && const_cast<Interface*>(selection)->isCitySelection();
 		if (!m_haveArt)
 			captureArt();
 		render::MapSnapshot& s = m_snapshot;
@@ -1468,6 +1554,10 @@ namespace oc4::host
 			return art ? modelIndex(art, art->getNIF(), art->getKFM(), art->getScale()) : -1;
 		};
 		s.flagGlow = miscModel("ART_UNITGROUP_FLAG_GLOW");
+		s.cloudTexture.clear();
+		if (const CvArtInfoMisc* clouds = ARTFILEMGR.getMiscArtInfo("ART_GLOBEVIEW_CLOUDS"); clouds && clouds->getPath())
+			if (const auto image = m_assets.locate(clouds->getPath()))
+				s.cloudTexture = image->key;
 		if (const CvArtInfoInterface* art = ARTFILEMGR.getInterfaceArtInfo("LIGHTING_SUNLIGHT"); art && art->getPath())
 			s.sunLight = art->getPath();
 		// (no art define names the flag's medallions: the engine's own files, as the original's)
@@ -1513,6 +1603,27 @@ namespace oc4::host
 		const TeamTypes active = game.getActiveTeam();
 		// (the WorldBuilder shows the map as it is, not as the active team knows it)
 		const bool everything = gDLL->GetWorldBuilderMode() || game.isDebugMode();
+		const CvCity* selectedCity = selection && gDLL->getInterfaceIFace()->isCityScreenUp() ? gDLL->getInterfaceIFace()->getHeadSelectedCity() : nullptr;
+		std::vector<bool> cityWorkable(size_t(s.width) * size_t(s.height), false);
+		if (selectedCity)
+		{
+			// canWork is part of the DLL's Python API, but not its exported C++ interface.
+			namespace py = pybind11;
+			try
+			{
+				const auto city = py::module_::import("CvPythonExtensions").attr("CyGlobalContext")().attr("getPlayer")(int(selectedCity->getOwner())).attr("getCity")(selectedCity->getID());
+				for (int i = 0; i < NUM_CITY_PLOTS; ++i)
+				{
+					const auto p = city.attr("getCityIndexPlot")(i);
+					if (p.attr("isNone")().cast<bool>() || !city.attr("canWork")(p).cast<bool>())
+						continue;
+					const int x = p.attr("getX")().cast<int>(), y = p.attr("getY")().cast<int>();
+					if (x >= 0 && x < s.width && y >= 0 && y < s.height)
+						cityWorkable[size_t(x) + size_t(y) * size_t(s.width)] = true;
+				}
+			}
+			catch (const py::error_already_set& e) { std::fprintf(stderr, "[oc4core] city yields: %s\n", e.what()); }
+		}
 		const auto actions = Entities::actions();
 		s.plots.assign(size_t(s.width) * size_t(s.height), {});
 		s.units.clear();
@@ -1531,7 +1642,7 @@ namespace oc4::host
 			render::BattleView& v = s.battles.emplace_back();
 			v.serial = b.serial;
 			v.elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - b.start).count();
-			v.slices = b.slices;
+			v.slices = b.slices + b.held;
 			v.collateral = b.collateral;
 			v.surrender = b.surrender;
 			v.firstStrikes[0] = b.firstStrikes[0], v.firstStrikes[1] = b.firstStrikes[1];
@@ -1559,10 +1670,19 @@ namespace oc4::host
 			// tech that reveals it (iron without Iron Working is not there, in anyone's land), though
 			// an improvement on it shows (a mine on flat land). The WorldBuilder (and the debug
 			// mode) shows the plot as it is: every resource, improvement, road and border.
+			bool workedByActive = false;
 			{
 				ImprovementTypes shown = NO_IMPROVEMENT;
 				bool worked = false;
 				plot->getVisibleImprovementState(shown, worked);
+				// (CvPlot::isVisibleWorked, which the DLL doesn't export: worked, and the plot's team
+				// is the active team. getVisibleImprovementState's worked is "being worked and the
+				// active team sees it", and a team always sees the plots it owns (CvPlot::updateSight).
+				// In the debug mode the original also marks other teams' worked plots; here only
+				// those the active team sees.)
+				const PlayerTypes owner = plot->getOwner();
+				workedByActive = worked && owner != NO_PLAYER &&
+					(CvPlayerAI::getPlayerNonInl(owner).getTeam() == active || GC.getGame().isDebugMode());
 				if (everything)
 				{
 					// (on a worked plot without one, the worked look, as the original's)
@@ -1588,6 +1708,8 @@ namespace oc4::host
 			v.riverEast = plot->isWOfRiver();
 			v.revealed = active == NO_TEAM || plot->isRevealed(active, false);
 			v.visible = active == NO_TEAM || plot->isVisible(active, false);
+			v.cityWorkable = cityWorkable[size_t(plot->getX()) + size_t(plot->getY()) * size_t(s.width)];
+			v.worked = workedByActive;
 			if (v.revealed)
 				shownYields(*plot, i, everything, active, v.yields);
 
@@ -1608,7 +1730,7 @@ namespace oc4::host
 				CvUnit* const head = selection ? const_cast<Interface*>(selection)->getHeadSelectedUnit() : nullptr;
 				CvUnit* top = nullptr;
 				for (int u = 0; selection && u < count && !top; ++u)
-					if (CvUnit* unit = plot->getUnitByIndex(u); seen(unit) && selection->isSelected(unit))
+					if (CvUnit* unit = plot->getUnitByIndex(u); seen(unit) && !citySelected && selection->isSelected(unit))
 						top = unit;
 				if (!top)
 					top = plot->getBestDefender(activePlayer, NO_PLAYER, nullptr, false, false, true);
@@ -1673,7 +1795,7 @@ namespace oc4::host
 						u.battle = fight->second.second.first, u.attacking = fight->second.second.second;
 					for (int k = 0; selection && k < count && !u.selected; ++k)
 						if (const CvUnit* any = plot->getUnitByIndex(k))
-							u.selected = selection->isSelected(any);
+							u.selected = !citySelected && selection->isSelected(any); // (no ring while a city is selected, as the original's)
 					if (u.selected)
 						if (const CvUnit* head = const_cast<Interface*>(selection)->getHeadSelectedUnit();
 							head && head->plot() == plot && head->getOwner() == GC.getGame().getActivePlayer())
@@ -1836,9 +1958,10 @@ namespace oc4::host
 					GAMETEXT.buildCityBillboardCitySizeString(label, city, NiColorA(1, 1, 1, 1));
 					c.population = std::atoi(gameText(label.getCString()).c_str());
 					label.clear();
-					// (what it builds only for the active team's cities, as the original's bar)
+					// (what it builds only for the active team's cities and those its spies see, as the
+					// original's bar: testgames/shots/pn50-feedback2/a1, m-all-near)
 					const CvGame& g = GC.getGame();
-					c.ownTeam = city->getTeam() == g.getActiveTeam() || g.isDebugMode();
+					c.ownTeam = city->canBeSelected();
 					c.production.clear();
 					c.productionArt.clear();
 					if (c.ownTeam)
@@ -1950,12 +2073,20 @@ namespace oc4::host
 		return s;
 	}
 
-	std::string MapCapture::plotHelp(int x, int y) const
+	std::string MapCapture::plotHelp(int x, int y, bool cityBar) const
 	{
 		CvPlot* plot = GC.getMap().plot(x, y);
 		if (!plot)
 			return {};
 		CvWStringBuffer help;
+		// (the mouse on the city's bar: its growth, production and buildings, and how to select it, as
+		// the original's, seen on Windows; only for a city one may look into, one's own or one the spies
+		// see, CvCity::canBeSelected. Another's bar gives its plot's help: testgames/shots/pn50-feedback2/h1, h3)
+		if (CvCity* city = cityBar ? plot->getPlotCity() : nullptr; city && city->canBeSelected())
+		{
+			GAMETEXT.setCityBarHelp(help, city);
+			return gameMarkup(help.getCString());
+		}
 		GAMETEXT.getPlotHelp(plot, nullptr, nullptr, false, help);
 		return gameMarkup(help.getCString());
 	}
@@ -2001,6 +2132,8 @@ namespace oc4::host
 			out.checked = it.checked;
 			out.width = float(it.width), out.height = float(it.height);
 			out.centred = (it.flags & DLL_FONT_CENTER_JUSTIFY) != 0;
+			// (the SDK's launchEventPopup adds what canDoEvent refuses with bOption false and no id: shown, not a choice)
+			out.enabled = it.widget.m_eWidgetType != WIDGET_CHOOSE_EVENT || it.widget.m_bOption;
 			out.spinStep = it.spinStep;
 			out.spinMin = it.spinMin;
 			out.spinMax = it.spinMax;

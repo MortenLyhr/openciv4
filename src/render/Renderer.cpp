@@ -77,6 +77,8 @@ cbuffer Object : register(b1, UNIFORMS)
 	uint alphaFunc;
 	float alphaRef;
 	uint treesCut;      // a forest piece (its vertices' red: the tree, 1-based): trees 1..32 by bit not drawn
+	float4 fogPoint;    // xy: with flags bit 25, the point whose fog of war the whole draw takes
+	float4 envAxes[2];  // with flags bit 20: the environment map's own z and y axes, in the world
 };
 
 cbuffer Bones : register(b2, UNIFORMS)
@@ -85,7 +87,8 @@ cbuffer Bones : register(b2, UNIFORMS)
 };
 
 // A model's own lights (flags bit 15: a leader's parts without its shader), as Direct3D's
-// fixed-function pipeline lights them: point lights without falloff, the ambient lights' sum.
+// fixed-function pipeline lights them: point lights without falloff, the ambient lights' sum, at
+// the vertices (VSMain), the lit colour blended between them.
 cbuffer FixedLights : register(b3, UNIFORMS)
 {
 	float4 fixedLightPos[8];   // world position; w 1: a light
@@ -161,6 +164,8 @@ struct PSIn
 	float4 col : COLOR0;
 	float3 world : TEXCOORD1;
 	float2 flat : TEXCOORD2; // the world position before the globe bends it
+	float3 lit : TEXCOORD3;  // flags bit 15: the fixed lights' colour, at the vertex
+	float2 env : TEXCOORD4;  // flags bit 20: where on a node's environment map
 };
 
 float3 xformPoint(float4 r0, float4 r1, float4 r2, float3 p) { float4 h = float4(p, 1); return float3(dot(r0, h), dot(r1, h), dot(r2, h)); }
@@ -201,6 +206,32 @@ PSIn VSMain(VSIn i)
 	o.uv = i.uv;
 	o.col = i.col;
 	o.world = p;
+	o.lit = 0;
+	o.env = 0;
+	if (flags & 1048576)
+	{
+		// A node's environment map (NiTextureEffect): where the eye's ray reflects to, on the map as it
+		// is turned: across along its z axis, down against its y axis. Measured in the original with a
+		// map whose colours are its coordinates (gems within 0.005). At the vertices, as Direct3D's
+		// fixed-function pipeline makes coordinates.
+		const float3 r = reflect(normalize(p - eyePos), normalize(n));
+		o.env = float2(dot(r, envAxes[0].xyz), -dot(r, envAxes[1].xyz)) * 0.5 + 0.5;
+	}
+	if (flags & 32768)
+	{
+		// At the vertices, as Direct3D's fixed-function lighting does: a light in among a model's
+		// big triangles (the Civilopedia's "green bounce") makes no bright spot on their middles.
+		// (Its lighting has no back face's normal: the vertex's, as it is.)
+		const float3 vn = normalize(n);
+		float3 d = 0;
+		[unroll] for (int l = 0; l < 8; ++l)
+			if (fixedLightPos[l].w > 0)
+				d += saturate(dot(vn, normalize(fixedLightPos[l].xyz - p))) * fixedLightColor[l].rgb;
+		const uint mode = (flags >> 2) & 3;
+		const float3 emi = mode == 1 ? i.col.rgb : matEmissive.rgb;
+		const float3 amb = mode == 2 ? i.col.rgb : matAmbient.rgb, dif = mode == 2 ? i.col.rgb : matDiffuse.rgb;
+		o.lit = saturate(emi + amb * fixedAmbient.rgb + dif * d);
+	}
 	if (treesCut != 0)
 	{
 		const uint tree = uint(round(i.col.r * 255));
@@ -260,15 +291,7 @@ float4 PSMain(PSIn i, bool front : SV_IsFrontFace) : SV_Target
 
 	float3 lit = (flags & 16) ? emi + amb * (unitLit ? unitAmbientLight : ambientLight) + dif * (unitLit ? unitLightColor : lightColor) * ndl : emi;
 	if ((flags & 32768) && (flags & 16))
-	{
-		// (Direct3D's lighting has no back face's normal: the vertex's, as it is)
-		const float3 vn = normalize(i.nrm);
-		float3 d = 0;
-		[unroll] for (int k = 0; k < 8; ++k)
-			if (fixedLightPos[k].w > 0)
-				d += saturate(dot(vn, normalize(fixedLightPos[k].xyz - i.world))) * fixedLightColor[k].rgb;
-		lit = emi + amb * fixedAmbient.rgb + dif * d;
-	}
+		lit = i.lit;
 	float4 c = float4(saturate(lit), alpha);
 	if (flags & 2048)
 	{
@@ -328,12 +351,21 @@ float4 PSMain(PSIn i, bool front : SV_IsFrontFace) : SV_Target
 		// Flags keep the cloth's shading and cutout alpha; their decal is the composed
 		// civilization colours. Other models use their usual decal-over-base blend.
 		base.rgb = (flags & 4096) ? base.rgb * decal.rgb : lerp(base.rgb, decal.rgb, decal.a);
-		// (the same picture laid over itself, moved: a second layer of it, each as see-through as
-		// its alpha. The oasis's water: seen in Wine, its pond shows through two layers.)
-		if (flags & 16777216)
-			base.a = 1 - (1 - base.a) * (1 - decal.a);
+	}
+	// A blended water's second picture is a second layer over the first, each as see-through as
+	// its own alpha times the material's (and the vertex's). Seen in the original: the oasis's pond
+	// shows through two layers, and the Civilopedia's sea has this colour over its background.
+	if (flags & 16777216)
+	{
+		const float4 under = baseMap.Sample(baseSampler, uvXform(baseUv, i.uv)), over = decalMap.Sample(decalSampler, uvXform(decalUv, i.uv));
+		const float u = under.a * c.a, o = over.a * c.a;
+		const float both = 1 - (1 - u) * (1 - o);
+		base = float4((under.rgb * u * (1 - o) + over.rgb * o) / max(both, 0.001), both);
+		c.a = 1;
 	}
 	c *= base;
+	if (flags & 67108864) // (a model's glow map, without a shader)
+		c.rgb += leaderNormals.Sample(baseSampler, uvXform(baseUv, i.uv)).rgb;
 	if (flags & 262144)
 	{
 		// A unit's gloss shader (TCiv4SkinningGloss, TCiv4MechShaderGloss): the environment map
@@ -344,25 +376,20 @@ float4 PSMain(PSIn i, bool front : SV_IsFrontFace) : SV_Target
 	}
 	if (flags & 1048576)
 	{
-		// A node's environment map (NiTextureEffect, sphere mapped): where the eye's ray reflects
-		// to, seen from the eye (right and up of the view), through the gloss map, added.
-		const float3 V = normalize(eyePos - i.world);
-		const float3 up0 = abs(V.z) < 0.95 ? float3(0, 0, 1) : float3(0, 1, 0);
-		const float3 right = normalize(cross(V, up0)), up = cross(right, V);
-		const float3 r = reflect(-V, normalize(i.nrm));
+		// A node's environment map (NiTextureEffect), through the gloss map, added.
 		// (the gloss map by its own coordinates: in the decal's rows where the mesh has no decal)
 		float2 glossUv = uvXform(baseUv, i.uv);
 		if (!(flags & 32))
 			glossUv = uvXform(decalUv, i.uv);
-		c.rgb += leaderEnv.Sample(baseSampler, float2(dot(r, right), -dot(r, up)) * 0.5 + 0.5).rgb * leaderEnvMask.Sample(baseSampler, glossUv).rgb;
+		c.rgb += leaderEnv.Sample(baseSampler, i.env).rgb * leaderEnvMask.Sample(baseSampler, glossUv).rgb;
 	}
 	if (flags & 2097152) // (a particle's glow map: not coloured, faded with it by its alpha)
 		c.rgb += leaderEnv.Sample(baseSampler, uvXform(baseUv, i.uv)).rgb;
 	if ((flags & 2) && !passes(alphaFunc, round(c.a * 255.0), alphaRef))
 		discard;
-	c.rgb *= fogAt(i.world.xy) * distanceFog(i.world);
+	c.rgb *= fogAt((flags & 33554432) ? fogPoint.xy : i.world.xy) * distanceFog(i.world);
 	if (flags & 1024)
-		c.a = 1; // (opaque on a picture on nothing: its texture's alpha is no coverage)
+		c.a = 1; // (opaque in a picture: its texture's alpha is no coverage, or the page showed through the vine's trunk)
 	if (flags & 8192)
 		c = float4(c.rgb * c.a, c.a * c.a); // (blended by its alpha squared: colour times alpha cubed)
 	return c;
@@ -395,6 +422,53 @@ float4 PSOverlay(Out p) : SV_Target
 }
 )hlsl";
 
+		// The original's bloom (Beyond the Sword/Shaders/FX/Civ4Bloom.fx, its shader 2.0 techniques
+		// TBloom_T1..T3): a high pass of the picture, blurred across then down (13 taps, a tap
+		// every 2/256 of the picture), added back to it by its brightness times the channel mix.
+		constexpr char kPostHlsl[] = R"hlsl(
+cbuffer Bloom : register(b0, UNIFORMS)
+{
+	float4 factors;    // g_f3BloomFactors: .y the high pass's floor, .z its scale
+	float4 channelMix; // g_f3BloomColorChannelMix
+};
+Texture2D picture : register(t0, space2);
+SamplerState pictureSampler : register(s0, space2);
+Texture2D blurred : register(t1, space2);
+SamplerState blurredSampler : register(s1, space2);
+struct Out { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
+Out VSPost(uint id : SV_VertexID)
+{
+	Out o;
+	o.uv = float2((id << 1) & 2, id & 2);
+	o.pos = float4(o.uv.x * 2 - 1, 1 - o.uv.y * 2, 0, 1);
+	return o;
+}
+static const float kTexel = 2.0 / 256.0;
+static const float kBlur[13] = { 0.017996989, 0.033159046, 0.054670025, 0.080656908, 0.106482669, 0.125794409, 0.13298076,
+	0.125794409, 0.106482669, 0.080656908, 0.054670025, 0.033159046, 0.017996989 };
+float4 PSHighPass(Out p) : SV_Target
+{
+	const float3 c = picture.Sample(pictureSampler, p.uv).rgb;
+	return float4(saturate(c * (c - factors.yyy) * factors.z), 1);
+}
+float4 PSBlurH(Out p) : SV_Target
+{
+	float3 c = 0;
+	for (int i = 0; i < 13; ++i)
+		c += picture.Sample(pictureSampler, p.uv + float2((i - 6) * kTexel, 0)).rgb * kBlur[i];
+	return float4(c, 1);
+}
+float4 PSBlurVRecombine(Out p) : SV_Target
+{
+	float3 c = 0;
+	for (int i = 0; i < 13; ++i)
+		c += blurred.Sample(blurredSampler, p.uv + float2(0, (i - 6) * kTexel)).rgb * kBlur[i];
+	const float4 base = picture.Sample(pictureSampler, p.uv);
+	const float luminosity = (c.r + c.g + c.b) / 3.0;
+	return float4(base.rgb + luminosity * (c * channelMix.rgb), base.a);
+}
+)hlsl";
+
 		struct FrameConstants
 		{
 			XMFLOAT4X4 viewProj;
@@ -409,6 +483,7 @@ float4 PSOverlay(Out p) : SV_Target
 			XMFLOAT4 groundGrid;
 			XMFLOAT4 fogGrid;
 			XMFLOAT4 globe;
+			XMFLOAT4 globeMap;
 			XMFLOAT3 unitLightDir;
 			float pad4;
 			XMFLOAT3 unitLightColor;
@@ -452,6 +527,8 @@ float4 PSOverlay(Out p) : SV_Target
 			uint32_t alphaFunc;
 			float alphaRef;
 			uint32_t treesCut;
+			XMFLOAT4 fogPoint;
+			XMFLOAT4 envAxes[2];
 		};
 
 		struct OverlayConstants
@@ -636,12 +713,18 @@ float4 PSOverlay(Out p) : SV_Target
 	Renderer::~Renderer()
 	{
 		if (m_cmd)
-			SDL_SubmitGPUCommandBuffer(m_cmd);
+			submit(m_cmd);
 		SDL_WaitForGPUIdle(m_device);
 		for (SDL_GPUFence* fence : m_unshown)
 			SDL_ReleaseGPUFence(m_device, fence);
 		for (auto& [key, p] : m_pipelines)
 			SDL_ReleaseGPUGraphicsPipeline(m_device, p);
+		for (SDL_GPUGraphicsPipeline* p : m_postPipelines)
+			if (p)
+				SDL_ReleaseGPUGraphicsPipeline(m_device, p);
+		for (SDL_GPUShader* s : { m_postVs, m_postPs[0], m_postPs[1], m_postPs[2] })
+			if (s)
+				SDL_ReleaseGPUShader(m_device, s);
 		for (SDL_GPUShader* s : { m_vs, m_ps, m_overlayVs, m_overlayPs })
 			SDL_ReleaseGPUShader(m_device, s);
 		for (SDL_GPUSampler* s : m_samplers)
@@ -821,10 +904,14 @@ float4 PSOverlay(Out p) : SV_Target
 	void Renderer::createPipelines()
 	{
 		const std::string source = std::string(kFrameConstantsHlsl) + kShaderBody;
-		m_vs = compile(source, "model.hlsl", "VSMain", SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, 3);
-		m_ps = compile(source, "model.hlsl", "PSMain", SDL_GPU_SHADERSTAGE_FRAGMENT, 7, 0, 4);
+		m_vs = compile(source, "model.hlsl", "VSMain", SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, 4);
+		m_ps = compile(source, "model.hlsl", "PSMain", SDL_GPU_SHADERSTAGE_FRAGMENT, 7, 0, 2);
 		m_overlayVs = compile(kOverlayHlsl, "overlay.hlsl", "VSOverlay", SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, 2);
 		m_overlayPs = compile(kOverlayHlsl, "overlay.hlsl", "PSOverlay", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0, 2);
+		m_postVs = compile(kPostHlsl, "post.hlsl", "VSPost", SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, 0);
+		m_postPs[0] = compile(kPostHlsl, "post.hlsl", "PSHighPass", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 0, 1);
+		m_postPs[1] = compile(kPostHlsl, "post.hlsl", "PSBlurH", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 0, 1);
+		m_postPs[2] = compile(kPostHlsl, "post.hlsl", "PSBlurVRecombine", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 0, 1);
 
 		makeSamplers();
 		SDL_GPUSamplerCreateInfo gd{};
@@ -884,7 +971,7 @@ float4 PSOverlay(Out p) : SV_Target
 		ci.rasterizer_state.enable_depth_clip = true;
 		ci.depth_stencil_state.enable_depth_test = key.zTest;
 		ci.depth_stencil_state.enable_depth_write = key.zWrite;
-		ci.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
+		ci.depth_stencil_state.compare_op = key.zAlways ? SDL_GPU_COMPAREOP_ALWAYS : SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
 		SDL_GPUColorTargetDescription target{};
 		target.format = colorFormat();
 		auto& b = target.blend_state;
@@ -916,6 +1003,8 @@ float4 PSOverlay(Out p) : SV_Target
 		key.dst = int(toSdl(m.alphaBlend ? m.dstBlend : scene::Blend::InvSrcAlpha));
 		key.zTest = m.zTest;
 		key.zWrite = !particles && m.zWrite && (!blended(m) || m.alphaTest || m.blendWritesDepth);
+		if (!m.zTest && m.zWriteUntested && key.zWrite)
+			key.zTest = key.zAlways = true;
 		key.cull = particles ? int(scene::Cull::None) : int(m.cull);
 		return pipeline(key);
 	}
@@ -930,6 +1019,19 @@ float4 PSOverlay(Out p) : SV_Target
 		return m_cmd;
 	}
 
+	void Renderer::submit(SDL_GPUCommandBuffer* cmd)
+	{
+		if (!SDL_SubmitGPUCommandBuffer(cmd))
+			refused();
+	}
+
+	// What was sent to the card with a refused frame is lost (pictures, letters), so the log says it: the first few.
+	void Renderer::refused()
+	{
+		if (++m_refused <= 5)
+			std::fprintf(stderr, "the graphics card's driver refused a frame: %s\n", SDL_GetError());
+	}
+
 	bool Renderer::reserveSamplers(uint32_t count)
 	{
 		constexpr uint32_t kSamplerHeap = 2048; // (SDL's D3D12 SAMPLER_GPU_DESCRIPTOR_COUNT)
@@ -941,7 +1043,7 @@ float4 PSOverlay(Out p) : SV_Target
 		const bool open = m_pass != nullptr;
 		endPass();
 		if (m_cmd)
-			SDL_SubmitGPUCommandBuffer(m_cmd);
+			submit(m_cmd);
 		m_cmd = nullptr;
 		commands();
 		m_samplersUsed = count;
@@ -997,7 +1099,7 @@ float4 PSOverlay(Out p) : SV_Target
 	{
 		SDL_PushGPUVertexUniformData(commands(), 0, m_frame, sizeof(m_frame));
 		SDL_PushGPUFragmentUniformData(commands(), 0, m_frame, sizeof(m_frame));
-		SDL_PushGPUFragmentUniformData(commands(), 3, m_fixedLights, sizeof(m_fixedLights));
+		SDL_PushGPUVertexUniformData(commands(), 3, m_fixedLights, sizeof(m_fixedLights));
 	}
 
 	void Renderer::setFixedLights(std::span<const PointLight> lights, Vec3 ambient)
@@ -1014,7 +1116,7 @@ float4 PSOverlay(Out p) : SV_Target
 		m_fixedLights[64] = ambient.x, m_fixedLights[65] = ambient.y, m_fixedLights[66] = ambient.z;
 		m_fixedLit = true;
 		if (m_cmd)
-			SDL_PushGPUFragmentUniformData(m_cmd, 3, m_fixedLights, sizeof(m_fixedLights));
+			SDL_PushGPUVertexUniformData(m_cmd, 3, m_fixedLights, sizeof(m_fixedLights));
 	}
 
 	void Renderer::clearFixedLights()
@@ -1053,6 +1155,7 @@ float4 PSOverlay(Out p) : SV_Target
 		const uint32_t block = SDL_GPUTextureFormatTexelBlockSize(format);
 		const uint32_t side = SDL_CalculateGPUTextureFormatSize(format, 4, 1, 1) == block ? 4 : 1; // (compressed: blocks of 4 x 4)
 		Rows r;
+		r.side = side;
 		r.count = (height + side - 1) / side;
 		r.bytes = (width + side - 1) / side * block;
 		r.pitch = (r.bytes + m_rowAlign - 1) / m_rowAlign * m_rowAlign;
@@ -1071,7 +1174,11 @@ float4 PSOverlay(Out p) : SV_Target
 		endPass();
 		SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(commands());
 		const SDL_GPUTextureTransferInfo src{ at.transfer_buffer, at.offset, rows.pixels, 0 };
-		const SDL_GPUTextureRegion dst{ texture, mip, layer, x, y, 0, w, h, 1 };
+		// (D3D12 wants whole blocks of a compressed picture, of its 2 x 2 and 1 x 1 sizes too, or it refuses the
+		// frame with all that was sent in it: a black map and letters missing, on Windows 10. SDL sees to it
+		// itself from 3.4.24, libsdl-org/SDL#15348; Vulkan and Metal want the picture's own size.)
+		const uint32_t side = m_rowAlign > 1 ? rows.side : 1;
+		const SDL_GPUTextureRegion dst{ texture, mip, layer, x, y, 0, (w + side - 1) / side * side, (h + side - 1) / side * side, 1 };
 		SDL_UploadToGPUTexture(copy, &src, &dst, false);
 		SDL_EndGPUCopyPass(copy);
 	}
@@ -1300,6 +1407,9 @@ float4 PSOverlay(Out p) : SV_Target
 					mesh.envSphere = true;
 				}
 			}
+			if (!item.material.glowTexture.empty() && !mesh.leader[1])
+				if (const GpuImage* glow = texture(assets, modelLocation, item.material.glowTexture, &stats))
+					mesh.leader[1] = glow, mesh.glow = true;
 			stats.drawItems++;
 			stats.vertices += item.vertices.size();
 			stats.triangles += item.indices.size() / 3;
@@ -1308,6 +1418,7 @@ float4 PSOverlay(Out p) : SV_Target
 		for (const auto& p : model.particles)
 		{
 			gpu->m_particleTextures.push_back(p.material.baseTexture.empty() ? nullptr : texture(assets, modelLocation, p.material.baseTexture, &stats));
+			gpu->m_glowsOnly &= !p.material.zTest && !p.material.zWrite;
 			gpu->m_particleGlows.push_back(p.material.glowTexture.empty() ? nullptr : texture(assets, modelLocation, p.material.glowTexture, &stats));
 		}
 		return gpu;
@@ -1344,6 +1455,16 @@ float4 PSOverlay(Out p) : SV_Target
 		ObjectConstants oc{};
 		writeUvRows(m.baseUv, oc.baseUv);
 		writeUvRows(m.decalUv, oc.decalUv);
+		if (m.decalUvOwn)
+			for (XMFLOAT4& row : oc.decalUv)
+				row = { row.x * m.decalOwnUv[0][0] + row.y * m.decalOwnUv[1][0], row.x * m.decalOwnUv[0][1] + row.y * m.decalOwnUv[1][1],
+					row.x * m.decalOwnUv[0][2] + row.y * m.decalOwnUv[1][2] + row.z, 0 };
+		if (mesh.envSphere)
+		{
+			const Affine at = m.envNode >= 0 && size_t(m.envNode) < world.size() ? world[size_t(m.envNode)] : Affine{};
+			const Vec3 z = normalize(at.vector({ 0, 0, 1 })), y = normalize(at.vector({ 0, 1, 0 }));
+			oc.envAxes[0] = { z.x, z.y, z.z, 0 }, oc.envAxes[1] = { y.x, y.y, y.z, 0 };
+		}
 		if (mesh.envSphere && !mesh.decal)
 		{
 			// (no decal: its rows carry the gloss map's coordinates, the base map's unless it has its own)
@@ -1370,13 +1491,18 @@ float4 PSOverlay(Out p) : SV_Target
 		const bool animalLight = m.shaderName == "TCiv4SkinningNoTColorFOW" || (m_inView && (m.shaderName.starts_with("TCiv4Skinning") || m.shaderName.starts_with("TCiv4MechShader")));
 		oc.flags = (mesh.texture ? 1u : 0u) | (m.alphaTest ? 2u : 0u) | (clothFlag ? 0u : (m.vertexColorMode & 3u) << 2) | (m.lightingMode && !clothFlag ? 16u : 0u) |
 			(mesh.decal ? 32u : 0u) | (m.baseIsTeamColor ? 64u : 0u) | (mesh.skinned ? 128u : 0u) | (onGround ? 256u : 0u) |
-			(m_inView && m_viewOnNothing && !m.alphaBlend ? 1024u : 0u) | (leaderShaded ? 2048u : 0u) | (unitLight || animalLight ? 16384u : 0u) | (clothFlag ? 4096u : 0u) | (alphaTwice ? 8192u : 0u) |
-			(m_fixedLit && !leaderShaded ? 32768u : 0u) | (mesh.envGloss ? 262144u : 0u) | (mesh.envSphere ? 1048576u : 0u) |
+			(m_inView && !m.alphaBlend ? 1024u : 0u) | (leaderShaded ? 2048u : 0u) | (unitLight || animalLight ? 16384u : 0u) | (clothFlag || m.decalMultiplies ? 4096u : 0u) | (alphaTwice ? 8192u : 0u) |
+			(m_fixedLit && !leaderShaded && !animalLight ? 32768u : 0u) | (mesh.envGloss ? 262144u : 0u) | (mesh.envSphere ? 1048576u : 0u) | (mesh.glow ? 67108864u : 0u) |
 			((unitLight || m_inView) && (m.shaderName.starts_with("TCiv4MechShader") || (unitLight == 2 && m.shaderName.empty())) ? 524288u : 0u) | (m.mechTeamColor && mesh.texture ? 65536u : 0u) | (m.mechUnlit && mesh.texture ? 131072u : 0u) |
-			(mesh.decal && mesh.decal == mesh.texture && m.alphaBlend ? 16777216u : 0u);
+			(mesh.decal && (mesh.decal == mesh.texture || m.decalIsLayer) && m.alphaBlend ? 16777216u : 0u);
 		oc.alphaFunc = static_cast<uint32_t>(m.alphaFunc);
 		oc.alphaRef = m.alphaRef;
 		oc.treesCut = m.treesCut;
+		if (m.fogAtPoint)
+		{
+			oc.flags |= 33554432u; // (bit 25)
+			oc.fogPoint = { m.fogPoint[0], m.fogPoint[1], 0, 0 };
+		}
 		SDL_PushGPUVertexUniformData(m_cmd, 1, &oc, sizeof(oc));
 		SDL_PushGPUFragmentUniformData(m_cmd, 1, &oc, sizeof(oc));
 		if (mesh.skinned)
@@ -1392,7 +1518,7 @@ float4 PSOverlay(Out p) : SV_Target
 		}
 		if (SDL_GPUGraphicsPipeline* p = modelPipeline(m); p != m_bound)
 			SDL_BindGPUGraphicsPipeline(m_pass, m_bound = p);
-		bindModelTextures(mesh.texture, mesh.decal, m, mesh.leader[0] ? mesh.leader : nullptr);
+		bindModelTextures(mesh.texture, mesh.decal, m, mesh.leader[0] || mesh.glow ? mesh.leader : nullptr);
 		const SDL_GPUBufferBinding vb{ mesh.vb.buffer->buffer, mesh.vb.at }, ib{ mesh.ib.buffer->buffer, mesh.ib.at };
 		SDL_BindGPUVertexBuffers(m_pass, 0, &vb, 1);
 		SDL_BindGPUIndexBuffer(m_pass, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);
@@ -1459,7 +1585,8 @@ float4 PSOverlay(Out p) : SV_Target
 		const Vec3 up = camera.up();
 		const XMMATRIX view = XMMatrixLookAtRH(XMVectorSet(eye.x, eye.y, eye.z, 1),
 			XMVectorSet(camera.target.x, camera.target.y, camera.target.z, 1), XMVectorSet(up.x, up.y, up.z, 0));
-		const XMMATRIX proj = camera.projection(float(m_width) / float(m_height), nearZ, camera.distance * 20 + 1000);
+		const uint32_t w = m_target.color ? m_target.width : m_width, h = m_target.color ? m_target.height : m_height;
+		const XMMATRIX proj = camera.projection(float(w) / float(std::max(h, 1u)), nearZ, camera.distance * 20 + 1000);
 
 		FrameConstants fc{};
 		XMStoreFloat4x4(&fc.viewProj, XMMatrixTranspose(view * proj));
@@ -1471,8 +1598,10 @@ float4 PSOverlay(Out p) : SV_Target
 		fc.ambientLight = { m_sun.ambient.x, m_sun.ambient.y, m_sun.ambient.z };
 		writeUnitLight(fc);
 		fc.eyePos = { eye.x, eye.y, eye.z };
-		fc.fogDistance = camera.distance;
+		// (none on the globe: its far side and limb are as bright as its middle, seen in Wine)
+		fc.fogDistance = globe() ? 0 : camera.distance;
 		fc.globe = { m_globe[0], m_globe[1], m_globe[2], m_globe[3] };
+		fc.globeMap = { m_globeMap[0], m_globeMap[1], m_globeMap[2], m_globeMap[3] };
 		fc.groundGrid = m_ground ? XMFLOAT4{ 1.0f / m_groundCell, float(m_groundColumns), float(m_groundRows), m_groundWrap } : XMFLOAT4{ 0, 0, 0, 0 };
 		fc.fogGrid = m_fog ? XMFLOAT4{ m_fogPlot, float(m_fogColumns), float(m_fogRows), float(m_fogWrap) } : XMFLOAT4{ 0, 0, 0, 0 };
 		std::memcpy(m_frame, &fc, sizeof(fc));
@@ -1642,6 +1771,7 @@ float4 PSOverlay(Out p) : SV_Target
 		d.texture = system < model.m_particleTextures.size() ? model.m_particleTextures[system] : nullptr;
 		d.glow = system < model.m_particleGlows.size() ? model.m_particleGlows[system] : nullptr;
 		d.material = material;
+		d.under = model.m_glowsOnly;
 		d.vertices = std::move(vertices);
 		m_particleDraws.push_back(std::move(d));
 	}
@@ -1659,7 +1789,41 @@ float4 PSOverlay(Out p) : SV_Target
 			drawMesh(*d.mesh, m_deferredMaterials[d.material], m_deferredWorlds[d.world], d.teamColor, d.onGround, d.unitLight);
 	}
 
+	void Renderer::drawBlendedNow()
+	{
+		std::ranges::stable_sort(m_deferred, std::greater<>(), &Deferred::distance);
+		for (const auto& d : m_deferred)
+			drawMesh(*d.mesh, m_deferredMaterials[d.material], m_deferredWorlds[d.world], d.teamColor, d.onGround, d.unitLight);
+		m_deferred.clear();
+	}
+
+	void Renderer::drawBlendedFrom(size_t mark)
+	{
+		if (mark >= m_deferred.size())
+			return;
+		std::ranges::stable_sort(m_deferred.begin() + std::ptrdiff_t(mark), m_deferred.end(), std::greater<>(), &Deferred::distance);
+		for (size_t i = mark; i < m_deferred.size(); ++i)
+		{
+			const Deferred& d = m_deferred[i];
+			drawMesh(*d.mesh, m_deferredMaterials[d.material], m_deferredWorlds[d.world], d.teamColor, d.onGround, d.unitLight);
+		}
+		m_deferred.resize(mark);
+	}
+
 	void Renderer::endFrame()
+	{
+		flushParticles(true);
+	}
+
+	void Renderer::drawParticlesNow()
+	{
+		if (!m_particleDraws.empty())
+			flushParticles(false);
+	}
+
+	// The particles queued so far and, between those that leave depth alone and the others,
+	// the blended models (blended: at the frame's end).
+	void Renderer::flushParticles(bool blended)
 	{
 		// Far to near, as the blended models (by the middle of each cloud): in Wine a burning wreck's
 		// smoke, higher and so nearer the eye, covers its flames.
@@ -1690,11 +1854,11 @@ float4 PSOverlay(Out p) : SV_Target
 				m_particleVb = createBuffer(SDL_GPU_BUFFERUSAGE_VERTEX, nullptr, std::max(bytes * 2, 256u * 1024));
 			upload(m_particleVb->buffer, 0, particles.data(), bytes);
 		}
-		// The particles (unlit, their texture by their colour, without writing depth) and the blended
-		// models, far to near together: in Wine the nuclear explosion's stalk (a model) stands out of
-		// its dust (particles), the dust behind it hidden, some in front.
-		uint32_t first = 0;
-		const auto drawParticle = [&](const ParticleDraw& p) {
+		// (where each particle draw's vertices start in that buffer)
+		std::vector<uint32_t> firsts;
+		for (uint32_t first = 0; const auto& p : m_particleDraws)
+			firsts.push_back(first), first += uint32_t(p.vertices.size());
+		const auto drawParticle = [&](const ParticleDraw& p, uint32_t first) {
 			reserveSamplers(8);
 			pass();
 			scene::Material m = p.material;
@@ -1725,30 +1889,41 @@ float4 PSOverlay(Out p) : SV_Target
 			const SDL_GPUBufferBinding vb{ m_particleVb->buffer, 0 };
 			SDL_BindGPUVertexBuffers(m_pass, 0, &vb, 1);
 			SDL_DrawGPUPrimitives(m_pass, uint32_t(p.vertices.size()), 1, first, 0);
-			first += uint32_t(p.vertices.size());
 		};
-		size_t next = 0;
+		// An effect whose particles all neither test nor write depth (their NiZBufferProperty off: a
+		// great person's highlight, fx_GreatPeople_*_Highlight.nif) goes under the blended models: in
+		// Wine the Great General stands in front of his glow, olive; drawn last, it tinted him brown.
+		// Beside particles that do test it, such a glow takes its turn by its distance: in Wine the
+		// omen horseman's orange glow (OMEN_HORSEMAN_EFFECT.nif) lies over his fire, whose white core
+		// it makes creamy.
+		for (size_t k = 0; k < m_particleDraws.size(); ++k)
+			if (m_particleDraws[k].under)
+				drawParticle(m_particleDraws[k], firsts[k]);
+		// The other particles (unlit, their texture by their colour, without writing depth) and the
+		// blended models, far to near together: in Wine the nuclear explosion's stalk (a model) stands
+		// out of its dust (particles), the dust behind it hidden, some in front.
+		size_t k = 0;
 		const auto drawParticlesTo = [&](float distance) {
-			while (next < m_particleDraws.size() && m_particleDraws[next].distance >= distance)
-				drawParticle(m_particleDraws[next++]);
+			for (; k < m_particleDraws.size() && m_particleDraws[k].distance >= distance; ++k)
+				if (!m_particleDraws[k].under)
+					drawParticle(m_particleDraws[k], firsts[k]);
 		};
-		std::ranges::stable_sort(m_deferred, std::greater<>(), &Deferred::distance);
-		for (const auto& d : m_deferred)
+		if (blended)
 		{
-			drawParticlesTo(d.distance);
-			drawMesh(*d.mesh, m_deferredMaterials[d.material], m_deferredWorlds[d.world], d.teamColor, d.onGround, d.unitLight);
+			std::ranges::stable_sort(m_deferred, std::greater<>(), &Deferred::distance);
+			for (const auto& d : m_deferred)
+			{
+				drawParticlesTo(d.distance);
+				drawMesh(*d.mesh, m_deferredMaterials[d.material], m_deferredWorlds[d.world], d.teamColor, d.onGround, d.unitLight);
+			}
+			m_deferred.clear();
 		}
-		m_deferred.clear();
 		drawParticlesTo(-1);
 		m_particleDraws.clear();
 	}
 
-	void Renderer::beginView(OffscreenTarget& t, uint32_t width, uint32_t height, std::span<const float, 16> viewProj, Vec3 eye, const ViewLight& light,
-		Vec3 clearColor, float clearAlpha, bool alphaTwice)
+	void Renderer::makeTarget(OffscreenTarget& t, uint32_t width, uint32_t height)
 	{
-		width = std::max(width, 1u);
-		height = std::max(height, 1u);
-		endPass();
 		if (!t.color || t.width != width || t.height != height)
 		{
 			t = {};
@@ -1774,13 +1949,49 @@ float4 PSOverlay(Out p) : SV_Target
 			t.width = width;
 			t.height = height;
 		}
+	}
+
+	void Renderer::beginInset(OffscreenTarget& t, uint32_t width, uint32_t height, const Camera& camera, Vec3 clearColor)
+	{
+		width = std::max(width, 1u);
+		height = std::max(height, 1u);
+		endPass();
+		makeTarget(t, width, height);
+		m_frameCamera = m_camera;
+		m_camera = camera;
+		m_deferred.clear();
+		m_deferredWorlds.clear();
+		m_deferredMaterials.clear();
+		m_particleDraws.clear();
+		m_target = { t.color->texture, t.depth->texture, width, height };
+		m_clearColor = m_clearDepth = true;
+		m_clear[0] = clearColor.x, m_clear[1] = clearColor.y, m_clear[2] = clearColor.z, m_clear[3] = 1;
+		uploadFrameConstants();
+	}
+
+	void Renderer::endInset()
+	{
+		endFrame();
+		pass(); // (an inset with nothing drawn is still cleared)
+		endPass();
+		m_camera = m_frameCamera;
+		m_target = { m_color->texture, m_depth->texture, m_width, m_height };
+		uploadFrameConstants();
+	}
+
+	void Renderer::beginView(OffscreenTarget& t, uint32_t width, uint32_t height, std::span<const float, 16> viewProj, Vec3 eye, const ViewLight& light,
+		Vec3 clearColor, float clearAlpha, bool alphaTwice)
+	{
+		width = std::max(width, 1u);
+		height = std::max(height, 1u);
+		endPass();
+		makeTarget(t, width, height);
 		m_inView = true;
 		m_viewEye = eye;
 		m_deferred.clear();
 		m_deferredWorlds.clear();
 		m_deferredMaterials.clear();
 		m_particleDraws.clear();
-		m_viewOnNothing = clearAlpha < 1;
 		m_viewAlphaTwice = alphaTwice;
 		m_target = { t.color->texture, t.depth->texture, width, height };
 		m_clearColor = m_clearDepth = true;
@@ -1818,6 +2029,75 @@ float4 PSOverlay(Out p) : SV_Target
 		m_fixedLit = false;
 		m_target = { m_color->texture, m_depth->texture, m_width, m_height };
 		uploadFrameConstants();
+	}
+
+	void Renderer::postPass(SDL_GPUTexture* into, uint32_t width, uint32_t height, int stage, SDL_GPUTexture* picture, SDL_GPUTexture* blurred,
+		const float (&uniforms)[8])
+	{
+		if (!m_postPipelines[stage])
+		{
+			SDL_GPUGraphicsPipelineCreateInfo ci{};
+			ci.vertex_shader = m_postVs;
+			ci.fragment_shader = m_postPs[stage];
+			ci.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+			ci.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+			ci.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+			SDL_GPUColorTargetDescription target{};
+			target.format = colorFormat();
+			ci.target_info.color_target_descriptions = &target;
+			ci.target_info.num_color_targets = 1;
+			if (!(m_postPipelines[stage] = SDL_CreateGPUGraphicsPipeline(m_device, &ci)))
+				fail("SDL_CreateGPUGraphicsPipeline(bloom)");
+		}
+		SDL_GPUColorTargetInfo color{};
+		color.texture = into;
+		color.load_op = SDL_GPU_LOADOP_DONT_CARE;
+		color.store_op = SDL_GPU_STOREOP_STORE;
+		SDL_GPURenderPass* p = SDL_BeginGPURenderPass(commands(), &color, 1, nullptr);
+		if (!p)
+			fail("SDL_BeginGPURenderPass(bloom)");
+		const SDL_GPUViewport vp{ 0, 0, float(width), float(height), 0, 1 };
+		SDL_SetGPUViewport(p, &vp);
+		SDL_BindGPUGraphicsPipeline(p, m_postPipelines[stage]);
+		const SDL_GPUTextureSamplerBinding samplers[2]{ { picture, m_linearClamp }, { blurred ? blurred : picture, m_linearClamp } };
+		SDL_BindGPUFragmentSamplers(p, 0, samplers, 2);
+		SDL_PushGPUFragmentUniformData(commands(), 0, uniforms, sizeof(uniforms));
+		SDL_DrawGPUPrimitives(p, 3, 1, 0, 0);
+		SDL_EndGPURenderPass(p);
+	}
+
+	const GpuImage* Renderer::bloom(OffscreenTarget& t, Vec3 factors, Vec3 channelMix)
+	{
+		if (!t.color)
+			return nullptr;
+		endPass();
+		const auto make = [&](std::shared_ptr<GpuImage>& image, uint32_t width, uint32_t height) {
+			if (image && image->width == width && image->height == height)
+				return;
+			SDL_GPUTextureCreateInfo ci{};
+			ci.type = SDL_GPU_TEXTURETYPE_2D;
+			ci.format = colorFormat();
+			ci.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+			ci.width = width;
+			ci.height = height;
+			ci.layer_count_or_depth = 1;
+			ci.num_levels = 1;
+			SDL_GPUTexture* texture = SDL_CreateGPUTexture(m_device, &ci);
+			if (!texture)
+				fail("SDL_CreateGPUTexture(bloom)");
+			image = std::make_shared<GpuImage>(m_device, texture);
+			image->width = width, image->height = height;
+		};
+		// (the high pass and its blur at 256 x 256: Civ4Bloom.fx's taps are 2/256 of the picture apart)
+		make(t.highPass, 256, 256);
+		make(t.blurred, 256, 256);
+		make(t.bloomed, t.width, t.height);
+		const float uniforms[8]{ factors.x, factors.y, factors.z, 0, channelMix.x, channelMix.y, channelMix.z, 0 };
+		postPass(t.highPass->texture, 256, 256, 0, t.color->texture, nullptr, uniforms);
+		postPass(t.blurred->texture, 256, 256, 1, t.highPass->texture, nullptr, uniforms);
+		postPass(t.bloomed->texture, t.width, t.height, 2, t.color->texture, t.blurred->texture, uniforms);
+		m_bound = nullptr;
+		return t.bloomed.get();
 	}
 
 	void Renderer::drawOverlay(std::span<const OverlayVertex> vertices, std::span<const OverlayDraw> draws)
@@ -1890,7 +2170,7 @@ float4 PSOverlay(Out p) : SV_Target
 		}
 		if (swapchain)
 		{
-			SDL_SubmitGPUCommandBuffer(cmd);
+			submit(cmd);
 			return;
 		}
 		// (no window, or one that is minimised: nothing waits for the screen then, and pictures sent
@@ -1898,6 +2178,8 @@ float4 PSOverlay(Out p) : SV_Target
 		// program on D3D12. Two on the way at most.)
 		if (SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd))
 			m_unshown.push_back(fence);
+		else
+			refused();
 		while (m_unshown.size() > 2)
 		{
 			SDL_WaitForGPUFences(m_device, true, &m_unshown.front(), 1);

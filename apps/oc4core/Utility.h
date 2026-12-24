@@ -13,6 +13,9 @@
 #include "Xml.h"
 #include "generated/IFaceStubs.h"
 
+#include <mutex>
+#include <vector>
+
 #include "core/AssetResolver.h"
 #include "render/EdgeScroll.h"
 
@@ -61,6 +64,13 @@ namespace oc4::host
 				onAutoSave(bInitial);
 		}
 		std::function<void(bool initial)> onAutoSave;
+		// A save a script names the file of (CyGame.saveGame: BUG's own saves).
+		void SaveGame(CvString& szFilename, SaveGameTypes) override
+		{
+			if (onScriptSave)
+				onScriptSave(szFilename);
+		}
+		std::function<void(const std::string& file)> onScriptSave;
 		// How it saves (AutoSaves.h; the options' OpenCiv4 tab).
 		SharedAutoSaveSettings autoSave;
 		// At most this many frames a second (the ini's SetMaxFrameRate; 0: as many as the display shows).
@@ -77,7 +87,15 @@ namespace oc4::host
 		std::atomic<bool> resourceLayer = false, unitLayer = false, grid = false;
 		void toggleResourceLayer() override { resourceLayer = !resourceLayer; }
 		void setResourceLayer(bool bOn) override { resourceLayer = bOn; }
-		void toggleUnitLayer() override { unitLayer = !unitLayer; }
+		void toggleUnitLayer() override
+		{
+			unitLayer = !unitLayer;
+			globeOption = unitLayer ? unitOption.load() : 0;
+			++globeVersion;
+		}
+		// Which units the unit layer shows (GlobeLayerUnitOptionTypes), as last chosen: at first those of
+		// the enemies in one's own land, as the original has it (testgames/shots/pn50-feedback2/j3).
+		std::atomic<int> unitOption = SHOW_ENEMIES_IN_TERRITORY;
 
 		// The globe view (CONTROL_GLOBELAYER toggles it: the camera back over the whole map) and
 		// the globe's layer shown (CvGame::getGlobeLayers' index, -1 none) with its option: the
@@ -88,6 +106,8 @@ namespace oc4::host
 		std::atomic<uint64_t> globeVersion = 0;
 		void toggleGlobeview() override;
 		bool isGlobeviewUp() override { return globeUp; }
+		// (the camera went in or out past where the globe starts: the wheel's, or F11's glide)
+		void setGlobeviewUp(bool up);
 		// The camera's turn and tilt the game's controls and scripts set (Ctrl+Left/Right turn
 		// it 45 degrees, Alt+F looks straight down; CyCamera's Get/SetBaseTurn and BasePitch),
 		// in the original's degrees; cameraVersion changes with any of them.
@@ -102,6 +122,22 @@ namespace oc4::host
 		bool GetSatelliteMode() override { return satellite; }
 		bool GetGridMode() override { return grid; }
 		void SetGridMode(bool bVal) override { grid = bVal; }
+
+		// The fog of war's stack (CvDLLEngineIFaceBase's PushFogOfWar, PopFogOfWar,
+		// setFogOfWarFromStack): CvGame::toggleDebugMode pushes FOGOFWARMODE_OFF when debug mode
+		// goes on and pops it when it goes off, then shows the mode on top. The game core never
+		// calls them otherwise. Under the stack, the game's own mode: as the active team sees
+		// the map (FOGOFWARMODE_NOVIS). fogMode is the mode shown; fogVersion changes with it.
+		std::atomic<int> fogMode = FOGOFWARMODE_NOVIS;
+		std::atomic<uint64_t> fogVersion = 0;
+		void PushFogOfWar(FogOfWarModeTypes eNewMode) override;
+		FogOfWarModeTypes PopFogOfWar() override;
+		void setFogOfWarFromStack() override;
+		void resetFogOfWar(); // a new game's: the stack empty, the mode shown again
+	private:
+		std::mutex m_fogMutex;
+		std::vector<FogOfWarModeTypes> m_fogStack;
+	public:
 
 		// The plots the game core and the scripts mark on the map, by layer: coloured
 		// (addColoredPlot: a circle on the plot, the recommended city sites, the city's worked
@@ -361,6 +397,9 @@ namespace oc4::host
 		void setEdgeScroll(bool on) { m_edgeScroll.set(on); }
 		void forceNoEdgeScroll() { m_edgeScroll.forceOff(); }
 		void chooseEdgeScroll(bool on) { m_edgeScroll.choose(on); }
+		// The left mouse button alone drags the map (an option, off: the original's needs both buttons).
+		bool leftDragPan() const { return m_leftDragPan; }
+		void setLeftDragPan(bool on) { m_leftDragPan = on; }
 		// After the active player's unit attacks, the camera and the selection stay on it until the
 		// player clicks or types (OpenCiv4's option, off: the original selects the next unit).
 		bool keepAttacker() const { return m_keepAttacker; }
@@ -566,6 +605,7 @@ namespace oc4::host
 #endif
 		render::EdgeScrollOption m_edgeScroll;
 		bool m_keepAttacker = false;
+		bool m_leftDragPan = false;
 		std::array<std::atomic<int8_t>, 64> m_graphicOptions{}; // 0 the XML's default, 1 off, 2 on (set by the window's thread, read by the game's)
 		AudioScripts m_audio{ m_assets };
 		Sounds m_sounds{ m_assets, m_audio };
