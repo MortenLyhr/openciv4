@@ -723,6 +723,26 @@ float4 PSWater(WaterOut i) : SV_Target
 		std::vector<Part> parts;
 	};
 
+	// Where the bar's parts are, in its model's units (x to the right, y up): CityBar.nif's shapes
+	// and text markers by their names. Read from the file, as a mod may bring its own (BUG's is a
+	// third wider, so that long names fit); these are the game's, for a file that lacks a part.
+	// (outside Impl: a nested struct's default values are not there yet for std::optional, with libstdc++)
+	struct CityBarLayout
+	{
+		struct Box
+		{
+			float x0, y0, x1, y1; // (left, top, right, bottom)
+		};
+		Box glow{ -86.68f, 24.76f, 100.28f, -54.63f }, background{ -52.935f, 0, 75.065f, -32 }, outline{ -52.935f, 0, 75.065f, -32 },
+			population{ -85, 16, -21, -48 }, symbol{ 57.885f, 0.502f, 90.627f, -32.24f };
+		Vec3 name{ 18.266f, 0.411f, 0 }, production{ 18.266f, -15.589f, 0 }, icons{ -0.112f, 17.902f, 0 }, size{ -52.935f, -0.958f, 0 };
+		// (The growth and production bars' ends. The file has only an empty node for them,
+		// ProgressBars: from 47.1 units left of it to 73.1 right, times its stretch, as measured on
+		// pictures of the original with food and production at 10 to 99 per cent, plain and BUG's.
+		// BUG's node stands 165 units further left, and the original's bars do not.)
+		float bar0 = -44.7f, bar1 = 75.5f;
+	};
+
 	struct MapView::Impl
 	{
 		Impl(Renderer& r, const AssetResolver& a) : renderer(r), assets(a), flagArt(a) { createPipeline(); }
@@ -921,6 +941,40 @@ float4 PSWater(WaterOut i) : SV_Target
 			int x, y;
 		};
 		std::vector<CityBarPlace> cityBars;
+		std::optional<CityBarLayout> cityBarLayoutRead;
+		const CityBarLayout& cityBarLayout()
+		{
+			if (cityBarLayoutRead)
+				return *cityBarLayoutRead;
+			CityBarLayout& out = cityBarLayoutRead.emplace();
+			try
+			{
+				const auto loc = assets.locate(makeAssetKey("Art/Interface/CityBar/CityBar.nif"));
+				if (!loc)
+					return out;
+				const scene::Model bar = scene::buildModel(nif::parseFile(assets.read(*loc)));
+				for (const auto& [name, box] : { std::pair{ "billboard_glow", &out.glow }, std::pair{ "BaseBarBackground", &out.background },
+						 std::pair{ "BaseBarOutline", &out.outline }, std::pair{ "CityPopulation", &out.population }, std::pair{ "ProductionSymbol", &out.symbol } })
+					for (const scene::DrawItem& item : bar.items)
+						if (item.nodeName == name)
+							*box = { item.bindBounds.min.x, item.bindBounds.max.y, item.bindBounds.max.x, item.bindBounds.min.y };
+				const std::vector<Affine> world = bar.worldTransforms(bar.bindLocals());
+				for (const auto& [name, at] : { std::pair{ "CityTextMarker", &out.name }, std::pair{ "ProductionTextMarker", &out.production },
+						 std::pair{ "IconTextMarkerTop", &out.icons }, std::pair{ "CitySizeTextMarker", &out.size } })
+					if (const int node = bar.findNode(name); node >= 0)
+						*at = world[size_t(node)].point({ 0, 0, 0 });
+				if (const int node = bar.findNode("ProgressBars"); node >= 0)
+				{
+					const float stretch = (world[size_t(node)].point({ 1, 0, 0 }) - world[size_t(node)].point({ 0, 0, 0 })).x;
+					out.bar0 = 2.361f - 47.1f * stretch;
+					out.bar1 = 2.361f + 73.1f * stretch;
+				}
+			}
+			catch (const std::exception&)
+			{
+			}
+			return out;
+		}
 
 		// The ring the game puts under the selected units (Art/Units/Selection Effect): its
 		// circle turning (the default clip) and its dots over it as the head unit can move
@@ -1726,12 +1780,12 @@ float4 PSWater(WaterOut i) : SV_Target
 			lm.water = std::move(w);
 		}
 
-		LoadedModel* model(const std::string& nif, const std::string& kfm, const ButtonArt::Icon* flag = nullptr, bool medallions = false)
+		LoadedModel* model(const std::string& nif, const std::string& kfm, const ButtonArt::Icon* flag = nullptr, bool medallions = false, bool draped = false)
 		{
 			if (nif.empty())
 				return nullptr;
 			const std::string key = makeAssetKey(nif);
-			auto& slot = models[key + '|' + makeAssetKey(kfm) + (flag ? '|' + std::to_string(flag->key) : "") + (medallions ? "|m" : "")];
+			auto& slot = models[key + '|' + makeAssetKey(kfm) + (flag ? '|' + std::to_string(flag->key) : "") + (medallions ? "|m" : "") + (draped ? "|d" : "")];
 			if (slot)
 				return slot->ok ? slot.get() : nullptr;
 			slot = std::make_unique<LoadedModel>();
@@ -1743,6 +1797,11 @@ float4 PSWater(WaterOut i) : SV_Target
 					throw std::runtime_error("not found");
 				const auto file = std::make_shared<nif::File>(nif::parseFile(assets.read(*loc)));
 				lm.model = scene::buildModel(*file);
+				// (laid on the terrain, which has a height every 1/16 plot, 11 units: a point about as
+				// often)
+				if (draped)
+					for (auto& item : lm.model.items)
+						scene::subdivide(item, S() / kSub, 4);
 				// (the engine's user properties: "ATTACH:<node>:<type>" lines, the effects on nodes)
 				for (const auto& block : file->blocks)
 					if (const auto* extra = dynamic_cast<const nif::NiStringExtraData*>(block.get()))
@@ -4079,7 +4138,7 @@ float4 PSWater(WaterOut i) : SV_Target
 						}
 					}
 					if (!art.shadow.empty())
-						if ((inst.shadow = model(art.shadow, {})))
+						if ((inst.shadow = model(art.shadow, {}, nullptr, false, true)))
 						{
 							inst.shadowNode = art.shadowNode.empty() ? -1 : lm->model.findNode(art.shadowNode);
 							inst.shadowScale = art.shadowScale;
@@ -6381,7 +6440,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			}
 		if (bubble)
 			m->drawUnitBubble(overlay, bubbleTip.first, bubbleTip.second, bubble->button);
-		// The city bars, as the original's CityBar.nif lays them out (in its units: the banner
+		// The city bars, as CityBar.nif lays them out (cityBarLayout; in its units: the game's banner
 		// 128 x 32 with its top at the origin, the population's circle at its left end, the
 		// production symbol at its right end, the icon line above), facing the screen.
 		// Placed as CIV4DetailManager's CITYBILLBOARD_RADIUS places it: its top on the ground
@@ -6430,6 +6489,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				}
 			return &out;
 		};
+		const CityBarLayout& bar = m->cityBarLayout();
 		for (const CityView& c : m->map.cities)
 		{
 			if (options.fog && !m->map.plots[size_t(c.x) + size_t(c.y) * size_t(m->map.width)].revealed)
@@ -6446,7 +6506,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			const auto Y = [&](float v) { return oy - v * k; };
 
 			// (a click on it is one on the city: the population's circle to the production symbol)
-			m->cityBars.push_back({ X(-85), Y(0), X(91), Y(-32), c.x, c.y });
+			m->cityBars.push_back({ X(bar.population.x0), Y(bar.outline.y0), X(bar.symbol.x1), Y(bar.outline.y1), c.x, c.y });
 
 			// The glow of a selected city's bar, and of the bar under the mouse (seen in the original on
 			// Windows): CityBar.nif's billboard_glow, behind the rest, where its corners put the whole
@@ -6455,48 +6515,49 @@ float4 PSWater(WaterOut i) : SV_Target
 			const std::pair at{ c.x, c.y };
 			const bool chosen = std::ranges::find(options.selectedBars, at) != options.selectedBars.end();
 			if (chosen || at == options.hoveredBar)
-				overlay.art(c.capital ? "Art/Interface/CityBar/CityBar_Glow.dds" : "Art/Interface/CityBar/CityBar_Glow_no_star.dds", X(-86.68f), Y(24.76f),
-					X(100.28f), Y(-54.63f), { 1, 1, 1 }, chosen ? 0.75f + 0.25f * float(std::sin(m->time * 2 * std::numbers::pi / 0.75)) : 0.5f);
+				overlay.art(c.capital ? "Art/Interface/CityBar/CityBar_Glow.dds" : "Art/Interface/CityBar/CityBar_Glow_no_star.dds", X(bar.glow.x0), Y(bar.glow.y0),
+					X(bar.glow.x1), Y(bar.glow.y1), { 1, 1, 1 }, chosen ? 0.75f + 0.25f * float(std::sin(m->time * 2 * std::numbers::pi / 0.75)) : 0.5f);
 
 			// The banner: its background, the growth (upper half) and production (lower half)
 			// bars, then its outline.
-			overlay.rect(X(-52.935f), Y(0), X(75.065f), Y(-32), { 0, 0, 0 }, 0.5f, 16 * k); // (CityBar.nif's BaseBarBackground: its material's alpha)
+			overlay.rect(X(bar.background.x0), Y(bar.background.y0), X(bar.background.x1), Y(bar.background.y1), { 0, 0, 0 }, 0.5f, 16 * k); // (CityBar.nif's BaseBarBackground: its material's alpha)
 			for (const auto& [stored, rate, color, top] :
 				{ std::tuple{ c.foodStored, c.foodRate, c.foodBar, 0.0f }, std::tuple{ c.productionStored, c.productionRate, c.productionBar, -16.0f } })
 			{
 				if (stored < 0)
 					continue;
-				const float b0 = X(-21), b1 = X(60);
+				const float b0 = X(bar.bar0), b1 = X(bar.bar1);
 				const float s = std::clamp(stored, 0.0f, 1.0f), e = std::clamp(stored + rate, 0.0f, 1.0f);
-				overlay.rect(b0, Y(top - 3), b0 + (b1 - b0) * s, Y(top - 13), color, 0.75f);
-				overlay.rect(b0 + (b1 - b0) * s, Y(top - 3), b0 + (b1 - b0) * e, Y(top - 13), color, 0.35f);
+				overlay.rect(b0, Y(top - 1.5f), b0 + (b1 - b0) * s, Y(top - 15.5f), color, 1);
+				overlay.rect(b0 + (b1 - b0) * s, Y(top - 1.5f), b0 + (b1 - b0) * e, Y(top - 15.5f), color, 0.5f);
 			}
-			overlay.art("Art/Interface/CityBar/CityBar_Base.dds", X(-52.935f), Y(0), X(75.065f), Y(-32));
+			overlay.art("Art/Interface/CityBar/CityBar_Base.dds", X(bar.outline.x0), Y(bar.outline.y0), X(bar.outline.x1), Y(bar.outline.y1));
 
 			// The population: the star of a capital, else the circle, in the game's colour.
-			overlay.art(c.capital ? "Art/Interface/CityBar/CityBar_Star.tga" : "Art/Interface/CityBar/CityBar_Circle.tga", X(-85), Y(16), X(-21), Y(-48),
+			overlay.art(c.capital ? "Art/Interface/CityBar/CityBar_Star.tga" : "Art/Interface/CityBar/CityBar_Circle.tga", X(bar.population.x0), Y(bar.population.y0),
+				X(bar.population.x1), Y(bar.population.y1),
 				c.sizeDot);
-			const float popSize = 21 * k;
-			overlay.text(std::to_wstring(c.population), X(-52.935f), Y(-16) - popSize * 0.62f, popSize, c.sizeText, 1, false, Overlay::Align::Center,
+			const float popSize = 26 * k;
+			overlay.text(std::to_wstring(c.population), X(bar.size.x), Y((bar.population.y0 + bar.population.y1) / 2) - popSize * 0.71f, popSize, c.sizeText, 1, false, Overlay::Align::Center,
 				false);
 
 			// The production symbol: what it builds, cut round, under its bevel.
 			if (c.ownTeam)
 			{
-				const float s = 0.963f;
-				const float x0 = X(70.404f - 13 * s), x1 = X(70.404f + 21 * s), y0 = Y(-15.869f + 17 * s), y1 = Y(-15.869f - 17 * s);
+				const float x0 = X(bar.symbol.x0), x1 = X(bar.symbol.x1), y0 = Y(bar.symbol.y0), y1 = Y(bar.symbol.y1);
 				if (const ButtonArt::Icon* icon = symbol(c.productionArt))
 					overlay.image(icon->key, icon->bgra, icon->width, icon->height, 0, x0, y0, x1, y1);
 				overlay.art("Art/Interface/CityBar/ProductionIconBevel.tga", x0, y0, x1, y1);
 			}
 
-			// The name in the upper half, what it builds in the lower, the icons above.
+			// The name in the upper half, what it builds in the lower, the icons above; without a shadow
+			// (seen in the original; the size as its words are wide at five zooms).
 			const std::wstring name = wide(c.name);
-			overlay.text(name, X(18.266f), Y(0.411f), 12.5f * k, { 1, 1, 1 }, 1, false, Overlay::Align::Center);
+			overlay.text(name, X(bar.name.x), Y(bar.name.y + 1.8f), 14.3f * k, { 1, 1, 1 }, 1, false, Overlay::Align::Center, false);
 			if (!c.production.empty())
-				overlay.richText(wide(c.production), X(18.266f), Y(-15.589f), 12.5f * k, false, { 1, 1, 1 }, 1, Overlay::Align::Center);
+				overlay.richText(wide(c.production), X(bar.production.x), Y(bar.production.y + 1.8f), 14.3f * k, false, { 1, 1, 1 }, 1, Overlay::Align::Center, false);
 			if (!c.icons.empty())
-				overlay.richText(wide(c.icons), X(-0.112f), Y(17.902f), 14 * k, false, { 1, 1, 1 }, 1, Overlay::Align::Center);
+				overlay.richText(wide(c.icons), X(bar.icons.x), Y(bar.icons.y), 14.3f * k, false, { 1, 1, 1 }, 1, Overlay::Align::Center, false);
 		}
 	}
 

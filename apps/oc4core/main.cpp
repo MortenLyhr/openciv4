@@ -757,12 +757,16 @@ namespace
 		// (busy: the game and Python are the worker's. Only a map with viewports of a mod's own needs Python for
 		// a plot's place in the window: its pictures then stay as they were until the worker is done.)
 		const bool viewports = host::plotsTranslated();
+		std::pair<bool, uint64_t> unitPlacesFor{};
+		Clock::time_point unitPlacesAt{};
 		const auto hear = [&](bool busy) {
 			const auto look = window.look();
 			ui.cameraPlotX = static_cast<int>(std::floor(look.x)); // (for Home and End with no city selected)
 			ui.cameraPlotY = static_cast<int>(std::floor(look.y));
-			const float closeness = std::clamp((cameraTop - look.distance) / (cameraTop - cameraNearest), 0.0f, 1.0f);
-			sounds.update({ look.x, look.y, look.distance, closeness, look.eyeX, look.eyeY, look.eyeZ }, era);
+			// (the original's zoom against its camera's distance: CyCamera.GetZoom and
+			// GetCurrentPosition in Wine, 0 to 1 in six steps, are within 1% of this)
+			const float zoom = std::sqrt(std::max(0.0f, look.distance - cameraNearest) * plotSize / 21754.0f);
+			sounds.update({ look.x, look.y, look.distance, zoom, look.eyeX, look.eyeY, look.eyeZ }, era);
 			std::vector<render::MapWindow::Message> lines;
 			// (none over a talk: the leader's face is where they are; the turn log keeps them)
 			if (!utility.diplomacy().active())
@@ -779,6 +783,36 @@ namespace
 						places.push_back({ std::move(p.icon), { p.color.r, p.color.g, p.color.b }, x, y, p.offScreen, p.onScreen });
 					}
 				window.setMessagePlaces(std::move(places));
+			}
+			// The unit layer's bubbles: the game core says which units (the option chosen) and whether one out of
+			// view has one at the edge. "Enemies in Territory" is its one option that leaves the choice to the
+			// engine (m_bTestEnemyVisibility, every army given): by its name, the enemies' on our team's land.
+			// (four times a second: the core looks at every plot for every player)
+			if (const auto layer = std::pair(utility.engine().unitLayer.load(), utility.engine().globeVersion.load()); layer != unitPlacesFor)
+				unitPlacesFor = layer, unitPlacesAt = {};
+			if (!busy && utility.engine().unitLayer && game.getActivePlayer() != NO_PLAYER && Clock::now() - unitPlacesAt > std::chrono::milliseconds(250))
+			{
+				unitPlacesAt = Clock::now();
+				const CvPlayerAI& us = CvPlayerAI::getPlayerNonInl(game.getActivePlayer());
+				std::vector<NiColorA> colors;
+				std::vector<CvPlotIndicatorData> indicators;
+				us.getGlobeLayerColors(GLOBE_LAYER_UNIT, utility.engine().unitOption, colors, indicators);
+				std::vector<render::MapWindow::MessagePlace> places;
+				for (const CvPlotIndicatorData& i : indicators)
+				{
+					const CvPlot* at = i.m_pUnit ? i.m_pUnit->plot() : nullptr;
+					if (!at || (i.m_bTestEnemyVisibility && !(at->getOwner() != NO_PLAYER && CvPlayerAI::getPlayerNonInl(at->getOwner()).getTeam() == us.getTeam() && CvTeamAI::getTeamNonInl(us.getTeam()).isAtWar(i.m_pUnit->getTeam()))))
+						continue;
+					const auto [x, y] = host::windowPlot({ at->getX(), at->getY() });
+					NiColor color = i.m_kColor;
+					if (i.m_bTestEnemyVisibility) // (the core's code for this option sets no whole colour: the owner's, as the others')
+					{
+						const NiColorA& own = GC.getColorInfo(ColorTypes(GC.getPlayerColorInfo(CvPlayerAI::getPlayerNonInl(i.m_pUnit->getVisualOwner()).getPlayerColor()).getColorTypePrimary())).getColor();
+						color.r = own.r, color.g = own.g, color.b = own.b;
+					}
+					places.push_back({ i.m_strIcon.GetCString(), { color.r, color.g, color.b }, x, y, i.m_eVisibility == PLOT_INDICATOR_VISIBLE_ALWAYS, true });
+				}
+				window.setUnitPlaces(std::move(places));
 			}
 			// (and what the game's controls show of the map)
 			window.setLayers({ ui.showYields || ui.foundYields, utility.engine().resourceLayer, utility.engine().unitLayer, ui.bareMap, utility.engine().grid });
@@ -1138,7 +1172,12 @@ namespace
 			if (log)
 				std::printf("  key %u%s%s%s: action %d %s\n", k.key, k.shift ? "+shift" : "", k.ctrl ? "+ctrl" : "", k.alt ? "+alt" : "", best,
 					best >= 0 ? host::gameText(GC.getActionInfo(best).getDescription()).c_str() : "(none)");
-			if (best >= 0)
+			// (the key of the mode one is in leaves it: G twice, Go To and back, seen in the original on
+			// Windows, testgames/shots/pn50-feedback2/b1, b2)
+			if (best >= 0 && ui.getInterfaceMode() != INTERFACEMODE_SELECTION && ui.getInterfaceMode() != NO_INTERFACEMODE &&
+				GC.getActionInfo(best).getInterfaceModeType() == ui.getInterfaceMode())
+				ui.setInterfaceMode(INTERFACEMODE_SELECTION);
+			else if (best >= 0)
 				act(best, k.shift, k.ctrl, k.alt);
 		};
 		// The buttons: what the selected units can do (shown when the game would show it, dimmed
@@ -1232,8 +1271,27 @@ namespace
 		struct ForgetAutoSave
 		{
 			host::Utility& utility;
-			~ForgetAutoSave() { utility.engine().onAutoSave = {}; }
+			~ForgetAutoSave()
+			{
+				utility.engine().onAutoSave = {};
+				utility.engine().onScriptSave = {};
+			}
 		} forgetAutoSave{ utility };
+		utility.engine().onScriptSave = [&session](const std::string& name) {
+			try
+			{
+				const fs::path file = host::scriptSavePath(name);
+				if (!file.is_absolute()) // (not into the game's own folder, where the program works)
+					throw std::runtime_error("no full path");
+				fs::create_directories(file.parent_path());
+				session.saveGame(file);
+				std::printf("  a script saved %s\n", utf8Path(file).c_str());
+			}
+			catch (const std::exception& e)
+			{
+				std::printf("  a script's save failed: %s\n", e.what());
+			}
+		};
 		// The game menu's and the controls' saves (Ctrl+S, Shift+F5) into the original's folders,
 		// said in a message; loading another game, the main menu and the way out leave this
 		// game: the program starts again for what comes next (Shift+F8: the quick save).
@@ -1747,8 +1805,8 @@ namespace
 				}
 			}
 			window.setWorldBuilder(ui.worldBuilder());
-			// (CvMainInterface.updateHelpStrings: none with INTERFACE_HIDE_ALL)
-			window.setHelpHidden(ui.getShowInterface() == INTERFACE_HIDE_ALL);
+			// (CvMainInterface.updateHelpStrings: none with INTERFACE_HIDE_ALL; none in the WorldBuilder either, seen in Wine)
+			window.setHelpHidden(ui.getShowInterface() == INTERFACE_HIDE_ALL || ui.getShowInterface() == INTERFACE_MINIMAP_ONLY);
 			window.setTalking(utility.diplomacy().active());
 			std::vector<std::pair<int, int>> selectedCities;
 			for (CLLNode<IDInfo>* n = ui.headSelectedCitiesNode(); n; n = ui.nextSelectedCitiesNode(n))
@@ -2195,7 +2253,9 @@ namespace
 			screens.input(window);
 			screens.frame(window, int(window.width()), int(window.height()));
 			// (asked here, on this thread, once a frame: the game core asks isFocused on the worker too)
-			if (const bool focus = ui.screenUp && ui.screenUp(); focus != ui.screenFocus)
+			// (not the Event Log's: its key closes it again, and the flag and the menu button stay beside it,
+			// seen in the original on Windows, testgames/shots/pn50-feedback2/e1, e2)
+			if (const bool focus = ui.screenUp && ui.screenUp() && !screens.onlyTurnLog(); focus != ui.screenFocus)
 			{
 				// (the flag, the help and the menu button go while a screen is up: seen in Wine)
 				ui.screenFocus = focus;

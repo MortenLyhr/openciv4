@@ -191,6 +191,7 @@ namespace oc4::render
 			float distance = 0, pitch = 0, yaw = 0, tilt = 0;
 			float turn = 0; // (the turn drawn on top of yaw: the zoom's and the game's)
 			float centre = kMapCentre; // where on the screen the target is drawn (Camera::centreUp)
+			float cityFov = 0; // (0 the map's field of view, 1 the city screen's: fitFov)
 		};
 		// A flight of the camera from one view to another (into the city screen and out again).
 		struct Glide
@@ -199,6 +200,7 @@ namespace oc4::render
 			float t = 0, seconds = 0;
 		};
 		std::optional<Glide> glide;
+		float cityFov = 0; // View::cityFov, now
 		// Where the game told the camera to look (the next unit, a city, a click on the map), as the
 		// original's: from where it is, the rest of the way shrinking by e^-6 a second (most of
 		// it in the first half second, no easing in), or at once from farther than
@@ -253,6 +255,9 @@ namespace oc4::render
 		FrameStats frameStats;
 		std::chrono::steady_clock::time_point lastFrame{};
 		bool panning = false, orbiting = false, minimapDrag = false;
+		bool leftDragPan = false; // the left button alone drags the map while playing too (an option)
+		bool mapHeld = false;     // a button went down on the map and is held
+		bool bothPan = false, bothLast = false; // both buttons drag it; one of them let go, the other still held
 		bool playing = false;
 		std::filesystem::path screenshotFolder;
 		std::vector<MapWindow::PlotClick> clicks;
@@ -345,7 +350,7 @@ namespace oc4::render
 			if (it.kind == UiItem::Kind::Flag)
 				return std::format("flag|{}|{}|{}|{},{},{}|{},{},{}", it.flagNif, it.flagKfm, it.texture, it.color.r, it.color.g, it.color.b,
 					it.flagSecondary.r, it.flagSecondary.g, it.flagSecondary.b);
-			return std::format("{}|{}|{}|{}|{}|{}|{}|{},{},{}", it.texture, it.texture2, it.modelTilt, it.modelTurn, it.modelScale, it.modelAnimated, it.modelLayers,
+			return std::format("{}|{}|{}|{}|{}|{}|{}|{}|{}|{},{},{}", it.modelClip, it.modelScene, it.texture, it.texture2, it.modelTilt, it.modelTurn, it.modelScale, it.modelAnimated, it.modelLayers,
 				it.modelColor[0], it.modelColor[1], it.modelColor[2]);
 		}
 		std::vector<MapWindow::UiClick> uiClicks;
@@ -453,7 +458,14 @@ namespace oc4::render
 		{
 			const float w = float(renderer->width()), h = std::max(float(renderer->height()), 1.0f);
 			const float diagonal = std::clamp(view->map().cameraFov, 10.0f, 120.0f) * 3.14159265f / 180;
-			camera.fovY = 2 * std::atan(std::tan(diagonal / 2) * h / std::hypot(w, h));
+			// (our own, not the original's: on a screen wider than 21:9 the city's outer rows of plots lie
+			// under the city screen's panels, where they cannot be clicked. There it sees as far up and
+			// down as at 3840x1620, the widest the original was seen at, all five rows clear; up to
+			// that the view is the original's.)
+			if (!glide)
+				cityFov = cityView ? 1.0f : 0.0f;
+			const float tall = std::hypot(w / h, 1.0f), across = tall + (std::min(tall, std::hypot(3840.0f / 1620, 1.0f)) - tall) * cityFov;
+			camera.fovY = 2 * std::atan(std::tan(diagonal / 2) / across);
 			// (what the camera looks at is drawn above the window's middle: mapCentre, or the city
 			// screen's kCityCentre; a glide between them moves it along)
 			if (!glide)
@@ -467,7 +479,12 @@ namespace oc4::render
 		float farthestZoom() const
 		{
 			const Vec3 size = view->worldSize();
-			return std::max(size.y * (view->map().wrapX ? 2.048f : 1.1995f), view->map().cameraTopDistance);
+			// (until Calendar or Stonehenge centres the team's map a wrapping one is not shown as the globe:
+			// flat, and no farther than 1.0915 of its height. Seen in the original on Windows, the camera's
+			// height zoomed all the way out: 10284 on 84x52 and 15757 on 128x80, 19240 and 29525 once
+			// centred; testgames/shots/pn50-feedback2/t1 to t5, globe-84x52.txt, globe-128x80.txt)
+			const float most = !view->map().wrapX ? 1.1995f : view->map().minimapCentered ? 2.048f : 1.0915f;
+			return std::max(size.y * most, view->map().cameraTopDistance);
 		}
 
 		// The globe view is up while the camera is out past DF_GLOBE_TERRAIN's end (6400; seen in
@@ -562,7 +579,7 @@ namespace oc4::render
 			return a + (b - a) * fy;
 		}
 
-		View currentView() const { return { camera.target, camera.distance, camera.pitch, yaw, tilt, camera.yaw - yaw, camera.centreUp }; }
+		View currentView() const { return { camera.target, camera.distance, camera.pitch, yaw, tilt, camera.yaw - yaw, camera.centreUp, cityFov }; }
 
 		// The camera flies to the view: closer or farther evenly by ratio (a zoom), across the
 		// shorter way round a wrapping map, turning the shorter way, easing in and out.
@@ -596,6 +613,7 @@ namespace oc4::render
 			yaw = mix(g.from.yaw, g.to.yaw);
 			camera.yaw = yaw + mix(g.from.turn, g.to.turn);
 			camera.centreUp = mix(g.from.centre, g.to.centre);
+			cityFov = mix(g.from.cityFov, g.to.cityFov);
 			tilt = g.to.tilt;
 			if (g.t >= 1)
 			{
@@ -613,7 +631,7 @@ namespace oc4::render
 				beforeCity = glide ? glide->to : currentView();
 			cityView = true;
 			View to{ plotPoint(float(x) + 0.5f, float(y) + 0.5f), std::max(view->map().cameraCityDistance, 5 * plot()),
-				std::numbers::pi_v<float> / 2, -std::numbers::pi_v<float> / 2, 0, 0, kCityCentre };
+				std::numbers::pi_v<float> / 2, -std::numbers::pi_v<float> / 2, 0, 0, kCityCentre, 1 };
 			glideTo(to);
 		}
 
@@ -1431,14 +1449,14 @@ namespace oc4::render
 			if (wasdPans(k, wasdState()))
 				return;
 			// Playing, the game takes the keys (its hotkeys, Esc too: Ctrl+S saves, Ctrl+B bares the
-			// map, Home goes to the next city); the view's own toggles are on Ctrl with the letters
-			// the game has none for, and Ctrl+Shift+S saves a screenshot. Not I or U: Ctrl+I makes the
-			// game's interface small ("Press [CTRL + I] to play with a minimized interface",
-			// CIV4GameText_Strategy.xml), and Ctrl+U is left to the scripts. Not G or F: BtS binds Ctrl+G
-			// to Go To Type (CIV4InterfaceModeInfos.xml, INTERFACEMODE_GO_TO_TYPE) and Ctrl+F to Build
-			// Fort (CIV4BuildInfos.xml, BUILD_FORT); the window's grid and feature toggles keep them only
-			// when not playing.
-			const bool viewKey = ctrl && !alt && (shift ? k == 'S' : std::string_view("VP").find(char(k)) != std::string_view::npos);
+			// map, Home goes to the next city); only Ctrl+Shift+S, a screenshot, is the window's own. (Not the
+			// fog of war, V: it showed the whole map; in the original Ctrl+V does nothing, seen on
+			// Windows, testgames/shots/pn50-feedback2/d1.) Not G or F: BtS binds Ctrl+G to
+			// Go To Type (CIV4InterfaceModeInfos.xml, INTERFACEMODE_GO_TO_TYPE) and Ctrl+F to Build Fort
+			// (CIV4BuildInfos.xml, BUILD_FORT); the window's grid and feature toggles keep them only when
+			// not playing. Nor I or U: Ctrl+I makes the game's interface small ("Press [CTRL + I] to play
+			// with a minimized interface", CIV4GameText_Strategy.xml), and Ctrl+U is left to the scripts.
+			const bool viewKey = ctrl && !alt && shift && k == 'S';
 			if (playing && !viewKey)
 			{
 				if (k != key::Shift && k != key::Control && k != key::Menu)
@@ -1515,6 +1533,34 @@ namespace oc4::render
 			mods.shift |= scriptHeld.shift, mods.ctrl |= scriptHeld.ctrl, mods.alt |= scriptHeld.alt;
 			lastX = x;
 			lastY = y;
+			// Both buttons held on the map while playing: it follows the mouse (seen in the original on
+			// Windows, its ground staying under the mouse: CyCamera's position after such a drag, and
+			// none after one with the left button alone, testgames/shots/pn50-feedback2/s21.sh). No
+			// click and no order comes of either button then.
+			if (down && playing && !cityView && !popup.active() && (mapHeld || bothLast))
+			{
+				pathing = orbiting = mapHeld = bothLast = false;
+				path = {};
+				firstClick.reset();
+				bothPan = true;
+				const auto g = groundAt(x, y, camera.target.z);
+				panning = g.has_value();
+				if (g)
+					anchor = *g;
+				return;
+			}
+			if (!down && std::exchange(bothPan, false))
+			{
+				panning = false;
+				bothLast = true;
+				return;
+			}
+			if (!down && std::exchange(bothLast, false))
+			{
+				SDL_CaptureMouse(false);
+				return;
+			}
+			mapHeld = bothLast = false;
 			if (down)
 			{
 				downX = x;
@@ -1678,7 +1724,7 @@ namespace oc4::render
 				{
 					// (the city screen's camera holds: no pan there, as the original's)
 					const auto g = cityView ? std::optional<Vec3>{} : groundAt(x, y, camera.target.z);
-					panning = g.has_value();
+					panning = g.has_value() && (!playing || leftDragPan);
 					if (g)
 						anchor = *g;
 				}
@@ -1686,6 +1732,7 @@ namespace oc4::render
 					pathing = true;
 				else
 					orbiting = !cityView;
+				mapHeld = !minimapDrag;
 			}
 			else
 			{
@@ -1885,8 +1932,12 @@ namespace oc4::render
 					continue;
 				Shown& m = models[modelKey(it)];
 				if (!m.view)
+				{
 					m.view = std::make_unique<ModelView>(*renderer, resolver, it.texture, it.texture2, it.modelTilt, it.modelTurn, it.modelScale, it.modelAnimated,
-						it.modelLayers);
+						it.modelLayers, nullptr, it.modelScene, false, it.modelSceneView, it.modelClip);
+					if (m.view && !it.modelShadow.empty())
+						m.view->setShadow(resolver, it.modelShadow, it.modelShadowNode, it.modelShadowScale);
+				}
 					if (m.view && it.modelColor[0] >= 0)
 						m.view->setTeamColor({ it.modelColor[0], it.modelColor[1], it.modelColor[2] });
 				m.used = true;
@@ -2100,7 +2151,12 @@ namespace oc4::render
 				drawLayers();
 				// Keep city banners legible over yield icons and resource pins.
 				view->drawOverlay(*overlay);
-				drawMessagePlaces();
+				// The unit layer's bubbles (CvPlayer::getUnitLayerColors' indicators): the same two shapes, not
+				// flashing (seen in the original on Windows).
+				if (layers.units && !layers.bare && !cityView)
+					drawPlaces(unitPlaces, false);
+				if (!cityView)
+					drawPlaces(messagePlaces, true);
 				drawPath();
 			}
 			if (ui.active())
@@ -2189,7 +2245,7 @@ namespace oc4::render
 		{
 			const Vec3 size = view->worldSize();
 			const MapSnapshot& m = view->map();
-			if (!m.wrapX || size.y <= 0)
+			if (!m.wrapX || !m.minimapCentered || size.y <= 0)
 				return {};
 			const float from = m.globeMorphFrom, to = std::max(m.globeMorphTo * farthestZoom(), from + 1);
 			const float morph = std::clamp((camera.distance - from) / (to - from), 0.0f, 1.0f);
@@ -2554,23 +2610,23 @@ namespace oc4::render
 		// of view (above 52, below 164 from the bottom, past the sides) has its bubble at the nearest
 		// point of that edge, leaning to the screen's middle, if its message has the off-screen flag.
 		// The pin and rim are the message's colour, once a second flashing towards white.
-		std::vector<MessagePlace> messagePlaces;
-		void drawMessagePlaces()
+		std::vector<MessagePlace> messagePlaces, unitPlaces;
+		void drawPlaces(const std::vector<MessagePlace>& places, bool flash)
 		{
 			const auto& map = view->map();
-			if (messagePlaces.empty() || cityView || map.width <= 0)
+			if (places.empty() || map.width <= 0)
 				return;
 			// (how white, from the film: up in a quarter second, down in six tenths, 0.74 at most)
 			static constexpr float kFlash[][2] = { { 0, 0 }, { 0.07f, 0.1f }, { 0.13f, 0.35f }, { 0.23f, 0.98f }, { 0.25f, 1 }, { 0.33f, 0.95f },
 				{ 0.45f, 0.82f }, { 0.57f, 0.63f }, { 0.67f, 0.4f }, { 0.75f, 0.2f }, { 0.83f, 0.05f }, { 0.87f, 0 }, { 1, 0 } };
 			const float at = float(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count() % 1000) / 1000;
 			float white = 0;
-			for (size_t i = 1; i < std::size(kFlash); ++i)
+			for (size_t i = 1; flash && i < std::size(kFlash); ++i)
 				if (at >= kFlash[i - 1][0] && at <= kFlash[i][0])
 					white = 0.74f * (kFlash[i - 1][1] + (kFlash[i][1] - kFlash[i - 1][1]) * (at - kFlash[i - 1][0]) / (kFlash[i][0] - kFlash[i - 1][0]));
 			const XMMATRIX vp = viewProjection();
 			const float W = overlay->screenWidth(), H = overlay->screenHeight(), top = 52, bottom = H - 164;
-			for (const MessagePlace& m : messagePlaces)
+			for (const MessagePlace& m : places)
 			{
 				const ButtonArt::Icon* icon = art.icon(m.button.empty() ? "Art/Interface/PlotPicker/Warning.dds" : m.button);
 				if (!icon)
@@ -2665,13 +2721,13 @@ namespace oc4::render
 		}
 
 		// The game's layers over the plots near the camera: yields grouped into stacks by type,
-		// the resources' bubbles, and the units' icons over their stacks.
+		// and the resources' bubbles (the units' are drawPlaces').
 		void drawLayers()
 		{
-			if (!cityView && !layers.yields && !layers.resources && !layers.units)
+			if (!cityView && (layers.bare || (!layers.yields && !layers.resources)))
 				return;
 			const auto& map = view->map();
-			// (the yields and unit icons only near the ground; the resources' bubbles at every height)
+			// (the yields only near the ground; the resources' bubbles at every height)
 			const bool low = camera.distance <= 32 * plot();
 			if (map.width <= 0 || (!low && !layers.resources))
 				return;
@@ -2751,22 +2807,6 @@ namespace oc4::render
 			// bubbles crowd, the farther and the more easterly one covers its neighbour)
 			for (const Bubble& b : bubbles)
 				drawResourceBubble(b.x, b.y, *b.icon, b.side, b.owner);
-			if (low && layers.units && !cityView)
-				for (const UnitView& u : map.units)
-				{
-					if (u.button.empty() || (view->options.fog && !map.plots[size_t(u.x) + size_t(u.y) * size_t(map.width)].visible))
-						continue;
-					float sx = 0, sy = 0;
-					if (!toScreen((float(u.x) + 0.5f) * plot(), (float(u.y) + 0.5f) * plot(), 0.5f * plot(), sx, sy))
-						continue;
-					if (const ButtonArt::Icon* ic = art.icon(u.button))
-					{
-						const float r = 12 * zoom;
-						const Color c = u.shownOwner >= 0 && size_t(u.shownOwner) < map.players.size() ? map.players[size_t(u.shownOwner)].primary : Color{ 0.5f, 0.5f, 0.5f };
-						overlay->rect(sx - r - 2, sy - r - 2, sx + r + 2, sy + r + 2, c, 0.9f, 3);
-						overlay->image(ic->key, ic->bgra, ic->width, ic->height, 1, sx - r, sy - r, sx + r, sy + r);
-					}
-				}
 		}
 
 		// The way the right button shows, as the original engine draws it (measured in Wine at
@@ -3588,7 +3628,9 @@ namespace oc4::render
 		if (layers.grid != m->layersApplied.grid)
 			m->view->options.grid = layers.grid;
 		if (layers.bare != m->layersApplied.bare)
-			m->view->options.units = m->view->options.improvements = !layers.bare;
+			// (what goes, seen in the original on Windows: the units, the cities' bars and the icons over the
+			// map; the rivers, roads, cities and improvements stay: testgames/shots/pn50-feedback2/k0, k1)
+			m->view->options.units = m->view->options.banners = !layers.bare;
 		m->layersApplied = layers;
 	}
 
@@ -3738,6 +3780,7 @@ namespace oc4::render
 			m->messages.push_back({ widen(message.text), message.color });
 	}
 	void MapWindow::setMessagePlaces(std::vector<MessagePlace> places) { m->messagePlaces = std::move(places); }
+	void MapWindow::setUnitPlaces(std::vector<MessagePlace> places) { m->unitPlaces = std::move(places); }
 	void MapWindow::setPopup(const PopupView* popup) { m->popup.set(popup); }
 	std::optional<MapWindow::PopupAnswer> MapWindow::takePopupAnswer() { return m->popup.takeAnswer(); }
 	void MapWindow::setBusy(bool busy) { m->busy = busy; }
@@ -3794,6 +3837,7 @@ namespace oc4::render
 	void MapWindow::setSelectedCities(std::vector<std::pair<int, int>> cities) { m->selectedCities = std::move(cities); }
 	void MapWindow::clearKeyChoice() { m->ui.clearKeyChoice(); }
 	void MapWindow::setWasdPan(bool on) { m->wasdPan = on; }
+	void MapWindow::setLeftDragPan(bool on) { m->leftDragPan = on; }
 	bool MapWindow::wasdPan() const { return m->wasdPan; }
 	std::optional<bool> MapWindow::takeWasdPanToggle() { return std::exchange(m->wasdToggled, std::nullopt); }
 	void MapWindow::setAutoEndTurn(bool on) { m->autoEndTurn = on; }

@@ -397,7 +397,7 @@ namespace oc4::anim
 			if (o.any)
 			{
 				applyUv(m.baseUv, o.uv[m.baseSlot]);
-				applyUv(m.decalUv, o.uv[kTexDecal0]);
+				applyUv(m.decalUv, o.uv[m.decalSlot]);
 			}
 		}
 		return m;

@@ -121,7 +121,7 @@ def _int(value, default=-1):
 class _Widget(object):
 	__slots__ = ('name', 'freshRow', 'reveal', 'kind', 'parent', 'mode', 'x', 'y', 'z', 'w', 'h', 'style', 'pstyle', 'text', 'help', 'tex', 'tex2',
 		'wt', 'd1', 'd2', 'opt', 'flags', 'font', 'shown', 'enabled', 'state', 'hittest', 'seq',
-		'vertical', 'scroll', 'clipRect', 'children', 'sideways',
+		'vertical', 'scroll', 'corner', 'clipRect', 'children', 'sideways',
 		'bars', 'lists', 'columns', 'rows', 'headers', 'iconw', 'iconh', 'items', 'selected', 'color', 'size', 'defw', 'defh', 'points',
 		'offset', 'extent', 'picked', 'hoffset', 'hextent', 'cells', 'sort', 'inset', 'maxChars',
 		'allowed', 'minimum', 'maximum', 'value', 'upright', 'fill', 'grow', 'grid', 'helpWidget',
@@ -157,6 +157,7 @@ class _Widget(object):
 		self.vertical = True
 		self.sideways = True   # (a scrolling panel: also scrolls sideways (addScrollPanel); not one laid out top to bottom)
 		self.scroll = False
+		self.corner = False    # (its upright scroll bar ends above the lower one: the World Builder's edit window, seen on Windows)
 		self.clipRect = None   # (x0, y0, x1, y1) on the screen: it drawn and clicked only there (oc4wb's partly shown tab)
 		self.children = []
 		self.maxChars = 0      # an edit box's: at most this many characters (0: any)
@@ -832,10 +833,12 @@ class CyGInterfaceScreen(object):
 			parts = w.text.split()
 			_set(w, 'text', u'%d %s %s' % (_int(eAttitude, -1), parts[1], parts[2]))
 
-	def _model(self, szName, art, button, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, iOwner=-1):
+	def _model(self, szName, art, button, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, iOwner=-1, scene=''):
 		"""A model on its own (the host draws the art's NIF, in its KFM's idle, turned so):
 		text "xrot zrot scale animate owner|button" (the button where the model cannot be drawn;
-		owner: the player whose colour it wears, -1 none)."""
+		owner: the player whose colour it wears, -1 none). scene: "kind place", the landscape it
+		stands in (u b i r: a unit, building, improvement, resource; l s a c: on land, at sea, in the
+		air, on the coast): the Civilopedia's and the info screen's, not the main interface's portrait."""
 		nif = kfm = ''
 		try:
 			nif = _str(art.getNIF())
@@ -846,7 +849,14 @@ class CyGInterfaceScreen(object):
 			return self._graphic(szName, None, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, button)
 		w = self._image('model', szName, None, nif, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, 'abs')
 		w.tex2 = kfm
-		w.text = u'%g %g %g %d %d|%s' % (float(fXRot), float(fZRot), float(fScale), 1 if bAnimate else 0, _int(iOwner, -1), _str(button))
+		if self._s.main or self._s.name == 'MainInterface':
+			scene = '' # (the portrait by the minimap: on nothing, seen in Wine)
+		elif scene:
+			try:
+				scene = scene + ' ' + _str(art.getTag())
+			except Exception:
+				scene = ''
+		w.text = u'%g %g %g %d %d %s|%s' % (float(fXRot), float(fZRot), float(fScale), 1 if bAnimate else 0, _int(iOwner, -1), scene, _str(button))
 		return w
 
 	def _unitArt(self, iUnit, pUnit=None, iPlayer=-1):
@@ -880,7 +890,10 @@ class CyGInterfaceScreen(object):
 			owner = _cpe.CyGame().getActivePlayer()
 		except Exception:
 			pass
-		self._model(szName, self._unitArt(_int(iUnit), None, owner), button, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, owner)
+		domain = _int(_cpe.CyGlobalContext().getUnitInfo(_int(iUnit)).getDomainType())
+		place = {int(_cpe.DomainTypes.DOMAIN_SEA): 's', int(_cpe.DomainTypes.DOMAIN_AIR): 'a'}.get(domain, 'l')
+		self._model(szName, self._unitArt(_int(iUnit), None, owner), button, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, owner,
+			'u ' + place)
 
 	def addSpecificUnitGraphicGFC(self, szName, pUnit, iX, iY, iWidth, iHeight, eWidgetType=-1, iData1=-1, iData2=-1, fXRot=0, fZRot=0, fScale=1, bAnimate=True):
 		button, art = '', None
@@ -906,7 +919,8 @@ class CyGInterfaceScreen(object):
 			art = info.getArtInfo()
 		except Exception:
 			pass
-		self._model(szName, art, info.getButton(), iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate)
+		self._model(szName, art, info.getButton(), iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, -1,
+			info.isWater() and 'b c' or 'b l')
 
 	def addReligionMovieWidgetGFC(self, szName, szFile, iX, iY, iWidth, iHeight, eWidgetType=-1, iData1=-1, iData2=-1):
 		"""A religion's founding "movie": a NIF scene with its own camera, played."""
@@ -939,7 +953,8 @@ class CyGInterfaceScreen(object):
 			art = _cpe.CyArtFileMgr().getImprovementArtInfo(info.getArtDefineTag())
 		except Exception:
 			pass
-		self._model(szName, art, info.getButton(), iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate)
+		self._model(szName, art, info.getButton(), iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, -1,
+			info.isWater() and 'i s' or 'i l')
 
 	def addBonusGraphicGFC(self, szName, iBonus, iX, iY, iWidth, iHeight, eWidgetType=-1, iData1=-1, iData2=-1, fXRot=0, fZRot=0, fScale=1,
 			bAnimate=True):
@@ -951,7 +966,11 @@ class CyGInterfaceScreen(object):
 			art = info.getArtInfo()
 		except Exception:
 			pass
-		self._model(szName, art, info.getButton(), iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate)
+		# (one that can lie in any water is shown there: oil too, seen in Wine)
+		gc = _cpe.CyGlobalContext()
+		water = [t for t in range(gc.getNumTerrainInfos()) if info.isTerrain(t) and gc.getTerrainInfo(t).isWater()]
+		self._model(szName, art, info.getButton(), iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, -1,
+			water and 'r s' or 'r l')
 	def addFlagWidgetGFC(self, szName, iX, iY, iWidth, iHeight, iOwner, eWidgetType=-1, iData1=-1, iData2=-1):
 		"""A player's flag (the main interface's by the minimap): the host draws the flag model of
 		the player's era waving, in the player's colours with the civilization's emblem (text:
@@ -1809,8 +1828,9 @@ def _scrolls(w, x0, y0, x1, y1, fileId, step, out, sideways=False):
 		_areas.append((x0, y0, x1, y1, fileId, w.name, step, down, across))
 	# (over what the widget holds: nearer than anything of its screen)
 	if down:
-		_bars[(fileId, w.name, -2)] = (x1 - edge - bar, y0, x1 - edge, y1, step)
-		out.append(((fileId, w.name, -2), 'scrollbar', x1 - edge - bar, y0, x1 - edge, y1, None, look, u'', '', '', 0, 0, False, True, 0, None, -1, -1, -1, False,
+		end = y1 - bar if across and w.corner else y1
+		_bars[(fileId, w.name, -2)] = (x1 - edge - bar, y0, x1 - edge, end, step)
+		out.append(((fileId, w.name, -2), 'scrollbar', x1 - edge - bar, y0, x1 - edge, end, None, look, u'', '', '', 0, 0, False, True, 0, None, -1, -1, -1, False,
 			-1000.0, w.seq, float(offset) / (w.extent - w.below), float(high - w.below) / (w.extent - w.below)))
 	if across:
 		right = x1 - (edge + bar if down else 0)
@@ -2869,6 +2889,13 @@ def toggle(fileId, name):
 		_changed()
 
 
+def isChecked(fileId, name):
+	"""The host: whether a checkbox is on (before the click on it turns it)."""
+	s = _screens.get(fileId)
+	w = s.get(name) if s is not None else None
+	return bool(w is not None and w.kind == 'checkbox' and w.state)
+
+
 def closeOnEscape(fileId):
 	s = _screens.get(fileId)
 	return s is not None and s.shown and not s.main and s.closeOnEscape
@@ -3027,6 +3054,13 @@ def endGame():
 	_heads.clear()
 	_spaceship.update({'project': -1, 'zoom': None, 'appear': set(), 'launched': False})
 	_changed()
+
+
+def onlyTurnLog():
+	"""The host: whether the Event Log's window is up and no other screen of its own."""
+	import oc4turnlog
+	up = [s.id for s in _screens.values() if s.shown and not s.main and s.id != _DIPLO]
+	return up == [oc4turnlog.TURN_LOG]
 
 
 def modalUp():

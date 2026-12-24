@@ -1956,9 +1956,10 @@ namespace oc4::host
 					GAMETEXT.buildCityBillboardCitySizeString(label, city, NiColorA(1, 1, 1, 1));
 					c.population = std::atoi(gameText(label.getCString()).c_str());
 					label.clear();
-					// (what it builds only for the active team's cities, as the original's bar)
+					// (what it builds only for the active team's cities and those its spies see, as the
+					// original's bar: testgames/shots/pn50-feedback2/a1, m-all-near)
 					const CvGame& g = GC.getGame();
-					c.ownTeam = city->getTeam() == g.getActiveTeam() || g.isDebugMode();
+					c.ownTeam = city->canBeSelected();
 					c.production.clear();
 					c.productionArt.clear();
 					if (c.ownTeam)
@@ -2077,8 +2078,9 @@ namespace oc4::host
 			return {};
 		CvWStringBuffer help;
 		// (the mouse on the city's bar: its growth, production and buildings, and how to select it, as
-		// the original's, seen on Windows)
-		if (CvCity* city = cityBar ? plot->getPlotCity() : nullptr)
+		// the original's, seen on Windows; only for a city one may look into, one's own or one the spies
+		// see, CvCity::canBeSelected. Another's bar gives its plot's help: testgames/shots/pn50-feedback2/h1, h3)
+		if (CvCity* city = cityBar ? plot->getPlotCity() : nullptr; city && city->canBeSelected())
 		{
 			GAMETEXT.setCityBarHelp(help, city);
 			return gameMarkup(help.getCString());
@@ -2128,6 +2130,8 @@ namespace oc4::host
 			out.checked = it.checked;
 			out.width = float(it.width), out.height = float(it.height);
 			out.centred = (it.flags & DLL_FONT_CENTER_JUSTIFY) != 0;
+			// (the SDK's launchEventPopup adds what canDoEvent refuses with bOption false and no id: shown, not a choice)
+			out.enabled = it.widget.m_eWidgetType != WIDGET_CHOOSE_EVENT || it.widget.m_bOption;
 			out.spinStep = it.spinStep;
 			out.spinMin = it.spinMin;
 			out.spinMax = it.spinMax;

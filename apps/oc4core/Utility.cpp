@@ -191,9 +191,15 @@ namespace oc4::host
 			const GlobeLayerTypes type = chosen >= 0 && size_t(chosen) < layers.size() ? layers[size_t(chosen)].m_eType : GLOBE_LAYER_STRATEGY;
 			e.resourceLayer = type == GLOBE_LAYER_RESOURCE;
 			e.unitLayer = type == GLOBE_LAYER_UNIT;
+			if (e.unitLayer)
+				e.globeOption = e.unitOption.load();
 		}
 		else
+		{
 			e.globeOption = index;
+			if (e.unitLayer)
+				e.unitOption = index;
+		}
 		++e.globeVersion;
 		if (CvDLLInterfaceIFaceBase* ui = gDLL->getInterfaceIFace())
 		{

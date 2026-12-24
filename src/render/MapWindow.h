@@ -33,6 +33,8 @@
 namespace oc4::render
 {
 	class MapView;
+	// Where a model's landscape is seen from (ModelView.cpp's kSceneCameras, in this order).
+	enum class SceneView { Land, LandUnit, Sea, SeaUnit, Coast, Sky };
 
 	class MapWindow
 	{
@@ -91,6 +93,8 @@ namespace oc4::render
 		// Ctrl+Shift+W turns it off (only while on: BtS has the key too): takeWasdPanToggle has what it was changed to since last asked.
 		void setWasdPan(bool on);
 		bool wasdPan() const;
+		// The left button alone drags the map while playing (both buttons always do, as the original's).
+		void setLeftDragPan(bool on);
 		std::optional<bool> takeWasdPanToggle();
 		// Idle turns end by themselves (the game's AutoEndTurn): Ctrl+Shift+E changes it, as above.
 		void setAutoEndTurn(bool on);
@@ -172,6 +176,7 @@ namespace oc4::render
 			bool offScreen = false, onScreen = false;
 		};
 		void setMessagePlaces(std::vector<MessagePlace> places);
+		void setUnitPlaces(std::vector<MessagePlace> places); // (the unit layer's, shown while it is on)
 
 		// A popup to answer (the game's own: what to build, what to research, ...), over the
 		// map; while it is up, clicks and keys go to it.
@@ -195,6 +200,7 @@ namespace oc4::render
 				bool checked = false;
 				float width = 0, height = 0; // a picture: the size it is asked at (0: its own)
 				bool centred = false;        // a button: its text centred on it
+				bool enabled = true;         // a button: whether it can be chosen (an event's choice the player cannot take cannot)
 				int spinStep = 0, spinMin = 0, spinMax = 0; // an edit box that is a spin box: its arrows' step, its bounds
 			};
 			uint64_t serial = 0; // another popup when it changes
@@ -296,6 +302,11 @@ namespace oc4::render
 			// ... or its KFM's clips as layers ("camera=<node>;<event code>:<e|l|o>;...", see
 			// ModelView): the spaceship screen's launch pad.
 			std::string modelLayers;
+			std::string modelScene;   // the landscape it stands in (a NIF), "": on nothing
+			int modelSceneView = 0;   // ... and where that is seen from (a SceneView)
+			std::string modelShadow, modelShadowNode; // a unit's shadow on that ground (a NIF, its art's), under this node
+			float modelShadowScale = 1;
+			int modelClip = 1;        // without an idle, its animation of this event code: 1 not improved, 2 improved, 3 worked
 			// A player's flag (Flag): its era's flag model and KFM, waving, its cloth the decal
 			// (texture; "opaque:" a white flag's) in the item's colour and this one.
 			std::string flagNif, flagKfm;
