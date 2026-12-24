@@ -1,6 +1,7 @@
 """python/oc4grant.py, with Python 2.7: locked in, a mod with K-Mod's change to BUG's BugPath (AdvCiv, Realism
-Invictus) keeps its settings in its own folder, and makes a folder beside them in it; BUG's own BugPath and a mod
-without that folder are as ever."""
+Invictus) keeps its settings in its own folder, and makes a folder beside them in it, and a mod without that folder
+is as ever; BUG's own BugPath makes a folder in its settings only when it is refused beside them."""
+import errno
 import imp
 import os
 import shutil
@@ -30,6 +31,9 @@ def setDataDir(d):
 def getDataDir():
 	initDataFolder()
 	return _dataDir
+def getSettingsDir():
+	initDataFolder()
+	return _settingsDir
 def findDir(name):
 	path = join(getDataDir(), name)
 	return isdir(path) and path or None
@@ -90,6 +94,35 @@ try:
 	m, root, mod = load('bug', 'pass')
 	os.makedirs(os.path.join(root, 'Settings'))
 	assert m.getDataDir() == root and m.findOrMakeDir('Autolog') == os.path.join(root, 'Autolog')
+	# refused beside the settings: in them. (refused by name, as folder rights are not the same on Windows)
+	m, root, mod = load('locked', 'pass')
+	settings, closed, error = os.path.join(mod, 'Settings'), [mod], [errno.EACCES]
+	makedirs = os.makedirs
+	def refuse(path):
+		if os.path.dirname(path) in closed:
+			raise OSError(error[0], 'refused', path)
+		makedirs(path)
+	os.makedirs = refuse
+	try:
+		closed.append(settings)
+		assert m.findDir('Autolog') is None and m.findOrMakeDir('Autolog') == settings
+		closed.remove(settings)
+		log = m.findOrMakeDir('Autolog')
+		assert log == os.path.join(settings, 'Autolog') and os.path.isdir(log)
+		assert m.findDir('Autolog') == log and m.findOrMakeDir('Autolog') == log
+		# one that is there already goes first
+		makedirs(os.path.join(mod, 'Autolog'))
+		assert m.findOrMakeDir('Autolog') == os.path.join(mod, 'Autolog')
+		# another error is the script's own
+		error[0] = errno.ENOSPC
+		try:
+			m.findOrMakeDir('Other')
+		except OSError, e:
+			assert e.errno == errno.ENOSPC
+		else:
+			assert False
+	finally:
+		os.makedirs = makedirs
 finally:
 	shutil.rmtree(top)
 print 'ok'
