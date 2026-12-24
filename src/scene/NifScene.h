@@ -85,6 +85,21 @@ namespace oc4::scene
 		// texture in decal 0; the decal's alpha reveals the player colour. Mech
 		// units put a damage atlas there instead, windowed by animated UVs.
 		bool baseIsTeamColor = false;
+		// Mech units (TCiv4Mech* shaders, Civ4Mech.fx): the base map is the detail slot's, and its
+		// alpha shows the player colour under it (BlendTextureAlpha with the team colour); opaque.
+		bool mechTeamColor = false;
+		// TCiv4SkinningGloss, TCiv4MechShaderGloss: the environment map (the glow slot) through
+		// the gloss map, added to the lit colour (Civ4SkinningTeamColor.fx, Civ4Mech.fx).
+		bool envGloss = false;
+		// A NiTextureEffect environment map on the mesh's node (sphere mapped): envMap added to
+		// the lit colour, through glossMap where the mesh has a gloss map (the ICBM's metal).
+		bool envSphere = false;
+		std::string glossMap;
+		// The gloss map's coordinates where it has a set of its own (the rice's water mask lies in
+		// another part of its picture): 2x3 rows from the mesh's base coordinates.
+		bool glossUvOwn = false;
+		float glossUv[2][3] = { { 1, 0, 0 }, { 0, 1, 0 } };
+		bool mechUnlit = false; // TCiv4MechNonShader: fixed-function stages that never take the lighting
 		// A particle system's glow map: light of its own, added to the coloured base map (the
 		// flames' light on the smoke over a burning wreck).
 		std::string glowTexture;
@@ -162,6 +177,9 @@ namespace oc4::scene
 		// or a node over it: the original's ContourShader.fx adds the ground's height to its
 		// heights): a mine's ground patch, a resource's piles.
 		bool contour = false;
+		// "ContourGeometryUseZ": a thing with a height of its own standing on the terrain (a
+		// fence, a cabin), not a flat patch on it (a shadow, rubble).
+		bool contourUseZ = false;
 
 		// A forest piece: where its trees stand (its node's space), tree i (the red of its
 		// vertices' colour) at [i - 1]; not a number where there is none.
@@ -232,8 +250,15 @@ namespace oc4::scene
 	{
 		std::vector<Node> nodes;
 		std::unordered_map<std::string, std::vector<int>> nodesByName; // duplicates in graph order
+		// Per node (or empty): never shown, whatever an animation says. The nodes a model's attach
+		// point holds of its own once an attachable stands there (see MapView's resolveAttachments).
+		std::vector<uint8_t> replaced;
 		std::vector<DrawItem> items;
 		Bounds bounds; // bind pose
+		// The shapes that only say where trees go ("CutTree" in their extra data, never drawn):
+		// their node and their bounding sphere (the data's centre and radius).
+		struct CutShape { int node = -1; Vec3 center; float radius = 0; bool hidden = false; };
+		std::vector<CutShape> cutShapes;
 		size_t hiddenNodes = 0;
 		size_t particleSystems = 0;
 		std::vector<ParticleSystem> particles;

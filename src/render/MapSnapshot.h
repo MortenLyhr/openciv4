@@ -101,6 +101,8 @@ namespace oc4::render
 		float x = 0, y = 0, yaw = 0, scale = 1;
 		bool standing = false; // (a node: stands on the ground as a house, not laid on it as crops)
 		float cut = 0; // trees within this many plots of it go (bCutTrees, fCenterCut); 0: none
+		std::string contourNode;  // (szForceContourNode: the node of the piece drawn as contour geometry, unlit)
+		bool partOfBonus = false; // (bIsPartOfBonus: it is the plot's resource, whose own model is then not drawn)
 	};
 
 	// A generic house of the city LSystem (CIV4CityLSystem.xml): one node of a NIF that
@@ -182,6 +184,7 @@ namespace oc4::render
 		// warlord: beside the formation, it strikes with it and falls with its last), and, an
 		// attacker the game core gave a siege tower (walls, a city attack bonus), the tower before it.
 		int leader = -1, siegeTower = -1;
+		bool mech = false;       // a mechanized unit (CvUnitInfo::isMechUnit): lit by the mech units' light
 		int count = 1;           // units on the plot
 		// The plot's other units, under the shown one (the original draws only its centre unit):
 		// they are on the plot when one of them is shown, not where they were last seen.
@@ -226,6 +229,7 @@ namespace oc4::render
 		// AIR_IDLE_HEIGHT, unless its art acts as a land unit (bActAsLand: the tactical nuke stands
 		// on the ground); 0 for the rest.
 		float idleHeight = 0;
+		bool sea = false; // a ship: in a battle both ships come alongside each other
 		// The flag's medallions: one a unit seen on the plot (up to 7), its state as
 		// Medallions.kfm's (1 can move, 2 cannot, 3 white: not selected, 4 moved, can go on).
 		std::vector<uint8_t> medallions;
@@ -315,6 +319,7 @@ namespace oc4::render
 		int hillTerrain = -1, peakTerrain = -1; // graphical terrains drawn over hills and peaks
 		std::vector<FeatureArt> features; // by FeatureTypes
 		std::vector<int> improvements, bonuses; // by ImprovementTypes / BonusTypes: into models, -1 none
+		std::vector<uint8_t> improvementsByRiver; // by ImprovementTypes: 1 for one that needs a river beside it (bRequiresRiverSide: the watermill), whose model stands at the river
 		std::vector<std::string> bonusButtons;  // by BonusTypes: their button art (the resource layer's icons)
 		std::vector<RouteArt> routes;
 		std::vector<RiverArt> rivers;

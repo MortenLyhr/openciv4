@@ -7,6 +7,7 @@
 #include <cctype>
 #include <charconv>
 #include <cmath>
+#include <cstring>
 #include <format>
 
 namespace oc4::scene
@@ -57,7 +58,7 @@ namespace oc4::scene
 	{
 		std::vector<uint8_t> visible(nodes.size());
 		for (size_t i = 0; i < nodes.size(); ++i)
-			visible[i] = !hidden[i] && (nodes[i].parent < 0 || visible[size_t(nodes[i].parent)]);
+			visible[i] = !hidden[i] && !(i < replaced.size() && replaced[i]) && (nodes[i].parent < 0 || visible[size_t(nodes[i].parent)]);
 		return visible;
 	}
 
@@ -122,6 +123,8 @@ namespace oc4::scene
 			const NiStencilProperty* stencil = nullptr;
 			int materialOwner = -1, texturingOwner = -1;
 			bool contour = false; // under (or on) an object marked "ContourGeometry..."
+			bool contourUseZ = false; // ... "ContourGeometryUseZ"
+			const NiTextureEffect* envEffect = nullptr; // a node's environment map: on all under it
 
 			void apply(const File& f, const std::vector<Ref>& props, int node)
 			{
@@ -200,7 +203,10 @@ namespace oc4::scene
 				props.apply(m_file, obj->properties, m_nodeOf.at(ref));
 				for (const Ref e : obj->extraData)
 					if (const auto* s = m_file.get<NiStringExtraData>(e); s && s->value.starts_with("ContourGeometry"))
+					{
 						props.contour = true;
+						props.contourUseZ = s->value.starts_with("ContourGeometryUseZ");
+					}
 
 				if (const auto* ps = dynamic_cast<const NiParticleSystem*>(obj))
 				{
@@ -213,13 +219,23 @@ namespace oc4::scene
 					// (the shape a building clears the forest under, "CutTree": the engine's, never drawn)
 					for (const Ref e : obj->extraData)
 						if (const auto* s = m_file.get<NiStringExtraData>(e); s && s->value.starts_with("CutTree"))
+						{
+							if (const auto* data = m_file.get<NiGeometryData>(geom->data); data && data->radius > 0)
+								m_model.cutShapes.push_back({ m_nodeOf.at(ref), data->center, data->radius, obj->hidden() });
 							return;
+						}
 					addGeometry(ref, *geom, props);
 					return;
 				}
 				if (const auto* node = dynamic_cast<const NiNode*>(obj))
+				{
+					// (texture type 2: an environment map; coordinates 2: a sphere map)
+					for (const Ref e : node->effects)
+						if (const auto* effect = m_file.get<NiTextureEffect>(e); effect && effect->switchState && effect->textureType == 2 && effect->coordGenType == 2)
+							props.envEffect = effect;
 					for (const Ref child : node->children)
 						visit(child, props);
+				}
 			}
 
 			// A particle system: its emitter, modifiers and emitter controller (their fields in the
@@ -420,9 +436,26 @@ namespace oc4::scene
 					m.emissive = p.material->emissive;
 					m.alpha = p.material->alpha;
 				}
-				// Civ4 mech units (TCiv4Mech* shaders) have no base map: the colour
-				// texture sits in the detail slot.
-				const size_t baseSlot = p.texturing && !p.texturing->maps[kTexBase] && p.texturing->maps[kTexDetail] ? kTexDetail : kTexBase;
+				// Civ4 mech units (TCiv4Mech* shaders) take their colour texture from the detail
+				// slot (Civ4Mech.fx: BaseMap is NTM "detail"), even where the base slot holds
+				// another map (the trireme's Trireme_256_Alpha.dds, which the shader leaves unused).
+				const bool mech = m.shaderName.starts_with("TCiv4Mech");
+				const size_t baseSlot = p.texturing && (mech || !p.texturing->maps[kTexBase]) && p.texturing->maps[kTexDetail] ? kTexDetail : kTexBase;
+				m.mechTeamColor = mech && baseSlot == kTexDetail;
+				// Its NonShader technique (every unit's: trireme, galley, frigate, destroyer, battleship,
+				// tank, gunship) is fixed-function: stage 0 blends the texture over the team colour
+				// (BlendTextureAlpha of Texture and TFactor), stage 1 the decal over that, and no stage
+				// takes the vertex lighting (Civ4Mech.fx), so the model is drawn unlit.
+				m.mechUnlit = m.mechTeamColor && m.shaderName == "TCiv4MechNonShader";
+				// The units' shader models (an art define's SHADERNIF), as Civ4SkinningTeamColor.fx
+				// draws them: TCiv4Skinning and TCiv4SkinningGloss put the player's colour under the
+				// base map's alpha (lerp(f3TeamColor, base.rgb, base.a)) and are opaque;
+				// TCiv4SkinningNoTeamColor keeps the base map and its alpha.
+				const bool skinTeam = m.shaderName == "TCiv4Skinning" || m.shaderName == "TCiv4SkinningGloss";
+				// Lit by the units' light alone (ComputeCiv4UnitLighting / ComputeCiv4MechLighting:
+				// N.L * diffuse + ambient): no material colours, no vertex colours.
+				const bool shaderLit = m.shaderName.starts_with("TCiv4Skinning") || m.shaderName.starts_with("TCiv4MechShader");
+				const bool gloss = m.shaderName == "TCiv4SkinningGloss" || m.shaderName == "TCiv4MechShaderGloss";
 				if (p.texturing && p.texturing->maps[baseSlot])
 				{
 					const TexDesc& baseDesc = *p.texturing->maps[baseSlot];
@@ -438,6 +471,19 @@ namespace oc4::scene
 						for (char& c : lower)
 							c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
 						m.baseIsTeamColor = lower.starts_with("teamcolor");
+					}
+				}
+				if (skinTeam && !m.baseTexture.empty() && !m.baseIsTeamColor)
+					m.mechTeamColor = true;
+				if (gloss && p.texturing && p.texturing->maps[kTexGloss] && p.texturing->maps[kTexGlow])
+				{
+					const auto* g = m_file.get<NiSourceTexture>(p.texturing->maps[kTexGloss]->source);
+					const auto* e = m_file.get<NiSourceTexture>(p.texturing->maps[kTexGlow]->source);
+					if (g && e && named(*g) && named(*e))
+					{
+						m.glossMap = g->fileName;
+						m.envMap = e->fileName;
+						m.envGloss = true;
 					}
 				}
 				if (p.texturing && p.texturing->maps[kTexDecal0])
@@ -457,6 +503,17 @@ namespace oc4::scene
 							uvSet = decal.uvSet;
 					}
 				}
+				// A node's environment map (NiTextureEffect) on a mesh without a shader: added to the
+				// lit, textured colour, through the mesh's gloss map where it has one.
+				if (p.envEffect && m.shaderName.empty())
+					if (const auto* e = m_file.get<NiSourceTexture>(p.envEffect->sourceTexture); e && named(*e))
+					{
+						m.envMap = e->fileName;
+						m.envSphere = true;
+						if (p.texturing && p.texturing->maps[kTexGloss])
+							if (const auto* g = m_file.get<NiSourceTexture>(p.texturing->maps[kTexGloss]->source); g && named(*g))
+								m.glossMap = g->fileName;
+					}
 				if (p.texturing && m.shaderName.starts_with("TLeaderheadShader"))
 					for (size_t s = 0; s < p.texturing->shaderMaps.size() && s < 4; ++s)
 						if (const auto& sm = p.texturing->shaderMaps[s]; sm.map)
@@ -478,6 +535,13 @@ namespace oc4::scene
 				{
 					m.vertexColorMode = p.vertexColor->vertexMode;
 					m.lightingMode = p.vertexColor->lightingMode;
+				}
+				if (shaderLit)
+				{
+					m.ambient = m.diffuse = { 1, 1, 1 };
+					m.emissive = { 0, 0, 0 };
+					m.vertexColorMode = 0;
+					m.lightingMode = 1;
 				}
 				if (p.zbuffer)
 				{
@@ -553,6 +617,7 @@ namespace oc4::scene
 				item.materialOwner = props.materialOwner;
 				item.texturingOwner = props.texturingOwner;
 				item.contour = props.contour;
+				item.contourUseZ = props.contour && props.contourUseZ;
 
 				const size_t n = data->vertices.size();
 				item.vertices.resize(n);
@@ -577,6 +642,61 @@ namespace oc4::scene
 				{
 					item.material.vertexAlpha = true;
 					item.material.alpha = 1;
+				}
+
+				// An environment map's gloss map on a set of coordinates of its own: a vertex carries
+				// one set, so the gloss map's are kept as what they are of the base ones (a part of
+				// the same picture: an affine map; fitted, and left alone where it is none).
+				if (item.material.envSphere && !item.material.glossMap.empty() && uvs && props.texturing && props.texturing->maps[kTexGloss])
+				{
+					const TexDesc& gloss = *props.texturing->maps[kTexGloss];
+					if (gloss.uvSet != uvSet && gloss.uvSet < data->uvSets.size() && n >= 3)
+					{
+						const UvTransform own = toUv(gloss);
+						const std::vector<Vec2>& to = data->uvSets[gloss.uvSet];
+						// (least squares: [u v 1] rows against each target coordinate)
+						double m[3][3] = {}, r[2][3] = {};
+						for (size_t i = 0; i < n; ++i)
+						{
+							const double a[3] = { (*uvs)[i].x, (*uvs)[i].y, 1 };
+							const Vec2 t = own.apply(to[i]);
+							for (int j = 0; j < 3; ++j)
+							{
+								for (int k = 0; k < 3; ++k)
+									m[j][k] += a[j] * a[k];
+								r[0][j] += a[j] * t.x;
+								r[1][j] += a[j] * t.y;
+							}
+						}
+						const auto det3 = [](const double q[3][3]) {
+							return q[0][0] * (q[1][1] * q[2][2] - q[1][2] * q[2][1]) - q[0][1] * (q[1][0] * q[2][2] - q[1][2] * q[2][0]) + q[0][2] * (q[1][0] * q[2][1] - q[1][1] * q[2][0]);
+						};
+						if (const double d = det3(m); std::abs(d) > 1e-9)
+						{
+							float rows[2][3];
+							for (int c = 0; c < 2; ++c)
+								for (int j = 0; j < 3; ++j)
+								{
+									double q[3][3];
+									for (int y = 0; y < 3; ++y)
+										for (int x = 0; x < 3; ++x)
+											q[y][x] = x == j ? r[c][y] : m[y][x];
+									rows[c][j] = float(det3(q) / d);
+								}
+							float worst = 0;
+							for (size_t i = 0; i < n; ++i)
+							{
+								const Vec2 t = own.apply(to[i]);
+								worst = std::max({ worst, std::abs(rows[0][0] * (*uvs)[i].x + rows[0][1] * (*uvs)[i].y + rows[0][2] - t.x),
+									std::abs(rows[1][0] * (*uvs)[i].x + rows[1][1] * (*uvs)[i].y + rows[1][2] - t.y) });
+							}
+							if (worst < 0.01f)
+							{
+								item.material.glossUvOwn = true;
+								std::memcpy(item.material.glossUv, rows, sizeof(rows));
+							}
+						}
+					}
 				}
 
 				const auto* skin = m_file.get<NiSkinInstance>(geom.skinInstance);
