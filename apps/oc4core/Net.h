@@ -91,11 +91,17 @@ namespace oc4::host
 		void broadcast(uint8_t type, const Bytes& payload);
 		void deliver(Frame frame);
 		void compareChecksums(); // (the host, m_mutex held)
+		void lose(Link& link);
+		void gone(Link& link); // (m_mutex held)
+		void startPinging();
+		void pingLoop();
 
 		std::atomic<bool> m_active = false, m_host = false, m_running = false, m_inFrame = false;
 		uintptr_t m_listener = ~uintptr_t(0);
 		std::vector<std::unique_ptr<Link>> m_links; // the host's: one per other player; a player's: the host
 		std::thread m_producer;
+		std::thread m_pinger;                    // every link told "still here" each second
+		std::atomic<bool> m_pinging = false;
 
 		mutable std::mutex m_mutex;
 		std::function<std::string_view(int, const Bytes&)> m_orderCheck;

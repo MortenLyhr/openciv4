@@ -4,6 +4,7 @@
 
 #include "SaveFile.h"
 
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -106,6 +107,18 @@ namespace
 		}
 	}
 
+	// Each MD5 written against the known one of its game data.
+	void digest(const std::filesystem::path& file, const std::string& data, const char* md5)
+	{
+		oc4::host::SaveFile s = sample({});
+		const auto* b = reinterpret_cast<const std::byte*>(data.data());
+		s.gameData.assign(b, b + data.size());
+		s.write(file);
+		const auto loaded = oc4::host::SaveFile::read(file);
+		check(loaded.gameData == s.gameData, md5);
+		check(loaded.md5 == md5, md5);
+	}
+
 	// The file written with `engine`, cut `cut` bytes short of its end: read must throw.
 	void truncated(const std::filesystem::path& file, const std::vector<std::byte>& engine, size_t cut, const char* what)
 	{
@@ -126,9 +139,22 @@ namespace
 
 int main()
 {
-	const auto file = std::filesystem::temp_directory_path() / "oc4_save_file_test.CivBeyondSwordSave";
+	const auto file = std::filesystem::temp_directory_path() / u8"oc4_save_file_test_caf\u00e9.CivBeyondSwordSave";
 	roundTrip(file, {}, "empty engine section");
 	roundTrip(file, originalEngineSection(), "original engine section");
+	digest(file, "", "d41d8cd98f00b204e9800998ecf8427e");
+	digest(file, "abc", "900150983cd24fb0d6963f7d28e17f72");
+	digest(file, std::string(200000, 'x'), "4b98146705d4b0b98b758a78ff6fb73f");
+	// Data that does not compress crosses the container's 128 KB chunks.
+	std::string large(200000, '\0');
+	uint32_t state = 1;
+	for (char& c : large)
+	{
+		state = state * 1664525u + 1013904223u;
+		c = char(state >> 24);
+	}
+	digest(file, large, "c4ac56b386a4c628aeeac2212bd0d897");
+	check(std::filesystem::file_size(file) > 131072, "incompressible data crosses the chunk boundary");
 	// The MD5 string is the last 36 bytes: int 32, 32 hex digits.
 	for (const size_t cut : { size_t(1), size_t(20), size_t(32), size_t(36), size_t(37), size_t(50) })
 	{

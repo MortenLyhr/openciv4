@@ -60,25 +60,39 @@ namespace oc4::render
 
 		// The characters of marked up text and the runs of their styles.
 		std::wstring parseMarkup(std::wstring_view s, float size, bool bold, const std::array<float, 5>& sizes, std::vector<TextSpan>& spans,
-			std::vector<TextInline>& inlines, std::vector<std::string>& art)
+			std::vector<TextInline>& inlines, std::vector<std::string>& art, ButtonArt* pictures)
 		{
+			// The styles as the original's markup has them, tried in Wine on labels, texts, tables, list
+			// boxes and multiline texts: they do not nest. </font> goes back to the interface's normal
+			// font (size 3, plain) whatever was before it, the widget's own size too, which is as if it
+			// was written in a <font> of its own; <b> shows only outside a <font>, not in an <i>, which
+			// shows nothing itself; </color> goes back to the text's own colour; a link keeps its colour
+			// and line whatever is in it, and the colour round it goes on after it.
 			struct Look
 			{
 				float size;
 				bool bold, italic, underline;
 			};
-			std::vector<Look> looks{ { size, bold, false, false } };
-			std::vector<uint32_t> colours{ 0 }; // 0: the text's own
+			std::optional<Look> font;
+			if (bold || size != sizes[3])
+				font = Look{ size, bold, false, false };
+			bool b = false, i_ = false, u = false, link = false;
+			uint32_t colour = 0; // 0: the text's own
+			const auto look = [&] {
+				Look l = font ? *font : Look{ sizes[3], b && !i_, false, false };
+				l.underline = u || link;
+				return l;
+			};
+			// (the translator's [TAB] and [PARAGRAPH:n])
+			std::wstring tabbed;
+			if (s.find(L"<tab>") != std::wstring_view::npos)
+			{
+				tabbed = s;
+				for (size_t t = tabbed.find(L"<tab>"); t != std::wstring::npos; t = tabbed.find(L"<tab>", t + 1))
+					tabbed.replace(t, 5, L"\t");
+				s = tabbed;
+			}
 			std::wstring out;
-			const auto push = [&](auto change) {
-				Look l = looks.back();
-				change(l);
-				looks.push_back(l);
-			};
-			const auto pop = [&](auto& stack) {
-				if (stack.size() > 1)
-					stack.pop_back();
-			};
 			for (size_t i = 0; i < s.size(); ++i)
 			{
 				if (s[i] == L'<')
@@ -93,22 +107,17 @@ namespace oc4::render
 						if (tag.starts_with(L"font=") && tag.size() > 5 && tag[5] >= L'0' && tag[5] <= L'4')
 						{
 							const float px = sizes[size_t(tag[5] - L'0')];
-							const bool b = tag.find(L'b', 6) != std::wstring_view::npos, it = tag.find(L'i', 6) != std::wstring_view::npos;
-							push([&](Look& l) {
-								l.size = px;
-								l.bold = b;
-								l.italic = it;
-							});
+							font = Look{ px, tag.find(L'b', 6) != std::wstring_view::npos, tag.find(L'i', 6) != std::wstring_view::npos, false };
 						}
 						// (a bare <font> closes one too: the replay screen's title ends so)
-						else if (tag == L"/font" || tag == L"font" || tag == L"/b" || tag == L"/i" || tag == L"/u")
-							pop(looks);
-						else if (tag == L"b")
-							push([](Look& l) { l.bold = true; });
-						else if (tag == L"i")
-							push([](Look& l) { l.italic = true; });
-						else if (tag == L"u")
-							push([](Look& l) { l.underline = true; });
+						else if (tag == L"/font" || tag == L"font")
+							font.reset(), b = i_ = false;
+						else if (tag == L"b" || tag == L"/b")
+							b = tag == L"b";
+						else if (tag == L"i" || tag == L"/i")
+							i_ = tag == L"i";
+						else if (tag == L"u" || tag == L"/u")
+							u = tag == L"u";
 						else if (tag.starts_with(L"color="))
 						{
 							int c[4]{ 255, 255, 255, 255 }, n = 0;
@@ -123,24 +132,40 @@ namespace oc4::render
 								while (k < tag.size() && !std::iswdigit(tag[k]))
 									++k;
 							}
-							colours.push_back(packColour(c[0], c[1], c[2], c[3]));
+							// (its alpha says nothing: 0, 64 and 128 are as solid as 255 in the original, seen
+							// in Wine; the espionage advisor's green "+4 per Turn" has 0)
+							colour = packColour(c[0], c[1], c[2], 255);
 						}
 						else if (tag.starts_with(L"img=") && tag.size() > 4)
 						{
 							// "img=Art/Interface/Buttons/x.dds size=16" ("img=font:8483": the game
-							// font's icon, a little taller than the text)
+							// font's icon, below)
 							const size_t end = std::min(tag.find(L' ', 4), tag.size());
 							std::string name;
 							for (const wchar_t c : tag.substr(4, end - 4))
 								name += c < 128 ? char(c) : '?';
-							const Look& l = looks.back();
+							const Look l = look();
 							float h = l.size * 1.25f, w = h;
 							if (const size_t at = tag.find(L"size="); at != std::wstring_view::npos)
 								w = h = std::max(float(std::wcstol(lowered.c_str() + at + 5, nullptr, 10)) * l.size / 12, 4.0f);
-							else if (name.starts_with("font:"))
-								w = h * 21 / 20; // (the font's cells)
+							float rise = 0.82f;
+							if (name.starts_with("font:") && tag.find(L"size=") == std::wstring_view::npos)
+							{
+								// The font's cell as it is in its picture, not stretched to the text: in text
+								// of size 2 or less GameFont_75.tga's (16 high), in larger GameFont.tga's (20),
+								// three quarters of it over the baseline. Measured in Wine: the treasury's and
+								// the sliders' symbols, the Domestic Advisor's header and star (size 2), the
+								// Financial Advisor's treasury (size 4).
+								const bool small = l.size <= sizes[2];
+								if (small)
+									name.insert(4, "75");
+								w = small ? 16.0f : 21.0f, h = small ? 16.0f : 20.0f, rise = 0.75f;
+								if (const ButtonArt::Icon* cell = pictures ? pictures->icon(name) : nullptr)
+									w = h * float(cell->width) / float(cell->height);
+								w += 1; // (and one to the next letter)
+							}
 							spans.push_back({ out.size(), 1, TextStyle{ l.size, l.bold, l.italic, l.underline, 0 } });
-							inlines.push_back({ out.size(), w, h });
+							inlines.push_back({ out.size(), w, h, rise });
 							art.push_back(std::move(name));
 							out += wchar_t(0xFFFC);
 							i = close;
@@ -148,10 +173,10 @@ namespace oc4::render
 						}
 						else if (tag == L"/img")
 							; // (an inline picture ends)
-						else if (tag == L"/color" || tag == L"/link")
-							pop(colours);
-						else if (tag.starts_with(L"link="))
-							colours.push_back(packColour(175, 210, 245, 255)); // (the theme's link colour)
+						else if (tag == L"/color")
+							colour = 0;
+						else if (tag.starts_with(L"link=") || tag == L"/link")
+							link = tag != L"/link";
 						else if (!tag.starts_with(L"shadow") && !tag.starts_with(L"/shadow") && !tag.starts_with(L"outline") &&
 							!tag.starts_with(L"/outline"))
 							known = false;
@@ -161,8 +186,8 @@ namespace oc4::render
 							continue;
 						}
 					}
-				const Look& l = looks.back();
-				const uint32_t c = colours.back();
+				const Look l = look();
+				const uint32_t c = link ? packColour(175, 210, 245, 255) : colour; // (the theme's link colour)
 				if (const TextStyle* last = spans.empty() ? nullptr : &spans.back().style;
 					!last || last->size != l.size || last->bold != l.bold || last->italic != l.italic || last->underline != l.underline || last->rgba != c)
 					spans.push_back({ out.size(), 0, TextStyle{ l.size, l.bold, l.italic, l.underline, c } });
@@ -248,8 +273,9 @@ namespace oc4::render
 			return out;
 		}
 
-		// Each point's way out of the shape (by a unit across its edges): the edges' normals mitred.
-		std::vector<std::array<float, 2>> outward(const std::vector<std::array<float, 2>>& p)
+		// Each point's way out of the shape (by a unit across its edges): the edges' normals mitred
+		// (an open line's ends: their one edge's).
+		std::vector<std::array<float, 2>> outward(const std::vector<std::array<float, 2>>& p, bool closed = true)
 		{
 			const size_t n = p.size();
 			float area = 0;
@@ -264,8 +290,8 @@ namespace oc4::render
 			}
 			for (size_t i = 0; i < n; ++i)
 			{
-				const auto& a = edge[(i + n - 1) % n];
-				const auto& b = edge[i];
+				const auto& a = edge[!closed && i == 0 ? 0 : (i + n - 1) % n];
+				const auto& b = edge[!closed && i + 1 == n ? n - 2 : i];
 				float mx = a[0] + b[0], my = a[1] + b[1];
 				const float len = std::hypot(mx, my);
 				if (len < 1e-4f)
@@ -307,18 +333,18 @@ namespace oc4::render
 		}
 	}
 
-	void Overlay::strokeClosed(const std::vector<std::array<float, 2>>& p, float width, uint32_t color)
+	void Overlay::strokeClosed(const std::vector<std::array<float, 2>>& p, float width, uint32_t color, bool closed)
 	{
 		const size_t n = p.size();
 		if (n < 2 || width <= 0)
 			return;
 		use(nullptr);
-		const auto o = outward(p);
+		const auto o = outward(p, closed);
 		const float pixels = width * m_scale, soft = 0.5f / m_scale;
 		const uint32_t peak = pixels < 1 ? scaled(color, pixels) : color;
 		const float edge = width / 2 + soft, solid = std::max(width / 2 - soft, 0.0f);
 		const auto strip = [&](float t0, uint32_t c0, float t1, uint32_t c1) {
-			for (size_t i = 0; i < n; ++i)
+			for (size_t i = 0; i + (closed ? 0 : 1) < n; ++i)
 			{
 				const size_t j = (i + 1) % n;
 				const float ax = p[i][0] + o[i][0] * t0, ay = p[i][1] + o[i][1] * t0, bx = p[j][0] + o[j][0] * t0, by = p[j][1] + o[j][1] * t0;
@@ -339,6 +365,12 @@ namespace oc4::render
 			return;
 		m_family = std::move(family);
 		m_sizes = sizes;
+		m_layouts.clear();
+	}
+
+	void Overlay::addFontFolders(const std::vector<std::filesystem::path>& folders)
+	{
+		m_fonts.addFolders(folders);
 		m_layouts.clear();
 	}
 
@@ -392,17 +424,26 @@ namespace oc4::render
 			fillConvex({ { x[0], y[0] }, { x[1], y[1] }, { x[2], y[2] }, { x[3], y[3] } }, premultiplied(color, alpha));
 	}
 
+	void Overlay::polygon(const std::vector<std::array<float, 2>>& points, Color color, float alpha)
+	{
+		if (m_drawing)
+			fillConvex(points, premultiplied(color, alpha));
+	}
+
+	void Overlay::polyline(const std::vector<std::array<float, 2>>& points, Color color, float alpha, float width)
+	{
+		if (m_drawing)
+			strokeClosed(points, width, premultiplied(color, alpha), false);
+	}
+
 	void Overlay::image(uint64_t key, const std::vector<uint8_t>& bgra, uint32_t w, uint32_t h, uint64_t version, float x0, float y0, float x1, float y1,
 		float alpha)
 	{
 		imagePart(key, bgra, w, h, version, x0, y0, x1, y1, 0, 0, float(w), float(h), alpha);
 	}
 
-	void Overlay::imagePart(uint64_t key, const std::vector<uint8_t>& bgra, uint32_t w, uint32_t h, uint64_t version, float x0, float y0, float x1,
-		float y1, float sx0, float sy0, float sx1, float sy1, float alpha)
+	const GpuImage* Overlay::upload(uint64_t key, const std::vector<uint8_t>& bgra, uint32_t w, uint32_t h, uint64_t version)
 	{
-		if (!m_drawing || w == 0 || h == 0 || bgra.size() < size_t(w) * h * 4 || x1 <= x0 || y1 <= y0 || sx1 <= sx0 || sy1 <= sy0)
-			return;
 		Bitmap& b = m_bitmaps[key];
 		// (a picture the draws not yet made show is changed only after them)
 		if (!b.image || b.width != w || b.height != h)
@@ -422,14 +463,48 @@ namespace oc4::render
 			b.version = version;
 		}
 		if (!b.image)
-			return;
+			return nullptr;
 		b.used = m_frame;
 		b.batch = m_batch;
-		use(b.image.get());
+		return b.image.get();
+	}
+
+	void Overlay::imagePart(uint64_t key, const std::vector<uint8_t>& bgra, uint32_t w, uint32_t h, uint64_t version, float x0, float y0, float x1,
+		float y1, float sx0, float sy0, float sx1, float sy1, float alpha)
+	{
+		if (!m_drawing || w == 0 || h == 0 || bgra.size() < size_t(w) * h * 4 || x1 <= x0 || y1 <= y0 || sx1 <= sx0 || sy1 <= sy0)
+			return;
+		const GpuImage* image = upload(key, bgra, w, h, version);
+		if (!image)
+			return;
+		use(image);
 		const float u0 = sx0 / float(w), v0 = sy0 / float(h), u1 = sx1 / float(w), v1 = sy1 / float(h);
 		const uint32_t c = m_imageColour ? *m_imageColour : pack(alpha, alpha, alpha, alpha);
 		vertex(x0, y0, c, u0, v0), vertex(x1, y0, c, u1, v0), vertex(x1, y1, c, u1, v1);
 		vertex(x0, y0, c, u0, v0), vertex(x1, y1, c, u1, v1), vertex(x0, y1, c, u0, v1);
+	}
+
+	void Overlay::imageMesh(uint64_t key, const std::vector<uint8_t>& bgra, uint32_t w, uint32_t h, const std::vector<std::array<float, 2>>& points,
+		int n, float sx0, float sy0, float sx1, float sy1, Color tint, float alpha)
+	{
+		if (!m_drawing || w == 0 || h == 0 || bgra.size() < size_t(w) * h * 4 || n < 1 || points.size() < size_t(n + 1) * size_t(n + 1))
+			return;
+		const GpuImage* image = upload(key, bgra, w, h, 0);
+		if (!image)
+			return;
+		use(image);
+		const uint32_t c = premultiplied(tint, alpha);
+		const auto at = [&](int i, int j) {
+			const auto& p = points[size_t(j) * size_t(n + 1) + size_t(i)];
+			const float t = float(i) / float(n), u = float(j) / float(n);
+			vertex(p[0], p[1], c, (sx0 + (sx1 - sx0) * t) / float(w), (sy0 + (sy1 - sy0) * u) / float(h));
+		};
+		for (int j = 0; j < n; ++j)
+			for (int i = 0; i < n; ++i)
+			{
+				at(i, j), at(i + 1, j), at(i + 1, j + 1);
+				at(i, j), at(i + 1, j + 1), at(i, j + 1);
+			}
 	}
 
 	void Overlay::bitmap(const GpuImage* image, float x0, float y0, float x1, float y1, float alpha)
@@ -496,7 +571,7 @@ namespace oc4::render
 		const auto key = std::tuple{ face, index, int(std::lround(size * 4)), quarter };
 		if (const auto it = m_glyphs.find(key); it != m_glyphs.end())
 			return &it->second;
-		Fonts::Bitmap b = m_fonts.rasterize(face, index, size, float(quarter) / 4);
+		Fonts::Bitmap b = m_fonts.rasterize(face, index, size, float(std::max(quarter, 0)) / 4, quarter < 0);
 		GlyphSlot slot{ b.left, b.top, b.width, b.height };
 		if (b.width > 0 && b.width < kAtlasSize && b.height < kAtlasSize)
 		{
@@ -517,11 +592,12 @@ namespace oc4::render
 				m_glyphs.clear();
 				m_shelfX = m_shelfY = m_shelfHeight = 0;
 			}
-			for (uint8_t& a : b.alpha)
-			{
-				const float v = float(a) / 255;
-				a = uint8_t(v * (kTextContrast + 1) / (v * kTextContrast + 1) * 255 + 0.5f);
-			}
+			if (!b.final)
+				for (uint8_t& a : b.alpha)
+				{
+					const float v = float(a) / 255;
+					a = uint8_t(v * (kTextContrast + 1) / (v * kTextContrast + 1) * 255 + 0.5f);
+				}
 			if (m_atlas)
 				m_renderer.updateImage(*m_atlas, uint32_t(m_shelfX), uint32_t(m_shelfY), uint32_t(b.width), uint32_t(b.height), b.alpha.data());
 			slot.x = m_shelfX, slot.y = m_shelfY;
@@ -543,7 +619,7 @@ namespace oc4::render
 			std::vector<TextSpan> spans;
 			if (markup)
 			{
-				const std::wstring plain = parseMarkup(text, size, bold, m_sizes, spans, l.inlines, l.art);
+				const std::wstring plain = parseMarkup(text, size, bold, m_sizes, spans, l.inlines, l.art, m_art);
 				l.laid = layOut(m_fonts, m_family, plain, spans, l.inlines, maxWidth);
 			}
 			else
@@ -572,6 +648,10 @@ namespace oc4::render
 			int quarter = int((gx - ix) * 4 + 0.5f);
 			if (quarter == 4)
 				quarter = 0, ix += 1;
+			// (a pixel for each of the interface's units, as the original has it: its own letters, on whole
+			// pixels. On a denser screen they would only be thinner and less evenly spaced)
+			if (m_scale == 1 && std::abs(g.size - std::round(g.size)) < 0.01f)
+				ix = std::floor(gx + 0.5f), quarter = -1;
 			const GlyphSlot* s = glyph(g.face, g.index, g.size * m_scale, quarter);
 			if (!s->width)
 				continue;
@@ -649,6 +729,22 @@ namespace oc4::render
 		const Layout* l = layout(markup, size, bold, std::max(maxWidth, 1.0f), true);
 		drawLayout(*l, x, y, color, alpha, true);
 		return l->laid.height;
+	}
+
+	std::wstring helpText(std::wstring text)
+	{
+		for (size_t i = text.find(L'<'); i != std::wstring::npos; i = text.find(L'<', i))
+		{
+			std::wstring tag = text.substr(i + 1, 5);
+			for (wchar_t& c : tag)
+				c = wchar_t(std::towlower(c));
+			const size_t close = text.find(L'>', i);
+			if (close != std::wstring::npos && (tag.starts_with(L"link=") || tag == L"/link"))
+				text.erase(i, close - i + 1);
+			else
+				++i;
+		}
+		return text;
 	}
 
 	float Overlay::richHeight(std::wstring_view markup, float maxWidth, float size, bool bold)

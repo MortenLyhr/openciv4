@@ -22,6 +22,10 @@
 
 namespace oc4::render
 {
+	// A help text as the original's boxes show it: its links are plain text, in the colour round them
+	// and with no line (seen in Wine: the city screen's, the tech tree's and the World Builder's).
+	std::wstring helpText(std::wstring text);
+
 	class Overlay
 	{
 	public:
@@ -43,6 +47,10 @@ namespace oc4::render
 		void line(float x0, float y0, float x1, float y1, Color color, float alpha, float width = 1);
 		// A filled four-cornered shape (its corners in order).
 		void quad(const float x[4], const float y[4], Color color, float alpha);
+		// A filled convex shape (its corners in order), and a line through points (not closed),
+		// each drawn in one piece (no darker seams where parts meet).
+		void polygon(const std::vector<std::array<float, 2>>& points, Color color, float alpha);
+		void polyline(const std::vector<std::array<float, 2>>& points, Color color, float alpha, float width = 1);
 		// BGRA8 pixels (premultiplied alpha), stretched over the rectangle; `version` tells
 		// when they changed (the bitmap is kept until then). Each picture has its own `key`.
 		void image(uint64_t key, const std::vector<uint8_t>& bgra, uint32_t width, uint32_t height, uint64_t version, float x0, float y0, float x1,
@@ -57,6 +65,11 @@ namespace oc4::render
 		// Part of the picture (sx0..sy1 in its pixels) over the rectangle.
 		void imagePart(uint64_t key, const std::vector<uint8_t>& bgra, uint32_t width, uint32_t height, uint64_t version, float x0, float y0, float x1,
 			float y1, float sx0, float sy0, float sx1, float sy1, float alpha = 1);
+		// Part of the picture (sx0..sy1 in its pixels) over a mesh of (n + 1) x (n + 1) points, row
+		// by row from its top left corner (two triangles a cell): laid on the ground in perspective,
+		// say. Its pixels times the colour. The picture is taken to stay the same under its key.
+		void imageMesh(uint64_t key, const std::vector<uint8_t>& bgra, uint32_t width, uint32_t height, const std::vector<std::array<float, 2>>& points,
+			int n, float sx0, float sy0, float sx1, float sy1, Color tint, float alpha = 1);
 		// y is the top of the text; returns its width.
 		float text(std::wstring_view text, float x, float y, float size, Color color, float alpha = 1, bool bold = false, Align align = Align::Left,
 			bool shadow = true);
@@ -85,9 +98,11 @@ namespace oc4::render
 
 		// The colour of the text's shadow (one pixel down and right) until changed again; black by default.
 		void setShadow(Color colour, float alpha) { m_shadow = colour; m_shadowAlpha = alpha; }
-		void resetShadow() { setShadow({ 0, 0, 0 }, 0.8f); }
+		void resetShadow() { setShadow({ 0, 0, 0 }, 1); }
 		// The face for all text, and the pixel sizes of the markup's <font=0..4> (the theme's).
 		void setFonts(std::wstring family, const std::array<float, 5>& sizes);
+		// Folders whose fonts count as installed (the game's own, Wine's): Fonts::addFolders.
+		void addFontFolders(const std::vector<std::filesystem::path>& folders);
 
 		// Drawing only inside the rectangle until unclip.
 		void clip(float x0, float y0, float x1, float y1);
@@ -113,11 +128,13 @@ namespace oc4::render
 		void drawLayout(const Layout& l, float x, float y, Color color, float alpha, bool shadow);
 		void drawGlyphs(const Layout& l, float x, float y, Color color, float alpha, bool ownColours);
 
+		// The bitmap kept for the picture under its key, uploaded when new or changed.
+		const GpuImage* upload(uint64_t key, const std::vector<uint8_t>& bgra, uint32_t width, uint32_t height, uint64_t version);
 		void use(const GpuImage* image);
 		void vertex(float x, float y, uint32_t color, float u = 0, float v = 0);
 		void pixelVertex(float x, float y, uint32_t color, float u, float v); // (x, y in pixels)
 		void fillConvex(const std::vector<std::array<float, 2>>& points, uint32_t color);
-		void strokeClosed(const std::vector<std::array<float, 2>>& points, float width, uint32_t color);
+		void strokeClosed(const std::vector<std::array<float, 2>>& points, float width, uint32_t color, bool closed = true);
 		void flush();
 		uint32_t premultiplied(Color c, float alpha) const;
 
@@ -144,7 +161,7 @@ namespace oc4::render
 		uint64_t m_batch = 0; // (the draws not yet given to the renderer)
 		std::wstring m_family = L"Segoe UI";
 		Color m_shadow{ 0, 0, 0 };
-		float m_shadowAlpha = 0.8f;
+		float m_shadowAlpha = 1;
 		std::array<float, 5> m_sizes{ 10, 12, 14, 16, 22 };
 		std::map<std::tuple<std::wstring, int, bool, int, bool>, Layout> m_layouts;
 		uint64_t m_frame = 0;

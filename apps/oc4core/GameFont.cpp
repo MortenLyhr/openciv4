@@ -177,11 +177,11 @@ namespace oc4::host
 						std::wstring resolved;
 						bool done = true;
 						if (tag.starts_with(L"PARAGRAPH:"))
-							resolved.assign(tag.ends_with(L'2') ? 2 : 1, L'\n');
+							resolved = std::wstring(tag.size() > 10 ? size_t(tag[10] - L'0') : 0, L'\n') + L"<tab>";
 						else if (tag == L"NEWLINE")
 							resolved = L"\n";
 						else if (tag == L"TAB")
-							resolved = L"\t";
+							resolved = L"<tab>";
 						else if (tag == L"SPACE")
 							resolved = L" ";
 						else if (tag == L"COLOR_REVERT")
@@ -230,6 +230,11 @@ namespace oc4::host
 					if (keepMarkup)
 						out.append(c, close + 1);
 					c = close;
+				}
+				else if (!keepMarkup && std::wcsncmp(c, L"<tab>", 5) == 0)
+				{
+					out += L'\t'; // (the translator's [TAB])
+					c += 4;
 				}
 				else if (!keepMarkup && *c == L'&' && (std::wcsncmp(c, L"&lt;", 4) == 0 || std::wcsncmp(c, L"&gt;", 4) == 0))
 				{

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "render/Input.h"
 #include "audio/Audio.h"
 
 // A window with the map view: the camera (looking north as in the game; drag or arrow keys
@@ -31,6 +32,9 @@
 
 namespace oc4::render
 {
+	// Where a model's landscape is seen from (ModelView.cpp's kSceneCameras, in this order).
+	enum class SceneView { Land, LandUnit, Sea, SeaUnit, Coast, Sky };
+
 	class MapWindow
 	{
 	public:
@@ -40,8 +44,14 @@ namespace oc4::render
 
 		// Processes window messages; false once the window is closed.
 		bool pump();
+		// The system's dialog to choose a file to open (filter: "zip" or "zip;rar"); nothing if
+		// cancelled or there is no window. The window waits meanwhile.
+		std::optional<std::filesystem::path> pickFile(const char* filterName, const char* extensions);
 		// The first map frames the camera on the active player's capital (focusX/Y) or the middle.
 		void setMap(const MapSnapshot& snapshot, int focusX = -1, int focusY = -1);
+		// The game left for the main menu: the window stays, empty, as before the first game; the
+		// next game's setMap frames its own start.
+		void clearMap();
 		// (distanceInPlots below 0: the game's start distance, CAMERA_START_DISTANCE)
 		void lookAt(int x, int y, float distanceInPlots = -1);
 		// Moves the camera over the plot, keeping its distance.
@@ -49,6 +59,10 @@ namespace oc4::render
 		// The same over a point of the map, in plots (10.5: the middle of the plot 10): a battle's,
 		// between the attacker's plot and the defender's.
 		void centerOnPoint(float x, float y);
+		// A battle without Combat Zoom: over its point, and back at its end (leaveBattleView).
+		void panToBattle(float x, float y);
+		// Jumps over a point of the map (plots) at this eye distance (plots): no travel.
+		void lookAtPoint(float x, float y, float distanceInPlots);
 		// Combat Zoom: the camera glides in close over a battle's point (in plots), turned towards the
 		// attack (dirX: its east-west share, -1..1), and back out to where it was at the battle's end.
 		void enterBattleView(float x, float y, float dirX);
@@ -78,6 +92,8 @@ namespace oc4::render
 		// Ctrl+Shift+W turns it off (only while on: BtS has the key too): takeWasdPanToggle has what it was changed to since last asked.
 		void setWasdPan(bool on);
 		bool wasdPan() const;
+		// The left button alone drags the map while playing (both buttons always do, as the original's).
+		void setLeftDragPan(bool on);
 		std::optional<bool> takeWasdPanToggle();
 		// Idle turns end by themselves (the game's AutoEndTurn): Ctrl+Shift+E changes it, as above.
 		void setAutoEndTurn(bool on);
@@ -115,6 +131,8 @@ namespace oc4::render
 			bool onFigure = false; // on a unit's figure (the plot is the unit's)
 			bool either = false;   // (the gamepad's plot cursor: `right` is the host's to say, see PadAction::Kind::PlotAct)
 			bool clear = false;    // (the gamepad's B: no plot's click, the selection let go)
+			bool twice = false;    // the second click of a double click
+			bool onCityBar = false; // on a city's name bar (the plot is the city's)
 		};
 		void setPlaying(bool playing);
 		std::vector<PlotClick> takeClicks();
@@ -140,8 +158,24 @@ namespace oc4::render
 		// Shown in the lower left corner (the selected unit), lines.
 		void setInfo(const std::string& text);
 		// The game's messages to the player, at the top in the middle as the original shows them:
-		// lines with the screens' markup (UTF-8), oldest first, each with its opacity.
-		void setMessages(std::vector<std::pair<std::string, float>> messages);
+		// lines with the screens' markup (UTF-8), newest first, each in its colour.
+		struct Message
+		{
+			std::string text;
+			Color color{ 1, 1, 1 };
+		};
+		void setMessages(const std::vector<Message>& messages);
+		// The places of the messages that have one, each with its picture in a bubble on the map
+		// (onScreen: while the plot is in view; offScreen: at the view's edge while it is not).
+		struct MessagePlace
+		{
+			std::string button; // (empty: the game's warning sign)
+			Color color{ 1, 1, 1 };
+			int x = 0, y = 0;
+			bool offScreen = false, onScreen = false;
+		};
+		void setMessagePlaces(std::vector<MessagePlace> places);
+		void setUnitPlaces(std::vector<MessagePlace> places); // (the unit layer's, shown while it is on)
 
 		// A popup to answer (the game's own: what to build, what to research, ...), over the
 		// map; while it is up, clicks and keys go to it.
@@ -157,13 +191,23 @@ namespace oc4::render
 				std::string text; // UTF-8, lines (an edit box: what it starts with)
 				std::string icon; // a DDS, or ",<file>,<atlas>,<column>,<row>" (64 pixel cells)
 				int group = 0;    // radio buttons and checkboxes
+				enum class Control : uint8_t
+				{
+					Radio, PullDown, ListBox
+				};
+				Control control = Control::Radio; // what a radio item is one of: a pull down's or list box's entry
 				bool checked = false;
+				float width = 0, height = 0; // a picture: the size it is asked at (0: its own)
+				bool centred = false;        // a button: its text centred on it
+				bool enabled = true;         // a button: whether it can be chosen (an event's choice the player cannot take cannot)
+				int spinStep = 0, spinMin = 0, spinMax = 0; // an edit box that is a spin box: its arrows' step, its bounds
 			};
 			uint64_t serial = 0; // another popup when it changes
 			std::string header;
 			std::vector<Item> items;
 			bool okButton = false;
-			bool centered = false; // in the middle of the window (the game menu's style), not at the right
+			bool menu = false; // the game menu's style (Window_NoTitleBar_Style): narrower, at the same place
+			bool escape = true; // Esc closes it (in the original only the game's menu)
 		};
 		void setPopup(const PopupView* popup); // nullptr: none
 		struct PopupAnswer
@@ -187,6 +231,8 @@ namespace oc4::render
 		void askHelp();
 		// The mouse at the window's edge scrolls the map (off for scripted runs).
 		void setEdgeScroll(bool on);
+		// At most this many frames a second (CivilizationIV.ini's SetMaxFrameRate; 0: no cap).
+		void setMaxFrameRate(int fps);
 		// Each terrain's colour on the minimap (BGRA8), by terrain type; empty before the first map.
 		std::vector<uint32_t> terrainColors() const;
 		// The sounds the units' animations call for (an audio script's tag, where: plot units).
@@ -212,7 +258,9 @@ namespace oc4::render
 			enum class Kind : uint8_t
 			{
 				Panel, Image, ImageButton, Button, CheckBox, Label, Text, Multiline, Bar, Line, Header, Cell, Dropdown, EndTurnText,
-				EndTurnButton, Minimap, Graphic, Separator, Edit, Slider, Flag, Scrollbar, Leaderhead, Model, Movie
+				EndTurnButton, Minimap, Graphic, Separator, Edit, Slider, Flag, Scrollbar, Leaderhead, Model, Movie,
+				Row, // a table's or list box's row, under its cells (flags 1: an Alt_ one; state: selected; flags 2: the table's background)
+				Plot
 			};
 			Kind kind = Kind::Panel;
 			float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
@@ -224,6 +272,9 @@ namespace oc4::render
 			int font = 1;       // FontTypes
 			int flags = 1;      // 1 left, 2 right, 4 centred (x0 is the anchor)
 			bool state = false, enabled = true;
+			bool hoverLight = false; // (lit under the mouse, additively, with a soft rim: the World Builder palette's pictures, as in Wine)
+			bool pulse = false; // (a button that glows on and off: the action recommended, GFC's multi list pulse)
+			bool listItem = false; // (a multi list's button: in the theme's MultiList_Item skins)
 			bool interactive = false; // takes clicks and has help
 			bool mainInterface = false; // the main interface's: under a menu the keys do not reach it
 			bool blocks = false;      // a screen's own panel or picture over the main interface: what is under it takes no clicks
@@ -232,6 +283,9 @@ namespace oc4::render
 			float alpha = 1;
 			float barStart = 0, barPercent = 0; // (a scroll bar's: where its grip starts, how long it is, as parts of it)
 			bool barLast = false; // a stacked bar's last part (its rim goes over them all)
+			// A slider (style "v" or "h", then "down"/"up" for the side the theme's fill is on):
+			// barStart is where its grip is along it (0 top / left .. 1); it follows the mouse
+			// while held.
 			// A leader's head: its art (texture the NIF, texture2 the KFM, and the background
 			// KFM), its button where the art cannot be drawn, its attitude (AttitudeTypes), the
 			// gesture last asked of it (LeaderheadAction) and how many have been asked.
@@ -240,14 +294,24 @@ namespace oc4::render
 			// A model on its own (Model: texture the NIF, texture2 the KFM, its button in
 			// leaderButton): turned so many degrees (tilted, about its up axis), so large, animated.
 			float modelTilt = 0, modelTurn = 0, modelScale = 1;
+			std::array<float, 3> modelColor{ -1, -1, -1 }; // the player's colour it wears (none: red below 0)
 			bool modelAnimated = true;
 			// ... or its KFM's clips as layers ("camera=<node>;<event code>:<e|l|o>;...", see
 			// ModelView): the spaceship screen's launch pad.
 			std::string modelLayers;
+			std::string modelScene;   // the landscape it stands in (a NIF), "": on nothing
+			int modelSceneView = 0;   // ... and where that is seen from (a SceneView)
+			std::string modelShadow, modelShadowNode; // a unit's shadow on that ground (a NIF, its art's), under this node
+			float modelShadowScale = 1;
+			int modelClip = 1;        // without an idle, its animation of this event code: 1 not improved, 2 improved, 3 worked
 			// A player's flag (Flag): its era's flag model and KFM, waving, its cloth the decal
 			// (texture; "opaque:" a white flag's) in the item's colour and this one.
 			std::string flagNif, flagKfm;
 			Color flagSecondary{};
+			// The map around a plot (Plot: a screen's live picture of a city, BUG's Info screen),
+			// looked at from that far (the engine's units, 180 a plot).
+			int plotX = -1, plotY = -1;
+			float plotDistance = 0;
 		};
 		void setUi(std::vector<UiItem> items);
 		// A screen's own minimap (a UiItem::Minimap of style "__screenmap": the military advisor's,
@@ -285,18 +349,27 @@ namespace oc4::render
 		struct Graphics
 		{
 			bool healthBars = false, frozen = false, effects = true, fullscreen = false;
+			bool globeBuildings = false; // the cities' models in the globe view
+			bool lowResTextures = false; // textures from their half size level
+			bool lowMovieQuality = false; // no map drawn behind a playing movie
+			int samples = 0; // anti-aliasing: the map's samples a pixel (0, 2, 4, 8)
 		};
 		void setGraphics(Graphics graphics);
 		// Full screen or windowed (the profile's option; the menu's too, not only a game's).
 		void setFullscreen(bool on);
-		// The globe view: the camera back over the whole map (on), where it was (off).
+		// The globe view: the camera out to its farthest (on), back where it was (off); whether it
+		// is up (the camera out past where the globe starts, the wheel's too).
 		void setGlobeView(bool up);
+		bool globeShown() const;
 		// The game's turn and tilt of the view, in the original's degrees (CyCamera's base turn,
 		// Ctrl+Left/Right; its base pitch, which tilts the view up) and its satellite view (Alt+F:
 		// straight down, north up). The camera glides there.
 		void setCameraAngles(float turnDegrees, float pitchDegrees, bool satellite);
 		void setYieldSymbols(std::array<std::string, 3> symbols);
 		void setWorldBuilder(bool on);
+		// The game's fog of war off (the engine's FOGOFWARMODE_OFF on top of its stack: debug
+		// mode), or back to the player's.
+		void setFogOfWarOff(bool off);
 
 		// The plots the game marks (in the window's coordinates): a circle on a plot, or the
 		// outline round each set of plots of one layer and colour (a city's radius, a ranged
@@ -311,6 +384,7 @@ namespace oc4::render
 				bool border = false;
 				bool fill = false; // the whole plot coloured (a globe layer's)
 				bool hatched = false; // (borders) as the original's AreaBorder texture: rounded, a glow inside, hatched
+				int style = -1; // (coloured plots) the original's PlotStyles: 23 a dot in four corners (BUG's dot map); else a circle
 			};
 			struct Sign
 			{
@@ -340,17 +414,35 @@ namespace oc4::render
 			};
 			std::vector<Point> points;
 			bool reachable = true;
+			bool attack = false; // the move ends in an attack: its last ring red
+			bool route = false;  // a worker's road there (Route To): green rings, no turns
+			// The selected units' own Go To orders: drawn with no button held. Each queued order
+			// is a leg; legEnds are the points (not the last) where one ends, each with its ring.
+			// The legs after the first have turn 0: dots to a green ring without a number.
+			bool mission = false;
+			std::vector<size_t> legEnds;
 		};
 		void setPath(PathView path);
 		// An effect the game sets off there (MapView::triggerEffect).
-		void triggerEffect(const std::string& nif, int x, int y, float fx, float fy, float degrees, float scale);
+		void triggerEffect(const std::string& nif, int x, int y, float fx, float fy, float degrees, float scale, float rate = 1);
 		bool uiActive() const;
 		struct UiClick
 		{
 			int item = -1; // -1: on the screens but on none of their widgets
 			bool right = false, shift = false, ctrl = false, alt = false;
+			int x = -1, y = -1; // where the mouse was (a slider's: where it is set to)
+			bool held = false;  // (the mouse moved with the button held since it was pressed: a slider's)
+			// A scroll bar held: its grip dragged to barTo (how far along what it scrolls, as a part
+			// of all that it holds; -1 not dragged), or a step of a line (barStep +-1, its arrows) or
+			// a page (+-2, its shaft).
+			float barTo = -1;
+			int barStep = 0;
 		};
 		std::vector<UiClick> takeUiClicks();
+		// A folder chosen by the player in the system's folder dialog (from `start`), once
+		// chosen: takeChosenFolder has it then (an empty string: cancelled).
+		void chooseFolder(const std::string& start);
+		std::optional<std::string> takeChosenFolder();
 		// How wide a text with the screens' markup is, in the theme's font (size 2 outside its
 		// <font> tags), as the scripts measure theirs.
 		// In a widget's font (FontTypes; -1 the theme's size 2, as the scripts measure).
@@ -358,6 +450,11 @@ namespace oc4::render
 		// How high a text with the screens' markup is when it wraps at a width, in a widget's
 		// font (FontTypes), as the screens draw their multi-line texts.
 		int textHeight(const std::string& markup, int width, int font) const;
+		// A table style's row (the theme's): its least height, and the room above and below a
+		// cell's content.
+		std::array<float, 8> tableRow(const std::string& style) const;
+		// How much lower than its place a panel without a title is drawn, as the theme has it.
+		std::array<float, 6> panelLayout(const std::string& style) const; // (how much lower without a title; its margins; its title dark)
 		// The interactive item under the mouse, -1 none.
 		int uiHovered() const;
 		// As if the mouse rested on that item (a scripted game's look at its help).
@@ -367,17 +464,31 @@ namespace oc4::render
 		// Where the mouse is, in window pixels ((-1, -1) before it came in).
 		std::pair<int, int> mousePosition() const;
 		// The help for what is under the mouse, in the screens' help area.
-		void setUiHelp(const std::string& text, float x, float y, float width, bool expandRight, bool expandDown);
+		// fit: a tooltip as wide as its text (up to width), not the help area's width.
+		void setUiHelp(const std::string& text, float x, float y, float width, bool expandRight, bool expandDown, bool framed = false, int fit = 0, bool floating = false);
 
 		// The text shown when the mouse rests on a plot (lines; the game's plot help).
-		void setPlotHelp(std::function<std::string(int x, int y)> help);
+		// (cityBar: the mouse is on the city's bar there)
+		void setPlotHelp(std::function<std::string(int x, int y, bool cityBar)> help);
+		// The plots of the selected cities: their bars glow.
+		void setSelectedCities(std::vector<std::pair<int, int>> cities);
+		// The whole interface is put away (Alt+I): no help for the plot under the mouse either.
+		void setHelpHidden(bool on);
+		// A talk with a leader is up: the arrows do not scroll the map.
+		void setTalking(bool on);
 		// As if these keys were pressed (letters as above), e.g. for screenshots.
 		void pressKeys(const std::string& keys);
 		// The click a press at that pixel of the window would make on the map (a scripted game).
 		std::optional<PlotClick> clickAt(int x, int y, bool right) const;
 		// A left click at that pixel as the mouse makes it (scripted tests): on a popup, the
-		// screens, the action bar or the map, whichever takes it there.
-		void mouseClick(int x, int y);
+		// screens, the action bar or the map, whichever takes it there; with twice, a double click
+		// (its first click, then the second, as the mouse's).
+		void mouseClick(int x, int y, bool twice = false, Modifiers held = {});
+		// The mouse moved to that pixel; a button pressed or let go there (a scripted game's drags).
+		void mouseMove(int x, int y);
+		void mouseButton(int x, int y, bool left, bool down);
+		// The left button pressed at x0,y0, the mouse moved to x1,y1 in steps, let go there (a drag).
+		void mouseDrag(int x0, int y0, int x1, int y1, int steps = 8);
 		// The mouse's cursor over the window: a cursor file (.cur, .ani: the game's res/Cursors);
 		// none, the system's arrow.
 		void setCursorFile(const std::filesystem::path& file);

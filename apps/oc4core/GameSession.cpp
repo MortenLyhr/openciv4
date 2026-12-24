@@ -431,7 +431,8 @@ namespace oc4::host
 	{
 		m_engineData.clear();
 		m_utility.setGameInitializing(true);
-		m_utility.setProfileOptionsFromPlayer(NO_PLAYER);
+		m_utility.engine().resetGreatWalls({}, false);
+		m_utility.engine().resetFogOfWar(); // (the fog of war's stack of the game before, its debug mode's, gone)
 		m_python.run(std::format("import random\nrandom.seed({})\n", settings.seed));
 		setupScenarioInitCore(settings);
 		CvInitCore& ic = GC.getInitCore();
@@ -477,6 +478,7 @@ namespace oc4::host
 
 		m_utility.setGameInitializing(false);
 		m_utility.setGameActive(true);
+		m_utility.engine().layGreatWalls(); // (the engine's first update: a scenario's wall along its borders)
 		activateFirstTurn();
 	}
 
@@ -489,7 +491,8 @@ namespace oc4::host
 		}
 		m_engineData.clear();
 		m_utility.setGameInitializing(true);
-		m_utility.setProfileOptionsFromPlayer(NO_PLAYER);
+		m_utility.engine().resetGreatWalls({}, false);
+		m_utility.engine().resetFogOfWar(); // (the fog of war's stack of the game before, its debug mode's, gone)
 		setupInitCore(settings);
 		CvInitCore& ic = GC.getInitCore();
 		CvGame& game = GC.getGame();
@@ -517,12 +520,31 @@ namespace oc4::host
 
 		m_utility.setGameInitializing(false);
 		m_utility.setGameActive(true);
+		m_utility.engine().layGreatWalls(); // (the engine's first update: a scenario's wall along its borders)
 		activateFirstTurn();
+	}
+
+	void GameSession::endGame()
+	{
+		m_utility.setGameActive(false);
+		// (the players first: their units and cities stand on the map's plots)
+		for (int p = 0; p < maxPlayers(); ++p)
+			player(p).reset(static_cast<PlayerTypes>(p));
+		for (int t = 0; t < maxTeams(); ++t)
+			team(t).reset(static_cast<TeamTypes>(t));
+		// (no active player: a loaded game's setActivePlayer claims its slot again, as in a new process)
+		GC.getInitCore().init(NO_GAMEMODE);
+		CvMapInitData none; // (no plots; and the last game's map script is not asked)
+		GC.getMap().reset(&none);
+		GC.getGame().reset(NO_HANDICAP);
+		m_autoPlay = {};
 	}
 
 	void GameSession::activateFirstTurn()
 	{
 		CvGame& game = GC.getGame();
+		// The HUD can read the score ranks before the first game update.
+		game.updateScore(true);
 		if (game.isMPOption(MPOPTION_SIMULTANEOUS_TURNS))
 		{
 			for (int p = 0; p < maxPlayers(); ++p)
@@ -636,7 +658,6 @@ namespace oc4::host
 			player(p).updateHuman();
 		}
 		GC.getGame().setActivePlayer(static_cast<PlayerTypes>(seat));
-		m_utility.setProfileOptionsFromPlayer(static_cast<PlayerTypes>(seat));
 		// (the mods' scripts draw from Python's random module too: the same numbers in every game)
 		m_python.run(std::format("import random\nrandom.seed({})\n", ic.getSyncRandSeed() ^ unsigned(GC.getGame().getGameTurn())));
 		// What the others' orders are checked with, the same in every game.
@@ -829,6 +850,7 @@ namespace oc4::host
 		checkMod(path, save, m_modFolder);
 
 		m_utility.setGameInitializing(true);
+		m_utility.engine().resetFogOfWar(); // (the fog of war's stack of the game before, its debug mode's, gone)
 		readInitCore(save);
 		CvInitCore& ic = GC.getInitCore();
 		switch (ic.getType())
@@ -855,11 +877,14 @@ namespace oc4::host
 		CvEventReporter::getInstance().readStatistics(&data);
 		if (data.overrun() || data.GetSizeLeft() != 0)
 			throw std::runtime_error(path.filename().string() + ": game data does not match this game core (wrong mod or DLL?)");
+		// A save doesn't keep OpenCiv4's Great Wall: it is laid again for the city with the wonder,
+		// along the borders as they are now.
+		m_utility.engine().resetGreatWalls({}, true);
 
 		// CvGame::read picks the active player of single player games; for hotseat and
-		// other multiplayer types the engine does: the human whose turn it is. The saved
-		// options of the human at the seat stand in for the user profile (the DLL sends
-		// the profile's options to the new active player).
+		// other multiplayer types the engine does: the human whose turn it is. The DLL then
+		// sends the user profile's options to the active player, as in the original (the
+		// saved ones are overwritten: the profile's are the player's, in every game).
 		if (GC.getGame().getActivePlayer() == NO_PLAYER)
 		{
 			int chosen = NO_PLAYER;
@@ -870,18 +895,19 @@ namespace oc4::host
 				if (player(p).isHuman())
 					chosen = p;
 			if (chosen != NO_PLAYER)
-			{
-				m_utility.setProfileOptionsFromPlayer(static_cast<PlayerTypes>(chosen));
 				GC.getGame().setActivePlayer(static_cast<PlayerTypes>(chosen));
-			}
 		}
-		else
-			m_utility.setProfileOptionsFromPlayer(GC.getGame().getActivePlayer());
 
 		// Script data back to Python: CvAppInterface.onLoad((pickle,)).
 		void* args[] = { PyString_FromStringAndSize(save.pythonData.data(), Py_ssize_t(save.pythonData.size())) };
 		m_python.callFunction("CvAppInterface", "onLoad", m_python.MakeFunctionArgs(args, 1));
 		m_python.callFunction("CvAppInterface", "preGameStart", nullptr); // after "OnLoad", as the original engine
+
+		// Older turn-zero saves may have written the default rank table, with player 0
+		// in every position. Leave an already initialized table and score history alone.
+		const py::object scriptGame = py::module_::import("CvPythonExtensions").attr("CyGame")();
+		if (maxCivPlayers() > 1 && scriptGame.attr("getRankPlayer")(0).cast<int>() == scriptGame.attr("getRankPlayer")(1).cast<int>())
+			GC.getGame().updateScore(true);
 
 		m_engineData = save.engineData;
 		m_utility.setGameInitializing(false);

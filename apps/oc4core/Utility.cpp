@@ -4,7 +4,11 @@
 #include "GameFont.h"
 #include "Net.h"
 #include "OrderCheck.h"
+#include "SaveFile.h"
 #include "core/FileUtil.h"
+#include "render/Input.h"
+
+#include <cstring>
 
 #include "CvDeal.h"
 #include "CvGameAI.h"
@@ -15,8 +19,13 @@
 #include "CvInitCore.h"
 #include "CvMessageData.h"
 #include "CvPlayerAI.h"
+#include "CvReplayInfo.h"
+#include "CvGameTextMgr.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cstring>
+#include <fstream>
 #include <cstdio>
 #include <ctime>
 #include <set>
@@ -70,9 +79,43 @@ namespace oc4::host
 		++cameraVersion;
 	}
 
-	void Engine::toggleGlobeview()
+	void Engine::PushFogOfWar(FogOfWarModeTypes eNewMode)
 	{
-		globeUp = !globeUp;
+		std::lock_guard lock(m_fogMutex);
+		m_fogStack.push_back(eNewMode);
+	}
+
+	FogOfWarModeTypes Engine::PopFogOfWar()
+	{
+		std::lock_guard lock(m_fogMutex);
+		if (m_fogStack.empty())
+			return FOGOFWARMODE_NOVIS;
+		const FogOfWarModeTypes mode = m_fogStack.back();
+		m_fogStack.pop_back();
+		return mode;
+	}
+
+	void Engine::setFogOfWarFromStack()
+	{
+		std::lock_guard lock(m_fogMutex);
+		fogMode = m_fogStack.empty() ? FOGOFWARMODE_NOVIS : m_fogStack.back();
+		++fogVersion;
+	}
+
+	void Engine::resetFogOfWar()
+	{
+		{
+			std::lock_guard lock(m_fogMutex);
+			m_fogStack.clear();
+		}
+		setFogOfWarFromStack();
+	}
+
+	void Engine::toggleGlobeview() { setGlobeviewUp(!globeUp); }
+
+	void Engine::setGlobeviewUp(bool up)
+	{
+		globeUp = up;
 		++globeVersion;
 		// (the whole interface again: its buttons are the globe's, or the map's)
 		if (CvDLLInterfaceIFaceBase* ui = gDLL->getInterfaceIFace())
@@ -149,9 +192,15 @@ namespace oc4::host
 			const GlobeLayerTypes type = chosen >= 0 && size_t(chosen) < layers.size() ? layers[size_t(chosen)].m_eType : GLOBE_LAYER_STRATEGY;
 			e.resourceLayer = type == GLOBE_LAYER_RESOURCE;
 			e.unitLayer = type == GLOBE_LAYER_UNIT;
+			if (e.unitLayer)
+				e.globeOption = e.unitOption.load();
 		}
 		else
+		{
 			e.globeOption = index;
+			if (e.unitLayer)
+				e.unitOption = index;
+		}
 		++e.globeVersion;
 		if (CvDLLInterfaceIFaceBase* ui = gDLL->getInterfaceIFace())
 		{
@@ -289,6 +338,40 @@ namespace oc4::host
 		m_messages.push_back(pData);
 	}
 
+	// The language of the texts (CyGame.setCurrentLanguage: the options' list, or a script). As in
+	// the original the texts change at once: the game core reads them again and forgets the names
+	// its infos keep. Before the texts are first read (the profile's, at the start) it is only kept.
+	void Utility::setCurrentLanguage(int iNewLanguage)
+	{
+		if (iNewLanguage == m_language)
+			return;
+		m_language = iNewLanguage;
+		if (m_text.size() == 0)
+			return;
+		GAMETEXT.Reset();
+		GC.infosReset();
+		m_interface.makeInterfaceDirty();
+	}
+
+	char* Utility::md5String(char* szString)
+	{
+		m_md5 = szString ? md5Hex(szString, std::strlen(szString)) : std::string();
+		return m_md5.data();
+	}
+
+	void Utility::sendPlayerInfo(PlayerTypes)
+	{
+		// (CvDLLButtonPopup has set the leader and civ names, password and email in the init core;
+		// the names show on the scoreboard, the city bars and the help texts)
+		m_interface.makeInterfaceDirty();
+	}
+
+	void Utility::sendGameInfo(const CvWString& szGameName, const CvWString& szAdminPassword)
+	{
+		GC.getInitCore().setGameName(szGameName);
+		GC.getInitCore().setAdminPassword(szAdminPassword, false); // (hashed already, or empty for none)
+	}
+
 	void Utility::sendMakeAI(PlayerTypes ePlayer)
 	{
 		CommandWriter w(Command::MakeAI, ePlayer);
@@ -356,6 +439,17 @@ namespace oc4::host
 		}
 	}
 
+	void Utility::endGame()
+	{
+		for (CvMessageData* m : std::exchange(m_messages, {}))
+			delete m;
+		m_diplomacy.end();
+		m_interface.endGame();
+		m_engine.endGame();
+		m_gameActive = m_gameInitializing = false;
+		m_shift = m_ctrl = m_alt = false;
+	}
+
 	void Utility::pumpMessages()
 	{
 		std::vector<CvMessageData*> batch;
@@ -369,6 +463,7 @@ namespace oc4::host
 
 	void Utility::sendPlayerOption(PlayerOptionTypes eOption, bool bValue)
 	{
+		setProfilePlayerOption(eOption, bValue); // (the player's choice, kept in the profile: oc4options saves it)
 		const PlayerTypes active = GC.getInitCore().getActivePlayer();
 		if (active == NO_PLAYER)
 			return;
@@ -385,11 +480,26 @@ namespace oc4::host
 		CvPlayerAI::getPlayerNonInl(active).setOption(eOption, bValue);
 	}
 
+	bool Utility::altKey()
+	{
+		return m_alt || render::heldModifiers().alt;
+	}
+
+	bool Utility::shiftKey()
+	{
+		return m_shift || render::heldModifiers().shift;
+	}
+
+	bool Utility::ctrlKey()
+	{
+		return m_ctrl || render::heldModifiers().ctrl;
+	}
+
 	bool Utility::getPlayerOption(PlayerOptionTypes ePlayerOption)
 	{
-		if (size_t(ePlayerOption) < m_profileOptions.size())
-			return m_profileOptions[size_t(ePlayerOption)] != 0;
-		return GC.getPlayerOptionInfo(ePlayerOption).getDefault();
+		if (const int state = profilePlayerOptionState(ePlayerOption))
+			return state == 2;
+		return ePlayerOption >= 0 && ePlayerOption < GC.getNumPlayerOptionInfos() && GC.getPlayerOptionInfo(ePlayerOption).getDefault();
 	}
 
 	bool Utility::getGraphicOption(GraphicOptionTypes eGraphicOption)
@@ -400,15 +510,6 @@ namespace oc4::host
 		return eGraphicOption >= 0 && eGraphicOption < GC.getNumGraphicOptions() && GC.getGraphicOptionInfo(eGraphicOption).getDefault();
 	}
 
-	void Utility::setProfileOptionsFromPlayer(PlayerTypes ePlayer)
-	{
-		m_profileOptions.clear();
-		if (ePlayer == NO_PLAYER)
-			return;
-		const CvPlayerAI& player = CvPlayerAI::getPlayerNonInl(ePlayer);
-		for (int i = 0; i < GC.getNumPlayerOptionInfos(); ++i) // (mods may have more than the SDK's enum)
-			m_profileOptions.push_back(player.isOption(static_cast<PlayerOptionTypes>(i)) ? 1 : 0);
-	}
 
 	CvWString Utility::getText(CvWString szIDTag, ...)
 	{
@@ -529,4 +630,97 @@ namespace oc4::host
 	{
 		std::fprintf(stderr, "[oc4core] %s: %s\n", szCaption ? szCaption : "Message", szText ? szText : "");
 	}
+
+	namespace
+	{
+		constexpr const wchar_t* kReplayExtension = L".CivBeyondSwordReplay";
+	}
+
+	void Engine::SaveReplay(PlayerTypes ePlayer)
+	{
+		if (replays.empty())
+			return;
+		try
+		{
+			CvReplayInfo info;
+			info.createInfo(ePlayer);
+			MemoryStream data;
+			info.write(data);
+
+			// Named as the original names them (seen in its Replays folder: crossover_BC-4000_2):
+			// the leader's name, the game's date as saves give it, and how many replays the folder
+			// had before (_0, _1, _2 in the order they were written).
+			CvGame& game = GC.getGameINLINE();
+			CvWString date;
+			CvGameTextMgr::GetInstance().setYearStr(date, game.getGameTurn(), true, game.getCalendar(), GC.getDefineINT("START_YEAR"), game.getGameSpeedType());
+			std::error_code ec;
+			std::filesystem::create_directories(replays, ec);
+			int count = 0;
+			for (const auto& e : std::filesystem::directory_iterator(replays, ec))
+				if (e.path().extension() == kReplayExtension)
+					++count;
+			std::string stem = gameText(info.getLeaderName().c_str()) + "_" + gameText(date.c_str());
+			for (char& c : stem)
+				if (c && std::strchr("\\/:*?\"<>|", c))
+					c = '_';
+			std::filesystem::path file;
+			for (int n = count;; ++n)
+				if (file = replays / std::filesystem::path(std::u8string(stem.begin(), stem.end()) + u8"_" + std::u8string(reinterpret_cast<const char8_t*>(std::to_string(n).c_str())) + u8".CivBeyondSwordReplay");
+					!std::filesystem::exists(file, ec))
+					break;
+			std::ofstream out(file, std::ios::binary | std::ios::trunc);
+			out.write(reinterpret_cast<const char*>(data.data().data()), std::streamsize(data.data().size()));
+			std::printf("  replay saved %s\n", utf8Path(file).c_str());
+		}
+		catch (const std::exception& e)
+		{
+			std::printf("  saving the replay failed: %s\n", e.what());
+		}
+	}
+
+	int Utility::loadReplays(std::vector<CvReplayInfo*>& listReplays)
+	{
+		std::error_code ec;
+		std::vector<std::filesystem::path> files;
+		for (const auto& e : std::filesystem::directory_iterator(m_engine.replays, ec))
+			if (e.path().extension() == kReplayExtension)
+				files.push_back(e.path());
+		std::sort(files.begin(), files.end());
+		for (std::filesystem::path file : files)
+		{
+			MemoryStream data(readWholeFile(file));
+			// (the list's owner, CvHallOfFameInfo, deletes them with the game core's operator
+			// delete, which frees through newMem's malloc)
+			CvReplayInfo* info = new (std::malloc(sizeof(CvReplayInfo))) CvReplayInfo();
+			bool ok = false;
+			try
+			{
+				ok = info->read(data);
+			}
+			catch (...)
+			{
+			}
+			// Only the games of the mod played now (none: the game itself), as the original lists
+			// them: seen in Wine, the plain game's Hall of Fame left out three replays whose mod is
+			// Mods\BUFFY-3.19.005\ and listed one with none. (Compared without case, '/' as '\'.)
+			const auto modKey = [](std::string m) {
+				for (char& c : m)
+					c = c == '/' ? '\\' : char(std::tolower(static_cast<unsigned char>(c)));
+				return m;
+			};
+			if (ok && modKey(info->getModName()) != modKey(getModName(true)))
+				ok = false, file.clear();
+			if (ok)
+				listReplays.push_back(info);
+			else
+			{
+				info->~CvReplayInfo();
+				std::free(info);
+				if (!file.empty())
+					std::printf("  not a replay this game reads: %s\n", utf8Path(file).c_str());
+			}
+		}
+		return int(listReplays.size());
+	}
+
 }
