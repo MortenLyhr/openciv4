@@ -144,6 +144,12 @@ def shuffleList(num, rand, shuffled):
 		shuffled[i], shuffled[j] = shuffled[j], shuffled[i]
 
 
+# The cheat level, 0 without cheats and in a game with others: the game's own CvEventManager asks it in its debug
+# popups, and K-Mod's kind of BUG (AdvCiv) at every key, with an error on the screen each time where it is missing.
+def getChtLvl():
+	return oc4host.cheat_level()
+
+
 class CyPythonMgr(object):
 	def allowDefaultImpl(self):
 		oc4host.allow_default_impl()
@@ -304,7 +310,7 @@ class CyStatistics(object):
 CyInterface.noTechSplash = lambda self: True
 
 
-for _name in ['true', 'false', 'NiTextOut', 'shuffleList', 'CyPythonMgr', 'CyStatistics', 'CyTranslator', 'NotifyCode', 'MouseFlags', 'WidgetAnim', 'CheckBoxStates', 'InputTypes'] +[n for n, v in globals().items() if isinstance(v, type) and issubclass(v, _Stub) and v is not _Stub]:
+for _name in ['true', 'false', 'NiTextOut', 'shuffleList', 'getChtLvl', 'CyPythonMgr', 'CyStatistics', 'CyTranslator', 'NotifyCode', 'MouseFlags', 'WidgetAnim', 'CheckBoxStates', 'InputTypes'] +[n for n, v in globals().items() if isinstance(v, type) and issubclass(v, _Stub) and v is not _Stub]:
 	if not hasattr(_cpe, _name):
 		setattr(_cpe, _name, globals()[_name])
 

@@ -749,6 +749,7 @@ namespace oc4::host
 			if (GC.getGamePointer())
 				GC.getGame().updateDebugModeCache();
 		});
+		host.def("cheat_level", [&utility] { return utility.getChtLvl(); });
 		// The debug mode's windows (oc4debug).
 		host.def("debug_unit", [&ui] {
 			const CvUnit* unit = ui.getHeadSelectedUnit();
