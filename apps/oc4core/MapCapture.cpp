@@ -3,6 +3,8 @@
 #include "GameFont.h"
 #include "Interface.h"
 #include "Xml.h"
+#include "nif/NifBlocks.h"
+#include "nif/NifFile.h"
 
 #include "CvGameCoreDLL.h"
 #include "CvArtFileMgr.h"
@@ -21,6 +23,8 @@
 #include "CvTeamAI.h"
 #include "CvUnit.h"
 
+#include <pybind11/pybind11.h>
+
 #include <windows.h>
 
 #include <pybind11/pybind11.h>
@@ -38,6 +42,22 @@ namespace oc4::host
 	namespace
 	{
 		CvPlayerAI& player(int i) { return CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(i)); }
+
+		// A unit's model: its art's SHADERNIF where it has one ("the NIF used if the graphics
+		// card supports shaders", CvInfos.h), as the original with shaders on shows it (seen in
+		// Wine: the knight's horse wears Knight_FX.nif's red cloth, not Knight.nif's cloth in the
+		// player's colour).
+		const char* unitNif(const CvArtInfoUnit& info)
+		{
+			const char* shader = info.getShaderNIF();
+			return shader && *shader ? shader : info.getNIF();
+		}
+		// (a resource's too: the animals have one)
+		const char* shaderNif(const CvArtInfoBonus& info)
+		{
+			const char* shader = info.getShaderNIF();
+			return shader && *shader ? shader : info.getNIF();
+		}
 
 		// A worker at work: the animation its build's entity event plays (CvBuildInfo's
 		// EntityEvent, its first animation path), as the first of the path's categories; -1 none.
@@ -226,10 +246,13 @@ namespace oc4::host
 		for (int i = 0; i < GC.getNumImprovementInfos(); ++i)
 			if (const CvArtInfoImprovement* art = GC.getImprovementInfo(static_cast<ImprovementTypes>(i)).getArtInfo())
 				s.improvements[size_t(i)] = modelIndex(art, art->getNIF(), art->getKFM(), art->getScale() * improvementScale);
+		s.improvementsByRiver.assign(s.improvements.size(), 0);
+		for (int i = 0; i < GC.getNumImprovementInfos(); ++i)
+			s.improvementsByRiver[size_t(i)] = GC.getImprovementInfo(static_cast<ImprovementTypes>(i)).isRequiresRiverSide() ? 1 : 0;
 		s.bonuses.assign(size_t(std::max(GC.getNumBonusInfos(), 0)), -1);
 		for (int b = 0; b < GC.getNumBonusInfos(); ++b)
 			if (const CvArtInfoBonus* art = GC.getBonusInfo(static_cast<BonusTypes>(b)).getArtInfo())
-				s.bonuses[size_t(b)] = modelIndex(art, art->getNIF(), art->getKFM(), art->getScale() * bonusScale);
+				s.bonuses[size_t(b)] = modelIndex(art, shaderNif(*art), art->getKFM(), art->getScale() * bonusScale);
 		s.bonusButtons.assign(size_t(std::max(GC.getNumBonusInfos(), 0)), std::string());
 		for (int b = 0; b < GC.getNumBonusInfos(); ++b)
 			if (const char* button = GC.getBonusInfo(static_cast<BonusTypes>(b)).getButton())
@@ -241,6 +264,7 @@ namespace oc4::host
 			CvRouteModelInfo& info = GC.getRouteModelInfo(r);
 			s.routes.push_back({ int(info.getRouteType()), text(info.getModelFile()), directionMask(info.getConnectString()), numbers(info.getRotateString()) });
 		}
+		loadYieldArt();
 		loadCityLSystem();
 		loadPlotLSystem();
 		loadFlagScale();
@@ -264,8 +288,8 @@ namespace oc4::host
 		m_haveArt = true;
 	}
 
-	// Flags have their own zoom-dependent scale, separate from UNIT_SCALE; the health bars their
-	// size and place. Mods may replace them.
+	// The units' figures' zoom-dependent scale (UNIT_SCALE), the flags' own (FLAG_SCALE); the health
+	// bars their size and place. Mods may replace them.
 	void MapCapture::loadFlagScale()
 	{
 		const auto loc = m_assets.locate("xml/misc/civ4detailmanager.xml");
@@ -275,18 +299,43 @@ namespace oc4::host
 		const auto doc = parseXml(m_assets.read(*loc), error);
 		if (!doc)
 			return;
-		const std::pair<const wchar_t*, std::vector<std::pair<float, float>>*> wanted[] = { { L"FLAG_SCALE", &m_snapshot.flagScale },
+		const std::pair<const wchar_t*, std::vector<std::pair<float, float>>*> wanted[] = { { L"UNIT_SCALE", &m_snapshot.unitScale }, { L"FLAG_SCALE", &m_snapshot.flagScale },
 			{ L"UNIT_HEALTH_BILLBOARD_SCALE", &m_snapshot.healthScale }, { L"UNIT_HEALTH_BILLBOARD_Z", &m_snapshot.healthZ },
-			{ L"UNIT_HEALTH_BILLBOARD_RADIUS", &m_snapshot.healthRadius } };
+			{ L"UNIT_HEALTH_BILLBOARD_RADIUS", &m_snapshot.healthRadius }, { L"DF_SKY", &m_snapshot.skyFade } };
 		for (const auto& node : doc->children)
 			if (node->type == XmlNode::Type::Element)
 				for (const auto& fader : node->children)
 				{
 					const XmlNode* name = fader->type == XmlNode::Type::Element && fader->name == "Fader" ? fader->firstChildElement("Name") : nullptr;
+					// (the globe view's: DF_GLOBE_TERRAIN's last distance; DF_GLOBE_MORPH's first,
+					// and its last as a share of the farthest, "%CAMERA_MAX_DISTANCE*0.97")
+					if (name && (name->text == L"DF_GLOBE_TERRAIN" || name->text == L"DF_GLOBE_MORPH"))
+					{
+						const bool morph = name->text == L"DF_GLOBE_MORPH";
+						bool first = true;
+						for (const auto& key : fader->children)
+							if (key->type == XmlNode::Type::Element && key->name == "Key")
+							{
+								float distance = 0, share = 0, value = 0;
+								if (morph && std::swscanf(key->text.c_str(), L" %%CAMERA_MAX_DISTANCE * %f", &share) == 1 && share > 0)
+									m_snapshot.globeMorphTo = share;
+								else if (std::swscanf(key->text.c_str(), L"%f , %f", &distance, &value) == 2 && distance > 0)
+								{
+									if (!morph)
+										m_snapshot.globeDistance = distance;
+									else if (first)
+										m_snapshot.globeMorphFrom = distance;
+								}
+								first = false;
+							}
+						continue;
+					}
+					if (const XmlNode* value = name && name->text == L"GLOBE_SKY_HEIGHT" ? fader->firstChildElement("Value") : nullptr)
+						std::swscanf(value->text.c_str(), L"%f", &m_snapshot.cloudHeight);
 					const auto target = name ? std::ranges::find(wanted, name->text, [](const auto& w) { return std::wstring_view(w.first); }) : std::end(wanted);
 					if (target == std::end(wanted))
 						continue;
-					const bool scale = target->second == &m_snapshot.flagScale || target->second == &m_snapshot.healthScale;
+					const bool scale = target->second == &m_snapshot.unitScale || target->second == &m_snapshot.flagScale || target->second == &m_snapshot.healthScale;
 					std::vector<std::pair<float, float>> keys;
 					for (const auto& key : fader->children)
 						if (key->type == XmlNode::Type::Element && key->name == "Key")
@@ -353,6 +402,58 @@ namespace oc4::host
 		s.railroadRoute = GC.getInfoTypeForString("ROUTE_RAILROAD", true);
 	}
 
+	void MapCapture::loadYieldArt()
+	{
+		auto& s = m_snapshot;
+		s.yieldIcons = {};
+		s.maxYieldStack = std::max(1, GC.getDefineINT("MAX_YIELD_STACK"));
+		static const char* const types[3] = { "YIELD_FOOD", "YIELD_PRODUCTION", "YIELD_COMMERCE" };
+		const auto loc = m_assets.locate("xml/terrain/civ4yieldinfos.xml");
+		if (!loc)
+			return;
+		std::string error;
+		const auto doc = parseXml(m_assets.read(*loc), error);
+		if (!doc)
+			return;
+		std::vector<const XmlNode*> nodes{ doc.get() };
+		while (!nodes.empty())
+		{
+			const XmlNode* n = nodes.back();
+			nodes.pop_back();
+			for (const auto& child : n->children)
+				nodes.push_back(child.get());
+			if (n->name != "YieldInfo")
+				continue;
+			const XmlNode* type = n->firstChildElement("Type"), *paths = n->firstChildElement("SymbolPaths");
+			if (!type || !paths)
+				continue;
+			for (int k = 0; k < 3; ++k)
+			{
+				if (utf8(type->text.c_str()) != types[k])
+					continue;
+				for (const auto& path : paths->children)
+				{
+					if (path->name != "SymbolPath")
+						continue;
+					std::string texture;
+					if (const auto model = m_assets.locate(utf8(path->text.c_str())))
+					{
+						// The game's yield symbols are billboard quads with the whole stack in their texture.
+						const auto file = nif::parseFile(m_assets.read(*model));
+						for (const auto& block : file.blocks)
+							if (const auto* source = dynamic_cast<const nif::NiSourceTexture*>(block.get()); source && source->external)
+								if (const auto image = m_assets.locateTexture(*model, source->fileName))
+								{
+									texture = image->key;
+									break;
+								}
+					}
+					s.yieldIcons[size_t(k)].push_back(std::move(texture));
+				}
+			}
+		}
+	}
+
 	void MapCapture::loadArtList(std::vector<render::MapSnapshot::Attachable>& out, const char* file, const char* element)
 	{
 		const auto loc = m_assets.locate(file);
@@ -382,6 +483,9 @@ namespace oc4::host
 				a.projectile = projectile->text == L"1";
 			if (const XmlNode* speed = n->firstChildElement("fSpeed"))
 				a.speed = std::wcstof(speed->text.c_str(), nullptr);
+			if (const XmlNode* rate = n->firstChildElement("fUpdateRate"))
+				if (const float r = std::wcstof(rate->text.c_str(), nullptr); r > 0 && r < 100)
+					a.rate = r;
 		}
 	}
 
@@ -624,15 +728,70 @@ namespace oc4::host
 	// A farm as CIV4PlotLSystem.xml lays it out: its farmhouse (Leaf_Farm_4x4's goal) and the
 	// crops grown out from its 4x4 node; rice and wheat only the buildings, in a corner. -1: none
 	// (not a farm, or nothing of it in the file: the improvement's own model is drawn).
+	// Where rivers run by a plot (bits as in plotLayout's key).
+	static uint8_t riversBy(const CvPlot& plot)
+	{
+		CvMap& map = GC.getMap();
+		const int x = plot.getX(), y = plot.getY();
+		const auto north = [&](int dx, int dy) { const CvPlot* p = map.plot(x + dx, y + dy); return p && p->isNOfRiver(); };
+		const auto west = [&](int dx, int dy) { const CvPlot* p = map.plot(x + dx, y + dy); return p && p->isWOfRiver(); };
+		// (an edge's river: on this plot's south edge it is north of the river; on its west edge
+		// the plot to the west is west of it)
+		const bool s = north(0, 0), e = west(0, 0), n = north(0, 1), w = west(-1, 0);
+		uint8_t bits = uint8_t(s | e << 1 | n << 2 | w << 3);
+		// (a corner's: a river on an edge of a neighbour that starts at the corner)
+		if (!s && !e && (north(1, 0) || west(0, -1)))
+			bits |= 1 << 4;
+		if (!n && !e && (north(1, 1) || west(0, 1)))
+			bits |= 1 << 5;
+		if (!n && !w && (north(-1, 1) || west(-1, 1)))
+			bits |= 1 << 6;
+		if (!s && !w && (north(-1, 0) || west(-1, -1)))
+			bits |= 1 << 7;
+		return bits;
+	}
+
+	// How far a river's bed reaches into a plot from the edge it runs along, in plots (fitted by
+	// eye to Wine's gaps, not measured exactly: the crops beside a river stop short of its sand,
+	// testgames/shots/wine-farmriver/).
+	constexpr float kRiverBed = 0.2f;
+
+	// Whether a leaf of crops (GLeaf_WxH at x, y in the plot's 12x12 cells, turned by degrees,
+	// then the whole plot's pieces by twist, in radians) reaches a river's bed by the plot.
+	static bool leafOnRiver(const std::string& node, float x, float y, float degrees, float twist, uint8_t rivers)
+	{
+		if (!rivers)
+			return false;
+		int w = 0, h = 0;
+		std::sscanf(node.c_str() + 6, "%dx%d", &w, &h);
+		const float a = degrees * std::numbers::pi_v<float> / 180, ca = std::cos(a), sa = std::sin(a);
+		const float ct = std::cos(twist), st = std::sin(twist);
+		const float edge = 0.5f - kRiverBed;
+		for (const auto& [cx, cy] : { std::pair{ -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } })
+		{
+			const float lx = x + (cx * w * 0.5f) * ca - (cy * h * 0.5f) * sa, ly = y + (cx * w * 0.5f) * sa + (cy * h * 0.5f) * ca;
+			const float px = (lx * ct - ly * st) / 12, py = (lx * st + ly * ct) / 12;
+			if (((rivers & 1) && py < -edge) || ((rivers & 2) && px > edge) || ((rivers & 4) && py > edge) || ((rivers & 8) && px < -edge))
+				return true;
+			const auto closeTo = [&](float qx, float qy) { return std::hypot(px - qx, py - qy) < kRiverBed; };
+			if (((rivers & 16) && closeTo(0.5f, -0.5f)) || ((rivers & 32) && closeTo(0.5f, 0.5f)) || ((rivers & 64) && closeTo(-0.5f, 0.5f)) ||
+				((rivers & 128) && closeTo(-0.5f, -0.5f)))
+				return true;
+		}
+		return false;
+	}
+
 	int MapCapture::plotLayout(const CvPlot& plot, int bonus, int shownImprovement, bool worked, int shownOwner)
 	{
 		// The improvement the player sees there (CvPlot::getVisibleImprovementState), as the
 		// original lays out: on a worked plot without one, IMPROVEMENT_LAND_WORKED (a small
 		// farmhouse) or IMPROVEMENT_WATER_WORKED (nets).
 		const ImprovementTypes improvement = static_cast<ImprovementTypes>(shownImprovement);
-		if (improvement == NO_IMPROVEMENT || m_plotNodes.empty())
+		// (no improvement: still laid out where the file has a goal for the plot's resource,
+		// goal:BONUS_SILK and the like. See layOutImprovement)
+		if ((improvement == NO_IMPROVEMENT && bonus < 0) || m_plotNodes.empty())
 			return -1;
-		const std::string improvementName = text(GC.getImprovementInfo(improvement).getType());
+		const std::string improvementName = improvement == NO_IMPROVEMENT ? std::string() : text(GC.getImprovementInfo(improvement).getType());
 		// (an unowned plot: as the player looking at it, as the original draws it; Wine's test
 		// map has the industrial quarry and pasture outside any border for an industrial Rome)
 		const PlayerTypes owner = shownOwner != NO_PLAYER ? static_cast<PlayerTypes>(shownOwner) : GC.getGame().getActivePlayer();
@@ -640,9 +799,18 @@ namespace oc4::host
 		const int artStyle = owner != NO_PLAYER ? int(player(owner).getArtStyleType()) : -1;
 		const bool irrigated = plot.isIrrigationAvailable();
 		const uint32_t variant = (uint32_t(plot.getX()) * 73856093u) ^ (uint32_t(plot.getY()) * 19349663u);
+		// Where a river runs by the plot: along its edges (bits 0-3: south, east, north, west)
+		// and from its corners only (bits 4-7: south-east, north-east, north-west, south-west).
+		const uint8_t rivers = riversBy(plot);
 		const uint64_t key = uint64_t(uint8_t(era)) | uint64_t(uint16_t(bonus + 1)) << 8 | uint64_t(worked) << 24 | uint64_t(irrigated) << 25 |
-			uint64_t(variant % 64) << 26 | uint64_t(uint16_t(improvement)) << 32 | uint64_t(uint8_t(artStyle + 1)) << 48;
-		if (const auto it = m_plotLayouts.find(key); it != m_plotLayouts.end())
+			uint64_t(variant % 64) << 26 | uint64_t(uint16_t(improvement)) << 32 | uint64_t(uint8_t(artStyle + 1)) << 48 | uint64_t(rivers) << 56;
+		// The plot's yields together: the ground its crops cover goes by them (iCropAreaMultiplier).
+		int yields = 0;
+		for (int y = 0; y < NUM_YIELD_TYPES; ++y)
+			yields += plot.getYield(static_cast<YieldTypes>(y));
+		// (and whether it is water: a resource's own crops do not stand there)
+		const std::pair<uint64_t, int> layoutKey{ key, yields + (plot.isWater() ? 1 << 20 : 0) };
+		if (const auto it = m_plotLayouts.find(layoutKey); it != m_plotLayouts.end())
 			return it->second;
 
 		const std::string eraName = era >= 0 && era < GC.getNumEraInfos() ? text(GC.getEraInfo(static_cast<EraTypes>(era)).getType()) : "";
@@ -696,6 +864,12 @@ namespace oc4::host
 			};
 			std::vector<Leaf> leaves;
 			std::vector<Slot> slots;
+			// (the crops' leaves are water tested, CIV4PlotLSystem.xml: RegionTest 0, unlike
+			// 0NW; in Wine no crop lies on a river's bed beside the plot)
+			const auto onRiver = [&](const Leaf& l) {
+				const float twist = std::strtof(goal->scalar("fTwist").c_str(), nullptr);
+				return leafOnRiver(l.node, l.x, l.y, l.degrees, twist, rivers);
+			};
 			// Down from a node to its leaves of crops (the buildings' leaves, BLeaf_*, have no
 			// farm in them; the farm's own production is the goal's alone).
 			const auto expand = [&](auto&& self, const std::string& node, float x, float y, float degrees, int slot, int depth) -> void {
@@ -749,7 +923,7 @@ namespace oc4::host
 					std::tie(ox, oy, odeg) = std::tuple{ slots[size_t(chosen)].x, slots[size_t(chosen)].y, slots[size_t(chosen)].degrees };
 				else
 					std::tie(ox, oy) = std::pair{ -2.0f, -2.0f };
-				std::erase_if(leaves, [&](const Leaf& l) { return l.slot == chosen && chosen >= 0; });
+				std::erase_if(leaves, [&](const Leaf& l) { return (l.slot == chosen && chosen >= 0) || onRiver(l); });
 				// The farm's own crops, then the leaves nearest it (a little at random) until the
 				// crops cover the ground the farmhouse asks for.
 				if (production("Node_4x4", [&](const LProduction& p) {
@@ -760,6 +934,7 @@ namespace oc4::host
 					expand(expand, "GNode_4x4", ox, oy, odeg, -2, 0);
 					crops.assign(leaves.begin() + std::ptrdiff_t(before), leaves.end());
 					leaves.resize(before);
+					std::erase_if(crops, onRiver);
 					std::vector<std::pair<float, const Leaf*>> nearest;
 					for (const Leaf& l : leaves)
 						nearest.push_back({ std::hypot(l.x - ox, l.y - oy) + float(next() % 1000) / 1000 * 2.5f, &l });
@@ -772,7 +947,13 @@ namespace oc4::host
 					int area = 0;
 					for (const Leaf& l : crops)
 						area += cells(l);
-					const int wanted = std::atoi(goal->scalar("iCropAreaMultiplier").c_str()) * 4;
+					// (iCropAreaMultiplier times the plot's yields together. From the original's own
+					// log, Logs/LSystem.log with the file's bEnableLogging:1, the test map's 20
+					// farms: multiplier 12, a grassland or plains farm (yields 3) 36 to 38 cells of
+					// crops, a tundra one (2) 24 to 30, a desert or snow one (1) 18, the farm's own
+					// 16 and one more; a corn farm, multiplier 10 and yields 6, 62. It was times 4
+					// whatever the plot)
+					const int wanted = std::atoi(goal->scalar("iCropAreaMultiplier").c_str()) * yields;
 					for (const auto& [d, l] : nearest)
 					{
 						if (area >= wanted)
@@ -807,11 +988,11 @@ namespace oc4::host
 				std::sscanf(crop->node.c_str(), "%dx%d", &aw, &ah);
 				add(*crop, crop->scale, l.x, l.y, l.degrees + (w != h && aw == h && ah == w ? 90.0f : 0.0f));
 			}
-			const float improvementScale = defineOr("IMPROVEMENT_SCALE", 1);
+			// (the file's own art at its own Scale, not IMPROVEMENT_SCALE's 0.9 of it: see layOutImprovement)
 			std::vector<const LProduction::To*> spots;
 			for (const LProduction::To& t : farm->to)
 				if (t.node == "Leaf_Farm_4x4")
-					add(*goal, goal->scale * improvementScale, ox + t.x, oy + t.y, goal->rotate);
+					add(*goal, goal->scale, ox + t.x, oy + t.y, goal->rotate);
 				else
 					spots.push_back(&t);
 			for (const auto& [n, extra] : goal->scalars)
@@ -819,16 +1000,30 @@ namespace oc4::host
 				{
 					const LProduction::To* spot = spots[next() % spots.size()];
 					if (const LArtRef* art = artOf(spot->node, [&](const LArtRef& r) { return r.name == extra && !r.nif.empty(); }))
-						add(*art, art->scale * improvementScale, ox + spot->x, oy + spot->y, art->rotate);
+						add(*art, art->scale, ox + spot->x, oy + spot->y, art->rotate);
 					std::erase(spots, spot);
 				}
 		}
+		else if (improvement == NO_IMPROVEMENT)
+		{
+			layOutImprovement(bonusName, improvement, pieces, fits, next, worked, yields);
+			// (on water nothing of it stands: seen in Wine, the test map's sugar, spices and dye on
+			// coast, with and without ice, show neither crops nor the resource's own model:
+			// wine-night-sea/sea-whale.png, sea-top.png. Silk and corn there were not seen. A piece
+			// without a model says the layout stands for the resource)
+			if (plot.isWater() && !pieces.empty())
+			{
+				pieces.clear();
+				pieces.emplace_back();
+				pieces.front().partOfBonus = true;
+			}
+		}
 		else if (improvementName != "IMPROVEMENT_FARM")
-			layOutImprovement(improvementName, improvement, pieces, fits, next, worked);
+			layOutImprovement(improvementName, improvement, pieces, fits, next, worked, yields);
 		const int index = pieces.empty() ? -1 : int(m_snapshot.plotLayouts.size());
 		if (!pieces.empty())
 			m_snapshot.plotLayouts.push_back(std::move(pieces));
-		m_plotLayouts.emplace(key, index);
+		m_plotLayouts.emplace(layoutKey, index);
 		return index;
 	}
 
@@ -841,7 +1036,7 @@ namespace oc4::host
 	// on a leaf near the middle, the goal's szExtra beside it and its crops round it. Nothing
 	// for an improvement the file has no goal for: its art define's model is drawn.
 	void MapCapture::layOutImprovement(const std::string& name, int improvement, std::vector<render::PlotPiece>& pieces,
-		const std::function<bool(const LAttributes&)>& fits, const std::function<uint32_t()>& next, bool worked)
+		const std::function<bool(const LAttributes&)>& fits, const std::function<uint32_t()>& next, bool worked, int yields)
 	{
 		const float improvementScale = defineOr("IMPROVEMENT_SCALE", 1);
 		const std::string goalName = "goal:" + name;
@@ -863,11 +1058,24 @@ namespace oc4::host
 			return found.empty() ? nullptr : found[next() % found.size()];
 		};
 		const auto twistOf = [](const LArtRef& r) { return std::strtof(r.scalar("fTwist").c_str(), nullptr); };
-		// (Rotation: the art turned by one of these, in degrees)
-		const auto turnOf = [&](const LArtRef& r) {
+		// (Rotation: the art fits a leaf turned by one of these, in degrees. The file's 2x1 leaf
+		// has a house "1x2" for 90,270 and a house "2x1" for 0,180: the art is picked by the
+		// leaf's turn, not turned by it)
+		const auto rotationFits = [](const LArtRef& r, float degrees) {
 			const auto it = r.lists.find("Rotation");
-			return it == r.lists.end() || it->second.empty() ? 0.0f : std::strtof(it->second[next() % it->second.size()].c_str(), nullptr);
+			if (it == r.lists.end() || it->second.empty())
+				return true;
+			const int turn = ((int(std::lround(degrees)) % 360) + 360) % 360;
+			for (const std::string& v : it->second)
+				if (((int(std::lround(std::strtof(v.c_str(), nullptr))) % 360) + 360) % 360 == turn)
+					return true;
+			return false;
 		};
+		// (bApplyRotation, from the file's own overview: "if set, the art will be rotated
+		// according to its cumulative rotation when placed". Not set: it stands as its file has
+		// it. Seen in Wine: every plantation faces the same way, wine-improvements/
+		// imp-plantation.png, res-plantation-*.png)
+		const auto applied = [](const LArtRef& r, float degrees) { return r.scalar("bApplyRotation") == "1" ? degrees : 0.0f; };
 		constexpr float kDegrees = std::numbers::pi_v<float> / 180;
 		// (fCenterCut: the trees round it go, in world units)
 		const auto centerCut = [](const LArtRef& r) {
@@ -875,8 +1083,13 @@ namespace oc4::host
 			return std::strtof(r.scalar("fCenterCut").c_str(), nullptr) / plot;
 		};
 		const auto whole = [&](const LArtRef& goal) {
+			// (a goal with its own NIF: at the art reference's Scale. GlobalDefines' IMPROVEMENT_SCALE,
+			// 0.9, is for the art define's model only. Seen in Wine: the windmill and the pasture
+			// 1.11 times ours with it, the lumbermill, the art define's, the same as ours)
 			if (!goal.nif.empty())
-				return modelIndex(&goal, goal.nif.c_str(), goal.kfm.c_str(), goal.scale * improvementScale);
+				return modelIndex(&goal, goal.nif.c_str(), goal.kfm.c_str(), goal.scale);
+			if (improvement < 0)
+				return -1;
 			const CvArtInfoImprovement* art = GC.getImprovementInfo(static_cast<ImprovementTypes>(improvement)).getArtInfo();
 			return art ? modelIndex(art, art->getNIF(), art->getKFM(), art->getScale() * improvementScale) : -1;
 		};
@@ -918,7 +1131,7 @@ namespace oc4::host
 					if (auto r = reach(reach, to.node, to.x, to.y, to.rotate, 0))
 						reached.push_back(*r);
 		}
-		if (!reached.empty())
+		if (!reached.empty() && !name.starts_with("BONUS_"))
 		{
 			const Reached& r = reached[next() % reached.size()];
 			const LArtRef* goal = r.goal;
@@ -929,7 +1142,7 @@ namespace oc4::host
 			// (a goal with an fTwist, the forts: turned by it and a quarter more, which puts
 			// the tower on the left corner and the gate front right, as the original draws
 			// them in every era)
-			piece.yaw = twistOf(*goal) + (r.degrees + turnOf(*goal) + goal->rotate + (goal->scalar("fTwist").empty() ? 0.0f : 90.0f)) * kDegrees;
+			piece.yaw = twistOf(*goal) + (applied(*goal, r.degrees) + goal->rotate + (goal->scalar("fTwist").empty() ? 0.0f : 90.0f)) * kDegrees;
 			piece.cut = centerCut(*goal);
 			return;
 		}
@@ -944,6 +1157,10 @@ namespace oc4::host
 					goal = g, goalNode = node;
 					break;
 				}
+		// (goal:BONUS_CORN is in the farm's leaf: no lot of its own, its crops round the plot's middle)
+		if (!goal && name.starts_with("BONUS_"))
+			if (const LArtRef* g = artOf("Leaf_Farm_4x4", [&](const LArtRef& r) { return r.name == goalName; }))
+				goal = g, goalNode = "Leaf_Farm_4x4";
 		if (!goal)
 			return;
 		struct Leaf
@@ -952,6 +1169,42 @@ namespace oc4::host
 			float x = 0, y = 0, degrees = 0;
 		};
 		std::vector<Leaf> leaves;
+		const bool housesRound = goal->scalar("bPlace") == "0";
+		// Whether the goal's lot can come out of a node (by the node's name: the plot's conditions
+		// are the same all over it).
+		std::map<std::string, bool> reachMemo;
+		const auto reaches = [&](auto&& self, const std::string& node, int depth) -> bool {
+			if (node == goalNode)
+				return true;
+			if (depth > 8 || node.rfind("Node_", 0) != 0)
+				return false;
+			if (const auto it = reachMemo.find(node); it != reachMemo.end())
+				return it->second;
+			bool any = false;
+			for (const LProduction& p : m_plotProductions)
+				if (p.from == node && fits(p) && p.scalar("bExtraGoalOnly") != "1")
+					for (const LProduction::To& t : p.to)
+						any = any || self(self, t.node, depth + 1);
+			return reachMemo[node] = any;
+		};
+		// The plot's 12x12 cells split into lots, as the original's own log shows it done
+		// (Logs/LSystem.log with the file's bEnableLogging:1, a plain game on the test map;
+		// the productions' places from the file).
+		// First a search for the goal's lot: at a node its productions in any order, those
+		// marked bGoalOnly too (the file's overview: "can only be expanded if we're in GOAL seek
+		// mode"); of a production the parts nearest the plot's middle first (the log names the
+		// nodes visited: of Node_12x12's 20 parts the 2x1 at 1,1.5, then the 4x4 at 2,-1; the
+		// 6x6 at -1,1 before any other); a part the goal's lot cannot come out of is passed over
+		// ("ShouldExploreNode returned false"); a lot turned against the goal's Rotation list is
+		// refused and the search goes back ("Finalize Failed", then the next production: a
+		// plantation's 3x2 under a 4x2 turned 90 refused, under one not turned taken).
+		// Then the rest by any one production each, not those marked bGoalOnly, bExtraGoalOnly or
+		// bNotBFS (the log: a silk plantation's 4x2 split into a 3x2 and a 2x1 that no crop fits,
+		// "BFS Finalize Failed", and left so; a dye plantation's always into two 2x2, its other
+		// production being bNotBFS).
+		// Houses (bPlace:0: cottage to town) have no such search in the log: all at random, the
+		// goal's lot then the one nearest the middle, as before.
+		int goalLeaf = -1;
 		const auto expand = [&](auto&& self, const std::string& node, float x, float y, float degrees, int depth) -> void {
 			if (node.rfind("BLeaf_", 0) == 0)
 			{
@@ -962,27 +1215,75 @@ namespace oc4::host
 				return;
 			std::vector<const LProduction*> found;
 			for (const LProduction& p : m_plotProductions)
-				if (p.from == node && fits(p) && p.scalar("bGoalOnly") != "1" && p.scalar("bExtraGoalOnly") != "1")
+				if (p.from == node && fits(p) && p.scalar("bGoalOnly") != "1" && p.scalar("bExtraGoalOnly") != "1" && p.scalar("bNotBFS") != "1")
 					found.push_back(&p);
 			if (found.empty())
 				return;
-			const LProduction& p = *found[next() % found.size()];
 			const float rc = std::cos(degrees * kDegrees), rs = std::sin(degrees * kDegrees);
-			for (const LProduction::To& t : p.to)
+			for (const LProduction::To& t : found[next() % found.size()]->to)
 				self(self, t.node, x + t.x * rc - t.y * rs, y + t.x * rs + t.y * rc, degrees + t.rotate, depth + 1);
 		};
-		expand(expand, "Node_12x12", 0, 0, 0, 0);
+		struct Part
+		{
+			const LProduction::To* to = nullptr;
+			float x = 0, y = 0;
+		};
+		std::vector<std::tuple<std::string, float, float, float, int>> beside; // the parts beside the way to the goal's lot
+		const auto seek = [&](auto&& self, const std::string& node, float x, float y, float degrees, int depth) -> bool {
+			if (node == goalNode)
+			{
+				if (!rotationFits(*goal, degrees))
+					return false;
+				goalLeaf = int(leaves.size());
+				leaves.push_back({ node, x, y, degrees });
+				return true;
+			}
+			if (!reaches(reaches, node, depth))
+				return false;
+			std::vector<const LProduction*> found;
+			for (const LProduction& p : m_plotProductions)
+				if (p.from == node && fits(p) && p.scalar("bExtraGoalOnly") != "1")
+					found.push_back(&p);
+			for (size_t i = found.size(); i > 1; --i)
+				std::swap(found[i - 1], found[next() % i]);
+			const float rc = std::cos(degrees * kDegrees), rs = std::sin(degrees * kDegrees);
+			for (const LProduction* p : found)
+			{
+				std::vector<Part> parts;
+				for (const LProduction::To& t : p->to)
+					parts.push_back({ &t, x + t.x * rc - t.y * rs, y + t.x * rs + t.y * rc });
+				std::ranges::stable_sort(parts, {}, [](const Part& part) { return std::hypot(part.x, part.y); });
+				for (const Part& part : parts)
+					if (self(self, part.to->node, part.x, part.y, degrees + part.to->rotate, depth + 1))
+					{
+						for (const Part& other : parts)
+							if (other.to != part.to)
+								beside.push_back({ other.to->node, other.x, other.y, degrees + other.to->rotate, depth + 1 });
+						return true;
+					}
+			}
+			return false;
+		};
+		if (!housesRound && seek(seek, "Node_12x12", 0, 0, 0, 0))
+			for (const auto& [node, x, y, degrees, depth] : beside)
+				expand(expand, node, x, y, degrees, depth);
+		else
+		{
+			leaves.clear(), goalLeaf = -1;
+			expand(expand, "Node_12x12", 0, 0, 0, 0);
+		}
 		const auto cells = [](const std::string& node) {
 			int w = 0, h = 0;
 			std::sscanf(node.c_str() + 6, "%dx%d", &w, &h);
 			return w * h;
 		};
-		// The goal's lot: a leaf of its size near the middle (none: the middle itself).
+		// The goal's lot: the one the split went for (none: a leaf of its size near the middle, or
+		// the middle itself).
 		float gx = 0, gy = 0, gdeg = 0;
 		{
-			int chosen = -1;
+			int chosen = goalLeaf;
 			float best = 1e9f;
-			for (size_t i = 0; i < leaves.size(); ++i)
+			for (size_t i = 0; goalLeaf < 0 && i < leaves.size(); ++i)
 				if (leaves[i].node == goalNode)
 					if (const float d = std::hypot(leaves[i].x, leaves[i].y) + float(next() % 1000) / 1000 * 3; d < best)
 						best = d, chosen = int(i);
@@ -1010,10 +1311,22 @@ namespace oc4::host
 			piece.standing = !art.node.empty();
 			piece.x = (x * c - y * sn) / 12;
 			piece.y = (x * sn + y * c) / 12;
-			piece.yaw = twist + (degrees + turnOf(art) + art.rotate) * kDegrees;
+			piece.yaw = twist + (applied(art, degrees) + art.rotate) * kDegrees;
+			// (bIsPartOfBonus, from the file's overview: placed once, it keeps the plot's resource
+			// from its fixed placement. Seen in Wine: a dye plantation has 8 dye plants, ours had
+			// the crops' and the resource model's both, wine-improvements/res-plantation-dye.png)
+			piece.partOfBonus = art.scalar("bIsPartOfBonus") == "1";
+			piece.contourNode = art.scalar("szForceContourNode");
 		};
 		if (goal->scalar("bPlace") != "0")
+		{
 			add(*goal, gx, gy, gdeg, goalNode);
+			// (the goal's own building is not turned by its fTwist. Seen in Wine: a dye, sugar or
+			// spice plantation's building faces as a plain plantation's, which has no fTwist, and
+			// the winery's tower, house and barrels stand in a row from left to right:
+			// wine-improvements/res-plantation-dye.png, res-plantation-sugar.png, res-winery-wine.png)
+			pieces.back().yaw -= twist;
+		}
 		else if (const float cut = centerCut(*goal); cut > 0)
 		{
 			// (no model: only the clearing round its lot)
@@ -1033,15 +1346,49 @@ namespace oc4::host
 			if (n == "szExtra")
 				for (size_t i = 0; i < nearest.size(); ++i)
 					if (!used[i])
-						if (const LArtRef* art = artOf(nearest[i].second->node, [&](const LArtRef& r) { return r.name == extra && !r.nif.empty(); }))
+						if (const LArtRef* art = artOf(nearest[i].second->node, [&](const LArtRef& r) { return r.name == extra && !r.nif.empty() && rotationFits(r, nearest[i].second->degrees); }))
 						{
 							add(*art, nearest[i].second->x, nearest[i].second->y, nearest[i].second->degrees, nearest[i].second->node);
 							used[i] = true;
 							break;
 						}
 		// Houses or crops round it until they cover iCropArea cells.
-		const bool houses = goal->scalar("bPlace") == "0";
-		const int wanted = std::atoi(goal->scalar("iCropArea").c_str());
+		// (a resource's own goal, goal:BONUS_SILK, on a plot without an improvement: bPlace:0 too,
+		// but crops, not houses. From the original's own log, Logs/LSystem.log with the file's
+		// bEnableLogging:1: "doLayout for: goal:BONUS_SILK" finalises five lots, 20 cells for its
+		// iCropArea:20; dye five, or a 4x4 and a 2x2; spices and sugar three, 12 cells; and
+		// goal:BONUS_CORN, which is in the farm's leaf, none. Seen in Wine: silk without an
+		// improvement is five small light trees, the crop piece at its Scale 0.8, not Silk.nif's
+		// five large ones: wine-night-treecut/tj-b.png, silk-close2.png)
+		const bool ofBonus = name.starts_with("BONUS_");
+		const bool houses = goal->scalar("bPlace") == "0" && !ofBonus;
+		int wanted = std::atoi(goal->scalar("iCropArea").c_str());
+		// (iCropAreaMultiplier: times the plot's yields together. From the original's own log, the
+		// test map's 84 corn plots without an improvement, goal:BONUS_CORN's multiplier 10: the
+		// cells of the lots finalised are 10 times food + production + commerce of the plot, not
+		// counting the corn, which an unowned plot's yield leaves out: desert 0, a desert hill
+		// 10 to 12, grassland 20 to 22, flood plains on desert 30 to 32, an oasis there 50 to 52,
+		// on grassland 70; ice and fallout 0. Seen in Wine: corn on bare desert shows nothing,
+		// on an oasis or flood plains a tidy block of stalks: wine-night-treecut/corn-close.png)
+		if (ofBonus)
+			wanted += std::atoi(goal->scalar("iCropAreaMultiplier").c_str()) * yields;
+		// (on a bonus the bonus's own goal counts too, goal:BONUS_DYE's iCropArea:20 on top of the
+		// dye plantation's 10. From the original's own log, Logs/LSystem.log with the file's
+		// bEnableLogging:1: an unworked dye or silk plantation finalised eight 2x2 leaves, 32
+		// cells for 10 + 20; spices five, 20 for 8 + 12; sugar a 3x2 and two 2x2, 14 for 2 + 12.
+		// Not seen for houses: left as it was)
+		if (!houses)
+			for (const auto& [node, arts] : m_plotNodes)
+				if (const auto it = std::ranges::find_if(arts, [&](const LArtRef& r) { return r.name.starts_with("goal:BONUS_") && r.name != goalName && fits(r) && workedFits(r); }); it != arts.end())
+				{
+					wanted += std::atoi(it->scalar("iCropArea").c_str());
+					// (and its bIsPartOfBonus stands for the bonus's own model: the silk crops have
+					// no such mark, goal:BONUS_SILK has. Seen in Wine: a silk plantation shows the
+					// small shrubs only, wine-plantation-top/top46-silk.png)
+					if (it->scalar("bIsPartOfBonus") == "1" && !pieces.empty())
+						pieces.front().partOfBonus = true;
+					break;
+				}
 		int area = 0;
 		for (size_t i = 0; i < nearest.size() && area < wanted; ++i)
 		{
@@ -1049,12 +1396,28 @@ namespace oc4::host
 				continue;
 			const Leaf& l = *nearest[i].second;
 			const LArtRef* art = artOf(l.node, [&](const LArtRef& r) {
-				return !r.nif.empty() && (houses ? r.name == "art:building" : r.name != goalName && r.scalar("bExtraGoalOnly") != "1" && r.lists.contains("Improvement"));
+				// (a resource's own crops: the art that names the resource; the corn's has no Improvement list)
+				const auto ofThisBonus = [&] {
+					const auto it = r.lists.find("Bonus");
+					return it != r.lists.end() && std::ranges::find(it->second, name) != it->second.end();
+				};
+				return !r.nif.empty() && rotationFits(r, l.degrees) && (houses ? r.name == "art:building" :
+					r.name != goalName && r.scalar("bExtraGoalOnly") != "1" && (ofBonus ? ofThisBonus() && !r.name.starts_with("goal:") : r.lists.contains("Improvement")));
 			});
 			if (!art)
 				continue;
 			add(*art, l.x, l.y, l.degrees, l.node);
 			area += cells(l.node);
+		}
+		// (the goal's bIsPartOfBonus: the crops stand for the resource's own model)
+		// (and where the plot's yields leave no ground for crops, nothing stands there: seen in
+		// Wine, corn on bare desert, under ice and in fallout has no stalks at all, not Corn.nif's
+		// either: wine-night-treecut/tj-a.png, corn-close2.png. A piece without a model says so)
+		if (ofBonus && goal->scalar("bIsPartOfBonus") == "1")
+		{
+			if (pieces.empty())
+				pieces.emplace_back();
+			pieces.front().partOfBonus = true;
 		}
 	}
 
@@ -1168,6 +1531,7 @@ namespace oc4::host
 
 	const render::MapSnapshot& MapCapture::capture(const Interface* selection)
 	{
+		const bool citySelected = selection && const_cast<Interface*>(selection)->isCitySelection();
 		if (!m_haveArt)
 			captureArt();
 		render::MapSnapshot& s = m_snapshot;
@@ -1190,6 +1554,10 @@ namespace oc4::host
 			return art ? modelIndex(art, art->getNIF(), art->getKFM(), art->getScale()) : -1;
 		};
 		s.flagGlow = miscModel("ART_UNITGROUP_FLAG_GLOW");
+		s.cloudTexture.clear();
+		if (const CvArtInfoMisc* clouds = ARTFILEMGR.getMiscArtInfo("ART_GLOBEVIEW_CLOUDS"); clouds && clouds->getPath())
+			if (const auto image = m_assets.locate(clouds->getPath()))
+				s.cloudTexture = image->key;
 		// (no art define names the flag's medallions: the engine's own files, as the original's)
 		static const char medallionsArt = 0;
 		s.flagMedallions = modelIndex(&medallionsArt, "Art/Units/Flag/Medallions.nif", "Art/Units/Flag/Medallions.kfm", 1);
@@ -1233,29 +1601,35 @@ namespace oc4::host
 		const TeamTypes active = game.getActiveTeam();
 		// (the WorldBuilder shows the map as it is, not as the active team knows it)
 		const bool everything = gDLL->GetWorldBuilderMode() || game.isDebugMode();
-		const auto actions = Entities::actions();
-		// The Great Wall's edges: its owner's plots on the landmass, against land not its own.
-		s.greatWall.clear();
-		for (const auto& [cx, cy] : m_greatWallCities)
+		const CvCity* selectedCity = selection && gDLL->getInterfaceIFace()->isCityScreenUp() ? gDLL->getInterfaceIFace()->getHeadSelectedCity() : nullptr;
+		std::vector<bool> cityWorkable(size_t(s.width) * size_t(s.height), false);
+		if (selectedCity)
 		{
-			const CvPlot* cityPlot = map.plot(cx, cy);
-			if (!cityPlot || cityPlot->getOwner() == NO_PLAYER)
-				continue;
-			const PlayerTypes owner = cityPlot->getOwner();
-			const int area = cityPlot->getAreaIdForGreatWall();
-			for (int i = 0; i < map.numPlots(); ++i)
+			// canWork is part of the DLL's Python API, but not its exported C++ interface.
+			namespace py = pybind11;
+			try
 			{
-				const CvPlot* p = map.plotByIndex(i);
-				if (!p || p->getOwner() != owner || p->isWater() || p->getAreaIdForGreatWall() != area)
-					continue;
-				static constexpr int dx[4] = { 0, 1, 0, -1 }, dy[4] = { 1, 0, -1, 0 };
-				for (uint8_t side = 0; side < 4; ++side)
-					if (const CvPlot* n = map.plot(p->getX() + dx[side], p->getY() + dy[side]); n && !n->isWater() && n->getOwner() != owner)
-						s.greatWall.push_back({ p->getX(), p->getY(), side });
+				const auto city = py::module_::import("CvPythonExtensions").attr("CyGlobalContext")().attr("getPlayer")(int(selectedCity->getOwner())).attr("getCity")(selectedCity->getID());
+				for (int i = 0; i < NUM_CITY_PLOTS; ++i)
+				{
+					const auto p = city.attr("getCityIndexPlot")(i);
+					if (p.attr("isNone")().cast<bool>() || !city.attr("canWork")(p).cast<bool>())
+						continue;
+					const int x = p.attr("getX")().cast<int>(), y = p.attr("getY")().cast<int>();
+					if (x >= 0 && x < s.width && y >= 0 && y < s.height)
+						cityWorkable[size_t(x) + size_t(y) * size_t(s.width)] = true;
+				}
 			}
+			catch (const py::error_already_set& e) { std::fprintf(stderr, "[oc4core] city yields: %s\n", e.what()); }
 		}
+		const auto actions = Entities::actions();
 		s.plots.assign(size_t(s.width) * size_t(s.height), {});
 		s.units.clear();
+		// (the single unit graphics option draws one figure a unit, larger: SINGLE_UNIT_GFX_EXTRA_SCALE;
+		// without it a unit of one figure is as large as each of a formation's, seen in Wine)
+		const float singleScale = GC.getDefineFLOAT("SINGLE_UNIT_GFX_EXTRA_SCALE");
+		s.singleUnitScale = gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS) && singleScale > 0 ? singleScale : 1;
+		s.walkers.clear();
 		s.cities.clear();
 		// The battles on: their units stand for their plots while they fight.
 		const auto battles = Entities::battles();
@@ -1266,7 +1640,7 @@ namespace oc4::host
 			render::BattleView& v = s.battles.emplace_back();
 			v.serial = b.serial;
 			v.elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - b.start).count();
-			v.slices = b.slices;
+			v.slices = b.slices + b.held;
 			v.collateral = b.collateral;
 			v.surrender = b.surrender;
 			v.firstStrikes[0] = b.firstStrikes[0], v.firstStrikes[1] = b.firstStrikes[1];
@@ -1294,10 +1668,19 @@ namespace oc4::host
 			// tech that reveals it (iron without Iron Working is not there, in anyone's land), though
 			// an improvement on it shows (a mine on flat land). The WorldBuilder (and the debug
 			// mode) shows the plot as it is: every resource, improvement, road and border.
+			bool workedByActive = false;
 			{
 				ImprovementTypes shown = NO_IMPROVEMENT;
 				bool worked = false;
 				plot->getVisibleImprovementState(shown, worked);
+				// (CvPlot::isVisibleWorked, which the DLL doesn't export: worked, and the plot's team
+				// is the active team. getVisibleImprovementState's worked is "being worked and the
+				// active team sees it", and a team always sees the plots it owns (CvPlot::updateSight).
+				// In the debug mode the original also marks other teams' worked plots; here only
+				// those the active team sees.)
+				const PlayerTypes owner = plot->getOwner();
+				workedByActive = worked && owner != NO_PLAYER &&
+					(CvPlayerAI::getPlayerNonInl(owner).getTeam() == active || GC.getGame().isDebugMode());
 				if (everything)
 				{
 					// (on a worked plot without one, the worked look, as the original's)
@@ -1323,6 +1706,8 @@ namespace oc4::host
 			v.riverEast = plot->isWOfRiver();
 			v.revealed = active == NO_TEAM || plot->isRevealed(active, false);
 			v.visible = active == NO_TEAM || plot->isVisible(active, false);
+			v.cityWorkable = cityWorkable[size_t(plot->getX()) + size_t(plot->getY()) * size_t(s.width)];
+			v.worked = workedByActive;
 			if (v.revealed)
 				shownYields(*plot, i, everything, active, v.yields);
 
@@ -1333,39 +1718,72 @@ namespace oc4::host
 				int seenCount = 0;
 				for (int u = 0; u < count; ++u)
 					seenCount += seen(plot->getUnitByIndex(u)) ? 1 : 0;
-				// The unit standing for the stack: one of the plot's own domain, if any.
-				CvUnit* shown = nullptr;
-				for (int u = 0; u < count && !shown; ++u)
-				{
-					CvUnit* unit = plot->getUnitByIndex(u);
-					if (seen(unit) && (unit->getDomainType() == DOMAIN_SEA) == plot->isWater())
-						shown = unit;
-				}
-				for (int u = 0; u < count && !shown; ++u)
+				// The unit standing for the stack: the plot's centre unit, in the order of the game
+				// core's CvPlot::updateCenterUnit (which does nothing here: the host keeps the
+				// graphics flag off): the first selected one; else the active player's best
+				// defender that can still move, then any of its own; else the best defender against
+				// the active player (at war with it, then any), with the head selected unit as the
+				// attacker, then without it.
+				const PlayerTypes activePlayer = GC.getGame().getActivePlayer();
+				CvUnit* const head = selection ? const_cast<Interface*>(selection)->getHeadSelectedUnit() : nullptr;
+				CvUnit* top = nullptr;
+				for (int u = 0; selection && u < count && !top; ++u)
+					if (CvUnit* unit = plot->getUnitByIndex(u); seen(unit) && !citySelected && selection->isSelected(unit))
+						top = unit;
+				if (!top)
+					top = plot->getBestDefender(activePlayer, NO_PLAYER, nullptr, false, false, true);
+				if (!top)
+					top = plot->getBestDefender(activePlayer);
+				if (!top)
+					top = plot->getBestDefender(NO_PLAYER, activePlayer, head, true);
+				if (!top)
+					top = plot->getBestDefender(NO_PLAYER, activePlayer, head);
+				if (!top)
+					top = plot->getBestDefender(NO_PLAYER, activePlayer);
+				if (top && !seen(top))
+					top = nullptr;
+				for (int u = 0; u < count && !top; ++u)
 					if (CvUnit* unit = plot->getUnitByIndex(u); seen(unit))
-						shown = unit;
+						top = unit;
 				// (one intercepting a plane: it, while it shoots)
 				for (int u = 0; u < count; ++u)
 					if (CvUnit* unit = plot->getUnitByIndex(u); seen(unit))
 						for (const Entities::Action& a : actions)
 							if (a.mission == 4 && a.unit.eOwner == unit->getOwner() && a.unit.iID == unit->getID())
-								shown = unit;
+								top = unit;
 				const auto fight = fighting.find(plot->getX() + plot->getY() * s.width);
 				if (fight != fighting.end())
 					for (int u = 0; u < count; ++u)
 						if (CvUnit* unit = plot->getUnitByIndex(u); unit && unit->getOwner() == fight->second.first.eOwner && unit->getID() == fight->second.first.iID)
-							shown = unit;
+							top = unit;
 				// (a plane flying a mission from there: it, while it flies)
 				for (int u = 0; u < count; ++u)
 					if (CvUnit* unit = plot->getUnitByIndex(u); seen(unit) && unit->getDomainType() == DOMAIN_AIR)
 						for (const Entities::Action& a : actions)
 							if (a.unit.eOwner == unit->getOwner() && a.unit.iID == unit->getID())
-								shown = unit;
-				if (shown && shown->getOwner() >= 0)
+								top = unit;
+				// The stack's shown unit, and the units that walked into the stack since the last snapshot: in
+				// the original one walks in, over the shown one, and is gone when it is there (seen in Wine,
+				// backlog #110: a warrior walking onto a tank's plot). The plot's other units are on it, under
+				// the shown one: their walks here are taken now. (Kept, a unit shown later, when the one above
+				// it leaves, walked them again: a worker that came from the north ran north and back to its plot.)
+				std::vector<std::pair<CvUnit*, std::optional<Entities::Movement>>> drawn;
+				if (top && top->getOwner() >= 0)
 				{
-					render::UnitView& u = s.units.emplace_back();
+					drawn.emplace_back(top, Entities::movement(top->getIDInfo(), plot->getX(), plot->getY()));
+					for (int k = 0; k < count; ++k)
+						if (CvUnit* any = plot->getUnitByIndex(k); any && any != top)
+							if (auto walk = Entities::movement(any->getIDInfo(), plot->getX(), plot->getY());
+								walk && !walk->plots.empty() && seen(any) && any->getOwner() >= 0 && any->getDomainType() == top->getDomainType())
+								drawn.emplace_back(any, std::move(walk));
+				}
+				for (const auto& d : drawn)
+				{
+					CvUnit* const shown = d.first;
+					const std::optional<Entities::Movement>& movement = d.second;
+					render::UnitView& u = shown == top ? s.units.emplace_back() : s.walkers.emplace_back();
 					u.id = shown->getID();
-					if (const auto movement = Entities::movement(shown->getIDInfo(), plot->getX(), plot->getY()))
+					if (movement)
 					{
 						for (const auto [x, y] : movement->plots)
 							u.moveSteps.push_back({ x, y });
@@ -1375,7 +1793,7 @@ namespace oc4::host
 						u.battle = fight->second.second.first, u.attacking = fight->second.second.second;
 					for (int k = 0; selection && k < count && !u.selected; ++k)
 						if (const CvUnit* any = plot->getUnitByIndex(k))
-							u.selected = selection->isSelected(any);
+							u.selected = !citySelected && selection->isSelected(any); // (no ring while a city is selected, as the original's)
 					if (u.selected)
 						if (const CvUnit* head = const_cast<Interface*>(selection)->getHeadSelectedUnit();
 							head && head->plot() == plot && head->getOwner() == GC.getGame().getActivePlayer())
@@ -1390,6 +1808,7 @@ namespace oc4::host
 						CvTeamAI::getTeamNonInl(active).isAtWar(shown->getTeam()) && !gDLL->getGraphicOption(GRAPHICOPTION_NO_ENEMY_GLOW))
 						u.enemy = true;
 					u.air = shown->getDomainType() == DOMAIN_AIR;
+					u.sea = shown->getDomainType() == DOMAIN_SEA;
 					u.direction = int(shown->getFacingDirection(false));
 					u.resting = Entities::resting(*shown);
 					u.work = workAnimation(*shown);
@@ -1413,6 +1832,10 @@ namespace oc4::host
 						if (const CvUnit* any = plot->getUnitByIndex(k); seen(any))
 							u.medallions.push_back(!selection || any->getOwner() != GC.getGame().getActivePlayer() || any->isWaiting() ? 3
 								: !any->canMove() ? 2 : any->hasMoved() ? 4 : 1);
+					// (the stack's other units, hidden under it: they stay on its plot; a walker has none)
+					for (int k = 0; shown == top && k < count; ++k)
+						if (const CvUnit* any = plot->getUnitByIndex(k); seen(any) && any != shown)
+							u.hidden.push_back({ any->getOwner(), any->getID(), Entities::resting(*any) });
 					u.health = shown->maxHitPoints() > 0 ? float(shown->currHitPoints()) / float(shown->maxHitPoints()) : 1.0f;
 					// (the health bar's length, as the engine asks the DLL for it: the unit's strength
 					// now times CvUnit::getHealthBarModifier, HEALTH_BAR_WIDTH over twice the best land
@@ -1423,6 +1846,7 @@ namespace oc4::host
 						u.healthBar = (shown->getDomainType() == DOMAIN_AIR ? shown->airCurrCombatStrFloat(nullptr) : shown->currCombatStrFloat(nullptr, nullptr)) *
 							modifier;
 					u.promotionReady = shown->isPromotionReady();
+					u.mech = shown->isMechUnit(); // (CvUnit's is DllExport; CvUnitInfo's is not)
 					if (const char* button = shown->getButton())
 						u.button = button;
 					// The formation's figures: each art definition as many times as the unit
@@ -1437,27 +1861,75 @@ namespace oc4::host
 							art.push_back(d);
 					for (int k = int(art.size()); definitions > 0 && k < figures; ++k)
 						art.push_back(k % definitions);
+					// (a hurt unit shows only the figures still alive, CvUnit::getSubUnitsAlive: the
+					// original's swordsmen 3 at full health, 2 at 90-66%, 1 at 60% and below; in a
+					// battle all of them, the battle's rounds fell those dead before it and in it)
+					u.formation = figures;
+					if (u.battle < 0 && !art.empty())
+						art.resize(size_t(std::clamp(shown->getSubUnitsAlive(), 1, int(art.size()))));
 					for (const int d : art)
 						if (const CvArtInfoUnit* info = shown->getArtInfo(d, era))
 						{
-							u.models.push_back(modelIndex(info, info->getNIF(), info->getKFM(), info->getScale(), info->getShadowNIF(), info->getShadowAttachNode(),
+							u.models.push_back(modelIndex(info, unitNif(*info), info->getKFM(), info->getScale(), info->getShadowNIF(), info->getShadowAttachNode(),
 								info->getShadowScale()));
 							s.models[size_t(u.models.back())].ranged = info->getActAsRanged();
 							s.models[size_t(u.models.back())].battleDistance = info->getBattleDistance();
 						}
-					// (the great general's figure: its era's warlord, as CvUnitInfo::getArtInfo picks the
-					// early, middle or late art; the tags are not exported, BtS names them)
+					// Where they stand: the formation (CvUnitFormationInfo, CIV4FormationInfos.xml) of the
+					// unit's FormationType for what it does (its entity event: a battle's, a worker's
+					// build's, the mission a waiting unit was told; else idle), the first with as many
+					// unit entries as it has figures; and where its general and its siege tower stand.
+					{
+						// (the events are infos: CIV4EntityEventInfos.xml)
+						EntityEventTypes event = EntityEventTypes(GC.getInfoTypeForString("ENTITY_EVENT_IDLE", true));
+						if (u.battle >= 0)
+							event = EntityEventTypes(GC.getInfoTypeForString("ENTITY_EVENT_BEGIN_COMBAT", true));
+						else if (const BuildTypes build = shown->getBuildType(); build != NO_BUILD && GC.getBuildInfo(build).getEntityEvent() >= 0)
+							event = EntityEventTypes(GC.getBuildInfo(build).getEntityEvent());
+						else if (const int told = Entities::restingEvent(*shown); told >= 0)
+							event = EntityEventTypes(told);
+						const auto spot = [](const CvUnitEntry& e) { return render::UnitView::Spot{ e.m_position.x, e.m_position.y, e.m_fFacingDirection }; };
+						// (a type with no formation for the event, the default type's: the ranged units have
+						// only BOW BATTLE formations, and at rest the original stands them in the default
+						// IDLE ones, a line half a plot wide, as the warriors. Seen in Wine, backlog #131:
+						// archers, musketmen, riflemen and infantry at full, 2/3 and 1/3 health.)
+						const char* type = shown->getFormationType();
+						for (const char* t : { type, "FORMATION_TYPE_DEFAULT" })
+							for (int k = 0; t && k < GC.getNumUnitFormationInfos() && u.spots.empty(); ++k)
+							{
+								const CvUnitFormationInfo& f = GC.getUnitFormationInfo(k);
+								if (f.getNumUnitEntries() != int(u.models.size()) || std::strcmp(f.getFormationType(), t) != 0 ||
+									std::ranges::find(f.getEventTypes(), event) == f.getEventTypes().end())
+									continue;
+								for (int e = 0; e < f.getNumUnitEntries(); ++e)
+									u.spots.push_back(spot(f.getUnitEntry(e)));
+								if (f.getNumGreatUnitEntries() > 0)
+									u.leaderSpot = spot(f.getGreatUnitEntry(0));
+								if (f.getNumSiegeUnitEntries() > 0)
+									u.towerSpot = spot(f.getSiegeUnitEntry(0));
+							}
+					}
+					// (a plane idles in the air over its plot, AIR_IDLE_HEIGHT, as the original's do on bare
+					// ground and in a city; one whose art acts as a land unit stands on the ground. Seen
+					// in Wine, backlog #131: the fighters, bombers, airship and guided missile fly, the
+					// tactical nuke and the ICBM stand.)
+					if (u.air)
+						if (const CvArtInfoUnit* info = shown->getArtInfo(0, era); info && !info->getActAsLand())
+							u.idleHeight = GC.getDefineFLOAT("AIR_IDLE_HEIGHT");
+					// (the great general's figure: the warlord of the era the unit's entity was made in, as
+					// CvUnitInfo::getArtInfo picks the early, middle or late art; the tags are not exported,
+					// BtS names them. Not the owner's era now: an era change leaves it, see entityEra)
 					if (shown->getLeaderUnitType() != NO_UNIT)
 					{
-						const int eras = GC.getNumEraInfos();
-						const char* tag = era > eras / 2 ? "ART_DEF_UNIT_WARLORD_MODERN" : era > eras / 4 ? "ART_DEF_UNIT_WARLORD_MEDIEVAL" : "ART_DEF_UNIT_WARLORD_ANCIENT";
+						const int eras = GC.getNumEraInfos(), made = Entities::entityEra(*shown, era);
+						const char* tag = made > eras / 2 ? "ART_DEF_UNIT_WARLORD_MODERN" : made > eras / 4 ? "ART_DEF_UNIT_WARLORD_MEDIEVAL" : "ART_DEF_UNIT_WARLORD_ANCIENT";
 						if (const CvArtInfoUnit* info = ARTFILEMGR.getUnitArtInfo(tag))
-							u.leader = modelIndex(info, info->getNIF(), info->getKFM(), info->getScale(), info->getShadowNIF(), info->getShadowAttachNode(),
+							u.leader = modelIndex(info, unitNif(*info), info->getKFM(), info->getScale(), info->getShadowNIF(), info->getShadowAttachNode(),
 								info->getShadowScale());
 					}
 					if (u.battle >= 0 && u.attacking && Entities::siegeTower(*shown))
 						if (const CvArtInfoUnit* info = ARTFILEMGR.getUnitArtInfo("ART_DEF_UNIT_SIEGE_TOWER"))
-							u.siegeTower = modelIndex(info, info->getNIF(), info->getKFM(), info->getScale(), info->getShadowNIF(), info->getShadowAttachNode(),
+							u.siegeTower = modelIndex(info, unitNif(*info), info->getKFM(), info->getScale(), info->getShadowNIF(), info->getShadowAttachNode(),
 								info->getShadowScale());
 				}
 			}
@@ -1484,9 +1956,10 @@ namespace oc4::host
 					GAMETEXT.buildCityBillboardCitySizeString(label, city, NiColorA(1, 1, 1, 1));
 					c.population = std::atoi(gameText(label.getCString()).c_str());
 					label.clear();
-					// (what it builds only for the active team's cities, as the original's bar)
+					// (what it builds only for the active team's cities and those its spies see, as the
+					// original's bar: testgames/shots/pn50-feedback2/a1, m-all-near)
 					const CvGame& g = GC.getGame();
-					c.ownTeam = city->getTeam() == g.getActiveTeam() || g.isDebugMode();
+					c.ownTeam = city->canBeSelected();
 					c.production.clear();
 					c.productionArt.clear();
 					if (c.ownTeam)
@@ -1589,20 +2062,29 @@ namespace oc4::host
 			u.founded = std::chrono::duration<float>(std::chrono::steady_clock::now() - f.at).count();
 			for (const CvArtInfoUnit* info : f.figures)
 			{
-				u.models.push_back(modelIndex(info, info->getNIF(), info->getKFM(), info->getScale(), info->getShadowNIF(), info->getShadowAttachNode(),
+				u.models.push_back(modelIndex(info, unitNif(*info), info->getKFM(), info->getScale(), info->getShadowNIF(), info->getShadowAttachNode(),
 					info->getShadowScale()));
 				s.models[size_t(u.models.back())].ranged = info->getActAsRanged();
 			}
+			u.formation = int(u.models.size());
 		}
 		return s;
 	}
 
-	std::string MapCapture::plotHelp(int x, int y) const
+	std::string MapCapture::plotHelp(int x, int y, bool cityBar) const
 	{
 		CvPlot* plot = GC.getMap().plot(x, y);
 		if (!plot)
 			return {};
 		CvWStringBuffer help;
+		// (the mouse on the city's bar: its growth, production and buildings, and how to select it, as
+		// the original's, seen on Windows; only for a city one may look into, one's own or one the spies
+		// see, CvCity::canBeSelected. Another's bar gives its plot's help: testgames/shots/pn50-feedback2/h1, h3)
+		if (CvCity* city = cityBar ? plot->getPlotCity() : nullptr; city && city->canBeSelected())
+		{
+			GAMETEXT.setCityBarHelp(help, city);
+			return gameMarkup(help.getCString());
+		}
 		GAMETEXT.getPlotHelp(plot, nullptr, nullptr, false, help);
 		return gameMarkup(help.getCString());
 	}
@@ -1648,6 +2130,8 @@ namespace oc4::host
 			out.checked = it.checked;
 			out.width = float(it.width), out.height = float(it.height);
 			out.centred = (it.flags & DLL_FONT_CENTER_JUSTIFY) != 0;
+			// (the SDK's launchEventPopup adds what canDoEvent refuses with bOption false and no id: shown, not a choice)
+			out.enabled = it.widget.m_eWidgetType != WIDGET_CHOOSE_EVENT || it.widget.m_bOption;
 			out.spinStep = it.spinStep;
 			out.spinMin = it.spinMin;
 			out.spinMax = it.spinMax;

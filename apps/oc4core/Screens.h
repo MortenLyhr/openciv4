@@ -22,6 +22,8 @@
 #include <utility>
 #include <vector>
 
+class CvPlot;
+
 namespace oc4::host
 {
 	class Utility;
@@ -33,7 +35,15 @@ namespace oc4::host
 	std::pair<int, int> windowPlot(std::pair<int, int> gameCore);
 	// An effect's art (CvEffectInfo: its NIF and scale), through the scripts' view of the infos
 	// (the mod's layout of them is its own). Cached; an unknown one: no path.
-	std::pair<std::string, float> effectArt(int effect);
+	// An effect's art: its NIF, its scale and its update rate (CIV4EffectInfos.xml: fUpdateRate,
+	// how much faster than its NIF's own time it plays; EFFECT_CREATION_BIG_FAST is
+	// fx_creation_bright.nif at 6.6).
+	struct EffectArt
+	{
+		std::string path;
+		float scale = 1, rate = 1;
+	};
+	EffectArt effectArt(int effect);
 	// The cities with a building that is an area border obstacle (the Great Wall), their plots
 	// in the game core's coordinates: through the scripts (the infos' layout is the mod's).
 	std::vector<std::pair<int, int>> greatWallCities();
@@ -61,7 +71,7 @@ namespace oc4::host
 	{
 		enum class Kind
 		{
-			NewGame, Load, Join, Mod, Exit
+			NewGame, Load, Join, Mod, Install, InstallZip, Exit
 		};
 		Kind kind = Kind::Exit;
 		NewGameSettings game;
@@ -69,6 +79,7 @@ namespace oc4::host
 		int host = 0;     // a multiplayer game hosted for this many humans (port 2056), 0 none
 		std::string join; // ... or the one at this address joined
 		std::string mod;  // ... or this mod played instead ("Mods\Name\" as saves have it; empty: none)
+		std::string install; // ... or the mods.ini section to install (Kind::Install)
 	};
 
 	class Screens
@@ -79,6 +90,8 @@ namespace oc4::host
 		// How wide a text is in the window (CyInterface.determineWidth answers with it).
 		static void setTextWidth(std::function<int(const std::string& markup, int font)> width);
 		// How high a text is when it wraps at a width, in a widget's font (FontTypes).
+		// The game is over: its screens close (the main interface too) and forget their widgets.
+		static void endGame();
 		static void setTextHeight(std::function<int(const std::string& markup, int width, int font)> height);
 		// How much lower than its place a panel of a style is drawn when it has no title.
 		static void setPanelLayout(std::function<std::array<float, 6>(const std::string& style)> layout);
@@ -93,7 +106,7 @@ namespace oc4::host
 		std::string menuSoundtrack();
 		bool startMenu(int width, int height, const std::string& title, const std::vector<std::string>& mapScripts,
 			const std::vector<std::pair<std::filesystem::path, std::string>>& saveFolders, const std::vector<std::string>& mods,
-			const std::string& message = {}, const std::string& page = {});
+			const std::string& message = {}, const std::string& page = {}, const std::vector<std::string>& installable = {});
 		std::optional<MenuChoice> takeMenuChoice();
 		void closeMenu();
 		// Every frame: the screens' update, their redraw when something is dirty, and what
@@ -110,6 +123,7 @@ namespace oc4::host
 		bool holdsInput();
 		// ... one that new messages wait for too (all but the Event Log's window).
 		bool holdsMessages();
+		bool onlyTurnLog(); // the Event Log's window up, and no other screen of its own
 		bool diploKey(unsigned key); // a key while a talk is up: the talk's (Enter, 1 to 9, Esc)
 		// A left click on the widget so named (its part `part`, or the first), as from the
 		// window (a scripted game); false if no such widget is shown.
@@ -132,6 +146,17 @@ namespace oc4::host
 		// shown over the main interface, as the original engine tells them (BUG's dot map editor
 		// draws the city it would place there).
 		void mouseOverPlot();
+		// A mouse button pressed (1 the left, 2 its double click, 3 the right; the event manager's
+		// EventLButtonDown, EventLcButtonDblClick, EventRButtonDown), as the original engine reports it
+		// to the scripts (CvDllPythonEvents::reportMouseEvent): with the plot under it (-1 for
+		// none), whether the interface took it, the screens up and the modifier keys. True if the
+		// scripts took it (it goes no further then).
+		bool mouseEvent(int type, int mouseX, int mouseY, int plotX, int plotY, bool interfaceConsumed, bool shift, bool ctrl, bool alt);
+		// The plot's menu (Shift and a left click on the map): the game core's items for the plot
+		// (CvGame::startFlyoutMenu) at the mouse; false if it has none. A row clicked does it
+		// (CvGame::applyFlyoutMenu); any other click or Esc closes it (hideFlyout: true if it was up).
+		bool showFlyout(const CvPlot& plot, int mouseX, int mouseY);
+		bool hideFlyout();
 
 		bool menuUp(); // the main menu, a talk or a screen over the map: the arrows are its
 

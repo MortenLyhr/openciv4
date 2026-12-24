@@ -475,11 +475,6 @@ def _draw():
 		# (as the original's: as wide as the player mode's; the tabs that do not fit scrolled to
 		# with the two arrows at the right, the map mode's)
 		wx, wy, width, gridH = _places.get(ctrl.kind, (_WX, _WY, _WW, _GRID_H))
-		cut = wx + width - _TAB_END
-		scroll = wx + _TAB_X + sum(tw - _TAB_OVER for name, tw in tabs) > cut
-		if scroll:
-			cut -= _ARROW_INDENT
-		first = min(getattr(ctrl, 'tabFirst', 0), len(tabs) - 1) if scroll else 0
 		body_w = width - 2 * _BODY_X
 		items = _items(ctrl)
 		body_h = (gridH if items or ctrl.kind in _places else 0) + 2 * _BODY_IN + 1
@@ -492,31 +487,11 @@ def _draw():
 		# as in Wine. Folded, only the title bar stays: seen on Windows.)
 		_glyph(screen, 'OC4WBFold', ('fold', ctrl), 'CollapseRestoreButton' if folded else 'CollapseButton', wx + width - 19, wy + 2)
 		if folded:
-			tabs, scroll, items = [], False, []
+			tabs, items = [], []
 		else:
 			_panel(screen, 'OC4WBBody', wx + _BODY_X, wy + _BODY_Y, width - 2 * _BODY_X, body_h, _TAB_FRAME)
-		# the tabs, each as wide as its word; the one that does not fit whole torn at the arrows
-		x = wx + _TAB_X
-		strip, more = [], False
-		for i, (name, tw) in enumerate(tabs):
-			if i < first:
-				continue
-			if scroll and x >= cut:
-				more = True
-				break
-			part = scroll and x + tw > cut
-			more = more or part
-			# (clicking the cut one also moves the strip a tab on, as seen in Wine: Terrains then whole)
-			strip.append((i, name, x, wy + _TAB_Y, tw, ('tab', ctrl, i, part), cut if part else None))
-			x += tw - _TAB_OVER
-		_drawTabs(screen, ctrl, strip)
-		if scroll:
-			for k, d in enumerate((-1, 1)):
-				b = _add('OC4WBTabScroll%d' % k, ('tabscroll', ctrl, d, len(tabs)))
-				screen.setButtonGFC(b, u'', '', wx + width - _ARROW_X[k], wy + _TAB_Y + _ARROW_Y, 14, _ARROW_H, general, -1, -1,
-					_cpe.ButtonStyles.BUTTON_STYLE_STANDARD)
-				_style(screen, b, _TAB_ARROWS[k])
-				screen.enable(b, first > 0 if d < 0 else more)
+		if tabs:
+			_tabStrip(screen, ctrl, wx, wy, width, _TAB_Y)
 		if items and gridH >= 2 * _CELL / 3:
 			_drawGrid(screen, ctrl, items, wx + _BODY_X + _BODY_IN, wy + _BODY_Y + _BODY_IN + 1, width - 2 * (_BODY_X + _BODY_IN), gridH)
 	if _flyout is not None and _flyout.items:
@@ -532,6 +507,8 @@ def _draw():
 _places = {}
 # (the smallest a window goes, about, in Wine)
 _LEAST_W, _LEAST_H = 166, 62
+_EDIT_LEAST = (166, 60)  # (the edit window's: measured on Windows, testgames/shots/pn50-wbsmall)
+_editNeeds = [0, 0]      # the edit window's width and height as it opens
 
 
 def _drags(screen, key, rect, bar, smallest, call):
@@ -549,8 +526,7 @@ def _resizePalette(key, was, to):
 
 
 def _resizeEdit(key, was, to):
-	x, y, w, h = _places.get(key, (0, 0, 0, 0))
-	_places[key] = (to[0], to[1], w + to[2] - was[2], h + to[3] - was[3])
+	_places[key] = (to[0], to[1], to[2] - _editNeeds[0], to[3] - _editNeeds[1])
 	_draw()
 
 
@@ -587,6 +563,64 @@ def _tabWidths(ctrl):
 			w = 9 * len(name)
 		tabs.append((name, w + _TAB_ROOM))
 	return tabs
+
+
+def _tabStrip(screen, ctrl, wx, wy, width, ty, bottom=None):
+	"""A window's tabs, each as wide as its word; where they do not all fit, the one that does not
+	fit whole torn at the arrows, which move the strip. `bottom`: cut there (a window made low)."""
+	general = _cpe.WidgetTypes.WIDGET_GENERAL
+	first = len(_widgets)
+	tabs = _tabWidths(ctrl)
+	cut = wx + width - _TAB_END
+	scroll = wx + _TAB_X + sum(tw - _TAB_OVER for name, tw in tabs) > cut
+	if scroll:
+		cut -= _ARROW_INDENT
+	at = min(getattr(ctrl, 'tabFirst', 0), len(tabs) - 1) if scroll else 0
+	x = wx + _TAB_X
+	strip, more = [], False
+	for i, (name, tw) in enumerate(tabs):
+		if i < at:
+			continue
+		if scroll and x >= cut:
+			more = True
+			break
+		part = scroll and x + tw > cut
+		more = more or part
+		# (clicking the cut one also moves the strip a tab on, as seen in Wine: Terrains then whole)
+		strip.append((i, name, x, wy + ty, tw, ('tab', ctrl, i, part), cut if part else None))
+		x += tw - _TAB_OVER
+	_drawTabs(screen, ctrl, strip)
+	if scroll:
+		for k, d in enumerate((-1, 1)):
+			b = _add('OC4WBTabScroll%d' % k, ('tabscroll', ctrl, d, len(tabs)))
+			screen.setButtonGFC(b, u'', '', wx + width - _ARROW_X[k], wy + ty + _ARROW_Y, 14, _ARROW_H, general, -1, -1,
+				_cpe.ButtonStyles.BUTTON_STYLE_STANDARD)
+			_style(screen, b, _TAB_ARROWS[k])
+			screen.enable(b, at > 0 if d < 0 else more)
+	if bottom is not None and bottom < wy + ty + _TAB_H:
+		_cutTo(screen, _widgets[first:], (wx, wy, wx + width, bottom))
+
+
+def _cutTo(screen, names, rect):
+	"""Widgets shown (and clicked) only in this part of the screen."""
+	for name in names:
+		w = screen._s.get(name)
+		if w is not None:
+			w.clipRect = oc4screens._clipTo(w.clipRect, rect)
+
+
+def _into(screen, panel, names):
+	"""Widgets made at their places on the screen, put into a scroll panel there: it scrolls them."""
+	to = screen._s.get(panel)
+	held = [w for w in [screen._s.get(name) for name in names] if w is not None and w.mode == 'abs']
+	for w in sorted(held, key=lambda w: w.seq):
+		screen._s.order.remove(w.name)
+		w.parent, w.mode = to.name, 'rel'
+		w.x, w.y = w.x - to.x, w.y - to.y
+		# (after the panel, or that would lie over them for the mouse)
+		screen._s.seq += 1
+		w.seq = screen._s.seq
+		to.children.append(w.name)
 
 
 def _drawTabs(screen, ctrl, strip):
@@ -671,7 +705,7 @@ def _drawGrid(screen, ctrl, items, x, y, w, h, k0=0):
 	columns = max(1, (w - 6) / _CELL)
 	places = _gridPlaces(items, columns)
 	if places and (places[-1][1] + 1) * _CELL > h - 6:
-		columns = max(1, (w - 30) / _CELL)
+		columns = max(1, (w - 26) / _CELL)  # (eight in the edit window as it opens: seen on Windows)
 		places = _gridPlaces(items, columns)
 	for k, item in enumerate(items):
 		_item(screen, ctrl, item, k0 + k, grid, places[k][0] * _CELL, places[k][1] * _CELL)
@@ -733,33 +767,118 @@ def _drawEdit(screen, ctrl):
 	except Exception:
 		RW, RH = 1600, 900
 	wx, wy = (RW - width) / 2, max(0, (RH - height + 1) / 2)
-	least, extra = (width, height), 0
+	_editNeeds[:] = [width, height]
 	if 'edit' in _places:
-		wx, wy, wider, extra = _places['edit']
-		width, height = width + wider, height + extra
-	_window(screen, wx, wy, width, height, _EDIT_TITLE_H, _text(_TITLES['edit']), 12, 1, _EDIT_FRAME, _EDIT_TITLE)
-	_drags(screen, 'edit', (wx, wy, width, height), _EDIT_TITLE_H, least, _resizeEdit)
+		wx, wy, wider, higher = _places['edit']
+		width, height = max(_EDIT_LEAST[0], width + wider), max(_EDIT_LEAST[1], height + higher)
+	extra = height - _editNeeds[1]
+	_window(screen, wx, wy, width, height, _EDIT_TITLE_H, _shortened(_text(_TITLES['edit']), width - 40), 12, 1, _EDIT_FRAME, _EDIT_TITLE)
+	_drags(screen, 'edit', (wx, wy, width, height), _EDIT_TITLE_H, _EDIT_LEAST, _resizeEdit)
 	# (the title bar's x: the theme's close glyph, win_glyphs.tga, 15 x 16, as in Wine)
 	_glyph(screen, 'OC4WBClose', ('close',), 'CloseButton', wx + width - 15 - 12, wy + 5)
-	_panel(screen, 'OC4WBBody', wx + _BODY_X, wy + _EDIT_BODY_Y, width - 2 * _BODY_X, height - _EDIT_BODY_Y - 14, _TAB_FRAME)
-	x, strip = wx + _TAB_X, []
-	for i, (name, tw) in enumerate(_tabWidths(ctrl)):
-		strip.append((i, name, x, wy + _EDIT_BODY_Y - (_BODY_Y - _TAB_Y), tw, ('tab', ctrl, i), None))
-		x += tw - _TAB_OVER
-	_drawTabs(screen, ctrl, strip)
-	cx, cw = wx + 23, width - 46
+	# (its page ends 14 above the window's end, its tabs 11: cut there in a window made lower)
+	if height - 14 > _EDIT_BODY_Y:
+		_panel(screen, 'OC4WBBody', wx + _BODY_X, wy + _EDIT_BODY_Y, width - 2 * _BODY_X, max(24, height - _EDIT_BODY_Y - 14), _TAB_FRAME)
+		_cutTo(screen, ['OC4WBBody'], (wx, wy, wx + width, wy + height - 14))
+	_tabStrip(screen, ctrl, wx, wy, width, _EDIT_BODY_Y - (_BODY_Y - _TAB_Y), wy + height - 11)
 	if ctrl.active == 0:
-		y = _drawControls(screen, ctrl, controls, cx, wy + _EDIT_TOP, cw, extra) + 6
-		row, k, prev = -1, 0, None
-		for item in rows:
-			if item[0] != prev:
-				row, k, prev = row + 1, 0, item[0]
-			_item(screen, ctrl, item, 1000 + row * 100 + k, 'Background', cx - 1 + k * _EDIT_ROW, y + row * _EDIT_ROW)
-			k += 1
+		_drawEditData(screen, ctrl, controls, rows, nrows, wx, wy, width, height, extra)
 	else:
 		items = _itemsOf(ctrl, ctrl.active)
-		if items:
+		if items and height - _EDIT_BODY_Y - 14 - 2 * _BODY_IN > 4:
 			_drawGrid(screen, ctrl, items, wx + _BODY_X + _BODY_IN, wy + _EDIT_BODY_Y + _BODY_IN + 1, width - 2 * (_BODY_X + _BODY_IN), height - _EDIT_BODY_Y - 14 - 2 * _BODY_IN - 1)
+
+
+def _shortened(text, room):
+	"""A title as much as fits, and three dots, as the original's ("World Builder Edit Co...")."""
+	def wide(t):
+		return oc4screens._textWidth(u'<font=3b>' + t + u'</font>', 3)
+	if wide(text) <= room:
+		return text
+	while text and wide(text + u'...') > room:
+		text = text[:-1]
+	return text + u'...'
+
+
+# The edit window made smaller than its contents need, measured on Windows (testgames/shots/
+# pn50-wbsmall): what is missing in height its spin boxes and its rows of pictures give, kept as
+# high as each other, until nothing of them is left; a spin box is cut at its bottom, a row scrolls.
+# Then, or when it is narrower than its pull downs (which stay as wide as they opened), its
+# contents scroll in what there is between its edges, with a bar below, at the right, or both.
+_SPIN_CELL, _SPIN_LEFT = 32, 2
+_BAR = 16
+
+
+def _shares(missing, nspins, nrows):
+	"""How high each spin box's place and each row is, and what is still missing."""
+	cells = [[_SPIN_CELL, _SPIN_LEFT] for i in range(nspins)] + [[_EDIT_ROW, 0] for i in range(nrows)]
+	while missing > 0:
+		free = [c for c in cells if c[0] > c[1]]
+		if not free:
+			break
+		highest = max([c[0] for c in free])
+		for c in free:
+			if c[0] == highest and missing > 0:
+				c[0] -= 1
+				missing -= 1
+	high = [c[0] for c in cells]
+	return high[:nspins], high[nspins:], missing
+
+
+def _drawEditData(screen, ctrl, controls, rows, nrows, wx, wy, width, height, extra):
+	"""The edit window's first tab: its controls, and a city's rows of pictures under them."""
+	# (where its contents show)
+	x0, y0, x1, y1 = wx + 19, wy + 75, wx + width - 20, wy + height - 20
+	if y1 - y0 < 4:
+		return
+	spins = [c for c in controls if c[0] == 'spinner']
+	# (the narrowest its controls go: the width they open with when it has pull downs; without, a
+	# city's, they go on narrower: here until the widest spin box, our own choice)
+	if [c for c in controls if c[0] == 'dropdown']:
+		least = _editNeeds[0] - 46
+	else:
+		least = max([_spinWidth(c) for c in spins] + [80])
+	across = down = False
+	for i in range(3):
+		spinHigh, rowHigh, missing = _shares(-(extra - (_BAR if across else 0)), len(spins), nrows)
+		down = missing > 0
+		over = least + 7 > x1 - x0 - (_BAR if down else 0)
+		if over == across:
+			break
+		across = over
+	cx, cw = wx + 23, max(least, width - 46 - (_BAR if down else 0))
+	first = len(_widgets)
+	y = _drawControls(screen, ctrl, controls, cx, wy + _EDIT_TOP, cw, max(0, extra - (_BAR if across else 0)), spinHigh) + 6
+	row, k, prev = -1, 0, None
+	for item in rows:
+		if item[0] != prev:
+			if row >= 0:
+				y += rowHigh[row]
+			row, k, prev = row + 1, 0, item[0]
+			high, parent = rowHigh[row], 'Background'
+			if 4 < high < _EDIT_ROW:
+				parent = _add('OC4WBRow%d' % row)
+				screen.addScrollPanel(parent, u'', cx - 2, y - 1, cw + 5, high - 2, _cpe.PanelStyles.PANEL_STYLE_EXTERNAL)
+				panel = screen._s.get(parent)
+				panel.inset, panel.bar, panel.view, panel.sideways = 0, '__narrow', False, False
+		if parent != 'Background':
+			_item(screen, ctrl, item, 1000 + row * 100 + k, parent, 1 + k * _EDIT_ROW, 1)
+		elif high >= _EDIT_ROW:
+			_item(screen, ctrl, item, 1000 + row * 100 + k, parent, cx - 1 + k * _EDIT_ROW, y)
+		k += 1
+	if not (across or down):
+		return
+	inside = _widgets[first:]
+	_drawing[0] = (ctrl.kind, ctrl.active)
+	name = _add('OC4WBGridEdit')
+	screen.addScrollPanel(name, u'', x0, y0, x1 - x0, y1 - y0, _cpe.PanelStyles.PANEL_STYLE_EXTERNAL)
+	panel = screen._s.get(name)
+	panel.inset, panel.view, panel.below, panel.corner = 0, False, _BAR if across else 4, True
+	panel.offset, panel.hoffset = _scrolled.get(_drawing[0] + (name,), (0, 0))
+	# (a place as wide and as high as all of it, so that the last of it can be scrolled clear of the bars)
+	screen.addPanel(_add('OC4WBRoom'), u'', u'', True, False, x0, y0, cx + cw + 3 - x0 + (_BAR if down else 0), 1, _cpe.PanelStyles.PANEL_STYLE_EMPTY)
+	_into(screen, name, inside + ['OC4WBRoom'])
+	_cutTo(screen, inside, (x0, y0, x1 - (_BAR if down else 0), y1 - (_BAR if across else 0)))
 
 
 def _editSkin(screen, k, x, y, w, more, *styles):
@@ -769,9 +888,11 @@ def _editSkin(screen, k, x, y, w, more, *styles):
 		_panel(screen, 'OC4WBEditSkin%d_%d' % (k, n), x + d, y + d, w - 2 * d, 31 + more - 2 * d, style)
 
 
-def _drawControls(screen, ctrl, controls, x, y, width, extra=0):
+def _drawControls(screen, ctrl, controls, x, y, width, extra, spinHigh):
 	"""(`extra`: the height the window has to spare, which its edit boxes, spin boxes and button
-	share; its labels and pull downs stay as high as they are: seen in Wine)"""
+	share; its labels and pull downs stay as high as they are: seen in Wine; `spinHigh`: how high
+	each spin box's place is, less in a window made lower)"""
+	spin = -1
 	stretch = [k for k, c in enumerate(controls) if c[0] in ('edit', 'spinner', 'button')]
 	general = _cpe.WidgetTypes.WIDGET_GENERAL
 	font = _cpe.FontTypes.GAME_FONT
@@ -803,6 +924,14 @@ def _drawControls(screen, ctrl, controls, x, y, width, extra=0):
 		elif kind == 'spinner':
 			# (an edit box with the value, its up and down buttons at its right)
 			sw = _spinWidth(c)
+			spin += 1
+			less = _SPIN_CELL - spinHigh[spin]
+			y -= less
+			first = len(_widgets)
+			if less >= 27:
+				y += _CONTROL_H[kind] + more + _gapAfter(controls, k)
+				continue
+			y += less
 			name = _add('OC4WBEdit%d' % k, ('spinedit', ctrl, k))
 			_editSkin(screen, k, x - 3, y - 3, sw - 15, more, _SPIN_INNER, _SPIN_BORDER)
 			screen.addEditBoxGFC(name, x, y, sw - 21, 24, general, -1, -1, font)
@@ -815,6 +944,9 @@ def _drawControls(screen, ctrl, controls, x, y, width, extra=0):
 				b = _add(part % k, ('spin', ctrl, k, d))
 				screen.setButtonGFC(b, u'', '', x + sw - 21, by, 25, 15, general, -1, -1, _cpe.ButtonStyles.BUTTON_STYLE_STANDARD)
 				_style(screen, b, style)
+			if less:
+				_cutTo(screen, _widgets[first:], (x - 3, y - 3, x + sw + 10, y + 27 - less))
+				y -= less
 		y += _CONTROL_H.get(kind, 0) + more + _gapAfter(controls, k)
 	return y
 

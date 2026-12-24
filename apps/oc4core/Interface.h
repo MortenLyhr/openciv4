@@ -98,11 +98,18 @@ namespace oc4::host
 		// No Combat Zoom off): close in, turned towards the attack (its east-west share); then let go
 		// at the battle's end (releaseLockedCamera).
 		bool lookAtBattleZoom = false;
+		// ... and jumping there at this eye distance (plots; -1: none): a wonder's or religion's
+		// movie screen looking at its city (lookAtCityBuilding).
+		float lookAtJumpDistance = -1;
 		float lookAtBattleDirX = 0;
 		bool releaseCamera = false;
 		void releaseLockedCamera() override { releaseCamera = true; }
 		bool isSelected(const CvUnit* pUnit) const { return selected(pUnit); }
 		void lookAtCityOffset(int iCity) override;
+		// The scripts' CyInterface.lookAtCityBuilding (CvWonderMovieScreen, before a wonder's,
+		// religion's or project's movie): the camera jumps close to the city, which shows to the
+		// left of the movie's window.
+		void lookAtCityBuilding(int iCity);
 
 		// Actions as the original's interface asks the game about them (its action buttons and
 		// hotkeys run CvGame::handleAction), and the interface mode that waits for a plot (go
@@ -259,6 +266,7 @@ namespace oc4::host
 		bool anyDirty() const { return m_dirty.any(); }
 		InterfaceVisibility getShowInterface() override { return m_show; }
 		void setShowInterface(InterfaceVisibility eInterfaceVisibility) { m_show = eInterfaceVisibility; } // (CyInterface only)
+		void toggleInterface(InterfaceVisibility eHidden); // Ctrl+I, Alt+I: so much hidden, or shown again
 
 		// The WorldBuilder (CONTROL_WORLD_BUILDER, the scripts' setWorldBuilder): its screen up
 		// (CvScreensInterface.showWorldBuilderScreen), the main interface away, the game still.
@@ -381,6 +389,10 @@ namespace oc4::host
 				onExitToMainMenu(szLoadFile ? szLoadFile : "");
 		}
 		bool isExitingToMainMenu() override { return m_exiting; }
+		// The game is over and the program goes on (the main menu, another game in the same
+		// window): what this interface held of it goes (selection, popups, messages, the city
+		// screen, the camera's requests); the player's choices of display stay, as the original's.
+		void endGame();
 		// The turn log (Ctrl+Tab): the game core asks for it to come and go, to be shown, or
 		// says it changed; the screens see to it (python/oc4turnlog.py). Any thread.
 		void toggleTurnLog() override { turnLogRequest.store(TurnLog::Toggle); }
@@ -505,6 +517,7 @@ namespace oc4::host
 		InterfaceVisibility m_show = INTERFACE_SHOW;
 		bool m_worldBuilder = false;
 		InterfaceVisibility m_showBeforeWorldBuilder = INTERFACE_SHOW;
+		bool m_debugForWorldBuilder = false; // (debug mode turned on for the WorldBuilder: off again on the way out)
 		CLinkList<IDInfo> m_cities;
 		std::vector<IDInfo> m_citiesShown; // (asked for production when the city screen closes, if idle)
 		bool m_cityScreen = false;
@@ -544,10 +557,23 @@ namespace oc4::host
 		void SetSiegeTower(CvUnitEntity* pEntity, bool show) override;
 		bool GetSiegeTower(CvUnitEntity* pEntity) override;
 		static bool siegeTower(const CvUnit& unit); // (any thread)
+		// The era a unit's entity was made in. The original engine makes a unit's figures when its
+		// entity is made (the unit's constructor, so also every unit of a loaded game; and
+		// CvUnit::reloadEntity, when a general joins the unit) with its owner's era's art. When the
+		// era changes (CvPlayer::setCurrentEra tells each of the player's units' entities, with the
+		// old era: updateGraphicEra), the unit's own figures change, but the general riding with it
+		// keeps its figure until the entity is made again (seen in Wine:
+		// testgames/shots/wine-unitera-led/). entityEra: that old era if the era changed since the
+		// entity was made, else era (the owner's now). (any thread)
+		void updateGraphicEra(CvUnitEntity* pEntity, EraTypes eOldEra) override;
+		static int entityEra(const CvUnit& unit, int era);
 
 		// Whether a unit rests (fortified, asleep, on sentry, healing): told so last and
 		// still waiting; one never told (in a loaded game) when it is waiting.
 		static bool resting(const CvUnit& unit);
+		// The entity event of the mission a waiting unit was last told (CvMissionInfo's
+		// EntityEventType: fortify, sleep, ...), which picks its formation; -1 none.
+		static int restingEvent(const CvUnit& unit);
 
 		// A battle the game shows (MISSION_BEGIN_COMBAT, a CvBattleDefinition: the DLL sends
 		// one where the active player sees it): kept while it plays, for the window.
@@ -565,13 +591,15 @@ namespace oc4::host
 			std::vector<Round> rounds;
 			int firstStrikes[2]{}; // attacker, defender: the first strikes it had (CvBattleDefinition; ranged units only)
 			int slices = 0; // the game updates it lasts (CvUnit::planBattle's turns)
+			int held = 0;   // slices it is shown on after them (a lone figure's death: see addBattle)
 			int collateral = 0; // the other units on the defender's plot the attacker's collateral damage hit
 			// A unit that cannot defend gives itself up (MISSION_SURRENDER: a worker or a settler alone,
 			// captured or killed): no rounds; the attacker steps up, it surrenders and fades out.
 			bool surrender = false;
 			std::chrono::steady_clock::time_point start;
+			bool shown = false; // (its clock started: when first taken for drawing)
 		};
-		static std::vector<Battle> battles(); // those still on (any thread)
+		static std::vector<Battle> battles(); // those still on (any thread); starts the clock of new ones
 
 		// A settler that founded a city where the active player sees (MISSION_FOUND; the game
 		// removes it right after): its figures, kept a few seconds to play their founding.
@@ -599,6 +627,8 @@ namespace oc4::host
 		static bool battleWait();
 		// OpenCiv4's option Quick enemy moves (the main loop's): the others' walks in half the time.
 		static void setQuickShownMoves(bool on);
+		// The game is over: the walks, battles, actions and foundings it was showing go.
+		static void endGame();
 
 	private:
 		const Interface& m_selection;

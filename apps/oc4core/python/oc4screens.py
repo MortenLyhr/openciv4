@@ -121,11 +121,11 @@ def _int(value, default=-1):
 class _Widget(object):
 	__slots__ = ('name', 'freshRow', 'reveal', 'kind', 'parent', 'mode', 'x', 'y', 'z', 'w', 'h', 'style', 'pstyle', 'text', 'help', 'tex', 'tex2',
 		'wt', 'd1', 'd2', 'opt', 'flags', 'font', 'shown', 'enabled', 'state', 'hittest', 'seq',
-		'vertical', 'scroll', 'clipRect', 'children', 'sideways',
+		'vertical', 'scroll', 'corner', 'clipRect', 'children', 'sideways',
 		'bars', 'lists', 'columns', 'rows', 'headers', 'iconw', 'iconh', 'items', 'selected', 'color', 'size', 'defw', 'defh', 'points',
 		'offset', 'extent', 'picked', 'hoffset', 'hextent', 'cells', 'sort', 'inset', 'maxChars',
 		'allowed', 'minimum', 'maximum', 'value', 'upright', 'fill', 'grow', 'grid', 'helpWidget',
-		'selectable', 'hoverLight', 'wrap', 'below', 'bar', 'own', 'view', 'tree')
+		'selectable', 'rowHeight', 'hoverLight', 'wrap', 'below', 'bar', 'own', 'view', 'tree')
 
 	def __init__(self, name, kind):
 		self.name = name
@@ -137,6 +137,7 @@ class _Widget(object):
 		self.mode = 'abs'      # abs / rel (to the parent) / flow (in the parent's layout)
 		self.tree = None       # a table's rows' own (height, indent, a group's box open or not), the trade table's
 		self.wrap = False      # a list box's long lines wrapped, each row as tall as its text (the host's own: oc4turnlog)
+		self.rowHeight = 0     # a list box's rows, 0 for the usual
 		self.x = self.y = self.w = self.h = 0
 		self.z = 0.0
 		self.style = ''
@@ -156,6 +157,7 @@ class _Widget(object):
 		self.vertical = True
 		self.sideways = True   # (a scrolling panel: also scrolls sideways (addScrollPanel); not one laid out top to bottom)
 		self.scroll = False
+		self.corner = False    # (its upright scroll bar ends above the lower one: the World Builder's edit window, seen on Windows)
 		self.clipRect = None   # (x0, y0, x1, y1) on the screen: it drawn and clicked only there (oc4wb's partly shown tab)
 		self.children = []
 		self.maxChars = 0      # an edit box's: at most this many characters (0: any)
@@ -212,6 +214,8 @@ class _Screen(object):
 		self.shownAt = 0       # when it was last shown (_shownSeq): the newest is on top
 		self.group = 0         # setScreenGroup: the Civilopedia's 1 (see _closeOthers)
 		self.passInput = False # (showScreen's bPassInput: the map under it still takes clicks and keys)
+		self.worldOff = False  # (enableWorldSounds(False): the map's sounds off while it is up)
+		self.bgHidden = False  # (hide("Background"): the whole screen hidden, its widgets kept)
 
 	def add(self, name, kind, parent=None, mode='abs'):
 		name = _str(name)
@@ -313,6 +317,13 @@ def shownScreens():
 	every frame."""
 	return [s.id for s in _screens.values() if s.shown and not s.main]
 
+
+def _minimapHidden():
+	"""The main interface made small or put away (Ctrl+I, Alt+I): no minimap, as its panel, which
+	CvMainInterface hides then (seen in the original on Windows)."""
+	i = _cpe.CyInterface()
+	show = i.getShowInterface()
+	return show == _cpe.InterfaceVisibility.INTERFACE_HIDE_ALL or (show == _cpe.InterfaceVisibility.INTERFACE_HIDE and not i.isCityScreenUp())
 
 def minimapOverlay(version):
 	"""The shown screen's own minimap, when it changed since that version: (version, width,
@@ -484,6 +495,9 @@ class CyGInterfaceScreen(object):
 			_forget(self._s)
 			_changed()
 			_screenMusic(self._s, False)
+			self._s.worldOff = False
+			self._s.bgHidden = False
+			_worldSounds()
 			oc4host.screen_closed(self._s.id)
 
 	def isActive(self):
@@ -522,7 +536,11 @@ class CyGInterfaceScreen(object):
 	def setDying(self, b): pass
 	def setShowFor(self, iMilliseconds): pass
 	def setExitText(self, *args): pass
-	def enableWorldSounds(self, b): pass
+	def enableWorldSounds(self, b):
+		# (the screen's own wish, while it is up: CvWonderMovieScreen and CvTechSplashScreen
+		# turn the map's sounds off; they come back as it closes)
+		self._s.worldOff = not b
+		_worldSounds()
 	def setFocus(self, szName): pass
 	def setActivation(self, szName, activation): pass
 	def setToolTipAlignment(self, szName, eAlign): pass
@@ -600,11 +618,19 @@ class CyGInterfaceScreen(object):
 		w = self._s.get(szName)
 		if w is not None:
 			_set(w, 'shown', True)
+		elif _str(szName) == 'Background':
+			_set(self._s, 'bgHidden', False)
 
 	def hide(self, szName):
 		w = self._s.get(szName)
 		if w is not None:
 			_set(w, 'shown', False)
+		elif _str(szName) == 'Background':
+			# (the screen's own background, which every widget is on: hidden, the screen draws
+			# nothing until it is shown again. CvWonderMovieScreen hides it while the camera goes
+			# to the city and shows it with the movie 1.5 s later; seen in Wine,
+			# wine-films/fm-rl01-confucianism-hold36: no window until the movie, at 9.4 s)
+			_set(self._s, 'bgHidden', True)
 
 	def enable(self, szName, bEnable):
 		w = self._s.get(szName)
@@ -807,9 +833,12 @@ class CyGInterfaceScreen(object):
 			parts = w.text.split()
 			_set(w, 'text', u'%d %s %s' % (_int(eAttitude, -1), parts[1], parts[2]))
 
-	def _model(self, szName, art, button, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate):
+	def _model(self, szName, art, button, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, iOwner=-1, scene=''):
 		"""A model on its own (the host draws the art's NIF, in its KFM's idle, turned so):
-		text "xrot zrot scale animate|button" (the button where the model cannot be drawn)."""
+		text "xrot zrot scale animate owner|button" (the button where the model cannot be drawn;
+		owner: the player whose colour it wears, -1 none). scene: "kind place", the landscape it
+		stands in (u b i r: a unit, building, improvement, resource; l s a c: on land, at sea, in the
+		air, on the coast): the Civilopedia's and the info screen's, not the main interface's portrait."""
 		nif = kfm = ''
 		try:
 			nif = _str(art.getNIF())
@@ -820,7 +849,14 @@ class CyGInterfaceScreen(object):
 			return self._graphic(szName, None, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, button)
 		w = self._image('model', szName, None, nif, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, 'abs')
 		w.tex2 = kfm
-		w.text = u'%g %g %g %d|%s' % (float(fXRot), float(fZRot), float(fScale), 1 if bAnimate else 0, _str(button))
+		if self._s.main or self._s.name == 'MainInterface':
+			scene = '' # (the portrait by the minimap: on nothing, seen in Wine)
+		elif scene:
+			try:
+				scene = scene + ' ' + _str(art.getTag())
+			except Exception:
+				scene = ''
+		w.text = u'%g %g %g %d %d %s|%s' % (float(fXRot), float(fZRot), float(fScale), 1 if bAnimate else 0, _int(iOwner, -1), scene, _str(button))
 		return w
 
 	def _unitArt(self, iUnit, pUnit=None, iPlayer=-1):
@@ -854,7 +890,10 @@ class CyGInterfaceScreen(object):
 			owner = _cpe.CyGame().getActivePlayer()
 		except Exception:
 			pass
-		self._model(szName, self._unitArt(_int(iUnit), None, owner), button, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate)
+		domain = _int(_cpe.CyGlobalContext().getUnitInfo(_int(iUnit)).getDomainType())
+		place = {int(_cpe.DomainTypes.DOMAIN_SEA): 's', int(_cpe.DomainTypes.DOMAIN_AIR): 'a'}.get(domain, 'l')
+		self._model(szName, self._unitArt(_int(iUnit), None, owner), button, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, owner,
+			'u ' + place)
 
 	def addSpecificUnitGraphicGFC(self, szName, pUnit, iX, iY, iWidth, iHeight, eWidgetType=-1, iData1=-1, iData2=-1, fXRot=0, fZRot=0, fScale=1, bAnimate=True):
 		button, art = '', None
@@ -863,7 +902,13 @@ class CyGInterfaceScreen(object):
 			art = self._unitArt(pUnit.getUnitType(), pUnit)
 		except Exception:
 			pass
-		self._model(szName, art, button, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate)
+		# (the unit's owner's colour: seen in Wine, a Roman settler's portrait wears purple)
+		owner = -1
+		try:
+			owner = pUnit.getOwner()
+		except Exception:
+			pass
+		self._model(szName, art, button, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, owner)
 
 	def addBuildingGraphicGFC(self, szName, iBuilding, iX, iY, iWidth, iHeight, eWidgetType=-1, iData1=-1, iData2=-1, fXRot=0, fZRot=0, fScale=1, bAnimate=True):
 		if _int(iBuilding) < 0:
@@ -874,7 +919,8 @@ class CyGInterfaceScreen(object):
 			art = info.getArtInfo()
 		except Exception:
 			pass
-		self._model(szName, art, info.getButton(), iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate)
+		self._model(szName, art, info.getButton(), iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, -1,
+			info.isWater() and 'b c' or 'b l')
 
 	def addReligionMovieWidgetGFC(self, szName, szFile, iX, iY, iWidth, iHeight, eWidgetType=-1, iData1=-1, iData2=-1):
 		"""A religion's founding "movie": a NIF scene with its own camera, played."""
@@ -882,7 +928,20 @@ class CyGInterfaceScreen(object):
 		w.tex2 = ''
 		w.text = u'0 0 1 1|'
 		return w
-	def addPlotGraphicGFC(self, *args): _log('CyGInterfaceScreen.addPlotGraphicGFC')
+	def addPlotGraphicGFC(self, szName, iX, iY, iWidth, iHeight, pPlot, iDistance, bOption=False, eWidgetType=-1, iData1=-1, iData2=-1):
+		"""A live picture of the map around one plot (BUG's Info screen, F9: the top five cities):
+		the host draws the map view looking at the plot from iDistance (the engine's units, 180 a
+		plot) into the widget (text: "x y distance"). The bool's meaning is not known; it is kept."""
+		x = y = -1
+		try:
+			x, y = int(pPlot.getX()), int(pPlot.getY())
+		except Exception:
+			pass
+		if x < 0 or y < 0:
+			return self._graphic(szName, None, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, '')
+		w = self._image('plot', szName, None, '', iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, 'abs')
+		w.text = u'%d %d %d %d' % (x, y, _int(iDistance), 1 if bOption else 0)
+		return w
 	# (the models are the engine's; their buttons stand in for them, as for units and buildings)
 	def addImprovementGraphicGFC(self, szName, iImprovement, iX, iY, iWidth, iHeight, eWidgetType=-1, iData1=-1, iData2=-1, fXRot=0, fZRot=0,
 			fScale=1, bAnimate=True):
@@ -894,7 +953,8 @@ class CyGInterfaceScreen(object):
 			art = _cpe.CyArtFileMgr().getImprovementArtInfo(info.getArtDefineTag())
 		except Exception:
 			pass
-		self._model(szName, art, info.getButton(), iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate)
+		self._model(szName, art, info.getButton(), iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, -1,
+			info.isWater() and 'i s' or 'i l')
 
 	def addBonusGraphicGFC(self, szName, iBonus, iX, iY, iWidth, iHeight, eWidgetType=-1, iData1=-1, iData2=-1, fXRot=0, fZRot=0, fScale=1,
 			bAnimate=True):
@@ -906,7 +966,11 @@ class CyGInterfaceScreen(object):
 			art = info.getArtInfo()
 		except Exception:
 			pass
-		self._model(szName, art, info.getButton(), iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate)
+		# (one that can lie in any water is shown there: oil too, seen in Wine)
+		gc = _cpe.CyGlobalContext()
+		water = [t for t in range(gc.getNumTerrainInfos()) if info.isTerrain(t) and gc.getTerrainInfo(t).isWater()]
+		self._model(szName, art, info.getButton(), iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, -1,
+			water and 'r s' or 'r l')
 	def addFlagWidgetGFC(self, szName, iX, iY, iWidth, iHeight, iOwner, eWidgetType=-1, iData1=-1, iData2=-1):
 		"""A player's flag (the main interface's by the minimap): the host draws the flag model of
 		the player's era waving, in the player's colours with the civilization's emblem (text:
@@ -1764,8 +1828,9 @@ def _scrolls(w, x0, y0, x1, y1, fileId, step, out, sideways=False):
 		_areas.append((x0, y0, x1, y1, fileId, w.name, step, down, across))
 	# (over what the widget holds: nearer than anything of its screen)
 	if down:
-		_bars[(fileId, w.name, -2)] = (x1 - edge - bar, y0, x1 - edge, y1, step)
-		out.append(((fileId, w.name, -2), 'scrollbar', x1 - edge - bar, y0, x1 - edge, y1, None, look, u'', '', '', 0, 0, False, True, 0, None, -1, -1, -1, False,
+		end = y1 - bar if across and w.corner else y1
+		_bars[(fileId, w.name, -2)] = (x1 - edge - bar, y0, x1 - edge, end, step)
+		out.append(((fileId, w.name, -2), 'scrollbar', x1 - edge - bar, y0, x1 - edge, end, None, look, u'', '', '', 0, 0, False, True, 0, None, -1, -1, -1, False,
 			-1000.0, w.seq, float(offset) / (w.extent - w.below), float(high - w.below) / (w.extent - w.below)))
 	if across:
 		right = x1 - (edge + bar if down else 0)
@@ -2130,11 +2195,11 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 		style = w.style or w.pstyle
 		x, y, width, height = _tableBorder(base, x, y, width, height, clip, style, w, out)
 		box = _clipTo(clip, (x, y, x + width, y + height)) if height else clip
-		rowHeight = _rowHeight(style, 3)
+		rowHeight = w.rowHeight or _rowHeight(style, 3)  # (the host's own lists set theirs: oc4flyout)
 		# (a row of larger letters taller by its line: the Civilopedia's "STRENGTH: 2" ones 30 in Wine)
 		pad = _tableRow(style)
 		pad = pad[1] + pad[2]
-		heights = [max(rowHeight, _textHeight(item[0], 4096, 3) + pad) if u'<font=' in item[0] else rowHeight for item in items]
+		heights = [max(rowHeight, _textHeight(item[0], 4096, 3) + pad) if u'<font=' in item[0] and not w.rowHeight else rowHeight for item in items]
 		room = 0
 		if w.wrap:
 			# (a row a line taller for each line its text wraps to, at the cell's width less its
@@ -2339,7 +2404,7 @@ def display():
 	_sliders.clear()
 	# (the main interface first, then the screens in the order they were shown: the newest on top)
 	for s in sorted(_screens.values(), key=lambda s: (not s.main, s.shownAt, s.id)):
-		if not (s.main or s.shown):
+		if not (s.main or s.shown) or s.bgHidden:
 			continue
 		items = []
 		# (a screen's widgets are placed from its own corner, setDimensions: the 1024x768 screens
@@ -2364,7 +2429,7 @@ def display():
 		items.sort(key=lambda i: (-i[21], i[22]))
 		out.extend(items)
 		# (the minimap over the main interface, under the screens shown over it)
-		if s.minimap is not None and s.main:
+		if s.minimap is not None and s.main and not _minimapHidden():
 			l, t, r, b = s.minimap
 			out.append(((s.id, '__minimap', -1), 'minimap', l, t, r, b, None, '', u'', '', '', 0, 0, False, True, 0, None, -1, -1, -1, False, 0, 0))
 	_dropList(out)
@@ -2824,6 +2889,13 @@ def toggle(fileId, name):
 		_changed()
 
 
+def isChecked(fileId, name):
+	"""The host: whether a checkbox is on (before the click on it turns it)."""
+	s = _screens.get(fileId)
+	w = s.get(name) if s is not None else None
+	return bool(w is not None and w.kind == 'checkbox' and w.state)
+
+
 def closeOnEscape(fileId):
 	s = _screens.get(fileId)
 	return s is not None and s.shown and not s.main and s.closeOnEscape
@@ -2889,6 +2961,21 @@ def hide(fileId):
 		_forget(s)
 		_changed()
 		_screenMusic(s, False)
+		s.worldOff = False
+		s.bgHidden = False
+		_worldSounds()
+
+
+def _worldSounds():
+	"""The map's sounds (its soundscape and the sounds on it) off while a screen that asked so
+	(enableWorldSounds(False)) is up, on again when none is: the original is silent under a
+	religion's or a wonder's movie (seen in Wine, fm-rl01-confucianism: after the movie's sound
+	nothing is heard until it closes)."""
+	off = False
+	for s in _screens.values():
+		if s.shown and s.worldOff:
+			off = True
+	oc4host.world_sounds(not off)
 
 
 def _screenMusic(s, shown):
@@ -2945,6 +3032,35 @@ def spaceshipScreenUp():
 	except Exception:
 		return False
 	return bool(s and s.shown)
+
+
+def endGame():
+	"""The game is over (back to the main menu, another game in the same window): every screen it
+	had up goes, the main interface too, with their widgets; the next game shows its own."""
+	for s in list(_screens.values()):
+		if s.shown:
+			s.shown = False
+			_screenMusic(s, False)
+		s.worldOff = False
+		s.widgets, s.order, s.hideLists = {}, [], {}
+		s.minimap, s.mm, s.helpArea, s.endTurn = None, None, None, None
+	_worldSounds()
+	_drop[0], _drop[1] = None, 0
+	_editFocus[0] = None
+	_citySelection[0] = ()
+	del _areas[:]
+	_bars.clear()
+	_dropRects.clear()
+	_heads.clear()
+	_spaceship.update({'project': -1, 'zoom': None, 'appear': set(), 'launched': False})
+	_changed()
+
+
+def onlyTurnLog():
+	"""The host: whether the Event Log's window is up and no other screen of its own."""
+	import oc4turnlog
+	up = [s.id for s in _screens.values() if s.shown and not s.main and s.id != _DIPLO]
+	return up == [oc4turnlog.TURN_LOG]
 
 
 def modalUp():
@@ -3157,7 +3273,22 @@ class CyInterface(object):
 	def ctrlKey(self): return oc4host.ui_key(1)
 	def altKey(self): return oc4host.ui_key(2)
 	def lookAtCityOffset(self, iCity): oc4host.ui_look_at_city(int(iCity))
-	def lookAtCityBuilding(self, iCity, iBuilding): oc4host.ui_look_at_city(int(iCity))
+	def lookAtCityBuilding(self, iCity, iBuilding):
+		oc4host.ui_look_at_city_building(int(iCity))
+		# (and a beam of light over the city, as the original shows it: seen in Wine, this call
+		# alone puts a bright column over the city that fades by 0.9 s, as EFFECT_CREATION_BIG_FAST
+		# does played there by itself (wine-films/rl-beam2/fm-rlfx-apart-hold50, at 2.2 s and at
+		# 26.2 s); the religion movie's (wine-films/fm-rl01-confucianism-hold36, 7.6 to 8.4 s).
+		# Which effect the original plays is inferred from those films, not documented)
+		try:
+			gc = _cpe.CyGlobalContext()
+			city = gc.getPlayer(gc.getGame().getActivePlayer()).getCity(int(iCity))
+			effect = gc.getInfoTypeForString('EFFECT_CREATION_BIG_FAST')
+			if not city.isNone() and effect >= 0:
+				CyEngine().triggerEffect(effect, city.plot().getPoint(), 0.0)
+		except Exception:
+			import traceback
+			traceback.print_exc()
 
 	def addMessage(self, iPlayer, bForce, iLength, szString, szSound='', eType=0, szIcon='', eFlashColor=-1, iFlashX=-1, iFlashY=-1,
 			bShowOffScreenArrows=False, bShowOnScreenArrows=False):
@@ -4160,7 +4291,7 @@ def diploHover(index):
 
 def diploKey(key):
 	"""The host: a key (a Windows key code) while a talk is up, which keeps it. Up and Down move the
-	highlight (no wrap), Enter takes the highlighted answer (seen in Wine); 1 to 9 the answer so
+	highlight (no wrap), Enter and Space take the highlighted answer (seen in the original); 1 to 9 the answer so
 	numbered."""
 	answers = _diplo.get('answers', [])
 	if key in (0x26, 0x28):
@@ -4168,7 +4299,7 @@ def diploKey(key):
 		if index != _diploSel[0]:
 			_diploSel[0] = index
 			diploShow()
-	elif key == 0x0D:
+	elif key in (0x0D, 0x20):
 		_diploPick(_diploSel[0])
 	elif 0x31 <= key <= 0x39:
 		_diploPick(key - 0x31)

@@ -35,6 +35,20 @@ namespace oc4::render
 			// city bars on the map; the cities, signs and plots stay.
 			bool cityScreen = false;
 			bool globeBuildings = true; // the cities' models in the globe view (Globe View Buildings Disabled: none)
+			// The camera is in close over a battle (Combat Zoom): as the original, no unit's flag nor
+			// health bar anywhere on the map until it backs out (seen in Wine; without Combat Zoom
+			// only the fighters' plots lose theirs).
+			bool battleZoom = false;
+			// The main interface's action buttons: their top edge, in points from the screen's
+			// bottom (0: none shown). A selected unit whose plot's centre is under it gets its
+			// button's bubble over it, as the original's.
+			float bottomPanel = 0;
+			// The plots' yield symbols (the yield layer; on a city's screen, its plots' always).
+			bool yields = false;
+			// The cities whose bars glow: the selected ones, pulsing, and the one whose bar the mouse
+			// is on, steady.
+			std::vector<std::pair<int, int>> selectedBars;
+			std::pair<int, int> hoveredBar{ -1, -1 };
 		};
 
 		MapView(Renderer& renderer, const AssetResolver& assets);
@@ -43,19 +57,36 @@ namespace oc4::render
 		// Takes over a new state of the game; rebuilds what changed.
 		void setMap(const MapSnapshot& snapshot);
 		bool empty() const;
+		// The game is over (back to the main menu): no map until the next game's setMap, which
+		// then builds everything anew; what was moving or burning on the old one is gone.
+		void clear();
 		const MapSnapshot& map() const;
 
 		void update(float dt);
 		// An effect set off (its NIF: particles, and what animates in it) at plot (x + fx, y + fy),
-		// turned that many degrees and scaled: shown for its time, then its particles die out.
-		void triggerEffect(const std::string& nif, int x, int y, float fx, float fy, float degrees, float scale);
+		// turned that many degrees and scaled, played rate times its own speed (the effect's
+		// fUpdateRate): shown for its time, then its particles die out.
+		void triggerEffect(const std::string& nif, int x, int y, float fx, float fy, float degrees, float scale, float rate = 1);
 		// Between Renderer::beginFrame and endFrame.
 		void draw();
+		// The map again, between Renderer::beginInset and endInset (a screen's live picture of a
+		// plot): the ground, what stands on it and the cities; as Wine's, no units (nor their
+		// flags, health bars, rings), and no particles or bursts. What the main view keeps of its
+		// last draw (the figures it hit tests, its effects) stays the main view's.
+		void drawInset();
 		// The cities' banners and the units' flags, after endFrame.
 		void drawOverlay(Overlay& overlay);
 
-		// The map at one pixel per plot, north up (BGRA8): terrain, owners, cities; `version`
-		// changes with it.
+		// The minimap's ground, between Renderer::beginInset (with that camera) and endInset: the
+		// whole map from straight above, the land, the sea and its features, nothing hidden (the
+		// owners' colours, the cities and what is not seen yet lie over it, minimap()). It changes
+		// with its key. whole: not turned as the main interface's minimap is.
+		void drawMinimapGround();
+		Camera minimapCamera(bool whole) const;
+		uint64_t minimapGroundKey(bool whole) const;
+
+		// What lies over the minimap's ground at one pixel per plot, north up (BGRA8, the colours
+		// times their alpha): owners, cities, black where not seen; `version` changes with it.
 		const std::vector<uint8_t>& minimap(uint64_t& version) const;
 		// The plots the minimap is moved by until the team's map is centred (MapSnapshot::minimapCentered):
 		// its column x shows plot column x + first, its row y plot row y + second (around the map where it wraps).
@@ -101,6 +132,8 @@ namespace oc4::render
 		void setSoundHandler(std::function<void(const std::string& tag, float x, float y)> handler);
 
 	private:
+		void drawScene(bool inset);
+
 		struct Impl;
 		std::unique_ptr<Impl> m;
 	};
