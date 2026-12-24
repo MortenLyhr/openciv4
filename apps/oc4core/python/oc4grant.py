@@ -13,13 +13,14 @@ import os
 import sys
 
 _open = __builtin__.open
+_CLOSED = (errno.EACCES, errno.EPERM, errno.EROFS)
 _asked = {}
 _told = {}
 
 
 def _closed(name, mode, error):
 	return (isinstance(name, basestring) and [c for c in mode if c in 'wa+']
-		and getattr(error, 'errno', None) in (errno.EACCES, errno.EPERM, errno.EROFS))
+		and getattr(error, 'errno', None) in _CLOSED)
 
 
 # Whether the script was told already that this file cannot be written. (not one it also wants to read)
@@ -63,10 +64,11 @@ def open(name, mode='r', buffering=-1):
 # in "My Games/Beyond the Sword/<mod>/Settings", copied there from the mod's own Settings (read in the mods'
 # Python). Locked in no mod writes there: a new player got messages at every start, and one with that folder
 # from the original game could not save a setting. So there such a mod is pointed at its own folder, the one the
-# player is asked about. The folder in My Games is left as it is, and not read. BUG's own BugPath is not touched.
+# player is asked about. The folder in My Games is left as it is, and not read.
 def _ownSettings(m):
 	first = m.initDataFolder
 	if 'copytree' not in first.func_code.co_names:
+		_besideSettings(m)
 		return
 	findDir, makeDir = m.findDir, m.makeDir
 	own = []
@@ -100,6 +102,39 @@ def _ownSettings(m):
 		return makeDir(name)
 
 	m.initDataFolder, m.findDir, m.makeDir = initDataFolder, find, make
+
+
+# BUG's own BugPath keeps the settings in UserSettings in the mod's folder, and makes the Autolog's folder beside it,
+# as the scripts are loaded. Locked in that is refused, and BUG expects another error there (IOError, where
+# os.makedirs raises OSError): the autolog and the reminders were not loaded. So the folder is then made in
+# UserSettings. One that is there already is used as ever.
+def _besideSettings(m):
+	findDir, makeDir, settingsDir = m.findDir, m.makeDir, m.getSettingsDir
+
+	def find(name):
+		path = findDir(name)
+		if path is None:
+			path = m.join(settingsDir(), name)
+			if not m.isdir(path):
+				path = None
+		return path
+
+	def make(name):
+		try:
+			return makeDir(name)
+		except OSError, e:
+			settings = settingsDir()
+			if e.errno not in _CLOSED or not settings:
+				raise
+		path = m.join(settings, name)
+		try:
+			if not m.isdir(path):
+				os.makedirs(path)
+			return path
+		except OSError:
+			return settings # (not open yet: the player is asked when a file is written there)
+
+	m.findDir, m.makeDir = find, make
 
 
 # Asked before the game's own importer, which then loads the module.
