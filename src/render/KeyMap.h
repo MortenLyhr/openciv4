@@ -49,7 +49,8 @@ namespace oc4::render
 	// - Cmd is Ctrl too (Cmd+Left/Right turn the camera: macOS takes Ctrl+Left/Right to switch
 	//   Spaces), but Cmd+Q, Cmd+H and Cmd+M stay macOS's (Ctrl+H still selects the healthy units);
 	// - Cmd+Shift+G is F11, the globe view (macOS takes F11 for Show Desktop, with Fn too);
-	// - Cmd+I is Insert, Select City (no Insert on a Mac keyboard);
+	// - Cmd+I is Insert, Select City (no Insert on a Mac keyboard; Ctrl+I stays
+	//   the game's own, the small interface);
 	// - Option+arrows are the numpad's 8, 2, 4, 6: the selected units move a plot that way.
 	// nullopt: the key is macOS's, not the game's. Off: Cmd is nothing, as before.
 	inline std::optional<Chord> macKey(const Chord& c, bool cmd, bool on)
@@ -61,7 +62,7 @@ namespace oc4::render
 		const bool ctrl = c.ctrl || cmd;
 		if (ctrl && c.shift && !c.alt && c.key == 'G')
 			return Chord{ key::F1 + 10 };
-		if (ctrl && !c.shift && !c.alt && c.key == 'I')
+		if (cmd && !c.ctrl && !c.shift && !c.alt && c.key == 'I')
 			return Chord{ key::Insert };
 		if (c.alt && !c.shift && !ctrl)
 			switch (c.key)

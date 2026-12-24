@@ -317,6 +317,13 @@ def shownScreens():
 	return [s.id for s in _screens.values() if s.shown and not s.main]
 
 
+def _minimapHidden():
+	"""The main interface made small or put away (Ctrl+I, Alt+I): no minimap, as its panel, which
+	CvMainInterface hides then (seen in the original on Windows)."""
+	i = _cpe.CyInterface()
+	show = i.getShowInterface()
+	return show == _cpe.InterfaceVisibility.INTERFACE_HIDE_ALL or (show == _cpe.InterfaceVisibility.INTERFACE_HIDE and not i.isCityScreenUp())
+
 def minimapOverlay(version):
 	"""The shown screen's own minimap, when it changed since that version: (version, width,
 	height, the game's map, territory, [(x, y, RGBA)], [(x, y, RGBA)], the whole map (a replay's));
@@ -2420,7 +2427,7 @@ def display():
 		items.sort(key=lambda i: (-i[21], i[22]))
 		out.extend(items)
 		# (the minimap over the main interface, under the screens shown over it)
-		if s.minimap is not None and s.main:
+		if s.minimap is not None and s.main and not _minimapHidden():
 			l, t, r, b = s.minimap
 			out.append(((s.id, '__minimap', -1), 'minimap', l, t, r, b, None, '', u'', '', '', 0, 0, False, True, 0, None, -1, -1, -1, False, 0, 0))
 	_dropList(out)
@@ -4268,7 +4275,7 @@ def diploHover(index):
 
 def diploKey(key):
 	"""The host: a key (a Windows key code) while a talk is up, which keeps it. Up and Down move the
-	highlight (no wrap), Enter takes the highlighted answer (seen in Wine); 1 to 9 the answer so
+	highlight (no wrap), Enter and Space take the highlighted answer (seen in the original); 1 to 9 the answer so
 	numbered."""
 	answers = _diplo.get('answers', [])
 	if key in (0x26, 0x28):
@@ -4276,7 +4283,7 @@ def diploKey(key):
 		if index != _diploSel[0]:
 			_diploSel[0] = index
 			diploShow()
-	elif key == 0x0D:
+	elif key in (0x0D, 0x20):
 		_diploPick(_diploSel[0])
 	elif 0x31 <= key <= 0x39:
 		_diploPick(key - 0x31)

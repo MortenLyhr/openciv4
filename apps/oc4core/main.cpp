@@ -31,7 +31,7 @@
 // opens it, Esc closes it), or with --own-interface the window's simple one.
 // --keys are typed in on your turns then (letters and Space as keys, '^', '@' and '+' before
 // one hold Ctrl, Alt and Shift ('&' Cmd, as the option Mac keys has it), '>' ends the turn, '~' is Esc, "(x,y)" right clicks that plot,
-// "[x,y]" left clicks it ("+[x,y]" with Shift held: '^', '@' and '+' as for keys), "%u", "%d", "%l", "%r", "%e", "%t", "%b", "%h", "%i", "%," and "%." type an arrow, Return, Tab, Backspace, Home, Insert, comma or period into the window ("^%l" with Ctrl held, as a game hotkey), "<x,y>" clicks that pixel of the window (a figure there: its unit), "<x,y:x2,y2>" drags from one to the other with the left button, "#n" picks the n-th button of the popup up (OK if it has none), a
+// "[x,y]" left clicks it ("+[x,y]" with Shift held: '^', '@' and '+' as for keys), "%u", "%d", "%l", "%r", "%e", "%t", "%b", "%h", "%i", "%," and "%." type an arrow, Return, Tab, Backspace, Home, Insert, comma or period into the window ("^%l" with Ctrl held, as a game hotkey), "<x,y>" clicks that pixel of the window (a figure there: its unit; '^', '@' and '+' before it as for keys), "<x,y:x2,y2>" drags from one to the other with the left button, "#n" picks the n-th button of the popup up (OK if it has none), a
 // popup nothing answers gets its first, 'text' goes into its next edit box, "{Name}" or
 // "{Name/part}" clicks the interface's widget so named, "^{Name}" with Ctrl held, "?{Name}" rests
 // the mouse on it); a '|' before one types it at once, while the others move too; with
@@ -1078,6 +1078,15 @@ namespace
 					return;
 				}
 			}
+			// Ctrl+I: the interface small; Alt+I: none at all; the same again: back ("Press [CTRL + I] to
+			// play with a minimized interface. Press [ALT-I] to play with no interface.",
+			// CIV4GameText_Strategy.xml; CyInterface().getShowInterface in the original on Windows:
+			// INTERFACE_HIDE, INTERFACE_HIDE_ALL, INTERFACE_SHOW).
+			if (k.key == 'I' && !k.shift && k.ctrl != k.alt && !screenHolds)
+			{
+				ui.toggleInterface(k.ctrl ? INTERFACE_HIDE : INTERFACE_HIDE_ALL);
+				return;
+			}
 			// The numpad's digits move the selected units a plot that way, as the original's do (its
 			// engine's own keys, no action's hotkey; the gamepad's stick flicked sends them, PadMap.h).
 			if (!screenHolds && !k.shift && !k.ctrl && !k.alt && k.key > render::key::Numpad0 && k.key <= render::key::Numpad9 && k.key != render::key::Numpad0 + 5)
@@ -1086,7 +1095,7 @@ namespace
 					// (not under the city screen: the units stay selected there but take no orders, as
 					// the original's, seen in Wine; the game core refuses their actions while a city is
 					// selected, CvGame::canHandleAction, and this move is the host's own)
-					if (ui.isCityScreenUp())
+					if (ui.isCitySelection())
 						return;
 					const int d = int(k.key - render::key::Numpad0) - 1;
 					if (CvPlot* to = plotXY(unit->getX(), unit->getY(), d % 3 - 1, d / 3 - 1))
@@ -1596,16 +1605,19 @@ namespace
 					window.mouseDrag(px, py, qx, qy);
 					script.erase(0, script.find('>') + 1);
 				}
-				else if (int px = 0, py = 0, twice = script.starts_with("*<"); (script.front() == '<' || twice) && script.find('>') != std::string::npos &&
-					std::sscanf(script.c_str() + 1 + twice, "%d,%d", &px, &py) == 2)
+				else if (int px = 0, py = 0, twice = script.starts_with("*<"), n = twice ? 0 : int(script.find_first_not_of("^@+"));
+					n >= 0 && (script[size_t(n)] == '<' || twice) && script.find('>') != std::string::npos &&
+					std::sscanf(script.c_str() + n + 1 + twice, "%d,%d", &px, &py) == 2)
 				{
+					// ('^', '@' and '+' before it hold Ctrl, Alt and Shift)
+					const std::string held = script.substr(0, size_t(n));
 					// "<x,y>": a left click at that pixel of the window, on what is there (a popup, the
 					// screens, a unit's figure, a city's bar, a plot), as the mouse's; "*<x,y>" a double click.
 					if (log)
 						if (const auto c = window.clickAt(px, py, false))
 							std::printf("  %s at %d,%d: plot %d,%d%s\n", twice ? "double click" : "click", px, py, c->x, c->y,
 								c->onFigure ? " (a unit's figure)" : c->onCityBar ? " (a city's bar)" : "");
-					window.mouseClick(px, py, twice);
+					window.mouseClick(px, py, twice, { held.find('+') != std::string::npos, held.find('^') != std::string::npos, held.find('@') != std::string::npos });
 					script.erase(0, script.find('>') + 1);
 				}
 				else if (const size_t mods = script.find_first_not_of("^@+"), end = script.find('}');
@@ -1724,6 +1736,14 @@ namespace
 				}
 			}
 			window.setWorldBuilder(ui.worldBuilder());
+			// (CvMainInterface.updateHelpStrings: none with INTERFACE_HIDE_ALL; none in the WorldBuilder either, seen in Wine)
+			window.setHelpHidden(ui.getShowInterface() == INTERFACE_HIDE_ALL || ui.getShowInterface() == INTERFACE_MINIMAP_ONLY);
+			window.setTalking(utility.diplomacy().active());
+			std::vector<std::pair<int, int>> selectedCities;
+			for (CLLNode<IDInfo>* n = ui.headSelectedCitiesNode(); n; n = ui.nextSelectedCitiesNode(n))
+				if (const CvCity* city = CvPlayerAI::getPlayerNonInl(n->m_data.eOwner).getCity(n->m_data.iID))
+					selectedCities.emplace_back(city->getX(), city->getY());
+			window.setSelectedCities(std::move(selectedCities));
 			if (ui.worldBuilder())
 			{
 				namespace py = pybind11;
@@ -1888,7 +1908,8 @@ namespace
 				if (!click.right && (!plotMenu || click.onCityBar) && (!click.onFigure || click.twice) && !opt.ownInterface && screens.active())
 					if (CvCity* city = ownCity)
 					{
-						if (click.twice || utility.cityOneClick())
+						// (with Shift, Ctrl or Alt it selects cities, below)
+						if (click.twice || (utility.cityOneClick() && !click.shift && !click.ctrl && !click.alt))
 						{
 							if (click.twice && before)
 							{
@@ -1900,14 +1921,21 @@ namespace
 							ui.selectCity(city, true);
 							continue;
 						}
-						if (click.onCityBar)
+						// (the game core's: Ctrl all one's cities on the continent, Alt all of them, as the
+						// bar's help says, Shift one more or one less; the units keep their selection
+						// meanwhile and have it back when the cities are let go. Shift with no city selected
+						// is the plot's menu. Seen in the original on Windows.)
+						if (click.onCityBar && (!click.shift || ui.isCitySelection()))
 						{
-							ui.clearSelectionList();
-							ui.clearSelectedCities();
-							ui.addSelectedCity(city, false);
+							game.selectCity(city, click.ctrl, click.alt, click.shift);
 							continue;
 						}
 					}
+				// Cities selected by their bars: a click elsewhere lets them go and does nothing more, with
+				// either button, but on one's own units it selects those (seen in the original on Windows).
+				const bool cityLetGo = ui.isCitySelection();
+				if (cityLetGo)
+					ui.clearSelectedCities();
 				if (!click.right)
 				{
 					// The unit the plot shows (CvPlot::updateCenterUnit's first choices): one of yours
@@ -1939,14 +1967,15 @@ namespace
 					// (none of one's units there: the selection stays, as the original's, seen in Wine)
 					else if (own)
 						ui.selectGroup(own, click.shift, click.ctrl, click.alt || click.twice);
-					// (as the original's: the camera goes to the plot clicked, a unit there or not, but
-					// not to one's own city, its plot or a figure in it (Wine: so a double
-					// click's second click lands where the first did); a scripted game told where to
-					// look keeps looking there)
-					if (!menu && !ownCity && (opt.lookX < 0 || opt.viewSeconds <= 0 || std::getenv("OC4_FOLLOW_CAMERA")))
+					// (as the original's: the camera goes to the plot clicked, another's units there or
+					// not. It stays for one's own units, seen on Windows with a click on the figures
+					// and beside them, and for one's own city, its plot or a figure in it (Wine: so a
+					// double click's second click lands where the first did); a scripted game told where
+					// to look keeps looking there)
+					if (!menu && !ownCity && !own && !cityLetGo && (opt.lookX < 0 || opt.viewSeconds <= 0 || std::getenv("OC4_FOLLOW_CAMERA")))
 						window.centerOn(plot->getX(), plot->getY());
 				}
-				else if (ui.getHeadSelectedUnit())
+				else if (ui.getHeadSelectedUnit() && !cityLetGo)
 				{
 					utility.setModifierKeys(click.shift, click.ctrl, click.alt);
 					// (the order's: moves have none of the DLL's; none for the units' own plot, where
@@ -1982,7 +2011,8 @@ namespace
 			}
 			// The right button held: the way the selected units would take there, as the original
 			// shows it (the game core's interface pathfinder, the turns each plot is reached in).
-			const CvUnit* pathHead = ui.getHeadSelectedUnit();
+			// (none with a city selected: the button lets the city go)
+			const CvUnit* pathHead = ui.isCitySelection() ? nullptr : ui.getHeadSelectedUnit();
 			const std::pair<const void*, int> from{ pathHead, pathHead ? pathHead->getX() * 4096 + pathHead->getY() : -1 };
 			// The go-to modes (G, a worker's road to there: Alt+R, ...: those the XML marks bGotoPlot)
 			// show it for the plot under the mouse without the button, as the original does. (none in
@@ -2023,7 +2053,7 @@ namespace
 			{
 				static std::minstd_rand plots(unsigned(std::atoi(wander)) + 1);
 				const int x = int(plots() % unsigned(GC.getMap().getGridWidth())), y = int(plots() % unsigned(GC.getMap().getGridHeight()));
-				capture.plotHelp(x, y);
+				capture.plotHelp(x, y, false);
 				findPath(ui, { x, y });
 			}
 			// The plots the game core colours for what is selected (the city's worked plots, the
@@ -2726,10 +2756,10 @@ namespace
 		window.setStatus(capture.caption());
 		if (!opt.play)
 			window.pressKeys(opt.viewKeys);
-		window.setPlotHelp([&](int x, int y) { return capture.plotHelp(x, y); });
+		window.setPlotHelp([&](int x, int y, bool cityBar) { return capture.plotHelp(x, y, cityBar); });
 		window.setScreenshotFolder(opt.startDir); // not into the game's folder
 		if (opt.helpX >= 0)
-			std::printf("plot %d,%d:\n%s\n", opt.helpX, opt.helpY, capture.plotHelp(opt.helpX, opt.helpY).c_str());
+			std::printf("plot %d,%d:\n%s\n", opt.helpX, opt.helpY, capture.plotHelp(opt.helpX, opt.helpY, false).c_str());
 
 		if (opt.play)
 		{

@@ -54,7 +54,7 @@ namespace oc4::host
 		std::string caption() const;
 		// What the game says about a plot when the mouse rests on it (its units, then the plot;
 		// the odds of an attack there when it is the goto plot).
-		std::string plotHelp(int x, int y) const;
+		std::string plotHelp(int x, int y, bool cityBar) const; // (cityBar: the help of the city's bar there)
 
 	private:
 		void captureArt();
