@@ -18,6 +18,7 @@
 #include "render/Renderer.h"
 #include "render/Cursor.h"
 #include "render/Input.h"
+#include "render/KeyMap.h"
 #include "media/Movie.h"
 
 #include <SDL3/SDL_dialog.h>
@@ -27,6 +28,7 @@
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_mouse.h>
+#include <SDL3/SDL_timer.h>
 #include <SDL3/SDL_video.h>
 
 #include <windows.h>
@@ -34,6 +36,7 @@
 #include <DirectXMath.h>
 
 #include <algorithm>
+#include <atomic>
 #include <thread>
 #include <mutex>
 #include <set>
@@ -1217,10 +1220,11 @@ namespace oc4::render
 			overlay->quad(ix, iy, { 1, 1, 1 }, 1);
 		}
 
-		void onKey(unsigned k)
+		void onKey(unsigned k) { onKey(k, heldModifiers()); }
+		void onKey(unsigned k, Modifiers held)
 		{
 			auto& o = view->options;
-			const auto [shift, ctrl, alt] = heldModifiers();
+			const auto [shift, ctrl, alt] = held;
 			// A popup takes the keys (Esc closes it, Enter is its OK).
 			if (popup.active() && !ctrl)
 			{
@@ -1592,7 +1596,8 @@ namespace oc4::render
 			Vec3 move{};
 			// (once the keyboard chooses in a menu or a popup, the arrows are its, not the map's)
 			// (with Ctrl they turn the camera: the game's CONTROL_ISOMETRIC_CAMERA_LEFT/RIGHT)
-			const bool arrows = !(popup.active() && popup.keyboardChoice()) && !uiKeysChoose() && !held(key::Control);
+			// (with the option Mac keys, Option+arrows move the units, the numpad's: KeyMap.h)
+			const bool arrows = !(popup.active() && popup.keyboardChoice()) && !uiKeysChoose() && !held(key::Control) && !(macKeys() && held(key::Menu));
 			if (arrows && held(key::Up))
 				move += forward;
 			if (arrows && held(key::Down))
@@ -2877,9 +2882,15 @@ namespace oc4::render
 			switch (e.type)
 			{
 			case SDL_EVENT_KEY_DOWN:
-				// (Alt+F4 closes, through SDL's close request)
-				if (const unsigned k = keyOfSdl(e.key.key))
-					onKey(k);
+				// (Alt+F4 closes, through SDL's close request; the option Mac keys moves the keys macOS
+				// takes or a Mac has not to ones it sends, KeyMap.h)
+				if (const unsigned k = keyOfSdl(e.key.key, int(e.key.scancode)))
+				{
+					const SDL_Keymod mod = e.key.mod;
+					const Chord pressed{ k, (mod & SDL_KMOD_SHIFT) != 0, (mod & SDL_KMOD_CTRL) != 0, (mod & SDL_KMOD_ALT) != 0 };
+					if (const auto c = macKey(pressed, (mod & SDL_KMOD_GUI) != 0, macKeys()))
+						onKey(c->key, { c->shift, c->ctrl, c->alt });
+				}
 				break;
 			case SDL_EVENT_TEXT_INPUT: // (typed into a popup's edit box, or a screen's)
 				if (popup.active())
@@ -2988,6 +2999,37 @@ namespace oc4::render
 		return m->open;
 	}
 
+	std::optional<std::filesystem::path> MapWindow::pickFile(const char* filterName, const char* extensions)
+	{
+		if (!m->window)
+			return std::nullopt;
+		struct Picked
+		{
+			std::atomic<bool> done{ false };
+			std::string file;
+		} picked;
+		const SDL_DialogFileFilter filter{ filterName, extensions };
+		SDL_ShowOpenFileDialog(
+			[](void* user, const char* const* files, int) {
+				auto* p = static_cast<Picked*>(user);
+				if (files && files[0])
+					p->file = files[0];
+				p->done = true;
+			},
+			&picked, m->window, &filter, 1, nullptr, false);
+		// (the window's own events wait: a click behind the dialog is not the menu's)
+		while (!picked.done)
+		{
+			for (SDL_Event e; SDL_PollEvent(&e);)
+				if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
+					m->onEvent(e);
+			SDL_Delay(15);
+		}
+		if (picked.file.empty())
+			return std::nullopt;
+		return std::filesystem::path(std::u8string(picked.file.begin(), picked.file.end()));
+	}
+
 	void MapWindow::setMap(const MapSnapshot& snapshot, int focusX, int focusY)
 	{
 		m->view->setMap(snapshot);
@@ -3001,6 +3043,38 @@ namespace oc4::render
 		}
 	}
 
+	void MapWindow::clearMap()
+	{
+		m->view->clear();
+		m->framed = false;
+		m->glide.reset();
+		m->travelTo.reset();
+		m->cityView = m->battleView = false;
+		m->beforeCity.reset();
+		m->beforeBattle.reset();
+		m->globeView = m->worldBuilder = false;
+		m->actions.clear();
+		m->actionClick.reset();
+		m->helpAction = -2;
+		m->info.clear();
+		m->messages.clear();
+		m->screenMinimap = {};
+		m->plotMarks = {};
+		m->helpPlot = { -1, -1 };
+		m->plotHelpText.clear();
+		m->plotHelpSeen.clear();
+		m->plotHelp = {};
+		// (the game's helpers: they point into the game that was)
+		m->actionHelp = {};
+		m->popupHelp = {};
+		m->popup.set(nullptr);
+		m->busy = false;
+		m->clicks.clear();
+		m->keys.clear();
+		m->uiClicks.clear();
+		m->status.clear();
+		m->updateTitle();
+	}
 	void MapWindow::lookAt(int x, int y, float distanceInPlots) { m->lookAt(x, y, distanceInPlots); }
 	void MapWindow::enterCityView(int x, int y) { m->enterCityView(x, y); }
 	void MapWindow::leaveCityView() { m->leaveCityView(); }

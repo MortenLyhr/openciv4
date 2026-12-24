@@ -6,6 +6,7 @@
 #include "AutoSaves.h"
 #include "Diplomacy.h"
 #include "FAStar.h"
+#include "GreatWall.h"
 #include "Interface.h"
 #include "PythonHost.h"
 #include "Text.h"
@@ -64,6 +65,12 @@ namespace oc4::host
 		SharedAutoSaveSettings autoSave;
 		// At most this many frames a second (the ini's SetMaxFrameRate; 0: as many as the display shows).
 		std::atomic<int> maxFrameRate = 0;
+		// The game's replay, asked for by the replay screen at the game's end (the original's
+		// CvScreensInterface.showReplay calls CyGame::saveReplay): the game core's CvReplayInfo,
+		// in its own bytes (CvReplayInfo::write), as a file in this folder. The Hall of Fame reads
+		// them back (Utility::loadReplays).
+		void SaveReplay(PlayerTypes ePlayer) override;
+		std::filesystem::path replays;
 
 		// The map's display the game's controls switch (Ctrl+R, the unit icons, Ctrl+T): the
 		// window shows them so.
@@ -177,10 +184,52 @@ namespace oc4::host
 			return std::exchange(effects, {});
 		}
 		std::vector<Effect> effects;
-		// The Great Wall built or lost somewhere: whoever draws the map looks again.
-		void AddGreatWall(CvCity*) override { ++greatWallVersion; }
-		void RemoveGreatWall(CvCity*) override { ++greatWallVersion; }
+		// The Great Wall (GreatWall.h): asked for by the game core, laid at the engine's next
+		// update (layGreatWalls: before the map is next captured), along the borders
+		// as they are then, and kept as laid. (A scenario sets its cities' buildings before
+		// their borders are drawn: the original's wall follows the borders it starts with.)
+		void AddGreatWall(CvCity* city) override;
+		void RemoveGreatWall(CvCity* city) override;
+		// The walls of a new game (none) or of a loaded one (fromWonders: saves don't keep
+		// OpenCiv4's wall, so it is laid again for a city with the wonder).
+		void resetGreatWalls(std::vector<GreatWall> walls, bool fromWonders);
+		// On the game's thread, while the game core stands still. wonderCities: the cities
+		// with the wonder, game core plots (asked only for a save without walls).
+		void layGreatWalls(const std::function<std::vector<std::pair<int, int>>()>& wonderCities = {});
+		std::vector<GreatWall> greatWalls() const
+		{
+			std::lock_guard lock(greatWallMutex);
+			return m_greatWalls;
+		}
 		std::atomic<uint64_t> greatWallVersion = 1;
+	private:
+		mutable std::mutex greatWallMutex;
+		std::vector<GreatWall> m_greatWalls;
+		std::vector<std::pair<std::array<int, 2>, bool>> m_greatWallAsked; // city plot, built (or lost)
+		bool m_greatWallFromWonders = false;
+	public:
+		// The game is over: its marks, signs, effects, globe and camera turn go; the layers the
+		// player chose (grid, resources, unit icons) stay.
+		void endGame()
+		{
+			{
+				std::lock_guard lock(marksMutex);
+				marks.clear();
+				signs.clear();
+				effects.clear();
+				++marksVersion;
+			}
+			globeUp = false;
+			globeLayer = -1;
+			globeOption = 0;
+			++globeVersion;
+			baseTurn = 0;
+			basePitch = 0;
+			satellite = false;
+			++cameraVersion;
+			foundingDirty = false;
+			++greatWallVersion;
+		}
 		std::mutex marksMutex;
 		std::vector<PlotMark> marks;
 		std::vector<Sign> signs;
@@ -245,7 +294,7 @@ namespace oc4::host
 		bool hasSkippedSaveChecksum() const override { return false; }
 		bool GetWorldBuilderMode() override { return m_interface.worldBuilder(); }
 		int getCurrentLanguage() const override { return m_language; }
-		void setCurrentLanguage(int iNewLanguage) override { m_language = iNewLanguage; }
+		void setCurrentLanguage(int iNewLanguage) override;
 		bool isModularXMLLoading() const override { return false; }
 		bool GetAutorun() override { return false; }
 		void callUpdater() override {}
@@ -303,6 +352,9 @@ namespace oc4::host
 		// The other civilizations' shown moves at about half the time (OpenCiv4's own option, off).
 		bool quickEnemyMoves() const { return m_quickEnemyMoves; }
 		void setQuickEnemyMoves(bool on) { m_quickEnemyMoves = on; }
+		// The option Mac keys (render/KeyMap.h; the options' Mac keys tab): on by default on macOS.
+		bool macKeys() const { return m_macKeys; }
+		void setMacKeys(bool on) { m_macKeys = on; }
 		// The mouse at the window's edge scrolls the map (render/EdgeScroll.h; on unless the profile
 		// says off, or --no-edge-scroll / a scripted run for the session until the player chooses).
 		bool edgeScroll() const { return m_edgeScroll.on(); }
@@ -481,7 +533,14 @@ namespace oc4::host
 		void uninitGlobals() override {}
 
 		bool isGameInitializing() override { return m_gameInitializing; }
+		// The Hall of Fame's games (CvHallOfFameInfo::loadReplays): every replay in the engine's
+		// replays folder that the game core can read.
+		int loadReplays(std::vector<CvReplayInfo*>& listReplays) override;
 		void setGameActive(bool active) { m_gameActive = active; }
+		// The game is over and the program goes on to the main menu or another game in the same
+		// process, as the original does: what the host kept of this one goes. (The game core's
+		// own state goes when the next game is set up: CvGame::init or CvGame::read reset it.)
+		void endGame();
 		void setGameInitializing(bool initializing) { m_gameInitializing = initializing; }
 
 	private:
@@ -498,6 +557,11 @@ namespace oc4::host
 		bool m_cityOneClick = false;
 		bool m_autoEndTurn = false, m_forcedAutoEndTurn = false;
 		bool m_quickEnemyMoves = false;
+#ifdef __APPLE__
+		bool m_macKeys = true;
+#else
+		bool m_macKeys = false;
+#endif
 		render::EdgeScrollOption m_edgeScroll;
 		bool m_keepAttacker = false;
 		std::array<std::atomic<int8_t>, 64> m_graphicOptions{}; // 0 the XML's default, 1 off, 2 on (set by the window's thread, read by the game's)

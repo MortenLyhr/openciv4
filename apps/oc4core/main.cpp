@@ -1,6 +1,6 @@
 // oc4core: the x64 engine for the Civ4 BtS game DLL.
 //
-//   oc4core [--civ4 <root>] [--mod <Mods\\Name> | <mod folder>] [--python-home <dir>] [--log-dir <dir>]
+//   oc4core [--civ4 <root>] [--mod <Mods\\Name> | <name> | <mod folder>] [--python-home <dir>] [--log-dir <dir>]
 //           [--turns N [--map Continents] [--size SMALL] [--players N] [--seed N]]
 //           [--option GAMEOPTION_X[=0|1]]... [--victories VICTORY_A,VICTORY_B | none] [--map-option N=V]...
 //           [--slot N=human|ai|closed[:CIV[:LEADER[:TEAM]]]]... [--advanced-start-points N]
@@ -30,8 +30,8 @@
 // interface is the game's own (CvMainInterface.py and its city screen: a click on your city
 // opens it, Esc closes it), or with --own-interface the window's simple one.
 // --keys are typed in on your turns then (letters and Space as keys, '^', '@' and '+' before
-// one hold Ctrl, Alt and Shift, '>' ends the turn, '~' is Esc, "(x,y)" right clicks that plot,
-// "[x,y]" left clicks it, "%u", "%d", "%l", "%r", "%e", "%t" and "%b" type an arrow, Return, Tab or Backspace into the window ("^%l" with Ctrl held, as a game hotkey), "<x,y>" clicks that pixel of the window (a figure there: its unit), "<x,y:x2,y2>" drags from one to the other with the left button, "#n" picks the n-th button of the popup up (OK if it has none), a
+// one hold Ctrl, Alt and Shift ('&' Cmd, as the option Mac keys has it), '>' ends the turn, '~' is Esc, "(x,y)" right clicks that plot,
+// "[x,y]" left clicks it, "%u", "%d", "%l", "%r", "%e", "%t", "%b", "%h" and "%i" type an arrow, Return, Tab, Backspace, Home or Insert into the window ("^%l" with Ctrl held, as a game hotkey), "<x,y>" clicks that pixel of the window (a figure there: its unit), "<x,y:x2,y2>" drags from one to the other with the left button, "#n" picks the n-th button of the popup up (OK if it has none), a
 // popup nothing answers gets its first, 'text' goes into its next edit box, "{Name}" or
 // "{Name/part}" clicks the interface's widget so named, "^{Name}" with Ctrl held, "?{Name}" rests
 // the mouse on it); a '|' before one types it at once, while the others move too; with
@@ -54,6 +54,7 @@
 // script and lets the AI play N turns.
 
 #include "AutoEndTurn.h"
+#include "AutoSaveStem.h"
 #include "CrashHandler.h"
 #include "EngineClasses.h"
 #include "GameCoreImports.h"
@@ -72,7 +73,10 @@
 
 #include "core/AssetResolver.h"
 #include "core/FileUtil.h"
+#include "mods/ModInstaller.h"
+#include "mods_ini.h"
 #include "render/Input.h"
+#include "render/KeyMap.h"
 #include "render/MapWindow.h"
 
 #include "CvGameCoreDLL.h"
@@ -100,10 +104,12 @@
 #include <shlobj.h>
 #ifndef _WIN32
 #include <spawn.h>
+#include <unistd.h>
 extern char** environ;
 #endif
 
 #include <cctype>
+#include <cstdlib>
 #include <chrono>
 #include <format>
 #include <cstdio>
@@ -124,9 +130,18 @@ namespace
 {
 	fs::path documentsFolder();
 
-	// What the program runs as next, when a game leaves for another (the game menu's load,
-	// its main menu): these options with the install's and the mod's of this run.
+	// What the program runs as next (a new multiplayer game, hosted from its save): these
+	// options with the install's and the mod's of this run.
 	std::optional<std::vector<std::wstring>> g_relaunch;
+	// What comes after a game the player leaves (the game menu's main menu or load, a quick
+	// load): the main menu (on that page) or that save, in the same window, as the original.
+	struct NextGame
+	{
+		bool menu = false;
+		std::string menuPage;
+		fs::path load;
+	};
+	std::optional<NextGame> g_next;
 
 	struct Options
 	{
@@ -146,6 +161,8 @@ namespace
 		bool profile = false; // sample the autoplay and print where the time goes
 		fs::path profileOut;  // also write folded stacks for flame graphs
 		bool menu = false;    // the main menu first, then the game chosen there is played
+		std::string installMod; // --install-mod: install this mods.ini id (and what it requires), or a mod's zip, then stop
+		fs::path installFrom;   // --from: ... from this zip instead of its download
 		std::string menuPage; // ... opened on that page ("load")
 		std::vector<std::wstring> kept; // the options a relaunch keeps: the install's, the mod's, Python's, the logs', the window's
 		bool view = false;    // the map in a window
@@ -179,8 +196,10 @@ namespace
 
 	// Where Beyond the Sword is installed, when nothing says: the folder the game's installer
 	// records (Firaxis' registry key, INSTALLDIR its Beyond the Sword folder), else a Steam
-	// library that has it. A Civ4 root holds Assets and "Beyond the Sword".
-	fs::path findCiv4()
+	// library that has it, else a GOG install or a folder of games. A Civ4 root holds Assets
+	// and "Beyond the Sword". Wine prefixes (inside .app bundles, drive_c) are never searched.
+	// hint: set when Steam lists the game as installed but its folder holds no game files.
+	fs::path findCiv4(std::string& hint)
 	{
 		const auto isRoot = [](const fs::path& p) {
 			std::error_code ec;
@@ -204,12 +223,37 @@ namespace
 					if (isRoot(candidate))
 						return candidate;
 			}
+		// GOG's installer records its folder under its game ID (1760534591, from GOG's offline
+		// installer: innoextract --gog-game-id); the game files are in Civ4 inside it.
+		for (const wchar_t* key : { L"SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1760534591", L"SOFTWARE\\GOG.com\\Games\\1760534591" })
+			if (const std::wstring dir = readValue(HKEY_LOCAL_MACHINE, key, L"path"); !dir.empty())
+				for (const fs::path& candidate : { fs::path(dir), fs::path(dir) / "Civ4" })
+					if (isRoot(candidate))
+						return candidate;
 		// Steam: its own folder, then the libraries libraryfolders.vdf lists ("path" "D:\\SteamLibrary").
-		std::vector<fs::path> libraries;
+		std::vector<fs::path> steams, libraries;
 		if (const std::wstring steam = readValue(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath"); !steam.empty())
+			steams.push_back(fs::path(steam));
+		const char* homeEnv = std::getenv("HOME");
+		const fs::path home = homeEnv ? fs::path(homeEnv) : fs::path();
+#ifndef _WIN32
+		if (!home.empty())
 		{
-			libraries.push_back(fs::path(steam));
-			std::ifstream vdf(fs::path(steam) / "steamapps" / "libraryfolders.vdf");
+#ifdef __APPLE__
+			steams.push_back(home / "Library" / "Application Support" / "Steam");
+#else
+			// (Steam for Linux: its own link, the default folder, Flatpak, Snap)
+			steams.push_back(home / ".steam" / "steam");
+			steams.push_back(home / ".local" / "share" / "Steam");
+			steams.push_back(home / ".var" / "app" / "com.valvesoftware.Steam" / ".local" / "share" / "Steam");
+			steams.push_back(home / "snap" / "steam" / "common" / ".local" / "share" / "Steam");
+#endif
+		}
+#endif
+		for (const fs::path& steam : steams)
+		{
+			libraries.push_back(steam);
+			std::ifstream vdf(steam / "steamapps" / "libraryfolders.vdf");
 			for (std::string line; std::getline(vdf, line);)
 				if (const size_t key = line.find("\"path\""); key != std::string::npos)
 				{
@@ -229,6 +273,42 @@ namespace
 		for (const fs::path& library : libraries)
 			if (const fs::path p = library / "steamapps" / "common" / "Sid Meier's Civilization IV Beyond the Sword"; isRoot(p))
 				return p;
+		// Steam for macOS and Linux has no files for the game (app 8800): it marks it installed and
+		// leaves its folder empty (seen 2026-12-13 in Steam for Mac's content_log: "0 mounted depots").
+		std::error_code ec;
+		for (const fs::path& library : libraries)
+			if (fs::exists(library / "steamapps" / "appmanifest_8800.acf", ec))
+			{
+				hint = "Steam lists Beyond the Sword as installed in " + (library / "steamapps" / "common").string()
+					+ ", but no game files are there: Steam has the game for Windows only. Download its Windows files there with steamcmd (+@sSteamCmdForcePlatformType windows +force_install_dir <that folder>/\"Sid Meier's Civilization IV Beyond the Sword\" +login <account> +app_update 8800 validate), or unpack GOG's offline installer with innoextract into ~/Games";
+				break;
+			}
+		// A GOG install or a folder of games: each folder in these, and in it Civ4 (GOG's own
+		// layout) or game/Civ4 (GOG's offline installer unpacked by innoextract, seen 2026-12-13).
+		std::vector<fs::path> bases;
+#ifdef _WIN32
+		bases.push_back("C:\\GOG Games");
+#endif
+		if (!home.empty())
+			for (const char* name : { "Games", "GOG Games", "Applications" })
+				bases.push_back(home / name);
+#ifdef __APPLE__
+		bases.push_back("/Applications");
+#endif
+		for (const fs::path& base : bases)
+		{
+			if (!fs::is_directory(base, ec))
+				continue;
+			for (fs::directory_iterator it(base, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec))
+			{
+				const fs::path folder = it->path();
+				if (folder.extension() == ".app" || !it->is_directory(ec))
+					continue;
+				for (const fs::path& candidate : { folder, folder / "Civ4", folder / "game" / "Civ4" })
+					if (isRoot(candidate))
+						return candidate;
+			}
+		}
 		return {};
 	}
 
@@ -320,6 +400,10 @@ namespace
 				o.view = true;
 			else if (a == L"--menu")
 				o.menu = true;
+			else if (a == L"--install-mod")
+				o.installMod = next().string();
+			else if (a == L"--from")
+				o.installFrom = next();
 			else if (a == L"--play")
 				o.view = o.play = true;
 			else if (a == L"--own-interface")
@@ -363,6 +447,7 @@ namespace
 		}
 		if (argc <= 1)
 			o.menu = true; // (started as a game is: its menu)
+		std::string hint;
 #ifndef _WIN32
 		if (o.mod)
 		{
@@ -372,9 +457,9 @@ namespace
 		}
 #endif
 		if (o.civ4Root.empty())
-			o.civ4Root = findCiv4();
-		if (o.civ4Root.empty())
-			throw std::runtime_error("Beyond the Sword not found: pass --civ4 <folder with Assets, Warlords, Beyond the Sword> or set OC4_CIV4_DIR");
+			o.civ4Root = findCiv4(hint);
+		if (o.civ4Root.empty() && o.installMod.empty())
+			throw std::runtime_error("Beyond the Sword not found: pass --civ4 <folder with Assets, Warlords, Beyond the Sword> or set OC4_CIV4_DIR" + (hint.empty() ? std::string() : ". " + hint));
 		// The engine works in the Beyond the Sword folder: resolve command line paths first.
 		for (fs::path* p : { &o.civ4Root, &o.pythonHome, &o.logDir, &o.probeSave, &o.load, &o.save, &o.exec, &o.execFirst, &o.profileOut, &o.screenshot })
 			if (!p->empty())
@@ -412,6 +497,8 @@ namespace
 		case 't': return render::key::Tab;
 		case 'b': return render::key::Back;
 		case 'x': return render::key::Escape; // (into the window: what holds the right button sees it first)
+		case 'h': return render::key::Home;
+		case 'i': return render::key::Insert;
 		default: return 0;
 		}
 	}
@@ -447,6 +534,7 @@ namespace
 		case render::key::Insert: return FInputDevice::KB_INSERT;
 		case render::key::Delete: return FInputDevice::KB_DELETE;
 		case render::key::End: return FInputDevice::KB_END;
+		case render::key::Home: return FInputDevice::KB_HOME; // (Next City; Fn+Left on a Mac)
 		case render::key::Prior: return FInputDevice::KB_PGUP;
 		case render::key::Next: return FInputDevice::KB_PGDN;
 		case render::key::Up: return FInputDevice::KB_UP;
@@ -576,7 +664,9 @@ namespace
 	// the game's actions (CvActionInfo: missions, commands, builds, promotions, controls) from
 	// their buttons and hotkeys through CvGame::handleAction, a plot for the interface mode one
 	// asks for; the AI plays its turns in between.
-	void runPlay(const Options& opt, render::MapWindow& window, host::MapCapture& capture, host::GameSession& session, host::Utility& utility)
+	// (keys: --keys, those still to come; what this game leaves of them goes on to the menu)
+	void runPlay(const Options& opt, render::MapWindow& window, host::MapCapture& capture, host::GameSession& session, host::Utility& utility,
+		std::string& keys)
 	{
 		using Clock = std::chrono::steady_clock;
 		host::Interface& ui = utility.gameInterface();
@@ -793,7 +883,7 @@ namespace
 		// Ctrl, Alt, Shift with the next key, "(x,y)" a right click on that plot, "[x,y]" a left
 		// click, "#n" the n-th button of the popup up, 'text' for its next edit box, "{Name}" a
 		// click on the screens' widget so named, "{Name/part}" on its part): a scripted game.
-		std::string script = opt.viewKeys;
+		std::string& script = keys;
 		int waited = 0;
 		std::pair<int, int> cityScreen{ -1, -1 }; // the city whose screen is up
 		long long cityFrames = 0; // frames when the city screen last opened or closed
@@ -813,7 +903,7 @@ namespace
 		uint64_t globeShown = 0;      // ... and the globe's state it shows (engine.globeVersion)
 		int globeTurn = -1;
 		std::vector<render::MapWindow::PlotMarks::Mark> globeMarks;
-		uint64_t greatWallShown = 0; // the Great Wall the capture has (its cities)
+		uint64_t greatWallShown = 0; // the Great Wall the capture has (engine.greatWallVersion)
 		int shownCursor = -2; // the game's cursor the window has
 		window.setActionHelp([&](int i) { return i >= 0 && size_t(i) < actionIds.size() ? capture.widgetHelp(WIDGET_ACTION, actionIds[size_t(i)], -1) : std::string(); });
 		const auto held = render::keyHeld;
@@ -996,7 +1086,7 @@ namespace
 		// A game played by hand is saved as the original saves it, or openciv4's own way
 		// (AutoSaves.h, the options' OpenCiv4 tab); a scripted game is not.
 		if (opt.viewSeconds <= 0)
-			utility.engine().onAutoSave = [&session, &game, &engine = utility.engine()](bool initial) {
+			utility.engine().onAutoSave = [&session, &game, &ui, &engine = utility.engine()](bool initial) {
 				const host::AutoSaveSettings how = engine.autoSave.get();
 				const int turn = game.getGameTurn();
 				if (!host::autoSaveDue(how, turn, initial))
@@ -1012,19 +1102,19 @@ namespace
 					fs::create_directories(folder);
 					session.saveGame(path);
 					std::printf("  autosaved turn %d: %s\n", turn, utf8Path(path).c_str());
+					// (seen in Wine: "Autosaving..." among the event messages at the top whenever an
+					// autosave is written, the first one included; TXT_KEY_AUTOSAVING)
+					ui.addMessage(game.getActivePlayer(), true, -1, gDLL->getText("TXT_KEY_AUTOSAVING"), nullptr, MESSAGE_TYPE_DISPLAY_ONLY,
+						nullptr, NO_COLOR, -1, -1, false, false);
 				};
 				try
 				{
 					if (how.openciv4)
 					{
 						// (Documents\My Games\openciv4\Saves\auto; the active civilization and the
-						// game's map seed in the name, one save in 25 turns kept for good)
+						// game's map in the name, AutoSaveStem.h; one save in 25 turns kept for good)
 						const fs::path folder = documents / L"My Games" / L"openciv4" / L"Saves" / L"auto";
-						std::wstring civ;
-						if (const PlayerTypes active = game.getActivePlayer(); active != NO_PLAYER)
-							for (const wchar_t c : std::wstring(GC.getInitCore().getCivShortDesc(active).GetCString()))
-								civ += std::iswalnum(c) ? c : L'_';
-						const std::wstring stem = std::format(L"AutoSave_{}_{:08X}", civ, GC.getInitCore().getMapRandSeed());
+						const std::wstring stem = host::autoSaveStem(game);
 						const fs::path path = folder / host::openciv4AutoSaveName(stem, how, turn);
 						save(folder, path);
 						if (host::openciv4KeepsForGood(how, turn))
@@ -1091,12 +1181,12 @@ namespace
 		utility.session.quickSave = [&] { saved(quick); };
 		utility.session.quickLoad = [&] {
 			if (std::error_code ec; fs::exists(quick, ec))
-				g_relaunch = std::vector<std::wstring>{ L"--play", L"--load", quick.wstring() }, leave = true;
+				g_next = NextGame{ .load = quick }, leave = true;
 		};
-		utility.session.load = [&] { g_relaunch = std::vector<std::wstring>{ L"--menu", L"--menu-page", L"load" }, leave = true; };
+		utility.session.load = [&] { g_next = NextGame{ .menu = true, .menuPage = "load" }, leave = true; };
 		utility.session.quit = [&] { leave = true; };
 		ui.onExitToMainMenu = [&](const std::string& load) {
-			g_relaunch = load.empty() ? std::vector<std::wstring>{ L"--menu" } : std::vector<std::wstring>{ L"--play", L"--load", fs::path(load).wstring() };
+			g_next = load.empty() ? NextGame{ .menu = true } : NextGame{ .load = fs::path(load) };
 			leave = true;
 		};
 		struct ForgetSession
@@ -1473,23 +1563,28 @@ namespace
 				{
 					// '>' ends the turn whatever is left (Shift+Enter), '~' is Esc, '.' waits; '^', '@'
 					// and '+' before a key hold Ctrl, Alt and Shift.
+					// ('&' holds Cmd: the option Mac keys makes it Ctrl or another key, KeyMap.h's macKey)
 					size_t n = 0;
-					bool shift = false, ctrl = false, alt = false;
-					for (; n < script.size() && (script[n] == '^' || script[n] == '@' || script[n] == '+'); ++n)
-						(script[n] == '^' ? ctrl : script[n] == '@' ? alt : shift) = true;
+					bool shift = false, ctrl = false, alt = false, cmd = false;
+					for (; n < script.size() && (script[n] == '^' || script[n] == '@' || script[n] == '+' || script[n] == '&'); ++n)
+						(script[n] == '^' ? ctrl : script[n] == '@' ? alt : script[n] == '&' ? cmd : shift) = true;
+					const auto typed = [&](unsigned k) {
+						if (const auto m = render::macKey({ k, shift, ctrl, alt }, cmd, utility.macKeys()))
+							press({ m->key, m->shift, m->ctrl, m->alt });
+					};
 					const char c = n < script.size() ? script[n] : '.';
 					if (c == '>')
 						press({ render::key::Return, true, false, false });
 					else if (c == '~')
 						press({ render::key::Escape, false, false, false });
 					else if (std::isalnum(static_cast<unsigned char>(c)) || c == ' ')
-						press({ unsigned(std::toupper(static_cast<unsigned char>(c))), shift, ctrl, alt });
+						typed(unsigned(std::toupper(static_cast<unsigned char>(c))));
 					else if (c == '%' && n + 1 < script.size())
 					{
 						// ("^%l": an arrow, Return or Tab with Ctrl held, as the game's hotkeys have them:
 						// Ctrl+Left turns the camera)
 						if (const unsigned k = scriptedKey(script[n + 1]))
-							press({ k, shift, ctrl, alt });
+							typed(k);
 						++n;
 					}
 					script.erase(0, std::min(n + 1, script.size()));
@@ -2013,13 +2108,26 @@ namespace
 			const auto now = Clock::now();
 				if (changed || now - captured > std::chrono::milliseconds(200))
 				{
+				// (the Great Wall asked for since, along the borders as they are now; a save without
+				// it: laid for the city with the wonder)
+				engine.layGreatWalls([] { return host::greatWallCities(); });
 				if (const uint64_t v = engine.greatWallVersion; v != greatWallShown)
 				{
 					greatWallShown = v;
-					std::vector<std::pair<int, int>> walls;
-					for (const auto& c : host::greatWallCities())
-						walls.push_back(host::windowPlot(c));
-					capture.setGreatWallCities(std::move(walls));
+					std::vector<render::MapSnapshot::WallChain> chains;
+					for (const host::GreatWall& w : engine.greatWalls())
+					{
+						// (in the window's plots: a viewport moves them all alike)
+						const auto [wx, wy] = host::windowPlot({ w.cityX, w.cityY });
+						for (const host::GreatWallChain& c : w.chains)
+						{
+							auto& out = chains.emplace_back();
+							out.closed = c.closed;
+							for (const auto& p : c.corners)
+								out.corners.push_back({ p[0] + wx - w.cityX, p[1] + wy - w.cityY });
+						}
+					}
+					capture.setGreatWall(std::move(chains));
 				}
 				// (in the WorldBuilder no unit shows as selected, as the original's)
 				window.setMap(capture.capture(ui.worldBuilder() ? nullptr : &ui));
@@ -2128,6 +2236,81 @@ namespace
 		return exe;
 	}
 
+	// Where the mods the menu installs go: openciv4's own folder, never the game's Mods.
+	fs::path installedModsFolder() { return documentsFolder() / L"My Games" / L"openciv4" / L"Mods"; }
+
+	// The mods the menu can install: mods.ini beside the program, or in a macOS app's Resources (a
+	// release build's, with the checksums of its BULL cores), else the list built into it
+	// (apps/oc4core/mods.ini).
+	std::vector<mods::ModEntry> modList()
+	{
+		std::string text(reinterpret_cast<const char*>(kOc4ModsIni));
+		for (const fs::path& file : { exeFolder() / "mods.ini", exeFolder().parent_path() / "Resources" / "mods.ini" })
+			if (std::ifstream in(file, std::ios::binary); in)
+			{
+				text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+				break;
+			}
+		try
+		{
+			return mods::parseManifest(text);
+		}
+		catch (const std::exception& e)
+		{
+			std::printf("  %s\n", e.what());
+			return {};
+		}
+	}
+
+	// The game core of this system that a mod brings in its Assets folder.
+	std::string modCoreFile()
+	{
+#if defined(_WIN32)
+		return std::string(OC4_GAME_CORE_NAME_STR) + ".dll";
+#elif defined(__APPLE__)
+		return std::string("lib") + OC4_GAME_CORE_NAME_STR + ".dylib";
+#else
+		return std::string("lib") + OC4_GAME_CORE_NAME_STR + ".so";
+#endif
+	}
+
+	// The menu's list of what it can install: "section<TAB>label<TAB>installed|ready|zip<TAB>from"
+	// (zip: no download in this build's list, its zip can be installed; from: the download's site).
+	std::vector<std::string> installableMods()
+	{
+		std::vector<std::string> out;
+		const fs::path root = installedModsFolder();
+		for (const mods::ModEntry& e : mods::forThisPlatform(modList()))
+		{
+			const mods::InstallState is = mods::installState(e, modList(), root);
+			const char* state = is == mods::InstallState::Current ? "installed" : is == mods::InstallState::Old ? "old" : e.unpack == "zip" && e.sha256.empty() ? "zip" : "ready";
+			// (where it comes from: the download's site, or the mods it is made of)
+			std::string from;
+			if (e.unpack == "combine")
+				for (const std::string& id : e.parts)
+				{
+					const auto all = mods::forThisPlatform(modList());
+					const auto p = std::find_if(all.begin(), all.end(), [&](const mods::ModEntry& m) { return m.id == id; });
+					from += (from.empty() ? "" : " + ") + (p == all.end() || p->name.empty() ? id : p->name);
+				}
+			else if (e.url.starts_with("https://"))
+			{
+				from = e.url.substr(8, e.url.find('/', 8) - 8);
+				if (from.starts_with("www."))
+					from.erase(0, 4);
+			}
+			out.push_back(e.section + '\t' + (e.name.empty() ? e.section : e.name + " " + e.version) + '\t' + state + '\t' + from);
+		}
+		return out;
+	}
+
+	struct KnownMod;
+	void rememberMod(const KnownMod& mod);
+
+	// Installs a mods.ini entry (by section, or by id for this platform) and remembers its folder
+	// as a mod played by this program, so that the menu's Load a Mod lists it.
+	mods::InstallResult installMod(const std::string& sectionOrId, const fs::path& zip = {});
+
 	// A mod played from the menu here before: its name as saves have it ("Mods\Name\"; empty: the
 	// game without one), its --mod and the program that ran it (each has the game core of its mods).
 	struct KnownMod
@@ -2171,12 +2354,50 @@ namespace
 			out << m.folder << '\t' << utf8Path(m.mod) << '\t' << utf8Path(m.exe) << '\n';
 	}
 
-	std::optional<KnownMod> findMod(const std::string& folder)
+	mods::InstallResult installMod(const std::string& sectionOrId, const fs::path& zip)
 	{
+		const std::vector<mods::ModEntry> all = modList(), here = mods::forThisPlatform(all);
+		const auto it = std::find_if(here.begin(), here.end(), [&](const mods::ModEntry& e) { return e.section == sectionOrId || e.id == sectionOrId; });
+		if (it == here.end())
+			return { false, "no mod " + sectionOrId + " in the mod list for " + mods::thisPlatform(), {} };
+		return mods::install(*it, all, installedModsFolder(), mods::curlFetch, zip);
+	}
+
+	// A mod's zip the player picked (or gave --install-mod): unpacked into openciv4's Mods folder.
+	mods::InstallResult installModZip(const fs::path& zip) { return mods::installZip(zip, modList(), installedModsFolder()); }
+
+	// Every mod the menu can start: the folders in openciv4's Mods folder, then those in the game's
+	// Mods folder (by their full path: the save names them "Mods\Name\" all the same; the first of
+	// one name wins), then the others played here before. A mod folder dropped in is there at once.
+	std::vector<KnownMod> availableMods(const fs::path& btsDir)
+	{
+		std::vector<KnownMod> out;
+		const auto add = [&](const KnownMod& m) {
+			if (std::none_of(out.begin(), out.end(), [&](const KnownMod& o) { return _stricmp(o.folder.c_str(), m.folder.c_str()) == 0; }))
+				out.push_back(m);
+		};
+		for (const fs::path& root : { installedModsFolder(), btsDir / "Mods" })
+			for (const fs::path& f : mods::modFolders(root))
+				add({ "Mods\\" + utf8Path(f.filename()) + "\\", fs::absolute(f), thisProgram() });
 		for (const KnownMod& m : readKnownMods())
-			if (_stricmp(m.folder.c_str(), folder.c_str()) == 0)
-				return m;
-		return std::nullopt;
+			add(m);
+		return out;
+	}
+
+	// The menu's lines for them: "folder<TAB>note" (note: "g" for one in the game's own Mods folder,
+	// "32" for a mod with only the original's 32-bit game core, which plays on the game's own core here).
+	std::vector<std::string> modLines(const fs::path& btsDir, const std::string& except)
+	{
+		std::vector<std::string> out;
+		for (const KnownMod& m : availableMods(btsDir))
+			if (m.folder != except)
+			{
+				const fs::path dir = m.mod.empty() ? fs::path() : m.mod.is_absolute() ? m.mod : btsDir / m.mod;
+				std::error_code ec;
+				const bool games = !dir.empty() && fs::equivalent(dir.parent_path(), btsDir / "Mods", ec);
+				out.push_back(m.folder + '\t' + (games ? "g" : "") + (!dir.empty() && mods::needs64BitCore(dir, modCoreFile()) ? "32" : ""));
+			}
+		return out;
 	}
 
 	void startAgain(const fs::path& startDir, const fs::path& program, const std::vector<std::wstring>& args)
@@ -2237,6 +2458,7 @@ namespace
 	std::optional<host::MenuChoice> runMenu(const Options& opt, render::MapWindow& window, host::Utility& utility, const std::string& title,
 		const std::vector<std::string>& mapScripts, const std::vector<std::string>& mods, std::string& keys, const std::string& message)
 	{
+		const std::vector<std::string> installable = installableMods();
 		using Clock = std::chrono::steady_clock;
 		window.setPlaying(true); // (the keys are the menu's)
 		host::Screens screens(utility);
@@ -2263,7 +2485,7 @@ namespace
 			utility.forceAutoEndTurn();
 		window.setAutoEndTurn(utility.autoEndTurn());
 		window.setUiScale(utility.uiScale());
-		if (!screens.startMenu(int(window.width()), int(window.height()), title, mapScripts, saveFolders, mods, message, opt.menuPage))
+		if (!screens.startMenu(int(window.width()), int(window.height()), title, mapScripts, saveFolders, mods, message, opt.menuPage, installable))
 			throw std::runtime_error("the main menu did not start");
 		// Its music (the mod's, if it has its own), unless sound is off.
 		host::Sounds& sounds = utility.sounds();
@@ -2355,7 +2577,7 @@ namespace
 	}
 
 	// The map in a window while the AI plays, or rendered into a file.
-	void runMapView(const Options& opt, const AssetResolver& assets, host::GameSession& session, host::Utility& utility, render::MapWindow* menuWindow = nullptr)
+	void runMapView(Options& opt, const AssetResolver& assets, host::GameSession& session, host::Utility& utility, render::MapWindow* menuWindow = nullptr)
 	{
 		using Clock = std::chrono::steady_clock;
 		const bool offscreen = !opt.screenshot.empty();
@@ -2388,7 +2610,7 @@ namespace
 		if (opt.play)
 		{
 			// (offscreen: --keys played for --view-seconds, then the last frame saved)
-			runPlay(opt, window, capture, session, utility);
+			runPlay(opt, window, capture, session, utility, opt.viewKeys);
 			if (offscreen)
 			{
 				window.saveScreenshot(opt.screenshot);
@@ -2475,8 +2697,27 @@ int wmain(int argc, wchar_t** argv)
 					o.kept.insert(o.kept.end(), { L"--mod", last->mod.wstring() });
 				}
 			}
+			// --mod <name>: the folder of that name in openciv4's Mods folder, else the game's.
+			if (o.mod && o.mod->is_relative() && !o.mod->has_parent_path() && !o.mod->empty())
+			{
+				std::error_code ec;
+				for (const fs::path& root : { installedModsFolder(), o.civ4Root / "Beyond the Sword" / "Mods" })
+					if (fs::is_directory(root / *o.mod / "Assets", ec))
+					{
+						o.mod = fs::absolute(root / *o.mod);
+						break;
+					}
+			}
 			return o;
 		}();
+		if (!opt.installMod.empty())
+		{
+			std::error_code ec;
+			const bool zip = opt.installFrom.empty() && lowerAscii(utf8Path(fs::path(opt.installMod).extension())) == ".zip" && fs::is_regular_file(opt.installMod, ec);
+			const auto r = zip ? installModZip(opt.installMod) : installMod(opt.installMod, opt.installFrom);
+			std::printf("%s%s\n", r.message.c_str(), r.ok ? (" in " + utf8Path(r.folder)).c_str() : "");
+			return r.ok ? 0 : 1;
+		}
 		const fs::path btsDir = opt.civ4Root / "Beyond the Sword", exePath = btsDir / "Civ4BeyondSword.exe";
 
 		// A mod is "Mods\Name" in the Beyond the Sword folder or, not installed, any folder by
@@ -2497,12 +2738,67 @@ int wmain(int argc, wchar_t** argv)
 			dllModFolder = installed ? modFolder : modDir->string() + '\\';
 			// (without it a mod's game core reads the game's own XML, not its mod's, and fails)
 			if (std::error_code ec; !fs::is_directory(*modDir / "Assets", ec))
-				throw std::runtime_error("the mod is not there: " + modDir->string() + " (no Assets folder); pass --mod <its folder>");
+				throw std::runtime_error("the mod is not there: " + modDir->string() + " (no Assets folder); pass --mod <its folder or its name>");
+			if (mods::needs64BitCore(*modDir, modCoreFile()))
+				std::printf("[oc4core] %s has only the original's 32-bit game core (Assets/CvGameCoreDLL.dll), no %s: it plays on the game's own core and may not work\n",
+					utf8Path(modDir->filename()).c_str(), modCoreFile().c_str());
 		}
+#ifndef _WIN32
+		// A mod's own game core, as on Windows in its Assets folder (lib<core>.dylib / .so): the
+		// engine is linked to the game core, so it starts again with the mod's Assets first in the
+		// library path. OC4_MOD_CORE says which mod's core this run has, and a run without one
+		// (another mod, or none) takes it out again.
+		{
+#ifdef __APPLE__
+			const char* pathVar = "DYLD_LIBRARY_PATH";
+			const std::string coreFile = std::string("lib") + OC4_GAME_CORE_NAME_STR + ".dylib";
+#else
+			const char* pathVar = "LD_LIBRARY_PATH";
+			const std::string coreFile = std::string("lib") + OC4_GAME_CORE_NAME_STR + ".so";
+#endif
+			std::error_code ec;
+			const std::string want = modDir && fs::is_regular_file(*modDir / "Assets" / coreFile, ec) ? fs::absolute(*modDir / "Assets").string() : "";
+			const char* hadEnv = std::getenv("OC4_MOD_CORE");
+			const std::string had = hadEnv ? hadEnv : "";
+			if (want != had)
+			{
+				const char* pathEnv = std::getenv(pathVar);
+				std::string path = pathEnv ? pathEnv : "";
+				if (!had.empty() && path.starts_with(had))
+					path.erase(0, std::min(path.size(), had.size() + 1)); // (and its ':')
+				if (!want.empty())
+					path = path.empty() ? want : want + ":" + path;
+				if (path.empty())
+					unsetenv(pathVar);
+				else
+					setenv(pathVar, path.c_str(), 1);
+				if (want.empty())
+					unsetenv("OC4_MOD_CORE");
+				else
+					setenv("OC4_MOD_CORE", want.c_str(), 1);
+				std::vector<std::string> args{ thisProgram().string() };
+				for (int i = 1; i < argc; ++i)
+					args.push_back(fs::path(argv[i]).string());
+				std::vector<char*> cargs;
+				for (std::string& a : args)
+					cargs.push_back(a.data());
+				cargs.push_back(nullptr);
+				std::printf("[oc4core] %s: starting again with %s\n", want.empty() ? "no mod core" : "the mod's game core", want.empty() ? "the game's core" : want.c_str());
+				execv(cargs[0], cargs.data());
+				std::fprintf(stderr, "[oc4core] cannot start again with the mod's game core: running the game's\n");
+			}
+		}
+#endif
 		// A save of another mod (or of none) played here before: the program of that mod loads it.
 		const auto otherMod = [&](const fs::path& save) -> std::optional<KnownMod> {
 			const std::string folder = host::SaveFile::read(save).modFolder;
-			return _stricmp(folder.c_str(), modFolder.c_str()) == 0 ? std::nullopt : findMod(folder);
+			if (_stricmp(folder.c_str(), modFolder.c_str()) == 0)
+				return std::nullopt;
+			// (as the menu lists them: openciv4's Mods folder first, then the game's, then those played here)
+			for (const KnownMod& m : availableMods(btsDir))
+				if (_stricmp(m.folder.c_str(), folder.c_str()) == 0)
+					return m;
+			return std::nullopt;
 		};
 		const auto loadElsewhere = [&](const fs::path& save, int hostPort, int humans) {
 			const auto mod = otherMod(save);
@@ -2530,6 +2826,8 @@ int wmain(int argc, wchar_t** argv)
 		host::PythonHost python(assets);
 		python.setExecutable(exePath);
 		host::Utility utility(assets, python, xml, opt.logDir);
+		// (replays beside the saves, in the original's folder: one Hall of Fame for both games)
+		utility.engine().replays = documentsFolder() / L"My Games" / L"Beyond the Sword" / L"Replays";
 		utility.setModFolder(dllModFolder);
 		// Before utility goes: the game core frees memory through its interface until it unloads.
 		const struct KeepGameCoreMemory
@@ -2642,217 +2940,284 @@ int wmain(int argc, wchar_t** argv)
 				session.initEngine();
 				return true;
 			});
-			// The menu first: what it chooses is played as with --play, in its window.
+			// The menu first: what it chooses is played as with --play, in its window. A game left
+			// for the main menu or another save goes on in the same window, as the original's.
 			Options played = opt;
 			std::optional<render::MapWindow> menuWindow;
-			if (opt.menu)
+			std::string message; // (a save that cannot be played here: the menu again, saying why)
+			for (bool first = true;; first = false)
 			{
-				giveFontLayout(menuWindow.emplace(assets, opt.viewWidth, opt.viewHeight, !opt.screenshot.empty()));
-				std::vector<std::string> maps;
-				std::set<std::string> seen;
-				for (const fs::path& dir : mapDirs)
+				if (played.menu)
 				{
-					std::error_code ec;
-					for (const auto& e : fs::directory_iterator(dir, ec))
-						if (e.is_regular_file() && lowerAscii(utf8Path(e.path().extension())) == ".py" && seen.insert(lowerAscii(utf8Path(e.path().stem()))).second)
-							maps.push_back(utf8Path(e.path().stem()));
-				}
-				const std::string title = modDir ? utf8Path(modDir->filename()) : "Civilization IV: Beyond the Sword";
-				rememberMod({ modFolder, opt.mod.value_or(fs::path()), thisProgram() });
-				const std::vector<KnownMod> mods = readKnownMods();
-				std::vector<std::string> otherMods;
-				for (const KnownMod& m : mods)
-					if (m.folder != modFolder)
-						otherMods.push_back(m.folder);
-				// (a save that cannot be played here: the menu again, saying why)
-				std::string message;
-				Options menuOpt = opt;
-				for (;;)
-				{
-					const auto choice = runMenu(menuOpt, *menuWindow, utility, title, maps, otherMods, played.viewKeys, message);
-					if (!choice || choice->kind == host::MenuChoice::Kind::Exit)
+					if (!menuWindow)
+						giveFontLayout(menuWindow.emplace(assets, opt.viewWidth, opt.viewHeight, !opt.screenshot.empty()));
+					std::vector<std::string> maps;
+					std::set<std::string> seen;
+					for (const fs::path& dir : mapDirs)
 					{
-						std::printf("\nmenu: %s\n", choice ? "exit" : "closed");
-						return 0;
+						std::error_code ec;
+						for (const auto& e : fs::directory_iterator(dir, ec))
+							if (e.is_regular_file() && lowerAscii(utf8Path(e.path().extension())) == ".py" && seen.insert(lowerAscii(utf8Path(e.path().stem()))).second)
+								maps.push_back(utf8Path(e.path().stem()));
 					}
-					played.view = played.play = true;
-					played.turns = 0;
-					// (multiplayer: hosting it on the usual port, or joining one)
-					played.hostPort = choice->host > 0 ? 2056 : 0;
-					played.humans = std::max(2, choice->host);
-					if (choice->kind == host::MenuChoice::Kind::Join)
+					const std::string title = modDir ? utf8Path(modDir->filename()) : "Civilization IV: Beyond the Sword";
+					rememberMod({ modFolder, opt.mod.value_or(fs::path()), thisProgram() });
+					std::vector<std::string> otherMods = modLines(btsDir, modFolder);
+					Options menuOpt = played;
+					for (;;)
 					{
-						played.join = choice->join;
-						break;
-					}
-					if (choice->kind == host::MenuChoice::Kind::NewGame)
-					{
-						// (what the command line chose and the menu does not: as chosen there)
-						const host::NewGameSettings asked = played.game;
-						played.game = choice->game;
-						if (played.game.players == 0)
-							played.game.players = asked.players;
-						if (played.game.options.empty())
-							played.game.options = asked.options;
-						if (played.game.victories.empty())
-							played.game.victories = asked.victories;
-						if (played.game.mapOptions.empty() && played.game.mapScript == asked.mapScript)
-							played.game.mapOptions = asked.mapOptions;
-						if (played.game.slots.empty())
-							played.game.slots = asked.slots;
-						if (played.game.advancedStartPoints < 0)
-							played.game.advancedStartPoints = asked.advancedStartPoints;
-						// (settings the game cannot start from: the menu again, saying why)
+						const auto choice = runMenu(menuOpt, *menuWindow, utility, title, maps, otherMods, played.viewKeys, message);
+						if (!choice || choice->kind == host::MenuChoice::Kind::Exit)
+						{
+							std::printf("\nmenu: %s\n", choice ? "exit" : "closed");
+							return 0;
+						}
+						played.view = played.play = true;
+						played.turns = 0;
+						// (multiplayer: hosting it on the usual port, or joining one)
+						played.hostPort = choice->host > 0 ? 2056 : 0;
+						played.humans = std::max(2, choice->host);
+						if (choice->kind == host::MenuChoice::Kind::Join)
+						{
+							played.join = choice->join;
+							break;
+						}
+						if (choice->kind == host::MenuChoice::Kind::NewGame)
+						{
+							// (what the command line chose and the menu does not: as chosen there)
+							const host::NewGameSettings asked = played.game;
+							played.game = choice->game;
+							if (played.game.players == 0)
+								played.game.players = asked.players;
+							if (played.game.options.empty())
+								played.game.options = asked.options;
+							if (played.game.victories.empty())
+								played.game.victories = asked.victories;
+							if (played.game.mapOptions.empty() && played.game.mapScript == asked.mapScript)
+								played.game.mapOptions = asked.mapOptions;
+							if (played.game.slots.empty())
+								played.game.slots = asked.slots;
+							if (played.game.advancedStartPoints < 0)
+								played.game.advancedStartPoints = asked.advancedStartPoints;
+							// (settings the game cannot start from: the menu again, saying why)
+							try
+							{
+								session.checkNewGame(played.game);
+								break;
+							}
+							catch (const std::exception& e)
+							{
+								message = e.what();
+								menuOpt.menuPage = choice->game.slots.empty() ? "new" : "custom";
+								std::printf("\nmenu: %s\n", message.c_str());
+								continue;
+							}
+						}
+						if (choice->kind == host::MenuChoice::Kind::Install || choice->kind == host::MenuChoice::Kind::InstallZip)
+						{
+							mods::InstallResult r;
+							if (choice->kind == host::MenuChoice::Kind::Install)
+								r = installMod(choice->install);
+							else if (const std::optional<fs::path> zip = menuWindow->pickFile("Mod archives", "zip"))
+								r = installModZip(*zip);
+							else
+								r.message = "";
+							message = r.message;
+							if (!message.empty())
+								std::printf("\nmenu: %s%s\n", message.c_str(), r.ok ? (" in " + utf8Path(r.folder)).c_str() : "");
+							otherMods = modLines(btsDir, modFolder);
+							menuOpt.menuPage = "install";
+							played.view = played.play = false;
+							continue;
+						}
+						if (choice->kind == host::MenuChoice::Kind::Mod)
+						{
+							for (const KnownMod& m : availableMods(btsDir))
+								if (m.folder == choice->mod)
+									startAgain(opt, m, { L"--menu" });
+							return 0;
+						}
 						try
 						{
-							session.checkNewGame(played.game);
+							if (loadElsewhere(choice->save, played.hostPort, played.humans))
+								return 0;
+							session.checkSave(choice->save);
+							played.load = choice->save;
 							break;
 						}
 						catch (const std::exception& e)
 						{
 							message = e.what();
-							menuOpt.menuPage = choice->game.slots.empty() ? "new" : "custom";
+							menuOpt.menuPage = "load";
 							std::printf("\nmenu: %s\n", message.c_str());
-							continue;
 						}
 					}
-					if (choice->kind == host::MenuChoice::Kind::Mod)
+				}
+				// Joining a multiplayer game: the host's save, loaded as any other.
+				host::Net::Welcome joined;
+				if (!played.join.empty())
+				{
+					std::printf("\nmultiplayer: joining %s\n", played.join.c_str());
+					host::Net::get().join(played.join);
+					joined = host::Net::get().awaitWelcome();
+					const fs::path file = multiplayerFolder() / L"joined.CivBeyondSwordSave";
+					std::ofstream(file, std::ios::binary).write(reinterpret_cast<const char*>(joined.save.data()), std::streamsize(joined.save.size()));
+					std::printf("  multiplayer: seat %d, %zu humans, the game %zu bytes\n", joined.seat, joined.humans.size(), joined.save.size());
+					played.load = file;
+				}
+				if (!played.load.empty())
+				{
+					std::printf("\nload: %s\n", utf8Path(played.load.filename()).c_str());
+					stage("load game", [&] {
+						session.loadGame(played.load);
+						return true;
+					});
+				}
+				else
+				{
+					std::printf("\nnew game: %s, %s, seed %u%s%s\n", played.game.mapScript.c_str(), played.game.worldSize.c_str(), played.game.seed,
+						played.game.leader.empty() ? "" : ", ", played.game.leader.c_str());
+					stage("start new game", [&] {
+						session.startNewGame(played.game);
+						return true;
+					});
+				}
+				if (!played.execFirst.empty())
+				{
+					if (opt.lookX >= 0) // (the camera's plot before the first frame: where it will look)
 					{
-						for (const KnownMod& m : mods)
-							if (m.folder == choice->mod)
-								startAgain(opt, m, { L"--menu" });
-						return 0;
+						utility.gameInterface().cameraPlotX = opt.lookX;
+						utility.gameInterface().cameraPlotY = opt.lookY;
 					}
+					const auto bytes = readWholeFile(played.execFirst);
+					python.run(std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
+				}
+				// Hosting a multiplayer game: a new one is saved and started again from its save (all
+				// the players then begin from the same file); a loaded one waits for the others, gives
+				// them their seats and the file, and the frames begin.
+				if (played.hostPort > 0 && played.load.empty())
+				{
+					const fs::path file = multiplayerFolder() / L"host-start.CivBeyondSwordSave";
+					session.saveGame(file);
+					g_relaunch = std::vector<std::wstring>{ L"--play", L"--host", std::to_wstring(played.hostPort), L"--humans",
+						std::to_wstring(played.humans), L"--load", file.wstring() };
+					played.view = false;
+				}
+				else if (played.hostPort > 0)
+				{
+					const PlayerTypes mine = GC.getGame().getActivePlayer();
+					std::vector<int> humans{ int(mine) };
+					for (int pass = 0; pass < 2; ++pass)
+						for (int p = 0; p < GC.getMAX_CIV_PLAYERS() && int(humans.size()) < played.humans; ++p)
+						{
+							const CvPlayerAI& pl = CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(p));
+							if (pl.isAlive() && !pl.isBarbarian() && std::ranges::find(humans, p) == humans.end() && (pass == 1 || pl.isHuman()))
+								humans.push_back(p);
+						}
+					host::Net& net = host::Net::get();
+					net.listen(static_cast<uint16_t>(played.hostPort));
+					std::printf("\nmultiplayer: hosting on port %d for %zu humans (seats", played.hostPort, humans.size());
+					for (const int h : humans)
+						std::printf(" %d", h);
+					std::printf(")\n");
+					std::fflush(stdout);
+					// (the window up and live meanwhile, saying who has come; closing it gives up)
+					if (!menuWindow && played.view)
+						giveFontLayout(menuWindow.emplace(assets, opt.viewWidth, opt.viewHeight, !opt.screenshot.empty()));
+					net.acceptPlayers(int(humans.size()) - 1, [&](int joined) {
+						if (!menuWindow)
+							return true;
+						menuWindow->setStatus(std::format("multiplayer: waiting for the others on port {} ({} of {} here)", played.hostPort,
+							joined + 1, humans.size()));
+						menuWindow->frame(0.1f);
+						return menuWindow->pump();
+					});
+					net.welcome(std::vector<int>(humans.begin() + 1, humans.end()), humans, readWholeFile(played.load));
+					session.setupMultiplayer(humans, int(mine));
+					net.start();
+				}
+				else if (!played.join.empty())
+				{
+					session.setupMultiplayer(joined.humans, joined.seat);
+					host::Net::get().start();
+				}
+				// (in a window the AI plays them while the map shows)
+				if (first && opt.turns > 0 && (!opt.view || !opt.screenshot.empty()))
+				{
+					std::printf("\nAI autoplay, %d turns:\n", opt.turns);
+					host::SamplingProfiler profiler;
+					if (opt.profile)
+						profiler.start();
+					const auto tPlay = std::chrono::steady_clock::now();
+					session.autoPlay(opt.turns, [&](int turn) {
+						if (turn == opt.saveAt && !opt.save.empty())
+						{
+							session.saveGame(opt.save);
+							std::printf("  saved %s at turn %d\n", opt.save.filename().string().c_str(), turn);
+						}
+					});
+					std::printf("  %.2fs\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - tPlay).count());
+					if (opt.profile)
+					{
+						profiler.stop();
+						profiler.report(stdout, 40);
+						if (!opt.profileOut.empty())
+							profiler.writeFolded(opt.profileOut);
+					}
+				}
+				if (played.view)
+				{
+					// (the window stays for the games after this one)
+					if (!menuWindow)
+						giveFontLayout(menuWindow.emplace(assets, opt.viewWidth, opt.viewHeight, !opt.screenshot.empty()));
+					runMapView(played, assets, session, utility, &*menuWindow);
+				}
+				if (!g_next)
+					break;
+				const NextGame next = *std::exchange(g_next, std::nullopt);
+				// (a multiplayer game's connections are the program's: it starts again for the next)
+				if (played.hostPort > 0 || !played.join.empty())
+				{
+					g_relaunch = next.menu ? std::vector<std::wstring>{ L"--menu", L"--menu-page", fs::path(next.menuPage).wstring() }
+										   : std::vector<std::wstring>{ L"--play", L"--load", next.load.wstring() };
+					break;
+				}
+				// The game over, the next in this window: the main menu (on its load page) or a save.
+				std::printf("\nleaving the game for %s\n", next.menu ? "the main menu" : utf8Path(next.load.filename()).c_str());
+				host::Screens::endGame();
+				session.endGame();
+				utility.endGame();
+				menuWindow->clearMap();
+				std::string keys = std::move(played.viewKeys);
+				played = opt;
+				played.viewKeys = std::move(keys);
+				played.menu = next.menu;
+				played.menuPage = next.menuPage;
+				played.load = next.load;
+				played.view = played.play = true;
+				played.turns = 0;
+				played.lookX = played.lookY = -1;
+				played.execFirst.clear();
+				message.clear();
+				if (!played.load.empty())
+				{
+					// (another mod's save: that mod's program, as the original restarts into its mod)
+					if (loadElsewhere(played.load, 0, played.humans))
+						return 0;
 					try
 					{
-						if (loadElsewhere(choice->save, played.hostPort, played.humans))
-							return 0;
-						session.checkSave(choice->save);
-						played.load = choice->save;
-						break;
+						session.checkSave(played.load);
 					}
 					catch (const std::exception& e)
 					{
 						message = e.what();
-						menuOpt.menuPage = "load";
+						played.load.clear();
+						played.menu = true;
+						played.menuPage = "load";
 						std::printf("\nmenu: %s\n", message.c_str());
 					}
 				}
 			}
-			// Joining a multiplayer game: the host's save, loaded as any other.
-			host::Net::Welcome joined;
-			if (!played.join.empty())
-			{
-				std::printf("\nmultiplayer: joining %s\n", played.join.c_str());
-				host::Net::get().join(played.join);
-				joined = host::Net::get().awaitWelcome();
-				const fs::path file = multiplayerFolder() / L"joined.CivBeyondSwordSave";
-				std::ofstream(file, std::ios::binary).write(reinterpret_cast<const char*>(joined.save.data()), std::streamsize(joined.save.size()));
-				std::printf("  multiplayer: seat %d, %zu humans, the game %zu bytes\n", joined.seat, joined.humans.size(), joined.save.size());
-				played.load = file;
-			}
-			if (!played.load.empty())
-			{
-				std::printf("\nload: %s\n", utf8Path(played.load.filename()).c_str());
-				stage("load game", [&] {
-					session.loadGame(played.load);
-					return true;
-				});
-			}
-			else
-			{
-				std::printf("\nnew game: %s, %s, seed %u%s%s\n", played.game.mapScript.c_str(), played.game.worldSize.c_str(), played.game.seed,
-					played.game.leader.empty() ? "" : ", ", played.game.leader.c_str());
-				stage("start new game", [&] {
-					session.startNewGame(played.game);
-					return true;
-				});
-			}
-			if (!opt.execFirst.empty())
-			{
-				if (opt.lookX >= 0) // (the camera's plot before the first frame: where it will look)
-				{
-					utility.gameInterface().cameraPlotX = opt.lookX;
-					utility.gameInterface().cameraPlotY = opt.lookY;
-				}
-				const auto bytes = readWholeFile(opt.execFirst);
-				python.run(std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
-			}
-			// Hosting a multiplayer game: a new one is saved and started again from its save (all
-			// the players then begin from the same file); a loaded one waits for the others, gives
-			// them their seats and the file, and the frames begin.
-			if (played.hostPort > 0 && played.load.empty())
-			{
-				const fs::path file = multiplayerFolder() / L"host-start.CivBeyondSwordSave";
-				session.saveGame(file);
-				g_relaunch = std::vector<std::wstring>{ L"--play", L"--host", std::to_wstring(played.hostPort), L"--humans",
-					std::to_wstring(played.humans), L"--load", file.wstring() };
-				played.view = false;
-			}
-			else if (played.hostPort > 0)
-			{
-				const PlayerTypes mine = GC.getGame().getActivePlayer();
-				std::vector<int> humans{ int(mine) };
-				for (int pass = 0; pass < 2; ++pass)
-					for (int p = 0; p < GC.getMAX_CIV_PLAYERS() && int(humans.size()) < played.humans; ++p)
-					{
-						const CvPlayerAI& pl = CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(p));
-						if (pl.isAlive() && !pl.isBarbarian() && std::ranges::find(humans, p) == humans.end() && (pass == 1 || pl.isHuman()))
-							humans.push_back(p);
-					}
-				host::Net& net = host::Net::get();
-				net.listen(static_cast<uint16_t>(played.hostPort));
-				std::printf("\nmultiplayer: hosting on port %d for %zu humans (seats", played.hostPort, humans.size());
-				for (const int h : humans)
-					std::printf(" %d", h);
-				std::printf(")\n");
-				std::fflush(stdout);
-				// (the window up and live meanwhile, saying who has come; closing it gives up)
-				if (!menuWindow && played.view)
-					giveFontLayout(menuWindow.emplace(assets, opt.viewWidth, opt.viewHeight, !opt.screenshot.empty()));
-				net.acceptPlayers(int(humans.size()) - 1, [&](int joined) {
-					if (!menuWindow)
-						return true;
-					menuWindow->setStatus(std::format("multiplayer: waiting for the others on port {} ({} of {} here)", played.hostPort,
-						joined + 1, humans.size()));
-					menuWindow->frame(0.1f);
-					return menuWindow->pump();
-				});
-				net.welcome(std::vector<int>(humans.begin() + 1, humans.end()), humans, readWholeFile(played.load));
-				session.setupMultiplayer(humans, int(mine));
-				net.start();
-			}
-			else if (!played.join.empty())
-			{
-				session.setupMultiplayer(joined.humans, joined.seat);
-				host::Net::get().start();
-			}
-			// (in a window the AI plays them while the map shows)
-			if (opt.turns > 0 && (!opt.view || !opt.screenshot.empty()))
-			{
-				std::printf("\nAI autoplay, %d turns:\n", opt.turns);
-				host::SamplingProfiler profiler;
-				if (opt.profile)
-					profiler.start();
-				const auto tPlay = std::chrono::steady_clock::now();
-				session.autoPlay(opt.turns, [&](int turn) {
-					if (turn == opt.saveAt && !opt.save.empty())
-					{
-						session.saveGame(opt.save);
-						std::printf("  saved %s at turn %d\n", opt.save.filename().string().c_str(), turn);
-					}
-				});
-				std::printf("  %.2fs\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - tPlay).count());
-				if (opt.profile)
-				{
-					profiler.stop();
-					profiler.report(stdout, 40);
-					if (!opt.profileOut.empty())
-						profiler.writeFolded(opt.profileOut);
-				}
-			}
-			if (played.view)
-				runMapView(played, assets, session, utility, menuWindow ? &*menuWindow : nullptr);
 			if (!opt.save.empty() && opt.saveAt < 0)
 				stage("save game", [&] {
 					session.saveGame(opt.save);

@@ -274,6 +274,7 @@ add_executable(oc4core
 	apps/oc4core/GameCoreImports.cpp
 	apps/oc4core/GameFont.cpp
 	apps/oc4core/GameSession.cpp
+	apps/oc4core/GreatWall.cpp
 	apps/oc4core/Interface.cpp
 	apps/oc4core/MapCapture.cpp
 	apps/oc4core/Profiler.cpp
@@ -299,6 +300,12 @@ foreach(_py IN ITEMS oc4engine:kOc4EnginePy oc4screens:kOc4ScreensPy oc4menu:kOc
 	file(WRITE "${CMAKE_BINARY_DIR}/generated/${_py_name}_py.h.tmp" "static const unsigned char ${_py_symbol}[] = {${_py_hex}0x00};\n")
 	configure_file("${CMAKE_BINARY_DIR}/generated/${_py_name}_py.h.tmp" "${CMAKE_BINARY_DIR}/generated/${_py_name}_py.h" COPYONLY)
 endforeach()
+# ... and the list of mods the menu can install (a mods.ini beside the program replaces it).
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/apps/oc4core/mods.ini")
+file(READ "${PROJECT_SOURCE_DIR}/apps/oc4core/mods.ini" _ini_hex HEX)
+string(REGEX REPLACE "(..)" "0x\\1," _ini_hex "${_ini_hex}")
+file(WRITE "${CMAKE_BINARY_DIR}/generated/mods_ini.h.tmp" "static const unsigned char kOc4ModsIni[] = {${_ini_hex}0x00};\n")
+configure_file("${CMAKE_BINARY_DIR}/generated/mods_ini.h.tmp" "${CMAKE_BINARY_DIR}/generated/mods_ini.h" COPYONLY)
 target_include_directories(oc4core PRIVATE apps/oc4core "${CMAKE_BINARY_DIR}/generated")
 target_link_libraries(oc4core PRIVATE CvGameCoreDLL oc4_core oc4_render oc4_audio oc4_zlib)
 if(NOT WIN32 AND NOT APPLE)
@@ -319,7 +326,7 @@ if(APPLE)
 endif()
 # Includes the SDK headers, so it shares the game core's dialect (no UNICODE, lenient conformance).
 target_compile_definitions(oc4core PRIVATE OC4_GAMECORE_IMPORT _USRDLL _CRT_SECURE_NO_WARNINGS "OC4_DEFAULT_PYTHON_HOME=\"${OC4_PYTHON27_DIR}\""
-	"OC4_GAME_CORE_DLL=\"${OC4_GAME_CORE_NAME}.dll\"")
+	"OC4_GAME_CORE_DLL=\"${OC4_GAME_CORE_NAME}.dll\"" "OC4_GAME_CORE_NAME_STR=\"${OC4_GAME_CORE_NAME}\"")
 if(WIN32)
 	target_link_options(oc4core PRIVATE "/DELAYLOAD:${OC4_GAME_CORE_NAME}.dll")
 	target_link_libraries(oc4core PRIVATE delayimp)
@@ -336,7 +343,18 @@ if(WIN32)
 list(TRANSFORM OC4_FFMPEG_DLLS PREPEND "${OC4_FFMPEG_DIR}/bin/" OUTPUT_VARIABLE OC4_FFMPEG_DLL_FILES)
 add_custom_command(TARGET oc4core POST_BUILD
 	COMMAND ${CMAKE_COMMAND} -E copy_if_different "${OC4_PYTHON27_DIR}/python27.dll" ${OC4_FFMPEG_DLL_FILES} "$<TARGET_FILE_DIR:oc4core>")
+else()
+	# A mod's own game core built elsewhere (BULL-x64's releases) asks for @rpath/libpython2.7:
+	# the build's oc4core finds it in this Python's lib folder (a packaged app carries its own).
+	set_property(TARGET oc4core APPEND PROPERTY BUILD_RPATH "${OC4_PYTHON27_DIR}/lib")
 endif()
+# Installing mods from the list in apps/oc4core/mods.ini (download, SHA-256, unzip): src/mods.
+add_library(oc4_mods STATIC src/mods/ModInstaller.cpp src/mods/Sha256.cpp src/mods/Zip.cpp)
+target_include_directories(oc4_mods PUBLIC src)
+target_link_libraries(oc4_mods PRIVATE oc4_zlib)
+set_target_properties(oc4_mods PROPERTIES CXX_STANDARD 20 CXX_SCAN_FOR_MODULES OFF)
+target_link_libraries(oc4core PRIVATE oc4_mods)
+
 # ---------------------------------------------------------------- tests
 enable_testing()
 add_executable(asset_paths_test tests/asset_paths_test.cpp)
@@ -379,6 +397,12 @@ target_include_directories(wasd_pan_test PRIVATE src)
 target_link_libraries(wasd_pan_test PRIVATE oc4_options)
 add_test(NAME wasd_pan COMMAND wasd_pan_test)
 set_target_properties(wasd_pan_test PROPERTIES FOLDER "tests")
+
+add_executable(key_map_test tests/key_map_test.cpp)
+target_include_directories(key_map_test PRIVATE src)
+target_link_libraries(key_map_test PRIVATE oc4_options)
+add_test(NAME key_map COMMAND key_map_test)
+set_target_properties(key_map_test PROPERTIES FOLDER "tests")
 
 add_executable(edge_scroll_test tests/edge_scroll_test.cpp)
 target_include_directories(edge_scroll_test PRIVATE src)
@@ -426,6 +450,12 @@ target_include_directories(asset_layers_test PRIVATE src)
 target_link_libraries(asset_layers_test PRIVATE oc4_options oc4_core)
 add_test(NAME asset_layers COMMAND asset_layers_test)
 set_target_properties(asset_layers_test PROPERTIES FOLDER "tests")
+
+add_executable(mods_test tests/mods_test.cpp)
+target_link_libraries(mods_test PRIVATE oc4_mods oc4_zlib)
+target_compile_definitions(mods_test PRIVATE "OC4_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
+set_target_properties(mods_test PROPERTIES CXX_STANDARD 20 CXX_SCAN_FOR_MODULES OFF FOLDER "tests")
+add_test(NAME mods COMMAND mods_test)
 
 add_executable(pad_map_test tests/pad_map_test.cpp)
 target_include_directories(pad_map_test PRIVATE src)

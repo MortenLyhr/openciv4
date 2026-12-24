@@ -61,7 +61,7 @@ namespace oc4::host
 	{
 		enum class Kind
 		{
-			NewGame, Load, Join, Mod, Exit
+			NewGame, Load, Join, Mod, Install, InstallZip, Exit
 		};
 		Kind kind = Kind::Exit;
 		NewGameSettings game;
@@ -69,6 +69,7 @@ namespace oc4::host
 		int host = 0;     // a multiplayer game hosted for this many humans (port 2056), 0 none
 		std::string join; // ... or the one at this address joined
 		std::string mod;  // ... or this mod played instead ("Mods\Name\" as saves have it; empty: none)
+		std::string install; // ... or the mods.ini section to install (Kind::Install)
 	};
 
 	class Screens
@@ -79,6 +80,8 @@ namespace oc4::host
 		// How wide a text is in the window (CyInterface.determineWidth answers with it).
 		static void setTextWidth(std::function<int(const std::string& markup, int font)> width);
 		// How high a text is when it wraps at a width, in a widget's font (FontTypes).
+		// The game is over: its screens close (the main interface too) and forget their widgets.
+		static void endGame();
 		static void setTextHeight(std::function<int(const std::string& markup, int width, int font)> height);
 		// How much lower than its place a panel of a style is drawn when it has no title.
 		static void setPanelLayout(std::function<std::array<float, 6>(const std::string& style)> layout);
@@ -93,7 +96,7 @@ namespace oc4::host
 		std::string menuSoundtrack();
 		bool startMenu(int width, int height, const std::string& title, const std::vector<std::string>& mapScripts,
 			const std::vector<std::pair<std::filesystem::path, std::string>>& saveFolders, const std::vector<std::string>& mods,
-			const std::string& message = {}, const std::string& page = {});
+			const std::string& message = {}, const std::string& page = {}, const std::vector<std::string>& installable = {});
 		std::optional<MenuChoice> takeMenuChoice();
 		void closeMenu();
 		// Every frame: the screens' update, their redraw when something is dirty, and what
