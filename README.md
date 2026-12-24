@@ -28,6 +28,11 @@ Download the zip of the latest [release](https://github.com/bssth/openciv4/relea
 anywhere and start `Play Beyond the Sword.bat`; `README.txt` inside says the rest. Windows 10
 or 11, 64-bit, with a Direct3D 12 graphics card.
 
+**In the browser** (experimental): [bssth.github.io/openciv4](https://bssth.github.io/openciv4/),
+in a recent Chrome or Edge on a computer. The page asks for the folder the game is installed in and
+copies what it needs of it (about 2 GB) into the browser's storage, once; nothing is sent anywhere. Saved games
+stay in the browser too: clearing the site's data removes them. No movies, mods or multiplayer there yet.
+
 **Mods.** `Play Mod.bat` takes a mod's folder (drop it onto the file). Mods that change only
 XML, Python and art run on the vanilla game core. A mod with a game core of its own runs when
 its `Assets` folder has the 64-bit build, `CvGameCoreDLL-x64.dll`, next to the 32-bit
@@ -174,6 +179,23 @@ Vulkan driver. For a software-only run, use `xvfb-run -a` with Mesa lavapipe sel
 through `VK_ICD_FILENAMES`. Install the Khronos validation layer to check Vulkan API usage
 alongside the pixel checks.
 
+## Building (WebAssembly)
+
+The game for the browser, drawing through WebGPU, with [Emscripten](https://emscripten.org) 6.0.13
+(its environment set: `source emsdk_env.sh`), CMake and Ninja. On Linux:
+
+```sh
+python3 tools/setup_linux.py --sources-only
+emcmake cmake -S . -B build/wasm -G Ninja -DCMAKE_BUILD_TYPE=Release -DOC4_LTO=OFF \
+  -DOC4_CPYTHON27_SOURCE_DIR=$PWD/external/Python-2.7.18
+cmake --build build/wasm --target openciv4
+python3 tools/wasm/serve.py build/wasm/bin 8700
+```
+
+The page is then `http://localhost:8700/openciv4.html`. `.github/workflows/web.yml` builds it the
+same way and puts master's on GitHub Pages. After changing a shader run
+`python3 tools/shaders/gen_wgsl.py` (needs `glslang` and `naga`).
+
 ## Command line
 
 `<Civ4>` is the install folder with `Assets`, `Warlords` and `Beyond the Sword`; without
@@ -284,4 +306,5 @@ Civ4 SDK headers, and loads assets from the user's own installation.
 
 openciv4 is under the MIT License ([LICENSE](LICENSE)). The game core in `gamecore` is the
 Firaxis SDK's code under its own terms. The release packages carry Python 2.7 (PSF License),
-FFmpeg (LGPL) and the Visual C++ runtime, with their licenses.
+FFmpeg (LGPL) and the Visual C++ runtime, with their licenses. The browser version carries Python 2.7
+too; its licenses are in the site's `licenses/`.

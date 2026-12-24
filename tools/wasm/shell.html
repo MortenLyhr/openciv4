@@ -24,6 +24,14 @@
 <script>
 // The program's arguments: ?arg=--civ4&arg=/civ4 ... (each one its own arg).
 const start = document.getElementById('start'), status = document.getElementById('status'), bar = document.getElementById('bar');
+if (!crossOriginIsolated) {
+	stop(); // (the program cannot run without the headers: isolation.js adds them once the page is loaded again)
+	const worker = navigator.serviceWorker;
+	if (!worker || worker.controller)
+		start.textContent = 'This browser does not let the page use threads.';
+	else
+		worker.register('isolation.js').then(() => worker.ready).then(() => location.reload(), e => { start.textContent = e.message; });
+}
 var Module = {
 	canvas: document.getElementById('canvas'),
 	arguments: new URLSearchParams(location.search).getAll('arg'),
