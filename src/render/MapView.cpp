@@ -1724,12 +1724,12 @@ float4 PSWater(WaterOut i) : SV_Target
 			lm.water = std::move(w);
 		}
 
-		LoadedModel* model(const std::string& nif, const std::string& kfm, const ButtonArt::Icon* flag = nullptr, bool medallions = false)
+		LoadedModel* model(const std::string& nif, const std::string& kfm, const ButtonArt::Icon* flag = nullptr, bool medallions = false, bool draped = false)
 		{
 			if (nif.empty())
 				return nullptr;
 			const std::string key = makeAssetKey(nif);
-			auto& slot = models[key + '|' + makeAssetKey(kfm) + (flag ? '|' + std::to_string(flag->key) : "") + (medallions ? "|m" : "")];
+			auto& slot = models[key + '|' + makeAssetKey(kfm) + (flag ? '|' + std::to_string(flag->key) : "") + (medallions ? "|m" : "") + (draped ? "|d" : "")];
 			if (slot)
 				return slot->ok ? slot.get() : nullptr;
 			slot = std::make_unique<LoadedModel>();
@@ -1741,6 +1741,11 @@ float4 PSWater(WaterOut i) : SV_Target
 					throw std::runtime_error("not found");
 				const auto file = std::make_shared<nif::File>(nif::parseFile(assets.read(*loc)));
 				lm.model = scene::buildModel(*file);
+				// (laid on the terrain, which has a height every 1/16 plot, 11 units: a point about as
+				// often)
+				if (draped)
+					for (auto& item : lm.model.items)
+						scene::subdivide(item, S() / kSub, 4);
 				// (the engine's user properties: "ATTACH:<node>:<type>" lines, the effects on nodes)
 				for (const auto& block : file->blocks)
 					if (const auto* extra = dynamic_cast<const nif::NiStringExtraData*>(block.get()))
@@ -4076,7 +4081,7 @@ float4 PSWater(WaterOut i) : SV_Target
 						}
 					}
 					if (!art.shadow.empty())
-						if ((inst.shadow = model(art.shadow, {})))
+						if ((inst.shadow = model(art.shadow, {}, nullptr, false, true)))
 						{
 							inst.shadowNode = art.shadowNode.empty() ? -1 : lm->model.findNode(art.shadowNode);
 							inst.shadowScale = art.shadowScale;

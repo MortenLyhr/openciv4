@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <map>
 
 namespace oc4::scene
 {
@@ -763,5 +764,42 @@ namespace oc4::scene
 		if (!file.complete())
 			m.warnings.push_back(std::format("partial file: {}", *file.error));
 		return m;
+	}
+
+	void subdivide(DrawItem& item, float edge, int times)
+	{
+		for (; times > 0; --times)
+		{
+			float longest = 0;
+			for (size_t i = 0; i + 2 < item.indices.size(); i += 3)
+				for (int k = 0; k < 3; ++k)
+					longest = std::max(longest, length(item.vertices[item.indices[i + size_t(k)]].position - item.vertices[item.indices[i + size_t((k + 1) % 3)]].position));
+			if (longest <= edge)
+				return;
+			std::map<std::pair<uint32_t, uint32_t>, uint32_t> middles; // (one for both triangles at an edge)
+			const auto middle = [&](uint32_t a, uint32_t b) {
+				const auto [it, fresh] = middles.try_emplace(std::minmax(a, b), uint32_t(item.vertices.size()));
+				if (fresh)
+				{
+					Vertex v = item.vertices[a];
+					const Vertex& w = item.vertices[b];
+					v.position = (v.position + w.position) * 0.5f;
+					v.normal = normalize(v.normal + w.normal);
+					v.uv = { (v.uv.x + w.uv.x) * 0.5f, (v.uv.y + w.uv.y) * 0.5f };
+					item.vertices.push_back(v);
+				}
+				return it->second;
+			};
+			std::vector<uint32_t> indices;
+			indices.reserve(item.indices.size() * 4);
+			for (size_t i = 0; i + 2 < item.indices.size(); i += 3)
+			{
+				const uint32_t a = item.indices[i], b = item.indices[i + 1], c = item.indices[i + 2];
+				const uint32_t ab = middle(a, b), bc = middle(b, c), ca = middle(c, a);
+				for (const uint32_t n : { a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca })
+					indices.push_back(n);
+			}
+			item.indices = std::move(indices);
+		}
 	}
 }
