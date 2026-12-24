@@ -750,7 +750,10 @@ namespace oc4::host
 		if (bTurnOn)
 		{
 			m_showBeforeWorldBuilder = m_show;
-			m_show = INTERFACE_HIDE_ALL;
+			// (the original's, logged on Windows: in the WorldBuilder only the minimap stays, bare in its
+			// corner, and nothing is selected any more)
+			m_show = INTERFACE_MINIMAP_ONLY;
+			clearSelectionList();
 		}
 		else
 			m_show = m_showBeforeWorldBuilder;
@@ -789,6 +792,13 @@ namespace oc4::host
 		{
 			std::fprintf(stderr, "[oc4core] world builder: %s\n", e.what());
 		}
+	}
+
+	void Interface::toggleInterface(InterfaceVisibility eHidden)
+	{
+		// (in the WorldBuilder either key first brings the whole interface back, as the original's on Windows)
+		m_show = m_show == eHidden || m_show == INTERFACE_MINIMAP_ONLY ? INTERFACE_SHOW : eHidden;
+		m_dirty.set();
 	}
 
 	CvPlot* Interface::getMouseOverPlot() { return mouseX >= 0 ? GC.getMap().plot(mouseX, mouseY) : nullptr; }

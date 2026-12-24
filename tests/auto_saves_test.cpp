@@ -97,6 +97,13 @@ int main()
 	check(OwnAutoSaves(list, folder).beyond(1).empty(), "a damaged list deletes nothing");
 	fs::remove_all(folder);
 
+	// A script's own file name (CyGame.saveGame).
+	check(scriptSavePath("/a/Saves/single/Jul_x.CivBeyondSwordSave") == fs::path("/a/Saves/single/Jul_x.CivBeyondSwordSave"), "a plain name stays");
+#ifndef _WIN32
+	check(scriptSavePath("/J\xC3\xB6rg/Jo\xE3o") == fs::path("/J\xC3\xB6rg/Jo\xC3\xA3o"), "a Latin-1 name in a UTF-8 folder becomes UTF-8, the folder stays");
+	check(scriptSavePath("/a/b\xC3") == fs::path("/a/b\xC3\x83"), "a cut off letter is Latin-1");
+#endif
+
 	if (failures)
 	{
 		std::printf("auto_saves_test: %d failed\n", failures);
