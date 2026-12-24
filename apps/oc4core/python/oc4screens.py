@@ -825,10 +825,12 @@ class CyGInterfaceScreen(object):
 			parts = w.text.split()
 			_set(w, 'text', u'%d %s %s' % (_int(eAttitude, -1), parts[1], parts[2]))
 
-	def _model(self, szName, art, button, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, iOwner=-1):
+	def _model(self, szName, art, button, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, iOwner=-1, scene=''):
 		"""A model on its own (the host draws the art's NIF, in its KFM's idle, turned so):
 		text "xrot zrot scale animate owner|button" (the button where the model cannot be drawn;
-		owner: the player whose colour it wears, -1 none)."""
+		owner: the player whose colour it wears, -1 none). scene: "kind place", the landscape it
+		stands in (u b i r: a unit, building, improvement, resource; l s a c: on land, at sea, in the
+		air, on the coast): the Civilopedia's and the info screen's, not the main interface's portrait."""
 		nif = kfm = ''
 		try:
 			nif = _str(art.getNIF())
@@ -839,7 +841,14 @@ class CyGInterfaceScreen(object):
 			return self._graphic(szName, None, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, button)
 		w = self._image('model', szName, None, nif, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, 'abs')
 		w.tex2 = kfm
-		w.text = u'%g %g %g %d %d|%s' % (float(fXRot), float(fZRot), float(fScale), 1 if bAnimate else 0, _int(iOwner, -1), _str(button))
+		if self._s.main or self._s.name == 'MainInterface':
+			scene = '' # (the portrait by the minimap: on nothing, seen in Wine)
+		elif scene:
+			try:
+				scene = scene + ' ' + _str(art.getTag())
+			except Exception:
+				scene = ''
+		w.text = u'%g %g %g %d %d %s|%s' % (float(fXRot), float(fZRot), float(fScale), 1 if bAnimate else 0, _int(iOwner, -1), scene, _str(button))
 		return w
 
 	def _unitArt(self, iUnit, pUnit=None, iPlayer=-1):
@@ -873,7 +882,10 @@ class CyGInterfaceScreen(object):
 			owner = _cpe.CyGame().getActivePlayer()
 		except Exception:
 			pass
-		self._model(szName, self._unitArt(_int(iUnit), None, owner), button, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, owner)
+		domain = _int(_cpe.CyGlobalContext().getUnitInfo(_int(iUnit)).getDomainType())
+		place = {int(_cpe.DomainTypes.DOMAIN_SEA): 's', int(_cpe.DomainTypes.DOMAIN_AIR): 'a'}.get(domain, 'l')
+		self._model(szName, self._unitArt(_int(iUnit), None, owner), button, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, owner,
+			'u ' + place)
 
 	def addSpecificUnitGraphicGFC(self, szName, pUnit, iX, iY, iWidth, iHeight, eWidgetType=-1, iData1=-1, iData2=-1, fXRot=0, fZRot=0, fScale=1, bAnimate=True):
 		button, art = '', None
@@ -899,7 +911,8 @@ class CyGInterfaceScreen(object):
 			art = info.getArtInfo()
 		except Exception:
 			pass
-		self._model(szName, art, info.getButton(), iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate)
+		self._model(szName, art, info.getButton(), iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, -1,
+			info.isWater() and 'b c' or 'b l')
 
 	def addReligionMovieWidgetGFC(self, szName, szFile, iX, iY, iWidth, iHeight, eWidgetType=-1, iData1=-1, iData2=-1):
 		"""A religion's founding "movie": a NIF scene with its own camera, played."""
@@ -932,7 +945,8 @@ class CyGInterfaceScreen(object):
 			art = _cpe.CyArtFileMgr().getImprovementArtInfo(info.getArtDefineTag())
 		except Exception:
 			pass
-		self._model(szName, art, info.getButton(), iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate)
+		self._model(szName, art, info.getButton(), iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, -1,
+			info.isWater() and 'i s' or 'i l')
 
 	def addBonusGraphicGFC(self, szName, iBonus, iX, iY, iWidth, iHeight, eWidgetType=-1, iData1=-1, iData2=-1, fXRot=0, fZRot=0, fScale=1,
 			bAnimate=True):
@@ -944,7 +958,11 @@ class CyGInterfaceScreen(object):
 			art = info.getArtInfo()
 		except Exception:
 			pass
-		self._model(szName, art, info.getButton(), iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate)
+		# (one that can lie in any water is shown there: oil too, seen in Wine)
+		gc = _cpe.CyGlobalContext()
+		water = [t for t in range(gc.getNumTerrainInfos()) if info.isTerrain(t) and gc.getTerrainInfo(t).isWater()]
+		self._model(szName, art, info.getButton(), iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, fXRot, fZRot, fScale, bAnimate, -1,
+			water and 'r s' or 'r l')
 	def addFlagWidgetGFC(self, szName, iX, iY, iWidth, iHeight, iOwner, eWidgetType=-1, iData1=-1, iData2=-1):
 		"""A player's flag (the main interface's by the minimap): the host draws the flag model of
 		the player's era waving, in the player's colours with the civilization's emblem (text:

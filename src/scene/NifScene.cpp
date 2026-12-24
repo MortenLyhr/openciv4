@@ -126,6 +126,7 @@ namespace oc4::scene
 			bool contour = false; // under (or on) an object marked "ContourGeometry..."
 			bool contourUseZ = false; // ... "ContourGeometryUseZ"
 			const NiTextureEffect* envEffect = nullptr; // a node's environment map: on all under it
+			int envNode = -1;                           // ... and the effect's node
 
 			void apply(const File& f, const std::vector<Ref>& props, int node)
 			{
@@ -233,7 +234,7 @@ namespace oc4::scene
 					// (texture type 2: an environment map; coordinates 2: a sphere map)
 					for (const Ref e : node->effects)
 						if (const auto* effect = m_file.get<NiTextureEffect>(e); effect && effect->switchState && effect->textureType == 2 && effect->coordGenType == 2)
-							props.envEffect = effect;
+							props.envEffect = effect, props.envNode = m_nodeOf.contains(e) ? m_nodeOf.at(e) : -1;
 					for (const Ref child : node->children)
 						visit(child, props);
 				}
@@ -504,6 +505,16 @@ namespace oc4::scene
 							uvSet = decal.uvSet;
 					}
 				}
+				if (p.texturing && p.texturing->maps[kTexDark] && p.texturing->maps[kTexDark]->uvSet == uvSet)
+					if (const auto* src = m_file.get<NiSourceTexture>(p.texturing->maps[kTexDark]->source); src && named(*src))
+					{
+						m.darkTexture = src->fileName;
+						m.darkUv = toUv(*p.texturing->maps[kTexDark]);
+						m.darkClamp = static_cast<TexClamp>(std::min<uint32_t>(p.texturing->maps[kTexDark]->clampMode, 3));
+					}
+				if (p.texturing && m.shaderName.empty() && p.texturing->maps[kTexGlow])
+					if (const auto* src = m_file.get<NiSourceTexture>(p.texturing->maps[kTexGlow]->source); src && named(*src))
+						m.glowTexture = src->fileName;
 				// A node's environment map (NiTextureEffect) on a mesh without a shader: added to the
 				// lit, textured colour, through the mesh's gloss map where it has one.
 				if (p.envEffect && m.shaderName.empty())
@@ -511,6 +522,7 @@ namespace oc4::scene
 					{
 						m.envMap = e->fileName;
 						m.envSphere = true;
+						m.envNode = p.envNode;
 						if (p.texturing && p.texturing->maps[kTexGloss])
 							if (const auto* g = m_file.get<NiSourceTexture>(p.texturing->maps[kTexGloss]->source); g && named(*g))
 								m.glossMap = g->fileName;
@@ -544,10 +556,19 @@ namespace oc4::scene
 					m.vertexColorMode = 0;
 					m.lightingMode = 1;
 				}
+				// (a texture that replaces the colour, Gamebryo's APPLY_REPLACE: no light on it. In the
+				// files: the bananas, Banana.nif; seen in Wine, bright yellow)
+				if (p.texturing && p.texturing->applyMode == 0 && m.shaderName.empty())
+				{
+					m.emissive = { 1, 1, 1 };
+					m.ambient = m.diffuse = { 0, 0, 0 };
+					m.vertexColorMode = 0;
+					m.lightingMode = 1;
+				}
 				if (p.zbuffer)
 				{
 					m.zTest = p.zbuffer->testEnabled();
-					m.zWrite = p.zbuffer->writeEnabled();
+					m.zWrite = m.zWriteFile = p.zbuffer->writeEnabled();
 				}
 				// An additive layer (One, One: the rivers' rapids, glows) only adds light, in any
 				// order: its depth would hide what is drawn under it after it (a river's water, the
@@ -648,57 +669,59 @@ namespace oc4::scene
 				// An environment map's gloss map on a set of coordinates of its own: a vertex carries
 				// one set, so the gloss map's are kept as what they are of the base ones (a part of
 				// the same picture: an affine map; fitted, and left alone where it is none).
-				if (item.material.envSphere && !item.material.glossMap.empty() && uvs && props.texturing && props.texturing->maps[kTexGloss])
-				{
-					const TexDesc& gloss = *props.texturing->maps[kTexGloss];
-					if (gloss.uvSet != uvSet && gloss.uvSet < data->uvSets.size() && n >= 3)
+				const auto fitUv = [&](const TexDesc& map, const UvTransform* t, float (&rows)[2][3]) {
+					if (!uvs || map.uvSet == uvSet || map.uvSet >= data->uvSets.size() || n < 3)
+						return false;
+					const std::vector<Vec2>& to = data->uvSets[map.uvSet];
+					// (least squares: [u v 1] rows against each target coordinate)
+					double m[3][3] = {}, r[2][3] = {};
+					for (size_t i = 0; i < n; ++i)
 					{
-						const UvTransform own = toUv(gloss);
-						const std::vector<Vec2>& to = data->uvSets[gloss.uvSet];
-						// (least squares: [u v 1] rows against each target coordinate)
-						double m[3][3] = {}, r[2][3] = {};
-						for (size_t i = 0; i < n; ++i)
+						const double a[3] = { (*uvs)[i].x, (*uvs)[i].y, 1 };
+						const Vec2 q = t ? t->apply(to[i]) : to[i];
+						for (int j = 0; j < 3; ++j)
 						{
-							const double a[3] = { (*uvs)[i].x, (*uvs)[i].y, 1 };
-							const Vec2 t = own.apply(to[i]);
-							for (int j = 0; j < 3; ++j)
-							{
-								for (int k = 0; k < 3; ++k)
-									m[j][k] += a[j] * a[k];
-								r[0][j] += a[j] * t.x;
-								r[1][j] += a[j] * t.y;
-							}
-						}
-						const auto det3 = [](const double q[3][3]) {
-							return q[0][0] * (q[1][1] * q[2][2] - q[1][2] * q[2][1]) - q[0][1] * (q[1][0] * q[2][2] - q[1][2] * q[2][0]) + q[0][2] * (q[1][0] * q[2][1] - q[1][1] * q[2][0]);
-						};
-						if (const double d = det3(m); std::abs(d) > 1e-9)
-						{
-							float rows[2][3];
-							for (int c = 0; c < 2; ++c)
-								for (int j = 0; j < 3; ++j)
-								{
-									double q[3][3];
-									for (int y = 0; y < 3; ++y)
-										for (int x = 0; x < 3; ++x)
-											q[y][x] = x == j ? r[c][y] : m[y][x];
-									rows[c][j] = float(det3(q) / d);
-								}
-							float worst = 0;
-							for (size_t i = 0; i < n; ++i)
-							{
-								const Vec2 t = own.apply(to[i]);
-								worst = std::max({ worst, std::abs(rows[0][0] * (*uvs)[i].x + rows[0][1] * (*uvs)[i].y + rows[0][2] - t.x),
-									std::abs(rows[1][0] * (*uvs)[i].x + rows[1][1] * (*uvs)[i].y + rows[1][2] - t.y) });
-							}
-							if (worst < 0.01f)
-							{
-								item.material.glossUvOwn = true;
-								std::memcpy(item.material.glossUv, rows, sizeof(rows));
-							}
+							for (int k = 0; k < 3; ++k)
+								m[j][k] += a[j] * a[k];
+							r[0][j] += a[j] * q.x;
+							r[1][j] += a[j] * q.y;
 						}
 					}
+					const auto det3 = [](const double q[3][3]) {
+						return q[0][0] * (q[1][1] * q[2][2] - q[1][2] * q[2][1]) - q[0][1] * (q[1][0] * q[2][2] - q[1][2] * q[2][0]) + q[0][2] * (q[1][0] * q[2][1] - q[1][1] * q[2][0]);
+					};
+					const double d = det3(m);
+					if (std::abs(d) <= 1e-9)
+						return false;
+					for (int c = 0; c < 2; ++c)
+						for (int j = 0; j < 3; ++j)
+						{
+							double q[3][3];
+							for (int y = 0; y < 3; ++y)
+								for (int x = 0; x < 3; ++x)
+									q[y][x] = x == j ? r[c][y] : m[y][x];
+							rows[c][j] = float(det3(q) / d);
+						}
+					float worst = 0;
+					for (size_t i = 0; i < n; ++i)
+					{
+						const Vec2 q = t ? t->apply(to[i]) : to[i];
+						worst = std::max({ worst, std::abs(rows[0][0] * (*uvs)[i].x + rows[0][1] * (*uvs)[i].y + rows[0][2] - q.x),
+							std::abs(rows[1][0] * (*uvs)[i].x + rows[1][1] * (*uvs)[i].y + rows[1][2] - q.y) });
+					}
+					return worst < 0.01f;
+				};
+				if (item.material.envSphere && !item.material.glossMap.empty() && props.texturing && props.texturing->maps[kTexGloss])
+				{
+					const UvTransform own = toUv(*props.texturing->maps[kTexGloss]);
+					if (float rows[2][3]; fitUv(*props.texturing->maps[kTexGloss], &own, rows))
+					{
+						item.material.glossUvOwn = true;
+						std::memcpy(item.material.glossUv, rows, sizeof(rows));
+					}
 				}
+				if (!item.material.decalTexture.empty() && props.texturing && props.texturing->maps[kTexDecal0])
+					item.material.decalUvFits = fitUv(*props.texturing->maps[kTexDecal0], nullptr, item.material.decalOwnUv);
 
 				const auto* skin = m_file.get<NiSkinInstance>(geom.skinInstance);
 				const auto* skinData = skin ? m_file.get<NiSkinData>(skin->data) : nullptr;

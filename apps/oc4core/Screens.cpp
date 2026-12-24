@@ -92,9 +92,11 @@ namespace oc4::host
 		// dialog, from there), until the window opens it.
 		std::optional<std::string> g_folderRequest;
 
-		// The model a unit's or a resource's art shows where shaders are on: the SHADERNIF of
-		// the art define whose NIF this is ("the NIF used if the graphics card supports
-		// shaders", CvInfos.h); the model itself where no art has one.
+		// The model a unit's art shows where shaders are on: the SHADERNIF of the art define whose
+		// NIF this is ("the NIF used if the graphics card supports shaders", CvInfos.h); the model
+		// itself where no art has one. Not a resource's: the Civilopedia's animals (ivory, cows) are
+		// the plain models, lit by the landscape's lights, warm from the right (seen in Wine and on
+		// Windows).
 		std::string shaderModel(const std::string& nif)
 		{
 			const auto same = [&](const char* other) {
@@ -106,10 +108,48 @@ namespace oc4::host
 			for (int i = 0; i < ARTFILEMGR.getNumUnitArtInfos(); ++i)
 				if (const CvArtInfoUnit& art = ARTFILEMGR.getUnitArtInfo(i); same(art.getNIF()))
 					return art.getShaderNIF() && *art.getShaderNIF() ? art.getShaderNIF() : nif;
-			for (int i = 0; i < ARTFILEMGR.getNumBonusArtInfos(); ++i)
-				if (const CvArtInfoBonus& art = ARTFILEMGR.getBonusArtInfo(i); same(art.getNIF()))
-					return art.getShaderNIF() && *art.getShaderNIF() ? art.getShaderNIF() : nif;
 			return nif;
+		}
+
+		// The landscape the Civilopedia shows a model in, and its size there: the art defines'
+		// CIVILOPEDIA_... scenes (CIV4ArtDefines_Interface.xml), the script's scale times the art's
+		// fScale and fInterfaceScale (measured in Wine on a library, a pyramid, a windmill and marble). Which one, as seen in Wine (testgames/shots/wine-pedia3d): ships, and
+		// improvements and resources of the water, at sea; buildings of the water on the coast; air
+		// units in the sky, but for one that acts as a land unit (bActAsLand: the tactical nuke).
+		void modelScene(render::MapWindow::UiItem& item, char kind, char place, const char* tag)
+		{
+			const CvScalableInfo* scales = nullptr;
+			if (kind == 'u')
+			{
+				const CvArtInfoUnit* art = ARTFILEMGR.getUnitArtInfo(tag);
+				if (art && place == 'a' && art->getActAsLand())
+					place = 'l';
+				scales = art;
+				if (art && (place == 'l' || place == 's') && art->getShadowNIF()) // (ships too: seen on Windows)
+				{
+					item.modelShadow = art->getShadowNIF();
+					item.modelShadowNode = art->getShadowAttachNode() ? art->getShadowAttachNode() : "";
+					item.modelShadowScale = art->getShadowScale();
+				}
+			}
+			else if (kind == 'b')
+				scales = ARTFILEMGR.getBuildingArtInfo(tag);
+			else if (kind == 'i')
+				scales = ARTFILEMGR.getImprovementArtInfo(tag);
+			else if (kind == 'r')
+				scales = ARTFILEMGR.getBonusArtInfo(tag);
+			const CvArtInfoInterface* scene = ARTFILEMGR.getInterfaceArtInfo(place == 's' ? "CIVILOPEDIA_WATER_ENVIRONMENT" : place == 'a' ? "CIVILOPEDIA_SKY_ENVIRONMENT" :
+				place == 'c' ? "CIVILOPEDIA_AMPHIB_ENVIRONMENT" : "CIVILOPEDIA_ANCIENT_BATTLEGROUND");
+			if (!scales || !scene || !scene->getPath() || !*scene->getPath())
+				return;
+			item.modelScene = scene->getPath();
+			const bool unit = kind == 'u';
+			item.modelSceneView = int(place == 's' ? (unit ? render::SceneView::SeaUnit : render::SceneView::Sea) : place == 'a' ? render::SceneView::Sky :
+				place == 'c' ? render::SceneView::Coast : unit ? render::SceneView::LandUnit : render::SceneView::Land);
+			item.modelScale *= scales->getScale() * scales->getInterfaceScale();
+			// (seen in Wine: an improvement is worked, its windows lit, its boat's net out; a resource is
+			// not improved, the wine one vine)
+			item.modelClip = kind == 'i' ? 3 : 1;
 		}
 
 		std::wstring toWide(py::handle o)
@@ -1655,7 +1695,10 @@ if _walls:
 				// ("tilt turn scale animated|button", "...|button|layers")
 				int animated = 1;
 				int owner = -1;
-				std::sscanf(item.text.c_str(), "%f %f %f %d %d", &item.modelTilt, &item.modelTurn, &item.modelScale, &animated, &owner);
+				char kind = 0, place = 0, tag[128] = "";
+				std::sscanf(item.text.c_str(), "%f %f %f %d %d %c %c %127[^| ]", &item.modelTilt, &item.modelTurn, &item.modelScale, &animated, &owner, &kind, &place, tag);
+				if (*tag)
+					modelScene(item, kind, place, tag);
 				// (the player whose colour the model wears: the primary colour, as on the map)
 				if (owner >= 0 && owner < MAX_PLAYERS)
 					if (const int pc = CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(owner)).getPlayerColor(); pc >= 0 && pc < GC.getNumPlayerColorInfos())
