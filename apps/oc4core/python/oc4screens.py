@@ -121,7 +121,7 @@ def _int(value, default=-1):
 class _Widget(object):
 	__slots__ = ('name', 'freshRow', 'reveal', 'kind', 'parent', 'mode', 'x', 'y', 'z', 'w', 'h', 'style', 'pstyle', 'text', 'help', 'tex', 'tex2',
 		'wt', 'd1', 'd2', 'opt', 'flags', 'font', 'shown', 'enabled', 'state', 'hittest', 'seq',
-		'vertical', 'scroll', 'clipRect', 'children', 'sideways',
+		'vertical', 'scroll', 'corner', 'clipRect', 'children', 'sideways',
 		'bars', 'lists', 'columns', 'rows', 'headers', 'iconw', 'iconh', 'items', 'selected', 'color', 'size', 'defw', 'defh', 'points',
 		'offset', 'extent', 'picked', 'hoffset', 'hextent', 'cells', 'sort', 'inset', 'maxChars',
 		'allowed', 'minimum', 'maximum', 'value', 'upright', 'fill', 'grow', 'grid', 'helpWidget',
@@ -157,6 +157,7 @@ class _Widget(object):
 		self.vertical = True
 		self.sideways = True   # (a scrolling panel: also scrolls sideways (addScrollPanel); not one laid out top to bottom)
 		self.scroll = False
+		self.corner = False    # (its upright scroll bar ends above the lower one: the World Builder's edit window, seen on Windows)
 		self.clipRect = None   # (x0, y0, x1, y1) on the screen: it drawn and clicked only there (oc4wb's partly shown tab)
 		self.children = []
 		self.maxChars = 0      # an edit box's: at most this many characters (0: any)
@@ -1827,8 +1828,9 @@ def _scrolls(w, x0, y0, x1, y1, fileId, step, out, sideways=False):
 		_areas.append((x0, y0, x1, y1, fileId, w.name, step, down, across))
 	# (over what the widget holds: nearer than anything of its screen)
 	if down:
-		_bars[(fileId, w.name, -2)] = (x1 - edge - bar, y0, x1 - edge, y1, step)
-		out.append(((fileId, w.name, -2), 'scrollbar', x1 - edge - bar, y0, x1 - edge, y1, None, look, u'', '', '', 0, 0, False, True, 0, None, -1, -1, -1, False,
+		end = y1 - bar if across and w.corner else y1
+		_bars[(fileId, w.name, -2)] = (x1 - edge - bar, y0, x1 - edge, end, step)
+		out.append(((fileId, w.name, -2), 'scrollbar', x1 - edge - bar, y0, x1 - edge, end, None, look, u'', '', '', 0, 0, False, True, 0, None, -1, -1, -1, False,
 			-1000.0, w.seq, float(offset) / (w.extent - w.below), float(high - w.below) / (w.extent - w.below)))
 	if across:
 		right = x1 - (edge + bar if down else 0)
