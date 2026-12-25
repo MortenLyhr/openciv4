@@ -70,6 +70,12 @@ namespace oc4::host
 		void probeSave(const std::filesystem::path& path);
 
 	private:
+		// Whether the player only watches the new game: slot 0 is asked to be an AI.
+		static bool watches(const NewGameSettings& s)
+		{
+			const auto it = s.slots.find(0);
+			return it != s.slots.end() && it->second.status == SlotSetting::Status::AI;
+		}
 		bool setupScenarioInitCore(const NewGameSettings& s);
 		void setupPlayers(const NewGameSettings& s);
 		void setupInitCore(const NewGameSettings& settings);

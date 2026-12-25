@@ -785,7 +785,9 @@ def _setupRoster(screen, x, y, w, h, c, shown, items, random):
 		_setupPanel(screen, row, style, 0, ry, inside, 31)
 		_setupParent(screen, row, panel)
 		if p == 0:
-			_setupLabel(screen, panel, 'CGHuman', _t('TXT_KEY_MAIN_MENU_HUMAN', u'Human'), columns[0] + 7, ry + 8, '2b')
+			# (an AI here, OpenCiv4's own: the player watches a game of AI players only, oc4watch)
+			_setupField(screen, panel, 'CGStatus0', columns[0], ry + 4, widths[0],
+				[(_t('TXT_KEY_MAIN_MENU_HUMAN', u'Human'), 'human'), (_t('TXT_KEY_MAIN_MENU_AI', u'AI'), 'ai')], slot['status'], items)
 		else:
 			_setupField(screen, panel, 'CGStatus%d' % p, columns[0], ry + 4, widths[0],
 				[(_t('TXT_KEY_MAIN_MENU_AI', u'AI'), 'ai'), (_t('TXT_KEY_MAIN_MENU_CLOSED', u'Closed'), 'closed')], slot['status'], items)
@@ -794,7 +796,7 @@ def _setupRoster(screen, x, y, w, h, c, shown, items, random):
 				_setupLabel(screen, panel, 'CGClosed%d_%d' % (k, p), u'<color=138,151,166>\u2014</color>', columns[k] + 8, ry + 8)
 			continue
 
-		civs = human if p == 0 else ai
+		civs = human if slot['status'] == 'human' else ai
 		leaders = _civLeaders('', True) if anyCiv else _leadersOf([t for n, t in civs])
 		for k, key, choices in ((1, 'Team', teams), (2, 'Civ', [(random, '')] + civs), (3, 'Leader', [(random, '')] + leaders)):
 			_setupField(screen, panel, 'CG%s%d' % (key, p), columns[k], ry + 4, widths[k], choices, slot[key.lower()], items)
@@ -866,6 +868,9 @@ def _customPage(screen, W, H):
 	_setupPanel(screen, 'CGHeader', '__setupPanel', x, y, w, 48)
 	_label(screen, 'CGTitle', _t('TXT_KEY_MAIN_MENU_CUSTOM_GAME', u'Custom Game'), x + 15, y + 10, '4b')
 	_label(screen, 'CGGame', u'<color=193,201,210>%s</color>' % _state['title'], x + w - 15, y + 15, 2, 1 << 1)
+
+	if c['slots'][0]['status'] == 'ai':
+		_label(screen, 'CGWatching', u'<color=229,207,161>Every player is an AI: you watch the game</color>', x + w / 2, y + 15, 2, 1 << 2)
 
 	lastOpen = max([p for p, s in enumerate(c['slots']) if s['status'] != 'closed'] + [0])
 	shown = min(len(c['slots']), lastOpen + 2)
@@ -970,7 +975,9 @@ def _customChanged(function, id):
 		screen = _screen()
 		screen.setState(name, not screen.getCheckBoxState(name))
 	_keepCustom()
-	if function == 'CGStatus':
+	if function == 'CGStatus' and id == 0 and c['slots'][0]['civ'] not in [t for n, t in _civs(c['slots'][0]['status'] == 'human')]:
+		c['slots'][0]['civ'] = c['slots'][0]['leader'] = ''
+	elif function == 'CGStatus' and id > 0:
 		c['touched'] = True
 	if c['size'] != size and not c['touched']:
 		_openSlots(c, _defaultPlayers(c['size']))
@@ -979,7 +986,7 @@ def _customChanged(function, id):
 		# (a leader chosen: the leader's civilization)
 		slot = c['slots'][id]
 		if slot['leader']:
-			slot['civ'] = _civOfLeader(slot['leader'], [t for n, t in _civs(id == 0)])
+			slot['civ'] = _civOfLeader(slot['leader'], [t for n, t in _civs(slot['status'] == 'human')])
 	elif function == 'CGCiv':
 		# (a civilization chosen: its leader at random)
 		c['slots'][id]['leader'] = ''
@@ -1048,7 +1055,7 @@ def _customLaunch():
 	teams = {}
 	slots = {}
 	for k, (p, s) in enumerate(open):
-		slot = {'status': p == 0 and 'human' or 'ai', 'team': teams.setdefault(s['team'], len(teams))}
+		slot = {'status': str(s['status']), 'team': teams.setdefault(s['team'], len(teams))}
 		if s['civ']:
 			slot['civ'] = str(s['civ'])
 		if s['leader']:

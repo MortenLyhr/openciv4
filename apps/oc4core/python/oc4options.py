@@ -1129,6 +1129,7 @@ class CyGTabCtrl(object):
 		self._close = None # (the node its title bar's x button stands for, or what it does, if it has one)
 		self._noTabs = False    # (a window of one form: the Unit Debug Menu)
 		self._passInput = False # (the map under it still takes clicks and keys: the debug mode's windows)
+		self._keepOnEscape = False # (Esc is not for it: the window of who watches the AI play)
 		_state['ctrl'] = self
 		_schedule()
 
@@ -1827,7 +1828,7 @@ def relayout():
 	RW, RH = screen.getXResolution(), screen.getYResolution()
 	screen.setDimensions(0, 0, RW, RH)
 	screen.showScreen(_cpe.PopupStates.POPUPSTATE_IMMEDIATE, ctrl._passInput)
-	screen.setCloseOnEscape(True)
+	screen.setCloseOnEscape(not ctrl._keepOnEscape)
 	# (the size the script asked for, setSize, kept on the display)
 	w, h = min(ctrl._size[0], RW), min(ctrl._size[1], RH)
 	x0, y0 = (RW - w) / 2, max(0, (RH - h + 1) / 2) # (a half pixel is rounded up: BUG's window, 715 high)

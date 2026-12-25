@@ -38,8 +38,187 @@ namespace oc4::host
 			std::filesystem::create_directories(m_logDir);
 		m_text.setTagResolver(resolveTextTag);
 		m_interface.diplomacyWaiting = [this] { return m_diplomacy.active() || m_diplomacy.waiting(); };
-		m_interface.diplomacyAsked = [this](CvDiploParameters* params, PlayerTypes p) { m_diplomacy.ask(params, p); };
+		m_interface.diplomacyAsked = [this](CvDiploParameters* params, PlayerTypes p) {
+			if (ordersHeld())
+				delete params;
+			else
+				m_diplomacy.ask(params, p);
+		};
 		m_interface.sounds = &m_sounds;
+		m_engine.onNewTurn = [this] {
+			if (m_watch.turnBegan())
+				stopWatching();
+		};
+		m_interface.beforeRetire = [this] { stopWatching(); };
+	}
+
+	bool Utility::canWatch(const char** why)
+	{
+		const auto no = [&](const char* reason) {
+			if (why)
+				*why = reason;
+			return false;
+		};
+		if (!GC.getGamePointer() || !m_gameActive || GC.getGame().getActivePlayer() == NO_PLAYER || m_watch.on())
+			return no("");
+		const CvGame& game = GC.getGame();
+		if (Net::get().active() || game.isGameMultiPlayer())
+			return no("Only in a single player game.");
+		const CvPlayerAI& player = CvPlayerAI::getPlayerNonInl(game.getActivePlayer());
+		if (game.getGameState() == GAMESTATE_OVER || !player.isAlive())
+			return no("The game is over.");
+		if (!player.isHuman() || !player.isTurnActive())
+			return no("Only in your own turn.");
+		if (m_interface.isInAdvancedStart() || m_interface.worldBuilder())
+			return no("Not from here.");
+		// (what the game still asks the player, a free tech or a new religion's name: nobody would answer it)
+		if (m_interface.isDiploOrPopupWaiting() || m_diplomacy.active())
+			return no("Answer what the game asks first.");
+		return true;
+	}
+
+	bool Utility::startWatching(int turns)
+	{
+		if (!canWatch())
+			return false;
+		const PlayerTypes me = GC.getGame().getActivePlayer();
+		pumpMessages(); // (the player's last orders)
+		GC.getInitCore().setSlotStatus(me, SS_COMPUTER);
+		CvPlayerAI::getPlayerNonInl(me).updateHuman();
+		if (CvPlayerAI::getPlayerNonInl(me).isHuman()) // (a mod's game core with a mind of its own)
+		{
+			GC.getInitCore().setSlotStatus(me, SS_TAKEN);
+			return false;
+		}
+		m_wonBefore = GC.getGame().getGameState() == GAMESTATE_EXTENDED;
+		m_seat = me;
+		m_watch.start(turns);
+		m_interface.setInterfaceMode(INTERFACEMODE_SELECTION);
+		m_interface.clearSelectedCities();
+		m_interface.clearSelectionList();
+		m_interface.setEndTurnMessage(false);
+		m_interface.makeInterfaceDirty();
+		return true;
+	}
+
+	void Utility::watchNewGame()
+	{
+		m_wonBefore = false;
+		m_seat = GC.getInitCore().getActivePlayer();
+		m_watch.start(0, false); // (to be watched: a turn a second at most)
+		m_watch.pause(true);     // (a look round first: Resume or One Turn begins it)
+	}
+
+	void Utility::stopWatching()
+	{
+		if (!m_watch.on())
+			return;
+		watchLiving();
+		setWholeMap(false);
+		viewAs(m_seat);
+		m_watch.stop();
+		const PlayerTypes me = m_seat;
+		CvPlayerAI& player = CvPlayerAI::getPlayerNonInl(me);
+		GC.getInitCore().setSlotStatus(me, SS_TAKEN);
+		player.updateHuman();
+		// (in the middle of the turn: an AI whose units are done is about to end it, the player is not)
+		if (player.isAlive() && player.isTurnActive())
+		{
+			player.setEndTurn(false);
+			player.setAutoMoves(false);
+			m_interface.setCycleSelectionCounter(1);
+		}
+		m_interface.makeInterfaceDirty();
+	}
+
+	void Utility::watchLiving()
+	{
+		const auto alive = [](PlayerTypes p) { return p != NO_PLAYER && CvPlayerAI::getPlayerNonInl(p).isAlive(); };
+		if (!m_watch.on())
+			return;
+		for (int p = 0; p < GC.getMAX_CIV_PLAYERS() && !alive(GC.getGame().getActivePlayer()); ++p)
+			if (alive(static_cast<PlayerTypes>(p)))
+				viewAs(static_cast<PlayerTypes>(p));
+		if (!alive(m_seat) && alive(GC.getGame().getActivePlayer()))
+			m_seat = GC.getGame().getActivePlayer();
+	}
+
+	void Utility::watchEnd()
+	{
+		if (!m_watch.on())
+			return;
+		CvGame& game = GC.getGame();
+		if (!m_wonBefore && game.getGameState() == GAMESTATE_EXTENDED)
+		{
+			stopWatching();
+			game.setGameState(GAMESTATE_OVER);
+		}
+	}
+
+	bool Utility::viewAs(PlayerTypes player)
+	{
+		CvGame& game = GC.getGame();
+		if (!m_watch.on() || player < 0 || player >= GC.getMAX_CIV_PLAYERS() || (player != m_seat && !CvPlayerAI::getPlayerNonInl(player).isAlive()))
+			return false;
+		if (player == game.getActivePlayer())
+			return true;
+		CvInitCore& ic = GC.getInitCore();
+		// (the core claims the slot for the active player: a thing of the save, so it is put back)
+		const SlotClaim claim = ic.getSlotClaim(player);
+		m_interface.clearSelectedCities();
+		m_interface.clearSelectionList();
+		game.setActivePlayer(player);
+		ic.setSlotClaim(player, claim);
+		m_interface.makeInterfaceDirty();
+		return true;
+	}
+
+	void Utility::setWholeMap(bool on)
+	{
+		on = on && m_watch.on();
+		if (on == m_wholeMap)
+			return;
+		CvGame& game = GC.getGame();
+		if (on)
+		{
+			m_wholeMap = true;
+			game.updateDebugModeCache();
+			m_debugForWatch = !game.isDebugMode(); // (else on already, the cheat mode's Ctrl+Z)
+			if (m_debugForWatch)
+				game.toggleDebugMode();
+			return;
+		}
+		if (m_debugForWatch && game.isDebugMode())
+			game.toggleDebugMode();
+		m_debugForWatch = m_wholeMap = false;
+		game.updateDebugModeCache();
+	}
+
+	Utility::PlayersSlot::PlayersSlot(Utility& utility)
+	{
+		if (!utility.m_watch.on())
+			return;
+		utility.watchLiving();
+		const CvInitCore& ic = GC.getInitCore();
+		m_viewed = ic.getActivePlayer();
+		m_status = ic.getSlotStatus(utility.m_seat);
+		m_player = utility.m_seat;
+		restore(m_player, SS_TAKEN);
+	}
+
+	Utility::PlayersSlot::~PlayersSlot()
+	{
+		if (m_player != NO_PLAYER)
+			restore(m_viewed, m_status);
+	}
+
+	void Utility::PlayersSlot::restore(PlayerTypes active, SlotStatus status)
+	{
+		CvInitCore& ic = GC.getInitCore();
+		const SlotClaim claim = ic.getSlotClaim(active);
+		ic.setActivePlayer(active);
+		ic.setSlotClaim(active, claim);
+		ic.setSlotStatus(m_player, status);
 	}
 
 	// (as the original: Ctrl+Left/Right turn the view 45 degrees, no further than CAMERA_MIN_YAW
@@ -289,7 +468,7 @@ namespace oc4::host
 	void Utility::sendDiploEvent(PlayerTypes eWhoTradingWith, DiploEventTypes eDiploEvent, int iData1, int iData2)
 	{
 		const PlayerTypes active = GC.getGame().getActivePlayer();
-		if (active == NO_PLAYER)
+		if (active == NO_PLAYER || ordersHeld())
 			return;
 		if (networked())
 		{
@@ -305,7 +484,7 @@ namespace oc4::host
 	void Utility::sendImplementDealMessage(PlayerTypes eOtherWho, CLinkList<TradeData>* pOurList, CLinkList<TradeData>* pTheirList)
 	{
 		const PlayerTypes active = GC.getGame().getActivePlayer();
-		if (active == NO_PLAYER)
+		if (active == NO_PLAYER || ordersHeld())
 			return;
 		if (networked())
 		{
@@ -321,6 +500,8 @@ namespace oc4::host
 
 	void Utility::sendKillDeal(int iDealID, bool)
 	{
+		if (ordersHeld())
+			return;
 		if (networked())
 		{
 			CommandWriter w(Command::KillDeal, GC.getGame().getActivePlayer());
@@ -336,6 +517,11 @@ namespace oc4::host
 	{
 		if (!pData)
 			return;
+		if (ordersHeld())
+		{
+			delete pData;
+			return;
+		}
 		if (networked())
 		{
 			CommandWriter w(Command::Message, GC.getGame().getActivePlayer());
@@ -449,6 +635,8 @@ namespace oc4::host
 	{
 		for (CvMessageData* m : std::exchange(m_messages, {}))
 			delete m;
+		m_watch.stop();
+		m_wholeMap = m_debugForWatch = false;
 		m_diplomacy.end();
 		m_interface.endGame();
 		m_engine.endGame();

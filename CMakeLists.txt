@@ -326,7 +326,7 @@ add_executable(oc4core
 	$<$<PLATFORM_ID:Windows>:apps/oc4core/oc4core.rc>
 )
 # The scripts in python/ are compiled into the engine as byte arrays.
-foreach(_py IN ITEMS oc4engine:kOc4EnginePy oc4screens:kOc4ScreensPy oc4menu:kOc4MenuPy oc4turnlog:kOc4TurnLogPy oc4options:kOc4OptionsPy oc4wb:kOc4WbPy oc4flyout:kOc4FlyoutPy oc4debug:kOc4DebugPy oc4winreg:kOc4WinregPy)
+foreach(_py IN ITEMS oc4engine:kOc4EnginePy oc4screens:kOc4ScreensPy oc4menu:kOc4MenuPy oc4turnlog:kOc4TurnLogPy oc4options:kOc4OptionsPy oc4wb:kOc4WbPy oc4flyout:kOc4FlyoutPy oc4debug:kOc4DebugPy oc4watch:kOc4WatchPy oc4winreg:kOc4WinregPy)
 	string(REPLACE ":" ";" _py "${_py}")
 	list(GET _py 0 _py_name)
 	list(GET _py 1 _py_symbol)
@@ -476,6 +476,12 @@ target_include_directories(auto_end_turn_test PRIVATE apps/oc4core)
 target_link_libraries(auto_end_turn_test PRIVATE oc4_options)
 add_test(NAME auto_end_turn COMMAND auto_end_turn_test)
 set_target_properties(auto_end_turn_test PROPERTIES FOLDER "tests")
+
+add_executable(watch_test tests/watch_test.cpp)
+target_include_directories(watch_test PRIVATE apps/oc4core)
+target_link_libraries(watch_test PRIVATE oc4_options)
+add_test(NAME watch COMMAND watch_test)
+set_target_properties(watch_test PROPERTIES FOLDER "tests")
 
 add_executable(auto_saves_test tests/auto_saves_test.cpp)
 target_include_directories(auto_saves_test PRIVATE apps/oc4core)

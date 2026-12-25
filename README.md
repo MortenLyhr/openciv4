@@ -253,6 +253,23 @@ in the engine (`apps/oc4core/AutoEndTurn.h`, called from the play loop), not the
 game's rules, AI and saves are untouched; it sends the same end-turn control as Enter. Tested by
 `tests/auto_end_turn_test.cpp`.
 
+The AI can play for you while you watch, in a single player game. Ctrl+Shift+X in your own turn asks
+for how many turns (0: until you take over) and hands your civilization to the AI; it comes back at
+the start of the turn after the last one, or at once with Ctrl+Shift+X again. With "AI" in the Custom
+Game's first slot (`--slot 0=ai` with `--play`) every player is an AI and you watch from turn 0; such
+a game starts paused, and Resume or One Turn begins it. The
+window "Watching the AI" pauses and resumes, plays one turn, plays as fast as it can (else a turn
+takes at least a second), shows the whole map, and has "See the game as": the map, research, cities,
+advisors and scoreboard as that civilization's own player sees them. A double click on a city opens
+its screen (what it builds, its Great People, its culture). All of it is read only: orders given
+there go nowhere. The game waits while a city, an advisor or the game's menu is up; popups, movies and
+pages the game would open by itself are left out. A save made meanwhile is an ordinary save of your
+civilization in the original's format: that you were watching is not in it. If your civilization is
+destroyed, the one you look at then takes its place. A victory ends the watching with the original's
+last screens. The turns are counted in `apps/oc4core/Watch.h` (tested by `tests/watch_test.cpp`), the
+player's slot and the view are `Utility::startWatching` and `viewAs`, the window is
+`apps/oc4core/python/oc4watch.py`.
+
 The mouse at the window's edge scrolls the map, as in the original; "Scroll the map at the screen
 edge" on the options' OpenCiv4 tab turns it off (on by default). It is kept in profile.ini as
 `edgeScroll`, and `--no-edge-scroll` turns it off for one run (scripted runs with `--view-seconds`

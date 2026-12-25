@@ -122,6 +122,8 @@ namespace oc4::host
 		// the map takes no clicks and the units no keys; Enter closes it, as Esc does.
 		// The debug mode's windows, opened or closed (oc4debug): the Unit Debug Menu, or the Debug Menu.
 		void debugWindow(bool unit);
+		// Ctrl+Shift+X (oc4watch): asks for how many turns the AI plays for the player, or ends it.
+		void watchKey();
 		bool holdsInput();
 		// ... one that new messages wait for too (all but the Event Log's window).
 		bool holdsMessages();

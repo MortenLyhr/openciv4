@@ -1322,6 +1322,12 @@ namespace oc4::host
 	{
 		if (!pInfo)
 			return;
+		// (the game goes on by itself, the AI in the player's place: a wonder's movie, a tech's splash would hold it up)
+		if (gDLL->GetAutorun())
+		{
+			delete pInfo;
+			return;
+		}
 		const PlayerTypes player = ePlayer == NO_PLAYER ? GC.getGame().getActivePlayer() : ePlayer;
 		if (std::getenv("OC4_PLAY_LOG"))
 			std::printf("  popup %d queued for player %d\n", int(pInfo->getButtonPopupType()), int(player));
@@ -1354,6 +1360,8 @@ namespace oc4::host
 
 	void Interface::queuePopup(Popup popup, bool front)
 	{
+		if (gDLL->GetAutorun()) // (as addPopup's)
+			return;
 		Queued q{ nullptr, popup.player == NO_PLAYER ? GC.getGame().getActivePlayer() : popup.player, std::make_unique<Popup>(std::move(popup)) };
 		q.ready->player = q.player;
 		if (std::getenv("OC4_PLAY_LOG"))
@@ -1639,6 +1647,10 @@ namespace oc4::host
 		if (const Popup::Item* clicked = at(item, Kind::Button))
 		{
 			a.button = clicked->id;
+			// (the game menu's "are you sure": CvDLLButtonPopup::OnOkClicked's 2 retires, 4 is the WorldBuilder)
+			if (p.info && p.info->getButtonPopupType() == BUTTONPOPUP_CONFIRM_MENU && a.button == 0 && (p.info->getData1() == 2 || p.info->getData1() == 4) &&
+				beforeRetire)
+				beforeRetire();
 			// The button's own action first (train this, research that), as a widget does.
 			if (clicked->widget.m_eWidgetType != WIDGET_GENERAL)
 			{
