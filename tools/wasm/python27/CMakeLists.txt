@@ -56,6 +56,8 @@ function(oc4_python27_patch file old new)
 endfunction()
 set(takes "__builtin_wasm_test_function_pointer_signature")
 oc4_python27_patch(Objects/methodobject.c "(*meth)(self, NULL)" "(${takes}(meth) ? meth(self, NULL) : ((unaryfunc)meth)(self))")
+# (a lock's __exit__, "with lock:", is lock_PyThread_release_lock, which takes the lock alone)
+oc4_python27_patch(Objects/methodobject.c "return (*meth)(self, arg);" "return ${takes}(meth) ? meth(self, arg) : ((unaryfunc)meth)(self);")
 oc4_python27_patch(Python/ceval.c "(*meth)(self,NULL)" "(${takes}(meth) ? meth(self, NULL) : ((unaryfunc)meth)(self))")
 oc4_python27_patch(Objects/descrobject.c "return descr->d_getset->get(obj, descr->d_getset->closure)"
 	"return ${takes}(descr->d_getset->get) ? descr->d_getset->get(obj, descr->d_getset->closure) : ((unaryfunc)descr->d_getset->get)(obj)")
