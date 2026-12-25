@@ -826,8 +826,13 @@ namespace
 			return way;
 		FAStar* finder = &GC.getInterfacePathFinder();
 		gDLL->getFAStarIFace()->SetData(finder, group);
+		// (hexagons: a search of its own each time, as the group's when it walks
+		// (CvSelectionGroup::generatePath, bReuse false). A search that goes on from the one for the
+		// plot the cursor was over before keeps that one's closed plots and their parents, so of
+		// two ways of the same length it showed the one the cursor's way there happened to favour,
+		// and the units then walked the other.)
 		const bool found = head->getDomainType() != DOMAIN_AIR &&
-			gDLL->getFAStarIFace()->GeneratePath(finder, startX, startY, destX, destY, false, MOVE_DECLARE_WAR, true);
+			gDLL->getFAStarIFace()->GeneratePath(finder, startX, startY, destX, destY, false, MOVE_DECLARE_WAR, !isHexMap());
 		if (!found)
 		{
 			// (no way there: a red line straight to it)
@@ -890,7 +895,7 @@ namespace
 			if (toX == x && toY == y)
 				continue;
 			// (a leg the pathfinder finds no way for ends the way there)
-			if (!gDLL->getFAStarIFace()->GeneratePath(finder, x, y, toX, toY, false, MOVE_DECLARE_WAR, true))
+			if (!gDLL->getFAStarIFace()->GeneratePath(finder, x, y, toX, toY, false, MOVE_DECLARE_WAR, !isHexMap()))
 				break;
 			// (the orders queued after the first: their plots without turns, turn 0; the window draws
 			// them as dots to a green ring without a number)
