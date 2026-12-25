@@ -13,8 +13,16 @@ if(MSVC)
 	add_link_options($<$<CONFIG:Release>:/DEBUG:FULL> $<$<CONFIG:Release>:/OPT:REF> $<$<CONFIG:Release>:/OPT:ICF>)
 endif()
 
-if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8 AND NOT EMSCRIPTEN)
 	message(FATAL_ERROR "openciv4 is 64-bit only")
+endif()
+
+if(EMSCRIPTEN)
+	# WebAssembly: threads (TurnWorker, Net) and wasm's own exceptions everywhere; the game core is linked in statically.
+	add_compile_options(-pthread -fwasm-exceptions)
+	add_link_options(-pthread -fwasm-exceptions)
+	add_compile_definitions(_XM_NO_INTRINSICS_)
+	set_property(GLOBAL PROPERTY TARGET_SUPPORTS_SHARED_LIBS FALSE) # (Emscripten would build SHARED ones with some versions of CMake)
 endif()
 
 # Whole-program optimisation: the game core spends much of a turn in small accessors
@@ -54,7 +62,16 @@ set(OC4_CIV4_DIR "" CACHE PATH "Civilization IV: Beyond the Sword install root (
 # ---------------------------------------------------------------- game core (x64 port of the BtS SDK)
 set(OC4_GAMECORE_DIR "${PROJECT_SOURCE_DIR}/gamecore")
 include(gamecore/GameCore.cmake)
+if(EMSCRIPTEN)
+	# Python 2.7 from its sources; its headers staged where the game core's build looks for them.
+	add_subdirectory(tools/wasm/python27)
+	set(OC4_PYTHON27_DIR "${CMAKE_BINARY_DIR}/python27")
+	file(COPY "${OC4_CPYTHON27_SOURCE_DIR}/Include/" "${PROJECT_SOURCE_DIR}/tools/wasm/python27/pyconfig.h" DESTINATION "${OC4_PYTHON27_DIR}/include")
+endif()
 add_subdirectory(gamecore)
+if(EMSCRIPTEN)
+	set_property(TARGET oc4_python27 PROPERTY INTERFACE_LINK_LIBRARIES oc4_python27_wasm)
+endif()
 
 # Mod game cores ported to x64, built when their sources are there (they are not part of this
 # repository). Each lands in build/<preset>/mods/<name>, for the mod's Assets folder.
@@ -154,7 +171,16 @@ set(SDL_STATIC ON CACHE BOOL "" FORCE)
 set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
 set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
+if(EMSCRIPTEN)
+	set(SDL_GPU_PRIVATE 1) # SDL's GPU API on WebGPU: src/render/webgpu is SDL's private driver
+endif()
 add_subdirectory("${OC4_SDL3_DIR}" "${CMAKE_BINARY_DIR}/SDL3" EXCLUDE_FROM_ALL)
+if(EMSCRIPTEN)
+	target_sources(SDL3-static PRIVATE src/render/webgpu/SDL_gpu_webgpu.c)
+	target_include_directories(SDL3-static PRIVATE "${OC4_SDL3_DIR}/src")
+	set_source_files_properties(src/render/webgpu/SDL_gpu_webgpu.c TARGET_DIRECTORY SDL3-static PROPERTIES COMPILE_OPTIONS --use-port=emdawnwebgpu)
+	target_link_options(SDL3-static INTERFACE --use-port=emdawnwebgpu)
+endif()
 
 # Glyphs: DirectWrite's on Windows, FreeType's elsewhere (and in its test on Windows).
 set(OC4_FREETYPE_DIR "${PROJECT_SOURCE_DIR}/external/freetype-2.13.3" CACHE PATH "FreeType source tree")
@@ -218,6 +244,9 @@ add_library(oc4_audio STATIC
 	src/audio/Media.cpp
 	src/audio/Wav.cpp
 )
+if(EMSCRIPTEN)
+	target_sources(oc4_audio PRIVATE src/audio/WebOutput.cpp)
+endif()
 target_include_directories(oc4_audio PUBLIC src)
 target_include_directories(oc4_audio SYSTEM PRIVATE "${OC4_DR_LIBS_DIR}")
 target_link_libraries(oc4_audio PUBLIC SDL3::SDL3-static PRIVATE oc4_options)
@@ -241,6 +270,14 @@ target_link_libraries(soundscan PRIVATE oc4_options oc4_audio)
 # ---------------------------------------------------------------- apps
 add_executable(nifview apps/nifview/main.cpp)
 target_link_libraries(nifview PRIVATE oc4_options oc4_render)
+if(EMSCRIPTEN)
+	# The browser (tools/wasm/shell.html); OC4_WASM_PRELOAD packs files into it, e.g. "<folder>@/civ4".
+	set(OC4_WASM_PRELOAD "" CACHE STRING "Files packed into the browser builds (emcc --preload-file)")
+	target_link_options(nifview PRIVATE -sENVIRONMENT=web,worker -sJSPI -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB
+		"--shell-file=${PROJECT_SOURCE_DIR}/tools/wasm/shell.html" $<$<BOOL:${OC4_WASM_PRELOAD}>:--preload-file=${OC4_WASM_PRELOAD}>)
+	set_target_properties(nifview PROPERTIES SUFFIX ".html")
+	set_property(TARGET nifview APPEND PROPERTY LINK_DEPENDS "${PROJECT_SOURCE_DIR}/tools/wasm/shell.html")
+endif()
 
 set_target_properties(oc4_core oc4_nif oc4_gfx oc4_scene oc4_anim oc4_media oc4_render oc4_audio PROPERTIES FOLDER "libs")
 set_target_properties(nifscan nifdump themedump animscan soundscan PROPERTIES FOLDER "tools")
@@ -308,7 +345,27 @@ file(WRITE "${CMAKE_BINARY_DIR}/generated/mods_ini.h.tmp" "static const unsigned
 configure_file("${CMAKE_BINARY_DIR}/generated/mods_ini.h.tmp" "${CMAKE_BINARY_DIR}/generated/mods_ini.h" COPYONLY)
 target_include_directories(oc4core PRIVATE apps/oc4core "${CMAKE_BINARY_DIR}/generated")
 target_link_libraries(oc4core PRIVATE CvGameCoreDLL oc4_core oc4_render oc4_audio oc4_zlib)
-if(NOT WIN32 AND NOT APPLE)
+if(EMSCRIPTEN)
+	target_include_directories(oc4core PRIVATE "${OC4_CPYTHON27_SOURCE_DIR}/Modules")
+	# Node: the install, the Python library and the working folder mounted from the host (tools/wasm/node-mounts.js).
+	target_link_options(oc4core PRIVATE -lnodefs.js "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/node-mounts.js"
+		-sENVIRONMENT=node -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB -sPTHREAD_POOL_SIZE=4 -sEXIT_RUNTIME=1
+		-sFORCE_FILESYSTEM=1)
+	# The browser: the same program, the install copied into the browser's storage (tools/wasm/civ4-files.js).
+	add_executable(openciv4 $<TARGET_OBJECTS:oc4core>)
+	target_link_libraries(openciv4 PRIVATE CvGameCoreDLL oc4_core oc4_render oc4_audio oc4_zlib oc4_mods oc4_options)
+	set(OC4_WASM_PAGE "${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files.js" "${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files-worker.js"
+		"${PROJECT_SOURCE_DIR}/tools/wasm/isolation.js" "${PROJECT_SOURCE_DIR}/tools/wasm/shell.html")
+	target_link_options(openciv4 PRIVATE -lidbfs.js "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files.js" "--shell-file=${PROJECT_SOURCE_DIR}/tools/wasm/shell.html"
+		-sENVIRONMENT=web,worker -sJSPI -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB -sPTHREAD_POOL_SIZE=8 -sFORCE_FILESYSTEM=1
+		"--preload-file=${OC4_CPYTHON27_SOURCE_DIR}/Lib@/python/lib/python2.7")
+	foreach(_skip IN ITEMS */test/* */tests/* */lib2to3/* */idlelib/* */lib-tk/* */plat-* */distutils/* */ensurepip/* *.pyc)
+		target_link_options(openciv4 PRIVATE "SHELL:--exclude-file ${_skip}")
+	endforeach()
+	set_target_properties(openciv4 PROPERTIES SUFFIX ".html" LINK_DEPENDS "${OC4_WASM_PAGE}")
+	add_custom_command(TARGET openciv4 POST_BUILD
+		COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files-worker.js" "${PROJECT_SOURCE_DIR}/tools/wasm/isolation.js" "$<TARGET_FILE_DIR:openciv4>")
+elseif(NOT WIN32 AND NOT APPLE)
 	# Linux: MD5 of saves through OpenSSL's libcrypto (BCrypt on Windows, CommonCrypto on macOS)
 	find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 	target_link_libraries(oc4core PRIVATE OpenSSL::Crypto)
@@ -479,7 +536,7 @@ target_include_directories(save_file_test PRIVATE apps/oc4core src)
 target_link_libraries(save_file_test PRIVATE oc4_core oc4_zlib oc4_options)
 if(WIN32)
 	target_link_libraries(save_file_test PRIVATE bcrypt)
-elseif(NOT APPLE)
+elseif(NOT APPLE AND NOT EMSCRIPTEN)
 	target_link_libraries(save_file_test PRIVATE OpenSSL::Crypto)
 endif()
 set_target_properties(save_file_test PROPERTIES CXX_STANDARD 20)

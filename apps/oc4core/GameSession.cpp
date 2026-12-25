@@ -169,7 +169,13 @@ namespace oc4::host
 
 		ic.setSyncRandSeed(s.seed);
 		ic.setMapRandSeed(s.seed * 7919u + 13u);
+		setupPlayers(s);
+	}
 
+	// The players of a game that names none itself: a new one, or one on a map file without players.
+	void GameSession::setupPlayers(const NewGameSettings& s)
+	{
+		CvInitCore& ic = GC.getInitCore();
 		// Players: 0 is the (watching) human, the rest AI with distinct playable civs; the
 		// slots asked for differ from that (closed, a civilization, leader or team of their own).
 		for (const auto& [slot, set] : s.slots)
@@ -306,7 +312,8 @@ namespace oc4::host
 
 	namespace py = pybind11;
 
-	void GameSession::setupScenarioInitCore(const NewGameSettings& s)
+	// True if the scenario names its players.
+	bool GameSession::setupScenarioInitCore(const NewGameSettings& s)
 	{
 		CvInitCore& ic = GC.getInitCore();
 		ic.init(GAMEMODE_NORMAL);
@@ -316,6 +323,28 @@ namespace oc4::host
 		if (wb.attr("readDesc")(py::make_tuple(s.mapScript)).cast<int>() < 0)
 			throw std::runtime_error("cannot read the scenario " + s.mapScript);
 
+		// A scenario of a mod, without its mod: its civilizations, leaders and techs are not there, and the
+		// game core has no check for that.
+		{
+			const std::string modPath = py::str(wb.attr("getModPath")()).cast<std::string>();
+			std::string missing;
+			const auto check = [&](const py::handle& tag) {
+				const std::string type = py::str(tag).cast<std::string>();
+				if (missing.empty() && !type.empty() && type != "NONE" && GC.getInfoTypeForString(type.c_str(), true) < 0)
+					missing = type;
+			};
+			const py::object desc = wb.attr("WBDesc");
+			for (const py::handle player : desc.attr("playersDesc"))
+				if (!player.is_none())
+					check(player.attr("civType")), check(player.attr("leaderType"));
+			for (const py::handle t : desc.attr("teamsDesc"))
+				if (!t.is_none())
+					for (const py::handle tech : t.attr("techTypes"))
+						check(tech);
+			if (!missing.empty() && !modPath.empty())
+				throw std::runtime_error(std::format("the scenario needs its mod, {}: {} is not in the game", modPath, missing));
+		}
+
 		// The game: CvWBInterface.getGameData's tuple, in its order.
 		const py::tuple g = wb.attr("getGameData")();
 		size_t k = 0;
@@ -323,8 +352,13 @@ namespace oc4::host
 		ic.setWorldSize(static_cast<WorldSizeTypes>(next()));
 		ic.setClimate(static_cast<ClimateTypes>(next()));
 		ic.setSeaLevel(static_cast<SeaLevelTypes>(next()));
-		ic.setEra(static_cast<EraTypes>(next()));
-		ic.setGameSpeed(static_cast<GameSpeedTypes>(next()));
+		// (many of the game's own maps, Earth1000AD and Europe among them, name no era, some no speed. The
+		// original then has the Ancient era and Normal speed, which are its standard ones: seen in the WorldBuilder
+		// saves it wrote of both, Windows 11, 2026-12-24. Here the ones the game was asked for, by default the same)
+		const int era = next();
+		ic.setEra(static_cast<EraTypes>(era >= 0 ? era : infoTypeOrStandard(s.era, NewGameSettings{}.era, "STANDARD_ERA")));
+		const int speed = next();
+		ic.setGameSpeed(static_cast<GameSpeedTypes>(speed >= 0 ? speed : infoTypeOrStandard(s.gameSpeed, NewGameSettings{}.gameSpeed, "STANDARD_GAMESPEED")));
 		ic.setCalendar(static_cast<CalendarTypes>(next()));
 		for (int o = 0; o < GC.getNumGameOptionInfos(); ++o)
 			ic.setOption(static_cast<GameOptionTypes>(o), false);
@@ -341,6 +375,11 @@ namespace oc4::host
 		for (int n = next(); n > 0; --n)
 			if (const int v = next(); v >= 0 && v < GC.getNumVictoryInfos())
 				victories[size_t(v)] = true;
+		// (a file with no victories has them all, as a new game: seen as above, on both maps. The time victory
+		// then gives the last turn, CvGame::init: 340 turns on Earth1000AD and 500 on Europe, as the original's)
+		if (std::none_of(victories.get(), victories.get() + GC.getNumVictoryInfos(), [](bool on) { return on; }))
+			for (int v = 0; v < GC.getNumVictoryInfos(); ++v)
+				victories[size_t(v)] = s.victories.empty() || std::ranges::find(s.victories, GC.getVictoryInfo(static_cast<VictoryTypes>(v)).getType()) != s.victories.end();
 		ic.setVictories(GC.getNumVictoryInfos(), victories.get());
 		ic.setGameTurn(next());
 		ic.setMaxTurns(next());
@@ -356,20 +395,41 @@ namespace oc4::host
 		// The players: nine values each, then their five texts.
 		const py::tuple p = wb.attr("getPlayerData")();
 		const py::tuple d = wb.attr("getPlayerDesc")();
+		// (a civilization whose leader the game does not have, as LEADER_MAO_ZEDONG of Battle of the Bobs:
+		// its first one. Our choice, not seen in the original)
+		const auto leaderOf = [&](int i) {
+			const int civ = p[size_t(i * 9)].cast<int>(), leader = p[size_t(i * 9 + 2)].cast<int>();
+			if (civ >= 0 && leader < 0)
+				for (int l = 0; l < GC.getNumLeaderHeadInfos(); ++l)
+					if (GC.getCivilizationInfo(static_cast<CivilizationTypes>(civ)).isLeaders(l))
+						return l;
+			return leader;
+		};
 		const int wanted = s.civilization.empty() ? -1 : GC.getInfoTypeForString(s.civilization.c_str());
 		// (the human: the one of the civilization asked for, else the first playable)
 		int human = -1;
 		for (int pass = 0; pass < 2 && human < 0; ++pass)
 			for (int i = 0; i < maxCivPlayers() && size_t(i * 9 + 8) < p.size() && human < 0; ++i)
 			{
-				const int civ = p[size_t(i * 9)].cast<int>(), leader = p[size_t(i * 9 + 2)].cast<int>();
+				const int civ = p[size_t(i * 9)].cast<int>(), leader = leaderOf(i);
 				if (civ >= 0 && leader >= 0 && (pass == 0 ? civ == wanted : p[size_t(i * 9 + 1)].cast<bool>()))
 					human = i;
 			}
+		// (a map with no players of its own, as Europe: the original plays it with those of a new game, as many
+		// random civilizations as its world size has. Seen as above: 11 on Europe, a huge map)
+		const auto named = [&](int i) { return p[size_t(i * 9)].cast<int>() >= 0 && leaderOf(i) >= 0; };
+		bool any = false;
+		for (int i = 0; i < maxCivPlayers() && size_t(i * 9 + 8) < p.size(); ++i)
+			any = any || named(i);
+		if (!any)
+		{
+			setupPlayers(s);
+			return false;
+		}
 		for (int i = 0; i < maxCivPlayers() && size_t(i * 9 + 8) < p.size(); ++i)
 		{
 			const PlayerTypes id = static_cast<PlayerTypes>(i);
-			const int civ = p[size_t(i * 9)].cast<int>(), leader = p[size_t(i * 9 + 2)].cast<int>();
+			const int civ = p[size_t(i * 9)].cast<int>(), leader = leaderOf(i);
 			if (civ < 0 || leader < 0)
 			{
 				ic.setSlotStatus(id, SS_CLOSED);
@@ -381,7 +441,9 @@ namespace oc4::host
 			ic.setLeader(id, static_cast<LeaderHeadTypes>(leader));
 			const int handicap = p[size_t(i * 9 + 3)].cast<int>();
 			ic.setHandicap(id, static_cast<HandicapTypes>(handicap >= 0 ? handicap : GC.getDefineINT("AI_HANDICAP")));
-			ic.setTeam(id, static_cast<TeamTypes>(p[size_t(i * 9 + 4)].cast<int>()));
+			// (no team in the file, as in a_RoadChecker: one of its own, as in a new game)
+			const int team = p[size_t(i * 9 + 4)].cast<int>();
+			ic.setTeam(id, static_cast<TeamTypes>(team >= 0 ? team : i));
 			const int color = p[size_t(i * 9 + 5)].cast<int>();
 			ic.setColor(id, static_cast<PlayerColorTypes>(color >= 0 ? color : GC.getCivilizationInfo(static_cast<CivilizationTypes>(civ)).getDefaultPlayerColor()));
 			if (const int art = p[size_t(i * 9 + 6)].cast<int>(); art >= 0)
@@ -425,6 +487,7 @@ namespace oc4::host
 		ic.setHandicap(barbarianPlayer(), static_cast<HandicapTypes>(GC.getDefineINT("BARBARIAN_HANDICAP")));
 		ic.setColor(barbarianPlayer(), static_cast<PlayerColorTypes>(GC.getCivilizationInfo(barbCiv).getDefaultPlayerColor()));
 		ic.setActivePlayer(static_cast<PlayerTypes>(std::max(human, 0)));
+		return true;
 	}
 
 	void GameSession::startScenario(const NewGameSettings& settings)
@@ -434,7 +497,7 @@ namespace oc4::host
 		m_utility.engine().resetGreatWalls({}, false);
 		m_utility.engine().resetFogOfWar(); // (the fog of war's stack of the game before, its debug mode's, gone)
 		m_python.run(std::format("import random\nrandom.seed({})\n", settings.seed));
-		setupScenarioInitCore(settings);
+		const bool ownPlayers = setupScenarioInitCore(settings);
 		CvInitCore& ic = GC.getInitCore();
 		CvGame& game = GC.getGame();
 		py::module_ wb = py::module_::import("CvWBInterface");
@@ -452,14 +515,33 @@ namespace oc4::host
 
 		// As the original engine plays a scenario: its map, its starting plots, then the scenario's
 		// own items (units, cities, its gold), and only then free units, for players the scenario
-		// left without units or cities. No initFreeState: a scenario's teams have only the techs it
+		// left without units or cities. No initFreeState for its own players: a scenario's teams have only the techs it
 		// lists (no civilization, handicap or era free techs). CvGame::setInitialItems would give
 		// free units before the scenario's are placed, so every player would get them.
 		if (wb.attr("applyMapDesc")().cast<int>() < 0)
 			throw std::runtime_error("cannot apply the scenario's map");
+		// (the players of a new game have its free techs: on Europe, seen as in setupScenarioInitCore)
+		if (!ownPlayers)
+			game.initFreeState();
 		wb.attr("getAssignedStartingPlots")();
 		game.assignStartingPlots();
 		game.normalizeStartingPlots();
+		// (Europe asks for a random start for all 18 players, and the game's script looks for one for the closed
+		// slots too, which the game core cannot value without a civilization. The original leaves them without)
+		const py::list players = wb.attr("WBDesc").attr("playersDesc");
+		for (int i = 0; i < maxCivPlayers() && size_t(i) < players.size(); ++i)
+			if (!player(i).isAlive() && !players[size_t(i)].is_none())
+				players[size_t(i)].attr("bRandomStartLocation") = "false";
+		// (and a building the game does not have, as BUILDING_FORBIDDEN_PALACE of Battle of the Bobs: left out)
+		for (const py::handle plot : wb.attr("WBDesc").attr("plotDesc"))
+			if (const py::object city = plot.attr("cityDesc"); !city.is_none())
+			{
+				py::list known;
+				for (const py::handle building : city.attr("bldgType"))
+					if (GC.getInfoTypeForString(py::str(building).cast<std::string>().c_str(), true) >= 0)
+						known.append(building);
+				city.attr("bldgType") = known;
+			}
 		wb.attr("applyInitialItems")();
 		game.initFreeUnits();
 		// (CvPlayerAI::AI_updateFoundValues isn't exported: through its Python binding)
@@ -646,7 +728,7 @@ namespace oc4::host
 	{
 		CvInitCore& ic = GC.getInitCore();
 		ic.setType(GAME_MP_LOAD);
-		ic.setMPOption(MPOPTION_SIMULTANEOUS_TURNS, true);
+		const bool oneByOne = !ic.getMPOption(MPOPTION_SIMULTANEOUS_TURNS); // (a single player's save, a new game's too)
 		for (int p = 0; p < maxCivPlayers(); ++p)
 		{
 			const bool human = std::ranges::find(humans, p) != humans.end();
@@ -660,6 +742,22 @@ namespace oc4::host
 		GC.getGame().setActivePlayer(static_cast<PlayerTypes>(seat));
 		// (the mods' scripts draw from Python's random module too: the same numbers in every game)
 		m_python.run(std::format("import random\nrandom.seed({})\n", ic.getSyncRandSeed() ^ unsigned(GC.getGame().getGameTurn())));
+		// A single player's game goes round the players one by one (CvPlayer::setTurnActive), and in its save the round is
+		// at the host. With all turns at once nobody would come after them: the friends, and the computer players, would
+		// miss this turn, the very first in a new game. So they get it now, beside the host's, as they would have got it in
+		// their round: before the option is set, with which a turn's beginning also counts the cities' (which the end of
+		// the last turn has done here).
+		if (oneByOne)
+		{
+			int last = -1;
+			for (int p = 0; p < maxPlayers(); ++p)
+				if (player(p).isAlive() && player(p).isTurnActive())
+					last = p;
+			for (int p = last + 1; last >= 0 && p < maxPlayers(); ++p)
+				if (player(p).isAlive())
+					player(p).setTurnActive(true);
+		}
+		ic.setMPOption(MPOPTION_SIMULTANEOUS_TURNS, true);
 		setInterfaceTime(true); // (from now on, between frames)
 	}
 

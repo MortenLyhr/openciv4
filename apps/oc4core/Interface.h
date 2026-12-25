@@ -319,7 +319,11 @@ namespace oc4::host
 		// CivilizationIV.ini's NoTechSplash and NoEventMessages (the options' OpenCiv4 tab): no tech
 		// splash; the messages not shown on the screen (still in the turn log, their sound played).
 		bool noTechSplashOption = false, noEventMessages = false;
-		bool isInAdvancedStart() const override { return false; }
+		// Advanced Start's buying screen (CvGame::update turns it on for a player with points): the
+		// WorldBuilder's screen, but the player's own map and interface, and the game goes on, so that what is
+		// bought is carried out.
+		bool isInAdvancedStart() const override { return m_advancedStart; }
+		void setInAdvancedStart(bool bAdvancedStart) override;
 		CvPlot* getLookAtPlot() override;
 		CvPlot* getGotoPlot() override { return m_gotoPlot; }
 		// Where the right button held would send the selection (the game core's plot help then gives the odds of an attack there).
@@ -509,6 +513,7 @@ namespace oc4::host
 		int m_cityTab = 0;
 		InterfaceVisibility m_show = INTERFACE_SHOW;
 		bool m_worldBuilder = false;
+		bool m_advancedStart = false;
 		InterfaceVisibility m_showBeforeWorldBuilder = INTERFACE_SHOW;
 		bool m_debugForWorldBuilder = false; // (debug mode turned on for the WorldBuilder: off again on the way out)
 		CLinkList<IDInfo> m_cities;
