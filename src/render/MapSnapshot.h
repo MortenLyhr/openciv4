@@ -148,6 +148,7 @@ namespace oc4::render
 		int16_t improvement = -1, bonus = -1, route = -1; // (the resource as the active team knows it)
 		uint8_t yields[3]{}; // food, production, commerce (YieldTypes) of a plot the active team has seen
 		bool cityWorkable = false; // the selected city can work this plot
+		bool cityDark = false; // darkened while a city's screen is up: not that city's land (CvPlot::updateFog)
 		bool worked = false; // a citizen works it, as the active team sees (CvPlot::isVisibleWorked)
 		uint8_t featureVariety = 0;
 		bool water = false, hills = false, peak = false;
@@ -401,6 +402,9 @@ namespace oc4::render
 		std::vector<std::pair<float, float>> skyFade{ { 6000.0f, 0.0f }, { 6400.0f, 1.0f } };
 		float cameraTravelDistance = 3000; // (CAMERA_MAX_TRAVEL_DISTANCE: farther, the camera jumps instead of gliding)
 		float cameraLowerPitch = 28, cameraUpperPitch = 90;
+		// How bright what the active team has seen but does not see now is, on the map and on the
+		// minimap (GlobalDefines.xml's FOW_WAS_VISIBLE_COLOR, FOW_MINIMAP_WAS_VISIBLE_COLOR).
+		float wasVisible = 0.43f, minimapWasVisible = 0.43f;
 		std::vector<PlotView> plots; // x + y * width
 		std::vector<PlayerView> players;
 		std::vector<UnitView> units;

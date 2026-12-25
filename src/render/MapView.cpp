@@ -13,6 +13,7 @@
 #include <bit>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -214,8 +215,15 @@ float4 cultureBorder(float2 p)
 	return float4(oc * lerp(1, 0.85, stroke), best * lerp(1, 0.95, stroke));
 }
 
+// What a plot's brightness in the fog of war (0 never seen, wasVisible seen before, 1 seen now,
+// between them while it fades) says: how far it is revealed, and how far it is seen now.
+float2 fogKnown(float shade)
+{
+	return float2(saturate(shade / max(wasVisible, 0.0001)), saturate((shade - wasVisible) / max(1 - wasVisible, 0.0001)));
+}
+
 // What the active team knows of the ground at p, blended between plot centres: 0 where it has
-// not been, 0.55 where it does not see now, 1 where it does.
+// not been, wasVisible where it does not see now, 1 where it does.
 float fogAt(float2 p)
 {
 	float2 c = p - 0.5;
@@ -224,11 +232,10 @@ float fogAt(float2 p)
 	float2 known[4];
 	[unroll] for (int k = 0; k < 4; ++k)
 	{
-		uint a = plotAt(cell + kCorner[k]).a;
-		known[k] = float2((a & 4) ? 1 : 0, (a & 8) ? 1 : 0);
+		known[k] = fogKnown(plotAt(cell + kCorner[k]).b / 65535.0);
 	}
 	float2 v = lerp(lerp(known[3], known[2], w.x), lerp(known[0], known[1], w.x), w.y);
-	return v.x * lerp(0.55, 1, v.y);
+	return v.x * lerp(wasVisible, 1, v.y);
 }
 
 float4 PSTerrain(PSIn i) : SV_Target
@@ -247,7 +254,7 @@ float4 PSTerrain(PSIn i) : SV_Target
 	[unroll] for (int k = 0; k < 4; ++k)
 	{
 		uint4 d = plotAt(cell + kCorner[k]);
-		known[k] = float2((d.a & 4) ? 1 : 0, (d.a & 8) ? 1 : 0);
+		known[k] = fogKnown(d.b / 65535.0);
 		decal[k] = d.a >> 8;
 	}
 
@@ -356,7 +363,7 @@ float4 PSTerrain(PSIn i) : SV_Target
 		// been, dimmed where it does not see now.
 		float2 w = smoothstep(0, 1, f);
 		float2 v = lerp(lerp(known[3], known[2], w.x), lerp(known[0], known[1], w.x), w.y);
-		color *= v.x * lerp(0.55, 1, v.y);
+		color *= v.x * lerp(wasVisible, 1, v.y);
 	}
 	return float4(color * distanceFog(i.drawn), 1);
 }
@@ -440,7 +447,7 @@ cbuffer Water : register(b1, UNIFORMS)
 static const float kWaterRedOffset = 14.0 / 255;
 
 Texture2D waterTex : register(t0, space2);   // the water plane's base texture
-Texture2D waterPlots : register(t1, space2); // as the terrain's plots: flags in alpha (4 revealed, 8 visible)
+Texture2D waterPlots : register(t1, space2); // as the terrain's plots: their brightness in the fog of war in blue
 SamplerState waterSampler : register(s0, space2);
 
 struct WaterIn
@@ -483,10 +490,11 @@ int2 waterWrap(int2 p)
 	return p;
 }
 
+// (as the terrain's fogKnown)
 float2 waterKnown(int2 p)
 {
-	uint a = uint(round(waterPlots.Load(int3(waterWrap(p), 0)).a * 65535.0));
-	return float2((a & 4) ? 1 : 0, (a & 8) ? 1 : 0);
+	float shade = waterPlots.Load(int3(waterWrap(p), 0)).b;
+	return float2(saturate(shade / max(wasVisible, 0.0001)), saturate((shade - wasVisible) / max(1 - wasVisible, 0.0001)));
 }
 
 // Smooth noise in [0, 1], `scale` cells a plot, without a seam where the map wraps.
@@ -535,7 +543,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		float2 w = smoothstep(0, 1, c - cell);
 		float2 k = lerp(lerp(waterKnown(cell), waterKnown(cell + int2(1, 0)), w.x),
 			lerp(waterKnown(cell + int2(0, 1)), waterKnown(cell + int2(1, 1)), w.x), w.y);
-		color *= k.x * lerp(0.55, 1, k.y);
+		color *= k.x * lerp(wasVisible, 1, k.y);
 	}
 	// (D3D fogs a pixel before blending it: the water darkens over a floor darkened as much)
 	return float4(saturate(color) * distanceFog(i.drawn), waterAlpha * coast);
@@ -2290,7 +2298,8 @@ float4 PSWater(WaterOut i) : SV_Target
 
 		// What lies over the minimap's ground, at a pixel per plot, north up (BGRA8, the colours times
 		// their alpha): the owners' colours, the cities white; black what the active team has not
-		// seen, with the fog of war on. The ground under it is drawn (drawMinimapGround).
+		// seen, with the fog of war on. The ground under it is drawn (drawMinimapGround). On the main
+		// minimap (the one with cities) what the team does not see now is dimmed, as on the map.
 		void paintMinimap(std::vector<uint8_t>& pixels, float owned, bool cities, bool wholeMap = false) const
 		{
 			const bool fog = this->fog && !wholeMap;
@@ -2314,6 +2323,13 @@ float4 PSWater(WaterOut i) : SV_Target
 						unitOwner[size_t(u.x) + size_t(u.y) * W] = u.shownOwner >= 0 ? u.shownOwner : u.owner;
 			}
 			const auto put = [&](int x, int y, Color c, float alpha) {
+				// (over the ground g: (c * alpha + g * (1 - alpha)) * dim)
+				if (const PlotView& p = map.plots[size_t(x) + size_t(y) * W]; fog && cities && p.revealed && (!p.visible || p.cityDark))
+				{
+					const float dim = map.minimapWasVisible, over = 1 - (1 - alpha) * dim;
+					c = over > 0 ? Color{ c.r * alpha * dim / over, c.g * alpha * dim / over, c.b * alpha * dim / over } : c;
+					alpha = over;
+				}
 				const int ox = map.wrapX ? ((x - sx) % W + W) % W : x - sx, oy = map.wrapY ? ((y - sy) % H + H) % H : y - sy;
 				if (ox < 0 || ox >= W || oy < 0 || oy >= H)
 					return;
@@ -2343,13 +2359,60 @@ float4 PSWater(WaterOut i) : SV_Target
 		// (CvPlot::updateMinimapColor's, CvPlot.cpp: STANDARD_MINIMAP_ALPHA, the cities' white too)
 		static constexpr float kMinimapAlpha = 0.6f;
 
-		void updatePlots()
+		// How bright a plot is in the end: black where the active team has not been, wasVisible
+		// where it does not see now (or, with a city's screen up, not that city's land), 1 where it does.
+		float fogGoal(const PlotView& p) const { return !p.revealed ? 0 : p.visible && !p.cityDark ? 1 : map.wasVisible; }
+
+		// The original's plots fade to that: each second the same share of what is left, much faster
+		// to bright than to dark. Measured in the original's pictures (1600x900 and 3840x1620, the
+		// same at a much lower frame rate), from seen to seen before and to never seen, back, and
+		// back from halfway: what is left falls to 1/e in 2.1 s and 0.48 s.
+		static constexpr float kFogDarken = 2.1f, kFogLighten = 0.48f;
+		std::vector<float> fogShade;    // each plot's brightness now
+		std::vector<uint16_t> plotData; // plotTex's
+		bool fogFading = false;
+		std::chrono::steady_clock::time_point fogFaded; // (when it last went on)
+
+		// (by the clock: the animations' time stands still in a stutter, the original's fade did not)
+		void fadeFog()
+		{
+			const auto now = std::chrono::steady_clock::now();
+			const float dt = std::chrono::duration<float>(now - std::exchange(fogFaded, now)).count();
+			if (!fogFading || !plotTex || fogShade.size() != map.plots.size() || plotData.size() != map.plots.size() * 4)
+				return;
+			fogFading = false;
+			const float darken = 1 - std::exp(-dt / kFogDarken), lighten = 1 - std::exp(-dt / kFogLighten);
+			for (size_t i = 0; i < fogShade.size(); ++i)
+			{
+				const float goal = fogGoal(map.plots[i]);
+				float& shade = fogShade[i];
+				if (shade == goal)
+					continue;
+				shade += (goal - shade) * (goal < shade ? darken : lighten);
+				if (std::abs(goal - shade) < 0.5f / 255)
+					shade = goal;
+				else
+					fogFading = true;
+				plotData[i * 4 + 2] = uint16_t(std::lround(std::clamp(shade, 0.0f, 1.0f) * 65535));
+			}
+			renderer.updateTexture(*plotTex, 0, 0, 0, 0, uint32_t(map.width), uint32_t(map.height), plotData.data());
+		}
+
+		void updatePlots(bool settled)
 		{
 			const int W = map.width, H = map.height;
-			std::vector<uint16_t> data(size_t(W) * H * 4);
+			std::vector<uint16_t>& data = plotData;
+			data.assign(size_t(W) * H * 4, 0);
+			settled = settled || fogShade.size() != map.plots.size();
+			fogShade.resize(map.plots.size());
+			fogFading = false;
 			for (size_t i = 0; i < map.plots.size(); ++i)
 			{
 				const PlotView& p = map.plots[i];
+				const float goal = fogGoal(p);
+				if (settled)
+					fogShade[i] = goal;
+				fogFading |= fogShade[i] != goal;
 				uint16_t overlay = kNoOverlay;
 				if (!p.water && p.peak && map.peakTerrain >= 0)
 					overlay = uint16_t(map.peakTerrain);
@@ -2357,9 +2420,9 @@ float4 PSWater(WaterOut i) : SV_Target
 					overlay = uint16_t(map.hillTerrain);
 				data[i * 4 + 0] = uint16_t(std::max<int>(p.terrain, 0));
 				data[i * 4 + 1] = overlay;
-				data[i * 4 + 2] = uint16_t(p.owner + 1);
+				data[i * 4 + 2] = uint16_t(std::lround(std::clamp(fogShade[i], 0.0f, 1.0f) * 65535));
 				const uint16_t decal = p.feature >= 0 && size_t(p.feature) < featureDecal.size() ? featureDecal[size_t(p.feature)] : 0;
-				data[i * 4 + 3] = uint16_t((p.water ? 1 : 0) | (p.riverSouth || p.riverEast ? 2 : 0) | (p.revealed ? 4 : 0) | (p.visible ? 8 : 0) |
+				data[i * 4 + 3] = uint16_t((p.water ? 1 : 0) | (p.riverSouth || p.riverEast ? 2 : 0) |
 					(p.riverSouth ? 16 : 0) | (p.riverEast ? 32 : 0) | decal << 8);
 			}
 			if (!plotTex || plotTex->width != uint32_t(W) || plotTex->height != uint32_t(H))
@@ -5920,7 +5983,8 @@ float4 PSWater(WaterOut i) : SV_Target
 			m->buildTerrain();
 			m->buildWater();
 		}
-		m->updatePlots();
+		m->renderer.setWasVisible(m->map.wasVisible);
+		m->updatePlots(resized);
 		// Improvements, resources and roads first: they clear trees from the features.
 		if (redecorated)
 		{
@@ -5972,8 +6036,15 @@ float4 PSWater(WaterOut i) : SV_Target
 		m->addBurst(m->model(nif, ""), placement({ wx, wy, m->ground(wx, wy) }, degrees * std::numbers::pi_v<float> / 180, scale > 0 ? scale : 1), rate);
 	}
 
+	void MapView::settleFog()
+	{
+		if (m->hasMap)
+			m->updatePlots(true);
+	}
+
 	void MapView::update(float dt)
 	{
+		m->fadeFog();
 		m->time += dt;
 		if (m->hasMap && !m->pendingBursts.empty())
 			for (const auto& set : std::exchange(m->pendingBursts, {}))
