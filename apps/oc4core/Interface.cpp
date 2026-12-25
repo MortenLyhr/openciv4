@@ -16,6 +16,7 @@
 #include "CvUnit.h"
 
 #include "render/MapSnapshot.h"
+#include "HexPoints.h"
 
 #include <algorithm>
 #include <climits>
@@ -205,7 +206,9 @@ namespace oc4::host
 		if (map.getGridWidth() <= 0 || map.getGridHeight() <= 0 || width <= 0 || height <= 0)
 			return true;
 		// (CvMap::plotXToPointX: the plot's middle, the landscape centred on 0)
-		const Sounds::Place p{ (point.x + width / 2) * float(map.getGridWidth()) / width, (point.y + height / 2) * float(map.getGridHeight()) / height };
+		Sounds::Place p{ (point.x + width / 2) * float(map.getGridWidth()) / width, (point.y + height / 2) * float(map.getGridHeight()) / height };
+		if (isHexMap()) // (the Hex Map mod: where the point lies among the hexagons)
+			std::tie(p.x, p.y) = hexPlotUnits(p.x, p.y);
 		if (const CvPlot* plot = map.plot(int(std::floor(p.x)), int(std::floor(p.y))))
 			if (const TeamTypes team = GC.getGame().getActiveTeam(); team != NO_TEAM && !plot->isVisible(team, false))
 				return false;
@@ -1796,9 +1799,15 @@ namespace oc4::host
 		const float size = float(GC.getPLOT_SIZE());
 		if (size <= 0)
 			return;
-		const float x = pt3Target.x / size + float(map.getGridWidth()) / 2, y = pt3Target.y / size + float(map.getGridHeight()) / 2;
+		float x = pt3Target.x / size + float(map.getGridWidth()) / 2, y = pt3Target.y / size + float(map.getGridHeight()) / 2;
 		if (x < 0 || y < 0 || x >= float(map.getGridWidth()) || y >= float(map.getGridHeight()))
 			return;
+		// (the Hex Map mod: where the point lies among the hexagons; a battle's is between two plots)
+		if (isHexMap())
+		{
+			std::tie(x, y) = hexPlotUnits(x, y);
+			x = std::clamp(x, 0.0f, float(map.getGridWidth()) - 0.001f), y = std::clamp(y, 0.0f, float(map.getGridHeight()) - 0.001f);
+		}
 		// A battle (CvUnit::updateCombat, the camera's focus on it): the camera glides over the point
 		// half way from the attacker to the defender, as the original's: at the distance it has
 		// (CAMERALOOKAT_BATTLE: the AI's attacks, or No Combat Zoom on), or close in and turned towards

@@ -2197,10 +2197,9 @@ namespace
 					{
 						int loop = 0;
 						for (CvUnit* u = player.firstUnit(&loop); u; u = player.nextUnit(&loop))
-							for (int dy = -1; dy <= 1; ++dy)
-								for (int dx = -1; dx <= 1; ++dx)
-									if (const CvPlot* p = GC.getMap().plot(u->getX() + dx, u->getY() + dy); (dx || dy) && p && p->isVisibleEnemyUnit(me))
-										std::printf("  unit %d at %d,%d has an enemy at %d,%d\n", u->getID(), u->getX(), u->getY(), p->getX(), p->getY());
+							for (int d = 0; d < NUM_DIRECTION_TYPES; ++d) // (plotDirection: the hex map's six neighbours too)
+								if (const CvPlot* p = plotDirection(u->getX(), u->getY(), DirectionTypes(d)); p && p->isVisibleEnemyUnit(me))
+									std::printf("  unit %d at %d,%d has an enemy at %d,%d\n", u->getID(), u->getX(), u->getY(), p->getX(), p->getY());
 					}
 					changed = true;
 				}
@@ -2350,6 +2349,8 @@ namespace
 			// no city selected picks the city nearest it)
 			{
 				const auto look = window.look();
+				if (log && (ui.cameraX != int(std::floor(look.x)) || ui.cameraY != int(std::floor(look.y))))
+					std::printf("  camera over plot %d,%d\n", int(std::floor(look.x)), int(std::floor(look.y)));
 				ui.cameraX = int(std::floor(look.x)), ui.cameraY = int(std::floor(look.y));
 			}
 			auto clicks = window.takeClicks();
@@ -3210,6 +3211,14 @@ namespace
 								out.corners.push_back({ p[0] + wx - w.cityX, p[1] + wy - w.cityY });
 						}
 					}
+					if (log)
+						for (const auto& chain : chains)
+						{
+							std::string corners;
+							for (const auto& p : chain.corners)
+								corners += std::format(" {},{}", p[0], p[1]);
+							std::printf("  great wall %s (%zu corners):%s\n", chain.closed ? "loop" : "piece", chain.corners.size(), corners.c_str());
+						}
 					capture.setGreatWall(std::move(chains));
 				}
 				// (in the WorldBuilder no unit shows as selected, as the original's)

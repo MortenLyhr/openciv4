@@ -9,6 +9,7 @@
 #include "OrderCheck.h"
 #include "core/FileUtil.h"
 #include "render/Input.h"
+#include "HexPoints.h"
 
 #include <cstring>
 
@@ -181,7 +182,9 @@ namespace oc4::host
 		const float size = float(GC.getPLOT_SIZE());
 		if (size <= 0)
 			return;
-		const float px = (pt3Point.x + width / 2) / size, py = (pt3Point.y + height / 2) / size;
+		float px = (pt3Point.x + width / 2) / size, py = (pt3Point.y + height / 2) / size;
+		if (isHexMap()) // (the Hex Map mod: where the point lies among the hexagons)
+			std::tie(px, py) = hexPlotUnits(px, py);
 		std::lock_guard lock(marksMutex);
 		if (effects.size() < 64) // (none drawing: no more kept)
 			effects.push_back({ iEffect, int(std::floor(px)), int(std::floor(py)), px - std::floor(px), py - std::floor(py), rotation });
