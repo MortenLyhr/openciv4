@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <map>
 #include <string>
+#include <vector>
 
 namespace oc4::host
 {
@@ -23,8 +24,12 @@ namespace oc4::host
 		bool onlyHere = true;           // (nobody from outside this computer: apps/oc4server is the way in)
 		Net::Patience patience;
 		std::map<std::string, bool> options; // (Net::setOptions)
+		std::vector<int> vacant;        // (seats nobody has: the AI's until somebody takes one)
 		std::filesystem::path save;     // written at each new turn, and when it ends (empty: nowhere)
 	};
+
+	// What a game can be made with, for the lobby: a line "server-lists {...}" (civilizations and leaders, maps, sizes ...).
+	void printServerLists(const std::vector<std::filesystem::path>& mapFolders);
 
 	// Plays the game started or loaded in the session until the standard input ends. False: the game broke off.
 	bool serve(GameSession& session, Utility& utility, const ServerSettings& settings);

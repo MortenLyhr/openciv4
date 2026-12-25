@@ -190,7 +190,7 @@ namespace oc4::host
 		{
 			if (slot < 0 || slot >= maxCivPlayers())
 				throw std::runtime_error(std::format("slot {} is not one of 0 to {}", slot, maxCivPlayers() - 1));
-			if (slot == 0 ? set.status == SlotSetting::Status::Closed : set.status == SlotSetting::Status::Human)
+			if (slot < s.humans ? set.status == SlotSetting::Status::Closed : set.status == SlotSetting::Status::Human)
 				throw std::runtime_error(std::format("slot {}: slot 0 is the human's (or an AI's, to watch), the others are AI or closed", slot));
 			if (set.team >= maxCivPlayers())
 				throw std::runtime_error(std::format("slot {}: team {} is not one of 0 to {}", slot, set.team, maxCivPlayers() - 1));
@@ -288,7 +288,8 @@ namespace oc4::host
 			const int chosenLeader = leaderName.empty() ? -1 : infoType(leaderName);
 			if (set && !set->leader.empty() && std::ranges::find(leaders, chosenLeader) == leaders.end())
 				throw std::runtime_error(std::format("slot {}: {} does not lead {}", p, set->leader, civInfo.getType()));
-			ic.setSlotStatus(id, p == 0 && !watches(s) ? SS_TAKEN : SS_COMPUTER);
+			const bool human = p < s.humans && !(p == 0 && watches(s));
+			ic.setSlotStatus(id, human ? SS_TAKEN : SS_COMPUTER);
 			ic.setCiv(id, civ);
 			const bool chosen = chosenLeader >= 0 && std::ranges::find(leaders, chosenLeader) != leaders.end();
 			int leader = chosenLeader;
@@ -302,7 +303,7 @@ namespace oc4::host
 			}
 			ic.setLeader(id, static_cast<LeaderHeadTypes>(leader));
 			ic.setTeam(id, static_cast<TeamTypes>(set && set->team >= 0 ? set->team : i));
-			ic.setHandicap(id, p == 0 ? humanHandicap : aiHandicap);
+			ic.setHandicap(id, p < s.humans ? humanHandicap : aiHandicap);
 			ic.setColor(id, static_cast<PlayerColorTypes>(civInfo.getDefaultPlayerColor()));
 			ic.setPlayableCiv(id, civInfo.isPlayable());
 		}
@@ -975,6 +976,8 @@ namespace oc4::host
 		{
 			if (net.isHost())
 			{
+				if (m_beforeState)
+					m_beforeState();
 				// (no OnPreSave and no script data: nothing is saved here, and the scripts play on)
 				state = makeSave().bytes();
 				std::vector<std::byte> all = m_clock.bytes(); // (no save has the turn's time left)

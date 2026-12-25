@@ -218,6 +218,7 @@ namespace oc4::host
 		{
 			int seat = -1;
 			bool needsGame = false;
+			std::string name; // (a server's: what the player is called)
 		};
 		std::optional<Came> pollReturning();
 		void welcomeBack(int seat, const std::vector<int>& humans, Bytes save);
@@ -347,6 +348,8 @@ namespace oc4::host
 			uintptr_t socket;
 			std::chrono::steady_clock::time_point until;
 			std::string from; // (its address, as the network has it)
+			int seat = -1;    // (a server's: the seat its lobby has given it, and the player's name)
+			std::string name;
 		};
 		std::atomic<bool> m_active = false, m_host = false, m_running = false, m_inFrame = false;
 		uintptr_t m_listener = ~uintptr_t(0);

@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"embed"
+	"encoding/binary"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -26,6 +27,11 @@ import (
 //go:embed page
 var page embed.FS
 
+type request struct {
+	Password, Name, Civ, Leader string
+	Seat                        int
+}
+
 type server struct {
 	games *games
 	key   string // who has it may make and end games
@@ -38,6 +44,7 @@ func main() {
 	game := flag.String("game", "", "the game's program, oc4core")
 	civ4 := flag.String("civ4", "", "the folder of Civilization IV: Beyond the Sword")
 	web := flag.String("web", "", "the folder of the browser version (openciv4.html)")
+	modFolder := flag.String("mods", "", "a folder with mods: those packed for the browser version can be played")
 	idle := flag.Duration("idle", 10*time.Minute, "a game nobody is in is saved and put away after so long")
 	most := flag.Int("most", 8, "games that may run at once")
 	flag.Parse()
@@ -53,7 +60,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	all, err := openGames(*data, *game, *civ4, *idle, *most)
+	mods, err := readMods(*data, *game, *civ4, *modFolder, *web)
+	if err != nil {
+		log.Fatal(err)
+	}
+	all, err := openGames(*data, *game, *civ4, mods, *idle, *most)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -92,8 +103,9 @@ func (s *server) handler() http.Handler {
 	mux.Handle("GET /lobby.js", http.FileServerFS(lobby))
 	mux.Handle("GET /", http.FileServer(noLists{http.Dir(s.web)}))
 	mux.HandleFunc("GET /api/games", func(w http.ResponseWriter, r *http.Request) {
-		answer(w, map[string]any{"host": s.isHost(r), "maps": maps, "sizes": sizes, "speeds": speeds, "games": s.games.list(r, s.isHost(r))})
+		answer(w, map[string]any{"host": s.isHost(r), "games": s.games.list(r, s.isHost(r))})
 	})
+	mux.HandleFunc("GET /api/mods", func(w http.ResponseWriter, r *http.Request) { answer(w, s.games.mods) })
 	mux.HandleFunc("POST /api/host", func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Key string }
 		if !read(w, r, &in) {
@@ -125,35 +137,98 @@ func (s *server) handler() http.Handler {
 		}
 		answer(w, true)
 	}))
-	mux.HandleFunc("POST /api/games/{id}/enter", func(w http.ResponseWriter, r *http.Request) {
-		var in struct{ Password string }
-		g := s.games.get(r.PathValue("id"))
-		if !read(w, r, &in) {
-			return
-		}
-		if g == nil {
-			fail(w, http.StatusNotFound, "This game is not here any more.")
-			return
-		}
-		if !s.isHost(r) && !g.entered(r) {
-			if ok, wait := g.password(in.Password); !ok {
-				if wait {
-					fail(w, http.StatusTooManyRequests, "Too many wrong passwords. Try again in a minute.")
-				} else {
-					fail(w, http.StatusForbidden, "The password is not right.")
-				}
+	// (a player: who has been let in, with the password if the game has one)
+	player := func(do func(w http.ResponseWriter, r *http.Request, g *game, in request)) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			var in request
+			if !read(w, r, &in) {
 				return
 			}
+			g := s.games.get(r.PathValue("id"))
+			if g == nil {
+				fail(w, http.StatusNotFound, "This game is not here any more.")
+				return
+			}
+			if !s.isHost(r) && !g.entered(r) {
+				if ok, wait := g.password(in.Password); wait {
+					fail(w, http.StatusTooManyRequests, "Too many wrong passwords. Try again in a minute.")
+					return
+				} else if !ok {
+					fail(w, http.StatusForbidden, "The password is not right.")
+					return
+				}
+			}
+			if !g.entered(r) {
+				cookie(w, r, "oc4-game-"+g.ID, g.Ticket)
+			}
+			do(w, r, g, in)
 		}
-		if err := s.games.wake(r.Context(), g); err != nil {
-			fail(w, http.StatusServiceUnavailable, err.Error())
+	}
+	mux.HandleFunc("POST /api/games/{id}/sit", player(func(w http.ResponseWriter, r *http.Request, g *game, in request) {
+		who := playerOf(r)
+		if who == "" {
+			who = random()
+			cookie(w, r, "oc4-player", who)
+		}
+		if err := s.games.sit(g, who, in.Seat, in.Name, in.Civ, in.Leader); err != nil {
+			fail(w, http.StatusConflict, err.Error())
 			return
 		}
-		cookie(w, r, "oc4-game-"+g.ID, g.Ticket)
 		answer(w, true)
-	})
+	}))
+	mux.HandleFunc("POST /api/games/{id}/stand", player(func(w http.ResponseWriter, r *http.Request, g *game, in request) {
+		mine, _ := s.games.place(g, playerOf(r))
+		if in.Seat != mine && !s.isHost(r) {
+			fail(w, http.StatusForbidden, "This is not your seat.")
+			return
+		}
+		s.games.stand(g, in.Seat)
+		answer(w, true)
+	}))
+	mux.HandleFunc("POST /api/games/{id}/start", s.hostOnly(func(w http.ResponseWriter, r *http.Request) {
+		if g := s.games.get(r.PathValue("id")); g == nil {
+			fail(w, http.StatusNotFound, "This game is not here any more.")
+		} else if err := s.games.begin(g, true); err != nil {
+			fail(w, http.StatusConflict, "Somebody has to take a seat first.")
+		} else {
+			answer(w, true)
+		}
+	}))
+	mux.HandleFunc("POST /api/games/{id}/enter", player(func(w http.ResponseWriter, r *http.Request, g *game, in request) {
+		if mine, _ := s.games.place(g, playerOf(r)); mine < 0 {
+			fail(w, http.StatusForbidden, "Take a seat first.")
+		} else if err := s.games.begin(g, false); err != nil {
+			fail(w, http.StatusConflict, err.Error())
+		} else if err := s.games.wake(r.Context(), g); err != nil {
+			fail(w, http.StatusServiceUnavailable, err.Error())
+		} else {
+			answer(w, true)
+		}
+	}))
 	mux.HandleFunc("GET /play/{id}", s.play)
 	return headers(http.NewCrossOriginProtection().Handler(mux))
+}
+
+// Said to the game before the player's own words: which seat this is, and who has it (Net.cpp, kSeat).
+func seated(number int, name string) []byte {
+	b := binary.LittleEndian.AppendUint32(nil, uint32(1+4+4+len(name)))
+	b = append(b, 21)
+	b = binary.LittleEndian.AppendUint32(b, uint32(number))
+	b = binary.LittleEndian.AppendUint32(b, uint32(len(name)))
+	return append(b, name...)
+}
+
+// (one link a seat: the page opened once more takes over from the one before)
+func (g *game) linked(number int, end context.CancelFunc) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if before := g.links[number]; before != nil {
+		before()
+	}
+	if g.links == nil {
+		g.links = map[int]context.CancelFunc{}
+	}
+	g.links[number] = end
 }
 
 // A player's link: a browser's WebSocket on one side, the game's own port on the other.
@@ -161,6 +236,11 @@ func (s *server) play(w http.ResponseWriter, r *http.Request) {
 	g := s.games.get(r.PathValue("id"))
 	if g == nil || !g.entered(r) {
 		fail(w, http.StatusForbidden, "Enter the game in the lobby first.")
+		return
+	}
+	number, who := s.games.place(g, playerOf(r))
+	if number < 0 || s.games.begin(g, false) != nil {
+		fail(w, http.StatusForbidden, "Take a seat in the lobby first.")
 		return
 	}
 	if err := s.games.wake(r.Context(), g); err != nil {
@@ -181,6 +261,10 @@ func (s *server) play(w http.ResponseWriter, r *http.Request) {
 	socket.SetReadLimit(4 << 20)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	if _, err := link.Write(seated(number, who.Name)); err != nil {
+		return
+	}
+	g.linked(number, cancel)
 	go func() {
 		defer cancel()
 		b := make([]byte, 64<<10)
@@ -213,6 +297,13 @@ func (s *server) play(w http.ResponseWriter, r *http.Request) {
 func (s *server) isHost(r *http.Request) bool {
 	c, err := r.Cookie("oc4-host")
 	return err == nil && same(c.Value, s.key)
+}
+
+func playerOf(r *http.Request) string {
+	if c, err := r.Cookie("oc4-player"); err == nil && len(c.Value) >= 20 {
+		return c.Value
+	}
+	return ""
 }
 
 func (s *server) hostOnly(do http.HandlerFunc) http.HandlerFunc {

@@ -22,28 +22,32 @@ import (
 	"strings"
 	"sync"
 	"time"
-)
-
-// (the game's own names: PublicMaps, CIV4WorldInfo.xml, CIV4GameSpeedInfo.xml)
-var (
-	maps   = []string{"Continents", "Pangaea", "Archipelago", "Fractal", "Terra", "Inland_Sea", "Lakes", "Great_Plains", "Highlands", "Shuffle"}
-	sizes  = []string{"DUEL", "TINY", "SMALL", "STANDARD", "LARGE", "HUGE"}
-	speeds = []string{"QUICK", "NORMAL", "EPIC", "MARATHON"}
+	"unicode"
 )
 
 type settings struct {
-	Name, Password, Map, Size, Speed string
-	Seats                            int
-	Hidden                           bool // (not in the list: only for who has the link)
+	Name, Password, Mod, Map, Size, Speed, Difficulty string
+	Seats, Civs                                       int  // (people, and civilizations in all: the rest are the computer's)
+	Timer                                             int  // the turns' time limit, of the mod's timers (-1: none)
+	Wait                                              int  // minutes a missing player is awaited (0: until they are back)
+	Hidden                                            bool // (not in the list: only for who has the link)
 }
 
+type seat struct {
+	Owner       string // the player's (what their browser has as oc4-player); empty: nobody's
+	Name        string
+	Civ, Leader string // chosen before the game starts (empty: by chance)
+}
+
+// What the game itself is, under games.mu; how its program runs, under its own.
 type game struct {
-	ID, Name, Map, Size, Speed string
-	Seats                      int
-	Hidden                     bool
-	Ticket                     string // what a player who gave the password has
-	Salt, Hash                 []byte // the password's (none: open to all)
-	Seed                       int
+	ID         string
+	Settings   settings // (without the password)
+	Started    bool     // (its world is made: from then on the leaders are what they are)
+	Seats      []seat
+	Ticket     string // what a player who gave the password has
+	Salt, Hash []byte // the password's (none: open to all)
+	Seed       int
 
 	mu     sync.Mutex
 	wrong  []time.Time
@@ -51,6 +55,7 @@ type game struct {
 	run    *running
 	status json.RawMessage
 	used   time.Time
+	links  map[int]context.CancelFunc // the players' links, by their seat
 }
 
 type running struct {
@@ -62,6 +67,7 @@ type running struct {
 
 type games struct {
 	data, program, civ4 string
+	mods                []*mod
 	idle                time.Duration
 	most                int
 
@@ -69,11 +75,16 @@ type games struct {
 	all []*game
 }
 
-func openGames(data, program, civ4 string, idle time.Duration, most int) (*games, error) {
-	a := &games{data: data, program: program, civ4: civ4, idle: idle, most: most}
+func openGames(data, program, civ4 string, mods []*mod, idle time.Duration, most int) (*games, error) {
+	a := &games{data: data, program: program, civ4: civ4, mods: mods, idle: idle, most: most}
 	b, err := os.ReadFile(a.file())
 	if err == nil {
-		err = json.Unmarshal(b, &a.all)
+		if err = json.Unmarshal(b, &a.all); err != nil {
+			// (another version's list: put aside, the saves stay where they are)
+			log.Printf("the list of games cannot be read, kept as %s.old: %v", a.file(), err)
+			a.all = nil
+			err = os.Rename(a.file(), a.file()+".old")
+		}
 	} else if errors.Is(err, os.ErrNotExist) {
 		err = nil
 	}
@@ -99,24 +110,41 @@ func (a *games) keep() { // (a.mu held)
 	}
 }
 
+func (a *games) mod(name string) *mod {
+	for _, m := range a.mods {
+		if m.Name == name {
+			return m
+		}
+	}
+	return nil
+}
+
 func (a *games) create(in settings) (*game, error) {
 	in.Name = strings.TrimSpace(in.Name)
+	m := a.mod(in.Mod)
 	switch {
 	case in.Name == "" || len(in.Name) > 60:
 		return nil, errors.New("Give the game a name of up to 60 letters.")
+	case m == nil:
+		return nil, errors.New("This server does not have that mod.")
 	case in.Seats < 1 || in.Seats > 18:
 		return nil, errors.New("A game has 1 to 18 players.")
-	case !slices.Contains(maps, in.Map) || !slices.Contains(sizes, in.Size) || !slices.Contains(speeds, in.Speed):
-		return nil, errors.New("Choose a map, a size and a speed from the lists.")
+	case in.Civs < max(2, in.Seats) || in.Civs > 18:
+		return nil, errors.New("A game has at least 2 civilizations, one for each player, and at most 18.")
+	case !slices.Contains(m.Lists.Maps, in.Map) || !has(m.Lists.Sizes, in.Size) || !has(m.Lists.Speeds, in.Speed) || !has(m.Lists.Difficulties, in.Difficulty):
+		return nil, errors.New("Choose the map and the rest from the lists.")
+	case in.Timer < -1 || in.Timer >= len(m.Lists.Timers) || in.Wait < 0 || in.Wait > 24*60:
+		return nil, errors.New("Choose the times from the lists.")
 	}
 	var seed [2]byte
 	rand.Read(seed[:])
-	g := &game{ID: random()[:10], Name: in.Name, Map: in.Map, Size: in.Size, Speed: in.Speed, Seats: in.Seats, Hidden: in.Hidden, Ticket: random(),
-		Seed: 1 + int(seed[0])<<8 | int(seed[1]), used: time.Now()}
+	g := &game{ID: random()[:10], Ticket: random(), Seats: make([]seat, in.Seats), Seed: 1 + int(seed[0])<<8 | int(seed[1]), used: time.Now()}
 	if in.Password != "" {
 		g.Salt = []byte(random())
 		g.Hash = hashed(in.Password, g.Salt)
 	}
+	in.Password = ""
+	g.Settings = in
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if len(a.all) >= 200 {
@@ -125,6 +153,111 @@ func (a *games) create(in settings) (*game, error) {
 	a.all = append(a.all, g)
 	a.keep()
 	return g, nil
+}
+
+// A player takes a seat, or changes what they are called or play there. One seat a player in a game.
+func (a *games) sit(g *game, player string, number int, name, civ, leader string) error {
+	name = strings.Join(strings.Fields(name), " ")
+	if n := len([]rune(name)); n < 1 || n > 20 || strings.ContainsFunc(name, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune(" -_.'", r)
+	}) {
+		return errors.New("Your name: up to 20 letters, digits, spaces and - _ . '")
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if number < 0 || number >= len(g.Seats) {
+		return errors.New("There is no such seat.")
+	}
+	mine := g.seatOf(player)
+	if g.Seats[number].Owner != "" && number != mine {
+		return errors.New("Somebody else has just taken this seat.")
+	}
+	for i, s := range g.Seats {
+		if i != number && i != mine && strings.EqualFold(s.Name, name) {
+			return errors.New("Another player here has that name.")
+		}
+		if !g.Started && i != number && i != mine && civ != "" && s.Civ == civ {
+			return errors.New("Another player has chosen that civilization.")
+		}
+	}
+	if g.Started {
+		if mine >= 0 && mine != number {
+			return errors.New("The game has started: leave your seat first.")
+		}
+		civ, leader = g.Seats[number].Civ, g.Seats[number].Leader
+	} else if (civ != "" || leader != "") && !a.mod(g.Settings.Mod).leads(leader, civ) {
+		return errors.New("Choose a leader from the list.")
+	}
+	if mine >= 0 {
+		g.Seats[mine] = seat{}
+	}
+	g.Seats[number] = seat{Owner: player, Name: name, Civ: civ, Leader: leader}
+	a.keep()
+	return nil
+}
+
+// A seat given up, or taken away by the host: the computer plays it on until somebody takes it.
+func (a *games) stand(g *game, number int) {
+	a.mu.Lock()
+	if number < 0 || number >= len(g.Seats) || g.Seats[number].Owner == "" {
+		a.mu.Unlock()
+		return
+	}
+	g.Seats[number].Owner, g.Seats[number].Name = "", ""
+	if !g.Started {
+		g.Seats[number] = seat{}
+	}
+	a.keep()
+	a.mu.Unlock()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if end := g.links[number]; end != nil {
+		end()
+	}
+	if g.run != nil {
+		fmt.Fprintf(g.run.in, "vacant %d\n", number)
+	}
+}
+
+// The game starts when the host says so, or when a player wants to play and every seat is taken.
+func (a *games) begin(g *game, host bool) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if g.Started {
+		return nil
+	}
+	free := 0
+	for _, s := range g.Seats {
+		if s.Owner == "" {
+			free++
+		}
+	}
+	if free == len(g.Seats) || free > 0 && !host {
+		return errors.New("The game starts when every seat is taken, or when the host starts it.")
+	}
+	g.Started = true
+	a.keep()
+	return nil
+}
+
+func (g *game) seatOf(player string) int { // (games.mu held)
+	if player != "" {
+		for i, s := range g.Seats {
+			if same(s.Owner, player) {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+func (a *games) place(g *game, player string) (int, seat) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if i := g.seatOf(player); i >= 0 {
+		return i, g.Seats[i]
+	}
+	return -1, seat{}
 }
 
 func (a *games) get(id string) *game {
@@ -157,12 +290,17 @@ func (a *games) list(r *http.Request, host bool) []map[string]any {
 	defer a.mu.Unlock()
 	out := []map[string]any{}
 	for _, g := range a.all {
-		if g.Hidden && !host && !g.entered(r) && r.URL.Query().Get("game") != g.ID {
+		in := host || g.entered(r)
+		if g.Settings.Hidden && !in && r.URL.Query().Get("game") != g.ID {
 			continue
 		}
+		seats, mine := []map[string]any{}, g.seatOf(playerOf(r))
+		for i, s := range g.Seats {
+			seats = append(seats, map[string]any{"name": s.Name, "civ": s.Civ, "leader": s.Leader, "taken": s.Owner != "", "mine": i == mine})
+		}
 		g.mu.Lock()
-		out = append(out, map[string]any{"id": g.ID, "name": g.Name, "map": g.Map, "size": g.Size, "speed": g.Speed, "seats": g.Seats,
-			"hidden": g.Hidden, "locked": g.Hash != nil && !host && !g.entered(r), "running": g.run != nil, "status": g.status})
+		out = append(out, map[string]any{"id": g.ID, "settings": g.Settings, "started": g.Started, "seats": seats,
+			"locked": g.Hash != nil && !in, "running": g.run != nil, "status": g.status})
 		g.mu.Unlock()
 	}
 	return out
@@ -219,11 +357,34 @@ func (a *games) start(g *game) (*running, error) {
 	}
 	port := free.Addr().(*net.TCPAddr).Port
 	free.Close()
-	args := []string{"--civ4", a.civ4, "--serve", strconv.Itoa(port), a.saved(g), "--humans", strconv.Itoa(g.Seats)}
+	a.mu.Lock()
+	of, seats, seed := g.Settings, slices.Clone(g.Seats), g.Seed
+	a.mu.Unlock()
+	args := []string{"--civ4", a.civ4}
+	if m := a.mod(of.Mod); m == nil {
+		return nil, fmt.Errorf("the mod %q is not here any more", of.Mod)
+	} else if m.folder != "" {
+		args = append(args, "--mod", m.folder)
+	}
+	args = append(args, "--serve", strconv.Itoa(port), a.saved(g), "--humans", strconv.Itoa(len(seats)), "--away", strconv.Itoa(of.Wait), "50",
+		"--turn-timer", strconv.Itoa(of.Timer))
+	vacant := []string{}
+	for i, s := range seats {
+		if s.Owner == "" {
+			vacant = append(vacant, strconv.Itoa(i))
+		}
+	}
+	if len(vacant) > 0 {
+		args = append(args, "--vacant", strings.Join(vacant, ","))
+	}
 	if _, err := os.Stat(a.saved(g)); err == nil {
 		args = append(args, "--load", a.saved(g))
 	} else {
-		args = append(args, "--map", g.Map, "--size", g.Size, "--speed", g.Speed, "--seed", strconv.Itoa(g.Seed))
+		args = append(args, "--map", of.Map, "--size", strings.TrimPrefix(of.Size, "WORLDSIZE_"), "--speed", strings.TrimPrefix(of.Speed, "GAMESPEED_"),
+			"--difficulty", strings.TrimPrefix(of.Difficulty, "HANDICAP_"), "--players", strconv.Itoa(of.Civs), "--seed", strconv.Itoa(seed))
+		for i, s := range seats {
+			args = append(args, "--slot", fmt.Sprintf("%d=human:%s:%s", i, s.Civ, s.Leader))
+		}
 	}
 	out, err := os.OpenFile(filepath.Join(folder, "log.txt"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {

@@ -54,6 +54,7 @@ namespace oc4::host
 			kInvite = 17, // who hosts now to the host before, which was cut off only: join here
 			kMove = 18,   // either way: another player is to host (MoveWord)
 			kPause = 19,  // a player to the host: the game paused (1), or going on (0)
+			kSeat = 21,   // a server's lobby, before the player's own hello: which seat this player has, and their name
 			kPings = 20,  // the host to everyone: how long a message takes to each, and who is waited for (Net::Ping)
 		};
 
@@ -312,6 +313,8 @@ namespace oc4::host
 	{
 		SOCKET socket = INVALID_SOCKET;
 		int seat = -1;
+		int given = -1;  // (a server's: the seat its lobby has given the player, and their name)
+		std::string name;
 		int wanted = -1; // (the host's: the seat the player asks for again)
 		uint64_t key = 0; // (... the key it has for it, and whether it has the game still)
 		bool hasGame = false;
@@ -609,7 +612,8 @@ namespace oc4::host
 				++i;
 				continue;
 			}
-			const std::string from = m_knocks[i].from;
+			const Knock knocked = m_knocks[i];
+			const std::string& from = knocked.from;
 			m_knocks.erase(m_knocks.begin() + ptrdiff_t(i));
 			auto link = std::make_unique<Link>();
 			link->socket = s;
@@ -617,6 +621,18 @@ namespace oc4::host
 			Bytes hello;
 			if (drop || !link->receive(type, hello, kHelloMax) || type != kHello)
 			{
+				if (!drop && type == kSeat && m_server)
+				{
+					Cursor c{ hello };
+					Knock seated = knocked;
+					seated.seat = int(c.u32());
+					seated.name = text(c);
+					if (c.ok)
+					{
+						m_knocks.push_back(std::move(seated));
+						continue;
+					}
+				}
 				if (!drop && type == kInvite && invited(hello, uintptr_t(s)))
 					return nullptr;
 				closeLink(s);
@@ -633,6 +649,8 @@ namespace oc4::host
 				closeLink(s);
 				continue;
 			}
+			link->given = knocked.seat;
+			link->name = knocked.name;
 			// (who it is to this game: the seat it says it had, else by the games it has been in)
 			Cursor c{ hello };
 			link->wanted = int(c.u32());
@@ -2713,9 +2731,13 @@ namespace oc4::host
 			};
 			// (its own seat, though the host may not have noticed yet that the link before is dead)
 			for (const auto& [p, s] : m_seats)
-				if (mark != 0 && s.mark == mark)
+				if (mark != 0 && s.mark == mark && (link->given < 0 || link->given == p))
 					seat = p, known = true;
-			if (!known && m_seats.contains(link->wanted) && !linkOf(link->wanted))
+			if (!known && link->given >= 0 && m_seats.contains(link->given))
+				seat = link->given; // (whoever was linked there: the lobby knows whose it is)
+			else if (link->given >= 0 && !known)
+				link->wanted = -1;
+			if (!known && seat < 0 && m_seats.contains(link->wanted) && !linkOf(link->wanted))
 				seat = link->wanted;
 			for (auto it = m_seats.begin(); seat < 0 && it != m_seats.end(); ++it)
 				if (!linkOf(it->first))
@@ -2751,6 +2773,7 @@ namespace oc4::host
 		const bool needsGame = !known || !link->hasGame;
 		std::printf("  multiplayer: the player at seat %d is back%s\n", seat, needsGame ? " and gets the game" : "");
 		std::fflush(stdout);
+		const std::string name = link->name;
 		Link& l = *link;
 		l.at = needsGame ? Link::At::Loading : Link::At::Ready;
 		{
@@ -2764,7 +2787,7 @@ namespace oc4::host
 			l.send(kBack, backText);
 			l.reader = std::thread([this, &l] { readLoop(l); });
 		}
-		return Came{ seat, needsGame };
+		return Came{ seat, needsGame, name };
 	}
 
 	void Net::welcomeBack(int seat, const std::vector<int>& humans, Bytes save)

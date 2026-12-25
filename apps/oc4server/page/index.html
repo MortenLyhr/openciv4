@@ -6,19 +6,26 @@
 <title>OpenCiv4 games</title>
 <style>
 	body { margin: 0; background: #0d1424; color: #dde; font: 16px/1.45 system-ui, sans-serif; }
-	main { max-width: 46em; margin: 0 auto; padding: 2em 1.2em; }
-	h1 { font-size: 1.6em; margin: 0 0 1em; } h2 { font-size: 1.2em; margin: 2em 0 .6em; }
-	#games { display: grid; gap: 12px; }
-	.game { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; padding: 14px 16px; border: 1px solid #33405f; border-radius: 8px; background: #16203a; }
-	.game strong { font-size: 1.1em; overflow-wrap: anywhere; } .game span { color: #a9b2cb; }
-	.game div { grid-column: 1; } .game nav { grid-column: 2; grid-row: 1 / span 3; display: flex; flex-direction: column; gap: 6px; justify-content: center; }
+	main { max-width: 50em; margin: 0 auto; padding: 2em 1.2em; }
+	h1 { font-size: 1.6em; margin: 0 0 .4em; } h2 { font-size: 1.15em; margin: 0; overflow-wrap: anywhere; }
+	#games { display: grid; gap: 14px; }
+	.game { padding: 16px; border: 1px solid #33405f; border-radius: 8px; background: #16203a; }
+	.game p { margin: 2px 0 10px; color: #a9b2cb; }
+	.seat { display: grid; grid-template-columns: minmax(7em, 1fr) minmax(8em, 1.3fr) 8em 10.5em; gap: 4px 14px; align-items: center; min-height: 34px; padding: 5px 0; border-top: 1px solid #2a3654; }
+	.seat.mine b { color: #f0c060; } .seat span { color: #a9b2cb; } .seat nav { justify-self: end; }
+	nav { display: flex; flex-wrap: wrap; gap: 8px; } .game > nav { margin-top: 12px; }
 	button { padding: 8px 18px; border: 1px solid #54627f; border-radius: 6px; background: #1f2f57; color: #fff; font: inherit; cursor: pointer; }
 	button:hover, button:focus-visible { border-color: #c9a545; } button:disabled { opacity: .5; cursor: default; }
+	button.main { background: #7a5d14; border-color: #c9a545; }
 	button.small { padding: 3px 10px; font-size: .85em; background: none; }
 	form { display: grid; grid-template-columns: repeat(auto-fit, minmax(13em, 1fr)); gap: 12px; align-items: end; }
 	label { display: grid; gap: 4px; } label.tick { display: flex; gap: 8px; align-items: center; }
-	input:not([type=checkbox]), select { padding: 7px; border: 1px solid #54627f; border-radius: 5px; background: #0d1424; color: #fff; font: inherit; }
-	#said { min-height: 1.5em; color: #f0c060; }
+	input:not([type=checkbox]), select { min-width: 0; padding: 7px; border: 1px solid #54627f; border-radius: 5px; background: #0d1424; color: #fff; font: inherit; }
+	#said { min-height: 1.5em; margin: 0 0 .8em; color: #f0c060; }
+	details { margin-top: 24px; } summary { cursor: pointer; font-size: 1.15em; margin-bottom: 14px; }
+	dialog { width: min(24em, 90vw); border: 1px solid #54627f; border-radius: 8px; background: #16203a; color: #dde; padding: 20px; } dialog::backdrop { background: #000a; }
+	dialog form { grid-template-columns: 1fr; } dialog p { margin: 0; color: #f0c060; }
+	@media (max-width: 600px) { .seat { grid-template-columns: 1fr auto; } }
 </style>
 </head>
 <body>
@@ -26,20 +33,35 @@
 	<h1>OpenCiv4 games</h1>
 	<p id="said" role="status"></p>
 	<div id="games"></div>
-	<section id="make" hidden>
-		<h2>New game</h2>
+	<details id="make" hidden>
+		<summary>Make a new game</summary>
 		<form>
 			<label>Name <input name="Name" required maxlength="60"></label>
 			<label>Password (empty: open to all) <input name="Password" type="password" autocomplete="new-password"></label>
+			<label>Mod <select name="Mod"></select></label>
 			<label>Players <input name="Seats" type="number" min="1" max="18" value="2"></label>
+			<label>Civilizations in all <input name="Civs" type="number" min="2" max="18" value="5"></label>
 			<label>Map <select name="Map"></select></label>
 			<label>Size <select name="Size"></select></label>
 			<label>Speed <select name="Speed"></select></label>
+			<label>Difficulty <select name="Difficulty"></select></label>
+			<label>Time for a turn <select name="Timer"></select></label>
+			<label>A missing player is awaited <select name="Wait"><option value="2">2 minutes</option><option value="5" selected>5 minutes</option><option value="15">15 minutes</option><option value="60">an hour</option><option value="0">until they are back</option></select></label>
 			<label class="tick"><input name="Hidden" type="checkbox"> Not in the list, only by its link</label>
-			<button>Make the game</button>
+			<button class="main">Make the game</button>
 		</form>
-	</section>
+	</details>
 </main>
+<dialog id="sit">
+	<form method="dialog">
+		<h2></h2>
+		<label>Your name in the game <input name="Name" required maxlength="20" autocomplete="nickname"></label>
+		<label>Password of the game <input name="Password" type="password" autocomplete="off"></label>
+		<label>Leader <select name="Leader"></select></label>
+		<p role="alert"></p>
+		<nav><button class="main" value="sit">Take the seat</button><button value="" formnovalidate>Cancel</button></nav>
+	</form>
+</dialog>
 <script src="lobby.js"></script>
 </body>
 </html>

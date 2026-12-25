@@ -26,10 +26,16 @@ def files_of(folder):
                 yield inside, path
 
 
+def linked(mark):
+    return b"".join(line for line in mark.splitlines(True) if not line.startswith(b"file")) + b"file = linked\n"
+
+
 def pack(out, name, folder):
     if not os.path.isdir(folder):
         sys.exit("not there: " + folder)
     files = [(inside, open(path, "rb").read()) for inside, path in files_of(folder)]
+    # The mark of the mod's game core (tools/core-mark.cmake), for multiplayer: the page has a core of the same sources linked in.
+    files = [(inside, linked(data) if inside == "Assets/CvGameCoreDLL.mark" else data) for inside, data in files]
     index = json.dumps([[inside, len(data)] for inside, data in files]).encode()
     with open(os.path.join(out, name), "wb") as f:
         f.write(struct.pack("<I", len(index)) + index)

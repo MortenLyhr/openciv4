@@ -100,6 +100,10 @@ namespace oc4::host
 		static StatePiece statePiece(uint32_t piece);
 		static std::string statePieceName(uint32_t piece);
 		static std::string placeOf(const void* from);
+		// (a server: what it changes in the game itself, just before all games take its state)
+		void setBeforeState(std::function<void()> change) { m_beforeState = std::move(change); }
+		// (Python's, for a server's own changes to the scripts)
+		PythonHost& python() { return m_python; }
 		void setModFolder(std::string folder) { m_modFolder = std::move(folder); }
 
 		// Development aid: reads a save step by step and reports where each part ends.
@@ -127,6 +131,7 @@ namespace oc4::host
 		Utility& m_utility;
 		PythonHost& m_python;
 		std::string m_modFolder;
+		std::function<void()> m_beforeState;
 		// The engine's section of the save this game was loaded from (its signs and Great Wall lines,
 		// see SaveFile.h), written back as it was by saveGame; empty for a new game (33 zeros).
 		std::vector<std::byte> m_engineData;

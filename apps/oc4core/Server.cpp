@@ -7,8 +7,11 @@
 #include "CvPlayerAI.h"
 
 #include "GameFont.h"
+#include "CvInfos.h"
+
 #include "GameSession.h"
 #include "LostPlayers.h"
+#include "PythonHost.h"
 #include "Utility.h"
 
 #include <atomic>
@@ -17,6 +20,7 @@
 #include <format>
 #include <fstream>
 #include <iostream>
+#include <mutex>
 #include <set>
 #include <thread>
 
@@ -26,6 +30,8 @@ namespace oc4::host
 	{
 		enum class End { No, Stop, ForGood };
 		std::atomic<End> g_end = End::No;
+		std::mutex g_mutex;
+		std::vector<int> g_vacated; // (seats their players gave up)
 
 		CvPlayerAI& player(int p) { return CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(p)); }
 
@@ -39,6 +45,32 @@ namespace oc4::host
 					out += c;
 			return out + '"';
 		}
+
+		std::wstring wide(const std::string& utf8)
+		{
+			std::wstring w(static_cast<size_t>(std::max(0, MultiByteToWideChar(CP_UTF8, 0, utf8.data(), int(utf8.size()), nullptr, 0))), L'\0');
+			MultiByteToWideChar(CP_UTF8, 0, utf8.data(), int(utf8.size()), w.data(), int(w.size()));
+			return w;
+		}
+
+		// BUG's alerts and its log look at the active player, whom a server does not have: only their windows and lines
+		// are left out, on the server. What a handler does to the game stays: it has to be done in every game alike.
+		const char* const kWithoutPlayer = R"(
+try:
+	import CvEventInterface
+	events = CvEventInterface.getEventManager()
+	screens = ('Civ4lerts', 'MoreCiv4lerts', 'autologEventManager', 'ReminderEventManager', 'StrategyOverlay')
+	def ofScreens(handler):
+		owner = getattr(handler, 'im_class', None)
+		return getattr(owner or handler, '__module__', '') in screens
+	for handlers in getattr(events, 'EventHandlerMap', {}).values():
+		handlers[:] = [h for h in handlers if not ofScreens(h)]
+	if hasattr(events, 'checkActivePlayerTurnStart'):
+		events.checkActivePlayerTurnStart = lambda: None
+		events.checkActivePlayerTurnEnd = lambda: None
+except Exception, e:
+	print 'server: the event handlers are as they were:', e
+)";
 
 		// (written beside it first: a program ended meanwhile leaves the one before)
 		void keep(const std::filesystem::path& file, const std::vector<std::byte>& bytes)
@@ -60,6 +92,43 @@ namespace oc4::host
 			if (!whole || ec)
 				std::printf("server: the game could not be saved\n");
 		}
+	}
+
+	void printServerLists(const std::vector<std::filesystem::path>& mapFolders)
+	{
+		const auto entry = [](const char* type, const std::string& name) { return std::format("{{\"type\":{},\"name\":{}", quoted(type), quoted(name)); };
+		const auto list = [&](const char* name, int count, const auto& info) {
+			std::string out = std::format("\"{}\":[", name);
+			for (int i = 0; i < count; ++i)
+				out += (i ? "," : "") + entry(info(i).getType(), gameText(info(i).getDescription())) + "}";
+			return out + "]";
+		};
+		std::string civs;
+		for (int c = 0; c < GC.getNumCivilizationInfos(); ++c)
+		{
+			CvCivilizationInfo& civ = GC.getCivilizationInfo(static_cast<CivilizationTypes>(c));
+			if (!civ.isPlayable())
+				continue;
+			std::string leaders;
+			for (int l = 0; l < GC.getNumLeaderHeadInfos(); ++l)
+				if (const CvLeaderHeadInfo& leader = GC.getLeaderHeadInfo(static_cast<LeaderHeadTypes>(l)); civ.isLeaders(l))
+					leaders += (leaders.empty() ? "" : ",") + entry(leader.getType(), gameText(leader.getDescription())) + "}";
+			civs += (civs.empty() ? "" : ",") + entry(civ.getType(), gameText(civ.getShortDescription(0))) + ",\"leaders\":[" + leaders + "]}";
+		}
+		std::set<std::string> maps;
+		for (const std::filesystem::path& folder : mapFolders)
+			for (std::error_code ec; const auto& file : std::filesystem::directory_iterator(folder, ec))
+				if (file.path().extension() == ".py")
+					maps.insert(file.path().stem().string());
+		std::string mapList;
+		for (const std::string& map : maps)
+			mapList += (mapList.empty() ? "" : ",") + quoted(map);
+		std::printf("server-lists {\"civs\":[%s],\"maps\":[%s],%s,%s,%s,%s}\n", civs.c_str(), mapList.c_str(),
+			list("sizes", GC.getNumWorldInfos(), [](int i) -> const CvInfoBase& { return GC.getWorldInfo(static_cast<WorldSizeTypes>(i)); }).c_str(),
+			list("speeds", GC.getNumGameSpeedInfos(), [](int i) -> const CvInfoBase& { return GC.getGameSpeedInfo(static_cast<GameSpeedTypes>(i)); }).c_str(),
+			list("difficulties", GC.getNumHandicapInfos(), [](int i) -> const CvInfoBase& { return GC.getHandicapInfo(static_cast<HandicapTypes>(i)); }).c_str(),
+			list("timers", GC.getNumTurnTimerInfos(), [](int i) -> const CvInfoBase& { return GC.getTurnTimerInfo(static_cast<TurnTimerTypes>(i)); }).c_str());
+		std::fflush(stdout);
 	}
 
 	bool serve(GameSession& session, Utility& utility, const ServerSettings& settings)
@@ -94,13 +163,18 @@ namespace oc4::host
 			net.setSeatMarks(marks);
 		}
 		session.setupMultiplayer(seats, NO_PLAYER);
+		session.python().run(kWithoutPlayer);
 		net.start();
 
 		// (the program that started it says "end", or closes the input: then the game only stops, and the players wait for it)
 		std::thread([] {
 			std::string line;
 			while (std::getline(std::cin, line) && line != "end")
-				;
+				if (line.starts_with("vacant "))
+				{
+					std::lock_guard lock(g_mutex);
+					g_vacated.push_back(std::atoi(line.c_str() + 7));
+				}
 			g_end = std::cin ? End::ForGood : End::Stop;
 		}).detach();
 
@@ -111,8 +185,32 @@ namespace oc4::host
 		std::string told;
 		Time before = Clock::now(), healNext{};
 		bool healWanted = false;
+		// Nobody's any more, or never anybody's: the AI plays them, and nobody is awaited there.
+		const auto vacate = [&](const std::vector<int>& which) {
+			std::vector<int> now;
+			for (const int seat : which)
+				if (std::ranges::find(seats, seat) != seats.end() && !retired.contains(seat))
+				{
+					lost.back(seat);
+					utility.sendMakeAI(static_cast<PlayerTypes>(seat));
+					now.push_back(seat);
+				}
+			if (now.empty())
+				return;
+			net.retire(now);
+			retired.insert(now.begin(), now.end());
+			net.notify(Net::Notice::Retired, now);
+		};
+		vacate(settings.vacant);
 		for (const int seat : seats)
-			lost.lost(seat, before);
+			if (!retired.contains(seat))
+				lost.lost(seat, before);
+		// The names are the game's own, as the original's players have theirs: in the save, and the same in every game.
+		std::map<int, std::string> names;
+		session.setBeforeState([&] {
+			for (const auto& [seat, name] : std::exchange(names, {}))
+				GC.getInitCore().setLeaderName(static_cast<PlayerTypes>(seat), CvWString(wide(name).c_str()));
+		});
 		std::printf("server: ready on port %d, %zu seats\n", settings.port, seats.size());
 		std::fflush(stdout);
 
@@ -125,6 +223,8 @@ namespace oc4::host
 					lost.lost(seat, now);
 			if (came)
 				lost.loading(came->seat, now);
+			if (came && !came->name.empty())
+				names[came->seat] = came->name;
 			if (came && came->needsGame)
 			{
 				std::vector<int> humans;
@@ -149,6 +249,14 @@ namespace oc4::host
 				std::ofstream out(players);
 				for (const auto& [seat, mark] : marks)
 					out << seat << ' ' << mark << '\n';
+			}
+			{
+				std::vector<int> vacated;
+				{
+					std::lock_guard lock(g_mutex);
+					vacated.swap(g_vacated);
+				}
+				vacate(vacated);
 			}
 			for (const auto& [from, seat] : net.takeVotes())
 				lost.vote(from, seat);
@@ -214,7 +322,7 @@ namespace oc4::host
 			{
 				const int p = seats[i];
 				const char* state = retired.contains(p) ? "ai" : lost.has(p) ? "free" : "here";
-				say += std::format("{}{{\"seat\":{},\"civ\":{},\"leader\":{},\"state\":\"{}\"}}", i ? "," : "", p, quoted(gameText(player(p).getCivilizationShortDescription(0))),
+				say += std::format("{}{{\"seat\":{},\"score\":{},\"civ\":{},\"leader\":{},\"state\":\"{}\"}}", i ? "," : "", p, player(p).isAlive() ? game.getPlayerScore(static_cast<PlayerTypes>(p)) : 0, quoted(gameText(player(p).getCivilizationShortDescription(0))),
 					quoted(gameText(GC.getLeaderHeadInfo(player(p).getLeaderType()).getDescription())), state);
 			}
 			say += "]}";

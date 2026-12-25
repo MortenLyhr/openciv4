@@ -85,6 +85,12 @@ namespace oc4::mods
 		ModMark mark;
 		const fs::path assets = modFolder / "Assets";
 		mark.coreFile = Sha256::fileHex(assets / coreFile).value_or("");
+#ifdef __EMSCRIPTEN__
+		// (the page has the mod's core linked in: a mod with one brings the mark of the sources it was built from)
+		std::error_code ec;
+		if (fs::exists(assets / "CvGameCoreDLL.mark", ec))
+			mark.coreFile = "linked";
+#endif
 		if (std::ifstream in(assets / "CvGameCoreDLL.mark", std::ios::binary); in && !mark.coreFile.empty())
 		{
 			std::string core, version;

@@ -208,6 +208,8 @@ namespace
 		host::NewGameSettings game;
 		// Multiplayer: host on this port, for this many humans in all; or join a host ("name:port").
 		int hostPort = 0;
+		bool serverLists = false; // what a server's game can be made with, printed
+		std::vector<int> vacant; // a server's: the seats nobody has
 		bool serve = false; // a server's game: hostPort for `humans` players and none here (Server.h)
 		fs::path serveSave;  // ... kept in this file, turn by turn
 		bool freePort = false; // hosting: the next free port when this one is taken (another game hosted here)
@@ -489,6 +491,13 @@ namespace
 				o.turns = std::stoi(next().wstring());
 			else if (a == L"--map")
 				o.game.mapScript = next().string();
+			else if (a == L"--difficulty")
+				o.game.handicap = "HANDICAP_" + next().string();
+			else if (a == L"--server-lists")
+				o.serverLists = true;
+			else if (a == L"--vacant") // (seats, 1,2)
+				for (const std::string& seat : host::setup::splitList(next().string()))
+					o.vacant.push_back(std::stoi(seat));
 			else if (a == L"--speed")
 				o.game.gameSpeed = "GAMESPEED_" + next().string();
 			else if (a == L"--size")
@@ -645,6 +654,8 @@ namespace
 		if ((o.view || o.menu) && o.screenshot.empty() && !o.where && !o.update && !o.updateCheck && !host::Starter::get() && !std::getenv("OC4_UNLOCKED"))
 			handToStarter(argc, argv);
 #endif
+		if (o.serve)
+			o.game.humans = o.humans;
 		std::string hint;
 		if (o.civ4Root.empty() && !o.update && !o.updateCheck)
 			o.civ4Root = findCiv4(hint);
@@ -4314,6 +4325,9 @@ int wmain(int argc, wchar_t** argv)
 			session.probeSave(opt.probeSave);
 		}
 
+		if (opt.serverLists)
+			host::printServerLists(mapDirs);
+
 		if (opt.serve || opt.turns > 0 || !opt.load.empty() || opt.view || opt.menu || !opt.save.empty())
 		{
 			host::GameSession session(utility, python);
@@ -4547,7 +4561,7 @@ int wmain(int argc, wchar_t** argv)
 				// them their seats and the file, and the frames begin.
 				if (played.serve)
 				{
-					host::ServerSettings server{ .port = played.hostPort, .humans = played.humans, .patience = played.patience, .save = played.serveSave };
+					host::ServerSettings server{ .port = played.hostPort, .humans = played.humans, .patience = played.patience, .vacant = played.vacant, .save = played.serveSave };
 					if (gameCore.parent_path() == modDir.value_or("") / "Assets")
 						server.options = sharedOptions(python);
 					return host::serve(session, utility, server) ? 0 : 1;
