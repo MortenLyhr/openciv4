@@ -1011,7 +1011,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			bool bonus = false;    // a resource's model: its hidden clearing spheres count too (cutTrees)
 			bool laid = false;     // a piece laid on the terrain (rivers, roads, a farm's crops): drawn before the culture borders
 			int plot = -1;         // the plot it belongs to (fog of war)
-			bool ownPlotOnly = false; // (hexagons: a forest's or the ice's piece: its trees outside its own plot go)
+			int hexFeature = -1; // (hexagons: a square of trees of this feature: its trees stay only where the ground is the feature's)
 			uint64_t unit = 0;     // a unit's figure: owner and id
 			const anim::Sequence* sequence = nullptr; // animated: what it plays (none: its idle)
 			bool resting = false, ranged = false; // fortified (and so on); its art's fortify is the ranged one
@@ -3419,28 +3419,98 @@ float4 PSWater(WaterOut i) : SV_Target
 				const FeatureArt* art = featureArt(p->feature);
 				return art && art->tiling == FeatureArt::Tiling::Trees && p->water ? -1 : p->feature;
 			};
-			// Hexagons: one piece a plot, at its centre: the piece for a corner all of whose four plots
-			// have the feature (a plot square of it). What of it reaches beyond the plot's own
-			// hexagon is cut (cutTrees), so neighbouring pieces do not stand in each other.
+			// Hexagons. Trees: the whole world laid out with the piece for a corner all of whose four
+			// plots have the feature (a plot square of trees), square by square wherever a plot with
+			// the feature is near; each tree then stays only where the ground is its feature's
+			// (cutTrees: the plot round the tree's place, with the plots' shapes bent as the ground's
+			// are, thinned out towards open land). So woods grow together over the plots' sides and
+			// end raggedly, and no hexagon shows.
 			if (hex())
-				for (int y = 0; y < H; ++y)
-					for (int x = 0; x < W; ++x)
+			{
+				const int squaresX = map.wrapX ? W : int(std::ceil(worldW() / S())), squaresY = int(std::ceil(worldH() / S()));
+				for (int j = 0; j < squaresY; ++j)
+					for (int i = 0; i < squaresX; ++i)
 					{
-						const PlotView& p = map.plots[size_t(x) + size_t(y) * W];
-						const int f = shownFeature(&p);
-						const FeatureArt* art = featureArt(f);
-						if (!art || (art->tiling != FeatureArt::Tiling::Trees && art->tiling != FeatureArt::Tiling::HalfTiling) || art->varieties.empty())
-							continue;
-						const auto& pieces = art->varieties[std::min<size_t>(p.featureVariety, art->varieties.size() - 1)];
-						const auto* piece = findPiece(pieces, kNorthWest | kNorthEast | kSouthEast | kSouthWest);
-						if (!piece)
-							continue;
-						const size_t before = features.size();
-						const Vec3 c = centre(x, y);
-						add(*art, *piece, { c.x, c.y, kOnGround }, hash(x, y, f));
-						for (size_t i = before; i < features.size(); ++i)
-							features[i].plot = x + y * W, features[i].ownPlotOnly = true;
+						const Vec3 c{ (float(i) + 0.5f) * S(), (float(j) + 0.5f) * S(), 0 };
+						const auto [ox, oy] = grid().plotAt(c.x, c.y);
+						std::array<std::pair<int, int>, 8> around;
+						const int count = grid().neighbours(ox, oy, around);
+						around[size_t(count)] = { ox, oy };
+						int done[8], dones = 0;
+						for (int k = count; k >= 0; --k)
+						{
+							const PlotView* q = map.plot(around[size_t(k)].first, around[size_t(k)].second);
+							const int f = shownFeature(q);
+							const FeatureArt* art = featureArt(f);
+							if (!art || art->tiling != FeatureArt::Tiling::Trees || art->varieties.empty() || std::find(done, done + dones, f) != done + dones)
+								continue;
+							done[dones++] = f;
+							const auto& pieces = art->varieties[std::min<size_t>(q->featureVariety, art->varieties.size() - 1)];
+							const auto* piece = findPiece(pieces, kNorthWest | kNorthEast | kSouthEast | kSouthWest);
+							if (!piece)
+								continue;
+							const size_t before = features.size();
+							add(*art, *piece, { c.x, c.y, kOnGround }, hash(i, j, f));
+							const PlotView* own = map.plot(ox, oy);
+							for (size_t n = before; n < features.size(); ++n)
+								features[n].plot = own ? (ox % W + W) % W + oy * W : -1, features[n].hexFeature = f;
+						}
 					}
+				// Ice (the pieces that tile by plot corners and are no trees): each hexagon taken as a
+				// brick of two by two cells, half a plot wide and half a row high, and the corner
+				// pieces laid on the cells' corners at that size. The ice of neighbouring plots joins,
+				// and its edge has the pieces' own broken shapes.
+				const float cellW = 0.5f * S(), cellH = 0.5f * hex::kRowPitch * S(), south = (hex::kRadius - hex::kRowPitch * 0.5f) * S();
+				const auto cellFeature = [&](int u, int v) -> std::pair<int, const PlotView*> {
+					if (v < 0 || v >= 2 * H)
+						return { -1, nullptr };
+					const int y = v / 2;
+					int u0 = u - (y & 1);
+					if (map.wrapX)
+						u0 = (u0 % (2 * W) + 2 * W) % (2 * W);
+					if (u0 < 0 || u0 >= 2 * W)
+						return { -1, nullptr };
+					const PlotView* q = map.plot(u0 / 2, y);
+					const FeatureArt* art = featureArt(shownFeature(q));
+					return { art && art->tiling == FeatureArt::Tiling::HalfTiling ? q->feature : -1, q };
+				};
+				const int cellsX = map.wrapX ? 2 * W : 2 * W + 2;
+				for (int cv = 0; cv <= 2 * H; ++cv)
+					for (int cu = 0; cu < cellsX; ++cu)
+					{
+						const std::pair<int, const PlotView*> around[4] = { cellFeature(cu - 1, cv), cellFeature(cu, cv), cellFeature(cu, cv - 1), cellFeature(cu - 1, cv - 1) };
+						const int bits[4] = { kNorthWest, kNorthEast, kSouthEast, kSouthWest };
+						int done[4] = { -1, -1, -1, -1 };
+						for (int k = 0; k < 4; ++k)
+						{
+							const int f = around[k].first;
+							const FeatureArt* art = featureArt(f);
+							if (f < 0 || !art || art->varieties.empty() || std::find(std::begin(done), std::end(done), f) != std::end(done))
+								continue;
+							done[k] = f;
+							int mask = 0;
+							for (int n = 0; n < 4; ++n)
+								if (around[n].first == f)
+									mask |= bits[n];
+							const auto* piece = findPiece(art->varieties[std::min<size_t>(around[k].second->featureVariety, art->varieties.size() - 1)], mask);
+							if (!piece || piece->models.empty())
+								continue;
+							const auto& [nif, rotation] = piece->models[hash(cu, cv, f) % piece->models.size()];
+							LoadedModel* lm = toLowerAscii(nif).ends_with(".nif") ? model(nif, {}) : nullptr;
+							if (!lm)
+								continue;
+							Vec3 at{ float(cu) * cellW, south + float(cv) * cellH, 0 };
+							at.z = ground(at.x, at.y);
+							Affine place = placement(at, -float(rotation) * std::numbers::pi_v<float> / 2, art->scale * 0.5f);
+							for (float& value : place.rotation.m[1])
+								value *= hex::kRowPitch; // (a cell is that much lower than it is wide)
+							for (float& value : place.rotation.m[2])
+								value *= 2; // (as thick as on squares)
+							features.push_back(placeStatic(iceOverLand(*lm, nif, place), place));
+							features.back().plot = int(around[k].second - map.plots.data());
+						}
+					}
+			}
 			const int cornersX = map.wrapX ? W : W + 1, cornersY = map.wrapY ? H : H + 1;
 			for (int cy = 0; cy < cornersY && !hex(); ++cy)
 				for (int cx = 0; cx < cornersX; ++cx)
@@ -4329,6 +4399,31 @@ float4 PSWater(WaterOut i) : SV_Target
 		// gone): in the original copper stands in a clearing the size of coal's (44 units).
 		static constexpr float kShapelessBonusCut = 44.0f;
 
+		// Hexagons: whether a tree of a feature's square stands where it may: the plot round it (the
+		// plots' shapes bent as the ground's are) has the feature, and towards plots without trees
+		// the wood thins out, tree by tree.
+		bool hexTreeStays(Vec3 at, int feature) const
+		{
+			const float px = at.x / S(), py = at.y / S();
+			const auto [bx, by] = hexWarp(px, py);
+			const PlotGrid::Nearest n = grid().nearest(bx * S(), by * S());
+			int own = 0;
+			float wooded = 0;
+			for (int k = 0; k < 3; ++k)
+			{
+				if (n.w[k] > n.w[own])
+					own = k;
+				const PlotView* q = plotNear(n.x[k], n.y[k]);
+				if (q && !q->water && q->feature >= 0 && size_t(q->feature) < map.features.size() && map.features[size_t(q->feature)].tiling == FeatureArt::Tiling::Trees)
+					wooded += n.w[k];
+			}
+			const PlotView* q = plotNear(n.x[own], n.y[own]);
+			if (!q || q->water || q->feature != feature)
+				return false;
+			const float thin = 0.55f * groundNoise(px, py, 6, 77) + 0.45f * groundNoise(px, py, 15, 78);
+			return wooded > 0.97f || wooded + 0.7f * (thin - 0.5f) > 0.5f;
+		}
+
 		void cutTrees()
 		{
 			std::unordered_map<int, std::vector<std::pair<Vec3, float>>> cuts; // by plot
@@ -4511,7 +4606,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			};
 			const Instance* cutting = nullptr; // (the piece whose trees are tested)
 			const auto inCut = [&](Vec3 p) {
-				if (cutting && cutting->ownPlotOnly && plotKey(p.x, p.y) != cutting->plot)
+				if (cutting && cutting->hexFeature >= 0 && !hexTreeStays(p, cutting->hexFeature))
 					return true;
 				for (int dy = -1; dy <= 1; ++dy)
 					for (int dx = -1; dx <= 1; ++dx)
