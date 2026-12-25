@@ -2679,6 +2679,20 @@ float4 PSWater(WaterOut i) : SV_Target
 			return { px + x, py + y };
 		}
 
+		// Hexagons: where a point of the true grid (plot units) lies on the bent ground: hexWarp
+		// undone, without its finest part. A side's points go there for whatever is laid along
+		// the sides as the borders are drawn (the shader's hexWarpSmooth): rivers, the Great Wall.
+		std::pair<float, float> hexBent(float px, float py) const
+		{
+			float qx = px, qy = py;
+			for (int pass = 0; pass < 3; ++pass)
+			{
+				const auto [wx, wy] = hexWarp(qx, qy, false);
+				qx += px - wx, qy += py - wy;
+			}
+			return { qx, qy };
+		}
+
 		// Hexagons: the ground's height. The land and water levels blended between the three plot
 		// centres round the point; a hill or a peak a mound over its own hexagon, as high as the
 		// original's height tiles make one (their highest value, 230, times fHillScale / fPeakScale:
@@ -4584,12 +4598,8 @@ float4 PSWater(WaterOut i) : SV_Target
 				// the warp's finest part, which would crumple the ribbon)
 				for (auto& q : line)
 				{
-					const auto v = q;
-					for (int pass = 0; pass < 3; ++pass)
-					{
-						const auto [wx, wy] = hexWarp(q[0], q[1], false);
-						q = { q[0] + v[0] - wx, q[1] + v[1] - wy };
-					}
+					const auto [bx, by] = hexBent(q[0], q[1]);
+					q = { bx, by };
 				}
 				lines.push_back(std::move(line));
 			}
@@ -5403,6 +5413,13 @@ float4 PSWater(WaterOut i) : SV_Target
 				if (chain.corners.size() < 2)
 					continue;
 				std::vector<Vec3> points = greatWallPoints(chain, S(), hex());
+				// (hexagons: the border it stands on is drawn on the bent ground: hexBent)
+				for (Vec3& q : points)
+					if (hex())
+					{
+						const auto [bx, by] = hexBent(q.x / S(), q.y / S());
+						q.x = bx * S(), q.y = by * S();
+					}
 				const size_t n = points.size();
 				// (on the ground, its small bumps smoothed along the line as the points are)
 				{
