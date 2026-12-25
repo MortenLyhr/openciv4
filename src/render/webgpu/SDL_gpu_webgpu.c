@@ -143,6 +143,13 @@ struct WebGPURenderer
     SDL_GPUShader *blit_vertex, *blit_2d, *blit_2d_array;
     BlitPipelineCacheEntry *blit_pipelines;
     Uint32 blit_pipeline_count, blit_pipeline_capacity;
+
+    // Released while commands that may use them are being recorded: destroyed once those are submitted, as SDL promises.
+    Uint32 open_commands;
+    WGPUTexture *released_textures;
+    Uint32 released_texture_count, released_texture_capacity;
+    WGPUBuffer *released_buffers;
+    Uint32 released_buffer_count, released_buffer_capacity;
 };
 
 static WGPUStringView View(const char *s)
@@ -749,6 +756,52 @@ static void WEBGPU_ReleaseSampler(SDL_GPURenderer *driverData, SDL_GPUSampler *s
     SDL_free(s);
 }
 
+static void DestroyTexture(WebGPURenderer *r, WGPUTexture texture)
+{
+    if (r->open_commands == 0) {
+        wgpuTextureDestroy(texture);
+        wgpuTextureRelease(texture);
+        return;
+    }
+    if (r->released_texture_count == r->released_texture_capacity) {
+        r->released_texture_capacity = SDL_max(r->released_texture_capacity * 2, 16);
+        r->released_textures = SDL_realloc(r->released_textures, r->released_texture_capacity * sizeof(*r->released_textures));
+    }
+    r->released_textures[r->released_texture_count++] = texture;
+}
+
+static void DestroyBuffer(WebGPURenderer *r, WGPUBuffer buffer)
+{
+    if (r->open_commands == 0) {
+        wgpuBufferDestroy(buffer);
+        wgpuBufferRelease(buffer);
+        return;
+    }
+    if (r->released_buffer_count == r->released_buffer_capacity) {
+        r->released_buffer_capacity = SDL_max(r->released_buffer_capacity * 2, 16);
+        r->released_buffers = SDL_realloc(r->released_buffers, r->released_buffer_capacity * sizeof(*r->released_buffers));
+    }
+    r->released_buffers[r->released_buffer_count++] = buffer;
+}
+
+// A command buffer has been submitted or cancelled.
+static void CommandsClosed(WebGPURenderer *r)
+{
+    r->open_commands -= 1;
+    if (r->open_commands > 0) {
+        return;
+    }
+    for (Uint32 i = 0; i < r->released_texture_count; i += 1) {
+        wgpuTextureDestroy(r->released_textures[i]);
+        wgpuTextureRelease(r->released_textures[i]);
+    }
+    for (Uint32 i = 0; i < r->released_buffer_count; i += 1) {
+        wgpuBufferDestroy(r->released_buffers[i]);
+        wgpuBufferRelease(r->released_buffers[i]);
+    }
+    r->released_texture_count = r->released_buffer_count = 0;
+}
+
 static WGPUTextureViewDimension ViewDimension(SDL_GPUTextureType type)
 {
     switch (type) {
@@ -799,8 +852,7 @@ static void WEBGPU_ReleaseTexture(SDL_GPURenderer *driverData, SDL_GPUTexture *t
     if (t->view) {
         wgpuTextureViewRelease(t->view);
     }
-    wgpuTextureDestroy(t->texture);
-    wgpuTextureRelease(t->texture);
+    DestroyTexture((WebGPURenderer *)driverData, t->texture);
     SDL_free(t);
 }
 
@@ -832,8 +884,7 @@ static SDL_GPUBuffer *WEBGPU_CreateBuffer(SDL_GPURenderer *driverData, SDL_GPUBu
 static void WEBGPU_ReleaseBuffer(SDL_GPURenderer *driverData, SDL_GPUBuffer *buffer)
 {
     WebGPUBuffer *b = (WebGPUBuffer *)buffer;
-    wgpuBufferDestroy(b->buffer);
-    wgpuBufferRelease(b->buffer);
+    DestroyBuffer((WebGPURenderer *)driverData, b->buffer);
     SDL_free(b);
 }
 
@@ -1544,6 +1595,7 @@ static SDL_GPUCommandBuffer *WEBGPU_AcquireCommandBuffer(SDL_GPURenderer *driver
     cmd->renderer = r;
     WGPUCommandEncoderDescriptor ed = WGPU_COMMAND_ENCODER_DESCRIPTOR_INIT;
     cmd->encoder = wgpuDeviceCreateCommandEncoder(r->device, &ed);
+    r->open_commands += 1;
     return (SDL_GPUCommandBuffer *)cmd;
 }
 
@@ -1554,6 +1606,7 @@ static void FreeCommandBuffer(WebGPUCommandBuffer *cmd)
         wgpuTextureRelease(cmd->swapchain_texture);
     }
     SDL_free(cmd->blocks);
+    CommandsClosed(cmd->renderer);
     SDL_free(cmd);
 }
 
@@ -1667,6 +1720,8 @@ static void WEBGPU_DestroyDevice(SDL_GPUDevice *device)
         SDL_free(b);
     }
     SDL_free(r->free_blocks);
+    SDL_free(r->released_textures);
+    SDL_free(r->released_buffers);
     wgpuBindGroupLayoutRelease(r->uniform_layouts[0]);
     wgpuBindGroupLayoutRelease(r->uniform_layouts[1]);
     wgpuQueueRelease(r->queue);
