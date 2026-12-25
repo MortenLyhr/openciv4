@@ -7,9 +7,6 @@
 #include "nif/NifFile.h"
 #include "render/Particles.h"
 
-#include <memory>
-#include <mutex>
-#include <condition_variable>
 #include <windows.h>
 
 #include <algorithm>

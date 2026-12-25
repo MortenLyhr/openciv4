@@ -630,8 +630,10 @@ namespace
 			o.mod = fs::u8path(native);
 		}
 #endif
+#ifndef __EMSCRIPTEN__ // (in a browser the page itself is the lock: it reaches the folder the player chose and its own storage, and no program)
 		if ((o.view || o.menu) && o.screenshot.empty() && !o.where && !o.update && !o.updateCheck && !host::Starter::get() && !std::getenv("OC4_UNLOCKED"))
 			handToStarter(argc, argv);
+#endif
 		std::string hint;
 		if (o.civ4Root.empty() && !o.update && !o.updateCheck)
 			o.civ4Root = findCiv4(hint);
