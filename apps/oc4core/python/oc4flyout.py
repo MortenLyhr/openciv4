@@ -33,7 +33,7 @@ def _list(screen, panel, name, x, y, rows):
 		x = max(0, x - _W)
 	if y + h > yr:
 		y = max(0, y - h)
-	screen.addPanel(panel, u'', u'', True, False, x, y, _W, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	screen.addOwnPanel(panel, u'', u'', True, False, x, y, _W, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 	screen.addListBoxGFC(name, u'', x + 22, y + 8, _W - 30, h - 16, _cpe.TableStyles.TABLE_STYLE_EMPTY)  # (no stripes, as Wine's)
 	box = screen._s.get(name)
 	if box is not None:
