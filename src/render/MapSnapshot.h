@@ -400,6 +400,7 @@ namespace oc4::render
 		std::string cloudTexture;
 		float cloudHeight = 65;
 		std::vector<std::pair<float, float>> skyFade{ { 6000.0f, 0.0f }, { 6400.0f, 1.0f } };
+		std::string sunLight; // the light on the map's models (LIGHTING_SUNLIGHT's file)
 		float cameraTravelDistance = 3000; // (CAMERA_MAX_TRAVEL_DISTANCE: farther, the camera jumps instead of gliding)
 		float cameraLowerPitch = 28, cameraUpperPitch = 90;
 		// How bright what the active team has seen but does not see now is, on the map and on the
