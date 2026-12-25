@@ -498,9 +498,15 @@ namespace oc4::render
 		// Out as far as the globe view's: seen in Wine (backlog #128), the camera's farthest is
 		// 2.048 x the map's height above the point looked at on a map that wraps (19176 on an
 		// 84x52 map, 29475 on a 128x80 one), 1.2 x on one that doesn't (22454 on a 150x104 map).
+		// The height the globe and the farthest zoom go by: the world's, on hexagons that of its rows
+		// as if they were a plot apart (the square map's of as many rows).
+		float globeHeight() const { return hexMap() ? float(view->map().height) * plot() : view->worldSize().y; }
+
 		float farthestZoom() const
 		{
-			const Vec3 size = view->worldSize();
+			Vec3 size = view->worldSize();
+			if (view->map().wrapX && view->map().minimapCentered)
+				size.y = globeHeight(); // (the globe's distance)
 			// (until Calendar or Stonehenge centres the team's map a wrapping one is not shown as the globe:
 			// flat, and no farther than 1.0915 of its height. Seen in the original on Windows, the camera's
 			// height zoomed all the way out: 10284 on 84x52 and 15757 on 128x80, 19240 and 29525 once
@@ -2383,7 +2389,11 @@ namespace oc4::render
 			const float morph = std::clamp((camera.distance - from) / (to - from), 0.0f, 1.0f);
 			if (morph <= 0)
 				return {};
-			return { camera.target.x, camera.target.y, 0.7087f * size.y, size.x, size.y / 2, morph, 1.1057f * size.y, 1.198f };
+			// (hexagons: the world is 0.866 as high as its rows of plots. The globe's size goes by the
+			// rows, as if they were a plot apart, so that a map covers as much of the globe from west
+			// to east as the square map does, 156 degrees, and not 180)
+			const float high = globeHeight();
+			return { camera.target.x, camera.target.y, 0.7087f * high, size.x, size.y / 2, morph, 1.1057f * high, 1.198f };
 		}
 
 		// A point of the map's ground on the screen (the copy nearest the camera on a wrapping
