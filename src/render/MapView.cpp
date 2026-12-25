@@ -4676,8 +4676,12 @@ float4 PSWater(WaterOut i) : SV_Target
 					dx = (after[0] - before[0]) / len, dy = (after[1] - before[1]) / len;
 					return place(s);
 				};
-				// The tiles along it: the source's (from a quarter plot before the first corner),
-				// straight ones to the last corner.
+				// The tiles along it: the source's (from a quarter of its length before the first
+				// corner), straight ones to the last corner. The source piece is laid a side long
+				// and as much narrower (hex::kRadius of its size, growing to the river's own width
+				// where the straight pieces take over): made for a square's side, at its own size it
+				// took most of a river of three or four of a hexagon's shorter sides, which then
+				// read as marsh. A river of one or two sides has none: it narrows to a point.
 				struct Stretch { float from, to; const HexRiverTile* tile; float y0, y1; bool straight = false; };
 				std::vector<Stretch> stretches;
 				// (an end on dry land, far from any water: the river runs out in dry branches, the
@@ -4685,14 +4689,16 @@ float4 PSWater(WaterOut i) : SV_Target
 				// width and fades there. The squares' delta piece is not laid: a plot wide, it
 				// stood over the shore's bends as a patch of sand and water, and a short river
 				// was fans from end to end.)
-				const bool spring = chain.source && !sources.empty(), mouth = !chain.joins && chain.sea;
-				const bool sink = !chain.joins && !chain.sea && !sources.empty();
-				float begin = spring ? 0.75f : 0, end = sink ? length - 0.75f : length;
+				constexpr float kSide = hex::kRadius;
+				const bool fans = n > 2 && !sources.empty(), mouth = !chain.joins && chain.sea;
+				const bool spring = chain.source && fans, sink = !chain.joins && !chain.sea && fans;
+				const bool pointed = chain.source && !fans, pointedEnd = !chain.joins && !chain.sea && !fans;
+				float begin = spring ? 0.75f * kSide : 0, end = sink ? length - 0.75f * kSide : length;
 				if (end < begin)
 					begin = end = std::clamp((begin + end) / 2, 0.0f, length);
 				// (downstream is the tiles' south: the source piece's arm leaves it there, the delta's river comes from the north)
 				if (spring)
-					stretches.push_back({ -0.25f, begin, &sources[chain.salt % sources.size()], 90, -90 });
+					stretches.push_back({ -0.25f * kSide, begin, &sources[chain.salt % sources.size()], 90, -90 });
 				const int count = end - begin > 0.2f ? std::max(1, int(std::lround(end - begin))) : 0;
 				for (int k = 0; k < count; ++k)
 					stretches.push_back({ begin + (end - begin) * float(k) / float(count), begin + (end - begin) * float(k + 1) / float(count),
@@ -4702,7 +4708,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				else if (!count && end > begin)
 					begin = end;
 				if (sink)
-					stretches.push_back({ end, length + 0.25f, &sources[(chain.salt >> 8) % sources.size()], -90, 90 });
+					stretches.push_back({ end, length + 0.25f * kSide, &sources[(chain.salt >> 8) % sources.size()], -90, 90 });
 				// (ground this much over the river's own is a slope, not its bed: the banks' sand
 				// is not laid up it, where its texture would be drawn out into bands)
 				const float slopeFrom = 0.02f * S(), slopeTo = 0.07f * S();
@@ -4717,11 +4723,13 @@ float4 PSWater(WaterOut i) : SV_Target
 						const float f = float(i) / float(steps), s = st.from + (st.to - st.from) * f;
 						float dx = 0, dy = 0;
 						const auto p = point(s, dx, dy);
-						// (wide at its ends, for the branches and the fan; narrower along it, where
-						// the curves are tight)
-						const float wide = 0.3f + 0.2f * std::max(spring ? 1 - smoother(std::clamp(s / 0.5f, 0.0f, 1.0f)) : 0.0f,
-							sink ? smoother(std::clamp((s - (length - 0.5f)) / 0.5f, 0.0f, 1.0f)) : 0.0f);
-						float alpha = 1;
+						const float wide = 0.3f;
+						// (the source piece's size across: see above)
+						const float across = st.straight ? 1.0f : kSide + (1 - kSide) * smoother(st.y0 > 0 ? f : 1 - f);
+						// (an end without a source piece: the river narrows to a point)
+						const float narrow = std::min(pointed ? smoother(std::clamp(s / 0.4f, 0.0f, 1.0f)) : 1.0f,
+							pointedEnd ? smoother(std::clamp((length - s) / 0.4f, 0.0f, 1.0f)) : 1.0f);
+						float alpha = std::min(1.0f, narrow / 0.3f);
 						if (!chain.source)
 							alpha = std::min(alpha, smoother(std::clamp(s / 0.25f, 0.0f, 1.0f)));
 						if (mouth)
@@ -4741,11 +4749,11 @@ float4 PSWater(WaterOut i) : SV_Target
 						for (int j = 0; j < kWide; ++j)
 						{
 							const float t = kAcross[j] * wide; // (to the right of the flow)
-							scene::Vertex v{ { (p[0] + dy * t) * S(), (p[1] - dx * t) * S(), lift }, { 0, 0, 1 } };
+							scene::Vertex v{ { (p[0] + dy * t * narrow) * S(), (p[1] - dx * t * narrow) * S(), lift }, { 0, 0, 1 } };
 							// (a straight piece's water wanders up to a quarter plot from its middle
 							// line; here kMeanderKept of that, so that the water stays between the
 							// border's two lines along its banks: hexBorder's kBorderBank)
-							const float mx = std::clamp(-t * 180 + (1 - kMeanderKept) * meander, -88.5f, 88.5f), my = std::clamp(st.y0 + (st.y1 - st.y0) * f, -88.5f, 88.5f);
+							const float mx = std::clamp(-t * 180 / across + (1 - kMeanderKept) * meander, -88.5f, 88.5f), my = std::clamp(st.y0 + (st.y1 - st.y0) * f, -88.5f, 88.5f);
 							v.uv = { st.tile->uv[0][0] * mx + st.tile->uv[0][1] * my + st.tile->uv[0][2], st.tile->uv[1][0] * mx + st.tile->uv[1][1] * my + st.tile->uv[1][2] };
 							// (the middle of the ribbon is the water, a twentieth of a plot to each side
 							// as the pieces draw it; the rest the bed's sand, which gives way to
