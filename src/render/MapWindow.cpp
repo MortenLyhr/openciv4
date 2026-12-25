@@ -970,17 +970,40 @@ namespace oc4::render
 			return at(water);
 		}
 
+		// Hexagons: the plot a point of the ground belongs to by the sides as they are drawn (the
+		// borders', the grid's and the marks' line: MapView::sidePoint, here undone), so that a click
+		// beside a drawn side picks the plot on its own side of the line. Along a river the drawn
+		// side lies up to a quarter of a plot from the true one: of points a tenth of a plot to
+		// each side of every drawn side of a test map, 93 of 27000 fell in the wrong plot by the
+		// true grid, all at sides bent a tenth or more, and 3 this way.
+		std::optional<std::pair<int, int>> plotByDrawnSides(Vec3 ground) const
+		{
+			float px = ground.x, py = ground.y;
+			for (int pass = 0; pass < 5; ++pass)
+			{
+				const auto [bx, by] = view->sidePoint(px, py);
+				px += ground.x - bx, py += ground.y - by;
+			}
+			return view->plotAt({ px, py, ground.z });
+		}
+
 		std::pair<int, int> plotUnder(int x, int y) const
 		{
 			if (view->empty())
 				return { -1, -1 };
 			if (hexMap())
+			{
 				if (const auto g = surfaceAt(x, y))
 				{
-					if (const auto p = view->plotAt(*g))
+					if (const auto p = plotByDrawnSides(*g))
 						return *p;
 					return { -1, -1 };
 				}
+				if (const auto g = groundAt(x, y, camera.target.z))
+					if (const auto p = plotByDrawnSides(*g))
+						return *p;
+				return { -1, -1 };
+			}
 			if (const auto g = groundAt(x, y, camera.target.z))
 				if (const auto p = view->plotAt(*g))
 					return *p;
