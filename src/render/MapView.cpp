@@ -310,7 +310,7 @@ float2 hexWarpSmooth(float2 p)
 // owner the cut corner is drawn as theirs, so that both lines follow one curve. Along a side with
 // a river each line keeps to its own bank (kBorderBank from the side). borders holds a plot's
 // owner + 1 at four times its column.
-static const float kBorderRound = 0.2;
+static const float kBorderRound = 0.33;
 static const float kBorderBank = 0.12;
 static const int2 kHexStep[6] = { int2(0, 1), int2(1, 0), int2(1, -1), int2(0, -1), int2(-1, 0), int2(-1, 1) }; // axial: NE, E, SE, SW, W, NW
 static const float2 kHexOut[6] = { float2(0.5, 0.8660254), float2(1, 0), float2(0.5, -0.8660254), float2(-0.5, -0.8660254), float2(-1, 0), float2(-0.5, 0.8660254) };
@@ -375,8 +375,10 @@ float4 hexBorder(float2 p)
 		}
 		here = min(here, hexSegment(l, a, b));
 		bool wet = river[s];
-		// (an end where it turns round this plot's own corner: the corner cut off along an arc)
-		if (beyond[next] != o)
+		// (an end where it turns round this plot's own corner: the corner cut off along an arc.
+		// Not where three owners meet: there the three borders run on to the corner, as the
+		// squares' borders do, and no owner's colour lies in a cut-off corner of another's)
+		if (beyond[next] != o && (beyond[s] == beyond[next] || beyond[s] == 0 || beyond[next] == 0))
 		{
 			const float2 corner = kHexCorner[next], away = corner / kHexRadius;
 			const float2 from = l - (corner - away * (kBorderRound * 1.1547005));
@@ -387,11 +389,11 @@ float4 hexBorder(float2 p)
 				wet = wet || river[next];
 				if (reach > kBorderRound)
 				{
-					// (the plots beyond of one owner: theirs; of two: each one's half, so that no bare notch is left)
-					const uint nearer = dot(from, kHexOut[s] - kHexOut[next]) >= 0 ? beyond[s] : beyond[next];
-					if (nearer != 0)
+					// (the plots beyond of one owner: the cut corner is theirs, their line follows
+					// the arc. One of them nobody's: the corner stays bare, as beside any rounded corner)
+					if (beyond[s] == beyond[next] && beyond[s] != 0)
 					{
-						other = nearer;
+						other = beyond[s];
 						otherD = reach - kBorderRound - (wet ? kBorderBank : 0);
 					}
 				}
