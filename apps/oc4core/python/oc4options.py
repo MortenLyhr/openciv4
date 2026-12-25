@@ -62,7 +62,7 @@ def _scales():
 # And its Language, which the options' Game tab chooses: English 0, French 1, German 2, Italian 3,
 # Spanish 4 (the ini's own comment). The game's callback sets it, and the texts change at once.
 _LANGUAGE_CONTROL = 'LanguagesDropdownBox' # (CvOptionsScreen.py's)
-_INI_FLAGS = ('noTechSplash', 'noEventMessages', 'openciv4AutoSaves')
+_INI_FLAGS = ('noTechSplash', 'noEventMessages', 'openciv4AutoSaves', 'cheatMode')
 _INI_NUMBERS = (('autoSaveInterval', 4), ('autoSavesKept', 5), ('fieldOfView', 0), ('maxFrameRate', 0))
 
 
@@ -641,6 +641,7 @@ def _macKeysOn():
 NO_TECH_SPLASH_CHECKBOX = 'Oc4NoTechSplashCheckBox'
 NO_EVENT_MESSAGES_CHECKBOX = 'Oc4NoEventMessagesCheckBox'
 OPENCIV4_AUTOSAVES_CHECKBOX = 'Oc4AutoSavesCheckBox'
+CHEAT_MODE_CHECKBOX = 'Oc4CheatModeCheckBox'
 _xmlFieldOfView = [None] # (GlobalDefines.xml's, before the profile's replaced it)
 
 
@@ -648,6 +649,7 @@ def _applyIniOptions():
 	try:
 		oc4host.set_ini_options(_profile['noTechSplash'], _profile['noEventMessages'], _profile['autoSaveInterval'],
 			_profile['autoSavesKept'], _profile['openciv4AutoSaves'], _profile['maxFrameRate'])
+		oc4host.set_cheat_mode(_profile['cheatMode'])
 	except Exception:
 		pass
 	if _gameStarted[0]:
@@ -684,7 +686,8 @@ def _applyFieldOfView():
 # (Oc4Edit<key>), which Restore Defaults on that tab sets back to a new profile's.
 _OC4_TAB_CHECKBOXES = ((WASD_PAN_CHECKBOX, 'wasdPan'), (LEFT_DRAG_PAN_CHECKBOX, 'leftDragPan'), (AUTO_END_TURN_CHECKBOX, 'autoEndTurn'), (EDGE_SCROLL_CHECKBOX, 'edgeScroll'),
 	(CITY_ONE_CLICK_CHECKBOX, 'cityOneClick'), (KEEP_ATTACKER_CHECKBOX, 'keepAttacker'), (QUICK_ENEMY_MOVES_CHECKBOX, 'quickEnemyMoves'),
-	(NO_TECH_SPLASH_CHECKBOX, 'noTechSplash'), (NO_EVENT_MESSAGES_CHECKBOX, 'noEventMessages'), (OPENCIV4_AUTOSAVES_CHECKBOX, 'openciv4AutoSaves'))
+	(NO_TECH_SPLASH_CHECKBOX, 'noTechSplash'), (NO_EVENT_MESSAGES_CHECKBOX, 'noEventMessages'), (OPENCIV4_AUTOSAVES_CHECKBOX, 'openciv4AutoSaves'),
+	(CHEAT_MODE_CHECKBOX, 'cheatMode'))
 
 
 def handleOc4Reset(args):
@@ -1076,7 +1079,7 @@ _volumeAccessors()
 # ---------------------------------------------------------------- the tab control
 
 class _Node(object):
-	__slots__ = ('id', 'kind', 'name', 'children', 'text', 'value', 'items', 'callback', 'flags', 'style', 'minimum', 'maximum', 'tip', 'disabled', 'offset', 'inside', 'width', 'tight', 'over')
+	__slots__ = ('id', 'kind', 'name', 'children', 'text', 'value', 'items', 'callback', 'flags', 'style', 'minimum', 'maximum', 'tip', 'disabled', 'offset', 'inside', 'width', 'tight', 'over', 'rowHeight', 'columns', 'rows')
 
 	def __init__(self, id, kind, name):
 		self.id, self.kind, self.name = id, kind, name
@@ -1123,7 +1126,9 @@ class CyGTabCtrl(object):
 		self._size = (W, H)
 		self._rect = None  # (where it was dragged to, else in the middle)
 		self._first = 0    # (the first tab shown, when they do not all fit)
-		self._close = None # (the node its title bar's x button stands for, if it has one)
+		self._close = None # (the node its title bar's x button stands for, or what it does, if it has one)
+		self._noTabs = False    # (a window of one form: the Unit Debug Menu)
+		self._passInput = False # (the map under it still takes clicks and keys: the debug mode's windows)
 		_state['ctrl'] = self
 		_schedule()
 
@@ -1301,6 +1306,10 @@ class CyGTabCtrl(object):
 				('maxFrameRate', u'At most', u'frames a second (0: no limit)',
 					u'Fewer frames save battery (the ini\'s SetMaxFrameRate).')):
 			self._attachNumber(parent, key, before, after, tip)
+		self.attachCheckBox(parent, CHEAT_MODE_CHECKBOX, u'Cheat mode (the ini\'s CheatCode = chipotle)', 'oc4options', 'handleIniFlagClicked',
+			'cheatMode', _profile['cheatMode'])
+		self.setToolTip(CHEAT_MODE_CHECKBOX, u'For trying things out and for mod makers, in single player only. Ctrl+Z: debug mode, the whole map '
+			u'seen. In it Ctrl+U: a selected unit\'s animations. Ctrl+D: what the map shows. Shift+T: technologies and gold. Ctrl+Alt and a click on a city: edit it.')
 
 	def _attachNumber(self, parent, key, before, after, tip):
 		row = 'Oc4Row' + key
@@ -1574,14 +1583,14 @@ def _height(n, w):
 		return _LINE
 	if k == 'image':
 		return _IMAGE.get(n.name, (0, 0))[1]
-	if k in ('spacer', 'vsep'):
+	if k in ('spacer', 'vsep', 'table'):
 		return 0
 	if k == 'vslider':
 		return _SLIDER_LEAST if _vgrow(n) else _SLIDER[0]
 	if k == 'hslider':
 		return _SLIDER[1]
 	if k in ('checkbox', 'radio', 'dropdown', 'button', 'edit'):
-		return _ROW
+		return getattr(n, 'rowHeight', _ROW)
 	if k == 'hbox':
 		start, widths = _shares(n, w)
 		return max([_height(c, cw) for c, cw in zip(_shown(n), widths)] or [0])
@@ -1692,6 +1701,8 @@ def _place(screen, n, x, y, w, h):
 		if 'OC4_DIGITS' in n.flags: # (a number box: digits only)
 			screen.setEditBoxCharacters(name, u'0123456789')
 			screen.setEditBoxMaxCharCount(name, 4)
+		if n.disabled:
+			screen.enable(name, False)
 	elif k == 'dropdown':
 		# (one that is not stretched, LAYOUT_LEFT, LAYOUT_RIGHT, LAYOUT_HCENTER, is as wide as it needs)
 		dw = w if not n.flags & set(('LAYOUT_LEFT', 'LAYOUT_RIGHT', 'LAYOUT_HCENTER')) else min(w, _natural(n))
@@ -1712,7 +1723,18 @@ def _place(screen, n, x, y, w, h):
 		else:
 			x, w = x + 1, w - 1
 		screen.addSlider(name, x, y, w, h, int(n.value), n.minimum, n.maximum, general, -1, -1, k == 'vslider')
+		if n.disabled:
+			screen.enable(name, False)
 		screen.setSliderFill(name, 'down' if 'CF_SLIDER_FILL_DOWN' in n.flags else 'up' if 'CF_SLIDER_FILL_UP' in n.flags else '')
+	elif k == 'table':
+		# (a list with a row of headings: the Unit Debug Menu's)
+		screen.addTableControlGFC(name, len(n.columns), x, y, w, h, True, False, 22, 22, _cpe.TableStyles.TABLE_STYLE_STANDARD)
+		for i, (head, cw) in enumerate(n.columns):
+			screen.setTableColumnHeader(name, i, _FONT + head + u'</font>', cw or w - sum([c[1] for c in n.columns]))
+		for row in n.rows:
+			at = screen.appendTableRow(name)
+			for i, text in enumerate(row):
+				screen.setTableText(name, i, at, _FONT + text + u'</font>', '', general, -1, -1, 1 << 0)
 	elif k == 'image':
 		if n.name in _IMAGE:
 			screen.addDDSGFC(name, n.text, x, y, _IMAGE[n.name][0], _IMAGE[n.name][1], general, -1, -1)
@@ -1804,7 +1826,7 @@ def relayout():
 	screen = _screen()
 	RW, RH = screen.getXResolution(), screen.getYResolution()
 	screen.setDimensions(0, 0, RW, RH)
-	screen.showScreen(_cpe.PopupStates.POPUPSTATE_IMMEDIATE, False)
+	screen.showScreen(_cpe.PopupStates.POPUPSTATE_IMMEDIATE, ctrl._passInput)
 	screen.setCloseOnEscape(True)
 	# (the size the script asked for, setSize, kept on the display)
 	w, h = min(ctrl._size[0], RW), min(ctrl._size[1], RH)
@@ -1833,6 +1855,11 @@ def relayout():
 		screen.setButtonGFC('OptClose', u'', '', x0 + w - 15 - 12, y0 + 5, 15, 16, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1,
 			_cpe.ButtonStyles.BUTTON_STYLE_STANDARD)
 		screen.setStyle('OptClose', _CLOSE_STYLE)
+	if ctrl._noTabs:
+		form = ctrl._tabs[0][0]
+		_tighten(form)
+		_place(screen, form, x0 + 12, y0 + _TITLE_H + 8, w - 24, h - _TITLE_H - 24)
+		return
 	top = _TAB_Y + _TAB_HEIGHT
 	if h > top + 14:
 		screen.addOwnPanel('OptPage', u'', u'', True, False, x0 + 12, y0 + top, w - 24, h - top - 14, _cpe.PanelStyles.PANEL_STYLE_MAIN)
@@ -1945,6 +1972,9 @@ def handleInput(args):
 		_schedule()
 		return 1
 	if function == 'OptClose' and notify == 0 and ctrl._close is not None:
+		if callable(ctrl._close):
+			ctrl._close()
+			return 1
 		n = ctrl._byName.get(ctrl._close)
 		if n is not None:
 			_call(n, n.callback[2] if n.callback else n.name)

@@ -3667,6 +3667,7 @@ namespace oc4::render
 		m->updatePitch();
 	}
 
+	MapView& MapWindow::mapView() { return *m->view; }
 	bool MapWindow::globeShown() const { return m->globeShown(); }
 
 	void MapWindow::setGraphics(Graphics g)
