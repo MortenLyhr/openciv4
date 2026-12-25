@@ -30,6 +30,8 @@ def start(folder):
 		po.Anything = real
 	host.ini = None
 	host.set_ini_options = lambda *args: setattr(host, 'ini', args)
+	host.cheats = None
+	host.set_cheat_mode = lambda on: setattr(host, 'cheats', on)
 	defines = {'FIELD_OF_VIEW': 42.0}
 	context = sys.modules['CvPythonExtensions'].CyGlobalContext
 	context.getDefineFLOAT = lambda self, name: defines.get(name, 0.0)
@@ -59,6 +61,7 @@ def main():
 		host, options, defines = start(folder)
 		check(host.ini == (False, False, 4, 5, False, 0), "defaults to the host: %s" % (host.ini,))
 		check(defines['FIELD_OF_VIEW'] == 42.0, "the XML's field of view kept")
+		check(host.cheats is False, "no cheat mode until chosen: %s" % host.cheats)
 		ctrl = po.optionsScreen(options)
 		edits = sorted(n.name for n in ctrl._nodes.values() if n.kind == 'edit')
 		check(edits == sorted('Oc4Edit' + k for k in ('autoSaveInterval', 'autoSavesKept', 'fieldOfView', 'maxFrameRate')), "number boxes: %s" % edits)
@@ -68,6 +71,8 @@ def main():
 		po.click(options, ctrl, options.NO_TECH_SPLASH_CHECKBOX)
 		po.click(options, ctrl, options.NO_EVENT_MESSAGES_CHECKBOX)
 		po.click(options, ctrl, options.OPENCIV4_AUTOSAVES_CHECKBOX)
+		po.click(options, ctrl, options.CHEAT_MODE_CHECKBOX)
+		check(host.cheats is True, "cheat mode chosen, to the host: %s" % host.cheats)
 		typed(options, ctrl, 'autoSaveInterval', u'1')
 		typed(options, ctrl, 'autoSavesKept', u'10')
 		typed(options, ctrl, 'fieldOfView', u'60')
@@ -81,6 +86,7 @@ def main():
 		# A restart: the profile's again.
 		host, options, defines = start(folder)
 		check(host.ini == (True, True, 1, 10, True, 30), "after a restart: %s" % (host.ini,))
+		check(host.cheats is True, "cheat mode after a restart: %s" % host.cheats)
 		check(defines['FIELD_OF_VIEW'] == 60.0, "after a restart, the field of view: %s" % defines['FIELD_OF_VIEW'])
 
 		# The language: English at first; a choice on the Game tab is kept, and the host has it at
