@@ -284,6 +284,14 @@ float4 hexTile(uint entry, float2 p, float2 dpx, float2 dpy)
 	return tile(entry & 0x3FFF, entry >> 14, float2(m.x, 1 - m.y), float2(dpx.x, -dpx.y), float2(dpy.x, -dpy.y));
 }
 
+// Where the plots' sides are taken to run for the ground (MapView's hexWarp, the same numbers).
+float2 hexWarp(float2 p)
+{
+	const float2 o = float2(37.5, 11.25);
+	return p + 0.36 * (float2(valueNoise(p, 1), valueNoise(p + o, 1)) - 0.5) + 0.2 * (float2(valueNoise(p, 3), valueNoise(p + o, 3)) - 0.5)
+		+ 0.08 * (float2(valueNoise(p, 8), valueNoise(p + o, 8)) - 0.5);
+}
+
 // The culture borders on hexagons: along every side whose two plots have different owners, on
 // each owner's side of it, a line in the owner's colour and a wash fading into its land (borders
 // holds a plot's owner + 1 at four times its column).
@@ -332,39 +340,42 @@ float4 hexTerrain(PSIn i)
 	if (showFog && known.x == 0)
 		return float4(0, 0, 0, 1);
 
-	// The seams: the shares where the point would be a little off (two noises, a few bends a
-	// side), then sharpened.
-	const float2 bend = float2(valueNoise(p, 4), valueNoise(p + 37.5, 4)) - 0.5 + 0.5 * (float2(valueNoise(p, 9), valueNoise(p + 11.25, 9)) - 0.5);
-	const HexNear nb = hexNear(p + 0.12 * bend);
-	float3 share = 0;
-	// (the bent point may lie in another triangle of centres: its shares go to the plots both have)
+	// The seams: the plots' shapes bent (hexWarp, as the ground's heights are), and each terrain
+	// reaching over a side as far as a noise of its own lets it, so that the seam is ragged and
+	// wide where the original's blend masks make it so. Two plots of one terrain have the same
+	// noise: no seam between them.
+	const HexNear nw = hexNear(hexWarp(p));
+	const float3 smoothW = hexSmooth(nw.w);
+	float3 share = pow(max(nw.w, 0), 4);
+	uint4 e[3];
 	[unroll] for (int a = 0; a < 3; ++a)
-		[unroll] for (int b = 0; b < 3; ++b)
-			if (nb.axial[b].x == n.axial[a].x && nb.axial[b].y == n.axial[a].y)
-				share[a] += nb.w[b];
-	share = share.x + share.y + share.z > 0.5 ? share : n.w;
-	share = pow(max(share, 0), 6);
+	{
+		const int2 q = wrapPlot(nw.plot[a]);
+		e[a] = uint4(round(cells.Load(int3(q.x * 2, q.y, 0)) * 65535.0));
+		const float kind = float(e[a].r & 0x3FFF);
+		const float reach = 0.6 * valueNoise(p + kind * float2(7.31, 3.17), 5) + 0.4 * valueNoise(p + kind * float2(3.11, 9.7), 13);
+		share[a] *= exp2(5 * (reach - 0.5));
+	}
 	share /= share.x + share.y + share.z;
+	const float2 bend = float2(valueNoise(p, 4), valueNoise(p + 37.5, 4)) - 0.5;
 
 	float3 color = 0, lineColor = 0, detail = 0, over = 0;
 	float lineWidth = 0, overShare = 0, overSmooth = 0;
 	const float2 dp = p * 0.5;
 	[unroll] for (int t = 0; t < 3; ++t)
 	{
-		const int2 q = wrapPlot(n.plot[t]);
-		const uint4 e = uint4(round(cells.Load(int3(q.x * 2, q.y, 0)) * 65535.0));
-		const float4 s = hexTile(e.r, p, dpx, dpy);
-		const float3 ds = details.SampleGrad(detailSampler, float3(dp, (e.r & 0x3FFF) >> 5), dpx * 0.5, dpy * 0.5).rgb;
-		const float4 gl = gridLines[min((e.r & 0x3FFF) >> 5, 63u)];
+		const float4 s = hexTile(e[t].r, p, dpx, dpy);
+		const float3 ds = details.SampleGrad(detailSampler, float3(dp, (e[t].r & 0x3FFF) >> 5), dpx * 0.5, dpy * 0.5).rgb;
+		const float4 gl = gridLines[min((e[t].r & 0x3FFF) >> 5, 63u)];
 		color += share[t] * s.rgb;
 		detail += share[t] * ds;
 		lineColor += share[t] * lerp(s.rgb, gl.xxx, gl.y);
 		lineWidth += share[t] * gl.z;
-		if (e.g != 0xFFFF)
+		if (e[t].g != 0xFFFF)
 		{
-			over += share[t] * hexTile(e.g, p, dpx, dpy).rgb;
+			over += share[t] * hexTile(e[t].g, p, dpx, dpy).rgb;
 			overShare += share[t];
-			overSmooth += smooth[t];
+			overSmooth += smoothW[t];
 		}
 	}
 	if (overShare > 0)
@@ -2453,6 +2464,45 @@ float4 PSWater(WaterOut i) : SV_Target
 			return a + (b - a) * fy;
 		}
 
+		// The terrain shader's valueNoise, the same numbers (the shore and the seams of the ground's
+		// textures are bent by the same amounts).
+		float shaderNoise(float px, float py, int scale) const
+		{
+			const float qx = std::max(px, 0.0f) * float(scale), qy = std::max(py, 0.0f) * float(scale);
+			const float cx = std::floor(qx), cy = std::floor(qy);
+			float fx = qx - cx, fy = qy - cy;
+			fx = fx * fx * (3 - 2 * fx), fy = fy * fy * (3 - 2 * fy);
+			const float periodX = float(map.width * scale), periodY = float(map.height * scale);
+			const auto at = [&](float x, float y) {
+				if (map.wrapX)
+					x -= periodX * std::floor(x / periodX);
+				if (map.wrapY)
+					y -= periodY * std::floor(y / periodY);
+				uint32_t h = uint32_t(x) * 0x9E3779B1u ^ uint32_t(y) * 0x85EBCA77u;
+				h ^= h >> 15;
+				h *= 0x2C1B3C6Du;
+				h ^= h >> 12;
+				return float(h & 0xFFFF) / 65535.0f;
+			};
+			const float a = at(cx, cy) + (at(cx + 1, cy) - at(cx, cy)) * fx, b = at(cx, cy + 1) + (at(cx + 1, cy + 1) - at(cx, cy + 1)) * fx;
+			return a + (b - a) * fy;
+		}
+
+		// Hexagons: where the plots' sides are taken to run, so that coasts and the seams between
+		// terrains wander and the hexagons do not show from far: a point (plot units) moved by up
+		// to a third of a plot, slowly along the map. The shader's hexWarp, the same.
+		std::pair<float, float> hexWarp(float px, float py) const
+		{
+			float x = 0, y = 0;
+			static constexpr std::pair<int, float> kOctaves[] = { { 1, 0.36f }, { 3, 0.2f }, { 8, 0.08f } };
+			for (const auto& [scale, amount] : kOctaves)
+			{
+				x += amount * (shaderNoise(px, py, scale) - 0.5f);
+				y += amount * (shaderNoise(px + 37.5f, py + 11.25f, scale) - 0.5f);
+			}
+			return { px + x, py + y };
+		}
+
 		// Hexagons: the ground's height. The land and water levels blended between the three plot
 		// centres round the point; a hill or a peak a mound over its own hexagon, as high as the
 		// original's height tiles make one (their highest value, 230, times fHillScale / fPeakScale:
@@ -2488,9 +2538,12 @@ float4 PSWater(WaterOut i) : SV_Target
 						}
 				}
 			}
-			float h = hexBlend(wx, wy, [&](const PlotView& p) { return p.water ? -0.05f * S() : 0.012f * S(); });
-			const float hill = hexBlend(wx, wy, [](const PlotView& p) { return !p.water && p.hills && !p.peak ? 1.0f : 0.0f; });
-			const float peak = hexBlend(wx, wy, [](const PlotView& p) { return !p.water && p.peak ? 1.0f : 0.0f; });
+			// (the plots' shapes bent: hexWarp)
+			const auto [bx, by] = hexWarp(px, py);
+			const float ux = bx * S(), uy = by * S();
+			float h = hexBlend(ux, uy, [&](const PlotView& p) { return p.water ? -0.05f * S() : 0.012f * S(); });
+			const float hill = hexBlend(ux, uy, [](const PlotView& p) { return !p.water && p.hills && !p.peak ? 1.0f : 0.0f; });
+			const float peak = hexBlend(ux, uy, [](const PlotView& p) { return !p.water && p.peak ? 1.0f : 0.0f; });
 			if (hill > 0)
 				h += std::floor(230 * map.hillScale) * hill * (0.8f + 0.4f * groundNoise(px, py, 3, 91)) * (1 - 0.85f * valley);
 			if (peak > 0)
@@ -2696,7 +2749,10 @@ float4 PSWater(WaterOut i) : SV_Target
 		float levelHeight(float wx, float wy) const
 		{
 			if (hex())
-				return hexBlend(wx, wy, [&](const PlotView& p) { return p.water ? -0.05f * S() : 0.012f * S(); });
+			{
+				const auto [bx, by] = hexWarp(wx / S(), wy / S());
+				return hexBlend(bx * S(), by * S(), [&](const PlotView& p) { return p.water ? -0.05f * S() : 0.012f * S(); });
+			}
 			const float cx = wx / S() - 0.5f, cy = wy / S() - 0.5f;
 			const int ix = int(std::floor(cx)), iy = int(std::floor(cy));
 			const float fx = smoother(cx - float(ix)), fy = smoother(cy - float(iy));
@@ -3237,7 +3293,8 @@ float4 PSWater(WaterOut i) : SV_Target
 		{
 			if (hex())
 			{
-				const PlotGrid::Nearest n = grid().nearest(wx, wy);
+				const auto [bx, by] = hexWarp(wx / S(), wy / S());
+				const PlotGrid::Nearest n = grid().nearest(bx * S(), by * S());
 				float sum = 0, total = 0;
 				for (int k = 0; k < 3; ++k)
 				{
