@@ -3537,9 +3537,46 @@ float4 PSWater(WaterOut i) : SV_Target
 		// pieces lowered alike), or the piece itself where it reaches no land.
 		LoadedModel* iceOverLand(LoadedModel& lm, const std::string& nif, const Affine& place)
 		{
-			scene::Model sunk = lm.model;
+			// (hexagons: no land within three columns and two rows of the piece's plot: none under
+			// the piece, which is half a plot across there, however the plots' shapes are bent.
+			// landShare works those shapes out for every point, which is slow.)
+			if (hex())
+			{
+				const auto [px, py] = grid().plotAt(place.translation.x, place.translation.y);
+				bool land = false;
+				for (int dy = -2; dy <= 2 && !land; ++dy)
+					for (int dx = -3; dx <= 3 && !land; ++dx)
+						if (const PlotView* q = plotNear(px + dx, py + dy))
+							land = !q->water;
+				if (!land)
+					return &lm;
+			}
+			// (first how far each point drops, without a copy: most pieces reach no land)
 			std::string key = "ice-over-land|" + makeAssetKey(nif);
+			std::vector<float> drops;
 			bool reaches = false;
+			for (const auto& item : lm.model.items)
+			{
+				if (item.node < 0 || item.skinned)
+					continue;
+				const Affine toWorld = place * lm.bindWorld[size_t(item.node)];
+				for (const auto& v : item.vertices)
+				{
+					const Vec3 w = toWorld.point(v.position);
+					const float share = landShare(w.x, w.y);
+					const float drop = share > 0 ? share * (place.translation.z - (ground(w.x, w.y) - kOriginalLandOverWater)) : 0;
+					const int16_t step = int16_t(std::lround(drop * 16));
+					key.append(reinterpret_cast<const char*>(&step), sizeof step);
+					drops.push_back(step == 0 ? 0 : drop);
+					reaches = reaches || step != 0;
+				}
+			}
+			if (!reaches)
+				return &lm;
+			if (const auto known = models.find(key); known != models.end() && known->second)
+				return known->second->ok ? known->second.get() : &lm;
+			scene::Model sunk = lm.model;
+			size_t n = 0;
 			for (auto& item : sunk.items)
 			{
 				if (item.node < 0 || item.skinned)
@@ -3547,20 +3584,9 @@ float4 PSWater(WaterOut i) : SV_Target
 				const Affine toWorld = place * lm.bindWorld[size_t(item.node)];
 				const Mat33 back = transpose(toWorld.rotation);
 				for (auto& v : item.vertices)
-				{
-					const Vec3 w = toWorld.point(v.position);
-					const float share = landShare(w.x, w.y);
-					const float drop = share > 0 ? share * (place.translation.z - (ground(w.x, w.y) - kOriginalLandOverWater)) : 0;
-					const int16_t step = int16_t(std::lround(drop * 16));
-					key.append(reinterpret_cast<const char*>(&step), sizeof step);
-					if (step == 0)
-						continue;
-					reaches = true;
-					v.position = v.position + back * Vec3{ 0, 0, -drop / toWorld.scale };
-				}
+					if (const float drop = drops[n++]; drop != 0)
+						v.position = v.position + back * Vec3{ 0, 0, -drop / toWorld.scale };
 			}
-			if (!reaches)
-				return &lm;
 			auto& slot = models[key];
 			if (!slot)
 			{
