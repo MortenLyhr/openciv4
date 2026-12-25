@@ -143,6 +143,13 @@ struct WebGPURenderer
     SDL_GPUShader *blit_vertex, *blit_2d, *blit_2d_array;
     BlitPipelineCacheEntry *blit_pipelines;
     Uint32 blit_pipeline_count, blit_pipeline_capacity;
+
+    // Released while commands that may use them are being recorded: destroyed once those are submitted, as SDL promises.
+    Uint32 open_commands;
+    WGPUTexture *released_textures;
+    Uint32 released_texture_count, released_texture_capacity;
+    WGPUBuffer *released_buffers;
+    Uint32 released_buffer_count, released_buffer_capacity;
 };
 
 static WGPUStringView View(const char *s)
@@ -749,6 +756,52 @@ static void WEBGPU_ReleaseSampler(SDL_GPURenderer *driverData, SDL_GPUSampler *s
     SDL_free(s);
 }
 
+static void DestroyTexture(WebGPURenderer *r, WGPUTexture texture)
+{
+    if (r->open_commands == 0) {
+        wgpuTextureDestroy(texture);
+        wgpuTextureRelease(texture);
+        return;
+    }
+    if (r->released_texture_count == r->released_texture_capacity) {
+        r->released_texture_capacity = SDL_max(r->released_texture_capacity * 2, 16);
+        r->released_textures = SDL_realloc(r->released_textures, r->released_texture_capacity * sizeof(*r->released_textures));
+    }
+    r->released_textures[r->released_texture_count++] = texture;
+}
+
+static void DestroyBuffer(WebGPURenderer *r, WGPUBuffer buffer)
+{
+    if (r->open_commands == 0) {
+        wgpuBufferDestroy(buffer);
+        wgpuBufferRelease(buffer);
+        return;
+    }
+    if (r->released_buffer_count == r->released_buffer_capacity) {
+        r->released_buffer_capacity = SDL_max(r->released_buffer_capacity * 2, 16);
+        r->released_buffers = SDL_realloc(r->released_buffers, r->released_buffer_capacity * sizeof(*r->released_buffers));
+    }
+    r->released_buffers[r->released_buffer_count++] = buffer;
+}
+
+// A command buffer has been submitted or cancelled.
+static void CommandsClosed(WebGPURenderer *r)
+{
+    r->open_commands -= 1;
+    if (r->open_commands > 0) {
+        return;
+    }
+    for (Uint32 i = 0; i < r->released_texture_count; i += 1) {
+        wgpuTextureDestroy(r->released_textures[i]);
+        wgpuTextureRelease(r->released_textures[i]);
+    }
+    for (Uint32 i = 0; i < r->released_buffer_count; i += 1) {
+        wgpuBufferDestroy(r->released_buffers[i]);
+        wgpuBufferRelease(r->released_buffers[i]);
+    }
+    r->released_texture_count = r->released_buffer_count = 0;
+}
+
 static WGPUTextureViewDimension ViewDimension(SDL_GPUTextureType type)
 {
     switch (type) {
@@ -799,8 +852,7 @@ static void WEBGPU_ReleaseTexture(SDL_GPURenderer *driverData, SDL_GPUTexture *t
     if (t->view) {
         wgpuTextureViewRelease(t->view);
     }
-    wgpuTextureDestroy(t->texture);
-    wgpuTextureRelease(t->texture);
+    DestroyTexture((WebGPURenderer *)driverData, t->texture);
     SDL_free(t);
 }
 
@@ -832,8 +884,7 @@ static SDL_GPUBuffer *WEBGPU_CreateBuffer(SDL_GPURenderer *driverData, SDL_GPUBu
 static void WEBGPU_ReleaseBuffer(SDL_GPURenderer *driverData, SDL_GPUBuffer *buffer)
 {
     WebGPUBuffer *b = (WebGPUBuffer *)buffer;
-    wgpuBufferDestroy(b->buffer);
-    wgpuBufferRelease(b->buffer);
+    DestroyBuffer((WebGPURenderer *)driverData, b->buffer);
     SDL_free(b);
 }
 
@@ -1296,9 +1347,53 @@ static void WEBGPU_CopyBufferToBuffer(SDL_GPUCommandBuffer *commandBuffer, const
     wgpuCommandEncoderCopyBufferToBuffer(cmd->encoder, ((WebGPUBuffer *)source->buffer)->buffer, source->offset, ((WebGPUBuffer *)destination->buffer)->buffer, destination->offset, size);
 }
 
+static void WEBGPU_Blit(SDL_GPUCommandBuffer *commandBuffer, const SDL_GPUBlitInfo *info);
+
+// Each size is drawn from the one before into a texture of its own and copied to its place: WebGPU does not let a pass
+// sample the texture it draws into.
 static void WEBGPU_GenerateMipmaps(SDL_GPUCommandBuffer *commandBuffer, SDL_GPUTexture *texture)
 {
-    SDL_SetError("WebGPU: mipmap generation is not supported");
+    SDL_GPUDevice *device = ((WebGPUCommandBuffer *)commandBuffer)->renderer->sdl_device;
+    const SDL_GPUTextureCreateInfo info = ((WebGPUTexture *)texture)->common.info;
+    const Uint32 layers = info.type == SDL_GPU_TEXTURETYPE_3D ? 1 : info.layer_count_or_depth;
+    for (Uint32 level = 1; level < info.num_levels; level += 1) {
+        SDL_GPUTextureCreateInfo ci;
+        SDL_zero(ci);
+        ci.type = SDL_GPU_TEXTURETYPE_2D;
+        ci.format = info.format;
+        ci.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+        ci.width = SDL_max(info.width >> level, 1);
+        ci.height = SDL_max(info.height >> level, 1);
+        ci.layer_count_or_depth = ci.num_levels = 1;
+        SDL_GPUTexture *half = SDL_CreateGPUTexture(device, &ci);
+        if (!half) {
+            return;
+        }
+        for (Uint32 layer = 0; layer < layers; layer += 1) {
+            SDL_GPUBlitInfo blit;
+            SDL_zero(blit);
+            blit.source.texture = texture;
+            blit.source.mip_level = level - 1;
+            blit.source.layer_or_depth_plane = layer;
+            blit.source.w = SDL_max(info.width >> (level - 1), 1);
+            blit.source.h = SDL_max(info.height >> (level - 1), 1);
+            blit.destination.texture = half;
+            blit.destination.w = ci.width;
+            blit.destination.h = ci.height;
+            blit.load_op = SDL_GPU_LOADOP_DONT_CARE;
+            blit.filter = SDL_GPU_FILTER_LINEAR;
+            WEBGPU_Blit(commandBuffer, &blit);
+
+            WGPUTexelCopyTextureInfo from = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT, to = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+            from.texture = ((WebGPUTexture *)half)->texture;
+            to.texture = ((WebGPUTexture *)texture)->texture;
+            to.mipLevel = level;
+            to.origin.z = layer;
+            const WGPUExtent3D extent = { ci.width, ci.height, 1 };
+            wgpuCommandEncoderCopyTextureToTexture(((WebGPUCommandBuffer *)commandBuffer)->encoder, &from, &to, &extent);
+        }
+        SDL_ReleaseGPUTexture(device, half);
+    }
 }
 
 static void AddReadback(WebGPUTransferBuffer *tb, Readback rb)
@@ -1544,6 +1639,7 @@ static SDL_GPUCommandBuffer *WEBGPU_AcquireCommandBuffer(SDL_GPURenderer *driver
     cmd->renderer = r;
     WGPUCommandEncoderDescriptor ed = WGPU_COMMAND_ENCODER_DESCRIPTOR_INIT;
     cmd->encoder = wgpuDeviceCreateCommandEncoder(r->device, &ed);
+    r->open_commands += 1;
     return (SDL_GPUCommandBuffer *)cmd;
 }
 
@@ -1554,6 +1650,7 @@ static void FreeCommandBuffer(WebGPUCommandBuffer *cmd)
         wgpuTextureRelease(cmd->swapchain_texture);
     }
     SDL_free(cmd->blocks);
+    CommandsClosed(cmd->renderer);
     SDL_free(cmd);
 }
 
@@ -1667,6 +1764,8 @@ static void WEBGPU_DestroyDevice(SDL_GPUDevice *device)
         SDL_free(b);
     }
     SDL_free(r->free_blocks);
+    SDL_free(r->released_textures);
+    SDL_free(r->released_buffers);
     wgpuBindGroupLayoutRelease(r->uniform_layouts[0]);
     wgpuBindGroupLayoutRelease(r->uniform_layouts[1]);
     wgpuQueueRelease(r->queue);
