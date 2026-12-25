@@ -284,6 +284,14 @@ float4 hexTile(uint entry, float2 p, float2 dpx, float2 dpy)
 	return tile(entry & 0x3FFF, entry >> 14, float2(m.x, 1 - m.y), float2(dpx.x, -dpx.y), float2(dpy.x, -dpy.y));
 }
 
+// Where the plots' sides are taken to run for the ground (MapView's hexWarp, the same numbers).
+float2 hexWarp(float2 p)
+{
+	const float2 o = float2(37.5, 11.25);
+	return p + 0.36 * (float2(valueNoise(p, 1), valueNoise(p + o, 1)) - 0.5) + 0.2 * (float2(valueNoise(p, 3), valueNoise(p + o, 3)) - 0.5)
+		+ 0.08 * (float2(valueNoise(p, 8), valueNoise(p + o, 8)) - 0.5);
+}
+
 // The culture borders on hexagons: along every side whose two plots have different owners, on
 // each owner's side of it, a line in the owner's colour and a wash fading into its land (borders
 // holds a plot's owner + 1 at four times its column).
@@ -332,76 +340,68 @@ float4 hexTerrain(PSIn i)
 	if (showFog && known.x == 0)
 		return float4(0, 0, 0, 1);
 
-	// The seams: the shares where the point would be a little off (two noises, a few bends a
-	// side), then sharpened.
-	const float2 bend = float2(valueNoise(p, 4), valueNoise(p + 37.5, 4)) - 0.5 + 0.5 * (float2(valueNoise(p, 9), valueNoise(p + 11.25, 9)) - 0.5);
-	const HexNear nb = hexNear(p + 0.12 * bend);
-	float3 share = 0;
-	// (the bent point may lie in another triangle of centres: its shares go to the plots both have)
+	// The seams: the plots' shapes bent (hexWarp, as the ground's heights are), and each terrain
+	// reaching over a side as far as a noise of its own lets it, so that the seam is ragged and
+	// wide where the original's blend masks make it so. Two plots of one terrain have the same
+	// noise: no seam between them.
+	const HexNear nw = hexNear(hexWarp(p));
+	const float3 smoothW = hexSmooth(nw.w);
+	float3 share = pow(max(nw.w, 0), 4);
+	uint4 e[3];
 	[unroll] for (int a = 0; a < 3; ++a)
-		[unroll] for (int b = 0; b < 3; ++b)
-			if (nb.axial[b].x == n.axial[a].x && nb.axial[b].y == n.axial[a].y)
-				share[a] += nb.w[b];
-	share = share.x + share.y + share.z > 0.5 ? share : n.w;
-	share = pow(max(share, 0), 6);
+	{
+		const int2 q = wrapPlot(nw.plot[a]);
+		e[a] = uint4(round(cells.Load(int3(q.x * 2, q.y, 0)) * 65535.0));
+		const float kind = float(e[a].r & 0x3FFF);
+		const float reach = 0.6 * valueNoise(p + kind * float2(7.31, 3.17), 5) + 0.4 * valueNoise(p + kind * float2(3.11, 9.7), 13);
+		share[a] *= exp2(5 * (reach - 0.5));
+	}
 	share /= share.x + share.y + share.z;
+	const float2 bend = float2(valueNoise(p, 4), valueNoise(p + 37.5, 4)) - 0.5;
 
-	float3 color = 0, lineColor = 0, detail = 0, over = 0;
-	float lineWidth = 0, overShare = 0, overSmooth = 0;
+	float3 color = 0, lineColor = 0, detail = 0;
+	float lineWidth = 0;
 	const float2 dp = p * 0.5;
 	[unroll] for (int t = 0; t < 3; ++t)
 	{
-		const int2 q = wrapPlot(n.plot[t]);
-		const uint4 e = uint4(round(cells.Load(int3(q.x * 2, q.y, 0)) * 65535.0));
-		const float4 s = hexTile(e.r, p, dpx, dpy);
-		const float3 ds = details.SampleGrad(detailSampler, float3(dp, (e.r & 0x3FFF) >> 5), dpx * 0.5, dpy * 0.5).rgb;
-		const float4 gl = gridLines[min((e.r & 0x3FFF) >> 5, 63u)];
+		const float4 s = hexTile(e[t].r, p, dpx, dpy);
+		const float3 ds = details.SampleGrad(detailSampler, float3(dp, (e[t].r & 0x3FFF) >> 5), dpx * 0.5, dpy * 0.5).rgb;
+		const float4 gl = gridLines[min((e[t].r & 0x3FFF) >> 5, 63u)];
 		color += share[t] * s.rgb;
 		detail += share[t] * ds;
 		lineColor += share[t] * lerp(s.rgb, gl.xxx, gl.y);
 		lineWidth += share[t] * gl.z;
-		if (e.g != 0xFFFF)
-		{
-			over += share[t] * hexTile(e.g, p, dpx, dpy).rgb;
-			overShare += share[t];
-			overSmooth += smooth[t];
-		}
 	}
-	if (overShare > 0)
+	// Hills and peaks: the original's picture of a lone one, the four tiles round its plot's middle
+	// that have it at one corner (a peak's rock, snow and shaded side, a hill's slopes), laid over
+	// the ground by the tiles' own alpha; neighbouring ones' pictures run into each other.
+	const float2 pw = hexWarp(p);
+	[unroll] for (int o = 0; o < 3; ++o)
 	{
-		// (a hill's or a peak's own ground: over its mound, fading out down its sides)
-		const float cover = smoothstep(0.3, 0.6, overSmooth + 0.25 * bend.x);
-		color = lerp(color, over / overShare, cover);
-		lineColor = lerp(lineColor, over / overShare * 0.5, cover);
+		if (e[o].g == 0xFFFF)
+			continue;
+		const int2 q = wrapPlot(nw.plot[o]);
+		const uint4 quarters = uint4(round(cells.Load(int3(q.x * 2 + 1, q.y, 0)) * 65535.0));
+		const float2 from = pw - hexCentre(nw.axial[o]);
+		const bool east = from.x >= 0, north = from.y >= 0;
+		const uint entry = north ? (east ? quarters.a : quarters.b) : (east ? quarters.r : quarters.g);
+		float4 s;
+		if (entry != 0xFFFF)
+		{
+			const float2 f = saturate(float2(east ? from.x : from.x + 1, north ? from.y : from.y + 1));
+			s = tile(entry & 0x3FFF, entry >> 14, float2(f.x, 1 - f.y), float2(dpx.x, -dpx.y), float2(dpy.x, -dpy.y));
+			s.a *= smoothstep(0.0, 0.2, nw.w[o]); // (to nothing where the plot is no longer one of the three)
+		}
+		else
+			s = float4(hexTile(e[o].g, p, dpx, dpy).rgb, smoothstep(0.3, 0.6, smoothW[o] + 0.25 * bend.x));
+		color = lerp(color, s.rgb, s.a);
+		lineColor = lerp(lineColor, s.rgb * 0.5, s.a);
 	}
 
 	// The shares in order: the plot the point lies in, and how far its nearest side is.
 	const float first = max(n.w.x, max(n.w.y, n.w.z)), last = min(n.w.x, min(n.w.y, n.w.z));
 	const float second = n.w.x + n.w.y + n.w.z - first - last;
 	const float edge = (first - second) * 0.5;
-
-	// Rivers: water along the sides with one, each from the side's middle to the corner where the
-	// three plots meet; a darker bank beside it.
-	{
-		const float2 c0 = hexCentre(n.axial[0]), c1 = hexCentre(n.axial[1]), c2 = hexCentre(n.axial[2]);
-		const float2 corner = (c0 + c1 + c2) / 3;
-		const uint f0 = hexOnMap(n.plot[0]) ? d[0].a : 0, f1 = hexOnMap(n.plot[1]) ? d[1].a : 0, f2 = hexOnMap(n.plot[2]) ? d[2].a : 0;
-		float river = 1;
-		if (hexRiverBetween(n.axial[0], f0, n.axial[1], f1))
-			river = min(river, hexSegment(p, (c0 + c1) * 0.5, corner));
-		if (hexRiverBetween(n.axial[0], f0, n.axial[2], f2))
-			river = min(river, hexSegment(p, (c0 + c2) * 0.5, corner));
-		if (hexRiverBetween(n.axial[1], f1, n.axial[2], f2))
-			river = min(river, hexSegment(p, (c1 + c2) * 0.5, corner));
-		if (river < 0.2)
-		{
-			const float ripple = valueNoise(p, 13) - 0.5;
-			const float3 water = float3(0.13, 0.27, 0.36) + 0.05 * ripple;
-			color = lerp(color, color * 0.72, 1 - smoothstep(0.07, 0.13, river + 0.02 * bend.y));
-			color = lerp(color, water, 1 - smoothstep(0.05, 0.065, river + 0.02 * bend.y));
-			detail = lerp(detail, 0.5, 1 - smoothstep(0.05, 0.065, river));
-		}
-	}
 
 	if (showGrid)
 	{
@@ -939,6 +939,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			std::shared_ptr<const std::vector<uint8_t>> alpha; // 2: water, 1: its bed, 0: neither
 			uint32_t width = 0, height = 0;
 			std::string texture; // (its key)
+			size_t item = 0; // (the model's draw item it is)
 		};
 		std::optional<Water> water;
 		std::vector<int> top;
@@ -1022,7 +1023,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			bool bonus = false;    // a resource's model: its hidden clearing spheres count too (cutTrees)
 			bool laid = false;     // a piece laid on the terrain (rivers, roads, a farm's crops): drawn before the culture borders
 			int plot = -1;         // the plot it belongs to (fog of war)
-			bool ownPlotOnly = false; // (hexagons: a forest's or the ice's piece: its trees outside its own plot go)
+			int hexFeature = -1; // (hexagons: a square of trees of this feature: its trees stay only where the ground is the feature's)
 			uint64_t unit = 0;     // a unit's figure: owner and id
 			const anim::Sequence* sequence = nullptr; // animated: what it plays (none: its idle)
 			bool resting = false, ranged = false; // fortified (and so on); its art's fortify is the ranged one
@@ -2021,6 +2022,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			LoadedModel::Water w;
 			if (!setWaterAlpha(w, *texture))
 				return;
+			w.item = size_t(item - lm.model.items.begin());
 			const scene::Model& m = lm.model;
 			const auto world = m.worldTransforms(m.bindLocals());
 			const Affine& at = item->node >= 0 && size_t(item->node) < world.size() ? world[size_t(item->node)] : Affine{};
@@ -2474,6 +2476,45 @@ float4 PSWater(WaterOut i) : SV_Target
 			return a + (b - a) * fy;
 		}
 
+		// The terrain shader's valueNoise, the same numbers (the shore and the seams of the ground's
+		// textures are bent by the same amounts).
+		float shaderNoise(float px, float py, int scale) const
+		{
+			const float qx = std::max(px, 0.0f) * float(scale), qy = std::max(py, 0.0f) * float(scale);
+			const float cx = std::floor(qx), cy = std::floor(qy);
+			float fx = qx - cx, fy = qy - cy;
+			fx = fx * fx * (3 - 2 * fx), fy = fy * fy * (3 - 2 * fy);
+			const float periodX = float(map.width * scale), periodY = float(map.height * scale);
+			const auto at = [&](float x, float y) {
+				if (map.wrapX)
+					x -= periodX * std::floor(x / periodX);
+				if (map.wrapY)
+					y -= periodY * std::floor(y / periodY);
+				uint32_t h = uint32_t(x) * 0x9E3779B1u ^ uint32_t(y) * 0x85EBCA77u;
+				h ^= h >> 15;
+				h *= 0x2C1B3C6Du;
+				h ^= h >> 12;
+				return float(h & 0xFFFF) / 65535.0f;
+			};
+			const float a = at(cx, cy) + (at(cx + 1, cy) - at(cx, cy)) * fx, b = at(cx, cy + 1) + (at(cx + 1, cy + 1) - at(cx, cy + 1)) * fx;
+			return a + (b - a) * fy;
+		}
+
+		// Hexagons: where the plots' sides are taken to run, so that coasts and the seams between
+		// terrains wander and the hexagons do not show from far: a point (plot units) moved by up
+		// to a third of a plot, slowly along the map. The shader's hexWarp, the same.
+		std::pair<float, float> hexWarp(float px, float py) const
+		{
+			float x = 0, y = 0;
+			static constexpr std::pair<int, float> kOctaves[] = { { 1, 0.36f }, { 3, 0.2f }, { 8, 0.08f } };
+			for (const auto& [scale, amount] : kOctaves)
+			{
+				x += amount * (shaderNoise(px, py, scale) - 0.5f);
+				y += amount * (shaderNoise(px + 37.5f, py + 11.25f, scale) - 0.5f);
+			}
+			return { px + x, py + y };
+		}
+
 		// Hexagons: the ground's height. The land and water levels blended between the three plot
 		// centres round the point; a hill or a peak a mound over its own hexagon, as high as the
 		// original's height tiles make one (their highest value, 230, times fHillScale / fPeakScale:
@@ -2482,38 +2523,91 @@ float4 PSWater(WaterOut i) : SV_Target
 		float hexTerrainHeight(float wx, float wy) const
 		{
 			const float px = wx / S(), py = wy / S();
-			float h = hexBlend(wx, wy, [&](const PlotView& p) { return p.water ? -0.05f * S() : 0.012f * S(); });
-			const float hill = hexBlend(wx, wy, [](const PlotView& p) { return !p.water && p.hills && !p.peak ? 1.0f : 0.0f; });
-			const float peak = hexBlend(wx, wy, [](const PlotView& p) { return !p.water && p.peak ? 1.0f : 0.0f; });
+			// (the rivers' beds: a narrow one cut into the ground, and a wide valley through hills and peaks)
+			float bed = 0, valley = 0;
+			{
+				const auto [ox, oy] = grid().plotAt(wx, wy);
+				std::array<std::pair<int, int>, 8> around;
+				const int count = grid().neighbours(ox, oy, around);
+				around[size_t(count)] = { ox, oy };
+				for (int k = 0; k <= count; ++k)
+				{
+					const auto [qx, qy] = around[size_t(k)];
+					const PlotView* q = map.plot(qx, qy);
+					const int sides = q ? hexRiverSides(*q) : 0;
+					if (!sides)
+						continue;
+					const auto corners = hex::corners(qx, qy);
+					for (int s = 0; s < 3; ++s)
+						if (sides & (1 << s))
+						{
+							const hex::Point a = corners[size_t(s + 1)], b = corners[size_t(s + 2)];
+							const float vx = b.x - a.x, vy = b.y - a.y;
+							const float t = std::clamp(((px - a.x) * vx + (py - a.y) * vy) / (vx * vx + vy * vy), 0.0f, 1.0f);
+							const float away = std::hypot(px - a.x - vx * t, py - a.y - vy * t);
+							bed = std::max(bed, 1 - smoother(away / 0.2f));
+							valley = std::max(valley, 1 - smoother(std::clamp((away - 0.06f) / 0.3f, 0.0f, 1.0f)));
+						}
+				}
+			}
+			// (the plots' shapes bent: hexWarp)
+			const auto [bx, by] = hexWarp(px, py);
+			const float ux = bx * S(), uy = by * S();
+			float h = hexBlend(ux, uy, [&](const PlotView& p) { return p.water ? -0.05f * S() : 0.012f * S(); });
+			const float hill = hexBlend(ux, uy, [](const PlotView& p) { return !p.water && p.hills && !p.peak ? 1.0f : 0.0f; });
+			const float peak = hexBlend(ux, uy, [](const PlotView& p) { return !p.water && p.peak ? 1.0f : 0.0f; });
+			// A hill or a peak rises over its plot's middle; two neighbouring ones have a ridge
+			// between their tops, a saddle lower than both, so that peaks side by side make a range
+			// and hills rolling ground, not a table (the squares' height tiles do the same between
+			// four plots). 1 at a top, 0 a `reach` away from tops and ridges.
+			const auto massif = [&](bool peaks, float reach, float ridge, float saddleLow, int salt) {
+				const PlotGrid::Nearest n = grid().nearest(ux, uy);
+				float tops[3][2];
+				bool is[3];
+				for (int k = 0; k < 3; ++k)
+				{
+					const PlotView* q = plotNear(n.x[k], n.y[k]);
+					is[k] = q && !q->water && (peaks ? q->peak : q->hills && !q->peak);
+					const Vec3 c = centre(n.x[k], n.y[k]);
+					tops[k][0] = c.x / S(), tops[k][1] = c.y / S();
+				}
+				// (the three plots are those round the point, not wrapped: their places from the first's)
+				const float round = map.wrapX ? float(map.width) : 0.0f;
+				for (int k = 1; k < 3 && round > 0; ++k)
+					tops[k][0] += std::round((tops[0][0] - tops[k][0]) / round) * round;
+				const float ox = round > 0 ? bx + std::round((tops[0][0] - bx) / round) * round : bx;
+				float shape = 0;
+				for (int k = 0; k < 3; ++k)
+				{
+					if (!is[k])
+						continue;
+					shape = std::max(shape, 1 - std::hypot(ox - tops[k][0], by - tops[k][1]) / reach);
+					for (int j = k + 1; j < 3; ++j)
+						if (is[j])
+						{
+							const float vx = tops[j][0] - tops[k][0], vy = tops[j][1] - tops[k][1];
+							const float t = std::clamp(((ox - tops[k][0]) * vx + (by - tops[k][1]) * vy) / (vx * vx + vy * vy), 0.0f, 1.0f);
+							const float away = std::hypot(ox - tops[k][0] - vx * t, by - tops[k][1] - vy * t);
+							// (the saddle: lowest half way, by a place's own amount)
+							const float saddle = saddleLow + 0.16f * groundNoise((tops[k][0] + tops[j][0]) / 2, (tops[k][1] + tops[j][1]) / 2, 1, salt);
+							const float crest = 1 - (1 - saddle) * (1 - std::abs(2 * t - 1) * std::abs(2 * t - 1));
+							shape = std::max(shape, crest * (1 - away / ridge));
+						}
+				}
+				return std::clamp(shape, 0.0f, 1.0f);
+			};
 			if (hill > 0)
-				h += std::floor(230 * map.hillScale) * hill * (0.8f + 0.4f * groundNoise(px, py, 3, 91));
+			{
+				// (a knoll a plot, rounded, with bumps of its own)
+				const float shape = massif(false, 0.8f, 0.6f, 0.7f, 96);
+				const float rough = 0.6f * groundNoise(px, py, 2, 91) + 0.4f * groundNoise(px, py, 5, 95);
+				h += std::floor(230 * map.hillScale) * hill * (0.45f + 0.55f * smoother(shape)) * (0.75f + 0.5f * rough) * (1 - 0.85f * valley);
+			}
 			if (peak > 0)
 			{
-				// (steeper towards its top, with ridges down its sides)
+				const float shape = massif(true, 0.62f, 0.42f, 0.62f, 94);
 				const float rough = 0.6f * groundNoise(px, py, 3, 92) + 0.4f * groundNoise(px, py, 7, 93);
-				h += std::floor(230 * map.peakScale) * peak * (0.35f + 0.65f * peak) * (0.7f + 0.6f * rough);
-			}
-			float bed = 0;
-			const auto [ox, oy] = grid().plotAt(wx, wy);
-			std::array<std::pair<int, int>, 8> around;
-			const int count = grid().neighbours(ox, oy, around);
-			around[size_t(count)] = { ox, oy };
-			for (int k = 0; k <= count; ++k)
-			{
-				const auto [qx, qy] = around[size_t(k)];
-				const PlotView* q = map.plot(qx, qy);
-				const int sides = q ? hexRiverSides(*q) : 0;
-				if (!sides)
-					continue;
-				const auto corners = hex::corners(qx, qy);
-				for (int s = 0; s < 3; ++s)
-					if (sides & (1 << s))
-					{
-						const hex::Point a = corners[size_t(s + 1)], b = corners[size_t(s + 2)];
-						const float vx = b.x - a.x, vy = b.y - a.y;
-						const float t = std::clamp(((px - a.x) * vx + (py - a.y) * vy) / (vx * vx + vy * vy), 0.0f, 1.0f);
-						bed = std::max(bed, 1 - smoother(std::hypot(px - a.x - vx * t, py - a.y - vy * t) / 0.2f));
-					}
+				h += std::floor(230 * map.peakScale) * std::pow(peak, 0.75f) * (0.22f + 0.78f * shape * (0.4f + 0.6f * shape)) * (0.75f + 0.5f * rough) * (1 - 0.85f * valley);
 			}
 			return h - bed * 0.045f * S();
 		}
@@ -2712,7 +2806,10 @@ float4 PSWater(WaterOut i) : SV_Target
 		float levelHeight(float wx, float wy) const
 		{
 			if (hex())
-				return hexBlend(wx, wy, [&](const PlotView& p) { return p.water ? -0.05f * S() : 0.012f * S(); });
+			{
+				const auto [bx, by] = hexWarp(wx / S(), wy / S());
+				return hexBlend(bx * S(), by * S(), [&](const PlotView& p) { return p.water ? -0.05f * S() : 0.012f * S(); });
+			}
 			const float cx = wx / S() - 0.5f, cy = wy / S() - 0.5f;
 			const int ix = int(std::floor(cx)), iy = int(std::floor(cy));
 			const float fx = smoother(cx - float(ix)), fy = smoother(cy - float(iy));
@@ -3121,6 +3218,19 @@ float4 PSWater(WaterOut i) : SV_Target
 							const uint32_t slice = uint32_t(t) * kSlots + uint32_t(std::clamp(slot - 1, 0, int(kSlots) - 1));
 							out[k] = uint16_t(slice | uint32_t((degrees / 90 % 4 + 4) % 4) << 14);
 						}
+						// (a hill's or a peak's picture: the four tiles round a lone one's plot, each with
+						// the hill at one corner, in the plot's second texel: the tile south-east of
+						// the plot's middle, south-west, north-west, north-east)
+						if (const int t = plotData[i * 4 + 1]; t != kNoOverlay && t < count)
+							for (int quarter = 0; quarter < 4; ++quarter)
+							{
+								const auto& slots = map.terrains[size_t(t)].slots[size_t(1) << quarter];
+								if (slots.empty())
+									continue;
+								const auto& [slot, degrees] = slots[tileHash(x * 4 + quarter, y, uint32_t(t)) % std::min<size_t>(slots.size(), 255)];
+								const uint32_t slice = uint32_t(t) * kSlots + uint32_t(std::clamp(slot - 1, 0, int(kSlots) - 1));
+								out[4 + quarter] = uint16_t(slice | uint32_t((degrees / 90 % 4 + 4) % 4) << 14);
+							}
 						// (a terrain without a plain tile: its first slice, so that the shader has one)
 						if (out[0] == 0xFFFF)
 							out[0] = uint16_t(std::min<int>(plotData[i * 4], std::max(count - 1, 0)) * int(kSlots));
@@ -3253,7 +3363,8 @@ float4 PSWater(WaterOut i) : SV_Target
 		{
 			if (hex())
 			{
-				const PlotGrid::Nearest n = grid().nearest(wx, wy);
+				const auto [bx, by] = hexWarp(wx / S(), wy / S());
+				const PlotGrid::Nearest n = grid().nearest(bx * S(), by * S());
 				float sum = 0, total = 0;
 				for (int k = 0; k < 3; ++k)
 				{
@@ -3378,28 +3489,98 @@ float4 PSWater(WaterOut i) : SV_Target
 				const FeatureArt* art = featureArt(p->feature);
 				return art && art->tiling == FeatureArt::Tiling::Trees && p->water ? -1 : p->feature;
 			};
-			// Hexagons: one piece a plot, at its centre: the piece for a corner all of whose four plots
-			// have the feature (a plot square of it). What of it reaches beyond the plot's own
-			// hexagon is cut (cutTrees), so neighbouring pieces do not stand in each other.
+			// Hexagons. Trees: the whole world laid out with the piece for a corner all of whose four
+			// plots have the feature (a plot square of trees), square by square wherever a plot with
+			// the feature is near; each tree then stays only where the ground is its feature's
+			// (cutTrees: the plot round the tree's place, with the plots' shapes bent as the ground's
+			// are, thinned out towards open land). So woods grow together over the plots' sides and
+			// end raggedly, and no hexagon shows.
 			if (hex())
-				for (int y = 0; y < H; ++y)
-					for (int x = 0; x < W; ++x)
+			{
+				const int squaresX = map.wrapX ? W : int(std::ceil(worldW() / S())), squaresY = int(std::ceil(worldH() / S()));
+				for (int j = 0; j < squaresY; ++j)
+					for (int i = 0; i < squaresX; ++i)
 					{
-						const PlotView& p = map.plots[size_t(x) + size_t(y) * W];
-						const int f = shownFeature(&p);
-						const FeatureArt* art = featureArt(f);
-						if (!art || (art->tiling != FeatureArt::Tiling::Trees && art->tiling != FeatureArt::Tiling::HalfTiling) || art->varieties.empty())
-							continue;
-						const auto& pieces = art->varieties[std::min<size_t>(p.featureVariety, art->varieties.size() - 1)];
-						const auto* piece = findPiece(pieces, kNorthWest | kNorthEast | kSouthEast | kSouthWest);
-						if (!piece)
-							continue;
-						const size_t before = features.size();
-						const Vec3 c = centre(x, y);
-						add(*art, *piece, { c.x, c.y, kOnGround }, hash(x, y, f));
-						for (size_t i = before; i < features.size(); ++i)
-							features[i].plot = x + y * W, features[i].ownPlotOnly = true;
+						const Vec3 c{ (float(i) + 0.5f) * S(), (float(j) + 0.5f) * S(), 0 };
+						const auto [ox, oy] = grid().plotAt(c.x, c.y);
+						std::array<std::pair<int, int>, 8> around;
+						const int count = grid().neighbours(ox, oy, around);
+						around[size_t(count)] = { ox, oy };
+						int done[8], dones = 0;
+						for (int k = count; k >= 0; --k)
+						{
+							const PlotView* q = map.plot(around[size_t(k)].first, around[size_t(k)].second);
+							const int f = shownFeature(q);
+							const FeatureArt* art = featureArt(f);
+							if (!art || art->tiling != FeatureArt::Tiling::Trees || art->varieties.empty() || std::find(done, done + dones, f) != done + dones)
+								continue;
+							done[dones++] = f;
+							const auto& pieces = art->varieties[std::min<size_t>(q->featureVariety, art->varieties.size() - 1)];
+							const auto* piece = findPiece(pieces, kNorthWest | kNorthEast | kSouthEast | kSouthWest);
+							if (!piece)
+								continue;
+							const size_t before = features.size();
+							add(*art, *piece, { c.x, c.y, kOnGround }, hash(i, j, f));
+							const PlotView* own = map.plot(ox, oy);
+							for (size_t n = before; n < features.size(); ++n)
+								features[n].plot = own ? (ox % W + W) % W + oy * W : -1, features[n].hexFeature = f;
+						}
 					}
+				// Ice (the pieces that tile by plot corners and are no trees): each hexagon taken as a
+				// brick of two by two cells, half a plot wide and half a row high, and the corner
+				// pieces laid on the cells' corners at that size. The ice of neighbouring plots joins,
+				// and its edge has the pieces' own broken shapes.
+				const float cellW = 0.5f * S(), cellH = 0.5f * hex::kRowPitch * S(), south = (hex::kRadius - hex::kRowPitch * 0.5f) * S();
+				const auto cellFeature = [&](int u, int v) -> std::pair<int, const PlotView*> {
+					if (v < 0 || v >= 2 * H)
+						return { -1, nullptr };
+					const int y = v / 2;
+					int u0 = u - (y & 1);
+					if (map.wrapX)
+						u0 = (u0 % (2 * W) + 2 * W) % (2 * W);
+					if (u0 < 0 || u0 >= 2 * W)
+						return { -1, nullptr };
+					const PlotView* q = map.plot(u0 / 2, y);
+					const FeatureArt* art = featureArt(shownFeature(q));
+					return { art && art->tiling == FeatureArt::Tiling::HalfTiling ? q->feature : -1, q };
+				};
+				const int cellsX = map.wrapX ? 2 * W : 2 * W + 2;
+				for (int cv = 0; cv <= 2 * H; ++cv)
+					for (int cu = 0; cu < cellsX; ++cu)
+					{
+						const std::pair<int, const PlotView*> around[4] = { cellFeature(cu - 1, cv), cellFeature(cu, cv), cellFeature(cu, cv - 1), cellFeature(cu - 1, cv - 1) };
+						const int bits[4] = { kNorthWest, kNorthEast, kSouthEast, kSouthWest };
+						int done[4] = { -1, -1, -1, -1 };
+						for (int k = 0; k < 4; ++k)
+						{
+							const int f = around[k].first;
+							const FeatureArt* art = featureArt(f);
+							if (f < 0 || !art || art->varieties.empty() || std::find(std::begin(done), std::end(done), f) != std::end(done))
+								continue;
+							done[k] = f;
+							int mask = 0;
+							for (int n = 0; n < 4; ++n)
+								if (around[n].first == f)
+									mask |= bits[n];
+							const auto* piece = findPiece(art->varieties[std::min<size_t>(around[k].second->featureVariety, art->varieties.size() - 1)], mask);
+							if (!piece || piece->models.empty())
+								continue;
+							const auto& [nif, rotation] = piece->models[hash(cu, cv, f) % piece->models.size()];
+							LoadedModel* lm = toLowerAscii(nif).ends_with(".nif") ? model(nif, {}) : nullptr;
+							if (!lm)
+								continue;
+							Vec3 at{ float(cu) * cellW, south + float(cv) * cellH, 0 };
+							at.z = ground(at.x, at.y);
+							Affine place = placement(at, -float(rotation) * std::numbers::pi_v<float> / 2, art->scale * 0.5f);
+							for (float& value : place.rotation.m[1])
+								value *= hex::kRowPitch; // (a cell is that much lower than it is wide)
+							for (float& value : place.rotation.m[2])
+								value *= 2; // (as thick as on squares)
+							features.push_back(placeStatic(iceOverLand(*lm, nif, place), place));
+							features.back().plot = int(around[k].second - map.plots.data());
+						}
+					}
+			}
 			const int cornersX = map.wrapX ? W : W + 1, cornersY = map.wrapY ? H : H + 1;
 			for (int cy = 0; cy < cornersY && !hex(); ++cy)
 				for (int cx = 0; cx < cornersX; ++cx)
@@ -3620,6 +3801,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			if (hex())
 			{
 				cornerRiver.clear();
+				buildHexRivers();
 				return;
 			}
 			const auto south = [&](int x, int y) { const PlotView* q = map.plot(x, y); return q && q->riverSouth; };
@@ -3700,6 +3882,373 @@ float4 PSWater(WaterOut i) : SV_Target
 			{
 				cornerRiver = std::move(pieces);
 				cornerRiverChanged = true;
+			}
+		}
+
+		// ---- Hexagons: the rivers as ribbons along the hexagons' sides ----
+		// The original's river art is corner pieces for four arms at right angles (AllRivers.dds: a
+		// tile a piece). Here a river is a ribbon a plot wide that follows its sides from its source
+		// to its mouth, round every corner in a curve (the three sides at a corner meet at 120
+		// degrees), textured with the same art: the source piece's tile at its start (River00: the
+		// dry branches), the straight pieces' tiles along it (River01, a tile a plot's length), the
+		// straight delta's at its mouth (River05a: the fan over the water ahead). Where one river
+		// flows into another its ribbon bends into the other's and fades out. Laid on the ground as
+		// the pieces are (their material).
+		struct HexRiverTile { float uv[2][3]; }; // a piece's texture coordinates from its model's x, y
+		struct HexRivers
+		{
+			std::unique_ptr<GpuModel> gpu;
+			scene::Material material;
+			uint64_t key = ~0ull;
+			std::vector<std::vector<Vec3>> lines; // the rivers' middle lines (world), for the trees in them
+		};
+		HexRivers hexRivers;
+
+		// The pieces' tiles: `connections` (DirectionTypes bits) and delta as CIV4RiverModelInfos has them.
+		std::vector<HexRiverTile> hexRiverTiles(int connections, RiverArt::Delta delta, std::string* first = nullptr)
+		{
+			std::vector<HexRiverTile> tiles;
+			for (const RiverArt& r : map.rivers)
+			{
+				if (r.connections != connections || r.delta != delta)
+					continue;
+				const LoadedModel* lm = model(r.nif, {});
+				if (!lm || !lm->water || lm->water->corners.size() < 3)
+					continue;
+				// (the affine map of the first triangle that is one)
+				const auto& c = lm->water->corners;
+				const auto& t = lm->water->uvs;
+				for (size_t i = 0; i + 2 < c.size(); i += 3)
+				{
+					const float ax = c[i + 1].x - c[i].x, ay = c[i + 1].y - c[i].y, bx = c[i + 2].x - c[i].x, by = c[i + 2].y - c[i].y;
+					const float det = ax * by - ay * bx;
+					if (std::abs(det) < 1e-3f)
+						continue;
+					HexRiverTile tile{};
+					for (int k = 0; k < 2; ++k)
+					{
+						const float da = t[i + 1][size_t(k)] - t[i][size_t(k)], db = t[i + 2][size_t(k)] - t[i][size_t(k)];
+						tile.uv[k][0] = (da * by - db * ay) / det;
+						tile.uv[k][1] = (db * ax - da * bx) / det;
+						tile.uv[k][2] = t[i][size_t(k)] - tile.uv[k][0] * c[i].x - tile.uv[k][1] * c[i].y;
+					}
+					tiles.push_back(tile);
+					if (first && first->empty())
+						*first = r.nif;
+					break;
+				}
+			}
+			return tiles;
+		}
+
+		void buildHexRivers()
+		{
+			// (what the ribbons depend on: the sides with a river, their stored flow, the water)
+			uint64_t key = 0xcbf29ce484222325ull ^ uint64_t(map.width) << 20 ^ uint64_t(map.height);
+			bool any = false;
+			for (const PlotView& p : map.plots)
+			{
+				const int sides = p.water ? 0 : hexRiverSides(p);
+				any = any || sides;
+				key = (key ^ uint64_t(sides | (p.water ? 8 : 0) | (uint8_t(p.riverEastFlow) & 7) << 4 | (uint8_t(p.riverSouthFlow) & 7) << 7)) * 0x100000001B3ull;
+			}
+			if (key == hexRivers.key)
+				return;
+			hexRivers = {};
+			hexRivers.key = key;
+			if (!any)
+				return;
+			std::string pieceNif;
+			const auto straights = hexRiverTiles(1 << 0 | 1 << 4, RiverArt::Delta::None, &pieceNif);
+			const auto sources = hexRiverTiles(1 << 4, RiverArt::Delta::None);
+			const auto deltas = hexRiverTiles(1 << 0, RiverArt::Delta::Straight);
+			const LoadedModel* piece = pieceNif.empty() ? nullptr : model(pieceNif, {});
+			const auto location = assets.locate(makeAssetKey(pieceNif));
+			if (straights.empty() || !piece || !piece->water || !location)
+				return;
+
+			// The corners (where three plots meet) and the sides with a river between them.
+			struct Corner { std::vector<int> sides; bool water = false; int reach = 1 << 30; };
+			struct Side { int from = -1, to = -1; float fx = 0, fy = 0, tx = 0, ty = 0; bool known = false, used = false; };
+			std::vector<Corner> corners;
+			std::vector<Side> sides;
+			std::unordered_map<int64_t, int> cornerAt;
+			const auto cornerOf = [&](hex::Point p, int x, int y, int k) {
+				// (corners stand at half plots across and at half radii up)
+				int64_t cx = std::llround(p.x * 2), cy = std::llround(p.y / (hex::kRadius / 2));
+				if (map.wrapX)
+					cx = ((cx % (2 * map.width)) + 2 * map.width) % (2 * map.width);
+				const auto [it, added] = cornerAt.try_emplace(cx << 20 ^ cy, int(corners.size()));
+				if (added)
+				{
+					Corner c;
+					// (the plots round corner k: the plot and its neighbours across sides k - 1 and k)
+					const auto wet = [&](std::pair<int, int> q) { const PlotView* v = map.plot(q.first, q.second); return v && v->water; };
+					c.water = wet({ x, y }) || wet(grid().across(x, y, (k + 5) % 6)) || wet(grid().across(x, y, k % 6));
+					corners.push_back(c);
+				}
+				return it->second;
+			};
+			for (int y = 0; y < map.height; ++y)
+				for (int x = 0; x < map.width; ++x)
+				{
+					const PlotView& p = map.plots[size_t(x) + size_t(y) * size_t(map.width)];
+					const int has = hexRiverSides(p);
+					if (!has)
+						continue;
+					const auto c = hex::corners(x, y);
+					// (own sides: east between corners 1 and 2, south-east 2 and 3, south-west 3 and 4)
+					for (int s = 0; s < 3; ++s)
+					{
+						if (!(has & (1 << s)))
+							continue;
+						// (no river through water: a script's or a square map's flags may say so)
+						if (const auto [ox, oy] = grid().across(x, y, s + 1); p.water && map.plot(ox, oy) && map.plot(ox, oy)->water)
+							continue;
+						int a = s + 1, b = s + 2; // (from a to b: clockwise, southwards on the east side)
+						bool known = false;
+						// (CardinalDirectionTypes: 0 north, 1 east, 2 south, 3 west; notes-core.md)
+						if (s == 0 && (p.riverEastFlow == 0 || p.riverEastFlow == 2))
+							known = true, p.riverEastFlow == 0 ? std::swap(a, b) : void();
+						else if (s > 0 && (has & 6) == 6 && (p.riverSouthFlow == 1 || p.riverSouthFlow == 3))
+							known = true, p.riverSouthFlow == 1 ? std::swap(a, b) : void(); // (eastwards: down the south-west side, up the south-east one)
+						Side side;
+						side.from = cornerOf(c[size_t(a)], x, y, a), side.to = cornerOf(c[size_t(b)], x, y, b);
+						side.fx = c[size_t(a)].x, side.fy = c[size_t(a)].y, side.tx = c[size_t(b)].x, side.ty = c[size_t(b)].y;
+						side.known = known;
+						corners[size_t(side.from)].sides.push_back(int(sides.size()));
+						corners[size_t(side.to)].sides.push_back(int(sides.size()));
+						sides.push_back(side);
+					}
+				}
+			const auto turn = [&](Side& s) { std::swap(s.from, s.to), std::swap(s.fx, s.tx), std::swap(s.fy, s.ty); };
+			// The flow of the sides that store none: a river does not part, so at a corner with one
+			// side left it flows away where nothing flows away yet, and to it otherwise; what is
+			// still open flows towards the nearest water along the rivers.
+			const auto settle = [&] {
+				for (bool changed = true; changed;)
+				{
+					changed = false;
+					for (size_t c = 0; c < corners.size(); ++c)
+					{
+						int open = -1, opens = 0, away = 0;
+						for (const int s : corners[c].sides)
+							if (!sides[size_t(s)].known)
+								open = s, ++opens;
+							else if (sides[size_t(s)].from == int(c))
+								++away;
+						if (opens != 1 || corners[c].sides.size() < 2)
+							continue;
+						Side& s = sides[size_t(open)];
+						if ((s.from == int(c)) != (away == 0))
+							turn(s);
+						s.known = changed = true;
+					}
+				}
+			};
+			settle();
+			{
+				std::vector<int> queue;
+				for (size_t c = 0; c < corners.size(); ++c)
+					if (corners[c].water)
+						corners[c].reach = 0, queue.push_back(int(c));
+				for (size_t i = 0; i < queue.size(); ++i)
+					for (const int s : corners[size_t(queue[i])].sides)
+					{
+						const int other = sides[size_t(s)].from == queue[i] ? sides[size_t(s)].to : sides[size_t(s)].from;
+						if (corners[size_t(other)].reach > corners[size_t(queue[i])].reach + 1)
+							corners[size_t(other)].reach = corners[size_t(queue[i])].reach + 1, queue.push_back(other);
+					}
+				for (Side& s : sides)
+					if (!s.known)
+					{
+						if (corners[size_t(s.from)].reach < corners[size_t(s.to)].reach)
+							turn(s);
+						s.known = true;
+						settle();
+					}
+			}
+
+			// The rivers: from each source down its sides to where no side leads on (its mouth) or
+			// the next one is another river's (it flows into that one).
+			struct Chain { std::vector<std::array<float, 2>> at; bool source = true, joins = false; uint32_t salt = 0; };
+			std::vector<Chain> chains;
+			const auto follow = [&](int first, bool source) {
+				Chain chain;
+				chain.source = source;
+				chain.salt = hash(int(std::lround(sides[size_t(first)].fx * 2)), int(std::lround(sides[size_t(first)].fy * 8)), 57);
+				float shift = 0;
+				chain.at.push_back({ sides[size_t(first)].fx, sides[size_t(first)].fy });
+				for (int s = first; s >= 0;)
+				{
+					Side& side = sides[size_t(s)];
+					if (map.wrapX)
+						shift = std::round((chain.at.back()[0] - side.fx) / float(map.width)) * float(map.width);
+					chain.at.push_back({ side.tx + shift, side.ty });
+					if (side.used)
+					{
+						chain.joins = true;
+						break;
+					}
+					side.used = true;
+					int next = -1;
+					for (const int n : corners[size_t(side.to)].sides)
+						if (n != s && sides[size_t(n)].from == side.to && (next < 0 || !sides[size_t(n)].used))
+							next = n;
+					s = next;
+				}
+				chains.push_back(std::move(chain));
+			};
+			for (size_t c = 0; c < corners.size(); ++c)
+			{
+				const bool fed = std::ranges::any_of(corners[c].sides, [&](int s) { return sides[size_t(s)].to == int(c); });
+				for (const int s : corners[c].sides)
+					if (!fed && sides[size_t(s)].from == int(c) && !sides[size_t(s)].used)
+						follow(s, true);
+			}
+			for (size_t s = 0; s < sides.size(); ++s)
+				if (!sides[s].used)
+					follow(int(s), false);
+
+			// The ribbons.
+			scene::Model m;
+			m.nodes.push_back({ "HexRivers" });
+			scene::DrawItem ribbon;
+			ribbon.node = 0;
+			const float lift = 0.8f; // (as the pieces: addRivers)
+			for (const Chain& chain : chains)
+			{
+				// The middle line: straight from the first corner to its side's middle, from side
+				// middle to side middle in a curve round each corner between, straight to the last
+				// corner; a river that joins another ends at that one's side's middle.
+				std::vector<std::array<float, 2>> line;
+				const auto& at = chain.at;
+				const size_t n = at.size() - 1; // (its sides)
+				const auto mid = [&](size_t i) { return std::array<float, 2>{ (at[i][0] + at[i + 1][0]) / 2, (at[i][1] + at[i + 1][1]) / 2 }; };
+				line.push_back(at[0]);
+				for (size_t i = 1; i < n; ++i)
+				{
+					const auto a = mid(i - 1), b = mid(i);
+					for (int k = 0; k < 10; ++k)
+					{
+						const float t = float(k) / 10, u = 1 - t;
+						line.push_back({ u * u * a[0] + 2 * u * t * at[i][0] + t * t * b[0], u * u * a[1] + 2 * u * t * at[i][1] + t * t * b[1] });
+					}
+				}
+				line.push_back(mid(n - 1));
+				float fadeFrom = -1;
+				if (!chain.joins)
+					line.push_back(at[n]);
+				std::vector<float> along(line.size(), 0);
+				for (size_t i = 1; i < line.size(); ++i)
+					along[i] = along[i - 1] + std::hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+				const float length = along.back();
+				if (length < 0.05f)
+					continue;
+				if (chain.joins)
+					fadeFrom = n >= 2 ? along[line.size() - 6] : 0; // (from the middle of its last curve)
+				{
+					std::vector<Vec3> world;
+					for (const auto& p : line)
+						world.push_back({ p[0] * S(), p[1] * S(), 0 });
+					hexRivers.lines.push_back(std::move(world));
+				}
+				// (a point of the line and its direction; before its start and after its end straight on)
+				const auto place = [&](float s) {
+					size_t i = 1;
+					while (i + 1 < line.size() && along[i] < s)
+						++i;
+					const float span = std::max(along[i] - along[i - 1], 1e-5f), f = (s - along[i - 1]) / span;
+					return std::array<float, 2>{ line[i - 1][0] + (line[i][0] - line[i - 1][0]) * f, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * f };
+				};
+				const auto point = [&](float s, float& dx, float& dy) {
+					const auto before = place(s - 0.04f), after = place(s + 0.04f);
+					const float len = std::max(std::hypot(after[0] - before[0], after[1] - before[1]), 1e-5f);
+					dx = (after[0] - before[0]) / len, dy = (after[1] - before[1]) / len;
+					return place(s);
+				};
+				// The tiles along it: the source's (from a quarter plot before the first corner),
+				// straight ones, the delta's (to half a plot past the last corner).
+				struct Stretch { float from, to; const HexRiverTile* tile; float y0, y1; };
+				std::vector<Stretch> stretches;
+				const bool spring = chain.source && !sources.empty(), mouth = !chain.joins && !deltas.empty();
+				float begin = spring ? 0.75f : 0, end = mouth ? length - 0.5f : length;
+				if (end < begin)
+					begin = end = std::clamp((begin + end) / 2, 0.0f, length);
+				// (downstream is the tiles' south: the source piece's arm leaves it there, the delta's river comes from the north)
+				if (spring)
+					stretches.push_back({ -0.25f, begin, &sources[chain.salt % sources.size()], 90, -90 });
+				const int count = end - begin > 0.2f ? std::max(1, int(std::lround(end - begin))) : 0;
+				for (int k = 0; k < count; ++k)
+					stretches.push_back({ begin + (end - begin) * float(k) / float(count), begin + (end - begin) * float(k + 1) / float(count),
+						&straights[hash(int(chain.salt & 0xFFFF), k, 58) % straights.size()], 90, -90 });
+				if (!count && end > begin && !stretches.empty())
+					stretches.back().to = end;
+				else if (!count && end > begin)
+					begin = end;
+				if (mouth)
+					stretches.push_back({ end, length + 0.5f, &deltas[(chain.salt >> 8) % deltas.size()], 90, -90 });
+				static constexpr float kAcross[] = { -1, -0.6f, -0.36f, -0.18f, 0, 0.18f, 0.36f, 0.6f, 1 };
+				constexpr int kWide = int(std::size(kAcross));
+				for (const Stretch& st : stretches)
+				{
+					const int steps = std::max(2, int(std::ceil((st.to - st.from) / 0.06f)));
+					const auto base = uint32_t(ribbon.vertices.size());
+					for (int i = 0; i <= steps; ++i)
+					{
+						const float f = float(i) / float(steps), s = st.from + (st.to - st.from) * f;
+						float dx = 0, dy = 0;
+						const auto p = point(s, dx, dy);
+						// (wide at its ends, for the branches and the fan; narrower along it, where
+						// the curves are tight)
+						const float wide = 0.3f + 0.2f * std::max(spring ? 1 - smoother(std::clamp(s / 0.5f, 0.0f, 1.0f)) : 0.0f,
+							mouth ? smoother(std::clamp((s - (length - 0.35f)) / 0.35f, 0.0f, 1.0f)) : 0.0f);
+						float alpha = 1;
+						if (!chain.source)
+							alpha = std::min(alpha, smoother(std::clamp(s / 0.25f, 0.0f, 1.0f)));
+						if (fadeFrom >= 0)
+							alpha = std::min(alpha, 1 - smoother(std::clamp((s - fadeFrom) / std::max(length - fadeFrom, 1e-3f), 0.0f, 1.0f)));
+						for (int j = 0; j < kWide; ++j)
+						{
+							const float t = kAcross[j] * wide; // (to the right of the flow)
+							scene::Vertex v{ { (p[0] + dy * t) * S(), (p[1] - dx * t) * S(), lift }, { 0, 0, 1 } };
+							const float mx = std::clamp(-t * 180, -88.5f, 88.5f), my = std::clamp(st.y0 + (st.y1 - st.y0) * f, -88.5f, 88.5f);
+							v.uv = { st.tile->uv[0][0] * mx + st.tile->uv[0][1] * my + st.tile->uv[0][2], st.tile->uv[1][0] * mx + st.tile->uv[1][1] * my + st.tile->uv[1][2] };
+							v.color = 0x00FFFFFFu | uint32_t(std::lround(alpha * 255)) << 24;
+							ribbon.vertices.push_back(v);
+						}
+					}
+					for (int i = 0; i < steps; ++i)
+						for (int j = 0; j + 1 < kWide; ++j)
+						{
+							const uint32_t a = base + uint32_t(i * kWide + j), b = a + uint32_t(kWide);
+							for (const uint32_t index : { a, a + 1, b + 1, a, b + 1, b })
+								ribbon.indices.push_back(index);
+						}
+				}
+			}
+			if (ribbon.indices.empty())
+				return;
+			// (the pieces' own material: their texture, blending and light)
+			ribbon.material = piece->model.items[std::min(piece->water->item, piece->model.items.size() - 1)].material;
+			ribbon.material.vertexColorMode = 2;
+			ribbon.material.alphaBlend = true;
+			ribbon.material.zWrite = false;
+			ribbon.material.cull = scene::Cull::None;
+			hexRivers.material = ribbon.material;
+			m.items.push_back(std::move(ribbon));
+			hexRivers.gpu = renderer.upload(m, assets, *location);
+		}
+
+		void drawHexRivers()
+		{
+			if (!hex() || !hexRivers.gpu)
+				return;
+			const uint8_t visible[] = { 1 };
+			for (const float dx : map.wrapX ? std::vector<float>{ -worldW(), 0, worldW() } : std::vector<float>{ 0 })
+			{
+				const Affine world[] = { translation({ dx + seamShift, 0, 0 }) };
+				renderer.draw(*hexRivers.gpu, world, visible, {}, kDefaultTeamColor, true);
 			}
 		}
 
@@ -3920,6 +4469,31 @@ float4 PSWater(WaterOut i) : SV_Target
 		// gone): in the original copper stands in a clearing the size of coal's (44 units).
 		static constexpr float kShapelessBonusCut = 44.0f;
 
+		// Hexagons: whether a tree of a feature's square stands where it may: the plot round it (the
+		// plots' shapes bent as the ground's are) has the feature, and towards plots without trees
+		// the wood thins out, tree by tree.
+		bool hexTreeStays(Vec3 at, int feature) const
+		{
+			const float px = at.x / S(), py = at.y / S();
+			const auto [bx, by] = hexWarp(px, py);
+			const PlotGrid::Nearest n = grid().nearest(bx * S(), by * S());
+			int own = 0;
+			float wooded = 0;
+			for (int k = 0; k < 3; ++k)
+			{
+				if (n.w[k] > n.w[own])
+					own = k;
+				const PlotView* q = plotNear(n.x[k], n.y[k]);
+				if (q && !q->water && q->feature >= 0 && size_t(q->feature) < map.features.size() && map.features[size_t(q->feature)].tiling == FeatureArt::Tiling::Trees)
+					wooded += n.w[k];
+			}
+			const PlotView* q = plotNear(n.x[own], n.y[own]);
+			if (!q || q->water || q->feature != feature)
+				return false;
+			const float thin = 0.55f * groundNoise(px, py, 6, 77) + 0.45f * groundNoise(px, py, 15, 78);
+			return wooded > 0.97f || wooded + 0.7f * (thin - 0.5f) > 0.5f;
+		}
+
 		void cutTrees()
 		{
 			std::unordered_map<int, std::vector<std::pair<Vec3, float>>> cuts; // by plot
@@ -3937,6 +4511,22 @@ float4 PSWater(WaterOut i) : SV_Target
 				const Vec3 middle = centre(c.x, c.y);
 				cuts[plotKey(middle.x, middle.y)].push_back({ middle, map.cityTreeCut * S() / 2 });
 			}
+			// (hexagons: no tree in a river: a lane along the ribbons' middle lines, as wide as the
+			// water wanders in its tiles)
+			if (hex())
+				for (const auto& line : hexRivers.lines)
+					for (size_t i = 1; i < line.size(); ++i)
+					{
+						const float span = std::hypot(line[i].x - line[i - 1].x, line[i].y - line[i - 1].y);
+						const int steps = std::max(1, int(std::ceil(span / (0.05f * S()))));
+						for (int k = 0; k <= steps; ++k)
+						{
+							Vec3 at = line[i - 1] + (line[i] - line[i - 1]) * (float(k) / float(steps));
+							if (map.wrapX)
+								at.x -= std::floor(at.x / worldW()) * worldW();
+							cuts[plotKey(at.x, at.y)].push_back({ at, 0.13f * S() });
+						}
+					}
 			for (const Instance& d : decor)
 			{
 				if (!d.model->treeCuts.empty())
@@ -4086,7 +4676,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			};
 			const Instance* cutting = nullptr; // (the piece whose trees are tested)
 			const auto inCut = [&](Vec3 p) {
-				if (cutting && cutting->ownPlotOnly && plotKey(p.x, p.y) != cutting->plot)
+				if (cutting && cutting->hexFeature >= 0 && !hexTreeStays(p, cutting->hexFeature))
 					return true;
 				for (int dy = -1; dy <= 1; ++dy)
 					for (int dx = -1; dx <= 1; ++dx)
@@ -4183,9 +4773,12 @@ float4 PSWater(WaterOut i) : SV_Target
 		// next (ART_GREAT_WALL_SEGMENT, scaled so that it is a step long: 12 units of a 180-unit
 		// plot), a tower (ART_GREAT_WALL_POST, at the same scale) on every 11th point from the
 		// line's start and at a piece's end, all on the ground.
-		static std::vector<Vec3> greatWallPoints(const MapSnapshot::WallChain& chain, float plot)
+		// Hexagons: a chain's corners are the hexagons' corners on a lattice of whole numbers, corner
+		// (i, j) at half plots across and half radii up, and a side (0.577 plot) is cut into 9 points.
+		static std::vector<Vec3> greatWallPoints(const MapSnapshot::WallChain& chain, float plot, bool hexMap)
 		{
-			constexpr int kPerEdge = 15;
+			const int kPerEdge = hexMap ? 9 : 15;
+			const float stepX = hexMap ? plot / 2 : plot, stepY = hexMap ? hex::kRadius / 2 * plot : plot;
 			std::vector<Vec3> raw;
 			const size_t edges = chain.closed ? chain.corners.size() : chain.corners.size() - 1;
 			for (size_t k = 0; k < edges; ++k)
@@ -4195,11 +4788,11 @@ float4 PSWater(WaterOut i) : SV_Target
 				for (int j = 0; j < kPerEdge; ++j)
 				{
 					const float t = float(j) / kPerEdge;
-					raw.push_back({ (float(a[0]) + float(b[0] - a[0]) * t) * plot, (float(a[1]) + float(b[1] - a[1]) * t) * plot, 0 });
+					raw.push_back({ (float(a[0]) + float(b[0] - a[0]) * t) * stepX, (float(a[1]) + float(b[1] - a[1]) * t) * stepY, 0 });
 				}
 			}
 			if (!chain.closed)
-				raw.push_back({ float(chain.corners.back()[0]) * plot, float(chain.corners.back()[1]) * plot, 0 });
+				raw.push_back({ float(chain.corners.back()[0]) * stepX, float(chain.corners.back()[1]) * stepY, 0 });
 			const auto average = [&](const std::vector<Vec3>& in, int half) {
 				const int n = int(in.size());
 				std::vector<Vec3> out(in.size());
@@ -4217,9 +4810,7 @@ float4 PSWater(WaterOut i) : SV_Target
 
 		void addGreatWall()
 		{
-			// (hexagons: the wall's lines are traced along the squares' sides, which the hex map
-			// does not have; not drawn there until it is traced along the hexagons' sides)
-			if (map.greatWall.empty() || hex())
+			if (map.greatWall.empty())
 				return;
 			LoadedModel* segment = model(map.greatWallSegment.nif, "");
 			LoadedModel* post = model(map.greatWallPost.nif, "");
@@ -4239,7 +4830,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			{
 				if (chain.corners.size() < 2)
 					continue;
-				std::vector<Vec3> points = greatWallPoints(chain, S());
+				std::vector<Vec3> points = greatWallPoints(chain, S(), hex());
 				const size_t n = points.size();
 				// (on the ground, its small bumps smoothed along the line as the points are)
 				{
@@ -7310,6 +7901,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		if (options.improvements && !hide.hideImprovements && live)
 		{
 			m->drawInstances(m->decor, frustum, false, 1);
+			m->drawHexRivers();
 			m->renderer.drawGroundBlended();
 		}
 		const bool borders = inset || (m->skyShown() <= 0 && !hide.hideCulture); // (none in the world view)
