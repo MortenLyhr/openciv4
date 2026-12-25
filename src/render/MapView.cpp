@@ -6119,6 +6119,23 @@ float4 PSWater(WaterOut i) : SV_Target
 			}
 		}
 
+		// The globe on the Hex Map mod's map: a copy of the map (the one dx east of it) that lies wholly
+		// round the far side. The hexagons' world is less high than the squares', so the globe is
+		// smaller and two maps go once round it: such a copy would come out again on the near side,
+		// on top of the copy that belongs there and all but level with it (the far ground's two
+		// pictures showed through each other in streaks, the clouds twice). It is left out.
+		bool roundFarSide(float dx) const
+		{
+			if (!hex() || dx == 0)
+				return false;
+			const GlobeShape g = renderer.globeShape();
+			if (g.radius <= 0 || g.morph <= 0)
+				return false;
+			constexpr float kFarSide = std::numbers::pi_v<float> / 2 + 0.2f;
+			const float from = (dx - g.x) * g.across / g.radius, to = (dx + worldW() - g.x) * g.across / g.radius;
+			return from > kFarSide || to < -kFarSide;
+		}
+
 		// The clouds: their picture once over the whole map, north up, drifting east by 0.02 of the
 		// map's width a second. Measured in the original on a 52x32 map (the picture fitted to twelve
 		// views of the open sea: size, place and drift; correlation 0.91 to 0.96). Their light too:
@@ -6175,6 +6192,8 @@ float4 PSWater(WaterOut i) : SV_Target
 			material[0].baseUv.translation.x = std::fmod(time * 0.02f, 1.0f);
 			for (const float dx : map.wrapX ? std::vector<float>{ -worldW(), 0, worldW() } : std::vector<float>{ 0 })
 			{
+				if (roundFarSide(dx))
+					continue;
 				const Affine world[] = { translation({ dx, 0, 0 }) };
 				const uint8_t visible[] = { 1 };
 				renderer.draw(*cloudGpu.gpu, world, visible, material);
@@ -6391,6 +6410,8 @@ float4 PSWater(WaterOut i) : SV_Target
 			renderer.drawBlendedNow();
 			for (const float dx : map.wrapX ? std::vector<float>{ -worldW(), 0, worldW() } : std::vector<float>{ 0 })
 			{
+				if (roundFarSide(dx))
+					continue;
 				const Affine world[] = { translation({ dx, 0, 0 }) };
 				const uint8_t visible[] = { 1 };
 				renderer.draw(*farSheet.gpu, world, visible, material);
