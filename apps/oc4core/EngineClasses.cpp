@@ -25,6 +25,7 @@
 #include "oc4options_py.h" // kOc4OptionsPy: python/oc4options.py
 #include "oc4debug_py.h"   // kOc4DebugPy: python/oc4debug.py
 #include "oc4wb_py.h"      // kOc4WbPy: python/oc4wb.py
+#include "oc4wbsave_py.h"  // kOc4WbSavePy: python/oc4wbsave.py
 #include "oc4flyout_py.h"  // kOc4FlyoutPy: python/oc4flyout.py
 
 namespace py = pybind11;
@@ -142,10 +143,10 @@ namespace oc4::host
 		// the screens (CyGInterfaceScreen, CyInterface) over them, oc4menu the main menu, oc4turnlog the turn log,
 		// oc4options the options screen's tab control and the player's profile (CyGTabCtrl, CyUserProfile),
 		// oc4flyout the plot's menu (Shift and a left click on the map), oc4debug the debug mode's windows,
-		// oc4letters the letters the scripts' Latin-1 can't hold.
+		// oc4letters the letters the scripts' Latin-1 can't hold, oc4wbsave the names in a WorldBuilder save.
 		registerScreenFunctions(utility);
 		for (const auto& [source, name] : { std::pair{ kOc4LettersPy, "oc4letters" }, std::pair{ kOc4EnginePy, "oc4engine" }, std::pair{ kOc4ScreensPy, "oc4screens" }, std::pair{ kOc4MenuPy, "oc4menu" }, std::pair{ kOc4TurnLogPy, "oc4turnlog" },
-				 std::pair{ kOc4OptionsPy, "oc4options" }, std::pair{ kOc4WbPy, "oc4wb" },
+				 std::pair{ kOc4OptionsPy, "oc4options" }, std::pair{ kOc4WbPy, "oc4wb" }, std::pair{ kOc4WbSavePy, "oc4wbsave" },
 				 std::pair{ kOc4FlyoutPy, "oc4flyout" }, std::pair{ kOc4DebugPy, "oc4debug" } })
 		{
 			const std::string file = std::string(name) + ".py";

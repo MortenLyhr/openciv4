@@ -326,7 +326,7 @@ add_executable(oc4core
 	$<$<PLATFORM_ID:Windows>:apps/oc4core/oc4core.rc>
 )
 # The scripts in python/ are compiled into the engine as byte arrays.
-foreach(_py IN ITEMS oc4letters:kOc4LettersPy oc4engine:kOc4EnginePy oc4screens:kOc4ScreensPy oc4menu:kOc4MenuPy oc4turnlog:kOc4TurnLogPy oc4options:kOc4OptionsPy oc4wb:kOc4WbPy oc4flyout:kOc4FlyoutPy oc4debug:kOc4DebugPy oc4winreg:kOc4WinregPy)
+foreach(_py IN ITEMS oc4letters:kOc4LettersPy oc4engine:kOc4EnginePy oc4screens:kOc4ScreensPy oc4menu:kOc4MenuPy oc4turnlog:kOc4TurnLogPy oc4options:kOc4OptionsPy oc4wb:kOc4WbPy oc4wbsave:kOc4WbSavePy oc4flyout:kOc4FlyoutPy oc4debug:kOc4DebugPy oc4winreg:kOc4WinregPy)
 	string(REPLACE ":" ";" _py "${_py}")
 	list(GET _py 0 _py_name)
 	list(GET _py 1 _py_symbol)
@@ -487,6 +487,7 @@ set_target_properties(auto_saves_test PROPERTIES FOLDER "tests")
 find_program(OC4_PYTHON27_EXE NAMES python2.7 python PATHS "${OC4_PYTHON27_DIR}" "${OC4_PYTHON27_DIR}/bin" NO_DEFAULT_PATH)
 if(OC4_PYTHON27_EXE)
 	add_test(NAME letters COMMAND "${OC4_PYTHON27_EXE}" "${PROJECT_SOURCE_DIR}/tests/letters_test.py" "${PROJECT_SOURCE_DIR}/apps/oc4core/python")
+	add_test(NAME wb_save_names COMMAND "${OC4_PYTHON27_EXE}" "${PROJECT_SOURCE_DIR}/tests/wb_save_names_test.py" "${PROJECT_SOURCE_DIR}/apps/oc4core/python")
 endif()
 
 # The player options kept in the player's profile, and the options screen's OpenCiv4 tab
