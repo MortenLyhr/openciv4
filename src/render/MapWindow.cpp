@@ -37,6 +37,10 @@
 
 #include <DirectXMath.h>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten/emscripten.h>
+#endif
+
 #include <algorithm>
 #include <atomic>
 #include <thread>
@@ -3340,7 +3344,12 @@ namespace oc4::render
 				const auto period = std::chrono::nanoseconds(1'000'000'000LL / maxFrameRate);
 				const auto done = std::chrono::steady_clock::now();
 				if (done < nextFrame)
+#ifdef __EMSCRIPTEN__
+					// (the page's own thread cannot sleep: it would only wait busily)
+					emscripten_sleep(unsigned(std::chrono::ceil<std::chrono::milliseconds>(nextFrame - done).count()));
+#else
 					std::this_thread::sleep_until(nextFrame);
+#endif
 				nextFrame = std::max(nextFrame, done - period) + period;
 			}
 		}

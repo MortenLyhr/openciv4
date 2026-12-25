@@ -11,6 +11,14 @@
 #include <SDL3/SDL_init.h>
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
+
+// Until the browser takes the next frame. A hidden page is given none: a timer ends the wait there, and the game (and who plays along) goes on.
+EM_ASYNC_JS(void, waitForScreen, (), {
+	await new Promise(go => {
+		const late = setTimeout(go, document.hidden ? 0 : 100);
+		requestAnimationFrame(() => { clearTimeout(late); setTimeout(go); });
+	});
+});
 #endif
 
 #include <algorithm>
@@ -2270,9 +2278,10 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 			}
 		}
 #ifdef __EMSCRIPTEN__
-		// The browser shows the frame (and delivers input) only once the page's code returns to it: suspended here through JSPI.
+		// The browser shows the frame (and delivers input) only once the page's code returns to it: suspended here through JSPI,
+		// until the screen takes the next one.
 		if (m_window)
-			emscripten_sleep(0);
+			waitForScreen();
 #endif
 	}
 
