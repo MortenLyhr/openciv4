@@ -426,10 +426,12 @@ float4 hexTerrain(PSIn i)
 	const float3 smoothW = hexSmooth(nw.w);
 	float3 share = pow(max(nw.w, 0), 4);
 	uint4 e[3];
+	float3 dry = 0; // (1 for a land plot)
 	[unroll] for (int a = 0; a < 3; ++a)
 	{
 		const int2 q = wrapPlot(nw.plot[a]);
 		e[a] = uint4(round(cells.Load(int3(q.x * 2, q.y, 0)) * 65535.0));
+		dry[a] = (plotAt(nw.plot[a]).a & 1) != 0 ? 0 : 1;
 		const float kind = float(e[a].r & 0x3FFF);
 		const float reach = 0.6 * valueNoise(p + kind * float2(7.31, 3.17), 5) + 0.4 * valueNoise(p + kind * float2(3.11, 9.7), 13);
 		share[a] *= exp2(5 * (reach - 0.5));
@@ -437,18 +439,38 @@ float4 hexTerrain(PSIn i)
 	share /= share.x + share.y + share.z;
 	const float2 bend = float2(valueNoise(p, 4), valueNoise(p + 37.5, 4)) - 0.5;
 
-	float3 color = 0, lineColor = 0, detail = 0;
+	float3 color = 0, lineColor = 0, detail = 0, landColor = 0, seaColor = 0;
 	float lineWidth = 0;
 	const float2 dp = p * 0.5;
 	[unroll] for (int t = 0; t < 3; ++t)
 	{
 		const float4 s = hexTile(e[t].r, p, dpx, dpy);
+		landColor += share[t] * dry[t] * s.rgb;
+		seaColor += share[t] * (1 - dry[t]) * s.rgb;
 		const float3 ds = details.SampleGrad(detailSampler, float3(dp, (e[t].r & 0x3FFF) >> 5), dpx * 0.5, dpy * 0.5).rgb;
 		const float4 gl = gridLines[min((e[t].r & 0x3FFF) >> 5, 63u)];
 		color += share[t] * s.rgb;
 		detail += share[t] * ds;
 		lineColor += share[t] * lerp(s.rgb, gl.xxx, gl.y);
 		lineWidth += share[t] * gl.z;
+	}
+	// The shore, as the original's: where land and water plots meet, the water terrain's tile for
+	// a straight shore (its beach and shallows, by its own alpha) laid over the land's ground,
+	// its midline half way between the plots as the squares' tiles have it; further out the
+	// water's plain tile takes over.
+	const float landW = dot(nw.w, dry), landS = dot(share, dry);
+	if (landS > 0.001 && landS < 0.999)
+	{
+		const int wet = dry.x == 0 && (dry.y != 0 || nw.w.x >= nw.w.y) && (dry.z != 0 || nw.w.x >= nw.w.z) ? 0 : (dry.y == 0 && (dry.z != 0 || nw.w.y >= nw.w.z) ? 1 : 2);
+		const int2 q = wrapPlot(nw.plot[wet]);
+		const uint shore = uint(round(cells.Load(int3(q.x * 2 + 1, q.y, 0)).r * 65535.0));
+		if (shore != 0xFFFF)
+		{
+			const float along = abs(frac((p.x + p.y * 0.5) * 0.5) * 2 - 1);
+			float4 s = tile(shore & 0x3FFF, shore >> 14, float2(along, clamp(landW, 0.004, 0.996)), float2(dpx.x, -dpx.y), float2(dpy.x, -dpy.y));
+			s.a *= smoothstep(0.0, 0.15, 1 - landW);
+			color = lerp(lerp(landColor / landS, s.rgb, s.a), seaColor / (1 - landS), smoothstep(0.2, 0.47, 0.5 - landW));
+		}
 	}
 	// Hills and peaks: the original's picture of a lone one, the four tiles round its plot's middle
 	// that have it at one corner (a peak's rock, snow and shaded side, a hill's slopes), laid over
@@ -469,6 +491,7 @@ float4 hexTerrain(PSIn i)
 			const float2 f = saturate(float2(east ? from.x : from.x + 1, north ? from.y : from.y + 1));
 			s = tile(entry & 0x3FFF, entry >> 14, float2(f.x, 1 - f.y), float2(dpx.x, -dpx.y), float2(dpy.x, -dpy.y));
 			s.a *= smoothstep(0.0, 0.2, nw.w[o]); // (to nothing where the plot is no longer one of the three)
+			s.a *= 1 - smoothstep(0.55, 0.85, length(from)); // (and away from the hill itself: its shade is not laid on the flat land round it)
 		}
 		else
 			s = float4(hexTile(e[o].g, p, dpx, dpy).rgb, smoothstep(0.3, 0.6, smoothW[o] + 0.25 * bend.x));
@@ -2685,7 +2708,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			{
 				const float shape = massif(true, 0.62f, 0.42f, 0.62f, 94);
 				const float rough = 0.6f * groundNoise(px, py, 3, 92) + 0.4f * groundNoise(px, py, 7, 93);
-				h += std::floor(230 * map.peakScale) * std::pow(peak, 0.75f) * (0.22f + 0.78f * shape * (0.4f + 0.6f * shape)) * (0.75f + 0.5f * rough) * (1 - 0.85f * valley);
+				h += std::floor(230 * map.peakScale) * std::pow(peak, 0.75f) * (0.12f + 0.88f * shape * (0.4f + 0.6f * shape)) * (0.75f + 0.5f * rough) * (1 - 0.85f * valley);
 			}
 			return h - bed * 0.045f * S();
 		}
@@ -3308,6 +3331,16 @@ float4 PSWater(WaterOut i) : SV_Target
 								const auto& [slot, degrees] = slots[tileHash(x * 4 + quarter, y, uint32_t(t)) % std::min<size_t>(slots.size(), 255)];
 								const uint32_t slice = uint32_t(t) * kSlots + uint32_t(std::clamp(slot - 1, 0, int(kSlots) - 1));
 								out[4 + quarter] = uint16_t(slice | uint32_t((degrees / 90 % 4 + 4) % 4) << 14);
+							}
+						// (a water plot's shore: its terrain's tile for a straight shore, the terrain at the
+						// tile's two northern corners, in the second texel's first entry)
+						if (const int t = plotData[i * 4]; (plotData[i * 4 + 3] & 1) && t < count)
+							if (const auto& slots = map.terrains[size_t(t)].slots[3]; !slots.empty())
+							{
+								// (one variant for all: neighbouring plots' shores run on without a seam)
+								const auto& [slot, degrees] = slots.front();
+								const uint32_t slice = uint32_t(t) * kSlots + uint32_t(std::clamp(slot - 1, 0, int(kSlots) - 1));
+								out[4] = uint16_t(slice | uint32_t((degrees / 90 % 4 + 4) % 4) << 14);
 							}
 						// (a terrain without a plain tile: its first slice, so that the shader has one)
 						if (out[0] == 0xFFFF)
