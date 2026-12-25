@@ -147,22 +147,23 @@ int main()
 				check((hexmap::distance(dx, dy, y) == 1) == (hexmap::direction(dx, dy, y) != -1), "one step away is a neighbour");
 				check(hexmap::distance(dx, dy, y) == hexmap::distance(-dx, -dy, y + dy), "a distance is the same both ways");
 			}
-		// The square -r..r holds the hex disk of radius r, and the plots no further than
-		// max(|dx|, |dy|) are that disk (plotXY's filter).
-		for (int r = 0; r <= 5; ++r)
+		// plotXY's rule (xyStep): the cells of the square -r..r stand for the plots of the hex
+		// disk of radius r, each plot once, and the plot for a cell is max(|dx|, |dy|) steps away.
+		for (int r = 0; r <= 6; ++r)
 		{
-			int inSquare = 0, disk = 0;
-			for (int dy = -8; dy <= 8; ++dy)
-				for (int dx = -8; dx <= 8; ++dx)
+			std::set<std::pair<int, int>> disk;
+			for (int dy = -r; dy <= r; ++dy)
+				for (int dx = -r; dx <= r; ++dx)
 				{
-					const bool in = hexmap::distance(dx, dy, y) <= r;
-					disk += in;
-					if (std::abs(dx) <= r && std::abs(dy) <= r)
-						inSquare += in;
-					else
-						check(hexmap::distance(dx, dy, y) > r, "nothing of the disk lies outside the square");
+					int sx, sy;
+					if (!hexmap::xyStep(dx, dy, y, sx, sy))
+						continue;
+					check(hexmap::distance(sx, sy, y) == std::max(std::abs(dx), std::abs(dy)), "a cell's plot is max(|dx|, |dy|) steps away");
+					check(disk.insert({ sx, sy }).second, "a plot of the disk only once");
+					if (dy == 0 || (std::abs(dx) <= 1 && std::abs(dy) <= 1))
+						check(sx == dx && sy == dy, "along the row and for the neighbours the cell is the plot itself");
 				}
-			check(disk == 1 + 3 * r * (r + 1) && inSquare == disk, "the disk's size");
+			check(int(disk.size()) == 1 + 3 * r * (r + 1), "the whole disk");
 		}
 		// A city's plots.
 		std::set<std::pair<int, int>> seen;
