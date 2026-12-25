@@ -142,7 +142,11 @@ Module['preRun'] = [].concat(Module['preRun'] || [], () => {
 			FS.mount(IDBFS, { autoPersist: true }, '/documents');
 			ENV.OC4_DOCUMENTS = '/documents';
 			ENV.OC4_FONTS = '/civ4/Assets/res/Fonts'; // Sylfaen, the one font at hand
+			// IDBFS stores what changes by itself, and takes the files it reads here for changes: it would store the first ones
+			// while the others are still to come, and so delete those from the storage. Nothing is stored until all are read.
+			civ4Stores().forEach(m => { m.idbPersistState = 'reading'; });
 			FS.syncfs(true, e => {
+				civ4Stores().forEach(m => { m.idbPersistState = 0; });
 				if (e)
 					console.error('saved games:', e);
 				removeRunDependency('civ4');
@@ -152,7 +156,15 @@ Module['preRun'] = [].concat(Module['preRun'] || [], () => {
 	worker.postMessage({ shared: civ4Files.shared });
 });
 
-// The program started again with other arguments is the page loaded again, once the saves are stored.
-Module['startAgain'] = args => FS.syncfs(false, () => {
+// The folders kept in the browser's storage.
+function civ4Stores() {
+	return FS.getMounts(FS.root.mount).filter(m => m.idbPersistState !== undefined);
+}
+
+// The program started again with other arguments is the page loaded again, once the saves are stored: IDBFS does that by
+// itself, and one more syncfs beside it could delete what the other just stored.
+Module['startAgain'] = async args => {
+	for (let i = 0; i < 1000 && civ4Stores().some(m => m.idbPersistState); ++i)
+		await new Promise(resolve => setTimeout(resolve, 10));
 	location.search = new URLSearchParams(args.map(a => ['arg', a])).toString();
-});
+};
