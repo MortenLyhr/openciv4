@@ -467,9 +467,15 @@ float4 hexTerrain(PSIn i)
 		if (shore != 0xFFFF)
 		{
 			const float along = abs(frac((p.x + p.y * 0.5) * 0.5) * 2 - 1);
-			float4 s = tile(shore & 0x3FFF, shore >> 14, float2(along, clamp(landW, 0.004, 0.996)), float2(dpx.x, -dpx.y), float2(dpy.x, -dpy.y));
-			s.a *= smoothstep(0.0, 0.15, 1 - landW);
-			color = lerp(lerp(landColor / landS, s.rgb, s.a), seaColor / (1 - landS), smoothstep(0.2, 0.47, 0.5 - landW));
+			// (across the shore by the ground's own height, so that the beach is as wide where a hill
+			// or a river's bed stands at the shore as on flat land: the water's edge where the
+			// squares' tiles have it on flat land, 0.32 of a plot on the land's side of the midline;
+			// flat land 0.012 of a plot above the water, the sea's floor 0.05 below, levelHeight)
+			const float high = (i.world.z - waterZ) / plotSize;
+			const float across = high >= 0 ? 0.32 * (1 - saturate(high / 0.012)) : 0.32 + 0.68 * saturate(-high / 0.05);
+			float4 s = tile(shore & 0x3FFF, shore >> 14, float2(along, clamp(1 - across, 0.004, 0.996)), float2(dpx.x, -dpx.y), float2(dpy.x, -dpy.y));
+			s.a *= smoothstep(0.0, 0.08, across);
+			color = lerp(lerp(landColor / landS, s.rgb, s.a), seaColor / (1 - landS), smoothstep(0.75, 0.97, across));
 		}
 	}
 	// Hills and peaks: the original's picture of a lone one, the four tiles round its plot's middle
