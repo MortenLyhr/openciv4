@@ -2732,7 +2732,7 @@ namespace oc4::host
 				}
 				s.address = link->address;
 				put32(backText, s.serial);
-				put32(backText, s.retired);
+				put32(backText, s.retired || std::exchange(s.before, false)); // (orders the server never had are of no use now)
 			}
 		}
 		if (seat < 0)
@@ -2785,6 +2785,33 @@ namespace oc4::host
 						lose(*link);
 				});
 			}
+	}
+
+	std::map<int, uint64_t> Net::seatMarks() const
+	{
+		std::lock_guard lock(m_mutex);
+		std::map<int, uint64_t> marks;
+		for (const auto& [seat, s] : m_seats)
+			if (s.mark != 0)
+				marks[seat] = s.mark;
+		return marks;
+	}
+
+	void Net::setSeatMarks(const std::map<int, uint64_t>& marks)
+	{
+		std::lock_guard lock(m_mutex);
+		for (const auto& [seat, mark] : marks)
+			if (const auto at = m_seats.find(seat); at != m_seats.end())
+			{
+				at->second.mark = mark;
+				at->second.before = true;
+			}
+	}
+
+	bool Net::hasNotice() const
+	{
+		std::lock_guard lock(m_mutex);
+		return !m_notices.empty();
 	}
 
 	std::vector<int> Net::takeReady()

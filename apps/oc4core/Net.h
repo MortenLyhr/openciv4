@@ -158,6 +158,9 @@ namespace oc4::host
 		static_assert(kChecksumEvery % 2 == 1);
 		// A host with no player of its own (Server.h): no player takes the game over should it be lost, it is awaited.
 		void setServer() { m_server = true; }
+		// ... and what it knows its players by, kept with the game: started again, it gives each their own seat (after welcome()).
+		std::map<int, uint64_t> seatMarks() const;
+		void setSeatMarks(const std::map<int, uint64_t>& marks);
 		void executed(uint32_t frame, int checksum);
 		// ... and, at every kPieceEvery-th, a piece of the whole state, before executed() of that frame:
 		// the host compares its mark with the players'. When one differs it sends its own piece to that
@@ -291,6 +294,7 @@ namespace oc4::host
 		// (held back a moment, until what differs has been written down)
 		bool takeApart();
 		std::optional<Told> takeNotice();
+		bool hasNotice() const;
 		// For the window's caption: the players, a game out of sync, a lost host.
 		std::string status() const;
 
@@ -422,6 +426,7 @@ namespace oc4::host
 			uint32_t serial = 0, framed = 0;     // the last order had from there, and the last in a frame
 			bool retired = false;                // the AI's: no order is taken
 			std::string address;                 // where it would host
+			bool before = false;                 // (its player was in this game before the server started again)
 		};
 		std::map<int, Seat> m_seats;             // the host's: the other players'
 		std::vector<int> m_ready, m_letIn;

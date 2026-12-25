@@ -489,6 +489,8 @@ namespace
 				o.turns = std::stoi(next().wstring());
 			else if (a == L"--map")
 				o.game.mapScript = next().string();
+			else if (a == L"--speed")
+				o.game.gameSpeed = "GAMESPEED_" + next().string();
 			else if (a == L"--size")
 				o.game.worldSize = "WORLDSIZE_" + next().string();
 			else if (a == L"--players")
@@ -2055,7 +2057,7 @@ namespace
 					{
 						if (!awaySince)
 							awaySince = Clock::now();
-						if (net.hopeless())
+						if (net.hopeless() && !net.hasNotice()) // (one that is there anew has said so)
 						{
 							hostLost = true;
 							net.stop();

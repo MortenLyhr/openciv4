@@ -24,7 +24,8 @@ namespace oc4::host
 {
 	namespace
 	{
-		std::atomic<bool> g_end = false;
+		enum class End { No, Stop, ForGood };
+		std::atomic<End> g_end = End::No;
 
 		CvPlayerAI& player(int p) { return CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(p)); }
 
@@ -82,15 +83,25 @@ namespace oc4::host
 		net.setServer();
 		net.listen(uint16_t(settings.port), settings.onlyHere);
 		net.welcome(seats, { -1 }, {});
+		std::filesystem::path players = settings.save; // (beside the save, which has the original's layout and no place for it)
+		players += ".players";
+		std::map<int, uint64_t> marks;
+		if (std::ifstream in(players); in)
+		{
+			int seat = 0;
+			for (uint64_t mark = 0; in >> seat >> mark;)
+				marks[seat] = mark;
+			net.setSeatMarks(marks);
+		}
 		session.setupMultiplayer(seats, NO_PLAYER);
 		net.start();
 
-		// (the program that started it ends it so; it also ends when that one is gone)
+		// (the program that started it says "end", or closes the input: then the game only stops, and the players wait for it)
 		std::thread([] {
 			std::string line;
 			while (std::getline(std::cin, line) && line != "end")
 				;
-			g_end = true;
+			g_end = std::cin ? End::ForGood : End::Stop;
 		}).detach();
 
 		LostPlayers lost({ settings.patience.minutes, settings.patience.percent });
@@ -105,7 +116,7 @@ namespace oc4::host
 		std::printf("server: ready on port %d, %zu seats\n", settings.port, seats.size());
 		std::fflush(stdout);
 
-		while (!g_end && !session.broken())
+		while (g_end == End::No && !session.broken())
 		{
 			const Time now = Clock::now();
 			const auto came = net.pollReturning();
@@ -131,6 +142,13 @@ namespace oc4::host
 					retired.erase(seat);
 				}
 				net.letIn(ready);
+			}
+			if (const auto known = net.seatMarks(); came && known != marks && !settings.save.empty())
+			{
+				marks = known;
+				std::ofstream out(players);
+				for (const auto& [seat, mark] : marks)
+					out << seat << ' ' << mark << '\n';
 			}
 			for (const auto& [from, seat] : net.takeVotes())
 				lost.vote(from, seat);
@@ -211,8 +229,11 @@ namespace oc4::host
 		}
 		const bool broken = session.broken();
 		keep(settings.save, broken ? session.brokenState() : session.stateBytes());
-		net.notify(Net::Notice::HostQuit);
-		std::this_thread::sleep_for(std::chrono::milliseconds(200)); // (said, before the links end)
+		if (g_end == End::ForGood)
+		{
+			net.notify(Net::Notice::HostQuit);
+			std::this_thread::sleep_for(std::chrono::milliseconds(200)); // (said, before the links end)
+		}
 		net.stop();
 		std::printf("server: ended at turn %d%s\n", game.getGameTurn(), broken ? ", the game broke off" : "");
 		std::fflush(stdout);
