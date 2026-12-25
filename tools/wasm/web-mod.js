@@ -16,6 +16,14 @@ Module['preRun'] = [].concat(Module['preRun'] || [], () => {
 				FS.writeFile(b, FS.readFile(a));
 		}
 	};
+	// The mod's files name each other in any case, as on Windows: one not there as written is found without its case.
+	const folder = FS.lookupPath('/mods').node.node_ops;
+	folder.lookup = (parent, name) => {
+		const found = Object.keys(parent.contents).find(n => n.toLowerCase() === name.toLowerCase());
+		if (found === undefined)
+			throw new FS.ErrnoError(44); // ENOENT
+		return parent.contents[found];
+	};
 	// (called by civ4-files.js once the storage is read)
 	Module['oc4StorageRead'] = done => {
 		// The packed files are there once their download is unpacked: the last one is a mark.
