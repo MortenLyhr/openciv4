@@ -45,6 +45,12 @@ namespace oc4::render
 		bool operator==(const Chord&) const = default;
 	};
 
+	// The Hex Map mod (the map is a hex grid: six neighbours, none north or south). The host sets
+	// it after the XML is loaded; the keys and the gamepad's sticks that move a unit a plot go by it.
+	inline bool g_hexKeys = false;
+	inline void setHexKeys(bool on) { g_hexKeys = on; }
+	inline bool hexKeys() { return g_hexKeys; }
+
 	// The option Mac keys (on by default on macOS; the Mac keys tab of the options lists them):
 	// - Cmd is Ctrl too (Cmd+Left/Right turn the camera: macOS takes Ctrl+Left/Right to switch
 	//   Spaces), but Cmd+Q, Cmd+H and Cmd+M stay macOS's (Ctrl+H still selects the healthy units);
@@ -52,6 +58,8 @@ namespace oc4::render
 	// - Cmd+I is Insert, Select City (no Insert on a Mac keyboard; Ctrl+I stays
 	//   the game's own, the small interface);
 	// - Option+arrows are the numpad's 8, 2, 4, 6: the selected units move a plot that way.
+	//   On the hex map: Left and Right are 4 and 6 (west, east), Up is 9 and Down 3 (north-east,
+	//   south-east), Shift+Up is 7 and Shift+Down 1 (north-west, south-west).
 	// nullopt: the key is macOS's, not the game's. Off: Cmd is nothing, as before.
 	inline std::optional<Chord> macKey(const Chord& c, bool cmd, bool on)
 	{
@@ -64,7 +72,16 @@ namespace oc4::render
 			return Chord{ key::F1 + 10 };
 		if (cmd && !c.ctrl && !c.shift && !c.alt && c.key == 'I')
 			return Chord{ key::Insert };
-		if (c.alt && !c.shift && !ctrl)
+		if (c.alt && !ctrl && hexKeys())
+			switch (c.key)
+			{
+			case key::Up: return Chord{ key::Numpad0 + (c.shift ? 7 : 9) };
+			case key::Down: return Chord{ key::Numpad0 + (c.shift ? 1 : 3) };
+			case key::Left: if (c.shift) break; return Chord{ key::Numpad0 + 4 };
+			case key::Right: if (c.shift) break; return Chord{ key::Numpad0 + 6 };
+			default: break;
+			}
+		else if (c.alt && !c.shift && !ctrl)
 			switch (c.key)
 			{
 			case key::Up: return Chord{ key::Numpad0 + 8 };

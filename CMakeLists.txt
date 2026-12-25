@@ -648,6 +648,13 @@ target_link_libraries(path_reuse_test PRIVATE oc4_options)
 add_test(NAME path_reuse COMMAND path_reuse_test)
 set_target_properties(path_reuse_test PROPERTIES FOLDER "tests")
 
+# (the hex map's rules, the path search on them and the keys' six ways; the Hex Map mod)
+add_executable(hex_path_test tests/hex_path_test.cpp apps/oc4core/FAStar.cpp)
+target_include_directories(hex_path_test PRIVATE tests/fastar apps/oc4core gamecore/CvGameCoreDLL src)
+target_link_libraries(hex_path_test PRIVATE oc4_options)
+add_test(NAME hex_path COMMAND hex_path_test)
+set_target_properties(hex_path_test PROPERTIES FOLDER "tests")
+
 add_executable(theme_combine_test tests/theme_combine_test.cpp)
 target_include_directories(theme_combine_test PRIVATE src)
 target_link_libraries(theme_combine_test PRIVATE oc4_options oc4_render)

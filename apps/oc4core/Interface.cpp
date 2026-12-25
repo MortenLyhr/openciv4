@@ -1207,6 +1207,8 @@ namespace oc4::host
 				dx = std::min(dx, width - dx);
 			if (wrapY)
 				dy = std::min(dy, height - dy);
+			if (isHexMap()) // (the Hex Map mod: steps on the hex grid)
+				return plotDistance(x, y, cx, cy);
 			return std::max(dx, dy) + std::min(dx, dy) / 2;
 		};
 		CvCity* nearest = nullptr;

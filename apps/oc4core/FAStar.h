@@ -5,7 +5,7 @@
 //
 // Semantics the DLL relies on:
 //  - one node per plot; neighbours are the 8 surrounding plots (4 with bCardinalOnly),
-//    wrapped on wrapping maps;
+//    wrapped on wrapping maps; on the hex map (CvHexMap.h) the 6 neighbours, always;
 //  - ValidFunc(NULL, start) is asked first, then ValidFunc(parent, child) per neighbour;
 //  - NotifyChildFunc runs whenever a node gets a (new) parent, so it can derive the
 //    node's data from the parent's: ASNC_INITIALADD for the start, ASNC_NEWADD,
@@ -36,6 +36,7 @@ public:
 	int rows = 0;
 	bool wrapX = false;
 	bool wrapY = false;
+	bool hex = false; // the Hex Map mod: six neighbours by row (CvHexMap.h), read at Initialize
 	FAPointFunc destValid = nullptr;
 	FAHeuristic heuristic = nullptr;
 	FAStarFunc cost = nullptr;
