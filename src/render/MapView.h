@@ -147,6 +147,11 @@ namespace oc4::render
 		float plotSize() const;
 		Vec3 worldSize() const;
 		float groundHeight(float x, float y) const;
+		// Where a point on a plot's side or corner (world x, y of the true grid) is drawn: the
+		// culture borders and the grid run through these points. Hexagons: the sides bent a
+		// little with the ground, and wholly along a river; squares: the point itself. For
+		// marks that stand on the plots' sides.
+		std::pair<float, float> sidePoint(float x, float y) const;
 		std::optional<std::pair<int, int>> plotAt(Vec3 world) const;
 		// The plot of the city whose bar (drawOverlay's last) is at the point, in the overlay's units.
 		std::optional<std::pair<int, int>> cityBarAt(float x, float y) const;

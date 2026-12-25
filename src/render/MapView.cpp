@@ -318,6 +318,48 @@ static const float2 kHexCorner[6] = { float2(0, 0.5773503), float2(0.5, 0.288675
 
 int2 hexPlot(int2 axial) { return int2(axial.x + (axial.y - (axial.y & 1)) / 2, axial.y); }
 
+// How far q (the grid's own lengths) is from the nearest side with a river: of its own plot's six
+// sides and of the six that run on outwards from its corners; 1 if none (any other is 0.5 away).
+float hexRiverNear(float2 q)
+{
+	const HexNear n = hexNear(q);
+	const int own = n.w.x >= n.w.y ? (n.w.x >= n.w.z ? 0 : 2) : (n.w.y >= n.w.z ? 1 : 2);
+	const int2 h = n.axial[own];
+	if (!hexOnMap(hexPlot(h)))
+		return 1;
+	const float2 l = q - hexCentre(h);
+	const uint flags = plotAt(hexPlot(h)).a;
+	uint beyondFlags[6];
+	bool beyondOn[6];
+	[unroll] for (int k = 0; k < 6; ++k)
+	{
+		beyondOn[k] = hexOnMap(hexPlot(h + kHexStep[k]));
+		beyondFlags[k] = plotAt(hexPlot(h + kHexStep[k])).a;
+	}
+	float r = 1;
+	[unroll] for (int s = 0; s < 6; ++s)
+	{
+		const int next = s == 5 ? 0 : s + 1;
+		if (beyondOn[s] && hexRiverBetween(h, flags, h + kHexStep[s], beyondFlags[s]))
+			r = min(r, hexSegment(l, kHexCorner[s], kHexCorner[next]));
+		if (beyondOn[s] && beyondOn[next] && hexRiverBetween(h + kHexStep[s], beyondFlags[s], h + kHexStep[next], beyondFlags[next]))
+			r = min(r, hexSegment(l, kHexCorner[next], kHexCorner[next] * 2));
+	}
+	return r;
+}
+
+// Where the plots' sides are taken to run for whatever marks the plots off: the culture borders,
+// the grid (MapView's hexSides, the same numbers; the Great Wall stands there). The true
+// hexagons, bent with the ground by kSidesBend of its bend only, so that the plots can be
+// counted; along a side with a river wholly, as the river is laid (hexWarpSmooth), so that a
+// border keeps to its bank, and eased from the one to the other over half a plot.
+static const float kSidesBend = 0.25;
+float2 hexSides(float2 p)
+{
+	const float2 q = hexWarpSmooth(p);
+	return lerp(p, q, lerp(1, kSidesBend, smoothstep(0.08, 0.5, hexRiverNear(q))));
+}
+
 float4 hexBorderPaint(uint owner, float d)
 {
 	// (the tile's cell is a plot square: the border across its middle, the owner's land above)
@@ -561,10 +603,14 @@ float4 hexTerrain(PSIn i)
 	// The shares in order: the plot the point lies in, and how far its nearest side is.
 	const float first = max(n.w.x, max(n.w.y, n.w.z)), last = min(n.w.x, min(n.w.y, n.w.z));
 	const float second = n.w.x + n.w.y + n.w.z - first - last;
-	const float edge = (first - second) * 0.5;
+	float edge = (first - second) * 0.5;
 
 	if (showGrid)
 	{
+		// (the grid's lines where the borders run: hexSides)
+		const float3 gw = hexNear(hexSides(p)).w;
+		const float gFirst = max(gw.x, max(gw.y, gw.z)), gLast = min(gw.x, min(gw.y, gw.z));
+		edge = (gFirst - (gw.x + gw.y + gw.z - gFirst - gLast)) * 0.5;
 		float footprint = max(length(float2(dpx.x, dpy.x)), length(float2(dpx.y, dpy.y)));
 		float lod = max(log2(footprint * 128), 0);
 		float level = floor(lod);
@@ -765,8 +811,8 @@ float4 PSBorder(PSIn i) : SV_Target
 	clip(showBorders == 2 ? i.under - 0.5 : 0.5 - i.under);
 	float2 p = i.world.xy / plotSize;
 #ifdef OC4_HEX_MAP
-	// (the plots' shapes bent as the ground's are: hexWarp, without its finest part)
-	float4 b = hexBorder(hexWarpSmooth(p));
+	// (the plots' sides as they are marked off: hexSides)
+	float4 b = hexBorder(hexSides(p));
 #else
 	float4 b = cultureBorder(p);
 #endif
@@ -2693,6 +2739,56 @@ float4 PSWater(WaterOut i) : SV_Target
 			return { qx, qy };
 		}
 
+		// Hexagons: the shader's hexRiverNear: how far q (plot units, the grid's own) is from the
+		// nearest side with a river, of its own plot's six and the six that run on from its corners.
+		float hexRiverNear(float qx, float qy) const
+		{
+			const auto [ox, oy] = grid().plotAt(qx * S(), qy * S());
+			const auto corners = hex::corners(ox, oy);
+			const hex::Point middle = hex::centre(ox, oy);
+			const auto segment = [&](float ax, float ay, float bx, float by) {
+				const float vx = bx - ax, vy = by - ay;
+				const float t = std::clamp(((qx - ax) * vx + (qy - ay) * vy) / (vx * vx + vy * vy), 0.0f, 1.0f);
+				return std::hypot(qx - ax - vx * t, qy - ay - vy * t);
+			};
+			float r = 1;
+			for (int side = 0; side < 6; ++side)
+			{
+				const hex::Point a = corners[size_t(side)], b = corners[size_t((side + 1) % 6)];
+				if (riverOnSide(ox, oy, side))
+					r = std::min(r, segment(a.x, a.y, b.x, b.y));
+				const auto [nx, ny] = grid().across(ox, oy, side);
+				if (map.plot(nx, ny) && riverOnSide(nx, ny, (side + 2) % 6))
+					r = std::min(r, segment(b.x, b.y, 2 * b.x - middle.x, 2 * b.y - middle.y));
+			}
+			return r;
+		}
+
+		// Hexagons: the shader's hexSides: where the plots' sides are taken to run for what marks
+		// the plots off (borders, grid). A point of the ground to its place in the true grid.
+		std::pair<float, float> hexSides(float px, float py) const
+		{
+			constexpr float kSidesBend = 0.25f;
+			const auto [qx, qy] = hexWarp(px, py, false);
+			const float t = std::clamp((hexRiverNear(qx, qy) - 0.08f) / 0.42f, 0.0f, 1.0f);
+			const float share = 1 + (kSidesBend - 1) * t * t * (3 - 2 * t);
+			return { px + (qx - px) * share, py + (qy - py) * share };
+		}
+
+		// Hexagons: hexSides undone: where a point of the true grid (a side's, a corner's) lies on
+		// the ground as the borders and the grid are drawn. For all that stands on the plots'
+		// sides: the Great Wall, the window's marks (MapView::sidePoint).
+		std::pair<float, float> hexSidesBent(float px, float py) const
+		{
+			float qx = px, qy = py;
+			for (int pass = 0; pass < 4; ++pass)
+			{
+				const auto [wx, wy] = hexSides(qx, qy);
+				qx += px - wx, qy += py - wy;
+			}
+			return { qx, qy };
+		}
+
 		// Hexagons: the ground's height. The land and water levels blended between the three plot
 		// centres round the point; a hill or a peak a mound over its own hexagon, as high as the
 		// original's height tiles make one (their highest value, 230, times fHillScale / fPeakScale:
@@ -2700,8 +2796,9 @@ float4 PSWater(WaterOut i) : SV_Target
 		// no two are alike; river beds along the hexagons' sides with a river.
 		float hexTerrainHeight(float wx, float wy) const
 		{
-			// (the plots' shapes bent: hexWarp)
-			const auto [px, py] = hexWarp(wx / S(), wy / S());
+			// (the plots' shapes bent: hexWarp; first without its finest part, for the rivers)
+			const auto [sx, sy] = hexWarp(wx / S(), wy / S(), false);
+			const float px = sx + 0.08f * (shaderNoise(wx / S(), wy / S(), 8) - 0.5f), py = sy + 0.08f * (shaderNoise(wx / S() + 37.5f, wy / S() + 11.25f, 8) - 0.5f);
 			// (the rivers' beds: a narrow one cut into the ground, and through hills and peaks a flat
 			// valley as wide as the river with its banks (the ribbon, 0.3 plot to each side: buildHexRivers),
 			// so that the slope starts at the bank, as the squares' height tiles have it)
@@ -2709,10 +2806,15 @@ float4 PSWater(WaterOut i) : SV_Target
 			// side's point nearest in the warped grid, and how far its place on the ground is from
 			// here; the least of them. Measured in the warped grid the valley's side was drawn
 			// together into a cliff where the warp stretches.)
+			const float ux = px * S(), uy = py * S();
+			const float hill = hexBlend(ux, uy, [](const PlotView& p) { return !p.water && p.hills && !p.peak ? 1.0f : 0.0f; });
+			const float peak = hexBlend(ux, uy, [](const PlotView& p) { return !p.water && p.peak ? 1.0f : 0.0f; });
+			// (looked for as far as it can matter: the valley, 0.44 wide, only under a hill or a
+			// peak; the bed alone is 0.2 wide. In the warped grid up to 1.8 times as far.)
+			const float reach = hill > 0 || peak > 0 ? 0.8f : 0.4f;
 			float bed = 0, valley = 0;
 			{
 				float nearest = 1;
-				const auto [sx, sy] = hexWarp(wx / S(), wy / S(), false);
 				const auto [ox, oy] = grid().plotAt(sx * S(), sy * S());
 				std::array<std::pair<int, int>, 8> around;
 				const int count = grid().neighbours(ox, oy, around);
@@ -2731,7 +2833,7 @@ float4 PSWater(WaterOut i) : SV_Target
 							const hex::Point a = corners[size_t(s + 1)], b = corners[size_t(s + 2)];
 							const float vx = b.x - a.x, vy = b.y - a.y;
 							const float t = std::clamp(((sx - a.x) * vx + (sy - a.y) * vy) / (vx * vx + vy * vy), 0.0f, 1.0f);
-							if (std::hypot(sx - a.x - vx * t, sy - a.y - vy * t) >= 0.8f)
+							if (std::hypot(sx - a.x - vx * t, sy - a.y - vy * t) >= reach)
 								continue;
 							const auto [bx, by] = hexBent(a.x + vx * t, a.y + vy * t);
 							nearest = std::min(nearest, std::hypot(wx / S() - bx, wy / S() - by));
@@ -2740,10 +2842,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				bed = 1 - smoother(std::min(nearest / 0.2f, 1.0f));
 				valley = 1 - smoother(std::clamp((nearest - 0.24f) / 0.2f, 0.0f, 1.0f));
 			}
-			const float ux = px * S(), uy = py * S();
 			float h = hexBlend(ux, uy, [&](const PlotView& p) { return p.water ? -0.05f * S() : 0.012f * S(); });
-			const float hill = hexBlend(ux, uy, [](const PlotView& p) { return !p.water && p.hills && !p.peak ? 1.0f : 0.0f; });
-			const float peak = hexBlend(ux, uy, [](const PlotView& p) { return !p.water && p.peak ? 1.0f : 0.0f; });
 			// A hill or a peak rises over its plot's middle; two neighbouring ones have a ridge
 			// between their tops, a saddle lower than both, so that peaks side py side make a range
 			// and hills rolling ground, not a table (the squares' height tiles do the same between
@@ -4745,7 +4844,19 @@ float4 PSWater(WaterOut i) : SV_Target
 							alpha = std::min(alpha, 1 - smoother(std::clamp((s - (length - 0.2f)) / 0.2f, 0.0f, 1.0f)));
 						// (a river that flows into another: its banks fade out along its last curve,
 						// its water runs on into the other's)
-						const float level = hexTerrainHeight(p[0] * S(), p[1] * S());
+						// (only hills and peaks rise so: looked for round the point, the heights asked
+						// for there alone)
+						bool steep = false;
+						{
+							const auto [ox, oy] = grid().plotAt(p[0] * S(), p[1] * S());
+							std::array<std::pair<int, int>, 8> around;
+							const int count = grid().neighbours(ox, oy, around);
+							around[size_t(count)] = { ox, oy };
+							for (int k = 0; k <= count && !steep; ++k)
+								if (const PlotView* q = map.plot(around[size_t(k)].first, around[size_t(k)].second))
+									steep = !q->water && (q->hills || q->peak);
+						}
+						const float level = steep ? hexTerrainHeight(p[0] * S(), p[1] * S()) : 0;
 						const float banks = fadeFrom < 0 ? alpha : std::min(alpha, 1 - smoother(std::clamp((s - fadeFrom) / std::max(length - fadeFrom, 1e-3f), 0.0f, 1.0f)));
 						constexpr float kMeanderKept = 0.3f;
 						float meander = 0;
@@ -4770,7 +4881,7 @@ float4 PSWater(WaterOut i) : SV_Target
 							float shown = alpha;
 							if (std::abs(kAcross[j]) > 0.18f)
 								shown = banks * smoother(std::clamp((otherWater(p[0] + dy * t, p[1] - dx * t, int(index)) - 0.05f) / 0.06f, 0.0f, 1.0f)) *
-									(1 - smoother(std::clamp((hexTerrainHeight(v.position.x, v.position.y) - level - slopeFrom) / (slopeTo - slopeFrom), 0.0f, 1.0f)));
+									(steep ? 1 - smoother(std::clamp((hexTerrainHeight(v.position.x, v.position.y) - level - slopeFrom) / (slopeTo - slopeFrom), 0.0f, 1.0f)) : 1.0f);
 							v.color = 0x00FFFFFFu | uint32_t(std::lround(shown * 255)) << 24;
 							ribbon.vertices.push_back(v);
 						}
@@ -5440,11 +5551,11 @@ float4 PSWater(WaterOut i) : SV_Target
 				if (chain.corners.size() < 2)
 					continue;
 				std::vector<Vec3> points = greatWallPoints(chain, S(), hex());
-				// (hexagons: the border it stands on is drawn on the bent ground: hexBent)
+				// (hexagons: on the border as it is drawn: hexSidesBent)
 				for (Vec3& q : points)
 					if (hex())
 					{
-						const auto [bx, by] = hexBent(q.x / S(), q.y / S());
+						const auto [bx, by] = hexSidesBent(q.x / S(), q.y / S());
 						q.x = bx * S(), q.y = by * S();
 					}
 				const size_t n = points.size();
@@ -8965,6 +9076,14 @@ float4 PSWater(WaterOut i) : SV_Target
 	float MapView::plotSize() const { return m->S(); }
 	Vec3 MapView::worldSize() const { return { m->worldW(), m->worldH(), 0 }; }
 	float MapView::groundHeight(float x, float y) const { return m->ground(x, y); }
+
+	std::pair<float, float> MapView::sidePoint(float x, float y) const
+	{
+		if (!m->hex())
+			return { x, y };
+		const auto [bx, by] = m->hexSidesBent(x / m->S(), y / m->S());
+		return { bx * m->S(), by * m->S() };
+	}
 
 	std::optional<std::pair<int, int>> MapView::plotAt(Vec3 world) const
 	{
