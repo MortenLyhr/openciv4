@@ -2014,6 +2014,9 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 
 	void Renderer::reduce(const OffscreenTarget& from, OffscreenTarget& to, uint32_t width, uint32_t height, uint32_t levels)
 	{
+#ifdef __EMSCRIPTEN__
+		levels = 1; // (the browser's driver makes no mipmaps: src/render/webgpu)
+#endif
 		endPass();
 		makeTarget(to, width, height, levels);
 		SDL_GPUBlitInfo blit{};
