@@ -3790,6 +3790,130 @@ float4 PSWater(WaterOut i) : SV_Target
 			decor.push_back(std::move(inst));
 		}
 
+		void addLaid(LoadedModel* lm, Vec3 at, int degrees, float lift, bool route)
+		{
+			Instance inst;
+			inst.model = lm;
+			inst.place = placement({ at.x, at.y, lift }, -float(degrees) * std::numbers::pi_v<float> / 180, 1);
+			inst.world.resize(lm->bindWorld.size());
+			for (size_t i = 0; i < inst.world.size(); ++i)
+				inst.world[i] = inst.place * lm->bindWorld[i];
+			inst.center = { at.x, at.y, ground(at.x, at.y) };
+			inst.radius = lm->bounds.radius() + 0.2f * S();
+			inst.onGround = true;
+			inst.route = route;
+			inst.laid = true;
+			decor.push_back(std::move(inst));
+		}
+
+		// Hexagons: a straight route piece (from the plot's south side's middle through its middle
+		// to the north side's) bent into the curve from the middle of the north-east side (30
+		// degrees clockwise from north) to that of the side `turn` degrees further round (60, 120
+		// or 180: straight through), the plot's middle the curve's control point: every point of
+		// the piece as far along the curve as it was along the piece, as far to its side. The
+		// piece's own shapes, cross-section and textures. A copy, kept.
+		LoadedModel* bentRoute(LoadedModel& lm, const std::string& nif, int turn)
+		{
+			auto& slot = models["bent-route|" + makeAssetKey(nif) + '|' + std::to_string(turn)];
+			if (slot)
+				return slot->ok ? slot.get() : nullptr;
+			slot = std::make_unique<LoadedModel>();
+			LoadedModel& copy = *slot;
+			const auto loc = assets.locate(makeAssetKey(nif));
+			if (!loc)
+				return nullptr;
+			const float half = S() / 2, pi = std::numbers::pi_v<float>;
+			const float a0 = 30 * pi / 180, a1 = float(30 + turn) * pi / 180;
+			const float m1x = half * std::sin(a0), m1y = half * std::cos(a0), m2x = half * std::sin(a1), m2y = half * std::cos(a1);
+			scene::Model bent = lm.model;
+			for (auto& item : bent.items)
+			{
+				if (item.node < 0 || item.skinned || size_t(item.node) >= lm.bindWorld.size())
+					continue;
+				const Affine& toModel = lm.bindWorld[size_t(item.node)];
+				const Mat33 back = transpose(toModel.rotation);
+				for (auto& v : item.vertices)
+				{
+					const Vec3 w = toModel.point(v.position);
+					const float t = std::clamp((w.y + half) / (2 * half), 0.0f, 1.0f), u = 1 - t;
+					float tx = -2 * u * m1x + 2 * t * m2x, ty = -2 * u * m1y + 2 * t * m2y;
+					const float len = std::max(std::hypot(tx, ty), 1e-4f);
+					tx /= len, ty /= len;
+					// (past its ends: straight on)
+					const float over = (w.y + half) - t * 2 * half;
+					const Vec3 moved{ u * u * m1x + t * t * m2x + tx * over + ty * w.x, u * u * m1y + t * t * m2y + ty * over - tx * w.x, w.z };
+					v.position = back * ((moved - toModel.translation) * (1 / toModel.scale));
+					const Vec3 n = toModel.vector(v.normal);
+					// (the normal turned as the road is: from north to the curve's direction)
+					v.normal = back * Vec3{ n.x * ty + n.y * tx, -n.x * tx + n.y * ty, n.z };
+				}
+			}
+			copy.model = std::move(bent);
+			copy.gpu = renderer.upload(copy.model, assets, *loc);
+			copy.bindLocals = lm.bindLocals;
+			copy.bindWorld = lm.bindWorld;
+			copy.bindVisible = lm.bindVisible;
+			copy.bounds = lm.bounds;
+			copy.spread = lm.spread;
+			copy.top = lm.top;
+			copy.ok = true;
+			return &copy;
+		}
+
+		// Hexagons: the one-armed route piece (from the plot's middle to its north side's middle once
+		// turned by `degrees`) leading instead from the middle of bentRoute's curve of `turn`
+		// degrees to the middle of the side `side` degrees clockwise from the curve's first side
+		// (the north-east one): a branch off the curve. A copy, kept.
+		LoadedModel* leanedArm(LoadedModel& lm, const std::string& nif, int degrees, int turn, int side)
+		{
+			auto& slot = models["leaned-arm|" + makeAssetKey(nif) + '|' + std::to_string(degrees) + '|' + std::to_string(turn) + '|' + std::to_string(side)];
+			if (slot)
+				return slot->ok ? slot.get() : nullptr;
+			slot = std::make_unique<LoadedModel>();
+			LoadedModel& copy = *slot;
+			const auto loc = assets.locate(makeAssetKey(nif));
+			if (!loc)
+				return nullptr;
+			const float half = S() / 2, pi = std::numbers::pi_v<float>;
+			const auto mid = [&](int bearing) { return std::pair{ half * std::sin(float(bearing) * pi / 180), half * std::cos(float(bearing) * pi / 180) }; };
+			const auto [m1x, m1y] = mid(30);
+			const auto [m2x, m2y] = mid(30 + turn);
+			const auto [ex, ey] = mid(30 + side);
+			const float qx = 0.25f * (m1x + m2x), qy = 0.25f * (m1y + m2y); // (the curve's middle)
+			float tx = ex - qx, ty = ey - qy;
+			const float length = std::max(std::hypot(tx, ty), 1e-3f);
+			tx /= length, ty /= length;
+			// (the piece's own arm, turned by `degrees`, runs along this direction from the plot's middle)
+			const float own = float(degrees) * pi / 180, ox = std::sin(own), oy = std::cos(own);
+			scene::Model leaned = lm.model;
+			for (auto& item : leaned.items)
+			{
+				if (item.node < 0 || item.skinned || size_t(item.node) >= lm.bindWorld.size())
+					continue;
+				const Affine& toModel = lm.bindWorld[size_t(item.node)];
+				const Mat33 back = transpose(toModel.rotation);
+				for (auto& v : item.vertices)
+				{
+					const Vec3 w = toModel.point(v.position);
+					// (along its arm and to its right)
+					const float along = w.x * ox + w.y * oy, right = w.x * oy - w.y * ox;
+					const float f = along / half * length;
+					const Vec3 moved{ qx + tx * f + ty * right, qy + ty * f - tx * right, w.z };
+					v.position = back * ((moved - toModel.translation) * (1 / toModel.scale));
+				}
+			}
+			copy.model = std::move(leaned);
+			copy.gpu = renderer.upload(copy.model, assets, *loc);
+			copy.bindLocals = lm.bindLocals;
+			copy.bindWorld = lm.bindWorld;
+			copy.bindVisible = lm.bindVisible;
+			copy.bounds = lm.bounds;
+			copy.spread = lm.spread;
+			copy.top = lm.top;
+			copy.ok = true;
+			return &copy;
+		}
+
 		// Rivers run along plot edges: at every plot corner the piece for the edges from it
 		// that have river. Where one ends, by where it flows to: its mouth is a delta, a fan of
 		// water, at the sea, a lake or in the middle of the land; its start dry branches, also right
@@ -4278,38 +4402,77 @@ float4 PSWater(WaterOut i) : SV_Target
 		// else one piece per neighbour.
 		void addRoute(int x, int y, const PlotView& p)
 		{
-			// Hexagons: an arm to each neighbour with a route: the piece that leads to one neighbour
-			// across a side (the squares' north, east, south or west: half a plot long), turned to
-			// the neighbour's angle; none: the piece without connections.
+			// Hexagons: the original's pieces are for eight neighbours at 45 degrees. Here the
+			// straight piece (north to south through the plot's middle, a plot long) is bent into a
+			// curve from one side's middle to another's: straight through, or round by 120 or by
+			// 60 degrees (bentRoute), so the routes of neighbouring plots meet in the sides'
+			// middles and no joint has a corner. A plot with one neighbour has the piece with one
+			// arm (a dead end), one with none the piece without connections; with three or more,
+			// a curve between every two arms at least 120 degrees apart, and for an arm that has
+			// no such partner one to the arm next to it.
 			if (hex())
 			{
 				const Vec3 at = centre(x, y);
-				const auto lay = [&](bool arm, float towards) {
+				const auto piece = [&](int connections) -> std::pair<const std::string*, int> {
 					for (const RouteArt& r : map.routes)
 						if (r.route == p.route && !routeFiles(r.nif).empty())
 							for (const int degrees : r.rotations.empty() ? std::vector<int>{ 0 } : r.rotations)
-								for (int d = 0; d < 8; d += 2)
-									if (turned(r.connections, degrees) == (arm ? 1 << d : 0))
-									{
-										const auto& files = routeFiles(r.nif);
-										// (turned by `degrees` the arm points d * 45 degrees clockwise from north)
-										addOnGround(files[hash(x, y, 41) % files.size()], at, arm ? degrees + int(std::lround(towards)) - d * 45 : degrees, 0.6f, true);
-										return true;
-									}
-					return false;
+								if (turned(r.connections, degrees) == connections)
+								{
+									const auto& files = routeFiles(r.nif);
+									return { &files[hash(x, y, 41) % files.size()], degrees };
+								}
+					return { nullptr, 0 };
 				};
 				std::array<std::pair<int, int>, 8> around;
 				const int count = grid().neighbours(x, y, around);
-				bool any = false;
-				for (int k = 0; k < count; ++k)
+				// (the arms: the sides, clockwise from the north-east one, whose neighbour has a route)
+				int arms[6], armCount = 0;
+				for (int k = 0; k < count && k < 6; ++k)
 					if (const PlotView* q = map.plot(around[size_t(k)].first, around[size_t(k)].second); q && q->route >= 0)
 					{
-						const Vec3 to = centre(around[size_t(k)].first, around[size_t(k)].second) - at;
-						const float towards = std::atan2(to.x, to.y) * 180 / std::numbers::pi_v<float>; // (clockwise from north)
-						any = lay(true, towards) || any;
+						const Vec3 to = between(x, y, around[size_t(k)].first, around[size_t(k)].second);
+						const int bearing = (int(std::lround(std::atan2(to.x, to.y) * 180 / std::numbers::pi_v<float>)) + 360) % 360;
+						arms[armCount++] = ((bearing + 330) % 360) / 60; // (30 degrees: 0, 90: 1, ...)
 					}
-				if (!any)
-					lay(false, 0);
+				if (armCount == 0)
+				{
+					if (const auto [file, degrees] = piece(0); file)
+						addOnGround(*file, at, degrees, 0.6f, true);
+					return;
+				}
+				if (armCount == 1)
+				{
+					if (const auto [file, degrees] = piece(1 << 0); file)
+						addOnGround(*file, at, degrees + arms[0] * 60 + 30, 0.6f, true);
+					return;
+				}
+				const auto [straight, straightDegrees] = piece(1 << 0 | 1 << 4);
+				if (!straight || straightDegrees % 180 != 0)
+					return;
+				LoadedModel* whole = model(*straight, {});
+				if (!whole)
+					return;
+				// (the two arms the route runs through: the pair furthest apart, the first such)
+				int through[2] = { 0, 1 }, widest = 0;
+				for (int i = 0; i < armCount; ++i)
+					for (int j = i + 1; j < armCount; ++j)
+						if (const int apart = std::min((arms[j] - arms[i] + 6) % 6, (arms[i] - arms[j] + 6) % 6); apart > widest)
+							widest = apart, through[0] = i, through[1] = j;
+				// (from side a clockwise round to side b, at most half way round)
+				int from = arms[through[0]], turn = ((arms[through[1]] - arms[through[0]]) % 6 + 6) % 6;
+				if (turn > 3)
+					from = arms[through[1]], turn = 6 - turn;
+				if (LoadedModel* bent = bentRoute(*whole, *straight, turn * 60))
+					addLaid(bent, at, from * 60, 0.6f, true);
+				// The other arms: the one-armed piece, leading from its side's middle to the middle
+				// of the curve (which passes the plot's middle by a little where it turns).
+				const auto [arm, armDegrees] = piece(1 << 0);
+				LoadedModel* one = arm ? model(*arm, {}) : nullptr;
+				for (int i = 0; i < armCount && one; ++i)
+					if (i != through[0] && i != through[1])
+						if (LoadedModel* leaned = leanedArm(*one, *arm, armDegrees, turn * 60, ((arms[i] - from) % 6 + 6) % 6 * 60))
+							addLaid(leaned, at, from * 60, 0.6f, true);
 				return;
 			}
 			static constexpr int kDx[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, kDy[8] = { 1, 1, 0, -1, -1, -1, 0, 1 }; // DirectionTypes
