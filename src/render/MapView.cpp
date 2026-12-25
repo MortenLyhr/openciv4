@@ -870,10 +870,18 @@ float4 PSWater(WaterOut i) : SV_Target
 		std::vector<int32_t> featureKey; // per plot: feature and variety
 		std::vector<uint64_t> decorKey;  // per plot: improvement, bonus, route
 		std::shared_ptr<GpuBuffer> vb, ib;
-		uint32_t indexCount = 0;
+		// The ground and the water are drawn in blocks of kBlock x kBlock plots, those in view only:
+		// one draw of a whole huge map is 15 million indices, several times a frame.
+		struct Block
+		{
+			uint32_t first = 0, count = 0; // of the index buffer
+			Vec3 centre{};
+			float radius = 0;
+		};
+		static constexpr int kBlock = 8;
+		std::vector<Block> groundBlocks, waterBlocks;
 		// The water plane: over the tiles with water at a corner, at the water's level.
 		std::shared_ptr<GpuBuffer> waterVb, waterIb;
-		uint32_t waterIndexCount = 0;
 		std::shared_ptr<GpuImage> waterTex;
 		SDL_GPUShader* waterVS = nullptr;
 		SDL_GPUShader* waterPS = nullptr;
@@ -2114,6 +2122,33 @@ float4 PSWater(WaterOut i) : SV_Target
 			work();
 		}
 
+		static void addBlock(std::vector<Block>& blocks, uint32_t first, size_t end, Vec3 low, Vec3 high)
+		{
+			const Vec3 half{ (high.x - low.x) / 2, (high.y - low.y) / 2, (high.z - low.z) / 2 };
+			blocks.push_back({ first, uint32_t(end) - first, { low.x + half.x, low.y + half.y, low.z + half.z }, length(half) });
+		}
+
+		// The blocks in view of the map's copy at dx, those that follow each other in one draw.
+		static void drawBlocks(SDL_GPURenderPass* pass, const Frustum& frustum, const std::vector<Block>& blocks, float dx)
+		{
+			uint32_t first = 0, count = 0;
+			for (const Block& b : blocks)
+			{
+				if (!frustum.sphere({ b.centre.x + dx, b.centre.y, b.centre.z }, b.radius))
+					continue;
+				if (count && b.first != first + count)
+				{
+					SDL_DrawGPUIndexedPrimitives(pass, count, 1, first, 0, 0);
+					count = 0;
+				}
+				if (!count)
+					first = b.first;
+				count += b.count;
+			}
+			if (count)
+				SDL_DrawGPUIndexedPrimitives(pass, count, 1, first, 0, 0);
+		}
+
 		void buildTerrain()
 		{
 			const int W = map.width, H = map.height;
@@ -2144,13 +2179,28 @@ float4 PSWater(WaterOut i) : SV_Target
 				}
 			std::vector<uint32_t> indices;
 			indices.reserve(size_t(gridW - 1) * (gridH - 1) * 6);
-			for (int j = 0; j + 1 < gridH; ++j)
-				for (int i = 0; i + 1 < gridW; ++i)
+			groundBlocks.clear();
+			constexpr int side = kBlock * kSub;
+			for (int j0 = 0; j0 + 1 < gridH; j0 += side)
+				for (int i0 = 0; i0 + 1 < gridW; i0 += side)
 				{
-					const uint32_t a = uint32_t(j * gridW + i), b = a + 1, c = a + 1 + uint32_t(gridW), d = a + uint32_t(gridW);
-					indices.insert(indices.end(), { a, b, c, a, c, d });
+					const int i1 = std::min(i0 + side, gridW - 1), j1 = std::min(j0 + side, gridH - 1);
+					const uint32_t first = uint32_t(indices.size());
+					for (int j = j0; j < j1; ++j)
+						for (int i = i0; i < i1; ++i)
+						{
+							const uint32_t a = uint32_t(j * gridW + i), b = a + 1, c = a + 1 + uint32_t(gridW), d = a + uint32_t(gridW);
+							indices.insert(indices.end(), { a, b, c, a, c, d });
+						}
+					float low = heights[size_t(j0) * gridW + i0], high = low;
+					for (int j = j0; j <= j1; ++j)
+						for (int i = i0; i <= i1; ++i)
+						{
+							low = std::min(low, heights[size_t(j) * gridW + i]);
+							high = std::max(high, heights[size_t(j) * gridW + i]);
+						}
+					addBlock(groundBlocks, first, indices.size(), { float(i0) * step, float(j0) * step, low }, { float(i1) * step, float(j1) * step, high });
 				}
-			indexCount = uint32_t(indices.size());
 
 			// The heights again as a texture: models laid on the ground (roads) follow them.
 			const std::span<const uint8_t> heightBytes(reinterpret_cast<const uint8_t*>(heights.data()), heights.size() * 4);
@@ -2167,7 +2217,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		{
 			waterVb.reset();
 			waterIb.reset();
-			waterIndexCount = 0;
+			waterBlocks.clear();
 			const int W = map.width, H = map.height;
 			const float step = S() / kSub;
 			const auto water = [&](int x, int y) {
@@ -2177,27 +2227,36 @@ float4 PSWater(WaterOut i) : SV_Target
 			std::vector<WaterVertex> vertices;
 			std::vector<uint32_t> indices;
 			// (tiles from the south-west corner's plot centre: -1 .. W-1, the map's edge included)
-			for (int ty = -1; ty < H; ++ty)
-				for (int tx = -1; tx < W; ++tx)
+			const auto tile = [&](int tx, int ty) {
+				if (!(water(tx, ty) || water(tx + 1, ty) || water(tx, ty + 1) || water(tx + 1, ty + 1)))
+					return;
+				const float x0 = std::max((float(tx) + 0.5f) * S(), 0.0f), x1 = std::min((float(tx) + 1.5f) * S(), worldW());
+				const float y0 = std::max((float(ty) + 0.5f) * S(), 0.0f), y1 = std::min((float(ty) + 1.5f) * S(), worldH());
+				const int nx = std::max(1, int(std::lround((x1 - x0) / step))), ny = std::max(1, int(std::lround((y1 - y0) / step)));
+				const uint32_t first = uint32_t(vertices.size());
+				for (int j = 0; j <= ny; ++j)
+					for (int i = 0; i <= nx; ++i)
+					{
+						const float x = x0 + (x1 - x0) * float(i) / float(nx), y = y0 + (y1 - y0) * float(j) / float(ny);
+						vertices.push_back({ { x, y, kWaterLevel }, 0, 0 }); // (the depths below)
+					}
+				for (int j = 0; j < ny; ++j)
+					for (int i = 0; i < nx; ++i)
+					{
+						const uint32_t a = first + uint32_t(j * (nx + 1) + i), b = a + 1, c = b + uint32_t(nx + 1), d = a + uint32_t(nx + 1);
+						indices.insert(indices.end(), { a, b, c, a, c, d });
+					}
+			};
+			for (int by = -1; by < H; by += kBlock)
+				for (int bx = -1; bx < W; bx += kBlock)
 				{
-					if (!(water(tx, ty) || water(tx + 1, ty) || water(tx, ty + 1) || water(tx + 1, ty + 1)))
-						continue;
-					const float x0 = std::max((float(tx) + 0.5f) * S(), 0.0f), x1 = std::min((float(tx) + 1.5f) * S(), worldW());
-					const float y0 = std::max((float(ty) + 0.5f) * S(), 0.0f), y1 = std::min((float(ty) + 1.5f) * S(), worldH());
-					const int nx = std::max(1, int(std::lround((x1 - x0) / step))), ny = std::max(1, int(std::lround((y1 - y0) / step)));
-					const uint32_t first = uint32_t(vertices.size());
-					for (int j = 0; j <= ny; ++j)
-						for (int i = 0; i <= nx; ++i)
-						{
-							const float x = x0 + (x1 - x0) * float(i) / float(nx), y = y0 + (y1 - y0) * float(j) / float(ny);
-							vertices.push_back({ { x, y, kWaterLevel }, 0, 0 }); // (the depths below)
-						}
-					for (int j = 0; j < ny; ++j)
-						for (int i = 0; i < nx; ++i)
-						{
-							const uint32_t a = first + uint32_t(j * (nx + 1) + i), b = a + 1, c = b + uint32_t(nx + 1), d = a + uint32_t(nx + 1);
-							indices.insert(indices.end(), { a, b, c, a, c, d });
-						}
+					const uint32_t first = uint32_t(indices.size());
+					for (int ty = by; ty < std::min(by + kBlock, H); ++ty)
+						for (int tx = bx; tx < std::min(bx + kBlock, W); ++tx)
+							tile(tx, ty);
+					if (indices.size() > first)
+						addBlock(waterBlocks, first, indices.size(), { (float(bx) + 0.5f) * S(), (float(by) + 0.5f) * S(), kWaterLevel },
+							{ (float(bx + kBlock) + 0.5f) * S(), (float(by + kBlock) + 0.5f) * S(), kWaterLevel });
 				}
 			if (indices.empty())
 				return;
@@ -2210,7 +2269,6 @@ float4 PSWater(WaterOut i) : SV_Target
 					v = { v.position, kWaterLevel - level, std::max(level - terrainHeight(v.position.x, v.position.y), 0.0f) };
 				}
 			});
-			waterIndexCount = uint32_t(indices.size());
 			waterVb = renderer.createBuffer(SDL_GPU_BUFFERUSAGE_VERTEX, vertices.data(), uint32_t(vertices.size() * sizeof(WaterVertex)));
 			waterIb = renderer.createBuffer(SDL_GPU_BUFFERUSAGE_INDEX, indices.data(), uint32_t(indices.size() * 4));
 		}
@@ -4762,7 +4820,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				tc.offset[0] = dx;
 				SDL_PushGPUVertexUniformData(renderer.commands(), 1, &tc, sizeof(tc));
 				SDL_PushGPUFragmentUniformData(renderer.commands(), 1, &tc, sizeof(tc));
-				SDL_DrawGPUIndexedPrimitives(pass, indexCount, 1, 0, 0, 0);
+				drawBlocks(pass, frustum, groundBlocks, dx);
 			}
 		}
 
@@ -4829,7 +4887,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				wc.offset[0] = dx;
 				SDL_PushGPUVertexUniformData(renderer.commands(), 1, &wc, sizeof(wc));
 				SDL_PushGPUFragmentUniformData(renderer.commands(), 1, &wc, sizeof(wc));
-				SDL_DrawGPUIndexedPrimitives(pass, waterIndexCount, 1, 0, 0, 0);
+				drawBlocks(pass, frustum, waterBlocks, dx);
 			}
 		}
 
