@@ -3382,13 +3382,32 @@ int wmain(int argc, wchar_t** argv)
 					if (opt.profile)
 						profiler.start();
 					const auto tPlay = std::chrono::steady_clock::now();
-					session.autoPlay(opt.turns, [&](int turn) {
+					const auto onTurn = [&](int turn) {
 						if (turn == opt.saveAt && !opt.save.empty())
 						{
 							session.saveGame(opt.save);
 							std::printf("  saved %s at turn %d\n", opt.save.filename().string().c_str(), turn);
 						}
-					});
+					};
+					// (trial: OC4_TRIAL_THREAD=1 plays them on the window's turn thread)
+					if (std::getenv("OC4_TRIAL_THREAD"))
+					{
+						host::TurnWorker worker;
+						session.beginAutoPlay(opt.turns);
+						while (!session.autoPlayDone())
+						{
+							bool stepped = false;
+							worker.start([&] { stepped = session.stepAutoPlay(); });
+							while (!worker.finishWithin(std::chrono::seconds(1)))
+								;
+							if (stepped)
+								onTurn(GC.getGame().getGameTurn());
+						}
+						session.endAutoPlay();
+						std::printf("  (played on the turn thread)\n");
+					}
+					else
+						session.autoPlay(opt.turns, onTurn);
 					std::printf("  %.2fs\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - tPlay).count());
 					if (opt.profile)
 					{

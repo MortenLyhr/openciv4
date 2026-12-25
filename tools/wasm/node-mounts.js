@@ -6,4 +6,6 @@ Module['preRun'] = [].concat(Module['preRun'] || [], () => {
 		FS.mount(NODEFS, { root: host }, guest);
 	}
 	FS.chdir('/work');
+	if (process.env.OC4_TRIAL_THREAD)
+		ENV.OC4_TRIAL_THREAD = '1';
 });

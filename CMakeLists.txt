@@ -22,6 +22,10 @@ if(EMSCRIPTEN)
 	add_compile_options(-pthread -fwasm-exceptions)
 	add_link_options(-pthread -fwasm-exceptions)
 	add_compile_definitions(_XM_NO_INTRINSICS_)
+	option(OC4_SIDE_CORE "WebAssembly: also oc4core_dyn, whose game core is a file of its own, loaded at start (trial)" OFF)
+	if(OC4_SIDE_CORE)
+		add_compile_options(-fPIC)
+	endif()
 	set_property(GLOBAL PROPERTY TARGET_SUPPORTS_SHARED_LIBS FALSE) # (Emscripten would build SHARED ones with some versions of CMake)
 endif()
 
@@ -71,6 +75,13 @@ endif()
 add_subdirectory(gamecore)
 if(EMSCRIPTEN)
 	set_property(TARGET oc4_python27 PROPERTY INTERFACE_LINK_LIBRARIES oc4_python27_wasm)
+	# Trial: a mod's own game core, linked into a second program (oc4core_mod) in place of the vanilla one.
+	set(OC4_LINKED_CORE_DIR "" CACHE PATH "WebAssembly: a mod's game core sources (x64 port), linked into oc4core_mod")
+	set(OC4_LINKED_CORE_DEFINITIONS "" CACHE STRING "Its preprocessor definitions, ;-separated")
+	if(OC4_LINKED_CORE_DIR)
+		oc4_add_game_core(CvGameCoreDLL_linked SOURCE_DIR "${OC4_LINKED_CORE_DIR}" EXCLUDE CvTextScreens.cpp
+			DEFINITIONS ${OC4_LINKED_CORE_DEFINITIONS} OUTPUT_DIR "${CMAKE_BINARY_DIR}/linked-core")
+	endif()
 endif()
 
 # Mod game cores ported to x64, built when their sources are there (they are not part of this
@@ -351,6 +362,39 @@ if(EMSCRIPTEN)
 	target_link_options(oc4core PRIVATE -lnodefs.js "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/node-mounts.js"
 		-sENVIRONMENT=node -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB -sPTHREAD_POOL_SIZE=4 -sEXIT_RUNTIME=1
 		-sFORCE_FILESYSTEM=1)
+	if(TARGET CvGameCoreDLL_linked)
+		# (the engine's objects are the same; only the core differs)
+		add_executable(oc4core_mod $<TARGET_OBJECTS:oc4core>)
+		target_link_libraries(oc4core_mod PRIVATE CvGameCoreDLL_linked oc4_core oc4_render oc4_audio oc4_zlib oc4_mods oc4_options)
+		target_link_options(oc4core_mod PRIVATE $<TARGET_PROPERTY:oc4core,LINK_OPTIONS>)
+	endif()
+	if(OC4_SIDE_CORE)
+		# Trial: the core as a side module, bin/CvGameCoreDLL.wasm (and a mod's as bin/<mod>/CvGameCoreDLL.wasm), loaded by
+		# the main module before main() and again in each thread (tools/wasm/side-core.js names the file: OC4_CORE).
+		function(oc4_side_core name lib dir)
+			add_custom_command(OUTPUT "${dir}/CvGameCoreDLL.wasm"
+				COMMAND ${CMAKE_COMMAND} -E make_directory "${dir}"
+				COMMAND ${CMAKE_CXX_COMPILER} -O3 -pthread -fwasm-exceptions -fPIC -sSIDE_MODULE=1 -Wl,--whole-archive "$<TARGET_FILE:${lib}>" -Wl,--no-whole-archive -o "${dir}/CvGameCoreDLL.wasm"
+				DEPENDS ${lib} VERBATIM)
+			add_custom_target(${name} DEPENDS "${dir}/CvGameCoreDLL.wasm")
+		endfunction()
+		set(_bin "${CMAKE_BINARY_DIR}/bin")
+		oc4_side_core(side_core CvGameCoreDLL "${_bin}")
+		set(_cores "${_bin}/CvGameCoreDLL.wasm")
+		if(TARGET CvGameCoreDLL_linked)
+			oc4_side_core(side_core_mod CvGameCoreDLL_linked "${_bin}/mod")
+			list(APPEND _cores "${_bin}/mod/CvGameCoreDLL.wasm")
+		endif()
+		add_executable(oc4core_dyn $<TARGET_OBJECTS:oc4core>)
+		add_dependencies(oc4core_dyn side_core)
+		if(TARGET side_core_mod)
+			add_dependencies(oc4core_dyn side_core_mod)
+		endif()
+		target_link_libraries(oc4core_dyn PRIVATE oc4_core oc4_render oc4_audio oc4_zlib oc4_mods oc4_options oc4_python27)
+		# (the cores on the command line: what they need of the engine, Python and libc++ stays in the main module)
+		target_link_options(oc4core_dyn PRIVATE $<TARGET_PROPERTY:oc4core,LINK_OPTIONS> -sMAIN_MODULE=2 -sAUTOLOAD_DYLIBS=0
+			"--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/side-core.js" ${_cores})
+	endif()
 	# The browser: the same program, the install copied into the browser's storage (tools/wasm/civ4-files.js).
 	add_executable(openciv4 $<TARGET_OBJECTS:oc4core>)
 	target_link_libraries(openciv4 PRIVATE CvGameCoreDLL oc4_core oc4_render oc4_audio oc4_zlib oc4_mods oc4_options)
