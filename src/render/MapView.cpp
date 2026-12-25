@@ -359,8 +359,8 @@ float4 hexTerrain(PSIn i)
 	share /= share.x + share.y + share.z;
 	const float2 bend = float2(valueNoise(p, 4), valueNoise(p + 37.5, 4)) - 0.5;
 
-	float3 color = 0, lineColor = 0, detail = 0, over = 0;
-	float lineWidth = 0, overShare = 0, overSmooth = 0;
+	float3 color = 0, lineColor = 0, detail = 0;
+	float lineWidth = 0;
 	const float2 dp = p * 0.5;
 	[unroll] for (int t = 0; t < 3; ++t)
 	{
@@ -371,19 +371,31 @@ float4 hexTerrain(PSIn i)
 		detail += share[t] * ds;
 		lineColor += share[t] * lerp(s.rgb, gl.xxx, gl.y);
 		lineWidth += share[t] * gl.z;
-		if (e[t].g != 0xFFFF)
-		{
-			over += share[t] * hexTile(e[t].g, p, dpx, dpy).rgb;
-			overShare += share[t];
-			overSmooth += smoothW[t];
-		}
 	}
-	if (overShare > 0)
+	// Hills and peaks: the original's picture of a lone one, the four tiles round its plot's middle
+	// that have it at one corner (a peak's rock, snow and shaded side, a hill's slopes), laid over
+	// the ground by the tiles' own alpha; neighbouring ones' pictures run into each other.
+	const float2 pw = hexWarp(p);
+	[unroll] for (int o = 0; o < 3; ++o)
 	{
-		// (a hill's or a peak's own ground: over its mound, fading out down its sides)
-		const float cover = smoothstep(0.3, 0.6, overSmooth + 0.25 * bend.x);
-		color = lerp(color, over / overShare, cover);
-		lineColor = lerp(lineColor, over / overShare * 0.5, cover);
+		if (e[o].g == 0xFFFF)
+			continue;
+		const int2 q = wrapPlot(nw.plot[o]);
+		const uint4 quarters = uint4(round(cells.Load(int3(q.x * 2 + 1, q.y, 0)) * 65535.0));
+		const float2 from = pw - hexCentre(nw.axial[o]);
+		const bool east = from.x >= 0, north = from.y >= 0;
+		const uint entry = north ? (east ? quarters.a : quarters.b) : (east ? quarters.r : quarters.g);
+		float4 s;
+		if (entry != 0xFFFF)
+		{
+			const float2 f = saturate(float2(east ? from.x : from.x + 1, north ? from.y : from.y + 1));
+			s = tile(entry & 0x3FFF, entry >> 14, float2(f.x, 1 - f.y), float2(dpx.x, -dpx.y), float2(dpy.x, -dpy.y));
+			s.a *= smoothstep(0.0, 0.2, nw.w[o]); // (to nothing where the plot is no longer one of the three)
+		}
+		else
+			s = float4(hexTile(e[o].g, p, dpx, dpy).rgb, smoothstep(0.3, 0.6, smoothW[o] + 0.25 * bend.x));
+		color = lerp(color, s.rgb, s.a);
+		lineColor = lerp(lineColor, s.rgb * 0.5, s.a);
 	}
 
 	// The shares in order: the plot the point lies in, and how far its nearest side is.
@@ -2544,13 +2556,58 @@ float4 PSWater(WaterOut i) : SV_Target
 			float h = hexBlend(ux, uy, [&](const PlotView& p) { return p.water ? -0.05f * S() : 0.012f * S(); });
 			const float hill = hexBlend(ux, uy, [](const PlotView& p) { return !p.water && p.hills && !p.peak ? 1.0f : 0.0f; });
 			const float peak = hexBlend(ux, uy, [](const PlotView& p) { return !p.water && p.peak ? 1.0f : 0.0f; });
+			// A hill or a peak rises over its plot's middle; two neighbouring ones have a ridge
+			// between their tops, a saddle lower than both, so that peaks side by side make a range
+			// and hills rolling ground, not a table (the squares' height tiles do the same between
+			// four plots). 1 at a top, 0 a `reach` away from tops and ridges.
+			const auto massif = [&](bool peaks, float reach, float ridge, float saddleLow, int salt) {
+				const PlotGrid::Nearest n = grid().nearest(ux, uy);
+				float tops[3][2];
+				bool is[3];
+				for (int k = 0; k < 3; ++k)
+				{
+					const PlotView* q = plotNear(n.x[k], n.y[k]);
+					is[k] = q && !q->water && (peaks ? q->peak : q->hills && !q->peak);
+					const Vec3 c = centre(n.x[k], n.y[k]);
+					tops[k][0] = c.x / S(), tops[k][1] = c.y / S();
+				}
+				// (the three plots are those round the point, not wrapped: their places from the first's)
+				const float round = map.wrapX ? float(map.width) : 0.0f;
+				for (int k = 1; k < 3 && round > 0; ++k)
+					tops[k][0] += std::round((tops[0][0] - tops[k][0]) / round) * round;
+				const float ox = round > 0 ? bx + std::round((tops[0][0] - bx) / round) * round : bx;
+				float shape = 0;
+				for (int k = 0; k < 3; ++k)
+				{
+					if (!is[k])
+						continue;
+					shape = std::max(shape, 1 - std::hypot(ox - tops[k][0], by - tops[k][1]) / reach);
+					for (int j = k + 1; j < 3; ++j)
+						if (is[j])
+						{
+							const float vx = tops[j][0] - tops[k][0], vy = tops[j][1] - tops[k][1];
+							const float t = std::clamp(((ox - tops[k][0]) * vx + (by - tops[k][1]) * vy) / (vx * vx + vy * vy), 0.0f, 1.0f);
+							const float away = std::hypot(ox - tops[k][0] - vx * t, by - tops[k][1] - vy * t);
+							// (the saddle: lowest half way, by a place's own amount)
+							const float saddle = saddleLow + 0.16f * groundNoise((tops[k][0] + tops[j][0]) / 2, (tops[k][1] + tops[j][1]) / 2, 1, salt);
+							const float crest = 1 - (1 - saddle) * (1 - std::abs(2 * t - 1) * std::abs(2 * t - 1));
+							shape = std::max(shape, crest * (1 - away / ridge));
+						}
+				}
+				return std::clamp(shape, 0.0f, 1.0f);
+			};
 			if (hill > 0)
-				h += std::floor(230 * map.hillScale) * hill * (0.8f + 0.4f * groundNoise(px, py, 3, 91)) * (1 - 0.85f * valley);
+			{
+				// (a knoll a plot, rounded, with bumps of its own)
+				const float shape = massif(false, 0.8f, 0.6f, 0.7f, 96);
+				const float rough = 0.6f * groundNoise(px, py, 2, 91) + 0.4f * groundNoise(px, py, 5, 95);
+				h += std::floor(230 * map.hillScale) * hill * (0.45f + 0.55f * smoother(shape)) * (0.75f + 0.5f * rough) * (1 - 0.85f * valley);
+			}
 			if (peak > 0)
 			{
-				// (steeper towards its top, with ridges down its sides)
+				const float shape = massif(true, 0.62f, 0.42f, 0.62f, 94);
 				const float rough = 0.6f * groundNoise(px, py, 3, 92) + 0.4f * groundNoise(px, py, 7, 93);
-				h += std::floor(230 * map.peakScale) * peak * (0.35f + 0.65f * peak) * (0.7f + 0.6f * rough) * (1 - 0.85f * valley);
+				h += std::floor(230 * map.peakScale) * std::pow(peak, 0.75f) * (0.22f + 0.78f * shape * (0.4f + 0.6f * shape)) * (0.75f + 0.5f * rough) * (1 - 0.85f * valley);
 			}
 			return h - bed * 0.045f * S();
 		}
@@ -3161,6 +3218,19 @@ float4 PSWater(WaterOut i) : SV_Target
 							const uint32_t slice = uint32_t(t) * kSlots + uint32_t(std::clamp(slot - 1, 0, int(kSlots) - 1));
 							out[k] = uint16_t(slice | uint32_t((degrees / 90 % 4 + 4) % 4) << 14);
 						}
+						// (a hill's or a peak's picture: the four tiles round a lone one's plot, each with
+						// the hill at one corner, in the plot's second texel: the tile south-east of
+						// the plot's middle, south-west, north-west, north-east)
+						if (const int t = plotData[i * 4 + 1]; t != kNoOverlay && t < count)
+							for (int quarter = 0; quarter < 4; ++quarter)
+							{
+								const auto& slots = map.terrains[size_t(t)].slots[size_t(1) << quarter];
+								if (slots.empty())
+									continue;
+								const auto& [slot, degrees] = slots[tileHash(x * 4 + quarter, y, uint32_t(t)) % std::min<size_t>(slots.size(), 255)];
+								const uint32_t slice = uint32_t(t) * kSlots + uint32_t(std::clamp(slot - 1, 0, int(kSlots) - 1));
+								out[4 + quarter] = uint16_t(slice | uint32_t((degrees / 90 % 4 + 4) % 4) << 14);
+							}
 						// (a terrain without a plain tile: its first slice, so that the shader has one)
 						if (out[0] == 0xFFFF)
 							out[0] = uint16_t(std::min<int>(plotData[i * 4], std::max(count - 1, 0)) * int(kSlots));
@@ -4703,9 +4773,12 @@ float4 PSWater(WaterOut i) : SV_Target
 		// next (ART_GREAT_WALL_SEGMENT, scaled so that it is a step long: 12 units of a 180-unit
 		// plot), a tower (ART_GREAT_WALL_POST, at the same scale) on every 11th point from the
 		// line's start and at a piece's end, all on the ground.
-		static std::vector<Vec3> greatWallPoints(const MapSnapshot::WallChain& chain, float plot)
+		// Hexagons: a chain's corners are the hexagons' corners on a lattice of whole numbers, corner
+		// (i, j) at half plots across and half radii up, and a side (0.577 plot) is cut into 9 points.
+		static std::vector<Vec3> greatWallPoints(const MapSnapshot::WallChain& chain, float plot, bool hexMap)
 		{
-			constexpr int kPerEdge = 15;
+			const int kPerEdge = hexMap ? 9 : 15;
+			const float stepX = hexMap ? plot / 2 : plot, stepY = hexMap ? hex::kRadius / 2 * plot : plot;
 			std::vector<Vec3> raw;
 			const size_t edges = chain.closed ? chain.corners.size() : chain.corners.size() - 1;
 			for (size_t k = 0; k < edges; ++k)
@@ -4715,11 +4788,11 @@ float4 PSWater(WaterOut i) : SV_Target
 				for (int j = 0; j < kPerEdge; ++j)
 				{
 					const float t = float(j) / kPerEdge;
-					raw.push_back({ (float(a[0]) + float(b[0] - a[0]) * t) * plot, (float(a[1]) + float(b[1] - a[1]) * t) * plot, 0 });
+					raw.push_back({ (float(a[0]) + float(b[0] - a[0]) * t) * stepX, (float(a[1]) + float(b[1] - a[1]) * t) * stepY, 0 });
 				}
 			}
 			if (!chain.closed)
-				raw.push_back({ float(chain.corners.back()[0]) * plot, float(chain.corners.back()[1]) * plot, 0 });
+				raw.push_back({ float(chain.corners.back()[0]) * stepX, float(chain.corners.back()[1]) * stepY, 0 });
 			const auto average = [&](const std::vector<Vec3>& in, int half) {
 				const int n = int(in.size());
 				std::vector<Vec3> out(in.size());
@@ -4737,9 +4810,7 @@ float4 PSWater(WaterOut i) : SV_Target
 
 		void addGreatWall()
 		{
-			// (hexagons: the wall's lines are traced along the squares' sides, which the hex map
-			// does not have; not drawn there until it is traced along the hexagons' sides)
-			if (map.greatWall.empty() || hex())
+			if (map.greatWall.empty())
 				return;
 			LoadedModel* segment = model(map.greatWallSegment.nif, "");
 			LoadedModel* post = model(map.greatWallPost.nif, "");
@@ -4759,7 +4830,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			{
 				if (chain.corners.size() < 2)
 					continue;
-				std::vector<Vec3> points = greatWallPoints(chain, S());
+				std::vector<Vec3> points = greatWallPoints(chain, S(), hex());
 				const size_t n = points.size();
 				// (on the ground, its small bumps smoothed along the line as the points are)
 				{
