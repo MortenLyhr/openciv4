@@ -42,6 +42,9 @@ add_library(oc4_options INTERFACE)
 if(MSVC)
 	target_compile_options(oc4_options INTERFACE /W4 /permissive- /utf-8 /Zc:__cplusplus /Zc:preprocessor /MP)
 	target_compile_definitions(oc4_options INTERFACE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+elseif(NOT APPLE AND NOT EMSCRIPTEN)
+	# Linux on ARM has a plain char without a sign, and the SDK's headers keep enums with -1 for none in one (CvPlot::m_eOwner): as the game core.
+	target_compile_options(oc4_options INTERFACE -fsigned-char)
 endif()
 
 if(NOT WIN32)
