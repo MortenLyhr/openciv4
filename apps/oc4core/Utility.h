@@ -390,6 +390,9 @@ namespace oc4::host
 		void chooseAutoEndTurn(bool on) { m_forcedAutoEndTurn = false; m_autoEndTurn = on; }
 		// The other civilizations' shown moves at about half the time (OpenCiv4's own option, off).
 		bool quickEnemyMoves() const { return m_quickEnemyMoves; }
+		// The parts of the art pack the player has on (the profile's; ArtPacks.h's bits).
+		uint32_t artParts() const { return m_artParts; }
+		void setArtParts(uint32_t parts) { m_artParts = parts; }
 		void setQuickEnemyMoves(bool on) { m_quickEnemyMoves = on; }
 		// The option Mac keys (render/KeyMap.h; the options' Mac keys tab): on by default on macOS.
 		bool macKeys() const { return m_macKeys; }
@@ -432,6 +435,7 @@ namespace oc4::host
 		void setOrderLimits(const OrderLimits& limits) { m_orderLimits = limits; }
 		void runCommand(const std::vector<std::byte>& command);
 		void sendMakeAI(PlayerTypes ePlayer);
+		void dropMessages(); // those not run yet (pumpMessages)
 
 		// Diplomacy (the screen: Diplomacy; no multiplayer one)
 		void beginDiplomacy(CvDiploParameters* pDiploParams, PlayerTypes ePlayer) override { m_diplomacy.begin(pDiploParams, ePlayer); }
@@ -604,6 +608,7 @@ namespace oc4::host
 		bool m_cityOneClick = false;
 		bool m_autoEndTurn = false, m_forcedAutoEndTurn = false;
 		bool m_quickEnemyMoves = false;
+		std::atomic<uint32_t> m_artParts{ 0 }; // (set by the options, read by the window's thread)
 #ifdef __APPLE__
 		bool m_macKeys = true;
 #else

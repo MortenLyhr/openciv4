@@ -3,7 +3,9 @@ name: build
 on:
   push:
     branches: [master]
-    tags: ["v*"]
+    # (not the fork's unofficial release tags: release.yml builds and tests those itself, and two macOS
+    # jobs at once were both turned away for runner capacity, 2026-12-13)
+    tags: ["v*", "!v*-unofficial*"]
   pull_request:
   workflow_dispatch:
 
@@ -211,8 +213,9 @@ jobs:
           python3 tools/shaders/gen_msl.py --check
           python3 tools/shaders/gen_spirv.py --check
 
+  # (release.yml packs and publishes the v*-unofficial* tags)
   release:
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' && !contains(github.ref_name, 'unofficial')
     needs: windows-x64
     runs-on: ubuntu-latest
     permissions:

@@ -33,6 +33,16 @@ in a recent Chrome or Edge on a computer. The page asks for the folder the game 
 copies what it needs of it (about 2 GB) into the browser's storage, once; nothing is sent anywhere. Saved games
 stay in the browser too: clearing the site's data removes them. No movies, mods or multiplayer there yet.
 
+Packages for Windows, macOS and Linux that update themselves (`oc4core --update`) are made by
+`.github/workflows/release.yml` with [Velopack](https://velopack.io): see
+[tools/package/README.md](tools/package/README.md).
+
+**Every game is locked in.** A game in a window is started by `oc4start` (`apps/oc4start`), beside the
+engine: the game reads its own files and Beyond the Sword's, writes its saves and settings, and has no
+network and no way to start programs, so that a harmful mod, save or player cannot reach the rest of the
+computer. What it needs beyond that, `oc4start` asks the player for. `oc4core` started by itself hands
+over to it. On Linux there is no lock yet, and `oc4start` says so.
+
 **Mods.** `Play Mod.bat` takes a mod's folder (drop it onto the file). Mods that change only
 XML, Python and art run on the vanilla game core. A mod with a game core of its own runs when
 its `Assets` folder has the 64-bit build, `CvGameCoreDLL-x64.dll`, next to the 32-bit
@@ -41,20 +51,27 @@ port a mod's game core: [openciv4-dll/docs/PORTING.md](https://github.com/bssth/
 On macOS and Linux the same rule holds for `libCvGameCoreDLL-arm64.dylib` / `libCvGameCoreDLL-x64.so`:
 the engine starts again with the mod's `Assets` first in the library path.
 
+In multiplayer everyone needs the same version of the mod: its game core, scripts and XML are compared as a
+player joins, and one with another copy is told what differs. A game core differs from system to system, so a
+mod says which version it is in `Assets/CvGameCoreDLL.mark`; `tools/core-mark.cmake` writes it as a core is
+packed, and mods from the list get it as they are installed.
+
 Mods live in OpenCiv4's own folder, `Documents/My Games/openciv4/Mods`, next to its saves; it never
 writes into the game's own `Mods` folder. The menu's **Load a Mod** page lists every mod folder
 there and in the game's `Mods` folder (a folder put there is listed at once), and starts the one
 chosen for that run only: OpenCiv4 starts without a mod unless given `--mod <name or folder>`.
 A mod with only the original's 32-bit `CvGameCoreDLL.dll` is marked: it plays on the game's own core.
-The page installs mods three ways:
+The page shows where each mod is from, whether its files are still the ones the player allowed, and
+what it may do.
 
-- **Install a Zip:** a mod's zip from anywhere, unpacked into that folder.
-- **Install** from a list (`apps/oc4core/mods.ini`, or a `mods.ini` beside the program): BUG 4.4
-  from its official download, BULL-x64 (BULL's 64-bit game core, alone) from release builds, and
-  BUG + BULL, made from those two (installed, or installed first). Each download must match the
-  SHA-256 the list gives.
-- From the command line: `oc4core --install-mod bug`, `--install-mod bull --from <its zip>`, or
-  `--install-mod <a mod's zip>`.
+Mods are installed by OpenCiv4's starter (`apps/oc4start`), which starts the game locked in; a game
+started without it only lists and loads them. The page's **Install a Mod** has two ways:
+
+- **Download and Install**, from a list (`apps/oc4core/mods.ini`, or a `mods.ini` beside the
+  program): BUG 4.4 from its official download, BULL-x64 (BULL's 64-bit game core, alone) from
+  release builds, and BUG + BULL, made from those two. Each download must match the SHA-256 the
+  list gives.
+- **Choose a Zip File:** a mod's zip from anywhere, unpacked into that folder.
 
 ## What works
 
@@ -118,7 +135,7 @@ Profile-guided optimisation of the game core (optional, about 20 minutes, needs 
 
 A native arm64 build (no Rosetta or Wine): the same engine and game core, built by Apple clang,
 rendering through SDL3's Metal backend. Xcode or the Command Line Tools, and from Homebrew
-`cmake ninja pyenv`, plus `ffmpeg` for movies (optional).
+`cmake ninja pyenv go`, plus `ffmpeg` for movies (optional).
 
 * Python 2.7.18 as a shared library (there is no Homebrew formula):
   `PYTHON_CONFIGURE_OPTS=--enable-shared pyenv install 2.7.18`.
@@ -148,7 +165,7 @@ give the same sync checksums turn by turn.
 
 A native build with clang, rendering through SDL3's Vulkan backend (the SPIR-V shaders, so
 `-DOC4_SPIRV_SHADERS=ON`). Built and played on Arch Linux with Mesa's Intel driver.
-`cmake ninja clang`, a Vulkan driver, the X11 or Wayland development files SDL3 builds against,
+`cmake ninja clang go`, a Vulkan driver, the X11 or Wayland development files SDL3 builds against,
 and OpenSSL (libcrypto: the saves' MD5). The game core's flags are clang's, so use clang.
 
 * Python 2.7.18 as a shared library (distributions no longer ship it): from python.org's
@@ -197,6 +214,10 @@ same way and puts master's on GitHub Pages. After changing a shader run
 `python3 tools/shaders/gen_wgsl.py` (needs `glslang` and `naga`).
 
 ## Command line
+
+`oc4core` hands a game in a window over to `oc4start`, which takes the same options. Building it needs Go
+(`-DOC4_GO=<go>` when it is not in the path); `-DOC4_TAILSCALE=ON` adds the helper for playing with friends
+over Tailscale (`apps/oc4link`), whose libraries Go fetches. `OC4_UNLOCKED=1` opens the window without it, for tests.
 
 `<Civ4>` is the install folder with `Assets`, `Warlords` and `Beyond the Sword`; without
 `--civ4` the engine finds it from the registry or Steam.

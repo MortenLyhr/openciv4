@@ -31,6 +31,8 @@ namespace py = pybind11;
 
 namespace oc4::host
 {
+	constexpr int kMenuExtra = 31003; // (the button of menuExtra: none of the game's has such a number)
+
 	namespace
 	{
 		CvUnit* unitOf(const IDInfo& info)
@@ -647,6 +649,19 @@ namespace oc4::host
 
 	namespace
 	{
+		// The units whose damage changed lately (MISSION_DAMAGE), when: a battle's collateral damage.
+		std::mutex g_damageMutex;
+		std::unordered_map<const CvUnit*, std::chrono::steady_clock::time_point> g_damaged;
+
+		void forgetDamage(const void* entity)
+		{
+			std::lock_guard lock(g_damageMutex);
+			g_damaged.erase(static_cast<const CvUnit*>(entity));
+		}
+	}
+
+	namespace
+	{
 		std::mutex g_movementMutex;
 		std::unordered_map<uint64_t, Entities::Movement> g_movements;
 
@@ -663,6 +678,7 @@ namespace oc4::host
 			std::lock_guard lock(g_entityEraMutex);
 			g_entityEras.erase(pEntity);
 		}
+		forgetDamage(pEntity);
 		{
 			std::lock_guard lock(g_movementMutex);
 			if (const auto* unit = reinterpret_cast<const CvUnit*>(pEntity))
@@ -742,13 +758,6 @@ namespace oc4::host
 	{
 		std::mutex g_foundingMutex;
 		std::vector<Entities::Founding> g_foundings;
-	}
-
-	namespace
-	{
-		// The units whose damage changed lately (MISSION_DAMAGE), when: a battle's collateral damage.
-		std::mutex g_damageMutex;
-		std::unordered_map<const CvUnit*, std::chrono::steady_clock::time_point> g_damaged;
 	}
 
 	void Interface::setWorldBuilder(bool bTurnOn)
@@ -1373,6 +1382,45 @@ namespace oc4::host
 			infos.push_back(m_popup->info);
 	}
 
+	void Interface::beforeReplaced()
+	{
+		m_lastSelectedId = m_lastSelected ? std::optional(m_lastSelected->getIDInfo()) : std::nullopt;
+		m_lastSelected = nullptr;
+		m_gotoPlot = nullptr; // (asked for again as the mouse moves)
+	}
+
+	void Interface::afterReplaced()
+	{
+		if (m_lastSelectedId)
+			m_lastSelected = unitOf(*m_lastSelectedId);
+		m_lastSelectedId.reset();
+		bool lost = false;
+		for (CLLNode<IDInfo>* n = m_selection.head(); n;)
+			if (unitOf(n->m_data))
+				n = m_selection.next(n);
+			else
+			{
+				n = m_selection.deleteNode(n);
+				lost = true;
+			}
+		const bool wasUp = m_cityScreen;
+		std::erase_if(m_citiesShown, [](const IDInfo& id) { return !cityOf(id); });
+		for (CLLNode<IDInfo>* n = m_cities.head(); n;)
+			if (const CvCity* c = cityOf(n->m_data); c && c->getOwner() == n->m_data.eOwner)
+				n = m_cities.next(n);
+			else
+				n = m_cities.deleteNode(n);
+		if (lost)
+		{
+			leaveInterfaceMode();
+			if (m_selection.getLength() == 0)
+				setCycleSelectionCounter(1); // (the next unit that waits for orders)
+		}
+		getHeadSelectedCity(); // (none left: its screen goes)
+		cityScreenChanged(wasUp);
+		m_dirty.set();
+	}
+
 	void Interface::endGame()
 	{
 		m_exiting = false;
@@ -1623,6 +1671,15 @@ namespace oc4::host
 			closePopup(); // (the DLL found nothing to ask)
 			return;
 		}
+		if (type == BUTTONPOPUP_MAIN_MENU && menuExtra)
+			if (const std::wstring text = menuExtra(); !text.empty())
+			{
+				auto last = m_popup->items.end();
+				while (last != m_popup->items.begin() && std::prev(last)->kind != Popup::Item::Kind::Button)
+					--last;
+				m_popup->items.insert(last == m_popup->items.begin() ? last : std::prev(last),
+					Popup::Item{ .kind = Popup::Item::Kind::Button, .text = text, .id = kMenuExtra, .flags = DLL_FONT_CENTER_JUSTIFY });
+			}
 		popups.OnFocus(popup, *m_popup->info);
 		if (m_popup->cancelled)
 			closePopup();
@@ -1639,6 +1696,13 @@ namespace oc4::host
 		PopupAnswer a; // (OK: button 0)
 		if (const Popup::Item* clicked = at(item, Kind::Button))
 		{
+			if (clicked->id == kMenuExtra && p.info && p.info->getButtonPopupType() == BUTTONPOPUP_MAIN_MENU)
+			{
+				closePopup();
+				if (onMenuExtra)
+					onMenuExtra();
+				return;
+			}
 			a.button = clicked->id;
 			// The button's own action first (train this, research that), as a widget does.
 			if (clicked->widget.m_eWidgetType != WIDGET_GENERAL)

@@ -175,9 +175,10 @@ namespace oc4::host
 		}
 	}
 
-	SaveFile SaveFile::read(const std::filesystem::path& path)
+	SaveFile SaveFile::read(const std::filesystem::path& path) { return parse(readWholeFile(path)); }
+
+	SaveFile SaveFile::parse(const std::vector<std::byte>& file)
 	{
-		const std::vector<std::byte> file = readWholeFile(path);
 		Reader r{ file };
 		SaveFile s;
 		s.version = r.i32();
@@ -211,7 +212,7 @@ namespace oc4::host
 		return s;
 	}
 
-	void SaveFile::write(const std::filesystem::path& path) const
+	std::vector<std::byte> SaveFile::bytes() const
 	{
 		Writer w;
 		w.i32(version);
@@ -231,11 +232,16 @@ namespace oc4::host
 		else
 			w.raw(engineData.data(), engineData.size());
 		w.str(md5Hex(gameData));
+		return std::move(w.d);
+	}
 
+	void SaveFile::write(const std::filesystem::path& path) const
+	{
+		const std::vector<std::byte> file = bytes();
 		const auto tmp = std::filesystem::path(path).concat(".tmp");
 		{
 			std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-			out.write(reinterpret_cast<const char*>(w.d.data()), std::streamsize(w.d.size()));
+			out.write(reinterpret_cast<const char*>(file.data()), std::streamsize(file.size()));
 			if (!out)
 				throw std::runtime_error("cannot write " + tmp.string());
 		}

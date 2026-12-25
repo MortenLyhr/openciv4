@@ -45,9 +45,6 @@ namespace oc4::render
 
 		// Processes window messages; false once the window is closed.
 		bool pump();
-		// The system's dialog to choose a file to open (filter: "zip" or "zip;rar"); nothing if
-		// cancelled or there is no window. The window waits meanwhile.
-		std::optional<std::filesystem::path> pickFile(const char* filterName, const char* extensions);
 		// The first map frames the camera on the active player's capital (focusX/Y) or the middle.
 		// first: a game's first map, whose fog of war is there at once (it fades to later changes).
 		void setMap(const MapSnapshot& snapshot, int focusX = -1, int focusY = -1, bool first = false);
@@ -124,6 +121,10 @@ namespace oc4::render
 		bool takeTurnRequest();
 		// Shown in the title next to the plot under the cursor.
 		void setStatus(const std::string& text);
+		// Puts a text (UTF-8) on the clipboard, for the player to paste elsewhere. (An edit box of
+		// the screens takes what is on it with Ctrl+V.)
+		static void copyText(const std::string& text);
+		static void openPage(const std::string& address); // a web page, in the player's browser
 		// Playing: clicks on plots (left without moving the mouse, or right) and the keys (but
 		// the view's: Ctrl with its letters, Home) are the host's to take.
 		struct PlotClick
@@ -281,6 +282,7 @@ namespace oc4::render
 			bool listItem = false; // (a multi list's button: in the theme's MultiList_Item skins)
 			bool interactive = false; // takes clicks and has help
 			bool mainInterface = false; // the main interface's: under a menu the keys do not reach it
+			bool besidePopup = false;   // ... but clicked though a popup is up, which keeps the rest's clicks (a multiplayer game's players)
 			bool blocks = false;      // a screen's own panel or picture over the main interface: what is under it takes no clicks
 			bool hasColor = false;
 			Color color{};
@@ -359,6 +361,8 @@ namespace oc4::render
 			int samples = 0; // anti-aliasing: the map's samples a pixel (0, 2, 4, 8)
 		};
 		void setGraphics(Graphics graphics);
+		// The parts of the art pack that are on (AssetResolver::setArtParts), changed at once.
+		void setArtParts(uint32_t parts);
 		// Full screen or windowed (the profile's option; the menu's too, not only a game's).
 		void setFullscreen(bool on);
 		// The globe view: the camera out to its farthest (on), back where it was (off); whether it

@@ -25,6 +25,12 @@ namespace oc4::render
 	{
 	public:
 		PopupPanel(ButtonArt& art, Theme& theme) : m_art(art), m_theme(theme) {}
+		// The theme was loaded again: its looks are read anew at the next draw.
+		void themeChanged()
+		{
+			m_skinsRead = false;
+			m_button = m_label = m_spinUp = m_spinDown = nullptr;
+		}
 
 		void set(const MapWindow::PopupView* view);
 		bool active() const { return m_view.has_value(); }

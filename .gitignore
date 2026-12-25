@@ -1,4 +1,5 @@
 /build/
+/apps/*/label_windows_amd64.syso
 /out/
 /.vs/
 /.idea/

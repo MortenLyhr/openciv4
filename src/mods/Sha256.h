@@ -1,5 +1,5 @@
 #pragma once
-// SHA-256 (FIPS 180-4), for checking a downloaded mod against the checksum its manifest gives.
+// SHA-256 (FIPS 180-4), for telling whether two players have the same mod (ModMark.h).
 
 #include <array>
 #include <cstddef>

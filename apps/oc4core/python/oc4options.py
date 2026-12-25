@@ -66,6 +66,23 @@ _INI_FLAGS = ('noTechSplash', 'noEventMessages', 'openciv4AutoSaves', 'cheatMode
 _INI_NUMBERS = (('autoSaveInterval', 4), ('autoSavesKept', 5), ('fieldOfView', 0), ('maxFrameRate', 0))
 
 
+# The parts of the art pack Blue Marble (ArtPacks.h, by the same names): what the player reads of each. Off
+# until turned on, and kept in profile.ini for every game.
+_ART_PARTS = (
+	('artGround', u'Ground and sea', u'The land and the sea, made from NASA\'s pictures of the Earth.'),
+	('artRivers', u'Rivers and oases', u'The rivers and oases in the colours of Blue Marble\'s ground.'),
+	('artDetails', u'Trees, farms, resources and railroads', u'The trees, the farms\' crops, some resources, the aqueduct and the railroads.'),
+	('artClouds', u'Clouds', u'The clouds of the globe view.'),
+	('artBackgrounds', u'Menu, loading and Civilopedia backgrounds', u'The pictures behind the main menu, the loading '
+		u'screens and the Civilopedia. A screen that is open shows them when it is opened again.'),
+	('artLeaders', u'Leaders', u'The leaders in twice the detail, and their small pictures.'),
+	('artCursors', u'Mouse pointer', u'Blue Marble\'s own mouse pointer, in a game.'),
+	('artTheme', u'Fonts and colours', u'The interface in another font, with light text and olive windows. A mod with an '
+		u'interface theme of its own keeps that one.'),
+)
+_ART_KEYS = tuple(p[0] for p in _ART_PARTS)
+
+
 def _fresh():
 	"""A new profile's options."""
 	fresh = {
@@ -86,6 +103,8 @@ def _fresh():
 		fresh[k] = False
 	for k, v in _INI_NUMBERS:
 		fresh[k] = v
+	for k in _ART_KEYS:
+		fresh[k] = False
 	return fresh
 
 _profile = _fresh()
@@ -176,7 +195,7 @@ _DEFAULTS_ON = (0, 1, 2)
 # the minimap's toggles). profile.ini keeps the rest, the same whichever profile is loaded:
 # UserProfile=<name> and OpenCiv4's own options (the keys in _GLOBAL; the ini's settings too). A
 # profile.ini from before (every option in it) is the profile "openciv4"'s first file.
-_GLOBAL = ('UserProfile', 'wasdPan', 'leftDragPan', 'autoEndTurn', 'edgeScroll', 'cityOneClick', 'keepAttacker', 'quickEnemyMoves', 'macKeys', 'language') + _INI_FLAGS + tuple(k for k, v in _INI_NUMBERS)
+_GLOBAL = ('UserProfile', 'wasdPan', 'leftDragPan', 'autoEndTurn', 'edgeScroll', 'cityOneClick', 'keepAttacker', 'quickEnemyMoves', 'macKeys', 'language') + _INI_FLAGS + tuple(k for k, v in _INI_NUMBERS) + _ART_KEYS
 _DEFAULT_NAME = 'openciv4'
 _BAD = '\\/:*?"<>|'
 
@@ -278,7 +297,7 @@ def _read(path, which, others=False):
 					_profile[parts[0]] = int(value)
 				elif parts[0] in ('name', 'speakers', 'musicPath'):
 					_profile[parts[0]] = value
-				elif parts[0] in _INI_FLAGS:
+				elif parts[0] in _INI_FLAGS + _ART_KEYS:
 					_profile[parts[0]] = value == '1'
 				elif parts[0] == 'language' or parts[0] in dict(_INI_NUMBERS):
 					_profile[parts[0]] = max(0, int(value))
@@ -339,7 +358,7 @@ def _lines():
 	for kind in ('graphic', 'player'):
 		for i, on in sorted(_profile[kind].items()):
 			lines.append('%s.%d=%d' % (kind, i, 1 if on else 0))
-	for key in _INI_FLAGS:
+	for key in _INI_FLAGS + _ART_KEYS:
 		lines.append('%s=%d' % (key, 1 if _profile[key] else 0))
 	for key in ('language',) + tuple(k for k, v in _INI_NUMBERS):
 		lines.append('%s=%d' % (key, _profile[key]))
@@ -374,6 +393,50 @@ def _applyGraphics():
 		oc4host.set_mac_keys(_profile['macKeys']) # (on its own: a host without one of the above still gets it)
 	except Exception:
 		pass
+	_applyArt()
+
+
+# ---------------------------------------------------------------- Blue Marble
+
+ART_FORM = 'Oc4ArtForm'
+
+
+def _artThere():
+	"""The parts of the art pack that is installed; none without it."""
+	try:
+		there = [str(p) for p in oc4host.art_parts()]
+	except Exception:
+		return ()
+	return tuple(p for p in _ART_PARTS if p[0] in there)
+
+
+def _applyArt():
+	try:
+		oc4host.set_art_parts([k for k in _ART_KEYS if _profile[k]])
+	except Exception:
+		pass
+
+
+def handleArtClicked(args):
+	"""A part's check box: the map shows it at once."""
+	_profile[str(args[1])] = bool(args[0])
+	_save()
+	_applyArt()
+	return 1
+
+
+def _setArt(on):
+	for key, label, tip in _artThere():
+		_profile[key] = on
+		if _state['ctrl'] is not None:
+			_state['ctrl'].setValue('Oc4Art' + key, on)
+	_save()
+	_applyArt()
+	return 1
+
+
+def handleArtAll(args): return _setArt(True)
+def handleArtReset(args): return _setArt(False)
 
 
 def _applyToggles():
@@ -1233,8 +1296,30 @@ class CyGTabCtrl(object):
 			u'units move about twice as fast. The camera still goes to each unit and stays a moment after it arrives. '
 			u'The original has no such option: its Quick Moves speeds up only your own units.')
 		self._attachIniOptions(parent)
+		if _artThere():
+			self._attachArtTab()
 		if sys.platform == 'darwin':
 			self._attachMacKeysTab()
+
+	def _attachArtTab(self):
+		"""Blue Marble, only while it is installed: a switch for each of its parts."""
+		self.attachTabItem(ART_FORM, u'Blue Marble')
+		self.attachVBox(ART_FORM, 'Oc4ArtVBox')
+		self.attachScrollPanel('Oc4ArtVBox', 'Oc4ArtScroll')
+		self.setLayoutFlag('Oc4ArtScroll', 'LAYOUT_SIZE_HEXPANDING')
+		self.setLayoutFlag('Oc4ArtScroll', 'LAYOUT_SIZE_VEXPANDING')
+		self._attachLowerButtons('Oc4ArtVBox', 'Oc4Art', 'handleArtReset')
+		parent = 'Oc4ArtPanel'
+		self.attachPanel('Oc4ArtScroll', parent)
+		self.setStyle(parent, 'Panel_Tan15_Style')
+		self.setLayoutFlag(parent, 'LAYOUT_SIZE_HEXPANDING')
+		self.setLayoutFlag(parent, 'LAYOUT_SIZE_VEXPANDING')
+		self.attachLabel(parent, 'Oc4ArtAbout', u'Blue Marble 4.50, by ColdFever (Kai Fiebach). Each part shows at once, in every game.')
+		self.attachHSeparator(parent, 'Oc4ArtSeparator')
+		for key, label, tip in _artThere():
+			self.attachCheckBox(parent, 'Oc4Art' + key, label, 'oc4options', 'handleArtClicked', key, _profile[key])
+			self.setToolTip('Oc4Art' + key, tip)
+		self.attachButton(parent, 'Oc4ArtAll', u'Turn All On', 'oc4options', 'handleArtAll', 'Oc4ArtAll')
 
 	def _attachMacKeysTab(self):
 		"""The option Mac keys and the keys macOS takes or a Mac has not (MAC_KEYS)."""

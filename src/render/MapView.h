@@ -59,6 +59,9 @@ namespace oc4::render
 		// The fog of war as it ends up, without its fade: for the first map of a game.
 		void settleFog();
 		bool empty() const;
+		// These assets (keys) are other files now (the renderer has their textures already): the
+		// ground, the sea and all that is made of their pictures, anew.
+		void reloadArt(const std::vector<std::string>& keys);
 		// The game is over (back to the main menu): no map until the next game's setMap, which
 		// then builds everything anew; what was moving or burning on the old one is gone.
 		void clear();
