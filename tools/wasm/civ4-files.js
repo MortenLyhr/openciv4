@@ -6,11 +6,11 @@ const civ4Files = {
 	length: 0,
 
 	// Bytes of the pack at `at`, at most a window's: main() cannot wait for a promise in a read, so it spins on the worker's answer.
-	fetch(at, length) {
+	fetch(at, length, least) {
 		if (at < this.start || at + length > this.start + this.length) {
 			const control = new Int32Array(this.shared, 0, 2);
 			new Float64Array(this.shared, 8, 1)[0] = at;
-			control[1] = Math.max(length, 1 << 16);
+			control[1] = Math.max(length, least);
 			Atomics.store(control, 0, 1);
 			Atomics.notify(control, 0);
 			while (Atomics.load(control, 0) !== 2);
@@ -60,7 +60,8 @@ const civ4Files = {
 		read(stream, buffer, offset, length, position) {
 			length = Math.max(0, Math.min(length, stream.node.size - position));
 			for (let done = 0; done < length;) {
-				const bytes = civ4Files.fetch(stream.node.at + position + done, Math.min(length - done, civ4Files.WINDOW));
+				const bytes = civ4Files.fetch(stream.node.at + position + done, Math.min(length - done, civ4Files.WINDOW),
+					/\.bik$/i.test(stream.node.name) ? civ4Files.WINDOW : 1 << 16); // (a movie is read from end to end)
 				if (!bytes.length)
 					throw new FS.ErrnoError(29); // EIO
 				buffer.set(bytes, offset + done);
@@ -77,10 +78,20 @@ const civ4Files = {
 	},
 };
 
-// What the game reads, but for the movies, which the browser build does not play, and mods.
+// What the game reads, but for mods and the intro films (0.2 GB), which are not played.
 function civ4Wanted(path) {
-	return /^((Warlords|Beyond the Sword)\/)?(Assets|PublicMaps|Resource)\//i.test(path) && !/\.bik$/i.test(path);
+	return /^((Warlords|Beyond the Sword)\/)?(Assets|PublicMaps|Resource)\//i.test(path) && !/\/Movies\/Intros\//i.test(path);
 }
+
+// Whether the files were copied without the movies, as they were at first: the start page offers to copy them again.
+Module['oc4MoviesMissing'] = async () => {
+	try {
+		const index = await (await navigator.storage.getDirectory()).getFileHandle('civ4.json');
+		return !/\.bik"/i.test(await (await index.getFile()).text());
+	} catch {
+		return false; // (nothing copied yet: the movies come along)
+	}
+};
 
 function askForCiv4(message) {
 	return new Promise(resolve => {
@@ -134,6 +145,7 @@ Module['preRun'] = [].concat(Module['preRun'] || [], async () => {
 				}
 				Module.setStatus('Copying the game\'s files…', 0);
 				await navigator.storage.persist();
+				sessionStorage.removeItem('oc4CopyAgain');
 				worker.postMessage({ shared: civ4Files.shared, files, total });
 				return;
 			}
@@ -165,7 +177,10 @@ Module['preRun'] = [].concat(Module['preRun'] || [], async () => {
 			});
 		}
 	};
-	worker.postMessage({ shared: civ4Files.shared });
+	if (sessionStorage.getItem('oc4CopyAgain')) // (mods.js)
+		ask('Choose the folder of your Civilization IV: Beyond the Sword again: its files are copied once more, with the movies.');
+	else
+		worker.postMessage({ shared: civ4Files.shared });
 });
 
 // The program started again with other arguments is the page loaded again, once the saves are stored.

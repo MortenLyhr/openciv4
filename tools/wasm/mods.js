@@ -21,7 +21,8 @@ const oc4Mods = {
 	},
 
 	// What to play: a mod's name, '' for the game alone.
-	ask() {
+	async ask() {
+		const noMovies = await Module['oc4MoviesMissing']();
 		return new Promise(resolve => {
 			const panel = document.createElement('div');
 			panel.id = 'choose';
@@ -43,6 +44,16 @@ const oc4Mods = {
 				const note = document.createElement('p');
 				note.textContent = 'Blue Marble, by Kai Fiebach, goes with each of them: turn its parts on and off in the game, in Options (Ctrl+O).';
 				panel.append(note);
+			}
+			if (noMovies) {
+				const line = document.createElement('p'), again = document.createElement('input'), label = document.createElement('label');
+				again.type = 'checkbox';
+				again.id = 'movies';
+				again.checked = !!sessionStorage.getItem('oc4CopyAgain');
+				again.onchange = () => again.checked ? sessionStorage.setItem('oc4CopyAgain', '1') : sessionStorage.removeItem('oc4CopyAgain');
+				label.append(again, ' The movies are not here yet: copy them too (0.4 GB more). You are asked for the game\'s folder again.');
+				line.append(label);
+				panel.append(line);
 			}
 			document.getElementById('start').prepend(panel);
 			([...panel.querySelectorAll('button')].find(b => b.dataset.mod === last) ?? panel.querySelector('button')).focus();
