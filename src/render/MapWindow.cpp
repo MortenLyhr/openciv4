@@ -1482,10 +1482,14 @@ namespace oc4::render
 						shown = shown && groundToScreen(float(p.first + (i == 1 || i == 2)) * plot(), float(p.second + (i >= 2)) * plot(), 0, sx[i], sy[i]);
 					if (hexMap())
 					{
-						std::array<PlotGrid::Point, 6> corners;
-						sides = grid().corners(p.first, p.second, corners);
-						for (int i = 0; i < sides; ++i)
-							shown = shown && groundToScreen(corners[size_t(i)].x, corners[size_t(i)].y, 0, sx[i], sy[i]);
+						// (hexagons: the plot's sides as the borders and the grid draw them)
+						std::vector<std::array<float, 2>> shape;
+						if (hexSidesToScreen(p.first, p.second, 0, shape))
+						{
+							shape.push_back(shape.front());
+							overlay->polyline(shape, { 1, 0.92f, 0.5f }, 0.9f, 2);
+						}
+						shown = false;
 					}
 					for (int i = 0; shown && i < sides; ++i)
 						overlay->line(sx[i], sy[i], sx[(i + 1) % sides], sy[(i + 1) % sides], { 1, 0.92f, 0.5f }, 0.9f, 2);
@@ -2424,6 +2428,42 @@ namespace oc4::render
 			return true;
 		}
 
+		// A point on the plots' sides to the screen: where the borders and the grid draw it
+		// (hexagons: the true sides bent with the ground, MapView::sidePoint; squares: the point
+		// itself). For the marks that stand on the plots' sides.
+		bool sideToScreen(float wx, float wy, float lift, float& sx, float& sy) const
+		{
+			const auto [bx, by] = view->sidePoint(wx, wy);
+			return groundToScreen(bx, by, lift, sx, sy);
+		}
+
+		// A plot's outline on the screen as the borders draw its sides (hexagons): each side in
+		// pieces, so that it follows the bend. False if a point of it is off the screen.
+		bool hexSidesToScreen(int x, int y, float lift, std::vector<std::array<float, 2>>& shape, std::array<size_t, 7>* cornerAt = nullptr) const
+		{
+			std::array<PlotGrid::Point, 6> corners;
+			const int count = grid().corners(x, y, corners);
+			constexpr int kParts = 3;
+			shape.clear();
+			for (int k = 0; k < count; ++k)
+			{
+				const PlotGrid::Point a = corners[size_t(k)], b = corners[size_t((k + 1) % count)];
+				if (cornerAt)
+					(*cornerAt)[size_t(k)] = shape.size();
+				for (int i = 0; i < kParts; ++i)
+				{
+					const float t = float(i) / kParts;
+					float sx = 0, sy = 0;
+					if (!sideToScreen(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, lift, sx, sy))
+						return false;
+					shape.push_back({ sx, sy });
+				}
+			}
+			if (cornerAt)
+				(*cornerAt)[size_t(count)] = shape.size();
+			return true;
+		}
+
 		// A bordered plot as the original draws its area borders (Art/Terrain/PlotTextures/
 		// AreaBorder.dds): along each edge the next plot is not of the set, a bright line with
 		// rounded corners where two such edges meet and a soft glow inside it; over the plot, a
@@ -2584,7 +2624,7 @@ namespace oc4::render
 					}
 				}
 				for (const auto& q : run)
-					if (float sx = 0, sy = 0; groundToScreen(c.x + q[0] * S, c.y + q[1] * S, 3, sx, sy))
+					if (float sx = 0, sy = 0; sideToScreen(c.x + q[0] * S, c.y + q[1] * S, 3, sx, sy))
 						line.push_back({ sx, sy });
 				if (line.size() == run.size())
 					emit(line);
@@ -2612,20 +2652,15 @@ namespace oc4::render
 			}
 			constexpr float kTexel = 1.0f / 128;
 			constexpr float kInset = 2 * kTexel, kRadius = 30 * kTexel, kGlow = 6 * kTexel;
-			const auto project = [&](float dx, float dy, float& sx, float& sy) { return groundToScreen(c.x + dx * S, c.y + dy * S, 3, sx, sy); };
+			const auto project = [&](float dx, float dy, float& sx, float& sy) { return sideToScreen(c.x + dx * S, c.y + dy * S, 3, sx, sy); };
 			float perPlot = 0; // (pixels a plot across, near its middle)
 			if (float ax = 0, ay = 0, ex = 0, ey = 0; project(0, 0, ax, ay) && project(0.1f, 0, ex, ey))
 				perPlot = 10 * std::hypot(ex - ax, ey - ay);
 			const auto tx = [&](float texels) { return std::max(1.0f, texels * kTexel * perPlot); };
 			// the fill
 			{
-				std::array<PlotGrid::Point, 6> corners;
-				g.corners(m.x, m.y, corners);
 				std::vector<std::array<float, 2>> shape;
-				for (const auto& q : corners)
-					if (float sx = 0, sy = 0; groundToScreen(q.x, q.y, 3, sx, sy))
-						shape.push_back({ sx, sy });
-				if (shape.size() == 6)
+				if (hexSidesToScreen(m.x, m.y, 3, shape))
 					overlay->polygon(shape, m.color, 0.10f * m.alpha);
 			}
 			// the diagonal lines x - y = c (in plots, the same lines over the whole map), each cut to
@@ -2726,7 +2761,7 @@ namespace oc4::render
 					path.push_back(towards(after, reach));
 					std::vector<std::array<float, 2>> line;
 					for (const auto& q : path)
-						if (float sx = 0, sy = 0; groundToScreen(c.x + q[0] * S2, c.y + q[1] * S2, 3, sx, sy))
+						if (float sx = 0, sy = 0; sideToScreen(c.x + q[0] * S2, c.y + q[1] * S2, 3, sx, sy))
 							line.push_back({ sx, sy });
 					if (line.size() == path.size())
 						overlay->polyline(line, m.color, alpha, width);
@@ -2794,14 +2829,9 @@ namespace oc4::render
 					continue;
 				if (hexMap())
 				{
-					// (hexagons: the plot's own six corners)
-					std::array<PlotGrid::Point, 6> corners;
-					const int count = grid().corners(m.x, m.y, corners);
+					// (hexagons: the plot's own six sides, as the borders draw them)
 					std::vector<std::array<float, 2>> shape;
-					for (int k = 0; k < count; ++k)
-						if (float sx = 0, sy = 0; groundToScreen(corners[size_t(k)].x, corners[size_t(k)].y, 2, sx, sy))
-							shape.push_back({ sx, sy });
-					if (shape.size() == size_t(count))
+					if (hexSidesToScreen(m.x, m.y, 2, shape))
 						overlay->polygon(shape, m.color, m.alpha);
 					continue;
 				}
@@ -2826,13 +2856,10 @@ namespace oc4::render
 					// the squares', drawHatchedHex)
 					const auto& set = sets[key(m)];
 					const PlotGrid g = grid();
-					std::array<PlotGrid::Point, 6> corners;
-					const int count = g.corners(m.x, m.y, corners);
-					float sx[6]{}, sy[6]{};
-					bool ok = true;
-					for (int k = 0; k < count && ok; ++k)
-						ok = groundToScreen(corners[size_t(k)].x, corners[size_t(k)].y, 3, sx[k], sy[k]);
-					if (!ok)
+					constexpr int count = 6;
+					std::vector<std::array<float, 2>> shape;
+					std::array<size_t, 7> cornerAt{};
+					if (!hexSidesToScreen(m.x, m.y, 3, shape, &cornerAt))
 						continue;
 					if (m.hatched)
 					{
@@ -2846,9 +2873,11 @@ namespace oc4::render
 							nx = (nx + map.width) % map.width;
 						if (set.contains({ nx, ny }))
 							continue;
-						const int b = (k + 1) % count;
-						overlay->line(sx[k], sy[k], sx[b], sy[b], { 0, 0, 0 }, 0.35f * m.alpha, 4);
-						overlay->line(sx[k], sy[k], sx[b], sy[b], m.color, std::min(1.0f, m.alpha + 0.2f), 2);
+						// (the side in its pieces, to the next corner)
+						std::vector<std::array<float, 2>> side(shape.begin() + ptrdiff_t(cornerAt[size_t(k)]), shape.begin() + ptrdiff_t(cornerAt[size_t(k) + 1]));
+						side.push_back(shape[cornerAt[size_t(k) + 1] % shape.size()]);
+						overlay->polyline(side, { 0, 0, 0 }, 0.35f * m.alpha, 4);
+						overlay->polyline(side, m.color, std::min(1.0f, m.alpha + 0.2f), 2);
 					}
 				}
 				else if (m.border && m.hatched)
