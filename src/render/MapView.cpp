@@ -2420,7 +2420,14 @@ float4 PSWater(WaterOut i) : SV_Target
 		// Hexagons: the sides of a plot that the plot itself says have a river: bit 0 its east side,
 		// 1 its south-east, 2 its south-west. The save has two flags a plot (docs/hex/PLAN.md, D7):
 		// "west of a river" is the east side, "north of a river" the two southern sides.
-		static int hexRiverSides(const PlotView& p) { return (p.riverEast ? 1 : 0) | (p.riverSouth ? 2 | 4 : 0); }
+		static int hexRiverSides(const PlotView& p)
+		{
+			// (docs/hex/notes-core.md, "Rivers: the edge encoding": the southern flag's west-east
+			// flow says which side: south (2) the south-east side only, north (0) the south-west
+			// one only, east, west or none both)
+			const int southern = p.riverSouthFlow == 2 ? 2 : p.riverSouthFlow == 0 ? 4 : 2 | 4;
+			return (p.riverEast ? 1 : 0) | (p.riverSouth ? southern : 0);
+		}
 
 		// A river along side `side` of a plot (PlotGrid::corners' sides: squares north, east, south,
 		// west; hexagons north-east, east, south-east, south-west, west, north-west).
