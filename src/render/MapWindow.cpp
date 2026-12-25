@@ -4219,7 +4219,11 @@ namespace oc4::render
 		// (hexagons: the points in plot units, PlotGrid)
 		if (m->view && m->view->map().hex)
 		{
-			const PlotGrid::Point t = m->view->grid().units(m->camera.target.x, m->camera.target.y), e = m->view->grid().units(eye.x, eye.y);
+			PlotGrid::Point t = m->view->grid().units(m->camera.target.x, m->camera.target.y), e = m->view->grid().units(eye.x, eye.y);
+			// (round a wrapping world the target may lie up to half a plot past the seam, where the odd
+			// rows reach: still a plot of the map, not column -1; seen on Windows, "camera over plot -1,13")
+			if (const float w = float(m->view->map().width); m->view->map().wrapX && w > 0)
+				t.x = t.x < 0 ? t.x + w : t.x >= w ? t.x - w : t.x;
 			return { t.x, t.y, m->camera.distance / p, e.x, e.y, eye.z / p };
 		}
 		return { m->camera.target.x / p, m->camera.target.y / p, m->camera.distance / p, eye.x / p, eye.y / p, eye.z / p };

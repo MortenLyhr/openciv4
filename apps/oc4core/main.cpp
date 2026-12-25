@@ -3189,7 +3189,11 @@ namespace
 					if (ui.lookAtJumpDistance > 0)
 						window.lookAtPoint(ui.lookAtPointX, ui.lookAtPointY, ui.lookAtJumpDistance);
 					else if (ui.lookAtBattleZoom)
+					{
+						if (playLog)
+							std::printf("  battle view at %.2f,%.2f (plot units), attack direction x %.2f\n", ui.lookAtPointX, ui.lookAtPointY, ui.lookAtBattleDirX);
 						window.enterBattleView(ui.lookAtPointX, ui.lookAtPointY, ui.lookAtBattleDirX);
+					}
 					else
 						window.panToBattle(ui.lookAtPointX, ui.lookAtPointY);
 				}
