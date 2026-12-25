@@ -5471,7 +5471,12 @@ float4 PSWater(WaterOut i) : SV_Target
 			// at 455 px a plot), so 50 units a lot.
 			constexpr int kLots = 16;
 			constexpr float kPavingArt = 33.4f, kHouseArt = 50.0f;
-			const float lot = 2 * map.cityLayoutSize * S() / kLots;
+			// (hexagons: the whole layout, lots, buildings and walls, kHexCity of its size: a
+			// hexagon is narrower than a square plot, 0.87 of its area, and the square block
+			// stood out over its sides)
+			constexpr float kHexCity = 0.87f;
+			const float cityScale = hex() ? kHexCity : 1.0f;
+			const float lot = 2 * map.cityLayoutSize * S() / kLots * cityScale;
 			const float scale = lot / kHouseArt;
 			const float c0 = std::cos(map.cityTwist), s0 = std::sin(map.cityTwist);
 			std::unordered_map<int, CityLayout> layouts;
@@ -5612,7 +5617,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					}
 				}
 				for (const CityWallView& w : c.walls)
-					buildWalls(c, w, taken, lot, c0, s0, center);
+					buildWalls(c, w, taken, lot, c0, s0, center, cityScale);
 				placeShoreBuildings(c, center, scale);
 				placeCityEffects(c, center, plotIndex);
 				layouts[plotIndex] = { std::move(key), { cities.begin() + std::ptrdiff_t(first), cities.end() } };
@@ -5696,7 +5701,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		// (4, 2 and 1 lengths: a side of the whole layout takes one of each). No gate, as the
 		// original under Wine draws none (#123).
 		template <size_t N>
-		void buildWalls(const CityView& c, const CityWallView& w, const std::array<uint8_t, N>& taken, float lot, float c0, float s0, Vec3 center)
+		void buildWalls(const CityView& c, const CityWallView& w, const std::array<uint8_t, N>& taken, float lot, float c0, float s0, Vec3 center, float size)
 		{
 			constexpr int kLots = 16;
 			int x0 = kLots, y0 = kLots, x1 = -1, y1 = -1;
@@ -5733,16 +5738,16 @@ float4 PSWater(WaterOut i) : SV_Target
 			std::vector<Piece> pieces;
 			for (const char* length : { "04", "02", "01" })
 				if (LoadedModel* lm = model(pieceFile(length), {}); lm && !lm->bounds.empty())
-					pieces.push_back({ lm, lm->bounds.max.x - lm->bounds.min.x });
+					pieces.push_back({ lm, (lm->bounds.max.x - lm->bounds.min.x) * size });
 			LoadedModel* post = model(w.post, {});
 			if (pieces.empty())
 				return;
-			const float postWidth = post && !post->bounds.empty() ? post->bounds.max.x - post->bounds.min.x : 0;
+			const float postWidth = post && !post->bounds.empty() ? (post->bounds.max.x - post->bounds.min.x) * size : 0;
 			const Vec3 corners[4] = { world(float(x0), float(y0)), world(float(x1), float(y0)), world(float(x1), float(y1)), world(float(x0), float(y1)) };
 			const auto put = [&](LoadedModel* lm, Vec3 at, float yaw) {
 				at.z = ground(at.x, at.y);
 				const Vec3 mid = lm->bounds.center();
-				Instance inst = placeStatic(lm, placement(at, yaw, 1), translation({ -mid.x, -mid.y, 0 }));
+				Instance inst = placeStatic(lm, placement(at, yaw, size), translation({ -mid.x, -mid.y, 0 }));
 				inst.team = teamColor(c.owner);
 				cities.push_back(std::move(inst));
 			};
@@ -5757,7 +5762,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				float done = postWidth / 2;
 				while (true)
 				{
-					const auto fit = std::ranges::find_if(pieces, [&](const Piece& p) { return done + p.length + postWidth / 2 <= sideLength + 1; });
+					const auto fit = std::ranges::find_if(pieces, [&](const Piece& p) { return done + p.length + postWidth / 2 <= sideLength + size; });
 					if (fit == pieces.end())
 						break;
 					put(fit->model, a + dir * (done + fit->length / 2), yaw);
