@@ -1854,7 +1854,7 @@ namespace oc4::render
 					move += right * -1;
 			}
 			// The mouse at the window's edge scrolls the map that way, as the original's does.
-			if (float fx = 0, fy = 0; edgeScroll && !popup.active() && SDL_GetMouseFocus() == window)
+			if (float fx = 0, fy = 0; edgeScroll && mouseX >= 0 && !popup.active() && SDL_GetMouseFocus() == window)
 			{
 				SDL_GetMouseState(&fx, &fy);
 				const float density = SDL_GetWindowPixelDensity(window);

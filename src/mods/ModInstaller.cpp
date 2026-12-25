@@ -169,6 +169,13 @@ namespace oc4::mods
 		return out;
 	}
 
+#ifdef __EMSCRIPTEN__
+	bool curlFetch(const std::string&, const fs::path&, std::string& error)
+	{
+		error = "no downloads in the browser";
+		return false;
+	}
+#else
 	bool curlFetch(const std::string& url, const fs::path& to, std::string& error)
 	{
 		if (!url.starts_with("https://"))
@@ -223,6 +230,7 @@ namespace oc4::mods
 		}
 		return true;
 	}
+#endif
 
 	namespace
 	{

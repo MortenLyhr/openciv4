@@ -29,7 +29,7 @@ namespace oc4::render
 		namespace fs = std::filesystem;
 
 		// Asked in turn for a family missing from the system, then for a character the face lacks.
-		constexpr const wchar_t* kDefaults[] = { L"Segoe UI", L"DejaVu Sans", L"Liberation Sans", L"Noto Sans", L"Arial", L"Helvetica" };
+		constexpr const wchar_t* kDefaults[] = { L"Segoe UI", L"DejaVu Sans", L"Liberation Sans", L"Noto Sans", L"Arial", L"Helvetica", L"Sylfaen" };
 		// For a missing serif family (the game's Sylfaen when neither the game's own fonts nor
 		// Wine's are found): serifs with a large x-height first, as Sylfaen's.
 		constexpr const wchar_t* kSerifFamilies[] = { L"sylfaen", L"georgia", L"times new roman", L"times", L"cambria", L"constantia",
