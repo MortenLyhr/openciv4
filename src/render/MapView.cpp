@@ -2705,9 +2705,15 @@ float4 PSWater(WaterOut i) : SV_Target
 			// (the rivers' beds: a narrow one cut into the ground, and through hills and peaks a flat
 			// valley as wide as the river with its banks (the ribbon, 0.3 plot to each side: buildHexRivers),
 			// so that the slope starts at the bank, as the squares' height tiles have it)
+			// (measured from the river where it is laid, hexBent, in the ground's own lengths: each
+			// side's point nearest in the warped grid, and how far its place on the ground is from
+			// here; the least of them. Measured in the warped grid the valley's side was drawn
+			// together into a cliff where the warp stretches.)
 			float bed = 0, valley = 0;
 			{
-				const auto [ox, oy] = grid().plotAt(px * S(), py * S());
+				float nearest = 1;
+				const auto [sx, sy] = hexWarp(wx / S(), wy / S(), false);
+				const auto [ox, oy] = grid().plotAt(sx * S(), sy * S());
 				std::array<std::pair<int, int>, 8> around;
 				const int count = grid().neighbours(ox, oy, around);
 				around[size_t(count)] = { ox, oy };
@@ -2724,12 +2730,15 @@ float4 PSWater(WaterOut i) : SV_Target
 						{
 							const hex::Point a = corners[size_t(s + 1)], b = corners[size_t(s + 2)];
 							const float vx = b.x - a.x, vy = b.y - a.y;
-							const float t = std::clamp(((px - a.x) * vx + (py - a.y) * vy) / (vx * vx + vy * vy), 0.0f, 1.0f);
-							const float away = std::hypot(px - a.x - vx * t, py - a.y - vy * t);
-							bed = std::max(bed, 1 - smoother(away / 0.2f));
-							valley = std::max(valley, 1 - smoother(std::clamp((away - 0.24f) / 0.2f, 0.0f, 1.0f)));
+							const float t = std::clamp(((sx - a.x) * vx + (sy - a.y) * vy) / (vx * vx + vy * vy), 0.0f, 1.0f);
+							if (std::hypot(sx - a.x - vx * t, sy - a.y - vy * t) >= 0.8f)
+								continue;
+							const auto [bx, by] = hexBent(a.x + vx * t, a.y + vy * t);
+							nearest = std::min(nearest, std::hypot(wx / S() - bx, wy / S() - by));
 						}
 				}
+				bed = 1 - smoother(std::min(nearest / 0.2f, 1.0f));
+				valley = 1 - smoother(std::clamp((nearest - 0.24f) / 0.2f, 0.0f, 1.0f));
 			}
 			const float ux = px * S(), uy = py * S();
 			float h = hexBlend(ux, uy, [&](const PlotView& p) { return p.water ? -0.05f * S() : 0.012f * S(); });
@@ -4942,8 +4951,11 @@ float4 PSWater(WaterOut i) : SV_Target
 				LoadedModel* lm = art.nif.empty() ? nullptr : model(art.nif, "");
 				if (!lm)
 					return;
-				at.z = std::max(ground(at.x, at.y), 0.5f * (ground(at.x - S() / 2 * std::cos(yaw), at.y - S() / 2 * std::sin(yaw)) +
-					ground(at.x + S() / 2 * std::cos(yaw), at.y + S() / 2 * std::sin(yaw))));
+				// (the banks half a plot to each side; hexagons a fifth: the valley through hills is
+				// flat that far, hexTerrainHeight, and half a plot off are the hills' tops)
+				const float bank = hex() ? S() / 5 : S() / 2;
+				at.z = std::max(ground(at.x, at.y), 0.5f * (ground(at.x - bank * std::cos(yaw), at.y - bank * std::sin(yaw)) +
+					ground(at.x + bank * std::cos(yaw), at.y + bank * std::sin(yaw))));
 				decor.push_back(placeStatic(lm, placement(at, yaw, art.scale > 0 ? art.scale : 1)));
 			};
 			// (hexagons: across the middle of each of a plot's own three sides, east, south-east and south-west)
