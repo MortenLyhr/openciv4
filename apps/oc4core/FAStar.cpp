@@ -124,6 +124,7 @@ namespace oc4::host
 			f.heap.clear();
 			f.stack.clear();
 			f.lastNode = nullptr;
+			f.unexpanded = nullptr;
 			f.reusable = false;
 		}
 
@@ -238,6 +239,10 @@ namespace oc4::host
 				f.lastNode = dest;
 				return true;
 			}
+			// (a search used again goes on from where it ended: without this, no way led through the
+			// destination before this one)
+			if (FAStarNode* last = std::exchange(f.unexpanded, nullptr))
+				createChildren(f, last);
 			while (FAStarNode* best = popOpen(f))
 			{
 				if (f.notifyList)
@@ -247,7 +252,7 @@ namespace oc4::host
 					f.notifyList(nullptr, best, ASNL_ADDCLOSED, f.data, &f);
 				if (best == dest)
 				{
-					f.lastNode = best;
+					f.lastNode = f.unexpanded = best;
 					return true;
 				}
 				createChildren(f, best);
