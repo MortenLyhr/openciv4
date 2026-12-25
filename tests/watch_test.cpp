@@ -85,6 +85,13 @@ int main()
 		w.setFast(false);
 		w.step();
 		check(w.runs(t), "one turn asked for: no wait");
+		w.start(0, false);
+		w.pause(true);
+		check(w.paused() && !w.runs(t + Watch::kTurn), "a game to watch: paused at first");
+		w.step();
+		check(w.runs(t) && !w.turnBegan(t) && w.paused(), "... one turn of it, then it waits again");
+		w.pause(false);
+		check(!w.fast() && w.runs(t + Watch::kTurn), "... resumed: slowly");
 		w.stop();
 		w.setFast(true);
 		check(!w.fast(), "nothing to hurry while the player plays");

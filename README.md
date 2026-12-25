@@ -277,7 +277,8 @@ game's rules, AI and saves are untouched; it sends the same end-turn control as 
 The AI can play for you while you watch, in a single player game. Ctrl+Shift+X in your own turn asks
 for how many turns (0: until you take over) and hands your civilization to the AI; it comes back at
 the start of the turn after the last one, or at once with Ctrl+Shift+X again. With "AI" in the Custom
-Game's first slot (`--slot 0=ai` with `--play`) every player is an AI and you watch from turn 0. The
+Game's first slot (`--slot 0=ai` with `--play`) every player is an AI and you watch from turn 0; such
+a game starts paused, and Resume or One Turn begins it. The
 window "Watching the AI" pauses and resumes, plays one turn, plays as fast as it can (else a turn
 takes at least a second), shows the whole map, and has "See the game as": the map, research, cities,
 advisors and scoreboard as that civilization's own player sees them. A double click on a city opens

@@ -127,6 +127,7 @@ namespace oc4::host
 		m_wonBefore = false;
 		m_seat = GC.getInitCore().getActivePlayer();
 		m_watch.start(0, false); // (to be watched: a turn a second at most)
+		m_watch.pause(true);     // (a look round first: Resume or One Turn begins it)
 	}
 
 	void Utility::stopWatching()
