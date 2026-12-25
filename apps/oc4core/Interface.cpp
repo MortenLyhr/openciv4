@@ -1814,6 +1814,20 @@ namespace oc4::host
 		// the attack (CAMERALOOKAT_BATTLE_ZOOM_IN: MapWindow::enterBattleView).
 		if (eType == CAMERALOOKAT_BATTLE || eType == CAMERALOOKAT_BATTLE_ZOOM_IN)
 		{
+			// (the Hex Map mod: the game core gives the attacker's point on the square grid plus half a
+			// plot along the hex side's direction, CvUnit::updateCombat. The battle's middle is half a
+			// plot that way from the attacker's hexagon: taken back to the attacker's plot and forth
+			// again among the hexagons. Seen on Windows: the fight stood off the view's middle)
+			if (const float d = std::hypot(attackDirection.x, attackDirection.y); isHexMap() && d > 0.5f)
+			{
+				const float dx = attackDirection.x / d, dy = attackDirection.y / d;
+				const float ax = pt3Target.x / size + float(map.getGridWidth()) / 2 - dx / 2, ay = pt3Target.y / size + float(map.getGridHeight()) / 2 - dy / 2;
+				const hex::Point c = hex::centre(int(std::floor(ax)), int(std::floor(ay)));
+				render::PlotGrid grid;
+				grid.hex = true;
+				const render::PlotGrid::Point u = grid.units(c.x + dx / 2, c.y + dy / 2);
+				x = std::clamp(u.x, 0.0f, float(map.getGridWidth()) - 0.001f), y = std::clamp(u.y, 0.0f, float(map.getGridHeight()) - 0.001f);
+			}
 			lookAtPointX = x, lookAtPointY = y;
 			lookAtBattleZoom = eType == CAMERALOOKAT_BATTLE_ZOOM_IN;
 			lookAtBattleDirX = attackDirection.x;
