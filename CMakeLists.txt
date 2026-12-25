@@ -402,13 +402,29 @@ if(EMSCRIPTEN)
 		"${PROJECT_SOURCE_DIR}/tools/wasm/isolation.js" "${PROJECT_SOURCE_DIR}/tools/wasm/shell.html")
 	target_link_options(openciv4 PRIVATE -lidbfs.js "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files.js" "--shell-file=${PROJECT_SOURCE_DIR}/tools/wasm/shell.html"
 		-sENVIRONMENT=web,worker -sJSPI -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB -sPTHREAD_POOL_SIZE=8 -sFORCE_FILESYSTEM=1
-		"--preload-file=${OC4_CPYTHON27_SOURCE_DIR}/Lib@/python/lib/python2.7")
+		"--preload-file=${OC4_CPYTHON27_SOURCE_DIR}/Lib@/python/lib/python2.7"
+		"--preload-file=${PROJECT_SOURCE_DIR}/tools/wasm/python27/lib/_socket.py@/python/lib/python2.7/_socket.py")
 	foreach(_skip IN ITEMS */test/* */tests/* */lib2to3/* */idlelib/* */lib-tk/* */plat-* */distutils/* */ensurepip/* *.pyc)
 		target_link_options(openciv4 PRIVATE "SHELL:--exclude-file ${_skip}")
 	endforeach()
 	set_target_properties(openciv4 PROPERTIES SUFFIX ".html" LINK_DEPENDS "${OC4_WASM_PAGE}")
 	add_custom_command(TARGET openciv4 POST_BUILD
 		COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files-worker.js" "${PROJECT_SOURCE_DIR}/tools/wasm/isolation.js" "$<TARGET_FILE_DIR:openciv4>")
+	# Trial: a page of its own for one mod, bin/mod/openciv4.html: its files packed in, its game core (OC4_LINKED_CORE_DIR) linked in.
+	set(OC4_WEB_MOD_DIR "" CACHE PATH "WebAssembly: a mod's folder, packed into the page bin/mod/openciv4.html (its UserSettings named UserSettings.packed)")
+	if(OC4_WEB_MOD_DIR AND TARGET CvGameCoreDLL_linked)
+		get_filename_component(_mod_name "${OC4_WEB_MOD_DIR}" NAME)
+		file(WRITE "${CMAKE_BINARY_DIR}/generated/web-mod-name.js" "Module['oc4Mod'] = '${_mod_name}';\n")
+		file(WRITE "${CMAKE_BINARY_DIR}/generated/ready" "ready\n")
+		add_executable(openciv4_mod $<TARGET_OBJECTS:oc4core>)
+		target_link_libraries(openciv4_mod PRIVATE CvGameCoreDLL_linked oc4_core oc4_render oc4_audio oc4_zlib oc4_mods oc4_options)
+		target_link_options(openciv4_mod PRIVATE "--pre-js=${CMAKE_BINARY_DIR}/generated/web-mod-name.js" "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/web-mod.js"
+			$<TARGET_PROPERTY:openciv4,LINK_OPTIONS> "--preload-file=${OC4_WEB_MOD_DIR}@/mods/${_mod_name}" "--preload-file=${CMAKE_BINARY_DIR}/generated/ready@/mods/ready")
+		set_target_properties(openciv4_mod PROPERTIES OUTPUT_NAME openciv4 SUFFIX ".html" RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/mod"
+			LINK_DEPENDS "${OC4_WASM_PAGE};${PROJECT_SOURCE_DIR}/tools/wasm/web-mod.js")
+		add_custom_command(TARGET openciv4_mod POST_BUILD
+			COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files-worker.js" "${PROJECT_SOURCE_DIR}/tools/wasm/isolation.js" "$<TARGET_FILE_DIR:openciv4_mod>")
+	endif()
 elseif(NOT WIN32 AND NOT APPLE)
 	# Linux: MD5 of saves through OpenSSL's libcrypto (BCrypt on Windows, CommonCrypto on macOS)
 	find_package(OpenSSL REQUIRED COMPONENTS Crypto)

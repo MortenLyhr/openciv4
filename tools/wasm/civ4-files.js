@@ -97,6 +97,8 @@ function askForCiv4(message) {
 Module['preRun'] = [].concat(Module['preRun'] || [], () => {
 	if (!Module['arguments'].length)
 		Module['arguments'].push('--civ4', '/civ4', '--python-home', '/python', '--menu');
+	if (Module['oc4Mod'] && !location.search.includes('arg='))
+		Module['arguments'].unshift('--mod', '/mods/' + Module['oc4Mod']);
 	civ4Files.shared = new SharedArrayBuffer(16 + civ4Files.WINDOW);
 	const gigabytes = bytes => (bytes / 1e9).toFixed(2);
 	const intro = 'openciv4 plays with the files of your own Civilization IV: Beyond the Sword. Choose the folder it is installed in ' +
@@ -145,7 +147,8 @@ Module['preRun'] = [].concat(Module['preRun'] || [], () => {
 			FS.syncfs(true, e => {
 				if (e)
 					console.error('saved games:', e);
-				removeRunDependency('civ4');
+				// (one syncfs reads every mount's storage, a mod's settings too: the mod goes on from here)
+				(Module['oc4StorageRead'] ?? (done => done()))(() => removeRunDependency('civ4'));
 			});
 		}
 	};
@@ -154,5 +157,8 @@ Module['preRun'] = [].concat(Module['preRun'] || [], () => {
 
 // The program started again with other arguments is the page loaded again, once the saves are stored.
 Module['startAgain'] = args => FS.syncfs(false, () => {
-	location.search = new URLSearchParams(args.map(a => ['arg', a])).toString();
+	// (a mod packed into a page of its own is played there, the game without it beside)
+	const packed = args.some(a => a.startsWith('/mods/')), here = !!Module['oc4Mod'];
+	const page = packed === here ? location.pathname : packed ? 'mod/openciv4.html' : '../openciv4.html';
+	location.href = new URL(page + '?' + new URLSearchParams(args.map(a => ['arg', a])), location.href);
 });
