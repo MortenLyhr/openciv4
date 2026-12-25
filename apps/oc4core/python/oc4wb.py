@@ -135,6 +135,147 @@ def reset():
 		_fresh(kind)
 	_fresh('edit').dead = True
 	_flyout = None
+	_hexTools()
+
+
+# ---------------------------------------------------------------- the Hex Map mod
+#
+# CvWorldBuilderScreen works out its brush and its river tool by adding to a plot's column and
+# row, which is the square map's arithmetic. On the hex map (GlobalDefines' HEX_MAP) its screen
+# object gets these methods in their place, while the game runs; the game's file is not touched.
+#  - The brush (sizes 1, 2, 3): the plot and those up to 0, 1 or 2 steps from it.
+#  - The river tool: a click picks a plot, a click on one of its six neighbours lays a river on
+#    the side between the two; the plot stays picked, so its sides are laid one after the other;
+#    a click on the picked plot lets it go. (The sides in the save's flags: the game core's
+#    CvPlot::isHexRiverEdge.)
+
+def _hexTools():
+	if _gc.getDefineINT("HEX_MAP") == 0:
+		return
+	wb = _wb()
+	if wb is None or getattr(wb, '_oc4hex', False):
+		return
+	import types
+	cmap = _cpe.CyMap()
+	eng = _cpe.CyEngine()
+	layer = _cpe.AreaBorderLayers.AREA_BORDER_LAYER_WORLD_BUILDER
+	colored = _cpe.PlotLandscapeLayers.PLOT_LANDSCAPE_LAYER_REVEALED_PLOTS
+	card = _cpe.CardinalDirectionTypes
+
+	def disk(self):
+		c = self.m_pCurrentPlot
+		n = max(self.m_iBrushWidth, self.m_iBrushHeight) - 1
+		out, seen = [], set()
+		for y in range(c.getY() - n, c.getY() + n + 1):
+			for x in range(c.getX() - n - 1, c.getX() + n + 2):
+				p = cmap.plot(x, y)
+				if p.isNone() or (p.getX(), p.getY()) in seen:
+					continue
+				if _cpe.plotDistance(c.getX(), c.getY(), p.getX(), p.getY()) <= n:
+					seen.add((p.getX(), p.getY()))
+					out.append(p)
+		return out
+
+	def highlightBrush(self):
+		if self.m_bShowBigBrush:
+			if self.m_pCurrentPlot == 0:
+				return
+			eng.clearAreaBorderPlots(layer)
+			for p in disk(self):
+				eng.fillAreaBorderPlotAlt(p.getX(), p.getY(), layer, "COLOR_GREEN", 1)
+
+	def each(self, do):
+		kept = self.m_pCurrentPlot
+		for p in disk(self):
+			self.m_pCurrentPlot = p
+			do()
+		self.m_pCurrentPlot = kept
+
+	def placeMultipleObjects(self):
+		each(self, self.placeObject)
+
+	def removeMultipleObjects(self):
+		each(self, self.removeObject)
+
+	def setMultipleReveal(self, bReveal):
+		each(self, lambda: self.RevealCurrentPlot(bReveal))
+		self.showMultipleReveal()
+
+	def riverTool(self):
+		if not self.m_bNormalMap or getattr(self, 'm_bUnitEdit', False) or getattr(self, 'm_bCityEdit', False):
+			return False
+		tab = self.m_normalMapTabCtrl.getActiveTab()
+		return (tab == self.m_iTerrainTabID and self.m_iNormalMapCurrentList[tab] == self.m_iRouteListID and
+			self.m_iNormalMapCurrentIndexes[tab] == _gc.getNumRouteInfos())
+
+	def same(a, b):
+		return a.getX() == b.getX() and a.getY() == b.getY()
+
+	def southSide(p, which):
+		"""A river on the plot's south-east or south-west side too (the two share a flag: its
+		flow direction says which of them there are)."""
+		have = set()
+		if p.isNOfRiver():
+			d = p.getRiverWEDirection()
+			have = {card.CARDINALDIRECTION_SOUTH: set(['SE']), card.CARDINALDIRECTION_NORTH: set(['SW'])}.get(d, set(['SE', 'SW']))
+			if len(have) == 2 and which in have:
+				return
+		have.add(which)
+		if len(have) == 2:
+			way = card.CARDINALDIRECTION_EAST
+		elif 'SE' in have:
+			way = card.CARDINALDIRECTION_SOUTH
+		else:
+			way = card.CARDINALDIRECTION_NORTH
+		p.setNOfRiver(True, way)
+
+	def riverBetween(a, b):
+		D = _cpe.DirectionTypes
+		for d in (D.DIRECTION_NORTHEAST, D.DIRECTION_EAST, D.DIRECTION_SOUTHEAST, D.DIRECTION_SOUTHWEST, D.DIRECTION_WEST, D.DIRECTION_NORTHWEST):
+			q = _cpe.plotDirection(a.getX(), a.getY(), d)
+			if q.isNone() or not same(q, b):
+				continue
+			if d == D.DIRECTION_EAST:
+				a.setWOfRiver(True, card.CARDINALDIRECTION_SOUTH)
+			elif d == D.DIRECTION_WEST:
+				b.setWOfRiver(True, card.CARDINALDIRECTION_SOUTH)
+			elif d == D.DIRECTION_SOUTHEAST:
+				southSide(a, 'SE')
+			elif d == D.DIRECTION_SOUTHWEST:
+				southSide(a, 'SW')
+			elif d == D.DIRECTION_NORTHEAST:
+				southSide(b, 'SW')
+			else:
+				southSide(b, 'SE')
+			return True
+		return False
+
+	placeSquare = wb.placeObject
+
+	def placeObject(self):
+		if not riverTool(self):
+			return placeSquare()
+		start = self.m_pRiverStartPlot
+		if start != -1 and same(start, self.m_pCurrentPlot):
+			self.m_pRiverStartPlot = -1
+			eng.clearColoredPlots(colored)
+			return 1
+		if start == -1 or not riverBetween(start, self.m_pCurrentPlot):
+			self.m_pRiverStartPlot = self.m_pCurrentPlot
+		return 1
+
+	def setRiverHighlights(self):
+		eng.clearColoredPlots(colored)
+		c = self.m_pRiverStartPlot
+		eng.addColoredPlotAlt(c.getX(), c.getY(), _cpe.PlotStyles.PLOT_STYLE_RIVER_SOUTH, colored, "COLOR_GREEN", 1)
+		for d in range(_cpe.DirectionTypes.NUM_DIRECTION_TYPES):
+			q = _cpe.plotDirection(c.getX(), c.getY(), _cpe.DirectionTypes(d))
+			if not q.isNone():
+				eng.addColoredPlotAlt(q.getX(), q.getY(), _cpe.PlotStyles.PLOT_STYLE_BOX_FILL, colored, "COLOR_WHITE", .2)
+
+	for f in (highlightBrush, placeMultipleObjects, removeMultipleObjects, setMultipleReveal, placeObject, setRiverHighlights):
+		setattr(wb, f.__name__, types.MethodType(f, wb, wb.__class__))
+	wb._oc4hex = True
 
 
 # ---------------------------------------------------------------- the functions the script calls

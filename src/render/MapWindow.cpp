@@ -921,10 +921,60 @@ namespace oc4::render
 			return mouseX >= 0 && !(padMode == PadMode::Cursor && padPlotX >= 0) && view->cityBarAt(float(mouseX), float(mouseY)).has_value();
 		}
 
+		// Hexagons: where the cursor's ray meets the land as it is drawn (hills and peaks stand up,
+		// water lies at its level), so that the plot picked is the one seen under the cursor: a
+		// peak's top is the peak, not the plot behind it. None on the globe or where the ray misses.
+		std::optional<Vec3> surfaceAt(int x, int y) const
+		{
+			if (globeShape().radius > 0)
+				return std::nullopt;
+			const XMMATRIX inv = XMMatrixInverse(nullptr, viewProjection());
+			const float nx = 2.0f * (float(x) + 0.5f) / overlay->screenWidth() - 1, ny = 1 - 2.0f * (float(y) + 0.5f) / overlay->screenHeight();
+			const auto unproject = [&](float d) {
+				XMFLOAT4 p;
+				XMStoreFloat4(&p, XMVector4Transform(XMVectorSet(nx, ny, d, 1), inv));
+				return Vec3{ p.x / p.w, p.y / p.w, p.z / p.w };
+			};
+			const Vec3 a = unproject(0), b = unproject(1);
+			if (a.z - b.z < 1e-3f)
+				return std::nullopt; // (not looking down)
+			const float s = plot(), water = 0.012f * s, top = 2.5f * s; // (no peak is 2.5 plots high)
+			const auto at = [&](float z) { const float t = (a.z - z) / (a.z - b.z); return Vec3{ a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, z }; };
+			const auto above = [&](const Vec3& p) { return p.z - std::max(view->groundHeight(p.x, p.y), water); };
+			const float z0 = std::min(a.z, top);
+			constexpr int kSteps = 160;
+			Vec3 before = at(z0);
+			if (above(before) <= 0)
+				return before;
+			for (int i = 1; i <= kSteps; ++i)
+			{
+				Vec3 now = at(z0 + (water - z0) * float(i) / kSteps);
+				if (above(now) > 0)
+				{
+					before = now;
+					continue;
+				}
+				for (int k = 0; k < 12; ++k)
+				{
+					const Vec3 mid = at((before.z + now.z) / 2);
+					(above(mid) > 0 ? before : now) = mid;
+				}
+				return now;
+			}
+			return at(water);
+		}
+
 		std::pair<int, int> plotUnder(int x, int y) const
 		{
 			if (view->empty())
 				return { -1, -1 };
+			if (hexMap())
+				if (const auto g = surfaceAt(x, y))
+				{
+					if (const auto p = view->plotAt(*g))
+						return *p;
+					return { -1, -1 };
+				}
 			if (const auto g = groundAt(x, y, camera.target.z))
 				if (const auto p = view->plotAt(*g))
 					return *p;
@@ -2482,6 +2532,147 @@ namespace oc4::render
 			edges(0, m.color, std::min(1.0f, 0.82f * m.alpha + 0.1f), tx(3));
 		}
 
+		// Hexagons: the outline of a plot `inset` plots inside its sides, as lines on the ground: the
+		// sides marked in `sides` (side i faces the neighbour PlotGrid::across(x, y, i)), with the
+		// corner between two of them rounded (radius in plots; a corner of 120 degrees). Each side's
+		// run goes to `emit` as screen points; a run with a point off the screen is left out.
+		template <typename Emit> void hexOutline(int x, int y, const bool sides[6], float inset, float radius, Emit&& emit)
+		{
+			const PlotGrid::Point c = grid().centre(x, y);
+			const float S = plot(), scale = (0.5f - inset) / 0.5f, R = hex::kRadius * scale, side = R;
+			// (the corners, clockwise from the north one, as PlotGrid::corners)
+			const float cx[6] = { 0, 0.5f * scale, 0.5f * scale, 0, -0.5f * scale, -0.5f * scale }, cy[6] = { R, R / 2, -R / 2, -R, -R / 2, R / 2 };
+			const float cut = std::min(radius / 1.7320508f, side * 0.45f), r = cut * 1.7320508f; // (where the round begins, along a side)
+			for (int k = 0; k < 6; ++k)
+			{
+				if (!sides[k])
+					continue;
+				const int n = (k + 1) % 6;
+				const float ax = cx[k], ay = cy[k], bx = cx[n], by = cy[n], ux = (bx - ax) / side, uy = (by - ay) / side;
+				// (where the next side is not marked the outline goes on along the neighbour's side, which
+				// is as far inside its own plot: the two meet 2 / sqrt 3 of the inset past this corner)
+				const float past = inset * 1.1547005f;
+				const float from = sides[(k + 5) % 6] ? cut : -past, to = side + (sides[n] ? -cut : past);
+				std::vector<std::array<float, 2>> run, line;
+				constexpr int kParts = 3;
+				for (int i = 0; i <= kParts; ++i)
+				{
+					const float t = from + (to - from) * float(i) / kParts;
+					run.push_back({ ax + ux * t, ay + uy * t });
+				}
+				if (sides[n] && r > 0)
+				{
+					// (the round: its middle on the line from the corner to the plot's middle, r / sin 60 in;
+					// from this side's end 60 degrees clockwise to the next side's start)
+					const float in = 1 - r / 0.8660254f / R, mx = bx * in, my = by * in;
+					const float a0 = std::atan2(run.back()[1] - my, run.back()[0] - mx);
+					constexpr int kArc = 5;
+					for (int i = 1; i <= kArc; ++i)
+					{
+						const float a = a0 - 1.0471976f * float(i) / kArc;
+						run.push_back({ mx + r * std::cos(a), my + r * std::sin(a) });
+					}
+				}
+				for (const auto& q : run)
+					if (float sx = 0, sy = 0; groundToScreen(c.x + q[0] * S, c.y + q[1] * S, 3, sx, sy))
+						line.push_back({ sx, sy });
+				if (line.size() == run.size())
+					emit(line);
+			}
+		}
+
+		// Hexagons: a bordered plot of a hatched area, in the square map's style (drawHatched, the
+		// original's AreaBorder.dds: the same line, glow, fill and stripes, measured there in texels of
+		// 128 a plot): the bright line along the sides the next plot is not of the set, 2 texels in,
+		// the corners between two such sides rounded; a faint fill; the thin lines at 45 degrees every
+		// 18.5 texels, the same lines running on from plot to plot.
+		void drawHatchedHex(const MapWindow::PlotMarks::Mark& m, const std::set<std::pair<int, int>>& set)
+		{
+			const auto& map = view->map();
+			const PlotGrid g = grid();
+			const PlotGrid::Point c = g.centre(m.x, m.y);
+			const float S = plot();
+			bool open[6];
+			for (int k = 0; k < 6; ++k)
+			{
+				auto [nx, ny] = g.across(m.x, m.y, k);
+				if (map.wrapX)
+					nx = (nx % map.width + map.width) % map.width;
+				open[k] = !set.contains({ nx, ny });
+			}
+			constexpr float kTexel = 1.0f / 128;
+			constexpr float kInset = 2 * kTexel, kRadius = 30 * kTexel, kGlow = 6 * kTexel;
+			const auto project = [&](float dx, float dy, float& sx, float& sy) { return groundToScreen(c.x + dx * S, c.y + dy * S, 3, sx, sy); };
+			float perPlot = 0; // (pixels a plot across, near its middle)
+			if (float ax = 0, ay = 0, ex = 0, ey = 0; project(0, 0, ax, ay) && project(0.1f, 0, ex, ey))
+				perPlot = 10 * std::hypot(ex - ax, ey - ay);
+			const auto tx = [&](float texels) { return std::max(1.0f, texels * kTexel * perPlot); };
+			// the fill
+			{
+				std::array<PlotGrid::Point, 6> corners;
+				g.corners(m.x, m.y, corners);
+				std::vector<std::array<float, 2>> shape;
+				for (const auto& q : corners)
+					if (float sx = 0, sy = 0; groundToScreen(q.x, q.y, 3, sx, sy))
+						shape.push_back({ sx, sy });
+				if (shape.size() == 6)
+					overlay->polygon(shape, m.color, 0.10f * m.alpha);
+			}
+			// the diagonal lines x - y = c (in plots, the same lines over the whole map), each cut to
+			// the hexagon: inside every side (2 texels in where the side shows) and inside the chord
+			// across each rounded corner
+			const Color pale{ m.color.r + (1 - m.color.r) * 0.4f, m.color.g + (1 - m.color.g) * 0.4f, m.color.b + (1 - m.color.b) * 0.4f };
+			struct Half { float nx, ny, most; }; // (n . p <= most)
+			std::vector<Half> halves;
+			for (int k = 0; k < 6; ++k)
+			{
+				// (side k faces north-east, then every 60 degrees clockwise; corner k is 30 degrees before it)
+				const float a = (60.0f - 60.0f * float(k)) * 3.14159265f / 180, b = a + 3.14159265f / 6;
+				halves.push_back({ std::cos(a), std::sin(a), 0.5f - (open[k] ? kInset : 0) });
+				if (open[k] && open[(k + 5) % 6])
+					halves.push_back({ std::cos(b), std::sin(b), hex::kRadius * (1 - 2 * kInset) - kRadius * (1 / 0.8660254f - 1) });
+			}
+			const float step = 18.5f * kTexel, at = (c.x - c.y) / S;
+			for (float line = std::ceil((at - 0.8f) / step) * step; line < at + 0.8f; line += step)
+			{
+				// (the points (t + d, t - d) round the plot's middle, d half the line's offset from it)
+				const float d = (line - at) / 2;
+				float t0 = -1, t1 = 1;
+				for (const Half& h : halves)
+				{
+					const float along = h.nx + h.ny, base = h.nx * d - h.ny * d;
+					if (std::fabs(along) < 1e-5f)
+					{
+						if (base > h.most)
+							t1 = t0 - 1;
+					}
+					else if (along > 0)
+						t1 = std::min(t1, (h.most - base) / along);
+					else
+						t0 = std::max(t0, (h.most - base) / along);
+				}
+				if (t1 - t0 < 0.02f)
+					continue;
+				constexpr int kParts = 6;
+				std::vector<std::array<float, 2>> stripe;
+				for (int i = 0; i <= kParts; ++i)
+				{
+					const float t = t0 + (t1 - t0) * float(i) / kParts;
+					if (float sx = 0, sy = 0; project(t + d, t - d, sx, sy))
+						stripe.push_back({ sx, sy });
+				}
+				if (stripe.size() == kParts + 1)
+					overlay->polyline(stripe, pale, 0.28f * m.alpha, tx(2));
+			}
+			// the sides: the glow inside, a dark line under, the bright line
+			const auto ring = [&](float inset, float radius, Color color, float alpha, float width) {
+				hexOutline(m.x, m.y, open, inset, radius, [&](const std::vector<std::array<float, 2>>& line) { overlay->polyline(line, color, alpha, width); });
+			};
+			ring(kInset + kGlow, kRadius - kGlow, m.color, 0.20f * m.alpha, tx(12));
+			ring(kInset, kRadius, { 0, 0, 0 }, 0.35f * m.alpha, tx(3) + 2);
+			ring(kInset, kRadius, m.color, std::min(1.0f, 0.82f * m.alpha + 0.1f), tx(3));
+		}
+
 		// A coloured plot of the original's PlotStyles TARGET (22) or DOT_TARGET (23): its picture in
 		// plottexture.dds (a 128-texel cell of the plot), laid on the ground in the plot's colour:
 		// four rounded corners 4 texels wide, 8 in from the plot's edges, reaching 30 texels along
@@ -2502,6 +2693,36 @@ namespace oc4::render
 			const float width = std::max(1.0f, 4 * kTexel * perPlot);
 			const float alpha = std::min(1.0f, m.alpha);
 			constexpr float pi = 3.14159265f;
+			if (hexMap())
+			{
+				// (hexagons: a bracket round each of the six corners, as far in from the sides and as
+				// wide; each reaches a third of a side along it)
+				const float reach = hex::kEdge * (0.5f - kEdge) / 0.5f / 3, S2 = plot();
+				const PlotGrid::Point c = grid().centre(m.x, m.y);
+				const float scale = (0.5f - kEdge) / 0.5f, R = hex::kRadius * scale, cut = kRound / 1.7320508f;
+				const float cx6[6] = { 0, 0.5f * scale, 0.5f * scale, 0, -0.5f * scale, -0.5f * scale }, cy6[6] = { R, R / 2, -R / 2, -R, -R / 2, R / 2 };
+				for (int k = 0; k < 6; ++k)
+				{
+					const int before = (k + 5) % 6, after = (k + 1) % 6;
+					const auto towards = [&](int other, float t) {
+						const float dx = cx6[other] - cx6[k], dy = cy6[other] - cy6[k], len = std::hypot(dx, dy);
+						return std::array<float, 2>{ cx6[k] + dx / len * t, cy6[k] + dy / len * t };
+					};
+					std::vector<std::array<float, 2>> path{ towards(before, reach), towards(before, cut) };
+					const float in = 1 - kRound / 0.8660254f / R, mx = cx6[k] * in, my = cy6[k] * in;
+					const float a0 = std::atan2(path.back()[1] - my, path.back()[0] - mx);
+					for (int i = 1; i <= 4; ++i)
+						path.push_back({ mx + kRound * std::cos(a0 - 1.0471976f * float(i) / 4), my + kRound * std::sin(a0 - 1.0471976f * float(i) / 4) });
+					path.push_back(towards(after, reach));
+					std::vector<std::array<float, 2>> line;
+					for (const auto& q : path)
+						if (float sx = 0, sy = 0; groundToScreen(c.x + q[0] * S2, c.y + q[1] * S2, 3, sx, sy))
+							line.push_back({ sx, sy });
+					if (line.size() == path.size())
+						overlay->polyline(line, m.color, alpha, width);
+				}
+			}
+			else
 			// a corner: along one edge, round, along the other (u, v from the corner, mirrored)
 			for (const auto& [su, sv] : { std::pair{ 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } })
 			{
@@ -2591,8 +2812,8 @@ namespace oc4::render
 					continue;
 				if (m.border && hexMap())
 				{
-					// (hexagons: the sides whose plot beyond is not of the set; a hatched area's plots
-					// with a faint fill, without the squares' stripes)
+					// (hexagons: the sides whose plot beyond is not of the set; a hatched area's plots as
+					// the squares', drawHatchedHex)
 					const auto& set = sets[key(m)];
 					const PlotGrid g = grid();
 					std::array<PlotGrid::Point, 6> corners;
@@ -2605,10 +2826,8 @@ namespace oc4::render
 						continue;
 					if (m.hatched)
 					{
-						std::vector<std::array<float, 2>> shape;
-						for (int k = 0; k < count; ++k)
-							shape.push_back({ sx[k], sy[k] });
-						overlay->polygon(shape, m.color, 0.14f * m.alpha);
+						drawHatchedHex(m, set);
+						continue;
 					}
 					for (int k = 0; k < count; ++k)
 					{
@@ -3284,6 +3503,28 @@ namespace oc4::render
 		// The map in the box (keeping its shape, at the box's bottom right), with the ground the
 		// camera sees outlined.
 		std::vector<uint8_t> hexPixels; // (the minimap's plots on the hex map, two pixels a plot)
+		std::vector<uint8_t> screenHexPixels; // (a screen's minimap likewise)
+		std::pair<uint64_t, uint64_t> screenHexFor{ ~0ull, ~0ull };
+		// A picture of one pixel a plot as the plots stand on the hex map: two pixels a plot, the odd
+		// rows a pixel east (on a map that goes round, the last pixel of an odd row is the first).
+		// The picture's first row is the map's top one.
+		size_t hexWide(size_t W) const { return view->map().wrapX ? 2 * W : 2 * W + 1; }
+		std::vector<uint8_t> hexRows(const std::vector<uint8_t>& pixels, size_t W, size_t H) const
+		{
+			const size_t wide = hexWide(W);
+			std::vector<uint8_t> out(wide * H * 4, 0);
+			for (size_t row = 0; row < H && pixels.size() >= W * H * 4; ++row)
+				for (size_t x = 0; x < W; ++x)
+					for (size_t half = 0; half < 2; ++half)
+					{
+						const size_t column = (2 * x + ((H - 1 - row) & 1) + half) % wide;
+						std::copy_n(&pixels[(row * W + x) * 4], 4, &out[(row * wide + column) * 4]);
+					}
+			return out;
+		}
+		// The part of the hex world's height above the top row's band (and below the bottom row's):
+		// a row's band is 0.866 of a plot high round the plots' middles, the plots' points reach past it.
+		float hexRowEdge() const { return (hex::kRadius - hex::kRowPitch / 2) * plot() / std::max(grid().worldH(), 1.0f); }
 		uint64_t hexPixelsFor = ~0ull;
 		void drawMinimap(float bx0, float by0, float bx1, float by1, bool background)
 		{
@@ -3310,20 +3551,15 @@ namespace oc4::render
 			{
 				// (hexagons: two pixels a plot, the odd rows a pixel east, as the plots stand; on a
 				// map that goes round the last pixel of an odd row is the first)
-				const size_t W = size_t(map.width), H = size_t(map.height), wide = map.wrapX ? 2 * W : 2 * W + 1;
+				const size_t W = size_t(map.width), H = size_t(map.height), wide = hexWide(W);
 				if (hexPixelsFor != version || hexPixels.size() != wide * H * 4)
 				{
 					hexPixelsFor = version;
-					hexPixels.assign(wide * H * 4, 0);
-					for (size_t row = 0; row < H && pixels.size() >= W * H * 4; ++row)
-						for (size_t x = 0; x < W; ++x)
-							for (size_t half = 0; half < 2; ++half)
-							{
-								const size_t column = (2 * x + ((H - 1 - row) & 1) + half) % wide;
-								std::copy_n(&pixels[(row * W + x) * 4], 4, &hexPixels[(row * wide + column) * 4]);
-							}
+					hexPixels = hexRows(pixels, W, H);
 				}
-				overlay->image(hexPixels, uint32_t(wide), uint32_t(H), version, x0, y0, x1, y1);
+				// (the rows are 0.866 of a plot apart, the first and the last plot's points stand out past them)
+				const float edge = hexRowEdge() * (y1 - y0);
+				overlay->image(hexPixels, uint32_t(wide), uint32_t(H), version, x0, y0 + edge, x1, y1 - edge);
 			}
 			else
 				overlay->image(pixels, uint32_t(map.width), uint32_t(map.height), version, x0, y0, x1, y1);
@@ -3396,16 +3632,29 @@ namespace oc4::render
 			overlay->rect(x0, y0, x1, y1, { 0, 0, 0 }, 1);
 			if (const auto& ground = minimapGround[s.wholeMap].target.color; ground && s.terrain && W == map.width && H == map.height)
 				overlay->bitmap(ground.get(), x0, y0, x1, y1, 1);
-			overlay->image(1, screenPixels, uint32_t(W), uint32_t(H), (s.version << 24) ^ mapVersion, x0, y0, x1, y1);
+			// (hexagons: the plots as they stand, the odd rows half a plot east; the same map's only)
+			const bool hexed = hexMap() && W == map.width && H == map.height;
+			const float edge = hexed ? hexRowEdge() * (y1 - y0) : 0;
+			if (hexed)
+			{
+				if (screenHexFor != screenPixelsFor || screenHexPixels.empty())
+				{
+					screenHexFor = screenPixelsFor;
+					screenHexPixels = hexRows(screenPixels, size_t(W), size_t(H));
+				}
+				overlay->image(1, screenHexPixels, uint32_t(hexWide(size_t(W))), uint32_t(H), (s.version << 24) ^ mapVersion, x0, y0 + edge, x1, y1 - edge);
+			}
+			else
+				overlay->image(1, screenPixels, uint32_t(W), uint32_t(H), (s.version << 24) ^ mapVersion, x0, y0, x1, y1);
 			// (the flashing plots: each its own square, from nothing to its whole colour and back in
 			// 0.393 s, whole for a moment at the top: measured on a film of the military advisor in
 			// Wine, 60 pictures a second, within 5 of 100)
-			const float pw = (x1 - x0) / float(W), ph = (y1 - y0) / float(H);
+			const float pw = (x1 - x0) / (float(W) + (hexed && !map.wrapX ? 0.5f : 0.0f)), ph = (y1 - y0 - 2 * edge) / float(H);
 			const float at = std::fmod(float(std::fmod(clock, 1000.0 * 0.393)) / 0.393f, 1.0f);
 			const float on = std::min(1.0f, 1.13f * (1 - std::abs(2 * at - 1)));
 			for (const auto& f : s.flashes)
 			{
-				const float fx = x0 + float(f.x) * pw, fy = y1 - float(f.y + 1) * ph;
+				const float fx = x0 + (float(f.x) + (hexed && (f.y & 1) ? 0.5f : 0.0f)) * pw, fy = y1 - edge - float(f.y + 1) * ph;
 				const Color c{ float(f.color & 255) / 255, float((f.color >> 8) & 255) / 255, float((f.color >> 16) & 255) / 255 };
 				overlay->rect(std::round(fx), std::round(fy), std::max(std::round(fx) + 1, std::round(fx + pw)), std::max(std::round(fy) + 1, std::round(fy + ph)), c, on);
 			}
@@ -3684,6 +3933,17 @@ namespace oc4::render
 		m->updateTitle();
 	}
 	std::pair<int, int> MapWindow::hoveredPlot() const { return m->hoveredPlot(); }
+	std::optional<std::pair<int, int>> MapWindow::plotPixel(int x, int y) const
+	{
+		float sx = 0, sy = 0;
+		// (water at its level, not the sea bed)
+		const float wx = m->centreX(x, y), wy = m->centreY(x, y);
+		if (m->view->empty() || !m->groundToScreen(wx, wy, std::max(0.0f, 0.012f * m->plot() - m->view->groundHeight(wx, wy)), sx, sy))
+			return std::nullopt;
+		if (sx < 0 || sy < 0 || sx >= m->overlay->screenWidth() || sy >= m->overlay->screenHeight())
+			return std::nullopt;
+		return std::pair{ int(std::floor(sx)), int(std::floor(sy)) };
+	}
 	void MapWindow::setPlotHelp(std::function<std::string(int x, int y, bool cityBar)> help) { m->plotHelp = std::move(help); }
 	void MapWindow::setPlaying(bool playing)
 	{

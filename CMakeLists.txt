@@ -617,6 +617,12 @@ target_include_directories(pad_map_test PRIVATE src)
 add_test(NAME pad_map COMMAND pad_map_test)
 set_target_properties(pad_map_test PROPERTIES FOLDER "tests")
 
+add_executable(hex_points_test tests/hex_points_test.cpp)
+target_include_directories(hex_points_test PRIVATE src apps/oc4core)
+target_link_libraries(hex_points_test PRIVATE oc4_options)
+add_test(NAME hex_points COMMAND hex_points_test)
+set_target_properties(hex_points_test PROPERTIES FOLDER "tests")
+
 add_executable(globe_bend_test tests/globe_bend_test.cpp)
 target_include_directories(globe_bend_test PRIVATE src)
 target_link_libraries(globe_bend_test PRIVATE oc4_options)
