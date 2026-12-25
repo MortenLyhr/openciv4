@@ -481,6 +481,8 @@ class CyGInterfaceScreen(object):
 			_changed()
 
 	def showScreen(self, bState=0, bPassInput=False):
+		if not bPassInput and not self._s.main and not self._s.shown and oc4host.watch_moving():
+			return # (openciv4: a page of the game's own, as the greatest civilizations', while the AI plays for the player: nobody is asked)
 		self._s.passInput = bool(bPassInput)
 		if not self._s.shown:
 			_closeOthers(self._s)
@@ -3248,7 +3250,7 @@ class CyInterface(object):
 	def shouldDisplayEndTurn(self): return oc4host.ui_end_turn_message()
 	# (the original hides the button while the other civilizations move)
 	def shouldDisplayEndTurnButton(self): return oc4host.ui_turn_active()
-	def shouldDisplayWaitingOthers(self): return not oc4host.ui_turn_active()
+	def shouldDisplayWaitingOthers(self): return not oc4host.ui_turn_active() and not oc4host.watch_state()[0] # (watching the AI: nobody waits)
 	def shouldDisplayWaitingYou(self): return netWaitsForMe[0]
 	def shouldDisplayReturn(self): return False
 	def shouldDisplayFlag(self): return oc4host.ui_display_flag() and not self.isFocused()
