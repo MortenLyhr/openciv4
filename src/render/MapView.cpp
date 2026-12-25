@@ -2702,7 +2702,9 @@ float4 PSWater(WaterOut i) : SV_Target
 		{
 			// (the plots' shapes bent: hexWarp)
 			const auto [px, py] = hexWarp(wx / S(), wy / S());
-			// (the rivers' beds: a narrow one cut into the ground, and through hills and peaks a valley no wider)
+			// (the rivers' beds: a narrow one cut into the ground, and through hills and peaks a flat
+			// valley as wide as the river with its banks (the ribbon, 0.3 plot to each side: buildHexRivers),
+			// so that the slope starts at the bank, as the squares' height tiles have it)
 			float bed = 0, valley = 0;
 			{
 				const auto [ox, oy] = grid().plotAt(px * S(), py * S());
@@ -2725,7 +2727,7 @@ float4 PSWater(WaterOut i) : SV_Target
 							const float t = std::clamp(((px - a.x) * vx + (py - a.y) * vy) / (vx * vx + vy * vy), 0.0f, 1.0f);
 							const float away = std::hypot(px - a.x - vx * t, py - a.y - vy * t);
 							bed = std::max(bed, 1 - smoother(away / 0.2f));
-							valley = std::max(valley, 1 - smoother(std::clamp((away - 0.05f) / 0.15f, 0.0f, 1.0f)));
+							valley = std::max(valley, 1 - smoother(std::clamp((away - 0.24f) / 0.2f, 0.0f, 1.0f)));
 						}
 				}
 			}
@@ -2778,13 +2780,13 @@ float4 PSWater(WaterOut i) : SV_Target
 				// (a knoll a plot, rounded, with bumps of its own)
 				const float shape = massif(false, 0.8f, 0.6f, 0.7f, 96);
 				const float rough = 0.6f * groundNoise(px, py, 2, 91) + 0.4f * groundNoise(px, py, 5, 95);
-				h += std::floor(230 * map.hillScale) * hill * (0.6f + 0.6f * smoother(shape)) * (0.75f + 0.5f * rough) * (1 - 0.85f * valley);
+				h += std::floor(230 * map.hillScale) * hill * (0.6f + 0.6f * smoother(shape)) * (0.75f + 0.5f * rough) * (1 - valley);
 			}
 			if (peak > 0)
 			{
 				const float shape = massif(true, 0.62f, 0.42f, 0.62f, 94);
 				const float rough = 0.6f * groundNoise(px, py, 3, 92) + 0.4f * groundNoise(px, py, 7, 93);
-				h += std::floor(230 * map.peakScale) * std::pow(peak, 0.75f) * (0.12f + 0.88f * shape * (0.4f + 0.6f * shape)) * (0.75f + 0.5f * rough) * (1 - 0.85f * valley);
+				h += std::floor(230 * map.peakScale) * std::pow(peak, 0.75f) * (0.12f + 0.88f * shape * (0.4f + 0.6f * shape)) * (0.75f + 0.5f * rough) * (1 - valley);
 			}
 			return h - bed * 0.045f * S();
 		}
@@ -4701,6 +4703,9 @@ float4 PSWater(WaterOut i) : SV_Target
 					begin = end;
 				if (sink)
 					stretches.push_back({ end, length + 0.25f, &sources[(chain.salt >> 8) % sources.size()], -90, 90 });
+				// (ground this much over the river's own is a slope, not its bed: the banks' sand
+				// is not laid up it, where its texture would be drawn out into bands)
+				const float slopeFrom = 0.02f * S(), slopeTo = 0.07f * S();
 				static constexpr float kAcross[] = { -1, -0.6f, -0.36f, -0.18f, 0, 0.18f, 0.36f, 0.6f, 1 };
 				constexpr int kWide = int(std::size(kAcross));
 				for (const Stretch& st : stretches)
@@ -4723,6 +4728,7 @@ float4 PSWater(WaterOut i) : SV_Target
 							alpha = std::min(alpha, 1 - smoother(std::clamp((s - (length - 0.2f)) / 0.2f, 0.0f, 1.0f)));
 						// (a river that flows into another: its banks fade out along its last curve,
 						// its water runs on into the other's)
+						const float level = hexTerrainHeight(p[0] * S(), p[1] * S());
 						const float banks = fadeFrom < 0 ? alpha : std::min(alpha, 1 - smoother(std::clamp((s - fadeFrom) / std::max(length - fadeFrom, 1e-3f), 0.0f, 1.0f)));
 						constexpr float kMeanderKept = 0.3f;
 						float meander = 0;
@@ -4746,7 +4752,8 @@ float4 PSWater(WaterOut i) : SV_Target
 							// another river's water: where two meet they are one shape)
 							float shown = alpha;
 							if (std::abs(kAcross[j]) > 0.18f)
-								shown = banks * smoother(std::clamp((otherWater(p[0] + dy * t, p[1] - dx * t, int(index)) - 0.05f) / 0.06f, 0.0f, 1.0f));
+								shown = banks * smoother(std::clamp((otherWater(p[0] + dy * t, p[1] - dx * t, int(index)) - 0.05f) / 0.06f, 0.0f, 1.0f)) *
+									(1 - smoother(std::clamp((hexTerrainHeight(v.position.x, v.position.y) - level - slopeFrom) / (slopeTo - slopeFrom), 0.0f, 1.0f)));
 							v.color = 0x00FFFFFFu | uint32_t(std::lround(shown * 255)) << 24;
 							ribbon.vertices.push_back(v);
 						}
