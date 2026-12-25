@@ -6652,7 +6652,8 @@ float4 PSWater(WaterOut i) : SV_Target
 		else
 			m->drawYieldSymbols(frustum, options, false);
 		m->drawBursts(frustum);
-		m->drawIceCaps();
+		if (!hide.hideTerrain)
+			m->drawIceCaps();
 		m->drawClouds();
 		// (the particles of what is no longer drawn: gone)
 		std::erase_if(m->effects, [&](const auto& e) { return e.second.drawn != m->effectFrame; });
