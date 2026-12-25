@@ -20,6 +20,7 @@
 // Without a pointer B only pressed lets the selection go; held, it is the right button (the units go
 // there when it is let go).
 
+#include "render/KeyMap.h"
 #include "render/Input.h"
 #include "render/KeyNav.h"
 
@@ -168,14 +169,21 @@ namespace oc4::render
 	}
 
 	// The way a stick is pushed as the numpad's digit that way (8 up, 6 right, 2 down, 4 left, the
-	// corners between); 0 until it is pushed well out.
+	// corners between); 0 until it is pushed well out. On the hex map (KeyMap.h's hexKeys) six ways,
+	// the plot's neighbours: 6 right, 3 down right, 1 down left, 4 left, 7 up left, 9 up right.
 	inline int padEightWay(int rawX, int rawY, float threshold = 0.6f)
 	{
 		const float x = float(rawX) / 32767, y = float(rawY) / 32767;
 		if (x * x + y * y < threshold * threshold)
 			return 0;
-		constexpr int kDigits[8] = { 6, 3, 2, 1, 4, 7, 8, 9 }; // (clockwise from the right; y is down)
 		constexpr float kPi = 3.14159265f;
+		if (hexKeys())
+		{
+			constexpr int kSix[6] = { 6, 3, 1, 4, 7, 9 }; // (clockwise from the right; y is down)
+			const int sector = int(std::floor((std::atan2(y, x) + kPi / 6) / (kPi / 3)));
+			return kSix[(sector % 6 + 6) % 6];
+		}
+		constexpr int kDigits[8] = { 6, 3, 2, 1, 4, 7, 8, 9 }; // (clockwise from the right; y is down)
 		const int sector = int(std::floor((std::atan2(y, x) + kPi / 8) / (kPi / 4)));
 		return kDigits[(sector % 8 + 8) % 8];
 	}
@@ -186,6 +194,25 @@ namespace oc4::render
 		if (digit < 1 || digit > 9)
 			return { 0, 0 };
 		return { (digit - 1) % 3 - 1, (digit - 1) / 3 - 1 };
+	}
+
+	// The same from a plot in row `row`: on the hex map the step east depends on the row (odd rows
+	// stand half a plot east), and 8 and 2 are no steps.
+	inline std::pair<int, int> padDigitStep(int digit, int row)
+	{
+		if (!hexKeys())
+			return padDigitStep(digit);
+		const int odd = row & 1;
+		switch (digit)
+		{
+		case 4: return { -1, 0 };
+		case 6: return { 1, 0 };
+		case 9: return { odd, 1 };
+		case 7: return { odd - 1, 1 };
+		case 3: return { odd, -1 };
+		case 1: return { odd - 1, -1 };
+		default: return { 0, 0 };
+		}
 	}
 
 	// A stick flicked: a step when it is first pushed out (not when it only swings round to another

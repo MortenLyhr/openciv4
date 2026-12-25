@@ -1327,7 +1327,19 @@ namespace
 					if (ui.isCitySelection())
 						return;
 					const int d = int(k.key - render::key::Numpad0) - 1;
-					if (CvPlot* to = plotXY(unit->getX(), unit->getY(), d % 3 - 1, d / 3 - 1))
+					CvPlot* to = nullptr;
+					if (isHexMap())
+					{
+						// (the Hex Map mod: 4 and 6 west and east, 7 and 9 north-west and north-east,
+						// 1 and 3 south-west and south-east; a hex has no neighbour north or south)
+						static constexpr DirectionTypes kWay[9] = { DIRECTION_SOUTHWEST, NO_DIRECTION, DIRECTION_SOUTHEAST, DIRECTION_WEST,
+							NO_DIRECTION, DIRECTION_EAST, DIRECTION_NORTHWEST, NO_DIRECTION, DIRECTION_NORTHEAST };
+						if (kWay[d] != NO_DIRECTION)
+							to = plotDirection(unit->getX(), unit->getY(), kWay[d]);
+					}
+					else
+						to = plotXY(unit->getX(), unit->getY(), d % 3 - 1, d / 3 - 1);
+					if (to)
 					{
 						ui.unitSound(unit, true);
 						game.selectionListMove(to, false, false, false);
@@ -4183,6 +4195,10 @@ int wmain(int argc, wchar_t** argv)
 		stage("LoadPlayerOptions", [&] { return loader.LoadPlayerOptions(); });
 		stage("LoadGraphicOptions", [&] { return loader.LoadGraphicOptions(); });
 		stage("SetGlobalDefines", [&] { return loader.SetGlobalDefines(); });
+		// The Hex Map mod's switch (CvHexMap.h): the host's own copy of the flag, as the game core
+		// set its own when it read the defines. A missing define reads 0.
+		setHexMap(GC.getDefineINT("HEX_MAP") != 0);
+		render::setHexKeys(isHexMap());
 		stage("SetGlobalTypes", [&] { return loader.SetGlobalTypes(); });
 		stage("LoadBasicInfos", [&] { return loader.LoadBasicInfos(); });
 		stage("LoadGlobalText", [&] { return loader.LoadGlobalText(); });
