@@ -657,6 +657,34 @@ namespace oc4::host
 		// The WorldBuilder: its mode, the mouse over the map (oc4wb, CyInterface)
 		host.def("ui_set_world_builder", [&ui](bool on) { ui.setWorldBuilder(on); });
 		host.def("ui_world_builder", [&ui] { return ui.worldBuilder(); });
+		// Advanced Start: whether its buying screen is up, and what can be bought: the game core's own lists for it
+		// (CvGameTextMgr's get...DataForAS), as [tab][list][(id, help, button)] with the numbers
+		// CvWorldBuilderScreen.refreshAdvancedStartTabCtrl gives the tabs and lists.
+		host.def("ui_in_advanced_start", [&ui] { return ui.isInAdvancedStart(); });
+		host.def("ui_advanced_start_lists", [] {
+			CvGameTextMgr& texts = CvGameTextMgr::GetInstance();
+			std::vector<CvWBData> cities, buildings, automate, units, improvements, routes, visibility, techs;
+			if (GC.getGame().getActivePlayer() != NO_PLAYER)
+			{
+				texts.getCityDataForAS(cities, buildings, automate);
+				texts.getUnitDataForAS(units);
+				texts.getImprovementDataForAS(improvements, routes);
+				texts.getVisibilityDataForAS(visibility);
+				texts.getTechDataForAS(techs);
+			}
+			const auto list = [](const std::vector<CvWBData>& items) {
+				py::list out;
+				for (const CvWBData& d : items)
+				{
+					const wchar_t* help = d.m_strHelp.GetCString();
+					out.append(py::make_tuple(d.m_iId, py::reinterpret_steal<py::object>(PyUnicode_FromWideChar(help, Py_ssize_t(std::wcslen(help)))),
+						std::string(d.m_strButton.GetCString())));
+				}
+				return out;
+			};
+			return py::make_tuple(py::make_tuple(list(cities), list(automate), list(buildings)), py::make_tuple(list(units)),
+				py::make_tuple(list(routes), list(improvements)), py::make_tuple(list(visibility)), py::make_tuple(list(techs)));
+		});
 		host.def("ui_mouse_plot", [&ui] {
 			if (ui.mouseX < 0)
 				return py::make_tuple(ui.mouseX, ui.mouseY);
@@ -783,6 +811,7 @@ namespace oc4::host
 			const auto at = utility.assets().locate(file);
 			return media::available() && at && !at->file.empty();
 		});
+		host.def("cheat_level", [&utility] { return utility.getChtLvl(); });
 		// the scripts' messages (CyInterface.addMessage; addImmediateMessage: the active player's,
 		// only shown)
 		host.def("ui_add_combat_message", [&ui](int player, py::object text) {
@@ -1462,6 +1491,10 @@ if _walls:
 				// (a frame late now and then keeps the beat; a long stall starts it again)
 				m_nextMainUpdate = now - m_nextMainUpdate < kMainUpdate ? m_nextMainUpdate + kMainUpdate : now + kMainUpdate;
 				entry.attr("forceScreenUpdate")(py::make_tuple(m_mainId));
+				// (Advanced Start's screen as often, "every 250 MS" says CvWorldBuilderScreen.updateScreen: it shows
+				// the points left and makes its lists again after a purchase, Advanced_Start_DIRTY_BIT)
+				if (ui.isInAdvancedStart() && ui.worldBuilder())
+					entry.attr("forceScreenUpdate")(py::make_tuple(py::module_::import("CvScreenEnums").attr("WORLDBUILDER_SCREEN")));
 			}
 			// The turn log, as the game core asks for it.
 			switch (ui.turnLogRequest.exchange(Interface::TurnLog::None))

@@ -57,6 +57,7 @@ def run(*args, **kwargs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jobs", type=int, default=min(os.cpu_count() or 2, 8))
+    parser.add_argument("--sources-only", action="store_true", help="fetch the sources, build no Python (the WebAssembly build)")
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("--jobs must be positive")
@@ -73,6 +74,8 @@ def main():
     installed_mp3 = EXTERNAL / "dr_libs/dr_mp3.h"
     if not installed_mp3.exists() or installed_mp3.read_bytes() != mp3.read_bytes():
         installed_mp3.write_bytes(mp3.read_bytes())
+    if args.sources_only:
+        return
     prefix = EXTERNAL / "python27"
     marker = prefix / ".oc4-complete"
     build_config = "Python-2.7.18 shared ucs4 gnu17 v1\n"

@@ -1,6 +1,11 @@
 #include "CrashHandler.h"
 
-#ifndef _WIN32
+#ifdef __EMSCRIPTEN__
+
+// (a trap in WebAssembly ends up in the JavaScript runtime, which prints its own stack trace)
+void oc4::host::installCrashHandler() {}
+
+#elif !defined(_WIN32)
 
 #include <csignal>
 #include <cstdio>
