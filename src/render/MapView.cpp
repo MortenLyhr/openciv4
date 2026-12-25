@@ -15,6 +15,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <cstring>
 #include <deque>
@@ -22,6 +23,8 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <numbers>
 #include <queue>
 #include <stdexcept>
@@ -2103,6 +2106,58 @@ float4 PSWater(WaterOut i) : SV_Target
 		// part(0) to part(count - 1), shared out between the processor's cores: each may write only what is its own.
 		static void sharedOut(size_t count, const std::function<void(size_t)>& part)
 		{
+#ifdef __EMSCRIPTEN__
+			// In a browser a new thread may start only once the page's own thread is free, and that is the one waiting here.
+			// So a few helpers are kept for good, and only parts that somebody has begun are waited for.
+			struct Work
+			{
+				std::function<void(size_t)> part; // (called only for a number below `count`: the caller is still here then)
+				size_t count = 0;
+				std::atomic<size_t> next = 0, done = 0;
+				void run()
+				{
+					for (size_t i; (i = next++) < count; ++done)
+						part(i);
+				}
+			};
+			struct Helpers
+			{
+				std::mutex mutex;
+				std::condition_variable wake;
+				std::shared_ptr<Work> work;
+				size_t number = 0; // of the work given out
+				Helpers()
+				{
+					for (size_t n = std::min(std::max(std::thread::hardware_concurrency(), 1u), 5u); n > 1; --n)
+						std::thread([this] {
+							for (size_t seen = 0;;)
+							{
+								std::shared_ptr<Work> mine;
+								{
+									std::unique_lock lock(mutex);
+									wake.wait(lock, [&] { return number != seen; });
+									seen = number;
+									mine = work;
+								}
+								mine->run();
+							}
+						}).detach();
+				}
+			};
+			static Helpers& helpers = *new Helpers; // (never taken down: its threads go with the page)
+			const auto work = std::make_shared<Work>();
+			work->part = part;
+			work->count = count;
+			{
+				std::lock_guard lock(helpers.mutex);
+				helpers.work = work;
+				++helpers.number;
+			}
+			helpers.wake.notify_all();
+			work->run();
+			while (work->done < count)
+				std::this_thread::yield();
+#else
 			std::atomic<size_t> next = 0;
 			const auto work = [&] {
 				for (size_t i; (i = next++) < count;)
@@ -2112,6 +2167,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			for (size_t n = std::min<size_t>({ std::max(std::thread::hardware_concurrency(), 1u), 8, count }); n > 1; --n)
 				others.emplace_back(work);
 			work();
+#endif
 		}
 
 		void buildTerrain()
