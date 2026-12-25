@@ -1,7 +1,7 @@
 const $ = id => document.getElementById(id);
 const said = $('said'), list = $('games'), make = $('make'), form = make.querySelector('form'), sitting = $('sit'), sit = sitting.querySelector('form');
 const only = new URLSearchParams(location.search).get('game');
-let mods = [], shown = '';
+let mods = [], shown = '', me = null;
 
 async function ask(path, body) {
 	const answer = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -38,7 +38,7 @@ function take(game, number, before) {
 	const f = sit.elements, civs = modOf(game)?.lists.civs ?? [];
 	sit.querySelector('h2').textContent = game.settings.Name;
 	sit.querySelector('p').textContent = '';
-	f.Name.value = before?.name || localStorage.getItem('oc4Name') || '';
+	f.Name.value = before?.name || me.name;
 	f.Password.value = '';
 	f.Password.parentElement.hidden = !game.locked;
 	f.Leader.parentElement.hidden = game.started;
@@ -55,7 +55,7 @@ function take(game, number, before) {
 		trying(async () => {
 			const [Civ = '', Leader = ''] = f.Leader.value.split('/');
 			await ask(`api/games/${game.id}/sit`, { Seat: number, Name: f.Name.value, Password: f.Password.value, Civ, Leader });
-			localStorage.setItem('oc4Name', f.Name.value);
+			me.name = f.Name.value;
 			sitting.close();
 			await show();
 		}, sit.querySelector('p'))(event);
@@ -63,7 +63,8 @@ function take(game, number, before) {
 	sitting.showModal();
 }
 
-function card(game, host) {
+function card(game) {
+	const host = game.runs;
 	const box = element('section', '', 'game'), mod = modOf(game), s = game.settings, l = mod?.lists, live = game.status?.seats ?? [];
 	const mine = game.seats.findIndex(p => p.mine), free = game.seats.filter(p => !p.taken).length;
 	box.append(element('h2', (game.locked ? '🔒 ' : '') + s.Name));
@@ -73,10 +74,10 @@ function card(game, host) {
 	game.seats.forEach((seat, i) => {
 		const row = element('div', '', 'seat' + (seat.mine ? ' mine' : '')), nav = document.createElement('nav'), now = live[i];
 		const here = game.running && now?.state === 'here';
-		row.append(element(seat.taken ? 'b' : 'span', seat.taken ? seat.name + (seat.mine ? ' (you)' : '') : 'Free seat'),
+		row.append(element(seat.taken ? 'b' : 'span', seat.taken ? (seat.name || 'A player') + (seat.mine ? ' (you)' : '') : 'Free seat'),
 			element('span', now ? `${now.leader}, ${now.civ}` : leaderOf(mod, seat)),
 			element('span', here ? 'here' : !seat.taken ? (game.started ? 'computer plays' : '') : game.started ? (game.running && now?.state === 'ai' ? 'computer plays' : 'away') : 'ready'), nav);
-		if (!seat.taken && (mine < 0 || !game.started))
+		if (me && !seat.taken && (mine < 0 || !game.started))
 			nav.append(button(mine < 0 ? 'Take' : 'Move here', () => take(game, i, mine < 0 ? null : game.seats[mine]), 'small'));
 		if (seat.mine && !game.started)
 			nav.append(button('Change', () => take(game, i, seat), 'small'));
@@ -108,14 +109,15 @@ async function show() {
 	if (now === shown)
 		return; // (nothing new: a button about to be pressed stays where it is)
 	shown = now;
-	list.replaceChildren(...all.games.filter(g => !only || g.id === only).map(g => card(g, all.host)));
-	if (!list.children.length)
+	const games = all.games.filter(g => !only || g.id === only), mine = games.filter(g => g.made || g.seats.some(p => p.mine)), others = games.filter(g => !mine.includes(g));
+	list.replaceChildren(...mine.length && others.length ? [element('h3', 'My games'), ...mine.map(card), element('h3', 'Other games'), ...others.map(card)] : games.map(card));
+	if (!games.length)
 		list.textContent = only ? 'This game is not here any more.' : 'No games yet.';
-	if (all.host && make.hidden) {
+	if (me && make.hidden) {
 		form.elements.Mod.append(...mods.map(m => new Option(m.label, m.name)));
 		fill();
 		make.hidden = false;
-		make.open = !all.games.length;
+		make.open = !games.length;
 	}
 }
 
@@ -148,13 +150,48 @@ form.onsubmit = trying(async () => {
 	await show();
 });
 
+const problems = {
+	steam: 'Steam did not confirm who you are. Try again.',
+	discord: 'Discord did not confirm who you are. Try again. If it stays like this, whoever runs this server has to look at its Discord settings.',
+	cancelled: 'You did not sign in.', again: 'Signing in took too long or began in another tab. Try again.', blocked: 'You are blocked on this server.',
+	taken: 'That account already belongs to another player here.', setup: 'This server is still being set up. Only its setup link lets you in now.',
+};
+const link = (text, href, name = '') => Object.assign(element('a', text, 'button ' + name), { href });
+const door = (service, text, name, add) => link(text, `signin/${service}?` + new URLSearchParams({ ...(only && { game: only }), ...(add && { add: 1 }) }), name);
+
+function people(about) {
+	me = about.me ?? null;
+	const services = about.discord ? ['steam', 'discord'] : ['steam'], names = { steam: 'Steam', discord: 'Discord' };
+	const doors = () => services.map(s => door(s, `Sign in through ${names[s]}`, ''));
+	$('who').replaceChildren(...me ? [element('span', `Signed in as ${me.name || 'a new player'}`), ...services.filter(s => !me[s]).map(s => door(s, `Add ${names[s]}`, 'small', true)),
+		...(me.admin ? [link('Administration', 'admin.html', 'small')] : []), button('Sign out', async () => { await ask('api/signout', {}); location.reload(); }, 'small')] : []);
+	$('setup').hidden = !about.setup || !!me?.admin;
+	$('first').replaceChildren(...doors());
+	$('back').textContent = about.back ?? '';
+	$('discord').querySelector('input').value = about.discordID ?? '';
+	const enter = $('enter');
+	enter.hidden = !!me || about.setup;
+	$('why').textContent = about.ready ? 'Sign in to join a game or make your own. This server gets your player number there, and your name from Discord. Never your password or e-mail.' : 'This server is still being set up. Come back later.';
+	enter.querySelector('nav').replaceChildren(...about.ready ? doors() : []);
+}
+
+$('discord').querySelector('form').onsubmit = trying(async () => {
+	await ask('api/discord', { ID: $('discord').querySelector('input').value });
+	people(await ask('api/me'));
+	said.textContent = 'Saved.';
+});
+
 trying(async () => {
-	const key = new URLSearchParams(location.hash.slice(1)).get('host');
-	if (key) {
+	const hash = new URLSearchParams(location.hash.slice(1)), key = hash.get('setup'), problem = problems[hash.get('problem')];
+	if (location.hash)
 		history.replaceState(null, '', location.pathname + location.search); // (the key does not stay in the address)
-		await ask('api/host', { Key: key });
-	}
-	mods = await ask('api/mods');
+	let trouble = problem ?? '';
+	if (key)
+		await ask('api/setup', { Key: key }).catch(e => trouble = e.message);
+	const [about, all] = await Promise.all([ask('api/me'), ask('api/mods')]);
+	mods = all;
+	people(about);
 	await show();
+	said.textContent = trouble;
 })();
 setInterval(() => { if (!document.hidden) show().catch(() => {}); }, 3000);

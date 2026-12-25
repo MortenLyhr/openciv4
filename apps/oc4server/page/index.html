@@ -4,34 +4,28 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenCiv4 games</title>
-<style>
-	body { margin: 0; background: #0d1424; color: #dde; font: 16px/1.45 system-ui, sans-serif; }
-	main { max-width: 50em; margin: 0 auto; padding: 2em 1.2em; }
-	h1 { font-size: 1.6em; margin: 0 0 .4em; } h2 { font-size: 1.15em; margin: 0; overflow-wrap: anywhere; }
-	#games { display: grid; gap: 14px; }
-	.game { padding: 16px; border: 1px solid #33405f; border-radius: 8px; background: #16203a; }
-	.game p { margin: 2px 0 10px; color: #a9b2cb; }
-	.seat { display: grid; grid-template-columns: minmax(7em, 1fr) minmax(8em, 1.3fr) 8em 10.5em; gap: 4px 14px; align-items: center; min-height: 34px; padding: 5px 0; border-top: 1px solid #2a3654; }
-	.seat.mine b { color: #f0c060; } .seat span { color: #a9b2cb; } .seat nav { justify-self: end; }
-	nav { display: flex; flex-wrap: wrap; gap: 8px; } .game > nav { margin-top: 12px; }
-	button { padding: 8px 18px; border: 1px solid #54627f; border-radius: 6px; background: #1f2f57; color: #fff; font: inherit; cursor: pointer; }
-	button:hover, button:focus-visible { border-color: #c9a545; } button:disabled { opacity: .5; cursor: default; }
-	button.main { background: #7a5d14; border-color: #c9a545; }
-	button.small { padding: 3px 10px; font-size: .85em; background: none; }
-	form { display: grid; grid-template-columns: repeat(auto-fit, minmax(13em, 1fr)); gap: 12px; align-items: end; }
-	label { display: grid; gap: 4px; } label.tick { display: flex; gap: 8px; align-items: center; }
-	input:not([type=checkbox]), select { min-width: 0; padding: 7px; border: 1px solid #54627f; border-radius: 5px; background: #0d1424; color: #fff; font: inherit; }
-	#said { min-height: 1.5em; margin: 0 0 .8em; color: #f0c060; }
-	details { margin-top: 24px; } summary { cursor: pointer; font-size: 1.15em; margin-bottom: 14px; }
-	dialog { width: min(24em, 90vw); border: 1px solid #54627f; border-radius: 8px; background: #16203a; color: #dde; padding: 20px; } dialog::backdrop { background: #000a; }
-	dialog form { grid-template-columns: 1fr; } dialog p { margin: 0; color: #f0c060; }
-	@media (max-width: 600px) { .seat { grid-template-columns: 1fr auto; } }
-</style>
+<link rel="stylesheet" href="lobby.css">
 </head>
 <body>
 <main>
-	<h1>OpenCiv4 games</h1>
+	<header><h1>OpenCiv4 games</h1><nav id="who"></nav></header>
 	<p id="said" role="status"></p>
+	<section id="setup" class="panel" hidden>
+		<h2>Set up this server</h2>
+		<p>Sign in, and you run this server. The setup link works once.</p>
+		<nav id="first"></nav>
+		<details id="discord">
+			<summary>Let players sign in with Discord</summary>
+			<ol>
+				<li>Open <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">Discord's page for applications</a> and press <b>New Application</b>. Players see its name when they sign in.</li>
+				<li>Under <b>OAuth2</b>, add this as a redirect: <code id="back"></code></li>
+				<li>On the same page, switch on <b>Public Client</b> and save.</li>
+				<li>Copy the <b>Client ID</b> into this field:</li>
+			</ol>
+			<form><label>Client ID <input name="ID" inputmode="numeric" autocomplete="off"></label><button>Save</button></form>
+		</details>
+	</section>
+	<section id="enter" class="panel" hidden><p id="why"></p><nav></nav></section>
 	<div id="games"></div>
 	<details id="make" hidden>
 		<summary>Make a new game</summary>

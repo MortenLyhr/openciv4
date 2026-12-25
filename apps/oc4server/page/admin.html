@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenCiv4 server</title>
+<link rel="stylesheet" href="lobby.css">
+</head>
+<body>
+<main>
+	<header><h1>This server</h1><nav><a class="button small" href="./">To the games</a></nav></header>
+	<p id="said" role="status"></p>
+	<p id="numbers"></p>
+	<h2>Players</h2>
+	<div class="wide"><table>
+		<thead><tr><th>Name</th><th>Signs in with</th><th>Games made</th><th>Seats</th><th>Last here</th><th></th></tr></thead>
+		<tbody id="players"></tbody>
+	</table></div>
+	<br>
+	<h2>Discord</h2>
+	<p>Return address for Discord: <code id="back"></code></p>
+	<form id="discord"><label>Client ID (empty: no sign-in with Discord) <input name="ID" inputmode="numeric" autocomplete="off"></label><button>Save</button></form>
+</main>
+<script src="admin.js"></script>
+</body>
+</html>

@@ -13,7 +13,6 @@ import (
 	"io"
 	"log"
 	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,7 +33,7 @@ type settings struct {
 }
 
 type seat struct {
-	Owner       string // the player's (what their browser has as oc4-player); empty: nobody's
+	Owner       string // the player's account; empty: nobody's
 	Name        string
 	Civ, Leader string // chosen before the game starts (empty: by chance)
 }
@@ -45,8 +44,9 @@ type game struct {
 	Settings   settings // (without the password)
 	Started    bool     // (its world is made: from then on the leaders are what they are)
 	Seats      []seat
-	Ticket     string // what a player who gave the password has
-	Salt, Hash []byte // the password's (none: open to all)
+	Maker      string   // the account that made it: may start it, free seats, end it
+	In         []string // the accounts that gave the password
+	Salt, Hash []byte   // the password's (none: open to all)
 	Seed       int
 
 	mu     sync.Mutex
@@ -69,14 +69,14 @@ type games struct {
 	data, program, civ4 string
 	mods                []*mod
 	idle                time.Duration
-	most                int
+	most, each          int // games that may run at once, and that one account may have made
 
 	mu  sync.Mutex
 	all []*game
 }
 
-func openGames(data, program, civ4 string, mods []*mod, idle time.Duration, most int) (*games, error) {
-	a := &games{data: data, program: program, civ4: civ4, mods: mods, idle: idle, most: most}
+func openGames(data, program, civ4 string, mods []*mod, idle time.Duration, most, each int) (*games, error) {
+	a := &games{data: data, program: program, civ4: civ4, mods: mods, idle: idle, most: most, each: each}
 	b, err := os.ReadFile(a.file())
 	if err == nil {
 		if err = json.Unmarshal(b, &a.all); err != nil {
@@ -119,7 +119,7 @@ func (a *games) mod(name string) *mod {
 	return nil
 }
 
-func (a *games) create(in settings) (*game, error) {
+func (a *games) create(in settings, maker *account) (*game, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	m := a.mod(in.Mod)
 	switch {
@@ -138,7 +138,7 @@ func (a *games) create(in settings) (*game, error) {
 	}
 	var seed [2]byte
 	rand.Read(seed[:])
-	g := &game{ID: random()[:10], Ticket: random(), Seats: make([]seat, in.Seats), Seed: 1 + int(seed[0])<<8 | int(seed[1]), used: time.Now()}
+	g := &game{ID: random()[:10], Maker: maker.ID, Seats: make([]seat, in.Seats), Seed: 1 + int(seed[0])<<8 | int(seed[1]), used: time.Now()}
 	if in.Password != "" {
 		g.Salt = []byte(random())
 		g.Hash = hashed(in.Password, g.Salt)
@@ -150,6 +150,15 @@ func (a *games) create(in settings) (*game, error) {
 	if len(a.all) >= 200 {
 		return nil, errors.New("This server has 200 games. End one first.")
 	}
+	made := 0
+	for _, o := range a.all {
+		if o.Maker == maker.ID {
+			made++
+		}
+	}
+	if made >= a.each && !maker.Admin {
+		return nil, fmt.Errorf("You have %d games here, the most one player may make. End one first.", made)
+	}
 	a.all = append(a.all, g)
 	a.keep()
 	return g, nil
@@ -158,9 +167,7 @@ func (a *games) create(in settings) (*game, error) {
 // A player takes a seat, or changes what they are called or play there. One seat a player in a game.
 func (a *games) sit(g *game, player string, number int, name, civ, leader string) error {
 	name = strings.Join(strings.Fields(name), " ")
-	if n := len([]rune(name)); n < 1 || n > 20 || strings.ContainsFunc(name, func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune(" -_.'", r)
-	}) {
+	if name == "" || name != fitName(name) {
 		return errors.New("Your name: up to 20 letters, digits, spaces and - _ . '")
 	}
 	a.mu.Lock()
@@ -240,6 +247,54 @@ func (a *games) begin(g *game, host bool) error {
 	return nil
 }
 
+// (what a name in a game may be made of)
+func fitName(name string) string {
+	fit := strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune(" -_.'", r) {
+			return r
+		}
+		return -1
+	}, name)
+	if letters := []rune(strings.Join(strings.Fields(fit), " ")); len(letters) > 20 {
+		return strings.TrimSpace(string(letters[:20]))
+	} else {
+		return string(letters)
+	}
+}
+
+// Whose game it is: who made it, and the server's administrators.
+func (g *game) runs(u *account) bool { return u != nil && (u.Admin || u.ID == g.Maker) }
+
+func (a *games) entered(g *game, u *account) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return g.runs(u) || u != nil && (g.Hash == nil || slices.Contains(g.In, u.ID))
+}
+
+func (a *games) letIn(g *game, u *account) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if g.Hash != nil && !slices.Contains(g.In, u.ID) {
+		g.In = append(g.In, u.ID)
+		a.keep()
+	}
+}
+
+// Somebody blocked is out of every game at once; their seats stay theirs until who runs the game frees them.
+func (a *games) cut(player string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, g := range a.all {
+		if number := g.seatOf(player); number >= 0 {
+			g.mu.Lock()
+			if end := g.links[number]; end != nil {
+				end()
+			}
+			g.mu.Unlock()
+		}
+	}
+}
+
 func (g *game) seatOf(player string) int { // (games.mu held)
 	if player != "" {
 		for i, s := range g.Seats {
@@ -285,22 +340,30 @@ func (a *games) remove(g *game) {
 	g.stop()
 }
 
-func (a *games) list(r *http.Request, host bool) []map[string]any {
+func (a *games) list(u *account, asked string) []map[string]any {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	out := []map[string]any{}
 	for _, g := range a.all {
-		in := host || g.entered(r)
-		if g.Settings.Hidden && !in && r.URL.Query().Get("game") != g.ID {
+		mine := -1
+		if u != nil {
+			mine = g.seatOf(u.ID)
+		}
+		in := mine >= 0 || g.runs(u) || u != nil && slices.Contains(g.In, u.ID)
+		if g.Settings.Hidden && !in && asked != g.ID {
 			continue
 		}
-		seats, mine := []map[string]any{}, g.seatOf(playerOf(r))
+		seats := []map[string]any{}
 		for i, s := range g.Seats {
-			seats = append(seats, map[string]any{"name": s.Name, "civ": s.Civ, "leader": s.Leader, "taken": s.Owner != "", "mine": i == mine})
+			name := s.Name
+			if u == nil { // (players' names are for players)
+				name = ""
+			}
+			seats = append(seats, map[string]any{"name": name, "civ": s.Civ, "leader": s.Leader, "taken": s.Owner != "", "mine": i == mine})
 		}
 		g.mu.Lock()
-		out = append(out, map[string]any{"id": g.ID, "settings": g.Settings, "started": g.Started, "seats": seats,
-			"locked": g.Hash != nil && !in, "running": g.run != nil, "status": g.status})
+		out = append(out, map[string]any{"id": g.ID, "settings": g.Settings, "started": g.Started, "seats": seats, "runs": g.runs(u),
+			"made": u != nil && u.ID == g.Maker, "locked": g.Hash != nil && !in, "running": g.run != nil, "status": g.status})
 		g.mu.Unlock()
 	}
 	return out
@@ -494,11 +557,6 @@ func (g *game) address() string {
 		return ""
 	}
 	return "127.0.0.1:" + strconv.Itoa(g.run.port)
-}
-
-func (g *game) entered(r *http.Request) bool {
-	c, err := r.Cookie("oc4-game-" + g.ID)
-	return err == nil && same(c.Value, g.Ticket)
 }
 
 // (ten wrong ones a minute, whoever they are from: behind a tunnel all come from the same address)

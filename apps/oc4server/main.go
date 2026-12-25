@@ -14,6 +14,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -33,9 +34,10 @@ type request struct {
 }
 
 type server struct {
-	games *games
-	key   string // who has it may make and end games
-	web   string
+	games              *games
+	accounts           *accounts
+	web, address       string
+	steamAt, discordAt string
 }
 
 func main() {
@@ -47,7 +49,27 @@ func main() {
 	modFolder := flag.String("mods", "", "a folder with mods: those packed for the browser version can be played")
 	idle := flag.Duration("idle", 10*time.Minute, "a game nobody is in is saved and put away after so long")
 	most := flag.Int("most", 8, "games that may run at once")
+	each := flag.Int("each", 5, "games one player may have made")
+	address := flag.String("address", "", "the server's address as players have it, https://... (empty: this computer only)")
+	newAdmin := flag.Bool("new-admin", false, "only print a new setup link: who signs in with it is an administrator (the server may be running)")
+	steamAt := flag.String("steam-at", "https://steamcommunity.com/openid/login", "(for tests)")
+	discordAt := flag.String("discord-at", "https://discord.com", "(for tests)")
 	flag.Parse()
+	at := strings.TrimSuffix(*address, "/")
+	if at == "" {
+		_, port, _ := net.SplitHostPort(*listen)
+		at = "http://localhost:" + port
+	} else if u, err := url.Parse(at); err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "" || u.RawQuery != "" {
+		log.Fatal("--address is like https://games.example.com")
+	}
+	if *newAdmin && *data != "" {
+		key, err := (&accounts{data: *data}).setupKey()
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("Sign in here to be an administrator (it works once):\n%s/#setup=%s\n", at, key)
+		return
+	}
 	for _, needed := range []string{*data, *game, *civ4, *web} {
 		if needed == "" {
 			log.Fatal("needed: --data, --game, --civ4, --web")
@@ -56,7 +78,7 @@ func main() {
 	if err := os.MkdirAll(*data, 0o700); err != nil {
 		log.Fatal(err)
 	}
-	key, err := hostKey(filepath.Join(*data, "host-key"))
+	players, err := openAccounts(*data)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -64,11 +86,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	all, err := openGames(*data, *game, *civ4, mods, *idle, *most)
+	all, err := openGames(*data, *game, *civ4, mods, *idle, *most, *each)
 	if err != nil {
 		log.Fatal(err)
 	}
-	s := &server{games: all, key: key, web: *web}
+	s := &server{games: all, accounts: players, web: *web, address: at, steamAt: *steamAt, discordAt: *discordAt}
 	listener, err := net.Listen("tcp", *listen)
 	if err != nil {
 		log.Fatal(err)
@@ -80,66 +102,132 @@ func main() {
 		<-stop.Done()
 		h.Close()
 	}()
-	at := strings.Replace(listener.Addr().String(), "127.0.0.1", "localhost", 1)
-	fmt.Printf("The lobby:              http://%s/\nTo make and end games:  http://%s/#host=%s\n", at, at, key)
+	fmt.Printf("The lobby: %s/\n", at)
+	if key := players.currentKey(); key != "" {
+		fmt.Printf("Finish the setup here (whoever signs in with this link runs the server; it works once):\n%s/#setup=%s\n", at, key)
+	}
 	if err := h.Serve(listener); err != http.ErrServerClosed {
 		log.Print(err)
 	}
 	all.close()
 }
 
-func hostKey(file string) (string, error) {
-	if b, err := os.ReadFile(file); err == nil && len(b) >= 20 {
-		return strings.TrimSpace(string(b)), nil
-	}
-	key := random()
-	return key, os.WriteFile(file, []byte(key), 0o600)
-}
+type handler = func(w http.ResponseWriter, r *http.Request, u *account)
 
 func (s *server) handler() http.Handler {
 	mux := http.NewServeMux()
 	lobby, _ := fs.Sub(page, "page")
-	mux.Handle("GET /{$}", http.FileServerFS(lobby))
-	mux.Handle("GET /lobby.js", http.FileServerFS(lobby))
+	for _, name := range []string{"/{$}", "/lobby.js", "/lobby.css", "/admin.html", "/admin.js"} {
+		mux.Handle("GET "+name, http.FileServerFS(lobby))
+	}
 	mux.Handle("GET /", http.FileServer(noLists{http.Dir(s.web)}))
-	mux.HandleFunc("GET /api/games", func(w http.ResponseWriter, r *http.Request) {
-		answer(w, map[string]any{"host": s.isHost(r), "games": s.games.list(r, s.isHost(r))})
+	mux.HandleFunc("GET /signin/{service}", s.signIn)
+	mux.HandleFunc("GET /signin/{service}/back", s.signedIn)
+	mux.HandleFunc("POST /api/signout", func(w http.ResponseWriter, r *http.Request) {
+		s.accounts.signOut(r)
+		s.cookie(w, "oc4-session", "", -1)
+		answer(w, true)
 	})
-	mux.HandleFunc("GET /api/mods", func(w http.ResponseWriter, r *http.Request) { answer(w, s.games.mods) })
-	mux.HandleFunc("POST /api/host", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/me", func(w http.ResponseWriter, r *http.Request) {
+		out := map[string]any{"ready": s.accounts.ready(), "setup": s.mayset(r), "discord": s.accounts.discordID() != ""}
+		if u := s.accounts.of(r); u != nil {
+			out["me"] = map[string]any{"name": u.Name, "admin": u.Admin, "steam": u.Steam != "", "discord": u.Discord != ""}
+		}
+		if s.mayset(r) {
+			out["discordID"], out["back"] = s.accounts.discordID(), s.address+"/signin/discord/back"
+		}
+		answer(w, out)
+	})
+	mux.HandleFunc("POST /api/setup", func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Key string }
 		if !read(w, r, &in) {
 			return
 		}
-		if !same(in.Key, s.key) {
-			fail(w, http.StatusForbidden, "This is not the server's host key.")
+		if !s.accounts.isSetup(in.Key) {
+			fail(w, http.StatusForbidden, "This setup link has been used, or is not this server's.")
 			return
 		}
-		cookie(w, r, "oc4-host", s.key)
+		s.cookie(w, "oc4-setup", in.Key, time.Hour)
 		answer(w, true)
 	})
-	mux.HandleFunc("POST /api/games", s.hostOnly(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/discord", func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ ID string }
+		if !s.mayset(r) {
+			fail(w, http.StatusForbidden, "Only an administrator can do this.")
+		} else if !read(w, r, &in) {
+			return
+		} else if err := s.accounts.setDiscord(in.ID); err != nil {
+			fail(w, http.StatusBadRequest, err.Error())
+		} else {
+			answer(w, true)
+		}
+	})
+	mux.HandleFunc("GET /api/admin", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
+		if !u.Admin {
+			fail(w, http.StatusForbidden, "Only an administrator can do this.")
+			return
+		}
+		answer(w, s.overview(u))
+	}))
+	mux.HandleFunc("POST /api/admin/accounts/{id}", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
+		var in struct{ Blocked, Admin bool }
+		if !u.Admin {
+			fail(w, http.StatusForbidden, "Only an administrator can do this.")
+		} else if !read(w, r, &in) {
+			return
+		} else if id := r.PathValue("id"); id == u.ID {
+			fail(w, http.StatusConflict, "Another administrator has to do this for you.")
+		} else if err := s.accounts.set(id, in.Blocked, in.Admin); err != nil {
+			fail(w, http.StatusNotFound, err.Error())
+		} else {
+			if in.Blocked {
+				s.games.cut(id)
+			}
+			answer(w, true)
+		}
+	}))
+	mux.HandleFunc("GET /api/games", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, map[string]any{"games": s.games.list(s.accounts.of(r), r.URL.Query().Get("game"))})
+	})
+	mux.HandleFunc("GET /api/mods", func(w http.ResponseWriter, r *http.Request) { answer(w, s.games.mods) })
+	mux.HandleFunc("POST /api/games", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
 		var in settings
 		if !read(w, r, &in) {
 			return
 		}
-		g, err := s.games.create(in)
+		g, err := s.games.create(in, u)
 		if err != nil {
 			fail(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		cookie(w, r, "oc4-game-"+g.ID, g.Ticket)
 		answer(w, g.ID)
 	}))
-	mux.HandleFunc("POST /api/games/{id}/end", s.hostOnly(func(w http.ResponseWriter, r *http.Request) {
-		if g := s.games.get(r.PathValue("id")); g != nil {
-			s.games.remove(g)
-		}
+	// (who runs the game: its maker, an administrator)
+	maker := func(do func(w http.ResponseWriter, g *game)) http.HandlerFunc {
+		return s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
+			if g := s.games.get(r.PathValue("id")); g == nil {
+				fail(w, http.StatusNotFound, "This game is not here any more.")
+			} else if !g.runs(u) {
+				fail(w, http.StatusForbidden, "Only who made the game can do this.")
+			} else {
+				do(w, g)
+			}
+		})
+	}
+	mux.HandleFunc("POST /api/games/{id}/end", maker(func(w http.ResponseWriter, g *game) {
+		s.games.remove(g)
 		answer(w, true)
 	}))
+	mux.HandleFunc("POST /api/games/{id}/start", maker(func(w http.ResponseWriter, g *game) {
+		if err := s.games.begin(g, true); err != nil {
+			fail(w, http.StatusConflict, "Somebody has to take a seat first.")
+		} else {
+			answer(w, true)
+		}
+	}))
 	// (a player: who has been let in, with the password if the game has one)
-	player := func(do func(w http.ResponseWriter, r *http.Request, g *game, in request)) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
+	player := func(do func(w http.ResponseWriter, r *http.Request, u *account, g *game, in request)) http.HandlerFunc {
+		return s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
 			var in request
 			if !read(w, r, &in) {
 				return
@@ -149,7 +237,7 @@ func (s *server) handler() http.Handler {
 				fail(w, http.StatusNotFound, "This game is not here any more.")
 				return
 			}
-			if !s.isHost(r) && !g.entered(r) {
+			if !s.games.entered(g, u) {
 				if ok, wait := g.password(in.Password); wait {
 					fail(w, http.StatusTooManyRequests, "Too many wrong passwords. Try again in a minute.")
 					return
@@ -157,45 +245,29 @@ func (s *server) handler() http.Handler {
 					fail(w, http.StatusForbidden, "The password is not right.")
 					return
 				}
+				s.games.letIn(g, u)
 			}
-			if !g.entered(r) {
-				cookie(w, r, "oc4-game-"+g.ID, g.Ticket)
-			}
-			do(w, r, g, in)
-		}
+			do(w, r, u, g, in)
+		})
 	}
-	mux.HandleFunc("POST /api/games/{id}/sit", player(func(w http.ResponseWriter, r *http.Request, g *game, in request) {
-		who := playerOf(r)
-		if who == "" {
-			who = random()
-			cookie(w, r, "oc4-player", who)
-		}
-		if err := s.games.sit(g, who, in.Seat, in.Name, in.Civ, in.Leader); err != nil {
+	mux.HandleFunc("POST /api/games/{id}/sit", player(func(w http.ResponseWriter, r *http.Request, u *account, g *game, in request) {
+		if err := s.games.sit(g, u.ID, in.Seat, in.Name, in.Civ, in.Leader); err != nil {
 			fail(w, http.StatusConflict, err.Error())
 			return
 		}
+		s.accounts.called(u.ID, strings.Join(strings.Fields(in.Name), " "))
 		answer(w, true)
 	}))
-	mux.HandleFunc("POST /api/games/{id}/stand", player(func(w http.ResponseWriter, r *http.Request, g *game, in request) {
-		mine, _ := s.games.place(g, playerOf(r))
-		if in.Seat != mine && !s.isHost(r) {
+	mux.HandleFunc("POST /api/games/{id}/stand", player(func(w http.ResponseWriter, r *http.Request, u *account, g *game, in request) {
+		if mine, _ := s.games.place(g, u.ID); in.Seat != mine && !g.runs(u) {
 			fail(w, http.StatusForbidden, "This is not your seat.")
 			return
 		}
 		s.games.stand(g, in.Seat)
 		answer(w, true)
 	}))
-	mux.HandleFunc("POST /api/games/{id}/start", s.hostOnly(func(w http.ResponseWriter, r *http.Request) {
-		if g := s.games.get(r.PathValue("id")); g == nil {
-			fail(w, http.StatusNotFound, "This game is not here any more.")
-		} else if err := s.games.begin(g, true); err != nil {
-			fail(w, http.StatusConflict, "Somebody has to take a seat first.")
-		} else {
-			answer(w, true)
-		}
-	}))
-	mux.HandleFunc("POST /api/games/{id}/enter", player(func(w http.ResponseWriter, r *http.Request, g *game, in request) {
-		if mine, _ := s.games.place(g, playerOf(r)); mine < 0 {
+	mux.HandleFunc("POST /api/games/{id}/enter", player(func(w http.ResponseWriter, r *http.Request, u *account, g *game, in request) {
+		if mine, _ := s.games.place(g, u.ID); mine < 0 {
 			fail(w, http.StatusForbidden, "Take a seat first.")
 		} else if err := s.games.begin(g, false); err != nil {
 			fail(w, http.StatusConflict, err.Error())
@@ -205,8 +277,65 @@ func (s *server) handler() http.Handler {
 			answer(w, true)
 		}
 	}))
-	mux.HandleFunc("GET /play/{id}", s.play)
+	mux.HandleFunc("GET /play/{id}", s.signed(s.play))
 	return headers(http.NewCrossOriginProtection().Handler(mux))
+}
+
+func (s *server) signed(do handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if u := s.accounts.of(r); u != nil {
+			do(w, r, u)
+			return
+		}
+		fail(w, http.StatusUnauthorized, "Sign in first.")
+	}
+}
+
+// Who may change the server's settings: an administrator, and who has the setup link.
+func (s *server) mayset(r *http.Request) bool {
+	if u := s.accounts.of(r); u != nil && u.Admin {
+		return true
+	}
+	c, err := r.Cookie("oc4-setup")
+	return err == nil && s.accounts.isSetup(c.Value)
+}
+
+func (s *server) overview(me *account) map[string]any {
+	made, seated := map[string]int{}, map[string]int{}
+	running, total := 0, 0
+	s.games.mu.Lock()
+	for _, g := range s.games.all {
+		total++
+		made[g.Maker]++
+		for _, p := range g.Seats {
+			if p.Owner != "" {
+				seated[p.Owner]++
+			}
+		}
+		g.mu.Lock()
+		if g.run != nil {
+			running++
+		}
+		g.mu.Unlock()
+	}
+	s.games.mu.Unlock()
+	var disk int64
+	filepath.WalkDir(s.games.data, func(_ string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			if about, err := d.Info(); err == nil {
+				disk += about.Size()
+			}
+		}
+		return nil
+	})
+	all := []map[string]any{}
+	s.accounts.mu.Lock()
+	defer s.accounts.mu.Unlock()
+	for _, u := range s.accounts.kept.All {
+		all = append(all, map[string]any{"id": u.ID, "name": u.Name, "steam": u.Steam, "discord": u.DiscordName, "admin": u.Admin, "blocked": u.Blocked,
+			"since": u.Since, "seen": u.Seen, "made": made[u.ID], "seated": seated[u.ID], "me": u.ID == me.ID})
+	}
+	return map[string]any{"accounts": all, "games": total, "running": running, "most": s.games.most, "disk": disk}
 }
 
 // Said to the game before the player's own words: which seat this is, and who has it (Net.cpp, kSeat).
@@ -232,13 +361,13 @@ func (g *game) linked(number int, end context.CancelFunc) {
 }
 
 // A player's link: a browser's WebSocket on one side, the game's own port on the other.
-func (s *server) play(w http.ResponseWriter, r *http.Request) {
+func (s *server) play(w http.ResponseWriter, r *http.Request, u *account) {
 	g := s.games.get(r.PathValue("id"))
-	if g == nil || !g.entered(r) {
+	if g == nil || !s.games.entered(g, u) {
 		fail(w, http.StatusForbidden, "Enter the game in the lobby first.")
 		return
 	}
-	number, who := s.games.place(g, playerOf(r))
+	number, who := s.games.place(g, u.ID)
 	if number < 0 || s.games.begin(g, false) != nil {
 		fail(w, http.StatusForbidden, "Take a seat in the lobby first.")
 		return
@@ -294,28 +423,6 @@ func (s *server) play(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *server) isHost(r *http.Request) bool {
-	c, err := r.Cookie("oc4-host")
-	return err == nil && same(c.Value, s.key)
-}
-
-func playerOf(r *http.Request) string {
-	if c, err := r.Cookie("oc4-player"); err == nil && len(c.Value) >= 20 {
-		return c.Value
-	}
-	return ""
-}
-
-func (s *server) hostOnly(do http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if !s.isHost(r) {
-			fail(w, http.StatusForbidden, "Only the server's host can do this.")
-			return
-		}
-		do(w, r)
-	}
-}
-
 // What the program needs to run threads (SharedArrayBuffer), and that no other page puts this one in a frame.
 func headers(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -344,9 +451,14 @@ func (n noLists) Open(name string) (http.File, error) {
 	return f, nil
 }
 
-func cookie(w http.ResponseWriter, r *http.Request, name, value string) {
-	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode,
-		Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https", MaxAge: 180 * 24 * 3600})
+// (Lax: a player comes back from Steam or Discord with it, but no other page can do anything with it)
+func (s *server) cookie(w http.ResponseWriter, name, value string, last time.Duration) {
+	age := int(last / time.Second)
+	if last < 0 {
+		age = -1
+	}
+	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
+		Secure: strings.HasPrefix(s.address, "https://"), MaxAge: age})
 }
 
 func read(w http.ResponseWriter, r *http.Request, into any) bool {
