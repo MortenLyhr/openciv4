@@ -427,7 +427,8 @@ float4 hexTerrain(PSIn i)
 	// reaching over a side as far as a noise of its own lets it, so that the seam is ragged and
 	// wide where the original's blend masks make it so. Two plots of one terrain have the same
 	// noise: no seam between them.
-	const HexNear nw = hexNear(hexWarp(p));
+	const float2 pw = hexWarp(p);
+	const HexNear nw = hexNear(pw);
 	const float3 smoothW = hexSmooth(nw.w);
 	float3 share = pow(max(nw.w, 0), 4);
 	uint4 e[3];
@@ -437,27 +438,49 @@ float4 hexTerrain(PSIn i)
 		const int2 q = wrapPlot(nw.plot[a]);
 		e[a] = uint4(round(cells.Load(int3(q.x * 2, q.y, 0)) * 65535.0));
 		dry[a] = (plotAt(nw.plot[a]).a & 1) != 0 ? 0 : 1;
-		const float kind = float(e[a].r & 0x3FFF);
-		const float reach = 0.6 * valueNoise(p + kind * float2(7.31, 3.17), 5) + 0.4 * valueNoise(p + kind * float2(3.11, 9.7), 13);
-		share[a] *= exp2(5 * (reach - 0.5));
+	}
+	// (the three plots of one terrain and tile, as nearly everywhere inside a field: nothing to
+	// blend, the tile and its detail are read once and the seam's noises not at all)
+	const bool one = e[0].r == e[1].r && e[0].r == e[2].r;
+	if (!one)
+	{
+		[unroll] for (int r = 0; r < 3; ++r)
+		{
+			const float kind = float(e[r].r & 0x3FFF);
+			const float reach = 0.6 * valueNoise(p + kind * float2(7.31, 3.17), 5) + 0.4 * valueNoise(p + kind * float2(3.11, 9.7), 13);
+			share[r] *= exp2(5 * (reach - 0.5));
+		}
 	}
 	share /= share.x + share.y + share.z;
-	const float2 bend = float2(valueNoise(p, 4), valueNoise(p + 37.5, 4)) - 0.5;
 
 	float3 color = 0, lineColor = 0, detail = 0, landColor = 0, seaColor = 0;
 	float lineWidth = 0;
 	const float2 dp = p * 0.5;
-	[unroll] for (int t = 0; t < 3; ++t)
+	if (one)
 	{
-		const float4 s = hexTile(e[t].r, p, dpx, dpy);
-		landColor += share[t] * dry[t] * s.rgb;
-		seaColor += share[t] * (1 - dry[t]) * s.rgb;
-		const float3 ds = details.SampleGrad(detailSampler, float3(dp, (e[t].r & 0x3FFF) >> 5), dpx * 0.5, dpy * 0.5).rgb;
-		const float4 gl = gridLines[min((e[t].r & 0x3FFF) >> 5, 63u)];
-		color += share[t] * s.rgb;
-		detail += share[t] * ds;
-		lineColor += share[t] * lerp(s.rgb, gl.xxx, gl.y);
-		lineWidth += share[t] * gl.z;
+		const float4 s = hexTile(e[0].r, p, dpx, dpy);
+		const float4 gl = gridLines[min((e[0].r & 0x3FFF) >> 5, 63u)];
+		color = s.rgb;
+		detail = details.SampleGrad(detailSampler, float3(dp, (e[0].r & 0x3FFF) >> 5), dpx * 0.5, dpy * 0.5).rgb;
+		lineColor = lerp(s.rgb, gl.xxx, gl.y);
+		lineWidth = gl.z;
+		landColor = dot(share, dry) * s.rgb;
+		seaColor = (1 - dot(share, dry)) * s.rgb;
+	}
+	else
+	{
+		[unroll] for (int t = 0; t < 3; ++t)
+		{
+			const float4 s = hexTile(e[t].r, p, dpx, dpy);
+			landColor += share[t] * dry[t] * s.rgb;
+			seaColor += share[t] * (1 - dry[t]) * s.rgb;
+			const float3 ds = details.SampleGrad(detailSampler, float3(dp, (e[t].r & 0x3FFF) >> 5), dpx * 0.5, dpy * 0.5).rgb;
+			const float4 gl = gridLines[min((e[t].r & 0x3FFF) >> 5, 63u)];
+			color += share[t] * s.rgb;
+			detail += share[t] * ds;
+			lineColor += share[t] * lerp(s.rgb, gl.xxx, gl.y);
+			lineWidth += share[t] * gl.z;
+		}
 	}
 	// The shore, as the original's: where land and water plots meet, the water terrain's tile for
 	// a straight shore (its beach and shallows, by its own alpha) laid over the land's ground,
@@ -486,7 +509,6 @@ float4 hexTerrain(PSIn i)
 	// Hills and peaks: the original's picture of a lone one, the four tiles round its plot's middle
 	// that have it at one corner (a peak's rock, snow and shaded side, a hill's slopes), laid over
 	// the ground by the tiles' own alpha; neighbouring ones' pictures run into each other.
-	const float2 pw = hexWarp(p);
 	[unroll] for (int o = 0; o < 3; ++o)
 	{
 		if (e[o].g == 0xFFFF)
@@ -505,7 +527,7 @@ float4 hexTerrain(PSIn i)
 			s.a *= 1 - smoothstep(0.55, 0.85, length(from)); // (and away from the hill itself: its shade is not laid on the flat land round it)
 		}
 		else
-			s = float4(hexTile(e[o].g, p, dpx, dpy).rgb, smoothstep(0.3, 0.6, smoothW[o] + 0.25 * bend.x));
+			s = float4(hexTile(e[o].g, p, dpx, dpy).rgb, smoothstep(0.3, 0.6, smoothW[o] + 0.25 * (valueNoise(p, 4) - 0.5)));
 		color = lerp(color, s.rgb, s.a);
 		lineColor = lerp(lineColor, s.rgb * 0.5, s.a);
 	}
