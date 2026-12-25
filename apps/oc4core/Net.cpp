@@ -73,6 +73,8 @@ namespace oc4::host
 
 		// (how many frames the host may run ahead of the slowest player)
 		constexpr uint32_t kMaxLead = 8;
+		// (the longest message: the host's, with the game; a player's, an order)
+		constexpr uint32_t kGameMax = 256u << 20, kOrderMax = 64u << 10;
 		constexpr auto kFrameTime = std::chrono::milliseconds(33);
 
 		std::condition_variable g_welcomed;
@@ -175,6 +177,7 @@ namespace oc4::host
 		std::thread reader;
 		std::atomic<bool> alive = true;
 		bool told = false;               // the game knows it is gone (Net::gone, m_mutex held)
+		int refused = 0; // orders left out (the reader's own)
 		std::atomic<uint32_t> acked = 0; // frames it has run
 
 		bool send(uint8_t type, const Bytes& payload)
@@ -196,14 +199,15 @@ namespace oc4::host
 			return !lock.owns_lock() || sendAll(socket, message, sizeof(message));
 		}
 
-		bool receive(uint8_t& type, Bytes& payload)
+		// (nothing a player sends is longer than kOrderMax: only the host's game is)
+		bool receive(uint8_t& type, Bytes& payload, uint32_t most)
 		{
 			char head[4];
 			if (!recvAll(socket, head, 4))
 				return false;
 			uint32_t size = 0;
 			std::memcpy(&size, head, 4);
-			if (size == 0 || size > (256u << 20))
+			if (size == 0 || size > most)
 				return false;
 			Bytes all(size);
 			if (!recvAll(socket, reinterpret_cast<char*>(all.data()), size))
@@ -266,7 +270,7 @@ namespace oc4::host
 			link->socket = s;
 			uint8_t type = 0;
 			Bytes payload;
-			if (!link->receive(type, payload) || type != kHello)
+			if (!link->receive(type, payload, kOrderMax) || type != kHello)
 			{
 				closesocket(s);
 				--i;
@@ -403,7 +407,7 @@ namespace oc4::host
 	{
 		uint8_t type = 0;
 		Bytes payload;
-		while (link.receive(type, payload))
+		while (link.receive(type, payload, m_host ? kOrderMax : kGameMax))
 		{
 			Cursor c{ payload };
 			if (type == kWelcome && !m_host)
@@ -433,6 +437,17 @@ namespace oc4::host
 			}
 			else if (type == kSubmit && m_host)
 			{
+				// (an order in another player's name, or one that would harm the game: left out)
+				const std::string_view why = m_orderCheck ? m_orderCheck(link.seat, payload) : std::string_view();
+				if (!why.empty())
+				{
+					if (link.refused++ < 10)
+					{
+						std::printf("  multiplayer: an order of the player at seat %d left out: %.*s\n", link.seat, int(why.size()), why.data());
+						std::fflush(stdout);
+					}
+					continue;
+				}
 				std::lock_guard lock(m_mutex);
 				m_pending.push_back(std::move(payload));
 			}
