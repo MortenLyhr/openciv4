@@ -292,29 +292,107 @@ float2 hexWarp(float2 p)
 		+ 0.08 * (float2(valueNoise(p, 8), valueNoise(p + o, 8)) - 0.5);
 }
 
-// The culture borders on hexagons: along every side whose two plots have different owners, on
-// each owner's side of it, a line in the owner's colour and a wash fading into its land (borders
-// holds a plot's owner + 1 at four times its column).
+// The culture borders on hexagons, with the original's look. Its border tiles are for squares, but
+// across a straight border they are all one profile (noriverborder.dds, the cell for an owner's
+// land to the north, alpha by distance from the border: the line at the border, then a glow from
+// about half down to nothing half a plot inside); that profile is laid here along the owner's
+// side of every hexagon side between two owners, in the owner's colour as cultureBorder paints it.
+// The border's corners are rounded (kBorderRound): where a hexagon has two neighbouring sides
+// to other owners its corner is cut off along an arc, and if the two plots beyond belong to one
+// owner the cut corner is drawn as theirs, so that both lines follow one curve. Along a side with
+// a river each line keeps to its own bank (kBorderBank from the side). borders holds a plot's
+// owner + 1 at four times its column.
+static const float kBorderRound = 0.2;
+static const float kBorderBank = 0.1;
+static const int2 kHexStep[6] = { int2(0, 1), int2(1, 0), int2(1, -1), int2(0, -1), int2(-1, 0), int2(-1, 1) }; // axial: NE, E, SE, SW, W, NW
+static const float2 kHexOut[6] = { float2(0.5, 0.8660254), float2(1, 0), float2(0.5, -0.8660254), float2(-0.5, -0.8660254), float2(-1, 0), float2(-0.5, 0.8660254) };
+static const float2 kHexCorner[6] = { float2(0, 0.5773503), float2(0.5, 0.2886751), float2(0.5, -0.2886751), float2(0, -0.5773503), float2(-0.5, -0.2886751), float2(-0.5, 0.2886751) };
+
+int2 hexPlot(int2 axial) { return int2(axial.x + (axial.y - (axial.y & 1)) / 2, axial.y); }
+
+float4 hexBorderPaint(uint owner, float d)
+{
+	// (the tile's cell is a plot square: the border across its middle, the owner's land above)
+	const float across = clamp(0.5 - d, 0.5 / 128, 1 - 0.5 / 128);
+	const float a = borderArt.SampleLevel(borderArtSampler, float3(0.125, across * 0.25, 0), 0).r;
+	const float3 oc = playerColors[min(owner - 1, 255)].rgb;
+	const float stroke = smoothstep(0.6, 0.95, a);
+	return float4(oc * lerp(1, 0.85, stroke), a * lerp(1, 0.95, stroke));
+}
+
 float4 hexBorder(float2 p)
 {
 	const HexNear n = hexNear(p);
-	uint owner[3];
-	[unroll] for (int k = 0; k < 3; ++k)
-	{
-		const int2 q = wrapPlot(n.plot[k]);
-		owner[k] = hexOnMap(n.plot[k]) ? uint(round(borders.Load(int3(q.x * 4, q.y, 0)).r * 255.0)) : 0;
-	}
 	const int own = n.w.x >= n.w.y ? (n.w.x >= n.w.z ? 0 : 2) : (n.w.y >= n.w.z ? 1 : 2);
-	if (owner[own] == 0)
+	const int2 h = n.axial[own];
+	const float2 l = p - hexCentre(h);
+	const bool onMap = hexOnMap(hexPlot(h));
+	const int2 hq = wrapPlot(hexPlot(h));
+	const uint o = onMap ? uint(round(borders.Load(int3(hq.x * 4, hq.y, 0)).r * 255.0)) : 0;
+	const uint flags = plotAt(hexPlot(h)).a;
+	uint beyond[6];
+	bool river[6];
+	[unroll] for (int k = 0; k < 6; ++k)
+	{
+		const int2 b = h + kHexStep[k];
+		const bool there = hexOnMap(hexPlot(b));
+		const int2 q = wrapPlot(hexPlot(b));
+		beyond[k] = there ? uint(round(borders.Load(int3(q.x * 4, q.y, 0)).r * 255.0)) : 0;
+		river[k] = onMap && there && hexRiverBetween(h, flags, b, plotAt(hexPlot(b)).a);
+	}
+	// d: how far inside the owner's border the point is; byRiver: how far from its part along a river
+	float d = 1, byRiver = 1;
+	uint other = 0;
+	float otherD = 0;
+	[unroll] for (int s = 0; s < 6; ++s)
+	{
+		if (beyond[s] == o)
+			continue;
+		const int next = s == 5 ? 0 : s + 1, prev = s == 0 ? 5 : s - 1;
+		float2 a = kHexCorner[s], b = kHexCorner[next];
+		const float2 along = (b - a) / kHexRadius;
+		float here = 1;
+		// (an end where the border goes on along the neighbour's side: round the arc that cuts the corner of the plot beyond)
+		if (beyond[prev] == o)
+		{
+			here = min(here, length(l - a - normalize(kHexOut[s] - a) * (kBorderRound * 1.1547005)) - kBorderRound);
+			a += along * (kBorderRound * 0.5773503);
+		}
+		if (beyond[next] == o)
+		{
+			here = min(here, length(l - b - normalize(kHexOut[s] - b) * (kBorderRound * 1.1547005)) - kBorderRound);
+			b -= along * (kBorderRound * 0.5773503);
+		}
+		here = min(here, hexSegment(l, a, b));
+		bool wet = river[s];
+		// (an end where it turns round this plot's own corner: the corner cut off along an arc)
+		if (beyond[next] != o)
+		{
+			const float2 corner = kHexCorner[next], away = corner / kHexRadius;
+			const float2 from = l - (corner - away * (kBorderRound * 1.1547005));
+			const float reach = length(from);
+			if (dot(from, away) >= reach * 0.8660254)
+			{
+				here = min(here, kBorderRound - reach);
+				wet = wet || river[next];
+				if (reach > kBorderRound && beyond[s] == beyond[next] && beyond[s] != 0)
+				{
+					other = beyond[s];
+					otherD = reach - kBorderRound - (wet ? kBorderBank : 0);
+				}
+			}
+		}
+		d = min(d, here);
+		if (wet)
+			byRiver = min(byRiver, here);
+	}
+	if (other != 0)
+		return hexBorderPaint(other, otherD);
+	if (o == 0)
 		return 0;
-	float d = 1;
-	[unroll] for (int j = 0; j < 3; ++j)
-		if (j != own && owner[j] != owner[own])
-			d = min(d, (n.w[own] - n.w[j]) * 0.5);
-	const float stroke = 1 - smoothstep(0.035, 0.05, d);
-	const float wash = 0.5 * (1 - smoothstep(0.0, 0.2, d));
-	const float3 oc = playerColors[min(owner[own] - 1, 255)].rgb;
-	return float4(oc * lerp(1, 0.85, stroke), max(stroke * 0.95, wash));
+	// (a river's bank: the line that far inside where the river's side is the nearest)
+	d -= kBorderBank * saturate(1 - (byRiver - d) / 0.15);
+	return d < -0.05 ? 0 : hexBorderPaint(o, d);
 }
 
 // The ground on hexagons. The original's terrain art is made for squares (16 masks round the
