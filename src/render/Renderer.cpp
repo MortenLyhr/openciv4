@@ -126,6 +126,24 @@ float fogAt(float2 xy)
 		return 1;
 	const int2 size = int2(fogGrid.yz);
 	const uint wrap = uint(fogGrid.w);
+#ifdef OC4_HEX_MAP
+	{
+		// (hexagons: between the three plot centres round the point, as the terrain's)
+		const HexNear n = hexNear(xy / fogGrid.x);
+		const float3 s = hexSmooth(n.w);
+		float2 v = 0;
+		[unroll] for (int j = 0; j < 3; ++j)
+		{
+			int2 q = n.plot[j];
+			const int mx = q.x - int(float(size.x) * floor((float(q.x) + 0.5) / float(size.x)));
+			q.x = (wrap & 1) ? mx : clamp(q.x, 0, size.x - 1);
+			q.y = clamp(q.y, 0, size.y - 1);
+			const float shade = fogPlots.Load(int3(q, 0)).b;
+			v += s[j] * float2(saturate(shade / max(wasVisible, 0.0001)), saturate((shade - wasVisible) / max(1 - wasVisible, 0.0001)));
+		}
+		return v.x * lerp(wasVisible, 1, v.y);
+	}
+#else
 	const float2 c = xy / fogGrid.x - 0.5;
 	const int2 cell = int2(floor(c));
 	const float2 w = smoothstep(0, 1, c - cell);
@@ -143,6 +161,7 @@ float fogAt(float2 xy)
 	}
 	const float2 v = lerp(lerp(k[0], k[1], w.x), lerp(k[2], k[3], w.x), w.y);
 	return v.x * lerp(wasVisible, 1, v.y);
+#endif
 }
 
 float2 uvXform(float4 rows[2], float2 uv) { float3 h = float3(uv, 1); return float2(dot(rows[0].xyz, h), dot(rows[1].xyz, h)); }
@@ -726,7 +745,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		for (SDL_GPUShader* s : { m_postVs, m_postPs[0], m_postPs[1], m_postPs[2] })
 			if (s)
 				SDL_ReleaseGPUShader(m_device, s);
-		for (SDL_GPUShader* s : { m_vs, m_ps, m_overlayVs, m_overlayPs })
+		for (SDL_GPUShader* s : { m_vs, m_ps, m_psHex, m_overlayVs, m_overlayPs })
 			SDL_ReleaseGPUShader(m_device, s);
 		for (SDL_GPUSampler* s : m_samplers)
 			SDL_ReleaseGPUSampler(m_device, s);
@@ -937,12 +956,18 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 	{
 		PipelineKey key = asked;
 		key.samples = passSamples(); // (as many samples as the pass it is drawn in)
+		key.hex = m_fogHex && key.kind == 0;
+		if (key.hex && !m_psHex)
+		{
+			const std::string source = "#define OC4_HEX_MAP 1\n" + std::string(kFrameConstantsHlsl) + kShaderBody;
+			m_psHex = compile(source, "model-hex.hlsl", "PSMain", SDL_GPU_SHADERSTAGE_FRAGMENT, 7, 0, 2);
+		}
 		if (const auto it = m_pipelines.find(key); it != m_pipelines.end())
 			return it->second;
 		const bool overlay = key.kind == 1;
 		SDL_GPUGraphicsPipelineCreateInfo ci{};
 		ci.vertex_shader = overlay ? m_overlayVs : m_vs;
-		ci.fragment_shader = overlay ? m_overlayPs : m_ps;
+		ci.fragment_shader = overlay ? m_overlayPs : key.hex ? m_psHex : m_ps;
 		SDL_GPUVertexBufferDescription vb{};
 		vb.slot = 0;
 		vb.pitch = overlay ? sizeof(OverlayVertex) : sizeof(scene::Vertex);
@@ -1655,9 +1680,10 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		m_globeMap[2] = morph, m_fog = fog, m_distanceFog = distanceFog;
 	}
 
-	void Renderer::setFog(const GpuImage* plots, float plotSize, uint32_t columns, uint32_t rows, bool wrapX, bool wrapY)
+	void Renderer::setFog(const GpuImage* plots, float plotSize, uint32_t columns, uint32_t rows, bool wrapX, bool wrapY, bool hex)
 	{
 		const uint32_t wrap = (wrapX ? 1u : 0u) | (wrapY ? 2u : 0u);
+		m_fogHex = hex;
 		if (m_fog == plots && m_fogPlot == plotSize && m_fogColumns == columns && m_fogRows == rows && m_fogWrap == wrap)
 			return;
 		m_fog = plots;

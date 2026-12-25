@@ -374,6 +374,9 @@ namespace oc4::render
 		// in plots (CvLandscapeInfo).
 		int width = 0, height = 0;
 		bool wrapX = false, wrapY = false;
+		// The plots are hexagons (the Hex Map mod: GlobalDefinesAlt's HEX_MAP = 1), not squares: pointy-top,
+		// one plot wide, odd rows half a plot east (core/HexGrid.h, render/PlotGrid.h).
+		bool hex = false;
 		// The team's map is centred (CvGame::shouldCenterMinimap: Calendar, Stonehenge). Until it is,
 		// the minimap shows what the team has seen in its middle, at its own scale: it does not tell
 		// how big the world is nor where in it the team is.

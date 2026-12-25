@@ -10,6 +10,7 @@
 
 #include "render/MapSnapshot.h"
 #include "render/Overlay.h"
+#include "render/PlotGrid.h"
 #include "render/Renderer.h"
 
 #include <array>
@@ -139,7 +140,10 @@ namespace oc4::render
 		void debugRate(uint64_t unit, float rate);
 		void debugStop();
 
-		// World space: plot (x, y) spans [x, x + 1) * plotSize in X and Y, Z is up.
+		// World space: plot (x, y) spans [x, x + 1) * plotSize in X and Y, Z is up; with the Hex Map mod
+		// the plots are hexagons. grid() knows where they lie either way (PlotGrid.h): use it for a
+		// plot's centre, corners and neighbours and for plot units, not arithmetic with plotSize().
+		PlotGrid grid() const;
 		float plotSize() const;
 		Vec3 worldSize() const;
 		float groundHeight(float x, float y) const;

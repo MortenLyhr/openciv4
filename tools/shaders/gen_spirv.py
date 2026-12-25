@@ -144,7 +144,7 @@ def main():
             spv = translate(tmp, file, entry, stage)
             words = [int.from_bytes(spv[i:i + 4], "little") for i in range(0, len(spv), 4)]
             print(file, entry, len(spv), "bytes")
-            name = f"kSpirv_{entry}"
+            name = f"kSpirv_{entry}" + ("_hex" if file.endswith("-hex.hlsl") else "")
             body = ",".join(f"0x{w:08x}u" for w in words)
             out.append(f"const uint32_t {name}[] = {{{body}}};\n")
             table.append(f'\t{{ "{file}", "{entry}", {name}, sizeof({name}) }},\n')

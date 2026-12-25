@@ -6,6 +6,7 @@
 #include "nif/KfmFile.h"
 #include "nif/NifFile.h"
 #include "render/Particles.h"
+#include "render/PlotGrid.h"
 
 #include <windows.h>
 
@@ -226,6 +227,17 @@ float2 fogKnown(float shade)
 // not been, wasVisible where it does not see now, 1 where it does.
 float fogAt(float2 p)
 {
+#ifdef OC4_HEX_MAP
+	{
+		// (hexagons: between the three plot centres round the point)
+		const HexNear n = hexNear(p);
+		const float3 s = hexSmooth(n.w);
+		float2 v = 0;
+		[unroll] for (int j = 0; j < 3; ++j)
+			v += s[j] * fogKnown(plotAt(n.plot[j]).b / 65535.0);
+		return v.x * lerp(wasVisible, 1, v.y);
+	}
+#else
 	float2 c = p - 0.5;
 	int2 cell = int2(floor(c));
 	float2 w = smoothstep(0, 1, c - cell);
@@ -236,10 +248,205 @@ float fogAt(float2 p)
 	}
 	float2 v = lerp(lerp(known[3], known[2], w.x), lerp(known[0], known[1], w.x), w.y);
 	return v.x * lerp(wasVisible, 1, v.y);
+#endif
 }
+
+#ifdef OC4_HEX_MAP
+// ---- Hexagons (the Hex Map mod): the fragment shaders of "terrain-hex.hlsl", this source with
+// OC4_HEX_MAP defined. Without it the shaders are the squares' alone. ----
+
+// On the map: a plot off it has no owner and no river (plotAt gives the edge's plot for it).
+bool hexOnMap(int2 plot) { return plot.y >= 0 && plot.y < mapSize.y && (wrapX || (plot.x >= 0 && plot.x < mapSize.x)); }
+
+// A river along the side between two neighbouring plots (their axial coordinates and flags). A
+// plot's flags say which of its own sides have one: 32 its east, 16 its south-east, 64 its
+// south-west (updatePlots).
+bool hexRiverBetween(int2 a, uint fa, int2 b, uint fb)
+{
+	if (a.y == b.y)
+		return ((a.x < b.x ? fa : fb) & 32) != 0;
+	const bool aNorth = a.y > b.y;
+	const int2 north = aNorth ? a : b, south = aNorth ? b : a;
+	return ((aNorth ? fa : fb) & (south.x > north.x ? 16 : 64)) != 0;
+}
+
+float hexSegment(float2 p, float2 a, float2 b)
+{
+	const float2 v = b - a;
+	return length(p - a - v * saturate(dot(p - a, v) / dot(v, v)));
+}
+
+// A plain tile of a terrain (cells: atlas slice | quarter turns << 14) at p, the tiles a plot
+// square each, every other one mirrored so that they meet without a seam.
+float4 hexTile(uint entry, float2 p, float2 dpx, float2 dpy)
+{
+	const float2 m = abs(frac(p * 0.5) * 2 - 1);
+	return tile(entry & 0x3FFF, entry >> 14, float2(m.x, 1 - m.y), float2(dpx.x, -dpx.y), float2(dpy.x, -dpy.y));
+}
+
+// The culture borders on hexagons: along every side whose two plots have different owners, on
+// each owner's side of it, a line in the owner's colour and a wash fading into its land (borders
+// holds a plot's owner + 1 at four times its column).
+float4 hexBorder(float2 p)
+{
+	const HexNear n = hexNear(p);
+	uint owner[3];
+	[unroll] for (int k = 0; k < 3; ++k)
+	{
+		const int2 q = wrapPlot(n.plot[k]);
+		owner[k] = hexOnMap(n.plot[k]) ? uint(round(borders.Load(int3(q.x * 4, q.y, 0)).r * 255.0)) : 0;
+	}
+	const int own = n.w.x >= n.w.y ? (n.w.x >= n.w.z ? 0 : 2) : (n.w.y >= n.w.z ? 1 : 2);
+	if (owner[own] == 0)
+		return 0;
+	float d = 1;
+	[unroll] for (int j = 0; j < 3; ++j)
+		if (j != own && owner[j] != owner[own])
+			d = min(d, (n.w[own] - n.w[j]) * 0.5);
+	const float stroke = 1 - smoothstep(0.035, 0.05, d);
+	const float wash = 0.5 * (1 - smoothstep(0.0, 0.2, d));
+	const float3 oc = playerColors[min(owner[own] - 1, 255)].rgb;
+	return float4(oc * lerp(1, 0.85, stroke), max(stroke * 0.95, wash));
+}
+
+// The ground on hexagons. The original's terrain art is made for squares (16 masks round the
+// corner where four plots meet), so here each plot's terrain is its plain tile, and at every
+// point the tiles of the three plots round it (hexNear) are blended by their shares: sharply,
+// along seams that a noise bends a little, so that the hexagons' sides are soft and not ruled.
+// Hills and peaks lay their terrain over their own hexagon the same way. Then, as on squares:
+// the grid along the plots' sides, the detail textures, flood plains, the light, the fog of war.
+// Rivers are drawn here too, as water along the sides that have one.
+float4 hexTerrain(PSIn i)
+{
+	const float2 p = i.world.xy / plotSize;
+	const float2 dpx = ddx(p), dpy = ddy(p);
+	const HexNear n = hexNear(p);
+	uint4 d[3];
+	float2 known = 0;
+	const float3 smooth = hexSmooth(n.w);
+	[unroll] for (int k = 0; k < 3; ++k)
+	{
+		d[k] = plotAt(n.plot[k]);
+		known += smooth[k] * fogKnown(d[k].b / 65535.0);
+	}
+	if (showFog && known.x == 0)
+		return float4(0, 0, 0, 1);
+
+	// The seams: the shares where the point would be a little off (two noises, a few bends a
+	// side), then sharpened.
+	const float2 bend = float2(valueNoise(p, 4), valueNoise(p + 37.5, 4)) - 0.5 + 0.5 * (float2(valueNoise(p, 9), valueNoise(p + 11.25, 9)) - 0.5);
+	const HexNear nb = hexNear(p + 0.12 * bend);
+	float3 share = 0;
+	// (the bent point may lie in another triangle of centres: its shares go to the plots both have)
+	[unroll] for (int a = 0; a < 3; ++a)
+		[unroll] for (int b = 0; b < 3; ++b)
+			if (nb.axial[b].x == n.axial[a].x && nb.axial[b].y == n.axial[a].y)
+				share[a] += nb.w[b];
+	share = share.x + share.y + share.z > 0.5 ? share : n.w;
+	share = pow(max(share, 0), 6);
+	share /= share.x + share.y + share.z;
+
+	float3 color = 0, lineColor = 0, detail = 0, over = 0;
+	float lineWidth = 0, overShare = 0, overSmooth = 0;
+	const float2 dp = p * 0.5;
+	[unroll] for (int t = 0; t < 3; ++t)
+	{
+		const int2 q = wrapPlot(n.plot[t]);
+		const uint4 e = uint4(round(cells.Load(int3(q.x * 2, q.y, 0)) * 65535.0));
+		const float4 s = hexTile(e.r, p, dpx, dpy);
+		const float3 ds = details.SampleGrad(detailSampler, float3(dp, (e.r & 0x3FFF) >> 5), dpx * 0.5, dpy * 0.5).rgb;
+		const float4 gl = gridLines[min((e.r & 0x3FFF) >> 5, 63u)];
+		color += share[t] * s.rgb;
+		detail += share[t] * ds;
+		lineColor += share[t] * lerp(s.rgb, gl.xxx, gl.y);
+		lineWidth += share[t] * gl.z;
+		if (e.g != 0xFFFF)
+		{
+			over += share[t] * hexTile(e.g, p, dpx, dpy).rgb;
+			overShare += share[t];
+			overSmooth += smooth[t];
+		}
+	}
+	if (overShare > 0)
+	{
+		// (a hill's or a peak's own ground: over its mound, fading out down its sides)
+		const float cover = smoothstep(0.3, 0.6, overSmooth + 0.25 * bend.x);
+		color = lerp(color, over / overShare, cover);
+		lineColor = lerp(lineColor, over / overShare * 0.5, cover);
+	}
+
+	// The shares in order: the plot the point lies in, and how far its nearest side is.
+	const float first = max(n.w.x, max(n.w.y, n.w.z)), last = min(n.w.x, min(n.w.y, n.w.z));
+	const float second = n.w.x + n.w.y + n.w.z - first - last;
+	const float edge = (first - second) * 0.5;
+
+	// Rivers: water along the sides with one, each from the side's middle to the corner where the
+	// three plots meet; a darker bank beside it.
+	{
+		const float2 c0 = hexCentre(n.axial[0]), c1 = hexCentre(n.axial[1]), c2 = hexCentre(n.axial[2]);
+		const float2 corner = (c0 + c1 + c2) / 3;
+		const uint f0 = hexOnMap(n.plot[0]) ? d[0].a : 0, f1 = hexOnMap(n.plot[1]) ? d[1].a : 0, f2 = hexOnMap(n.plot[2]) ? d[2].a : 0;
+		float river = 1;
+		if (hexRiverBetween(n.axial[0], f0, n.axial[1], f1))
+			river = min(river, hexSegment(p, (c0 + c1) * 0.5, corner));
+		if (hexRiverBetween(n.axial[0], f0, n.axial[2], f2))
+			river = min(river, hexSegment(p, (c0 + c2) * 0.5, corner));
+		if (hexRiverBetween(n.axial[1], f1, n.axial[2], f2))
+			river = min(river, hexSegment(p, (c1 + c2) * 0.5, corner));
+		if (river < 0.2)
+		{
+			const float ripple = valueNoise(p, 13) - 0.5;
+			const float3 water = float3(0.13, 0.27, 0.36) + 0.05 * ripple;
+			color = lerp(color, color * 0.72, 1 - smoothstep(0.07, 0.13, river + 0.02 * bend.y));
+			color = lerp(color, water, 1 - smoothstep(0.05, 0.065, river + 0.02 * bend.y));
+			detail = lerp(detail, 0.5, 1 - smoothstep(0.05, 0.065, river));
+		}
+	}
+
+	if (showGrid)
+	{
+		float footprint = max(length(float2(dpx.x, dpy.x)), length(float2(dpx.y, dpy.y)));
+		float lod = max(log2(footprint * 128), 0);
+		float level = floor(lod);
+		float cover = 0;
+		[unroll] for (int m = 0; m < 2; ++m)
+		{
+			float l = level + m;
+			float texel = exp2(l) / 128;
+			float width = lineWidth * exp2(l);
+			float c = clamp((width + texel) * 0.5 - edge, 0, min(width, texel)) / texel;
+			cover += (l <= 3 ? c : 0) * (m == 0 ? 1 - (lod - level) : lod - level);
+		}
+		color = lerp(color, lineColor, saturate(cover));
+	}
+
+	color += detail - 0.5;
+
+	// Flood plains and the like, painted on the ground: on the plots that have them.
+	const uint decal = max(d[0].a >> 8, max(d[1].a >> 8, d[2].a >> 8));
+	if (decal > 0)
+	{
+		const float amount = dot(smooth, float3((d[0].a >> 8) == decal, (d[1].a >> 8) == decal, (d[2].a >> 8) == decal));
+		const float4 tex = decals.SampleGrad(decalSampler, float3(p * 2, decal - 1), dpx * 2, dpy * 2);
+		const float patches = 0.5 * valueNoise(p, 3) + 0.3 * valueNoise(p, 7) + 0.2 * valueNoise(p, 17);
+		color = lerp(color, tex.rgb + detail - 0.5, smoothstep(0.45, 0.65, amount * (0.35 + 0.95 * patches)));
+	}
+
+	const float3 nrm = normalize(i.nrm);
+	const float ndl = saturate(dot(nrm, -kGroundSun));
+	color = saturate(color + kGroundLight + (ndl - saturate(-kGroundSun.z)) * kSlopeLight);
+	if (showFog)
+		color *= known.x * lerp(wasVisible, 1, known.y);
+	return float4(color * distanceFog(i.drawn), 1);
+}
+
+#endif
 
 float4 PSTerrain(PSIn i) : SV_Target
 {
+#ifdef OC4_HEX_MAP
+	return hexTerrain(i);
+#else
 	// The tile grid is offset by half a plot: each tile spans four plot centres.
 	float2 p = i.world.xy / plotSize;
 	float2 c = p - 0.5;
@@ -366,6 +573,7 @@ float4 PSTerrain(PSIn i) : SV_Target
 		color *= v.x * lerp(wasVisible, 1, v.y);
 	}
 	return float4(color * distanceFog(i.drawn), 1);
+#endif
 }
 
 // The culture borders as their own layer, as the original's (CultureBorderShader.fx): not lit,
@@ -396,7 +604,11 @@ float4 PSBorder(PSIn i) : SV_Target
 	// (each pass its part: they meet where the ground crosses the water's level)
 	clip(showBorders == 2 ? i.under - 0.5 : 0.5 - i.under);
 	float2 p = i.world.xy / plotSize;
+#ifdef OC4_HEX_MAP
+	float4 b = hexBorder(p);
+#else
 	float4 b = cultureBorder(p);
+#endif
 	clip(b.a - 1.0 / 255);
 	if (showFog)
 		b.rgb *= fogAt(p);
@@ -535,6 +747,16 @@ float4 PSWater(WaterOut i) : SV_Target
 	// (less red than Water.dds gives: measured in the original over open sea, coast and lakes, the
 	// water 14/255 less red at its 0.5 alpha, its sparkles as white as here; cause not found)
 	float3 color = lerp(a.rgb, b.rgb, 0.5) - float3(kWaterRedOffset, 0, 0) + a.a * b.a * coast;
+#ifdef OC4_HEX_MAP
+	if (waterShowFog)
+	{
+		// (hexagons: between the three plot centres round the point)
+		const HexNear n = hexNear(i.plot);
+		const float3 s = hexSmooth(n.w);
+		const float2 k = s.x * waterKnown(n.plot[0]) + s.y * waterKnown(n.plot[1]) + s.z * waterKnown(n.plot[2]);
+		color *= k.x * lerp(wasVisible, 1, k.y);
+	}
+#else
 	if (waterShowFog)
 	{
 		// (as the terrain: blended between plot centres, black where never seen, dimmed where not seen now)
@@ -545,6 +767,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			lerp(waterKnown(cell + int2(0, 1)), waterKnown(cell + int2(1, 1)), w.x), w.y);
 		color *= k.x * lerp(wasVisible, 1, k.y);
 	}
+#endif
 	// (D3D fogs a pixel before blending it: the water darkens over a floor darkened as much)
 	return float4(saturate(color) * distanceFog(i.drawn), waterAlpha * coast);
 }
@@ -762,6 +985,9 @@ float4 PSWater(WaterOut i) : SV_Target
 					SDL_ReleaseGPUGraphicsPipeline(renderer.device(), p);
 			SDL_ReleaseGPUShader(renderer.device(), terrainVS);
 			SDL_ReleaseGPUShader(renderer.device(), terrainPS);
+			for (SDL_GPUShader* s : { hexTerrainPS, hexBorderPS, hexWaterPS })
+				if (s)
+					SDL_ReleaseGPUShader(renderer.device(), s);
 			SDL_ReleaseGPUSampler(renderer.device(), sampler);
 			SDL_ReleaseGPUSampler(renderer.device(), detailWrap);
 			SDL_ReleaseGPUShader(renderer.device(), waterVS);
@@ -796,6 +1022,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			bool bonus = false;    // a resource's model: its hidden clearing spheres count too (cutTrees)
 			bool laid = false;     // a piece laid on the terrain (rivers, roads, a farm's crops): drawn before the culture borders
 			int plot = -1;         // the plot it belongs to (fog of war)
+			bool ownPlotOnly = false; // (hexagons: a forest's or the ice's piece: its trees outside its own plot go)
 			uint64_t unit = 0;     // a unit's figure: owner and id
 			const anim::Sequence* sequence = nullptr; // animated: what it plays (none: its idle)
 			bool resting = false, ranged = false; // fortified (and so on); its art's fortify is the ranged one
@@ -898,6 +1125,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		std::vector<uint16_t> featureDecal; // by FeatureTypes: 1-based slice of decalTex, 0 none
 		SDL_GPUShader* terrainVS = nullptr;
 		SDL_GPUShader* terrainPS = nullptr;
+		SDL_GPUShader* hexTerrainPS = nullptr, *hexBorderPS = nullptr, *hexWaterPS = nullptr; // (the Hex Map mod's)
 		SDL_GPUShader* borderVS = nullptr;
 		SDL_GPUShader* borderPS = nullptr;
 		SDL_GPUSampler* sampler = nullptr;
@@ -1151,7 +1379,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					ring.shown = d;
 					ring.player.setLayers({ *ring.dots[d] });
 				}
-				Vec3 at{ (float(u.x) + 0.5f) * S(), (float(u.y) + 0.5f) * S(), 0 };
+				Vec3 at = centre(u.x, u.y);
 				// (none while its units walk there: the original's comes once they are in)
 				const uint64_t key = uint64_t(uint32_t(u.owner)) << 32 | uint32_t(u.id);
 				if (activeMotion(key))
@@ -1247,14 +1475,15 @@ float4 PSWater(WaterOut i) : SV_Target
 			{
 				if (c.x < 0 || c.y < 0 || c.x >= map.width || c.y >= map.height)
 					continue;
-				Vec3 middle{ (float(c.x) + 0.5f) * S(), (float(c.y) + 0.5f) * S(), 0 };
+				Vec3 middle = centre(c.x, c.y);
 				middle.z = ground(middle.x, middle.y);
 				const float dx = wrapOffset(middle.x);
 				if (!frustum.sphere(middle + Vec3{ dx, 0, 0 }, S()))
 					continue;
 				// (above the pieces laid on the ground, rivers at 0.8 and roads at 0.6: the original
 				// draws the circle over their water and banks)
-				const Vec3 at{ float(c.x) * S() + dx, float(c.y) * S(), 1.5f };
+				// (the cell's picture a plot square round the plot's centre: a hexagon's ring touches its six sides)
+				const Vec3 at = hex() ? Vec3{ middle.x - S() / 2 + dx, middle.y - S() / 2, 1.5f } : Vec3{ float(c.x) * S() + dx, float(c.y) * S(), 1.5f };
 				material[0].emissive = { c.color.r, c.color.g, c.color.b };
 				material[0].alpha = std::clamp(c.alpha, 0.0f, 1.0f);
 				const Affine world[] = { placement(at, 0, S()) };
@@ -1276,14 +1505,42 @@ float4 PSWater(WaterOut i) : SV_Target
 		}
 
 		float S() const { return map.plotSize; }
-		float worldW() const { return float(map.width) * S(); }
-		float worldH() const { return float(map.height) * S(); }
+		// Where the plots lie: squares, or the Hex Map mod's hexagons (PlotGrid.h). Everything
+		// that places or finds a plot goes through these.
+		PlotGrid grid() const { return { map.width, map.height, map.wrapX, map.hex, map.plotSize }; }
+		bool hex() const { return map.hex; }
+		float worldW() const { return grid().worldW(); }
+		float worldH() const { return grid().worldH(); }
+		Vec3 centre(int x, int y) const
+		{
+			const PlotGrid::Point c = grid().centre(x, y);
+			return { c.x, c.y, 0 };
+		}
+		// From one plot's centre to another's, the short way round a wrapping map.
+		Vec3 between(int x0, int y0, int x1, int y1) const
+		{
+			Vec3 d = centre(x1, y1) - centre(x0, y0);
+			if (map.wrapX && std::abs(d.x) > worldW() / 2)
+				d.x -= std::copysign(worldW(), d.x);
+			return d;
+		}
+		// (plot units: x + 0.5, y + 0.5 a plot's centre)
+		Vec3 point(float px, float py) const
+		{
+			const PlotGrid::Point c = grid().point(px, py);
+			return { c.x, c.y, 0 };
+		}
 
 		void createPipeline()
 		{
 			const std::string source = std::string(kFrameConstantsHlsl) + kTerrainHlsl;
 			terrainVS = renderer.compile(source, "terrain.hlsl", "VSTerrain", SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, 2);
 			terrainPS = renderer.compile(source, "terrain.hlsl", "PSTerrain", SDL_GPU_SHADERSTAGE_FRAGMENT, 7, 0, 2);
+			// (the Hex Map mod's: the same sources with OC4_HEX_MAP defined)
+			const std::string hexSource = "#define OC4_HEX_MAP 1\n" + source, hexWaterSource = "#define OC4_HEX_MAP 1\n" + std::string(kFrameConstantsHlsl) + kWaterHlsl;
+			hexTerrainPS = renderer.compile(hexSource, "terrain-hex.hlsl", "PSTerrain", SDL_GPU_SHADERSTAGE_FRAGMENT, 7, 0, 2);
+			hexBorderPS = renderer.compile(hexSource, "terrain-hex.hlsl", "PSBorder", SDL_GPU_SHADERSTAGE_FRAGMENT, 7, 0, 2);
+			hexWaterPS = renderer.compile(hexWaterSource, "water-hex.hlsl", "PSWater", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 0, 2);
 			const std::string waterSource = std::string(kFrameConstantsHlsl) + kWaterHlsl;
 			waterVS = renderer.compile(waterSource, "water.hlsl", "VSWater", SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, 2);
 			waterPS = renderer.compile(waterSource, "water.hlsl", "PSWater", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 0, 2);
@@ -1304,13 +1561,18 @@ float4 PSWater(WaterOut i) : SV_Target
 		std::map<uint32_t, GroundPipelines> groundPipelines;
 		const GroundPipelines& groundPipelinesFor(uint32_t samples)
 		{
+			// (the Hex Map mod's shaders: their own set, the samples' key with a bit for them)
+			const bool hexPipelines = map.hex;
+			const uint32_t made_ = samples;
+			samples |= hexPipelines ? 0x100u : 0u;
 			if (const auto it = groundPipelines.find(samples); it != groundPipelines.end())
 				return it->second;
+			const uint32_t key = std::exchange(samples, made_);
 			SDL_GPUDevice* dev = renderer.device();
 			GroundPipelines made;
 			SDL_GPUGraphicsPipelineCreateInfo ci{};
 			ci.vertex_shader = terrainVS;
-			ci.fragment_shader = terrainPS;
+			ci.fragment_shader = hexPipelines ? hexTerrainPS : terrainPS;
 			const SDL_GPUVertexBufferDescription vbd{ 0, sizeof(TerrainVertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 };
 			const SDL_GPUVertexAttribute attributes[] = { { 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, offsetof(TerrainVertex, position) },
 				{ 1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, offsetof(TerrainVertex, normal) } };
@@ -1338,7 +1600,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			// after the rivers' water (Renderer::drawGroundBlended), so a delta's water out at sea is
 			// seen through the sea's.
 			ci.vertex_shader = waterVS;
-			ci.fragment_shader = waterPS;
+			ci.fragment_shader = hexPipelines ? hexWaterPS : waterPS;
 			const SDL_GPUVertexBufferDescription wvbd{ 0, sizeof(WaterVertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 };
 			const SDL_GPUVertexAttribute wattributes[] = { { 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, offsetof(WaterVertex, position) },
 				{ 1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT, offsetof(WaterVertex, depth) },
@@ -1358,11 +1620,11 @@ float4 PSWater(WaterOut i) : SV_Target
 			// The culture borders: the ground's mesh again, after the water, blended over what is
 			// drawn (as the water: not writing depth).
 			ci.vertex_shader = borderVS;
-			ci.fragment_shader = borderPS;
+			ci.fragment_shader = hexPipelines ? hexBorderPS : borderPS;
 			ci.vertex_input_state = { &vbd, 1, attributes, 2 };
 			if (!(made.border = SDL_CreateGPUGraphicsPipeline(dev, &ci)))
 				throw std::runtime_error(std::string("border pipeline: ") + SDL_GetError());
-			return groundPipelines[samples] = made;
+			return groundPipelines[key] = made;
 		}
 
 		// The ground's samplers, again when the renderer's lowest level changes (low resolution textures).
@@ -2131,8 +2393,128 @@ float4 PSWater(WaterOut i) : SV_Target
 
 		// Height of the ground in world units: land and water levels blended between plot
 		// centres, hills and peaks from the original's height tiles (reliefSample).
+		// Hexagons: a plot on the map for any column and row (the edge's plots go on beyond it).
+		const PlotView* plotNear(int x, int y) const
+		{
+			if (map.width <= 0 || map.height <= 0)
+				return nullptr;
+			return map.plot(map.wrapX ? x : std::clamp(x, 0, map.width - 1), std::clamp(y, 0, map.height - 1));
+		}
+
+		// Hexagons: something the plots have, blended between the three plot centres round a point
+		// (PlotGrid::nearest) as smoothly as the squares' blend between four.
+		template <typename Value> float hexBlend(float wx, float wy, Value&& value) const
+		{
+			const PlotGrid::Nearest n = grid().nearest(wx, wy);
+			float sum = 0, total = 0;
+			for (int k = 0; k < 3; ++k)
+			{
+				const float s = smoother(n.w[k]);
+				if (const PlotView* p = plotNear(n.x[k], n.y[k]); p && s > 0)
+					sum += s * value(*p);
+				total += s;
+			}
+			return total > 0 ? sum / total : 0;
+		}
+
+		// Hexagons: the sides of a plot that the plot itself says have a river: bit 0 its east side,
+		// 1 its south-east, 2 its south-west. The save has two flags a plot (docs/hex/PLAN.md, D7):
+		// "west of a river" is the east side, "north of a river" the two southern sides.
+		static int hexRiverSides(const PlotView& p) { return (p.riverEast ? 1 : 0) | (p.riverSouth ? 2 | 4 : 0); }
+
+		// A river along side `side` of a plot (PlotGrid::corners' sides: squares north, east, south,
+		// west; hexagons north-east, east, south-east, south-west, west, north-west).
+		bool riverOnSide(int x, int y, int side) const
+		{
+			const auto has = [&](int qx, int qy, auto&& test) {
+				const PlotView* q = map.plot(qx, qy);
+				return q && test(*q);
+			};
+			const auto [nx, ny] = grid().across(x, y, side);
+			if (!hex())
+				switch (side & 3)
+				{
+				case 0: return has(nx, ny, [](const PlotView& q) { return q.riverSouth; });
+				case 1: return has(x, y, [](const PlotView& q) { return q.riverEast; });
+				case 2: return has(x, y, [](const PlotView& q) { return q.riverSouth; });
+				default: return has(nx, ny, [](const PlotView& q) { return q.riverEast; });
+				}
+			switch (side % 6)
+			{
+			case 1: return has(x, y, [](const PlotView& q) { return (hexRiverSides(q) & 1) != 0; });
+			case 2: return has(x, y, [](const PlotView& q) { return (hexRiverSides(q) & 2) != 0; });
+			case 3: return has(x, y, [](const PlotView& q) { return (hexRiverSides(q) & 4) != 0; });
+			case 4: return has(nx, ny, [](const PlotView& q) { return (hexRiverSides(q) & 1) != 0; });
+			case 5: return has(nx, ny, [](const PlotView& q) { return (hexRiverSides(q) & 2) != 0; });
+			default: return has(nx, ny, [](const PlotView& q) { return (hexRiverSides(q) & 4) != 0; });
+			}
+		}
+
+		// Smooth noise in [0, 1], `scale` cells a plot, the same round a map that wraps east-west.
+		float groundNoise(float px, float py, int scale, int salt) const
+		{
+			const float qx = px * float(scale), qy = py * float(scale);
+			const float cx = std::floor(qx), cy = std::floor(qy);
+			const float fx = smoother(qx - cx), fy = smoother(qy - cy);
+			const int period = std::max(map.width * scale, 1);
+			const auto at = [&](int x, int y) {
+				if (map.wrapX)
+					x = (x % period + period) % period;
+				return unitFloat(hash(x, y, salt));
+			};
+			const int ix = int(cx), iy = int(cy);
+			const float a = at(ix, iy) + (at(ix + 1, iy) - at(ix, iy)) * fx, b = at(ix, iy + 1) + (at(ix + 1, iy + 1) - at(ix, iy + 1)) * fx;
+			return a + (b - a) * fy;
+		}
+
+		// Hexagons: the ground's height. The land and water levels blended between the three plot
+		// centres round the point; a hill or a peak a mound over its own hexagon, as high as the
+		// original's height tiles make one (their highest value, 230, times fHillScale / fPeakScale:
+		// reliefSample), neighbouring ones growing together into a ridge, roughened a little so that
+		// no two are alike; river beds along the hexagons' sides with a river.
+		float hexTerrainHeight(float wx, float wy) const
+		{
+			const float px = wx / S(), py = wy / S();
+			float h = hexBlend(wx, wy, [&](const PlotView& p) { return p.water ? -0.05f * S() : 0.012f * S(); });
+			const float hill = hexBlend(wx, wy, [](const PlotView& p) { return !p.water && p.hills && !p.peak ? 1.0f : 0.0f; });
+			const float peak = hexBlend(wx, wy, [](const PlotView& p) { return !p.water && p.peak ? 1.0f : 0.0f; });
+			if (hill > 0)
+				h += std::floor(230 * map.hillScale) * hill * (0.8f + 0.4f * groundNoise(px, py, 3, 91));
+			if (peak > 0)
+			{
+				// (steeper towards its top, with ridges down its sides)
+				const float rough = 0.6f * groundNoise(px, py, 3, 92) + 0.4f * groundNoise(px, py, 7, 93);
+				h += std::floor(230 * map.peakScale) * peak * (0.35f + 0.65f * peak) * (0.7f + 0.6f * rough);
+			}
+			float bed = 0;
+			const auto [ox, oy] = grid().plotAt(wx, wy);
+			std::array<std::pair<int, int>, 8> around;
+			const int count = grid().neighbours(ox, oy, around);
+			around[size_t(count)] = { ox, oy };
+			for (int k = 0; k <= count; ++k)
+			{
+				const auto [qx, qy] = around[size_t(k)];
+				const PlotView* q = map.plot(qx, qy);
+				const int sides = q ? hexRiverSides(*q) : 0;
+				if (!sides)
+					continue;
+				const auto corners = hex::corners(qx, qy);
+				for (int s = 0; s < 3; ++s)
+					if (sides & (1 << s))
+					{
+						const hex::Point a = corners[size_t(s + 1)], b = corners[size_t(s + 2)];
+						const float vx = b.x - a.x, vy = b.y - a.y;
+						const float t = std::clamp(((px - a.x) * vx + (py - a.y) * vy) / (vx * vx + vy * vy), 0.0f, 1.0f);
+						bed = std::max(bed, 1 - smoother(std::hypot(px - a.x - vx * t, py - a.y - vy * t) / 0.2f));
+					}
+			}
+			return h - bed * 0.045f * S();
+		}
+
 		float terrainHeight(float wx, float wy) const
 		{
+			if (hex())
+				return hexTerrainHeight(wx, wy);
 			const float px = wx / S(), py = wy / S();
 			const float cx = px - 0.5f, cy = py - 0.5f;
 			const int ix = int(std::floor(cx)), iy = int(std::floor(cy));
@@ -2194,6 +2576,12 @@ float4 PSWater(WaterOut i) : SV_Target
 			gridW = W * kSub + 1;
 			gridH = H * kSub + 1;
 			const float step = S() / kSub;
+			// (hexagons: over their world's size, PlotGrid; the last row of quads may reach past its north edge)
+			if (hex())
+			{
+				gridW = int(std::lround(worldW() / step)) + 1;
+				gridH = int(std::ceil(worldH() / step - 0.001f)) + 1;
+			}
 			heights.assign(size_t(gridW) * gridH, 0);
 			loadRelief();
 			sharedOut(size_t(gridH), [&](size_t j) {
@@ -2252,13 +2640,31 @@ float4 PSWater(WaterOut i) : SV_Target
 			std::vector<WaterVertex> vertices;
 			std::vector<uint32_t> indices;
 			// (tiles from the south-west corner's plot centre: -1 .. W-1, the map's edge included)
-			for (int ty = -1; ty < H; ++ty)
-				for (int tx = -1; tx < W; ++tx)
+			// (hexagons: squares of a plot over the world, those with a water plot among the plot
+			// centres round their corners, middles and centre)
+			const auto waterNear = [&](int tx, int ty) {
+				for (int j = 0; j <= 2; ++j)
+					for (int i = 0; i <= 2; ++i)
+					{
+						const PlotGrid::Nearest n = grid().nearest((float(tx) + 0.5f * float(i)) * S(), (float(ty) + 0.5f * float(j)) * S());
+						for (int k = 0; k < 3; ++k)
+							if (const PlotView* p = plotNear(n.x[k], n.y[k]); p && p->water)
+								return true;
+					}
+				return false;
+			};
+			const int tx0 = hex() ? 0 : -1, ty0 = hex() ? 0 : -1;
+			const int tx1 = hex() ? int(std::ceil(worldW() / S() - 0.001f)) : W, ty1 = hex() ? int(std::ceil(worldH() / S() - 0.001f)) : H;
+			for (int ty = ty0; ty < ty1; ++ty)
+				for (int tx = tx0; tx < tx1; ++tx)
 				{
-					if (!(water(tx, ty) || water(tx + 1, ty) || water(tx, ty + 1) || water(tx + 1, ty + 1)))
+					if (hex() ? !waterNear(tx, ty) : !(water(tx, ty) || water(tx + 1, ty) || water(tx, ty + 1) || water(tx + 1, ty + 1)))
 						continue;
-					const float x0 = std::max((float(tx) + 0.5f) * S(), 0.0f), x1 = std::min((float(tx) + 1.5f) * S(), worldW());
-					const float y0 = std::max((float(ty) + 0.5f) * S(), 0.0f), y1 = std::min((float(ty) + 1.5f) * S(), worldH());
+					const float shift = hex() ? 0.0f : 0.5f;
+					const float x0 = std::max((float(tx) + shift) * S(), 0.0f), x1 = std::min((float(tx) + 1 + shift) * S(), worldW());
+					const float y0 = std::max((float(ty) + shift) * S(), 0.0f), y1 = std::min((float(ty) + 1 + shift) * S(), worldH());
+					if (x1 <= x0 || y1 <= y0)
+						continue;
 					const int nx = std::max(1, int(std::lround((x1 - x0) / step))), ny = std::max(1, int(std::lround((y1 - y0) / step)));
 					const uint32_t first = uint32_t(vertices.size());
 					for (int j = 0; j <= ny; ++j)
@@ -2298,6 +2704,8 @@ float4 PSWater(WaterOut i) : SV_Target
 		// there hides the water or is not sea).
 		float levelHeight(float wx, float wy) const
 		{
+			if (hex())
+				return hexBlend(wx, wy, [&](const PlotView& p) { return p.water ? -0.05f * S() : 0.012f * S(); });
 			const float cx = wx / S() - 0.5f, cy = wy / S() - 0.5f;
 			const int ix = int(std::floor(cx)), iy = int(std::floor(cy));
 			const float fx = smoother(cx - float(ix)), fy = smoother(cy - float(iy));
@@ -2503,6 +2911,12 @@ float4 PSWater(WaterOut i) : SV_Target
 				const uint16_t decal = p.feature >= 0 && size_t(p.feature) < featureDecal.size() ? featureDecal[size_t(p.feature)] : 0;
 				data[i * 4 + 3] = uint16_t((p.water ? 1 : 0) | (p.riverSouth || p.riverEast ? 2 : 0) |
 					(p.riverSouth ? 16 : 0) | (p.riverEast ? 32 : 0) | decal << 8);
+				// (hexagons: the plot's own sides with a river: 32 east, 16 south-east, 64 south-west)
+				if (hex())
+				{
+					const int sides = hexRiverSides(p);
+					data[i * 4 + 3] = uint16_t((p.water ? 1 : 0) | (sides ? 2 : 0) | (sides & 1 ? 32 : 0) | (sides & 2 ? 16 : 0) | (sides & 4 ? 64 : 0) | decal << 8);
+				}
 			}
 			if (!plotTex || plotTex->width != uint32_t(W) || plotTex->height != uint32_t(H))
 			{
@@ -2600,7 +3014,13 @@ float4 PSWater(WaterOut i) : SV_Target
 			static constexpr uint8_t kNone = 255;
 			static constexpr uint8_t kCell[16] = { kNone, 8, 9, 0, 3, kNone, 7, 5, 2, 6, kNone, 4, 1, 10, 11, kNone };
 			std::vector<uint8_t> data(size_t(CW) * 4 * size_t(CH) * 4, 0);
-			for (int cy = 0; cy < CH; ++cy)
+			// (hexagons: each plot's owner + 1, at four times its column: the shader's hexBorder
+			// draws the line along the sides between different owners)
+			if (hex())
+				for (int y = 0; y < H; ++y)
+					for (int x = 0; x < W; ++x)
+						data[(size_t(y) * CW + size_t(x)) * 16 + 2] = uint8_t(std::clamp(owners[size_t(y) * W + size_t(x)] + 1, 0, 255));
+			for (int cy = 0; cy < CH && !hex(); ++cy)
 				for (int cx = 0; cx < CW; ++cx)
 				{
 					// (the plots round the corner clockwise from the north-west: plot (cx, cy) is its north-east)
@@ -2673,6 +3093,40 @@ float4 PSWater(WaterOut i) : SV_Target
 			const int count = int(map.terrains.size());
 			const uint32_t CW = uint32_t(W + 1) * 2, CH = uint32_t(H + 1);
 			std::vector<uint16_t> data(size_t(CW) * CH * 4, 0xFFFF);
+			// Hexagons: a plot's own texels (at twice its column): its terrain's plain tile and its
+			// hill's or peak's, one of each one's variants (the shader's hexTerrain blends the plots').
+			if (hex())
+			{
+				for (int y = 0; y < H; ++y)
+					for (int x = 0; x < W; ++x)
+					{
+						const size_t i = size_t(y) * size_t(W) + size_t(x);
+						uint16_t* out = &data[(size_t(y) * CW + size_t(x) * 2) * 4];
+						for (int k = 0; k < 2; ++k)
+						{
+							const int t = plotData[i * 4 + size_t(k)];
+							if (t == kNoOverlay || t >= count)
+								continue;
+							const auto& slots = map.terrains[size_t(t)].slots[15];
+							if (slots.empty())
+								continue;
+							const auto& [slot, degrees] = slots[tileHash(x, y, uint32_t(t)) % std::min<size_t>(slots.size(), 255)];
+							const uint32_t slice = uint32_t(t) * kSlots + uint32_t(std::clamp(slot - 1, 0, int(kSlots) - 1));
+							out[k] = uint16_t(slice | uint32_t((degrees / 90 % 4 + 4) % 4) << 14);
+						}
+						// (a terrain without a plain tile: its first slice, so that the shader has one)
+						if (out[0] == 0xFFFF)
+							out[0] = uint16_t(std::min<int>(plotData[i * 4], std::max(count - 1, 0)) * int(kSlots));
+					}
+				if (!cellTex || cellTex->width != CW || cellTex->height != CH)
+				{
+					const std::span<const uint8_t> bytes(reinterpret_cast<const uint8_t*>(data.data()), data.size() * 2);
+					cellTex = renderer.createTexture(CW, CH, 1, 1, TextureFormat::RGBA16, std::span(&bytes, 1));
+				}
+				else
+					renderer.updateTexture(*cellTex, 0, 0, 0, 0, CW, CH, data.data());
+				return;
+			}
 			static const int kCorner[4][2] = { { 0, 1 }, { 1, 1 }, { 1, 0 }, { 0, 0 } }; // top left, top right, bottom right, bottom left
 			constexpr int kNone = -1000000;
 			const auto wrap = [](int v, int n, bool wraps) { return wraps ? (v % n + n) % n : std::clamp(v, 0, n - 1); };
@@ -2790,6 +3244,19 @@ float4 PSWater(WaterOut i) : SV_Target
 		// fifth of a plot to their edge.
 		float landShare(float wx, float wy) const
 		{
+			if (hex())
+			{
+				const PlotGrid::Nearest n = grid().nearest(wx, wy);
+				float sum = 0, total = 0;
+				for (int k = 0; k < 3; ++k)
+				{
+					const float s = smoother(std::clamp((n.w[k] - 0.5f) / 0.4f + 0.5f, 0.0f, 1.0f));
+					const PlotView* p = plotNear(n.x[k], n.y[k]);
+					sum += p && !p->water ? s : 0.0f;
+					total += s;
+				}
+				return total > 0 ? sum / total : 0;
+			}
 			const float cx = wx / S() - 0.5f, cy = wy / S() - 0.5f;
 			const int ix = int(std::floor(cx)), iy = int(std::floor(cy));
 			const auto edge = [](float t) { return smoother(std::clamp((t - 0.5f) / 0.4f + 0.5f, 0.0f, 1.0f)); };
@@ -2904,8 +3371,30 @@ float4 PSWater(WaterOut i) : SV_Target
 				const FeatureArt* art = featureArt(p->feature);
 				return art && art->tiling == FeatureArt::Tiling::Trees && p->water ? -1 : p->feature;
 			};
+			// Hexagons: one piece a plot, at its centre: the piece for a corner all of whose four plots
+			// have the feature (a plot square of it). What of it reaches beyond the plot's own
+			// hexagon is cut (cutTrees), so neighbouring pieces do not stand in each other.
+			if (hex())
+				for (int y = 0; y < H; ++y)
+					for (int x = 0; x < W; ++x)
+					{
+						const PlotView& p = map.plots[size_t(x) + size_t(y) * W];
+						const int f = shownFeature(&p);
+						const FeatureArt* art = featureArt(f);
+						if (!art || (art->tiling != FeatureArt::Tiling::Trees && art->tiling != FeatureArt::Tiling::HalfTiling) || art->varieties.empty())
+							continue;
+						const auto& pieces = art->varieties[std::min<size_t>(p.featureVariety, art->varieties.size() - 1)];
+						const auto* piece = findPiece(pieces, kNorthWest | kNorthEast | kSouthEast | kSouthWest);
+						if (!piece)
+							continue;
+						const size_t before = features.size();
+						const Vec3 c = centre(x, y);
+						add(*art, *piece, { c.x, c.y, kOnGround }, hash(x, y, f));
+						for (size_t i = before; i < features.size(); ++i)
+							features[i].plot = x + y * W, features[i].ownPlotOnly = true;
+					}
 			const int cornersX = map.wrapX ? W : W + 1, cornersY = map.wrapY ? H : H + 1;
-			for (int cy = 0; cy < cornersY; ++cy)
+			for (int cy = 0; cy < cornersY && !hex(); ++cy)
 				for (int cx = 0; cx < cornersX; ++cx)
 				{
 					const PlotView* around[4] = { map.plot(cx - 1, cy), map.plot(cx, cy), map.plot(cx, cy - 1), map.plot(cx - 1, cy - 1) };
@@ -2945,7 +3434,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					// (on a water plot it stands on the water, at the level of the original's plot point
 					// there: an oasis's pool and sand over the sea, not under it on the sea floor)
 					if (piece)
-						add(*art, *piece, { (float(x) + 0.5f) * S(), (float(y) + 0.5f) * S(), p.water ? 0.0f : kOnGround }, hash(x, y, p.feature));
+						add(*art, *piece, { centre(x, y).x, centre(x, y).y, p.water ? 0.0f : kOnGround }, hash(x, y, p.feature));
 				}
 		}
 
@@ -3119,6 +3608,13 @@ float4 PSWater(WaterOut i) : SV_Target
 		// at a lake (both seen in the original on Windows, with rivers flowing all four ways).
 		void addRivers()
 		{
+			// (hexagons: the corner pieces, four arms at right angles, do not fit: the terrain's
+			// shader draws the rivers along the sides, hexTerrain)
+			if (hex())
+			{
+				cornerRiver.clear();
+				return;
+			}
 			const auto south = [&](int x, int y) { const PlotView* q = map.plot(x, y); return q && q->riverSouth; };
 			const auto east = [&](int x, int y) { const PlotView* q = map.plot(x, y); return q && q->riverEast; };
 			const auto water = [&](int x, int y) { const PlotView* q = map.plot(x, y); return q && q->water; };
@@ -3226,12 +3722,46 @@ float4 PSWater(WaterOut i) : SV_Target
 		// else one piece per neighbour.
 		void addRoute(int x, int y, const PlotView& p)
 		{
+			// Hexagons: an arm to each neighbour with a route: the piece that leads to one neighbour
+			// across a side (the squares' north, east, south or west: half a plot long), turned to
+			// the neighbour's angle; none: the piece without connections.
+			if (hex())
+			{
+				const Vec3 at = centre(x, y);
+				const auto lay = [&](bool arm, float towards) {
+					for (const RouteArt& r : map.routes)
+						if (r.route == p.route && !routeFiles(r.nif).empty())
+							for (const int degrees : r.rotations.empty() ? std::vector<int>{ 0 } : r.rotations)
+								for (int d = 0; d < 8; d += 2)
+									if (turned(r.connections, degrees) == (arm ? 1 << d : 0))
+									{
+										const auto& files = routeFiles(r.nif);
+										// (turned by `degrees` the arm points d * 45 degrees clockwise from north)
+										addOnGround(files[hash(x, y, 41) % files.size()], at, arm ? degrees + int(std::lround(towards)) - d * 45 : degrees, 0.6f, true);
+										return true;
+									}
+					return false;
+				};
+				std::array<std::pair<int, int>, 8> around;
+				const int count = grid().neighbours(x, y, around);
+				bool any = false;
+				for (int k = 0; k < count; ++k)
+					if (const PlotView* q = map.plot(around[size_t(k)].first, around[size_t(k)].second); q && q->route >= 0)
+					{
+						const Vec3 to = centre(around[size_t(k)].first, around[size_t(k)].second) - at;
+						const float towards = std::atan2(to.x, to.y) * 180 / std::numbers::pi_v<float>; // (clockwise from north)
+						any = lay(true, towards) || any;
+					}
+				if (!any)
+					lay(false, 0);
+				return;
+			}
 			static constexpr int kDx[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, kDy[8] = { 1, 1, 0, -1, -1, -1, 0, 1 }; // DirectionTypes
 			int mask = 0;
 			for (int d = 0; d < 8; ++d)
 				if (const PlotView* q = map.plot(x + kDx[d], y + kDy[d]); q && q->route >= 0)
 					mask |= 1 << d;
-			const Vec3 center{ (float(x) + 0.5f) * S(), (float(y) + 0.5f) * S(), 0 };
+			const Vec3 center = centre(x, y);
 			// (one of the piece's variants, the same for the plot each time the decor is built)
 			const auto place = [&](const RouteArt& r, int degrees) {
 				const auto& files = routeFiles(r.nif);
@@ -3270,7 +3800,24 @@ float4 PSWater(WaterOut i) : SV_Target
 					ground(at.x + S() / 2 * std::cos(yaw), at.y + S() / 2 * std::sin(yaw))));
 				decor.push_back(placeStatic(lm, placement(at, yaw, art.scale > 0 ? art.scale : 1)));
 			};
-			for (int y = 0; y < map.height; ++y)
+			// (hexagons: across the middle of each of a plot's own three sides, east, south-east and south-west)
+			for (int y = 0; y < map.height && hex(); ++y)
+				for (int x = 0; x < map.width; ++x)
+				{
+					const PlotView& p = map.plots[size_t(x) + size_t(y) * size_t(map.width)];
+					if (p.route < 0)
+						continue;
+					for (int side = 1; side <= 3; ++side)
+					{
+						const auto [nx, ny] = grid().across(x, y, side);
+						const PlotView* q = map.plot(nx, ny);
+						if (!q || q->route < 0 || !riverOnSide(x, y, side))
+							continue;
+						const Vec3 a = centre(x, y), to = centre(nx, ny) - a;
+						bridge(p, *q, a + to * 0.5f, std::atan2(to.y, to.x));
+					}
+				}
+			for (int y = 0; y < map.height && !hex(); ++y)
 				for (int x = 0; x < map.width; ++x)
 				{
 					const PlotView& p = map.plots[size_t(x) + size_t(y) * size_t(map.width)];
@@ -3292,7 +3839,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				for (int x = 0; x < map.width; ++x)
 				{
 					const PlotView& p = map.plots[size_t(x) + size_t(y) * size_t(map.width)];
-					const Vec3 center{ (float(x) + 0.5f) * S(), (float(y) + 0.5f) * S(), 0 };
+					const Vec3 center = centre(x, y);
 					if (p.route >= 0)
 						addRoute(x, y, p);
 					if (p.layout >= 0 && size_t(p.layout) < map.plotLayouts.size())
@@ -3316,10 +3863,19 @@ float4 PSWater(WaterOut i) : SV_Target
 								{ north && north->riverSouth, 0, 1, pi / 2 }, { p.riverEast, 1, 0, 0 },
 								{ p.riverSouth, 0, -1, -pi / 2 }, { west && west->riverEast, -1, 0, pi } };
 							for (const auto& side : sides)
-								if (side.river)
+								if (side.river && !hex())
 								{
 									at = center + Vec3{ side.dx * 0.4f * S(), side.dy * 0.4f * S(), 0 };
 									yaw = side.yaw;
+								}
+							// (hexagons: towards the middle of one of its six sides with a river)
+							for (int side = 0; side < 6 && hex(); ++side)
+								if (riverOnSide(x, y, side))
+								{
+									const auto [nx, ny] = grid().across(x, y, side);
+									const Vec3 to = centre(nx, ny) - center;
+									at = center + to * 0.4f;
+									yaw = std::atan2(to.y, to.x);
 								}
 						}
 						addDecor(map.improvements[size_t(p.improvement)], at, yaw, hash(x, y, 7), p.improvementState);
@@ -3361,7 +3917,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		{
 			std::unordered_map<int, std::vector<std::pair<Vec3, float>>> cuts; // by plot
 			const auto plotKey = [&](float x, float y) {
-				int px = int(std::floor(x / S())), py = int(std::floor(y / S()));
+				auto [px, py] = grid().plotAt(x, y);
 				if (map.wrapX)
 					px = (px % map.width + map.width) % map.width;
 				return px + py * map.width;
@@ -3371,7 +3927,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			// in the original: the trees come half a plot from a size 16 city's middle)
 			for (const CityView& c : map.cities)
 			{
-				const Vec3 middle{ (float(c.x) + 0.5f) * S(), (float(c.y) + 0.5f) * S(), 0 };
+				const Vec3 middle = centre(c.x, c.y);
 				cuts[plotKey(middle.x, middle.y)].push_back({ middle, map.cityTreeCut * S() / 2 });
 			}
 			for (const Instance& d : decor)
@@ -3447,7 +4003,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			}
 			for (const auto& [c, r] : layoutCuts)
 				cuts[plotKey(c.x, c.y)].push_back({ c, r });
-			if (cuts.empty() && waters.empty())
+			if (cuts.empty() && waters.empty() && !hex())
 				return;
 			// A river piece's triangles where they lie on the map, and for each cell of a grid
 			// over them the triangles that reach into it (in their order): a point is tested
@@ -3521,11 +4077,15 @@ float4 PSWater(WaterOut i) : SV_Target
 				}
 				return false;
 			};
+			const Instance* cutting = nullptr; // (the piece whose trees are tested)
 			const auto inCut = [&](Vec3 p) {
+				if (cutting && cutting->ownPlotOnly && plotKey(p.x, p.y) != cutting->plot)
+					return true;
 				for (int dy = -1; dy <= 1; ++dy)
 					for (int dx = -1; dx <= 1; ++dx)
 					{
-						const int key = plotKey(p.x + float(dx) * S(), p.y + float(dy) * S());
+						// (hexagons: the rows are closer than a plot)
+						const int key = plotKey(p.x + float(dx) * S(), p.y + float(dy) * S() * (hex() ? hex::kRowPitch : 1.0f));
 						if (const auto it = cuts.find(key); it != cuts.end())
 							for (const auto& [c, r] : it->second)
 								if (std::hypot(p.x - c.x, p.y - c.y) < r)
@@ -3545,6 +4105,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			for (Instance& f : features)
 			{
 				const LoadedModel& lm = *f.model;
+				cutting = &f;
 				// (a tree's shadow goes with its tree, not by where the shadow itself lies: the pieces'
 				// "Shadow" / "Shadows" mesh numbers its shadows as the "Trees" mesh its trees, each
 				// about 11 west and 13 north of its tree (jungle02_01.nif and its like), so cut by
@@ -3660,8 +4221,9 @@ float4 PSWater(WaterOut i) : SV_Target
 			const float segScale = scale * (map.greatWallSegment.scale > 0 ? map.greatWallSegment.scale : 1);
 			const float postScale = scale * (map.greatWallPost.scale > 0 ? map.greatWallPost.scale : 1);
 			const auto plotOf = [&](const Vec3& p) {
-				const int x = std::clamp(int(std::floor(p.x / S())), 0, std::max(map.width - 1, 0));
-				const int y = std::clamp(int(std::floor(p.y / S())), 0, std::max(map.height - 1, 0));
+				const auto [px, py] = grid().plotAt(p.x, p.y);
+				const int x = std::clamp(px, 0, std::max(map.width - 1, 0));
+				const int y = std::clamp(py, 0, std::max(map.height - 1, 0));
 				return x + y * map.width;
 			};
 			for (const auto& chain : map.greatWall)
@@ -3761,7 +4323,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					continue;
 				}
 				const size_t first = cities.size();
-				const Vec3 center{ (float(c.x) + 0.5f) * S(), (float(c.y) + 0.5f) * S(), 0 };
+				const Vec3 center = centre(c.x, c.y);
 				std::array<uint8_t, kLots * kLots> taken{};
 				// Lots by their distance from the middle, ties broken by the city's own order: a
 				// tight block, square as the LSystem's nodes are.
@@ -3913,9 +4475,17 @@ float4 PSWater(WaterOut i) : SV_Target
 		{
 			static constexpr int kDx[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, kDy[8] = { 1, 1, 0, -1, -1, -1, 0, 1 };
 			Vec3 toWater{};
-			for (int d = 0; d < 8; ++d)
+			for (int d = 0; d < 8 && !hex(); ++d)
 				if (const PlotView* q = map.plot(c.x + kDx[d], c.y + kDy[d]); q && q->water)
 					toWater += normalize(Vec3{ float(kDx[d]), float(kDy[d]), 0 });
+			if (hex())
+			{
+				std::array<std::pair<int, int>, 8> around;
+				const int count = grid().neighbours(c.x, c.y, around);
+				for (int k = 0; k < count; ++k)
+					if (const PlotView* q = map.plot(around[size_t(k)].first, around[size_t(k)].second); q && q->water)
+						toWater += normalize(centre(around[size_t(k)].first, around[size_t(k)].second) - centre(c.x, c.y));
+			}
 			if (length(toWater) < 1e-3f)
 				return;
 			toWater = normalize(toWater);
@@ -4086,15 +4656,27 @@ float4 PSWater(WaterOut i) : SV_Target
 				// DirectionTypes: north 0, clockwise in eighths. Models face -Y. (Acting at another
 				// plot: facing it.)
 				float yaw = -float(u.direction) * std::numbers::pi_v<float> / 4 + std::numbers::pi_v<float>;
+				// (hexagons: the six neighbours are 60 degrees apart, the first 30 east of north; a
+				// north or south the game core still has faces there)
+				if (hex())
+				{
+					static constexpr float kDegrees[8] = { 0, 30, 90, 150, 180, 210, 270, 330 };
+					yaw = -kDegrees[size_t(u.direction) & 7] * std::numbers::pi_v<float> / 180 + std::numbers::pi_v<float>;
+				}
 				if (u.action >= 0 && u.actionX >= 0 && (u.actionX != u.x || u.actionY != u.y))
 				{
 					float dx = float(u.actionX - u.x);
 					if (map.wrapX && std::abs(dx) > float(map.width) / 2)
 						dx -= std::copysign(float(map.width), dx);
 					yaw = std::atan2(float(u.actionY - u.y), dx) + std::numbers::pi_v<float> / 2;
+					if (hex())
+					{
+						const Vec3 to = between(u.x, u.y, u.actionX, u.actionY);
+						yaw = std::atan2(to.y, to.x) + std::numbers::pi_v<float> / 2;
+					}
 				}
 				// (in a city too: the original's stand at its plot's centre, seen in Wine)
-				Vec3 center{ (float(u.x) + 0.5f) * S(), (float(u.y) + 0.5f) * S(), 0 };
+				Vec3 center = centre(u.x, u.y);
 				// A unit seen on another plot before walks there, plot by plot through those the game
 				// moved it through (a whole Go To this turn is one game update: the snapshots alone
 				// see only its end). As the original's: the plots one order walked, in a second
@@ -4119,7 +4701,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					};
 					for (const UnitView::MoveStep& step : u.moveSteps)
 					{
-						add({ (float(step.x) + 0.5f) * S(), (float(step.y) + 0.5f) * S(), 0 });
+						add(centre(step.x, step.y));
 					}
 					add(center);
 					float total = 0;
@@ -4267,6 +4849,8 @@ float4 PSWater(WaterOut i) : SV_Target
 						Vec3 d{ float(b.defenderX - b.attackerX), float(b.defenderY - b.attackerY), 0 };
 						if (map.wrapX && std::abs(d.x) > float(map.width) / 2)
 							d.x -= std::copysign(float(map.width), d.x);
+						if (hex())
+							d = between(b.attackerX, b.attackerY, b.defenderX, b.defenderY) * (1 / S());
 						if (const float len = length(d); len > 0)
 						{
 							d = d * (1 / len);
@@ -4281,6 +4865,8 @@ float4 PSWater(WaterOut i) : SV_Target
 						Vec3 d{ float(b.defenderX - b.attackerX) * S(), float(b.defenderY - b.attackerY) * S(), 0 };
 						if (map.wrapX && std::abs(d.x) > worldW() / 2)
 							d.x -= std::copysign(worldW(), d.x);
+						if (hex())
+							d = between(b.attackerX, b.attackerY, b.defenderX, b.defenderY);
 						const bool shooting = !b.rounds.empty() && std::all_of(b.rounds.begin(), b.rounds.end(), [](const BattleRoundView& r) { return r.ranged; });
 						if (const float len = length(d); len > 0)
 						{
@@ -4320,7 +4906,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		Vec3 flagPosition(const UnitView& u) const
 		{
 			const uint64_t key = uint64_t(uint32_t(u.owner)) << 32 | uint32_t(u.id);
-			Vec3 at{ (float(u.x) + 0.5f) * S(), (float(u.y) + 0.5f) * S(), 0 };
+			Vec3 at = centre(u.x, u.y);
 			if (const auto it = unitPositions.find(key); it != unitPositions.end())
 				at = it->second;
 			const float yaw = renderer.camera().yaw, extent = S() * 0.5f;
@@ -4458,7 +5044,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				// battle's end, and the original shows no bar until the fight is over; seen in Wine)
 				if ((fog && !map.plots[size_t(plot)].visible) || width <= 0 || u.battle >= 0)
 					continue;
-				Vec3 at{ (float(u.x) + 0.5f) * S(), (float(u.y) + 0.5f) * S(), 0 };
+				Vec3 at = centre(u.x, u.y);
 				if (const auto it = unitPositions.find(uint64_t(uint32_t(u.owner)) << 32 | uint32_t(u.id)); it != unitPositions.end())
 					at = it->second;
 				at = at + toward * radius;
@@ -4780,7 +5366,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		{
 			if (shown <= 0 || !farTarget.color)
 				return;
-			const std::string size = std::to_string(map.width) + 'x' + std::to_string(map.height);
+			const std::string size = std::to_string(map.width) + 'x' + std::to_string(map.height) + (hex() ? "h" : "");
 			if (farOf != size)
 			{
 				farOf = size;
@@ -4792,6 +5378,9 @@ float4 PSWater(WaterOut i) : SV_Target
 					for (int x = 0; x <= map.width; ++x)
 					{
 						scene::Vertex vertex{ { float(x) * S(), float(y) * S(), 0 }, { 0, 0, 1 } };
+						// (hexagons: the same sheet over their world's size)
+						if (hex())
+							vertex.position = { float(x) / float(map.width) * worldW(), float(y) / float(map.height) * worldH(), 0 };
 						vertex.uv = { float(x) / float(map.width), 1 - float(y) / float(map.height) };
 						sheet.vertices.push_back(vertex);
 						if (x < map.width && y < map.height)
@@ -4906,7 +5495,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					// (the yields 0.7 of a symbol apart, as #55 had it: in Wine 0.14 to 0.16 of a plot
 					// at size 0.8, a little more than CvPlot::getSymbolOffsetX's 28 units times the size)
 					const float size = 0.26f * S() * symbol, step = size * 0.7f;
-					Vec3 centre{ (float(x) + 0.5f) * S(), (float(y) + 0.5f) * S(), 0 };
+					Vec3 centre = this->centre(x, y);
 					centre.x += wrapOffset(centre.x);
 					if (!frustum.sphere(centre, S()))
 						continue;
@@ -5463,7 +6052,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			const float t = time - inst.actionStart, over = strikeTime(*inst.model), total = 2 * kFlightOut + over;
 			if (t < 0 || t > total)
 				return false;
-			Vec3 target{ (float(inst.actionX) + 0.5f) * S(), (float(inst.actionY) + 0.5f) * S(), 0 };
+			Vec3 target = centre(inst.actionX, inst.actionY);
 			Vec3 d = target - inst.anchor;
 			d.z = 0;
 			if (map.wrapX && std::abs(d.x) > worldW() / 2)
@@ -5501,7 +6090,8 @@ float4 PSWater(WaterOut i) : SV_Target
 			const auto art = std::ranges::find_if(map.effects, [&](const auto& a) { return _stricmp(a.type.c_str(), type.c_str()) == 0; });
 			if (art == map.effects.end())
 				return;
-			const float wx = (float(x) + fx) * S(), wy = (float(y) + fy) * S();
+			const Vec3 w = point(float(x) + fx, float(y) + fy);
+			const float wx = w.x, wy = w.y;
 			addBurst(model(art->nif, ""), placement({ wx, wy, ground(wx, wy) }, 0, art->scale > 0 ? art->scale : 1), art->rate);
 		}
 
@@ -6009,7 +6599,7 @@ float4 PSWater(WaterOut i) : SV_Target
 								tag = tag.substr(comma + 1);
 							while (!tag.empty() && tag.front() == ' ')
 								tag.erase(tag.begin());
-							onSound(tag, b.to.x / S(), b.to.y / S());
+							onSound(tag, grid().units(b.to.x, b.to.y).x, grid().units(b.to.x, b.to.y).y);
 						}
 					}
 					b.keysLast = now;
@@ -6065,7 +6655,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				if (!u.promotionReady || (fog && !map.plots[size_t(plot)].visible))
 					continue;
 				const uint64_t unit = uint64_t(uint32_t(u.owner)) << 32 | uint32_t(u.id);
-				Vec3 at{ (float(u.x) + 0.5f) * S(), (float(u.y) + 0.5f) * S(), 0 };
+				Vec3 at = centre(u.x, u.y);
 				if (const auto position = unitPositions.find(unit); position != unitPositions.end())
 					at = position->second;
 				if (const Motion* motion = activeMotion(unit))
@@ -6271,7 +6861,7 @@ float4 PSWater(WaterOut i) : SV_Target
 						keyTarget.reset();
 						if (inst.action >= 0 && inst.actionX >= 0)
 						{
-							Vec3 c{ (float(inst.actionX) + 0.5f) * S() + dx, (float(inst.actionY) + 0.5f) * S(), 0 };
+							Vec3 c = centre(inst.actionX, inst.actionY) + Vec3{ dx, 0, 0 };
 							c.z = ground(c.x - dx, c.y) + (inst.action == 4 ? kFlightHeight * S() : 0.0f);
 							keyTarget = c;
 						}
@@ -6280,7 +6870,7 @@ float4 PSWater(WaterOut i) : SV_Target
 							const BattleView& b = map.battles[size_t(inst.battle)];
 							const int ox = inst.attacking ? b.defenderX : b.attackerX, oy = inst.attacking ? b.defenderY : b.attackerY;
 							const float jx = (unitFloat(hash(inst.figureIndex, ox, oy)) - 0.5f) * 0.3f, jy = (unitFloat(hash(oy, inst.figureIndex, ox)) - 0.5f) * 0.3f;
-							Vec3 c{ (float(ox) + 0.5f + jx) * S() + dx, (float(oy) + 0.5f + jy) * S(), 0 };
+							Vec3 c = hex() ? centre(ox, oy) + Vec3{ jx * S() + dx, jy * S(), 0 } : Vec3{ (float(ox) + 0.5f + jx) * S() + dx, (float(oy) + 0.5f + jy) * S(), 0 };
 							c.z = ground(c.x - dx, c.y) + 0.08f * S();
 							keyTarget = c;
 						}
@@ -6373,7 +6963,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			return;
 		const bool newArt = snapshot.artGeneration != m->artGeneration;
 		const bool resized = !m->hasMap || snapshot.width != m->map.width || snapshot.height != m->map.height || snapshot.wrapX != m->map.wrapX ||
-			snapshot.wrapY != m->map.wrapY || snapshot.plotSize != m->map.plotSize;
+			snapshot.wrapY != m->map.wrapY || snapshot.plotSize != m->map.plotSize || snapshot.hex != m->map.hex;
 		std::vector<uint8_t> shape(snapshot.plots.size());
 		std::vector<int32_t> featureKey(snapshot.plots.size());
 		std::vector<uint64_t> decorKey(snapshot.plots.size());
@@ -6496,7 +7086,8 @@ float4 PSWater(WaterOut i) : SV_Target
 		}
 		if (m->bursts.size() >= 48)
 			return;
-		const float wx = (float(x) + fx) * m->S(), wy = (float(y) + fy) * m->S();
+		const Vec3 w = m->point(float(x) + fx, float(y) + fy);
+		const float wx = w.x, wy = w.y;
 		m->addBurst(m->model(nif, ""), placement({ wx, wy, m->ground(wx, wy) }, degrees * std::numbers::pi_v<float> / 180, scale > 0 ? scale : 1), rate);
 	}
 
@@ -6703,7 +7294,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		if (!hide.hideTerrain && live)
 			m->drawTerrain(frustum, options);
 		m->renderer.setFog(options.fog ? m->plotTex.get() : nullptr, m->S(), uint32_t(m->map.width), uint32_t(m->map.height), m->map.wrapX,
-			m->map.wrapY);
+			m->map.wrapY, m->map.hex);
 		// The culture borders over the ground and what is laid on it (the original: their line over
 		// a river's water along its bank), under what stands on it (the soft dirt under resources
 		// and improvements blends over the border as over the ground).
@@ -6772,11 +7363,11 @@ float4 PSWater(WaterOut i) : SV_Target
 		// plots are all fogged, seen on Windows)
 		if (borders && !m->groundCircles.empty())
 		{
-			m->renderer.setFog(nullptr, m->S(), uint32_t(m->map.width), uint32_t(m->map.height), m->map.wrapX, m->map.wrapY);
+			m->renderer.setFog(nullptr, m->S(), uint32_t(m->map.width), uint32_t(m->map.height), m->map.wrapX, m->map.wrapY, m->map.hex);
 			m->drawGroundCircles(frustum);
 			m->renderer.drawBlendedNow();
 			m->renderer.setFog(options.fog ? m->plotTex.get() : nullptr, m->S(), uint32_t(m->map.width), uint32_t(m->map.height),
-				m->map.wrapX, m->map.wrapY);
+				m->map.wrapX, m->map.wrapY, m->map.hex);
 		}
 		m->drawYieldSymbols(frustum, options, true);
 		if (unitsDrawn)
@@ -6890,7 +7481,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					continue;
 				// (where the unit is: the original's flag stands there at once, while its figures
 				// still walk there)
-				Vec3 p{ (float(u.x) + 0.5f) * m->S(), (float(u.y) + 0.5f) * m->S(), 0 };
+				Vec3 p = m->centre(u.x, u.y);
 				const uint64_t key = uint64_t(uint32_t(u.owner)) << 32 | uint32_t(u.id);
 				const bool walking = m->activeMotion(key) != nullptr;
 				p.x += m->wrapOffset(p.x);
@@ -7002,7 +7593,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		{
 			if (options.fog && !m->map.plots[size_t(c.x) + size_t(c.y) * size_t(m->map.width)].revealed)
 				continue;
-			Vec3 p{ (float(c.x) + 0.5f) * m->S(), (float(c.y) + 0.5f) * m->S(), 0 };
+			Vec3 p = m->centre(c.x, c.y);
 			p.x += m->wrapOffset(p.x);
 			p.z = m->ground(p.x, p.y);
 			p = p + towardsScreenBottom * (radius * civ);
@@ -7106,6 +7697,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		return m->minimapPixels;
 	}
 
+	PlotGrid MapView::grid() const { return m->grid(); }
 	float MapView::plotSize() const { return m->S(); }
 	Vec3 MapView::worldSize() const { return { m->worldW(), m->worldH(), 0 }; }
 	float MapView::groundHeight(float x, float y) const { return m->ground(x, y); }
@@ -7114,7 +7706,7 @@ float4 PSWater(WaterOut i) : SV_Target
 	{
 		if (!m->hasMap)
 			return std::nullopt;
-		int x = int(std::floor(world.x / m->S())), y = int(std::floor(world.y / m->S()));
+		auto [x, y] = m->grid().plotAt(world.x, world.y);
 		if (m->map.wrapX)
 			x = (x % m->map.width + m->map.width) % m->map.width;
 		if (x < 0 || y < 0 || x >= m->map.width || y >= m->map.height)

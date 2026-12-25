@@ -393,6 +393,20 @@ namespace oc4::render
 		void updateFog() { view->options.fog = fogWanted && !worldBuilder && !fogOff; }
 
 		float plot() const { return view->plotSize(); }
+		// Where the plots lie (squares, or the Hex Map mod's hexagons): a plot's centre in the world.
+		PlotGrid grid() const { return view->grid(); }
+		bool hexMap() const { return view->map().hex; }
+		float centreX(int x, int y) const { return grid().centre(x, y).x; }
+		float centreY(int x, int y) const { return grid().centre(x, y).y; }
+		// A point of a plot, (u, v) from its south-west corner in plots: (0.5, 0.5) its centre. (On
+		// hexagons: of the plot square round the plot's centre.)
+		PlotGrid::Point inPlot(int x, int y, float u, float v) const
+		{
+			if (!hexMap())
+				return { (float(x) + u) * plot(), (float(y) + v) * plot() };
+			const PlotGrid::Point c = grid().centre(x, y);
+			return { c.x + (u - 0.5f) * plot(), c.y + (v - 0.5f) * plot() };
+		}
 
 		// The game's camera tilt, as measured in the original (BtS 3.19 defaults, camera position
 		// against the plot it looks at, 19 zoom levels, within 0.15 degrees): level at about
@@ -543,8 +557,9 @@ namespace oc4::render
 			// edge into the black too, so that where the map ends does not show; then on the map)
 			constexpr float kRoam = 10;
 			const auto seen = view->seenBounds();
+			const float row = hexMap() ? hex::kRowPitch : 1.0f; // (hexagons: the rows are closer than a plot)
 			const float lx = seen ? (float(seen->at(0)) - kRoam) * plot() : 0, hx = seen ? (float(seen->at(2)) + 1 + kRoam) * plot() : size.x;
-			const float ly = seen ? (float(seen->at(1)) - kRoam) * plot() : 0, hy = seen ? (float(seen->at(3)) + 1 + kRoam) * plot() : size.y;
+			const float ly = seen ? (float(seen->at(1)) * row - kRoam) * plot() : 0, hy = seen ? ((float(seen->at(3)) + 1) * row + kRoam) * plot() : size.y;
 			if (view->map().wrapX)
 				camera.target.x = std::fmod(std::fmod(camera.target.x, size.x) + size.x, size.x);
 			else
@@ -556,7 +571,15 @@ namespace oc4::render
 		}
 
 		// A point of the map (in plots) as the camera looks at it: with targetHeight's height.
-		Vec3 plotPoint(float px, float py) const { return { px * plot(), py * plot(), targetHeight(px * plot(), py * plot()) }; }
+		Vec3 plotPoint(float px, float py) const
+		{
+			if (hexMap())
+			{
+				const PlotGrid::Point w = grid().point(px, py);
+				return { w.x, w.y, targetHeight(w.x, w.y) };
+			}
+			return { px * plot(), py * plot(), targetHeight(px * plot(), py * plot()) };
+		}
 
 		// The height the camera looks at: the surface at the middle of the plot, as the original
 		// aims at CvPlot::getPoint() (the heightmap at the plot's centre). Seen in Wine (the
@@ -579,6 +602,19 @@ namespace oc4::render
 			const float s = plot();
 			if (s <= 0)
 				return 0;
+			if (hexMap())
+			{
+				// (hexagons: between the three plot centres round the point)
+				const PlotGrid g = grid();
+				const PlotGrid::Nearest n = g.nearest(wx, wy);
+				float h = 0;
+				for (int k = 0; k < 3; ++k)
+				{
+					const PlotGrid::Point c = g.centre(n.x[k], n.y[k]);
+					h += n.w[k] * std::max(view->groundHeight(c.x, c.y), 0.012f * s);
+				}
+				return h;
+			}
 			const float cx = wx / s - 0.5f, cy = wy / s - 0.5f;
 			const float ix = std::floor(cx), iy = std::floor(cy), fx = cx - ix, fy = cy - iy;
 			const auto at = [&](float px, float py) { return std::max(view->groundHeight((px + 0.5f) * s, (py + 0.5f) * s), 0.012f * s); };
@@ -746,6 +782,8 @@ namespace oc4::render
 			glide.reset();
 			travelTo.reset();
 			camera.target = { x * plot(), y * plot(), 0 };
+			if (hexMap())
+				camera.target = { grid().point(x, y).x, grid().point(x, y).y, 0 };
 			camera.distance = distance * plot();
 			zoomTo = 0;
 			updatePitch();
@@ -1009,7 +1047,7 @@ namespace oc4::render
 			if (padMode == PadMode::Cursor)
 			{
 				float sx = 0, sy = 0;
-				if (padPlotX < 0 || !groundToScreen((float(padPlotX) + 0.5f) * plot(), (float(padPlotY) + 0.5f) * plot(), 0, sx, sy))
+				if (padPlotX < 0 || !groundToScreen(centreX(padPlotX, padPlotY), centreY(padPlotX, padPlotY), 0, sx, sy))
 					return { -1, -1 };
 				at = { int(sx), int(sy) };
 			}
@@ -1029,7 +1067,7 @@ namespace oc4::render
 			for (int i = 0; i < 4; ++i)
 			{
 				float sx = 0, sy = 0;
-				if (!groundToScreen((float(padPlotX) + 0.5f) * plot(), (float(padPlotY) + 0.5f) * plot(), 0, sx, sy))
+				if (!groundToScreen(centreX(padPlotX, padPlotY), centreY(padPlotX, padPlotY), 0, sx, sy))
 				{
 					lookAt(padPlotX, padPlotY, camera.distance / plot());
 					return;
@@ -1253,7 +1291,7 @@ namespace oc4::render
 							padPlotX = p.first, padPlotY = p.second;
 					}
 					else if (const float w = overlay->screenWidth(), h = overlay->screenHeight();
-						!groundToScreen((float(padPlotX) + 0.5f) * plot(), (float(padPlotY) + 0.5f) * plot(), 0, sx, sy) ||
+						!groundToScreen(centreX(padPlotX, padPlotY), centreY(padPlotX, padPlotY), 0, sx, sy) ||
 						padCursorScroll(sx, sy, 40, 40, w - 40, h - 150) != std::pair{ 0, 0 })
 					{
 						if (const auto p = plotUnder(int(std::clamp(sx, 110.0f, w - 111)), int(std::clamp(sy, 70.0f, h - 191))); p.first >= 0)
@@ -1292,6 +1330,14 @@ namespace oc4::render
 						{
 							const auto [dx, dy] = padDigitStep(padTileFlick.digit);
 							const auto centred = [&](float v, int d) { return (std::floor(v / plot()) + float(d) + 0.5f) * plot(); };
+							if (hexMap())
+							{
+								// (hexagons: to the centre of the plot that many columns and rows on)
+								const auto [px, py] = grid().plotAt(camera.target.x, camera.target.y);
+								const PlotGrid::Point c = grid().centre(px + dx, py + dy);
+								camera.target.x = c.x, camera.target.y = c.y;
+							}
+							else
 							camera.target.x = centred(camera.target.x, dx), camera.target.y = centred(camera.target.y, dy);
 							keepOnMap();
 						}
@@ -1372,12 +1418,20 @@ namespace oc4::render
 					return;
 				if (const auto p = hoveredPlot(); p.first >= 0)
 				{
-					float sx[4], sy[4];
+					float sx[6], sy[6];
 					bool shown = true;
-					for (int i = 0; i < 4; ++i)
+					int sides = 4;
+					for (int i = 0; i < 4 && !hexMap(); ++i)
 						shown = shown && groundToScreen(float(p.first + (i == 1 || i == 2)) * plot(), float(p.second + (i >= 2)) * plot(), 0, sx[i], sy[i]);
-					for (int i = 0; shown && i < 4; ++i)
-						overlay->line(sx[i], sy[i], sx[(i + 1) % 4], sy[(i + 1) % 4], { 1, 0.92f, 0.5f }, 0.9f, 2);
+					if (hexMap())
+					{
+						std::array<PlotGrid::Point, 6> corners;
+						sides = grid().corners(p.first, p.second, corners);
+						for (int i = 0; i < sides; ++i)
+							shown = shown && groundToScreen(corners[size_t(i)].x, corners[size_t(i)].y, 0, sx[i], sy[i]);
+					}
+					for (int i = 0; shown && i < sides; ++i)
+						overlay->line(sx[i], sy[i], sx[(i + 1) % sides], sy[(i + 1) % sides], { 1, 0.92f, 0.5f }, 0.9f, 2);
 				}
 				if (padMode != PadMode::Cursor)
 				{
@@ -2044,6 +2098,8 @@ namespace oc4::render
 			const float s = view->plotSize();
 			Camera c;
 			c.target = { (float(it.plotX) + 0.5f) * s, (float(it.plotY) + 0.5f) * s, 0 };
+			if (hexMap())
+				c.target = { centreX(it.plotX, it.plotY), centreY(it.plotX, it.plotY), 0 };
 			c.target.z = view->groundHeight(c.target.x, c.target.y);
 			c.yaw = kInsetYaw;
 			c.pitch = kInsetPitch;
@@ -2333,7 +2389,8 @@ namespace oc4::render
 			// (the corners' radii: rounded where both its edges show)
 			const float rSW = south && west ? kRadius : 0, rSE = south && east ? kRadius : 0, rNE = north && east ? kRadius : 0, rNW = north && west ? kRadius : 0;
 			const auto project = [&](float u, float v, float& sx, float& sy) {
-				return groundToScreen((float(m.x) + u) * S, (float(m.y) + v) * S, 3, sx, sy);
+				const PlotGrid::Point w = inPlot(m.x, m.y, u, v);
+				return groundToScreen(w.x, w.y, 3, sx, sy);
 			};
 			float perPlot = 0; // (pixels a plot across, near its middle)
 			if (float cx = 0, cy = 0, ex = 0, ey = 0; project(0.5f, 0.5f, cx, cy) && project(0.6f, 0.5f, ex, ey))
@@ -2433,7 +2490,8 @@ namespace oc4::render
 		void drawTarget(const MapWindow::PlotMarks::Mark& m, float S)
 		{
 			const auto project = [&](float u, float v, float& sx, float& sy) {
-				return groundToScreen((float(m.x) + u) * S, (float(m.y) + v) * S, 3, sx, sy);
+				const PlotGrid::Point w = inPlot(m.x, m.y, u, v);
+				return groundToScreen(w.x, w.y, 3, sx, sy);
 			};
 			float cx = 0, cy = 0, ex = 0, ey = 0;
 			if (!project(0.5f, 0.5f, cx, cy) || !project(0.6f, 0.5f, ex, ey))
@@ -2502,6 +2560,19 @@ namespace oc4::render
 			{
 				if (!m.fill)
 					continue;
+				if (hexMap())
+				{
+					// (hexagons: the plot's own six corners)
+					std::array<PlotGrid::Point, 6> corners;
+					const int count = grid().corners(m.x, m.y, corners);
+					std::vector<std::array<float, 2>> shape;
+					for (int k = 0; k < count; ++k)
+						if (float sx = 0, sy = 0; groundToScreen(corners[size_t(k)].x, corners[size_t(k)].y, 2, sx, sy))
+							shape.push_back({ sx, sy });
+					if (shape.size() == size_t(count))
+						overlay->polygon(shape, m.color, m.alpha);
+					continue;
+				}
 				float px[4], py[4];
 				bool ok = true;
 				static const float kCorners[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
@@ -2517,7 +2588,40 @@ namespace oc4::render
 			{
 				if (m.fill || onGround(m))
 					continue;
-				if (m.border && m.hatched)
+				if (m.border && hexMap())
+				{
+					// (hexagons: the sides whose plot beyond is not of the set; a hatched area's plots
+					// with a faint fill, without the squares' stripes)
+					const auto& set = sets[key(m)];
+					const PlotGrid g = grid();
+					std::array<PlotGrid::Point, 6> corners;
+					const int count = g.corners(m.x, m.y, corners);
+					float sx[6]{}, sy[6]{};
+					bool ok = true;
+					for (int k = 0; k < count && ok; ++k)
+						ok = groundToScreen(corners[size_t(k)].x, corners[size_t(k)].y, 3, sx[k], sy[k]);
+					if (!ok)
+						continue;
+					if (m.hatched)
+					{
+						std::vector<std::array<float, 2>> shape;
+						for (int k = 0; k < count; ++k)
+							shape.push_back({ sx[k], sy[k] });
+						overlay->polygon(shape, m.color, 0.14f * m.alpha);
+					}
+					for (int k = 0; k < count; ++k)
+					{
+						auto [nx, ny] = g.across(m.x, m.y, k);
+						if (map.wrapX)
+							nx = (nx + map.width) % map.width;
+						if (set.contains({ nx, ny }))
+							continue;
+						const int b = (k + 1) % count;
+						overlay->line(sx[k], sy[k], sx[b], sy[b], { 0, 0, 0 }, 0.35f * m.alpha, 4);
+						overlay->line(sx[k], sy[k], sx[b], sy[b], m.color, std::min(1.0f, m.alpha + 0.2f), 2);
+					}
+				}
+				else if (m.border && m.hatched)
 					drawHatched(m, sets[key(m)], S);
 				else if (m.border)
 				{
@@ -2550,7 +2654,7 @@ namespace oc4::render
 				// (its pointer's tip on the plot's middle, on the ground: seen in Wine, the unit gallery's
 				// signs among the units and in the city view keep their distance from the figures round
 				// them with no lift; 0.4 of a plot up, they stood about 50 px of 900 too high)
-				if (!groundToScreen((float(s.x) + 0.5f) * S, (float(s.y) + 0.5f) * S, 0, sx, sy, &depth) || s.caption.empty())
+				if (!groundToScreen(centreX(s.x, s.y), centreY(s.x, s.y), 0, sx, sy, &depth) || s.caption.empty())
 					continue;
 				// The original's plaque (measured in its pictures at 1600x900): the ground seen through
 				// it ~40% darker, a black rim (2 px, the top's lighter), the caption in white, and a
@@ -2657,7 +2761,7 @@ namespace oc4::render
 				const ButtonArt::Icon* icon = art.icon(m.button.empty() ? "Art/Interface/PlotPicker/Warning.dds" : m.button);
 				if (!icon)
 					continue;
-				float wx = (float(m.x) + 0.5f) * plot(), wy = (float(m.y) + 0.5f) * plot();
+				float wx = centreX(m.x, m.y), wy = centreY(m.x, m.y);
 				const float ground = view->groundHeight(wx, wy);
 				const Vec3 size = view->worldSize();
 				if (map.wrapX && size.x > 0)
@@ -2782,7 +2886,7 @@ namespace oc4::render
 					if (view->options.fog && !p.revealed)
 						continue;
 					float sx = 0, sy = 0;
-					if (!toScreen((float(x) + 0.5f) * plot(), (float(y) + 0.5f) * plot(), 0, sx, sy))
+					if (!toScreen(centreX(x, y), centreY(x, y), 0, sx, sy))
 						continue;
 					// (on a city's screen the original shows no resources' bubbles, nor units' icons)
 					if (layers.resources && !cityView && p.bonus >= 0 && size_t(p.bonus) < map.bonusButtons.size())
@@ -2802,7 +2906,7 @@ namespace oc4::render
 						// (the next plot's centre may be off the screen; toScreen still gives its point
 						// unless it is behind the eye)
 						float ex = -1e9f, ey = -1e9f;
-						toScreen((float(x) + 1.5f) * plot(), (float(y) + 0.5f) * plot(), 0, ex, ey);
+						toScreen(centreX(x, y) + plot(), centreY(x, y), 0, ex, ey);
 						const float across = ex > -1e8f ? std::hypot(ex - sx, ey - sy) : 64 * zoom / 0.21f;
 						const float size = 0.26f * across * symbol, step = size * 0.7f;
 						const int stackSize = std::max(map.maxYieldStack, 1);
@@ -2867,11 +2971,11 @@ namespace oc4::render
 			std::vector<std::array<float, 2>> at(path.points.size());
 			for (size_t i = 0; i < at.size(); ++i)
 			{
-				float wx = (float(path.points[i].x) + 0.5f) * size;
+				float wx = centreX(path.points[i].x, path.points[i].y);
 				const float from = i == 0 ? camera.target.x : at[i - 1][0];
 				while (wrap && std::abs(wx - from) > world.x / 2)
 					wx += wx < from ? world.x : -world.x;
-				at[i] = { wx, (float(path.points[i].y) + 0.5f) * size };
+				at[i] = { wx, centreY(path.points[i].x, path.points[i].y) };
 			}
 			// A picture laid flat on the ground around (x, y), `side` plots wide, turned `angle`
 			// radians (anticlockwise from above; its top to the north at 0), times `tint`.
@@ -3828,6 +3932,12 @@ namespace oc4::render
 	{
 		const float p = m->view ? m->view->plotSize() : 1;
 		const Vec3 eye = m->camera.eye();
+		// (hexagons: the points in plot units, PlotGrid)
+		if (m->view && m->view->map().hex)
+		{
+			const PlotGrid::Point t = m->view->grid().units(m->camera.target.x, m->camera.target.y), e = m->view->grid().units(eye.x, eye.y);
+			return { t.x, t.y, m->camera.distance / p, e.x, e.y, eye.z / p };
+		}
 		return { m->camera.target.x / p, m->camera.target.y / p, m->camera.distance / p, eye.x / p, eye.y / p, eye.z / p };
 	}
 	std::vector<uint32_t> MapWindow::terrainColors() const { return m->view ? m->view->terrainColors() : std::vector<uint32_t>{}; }
@@ -3925,7 +4035,8 @@ namespace oc4::render
 	std::string MapWindow::cameraText() const
 	{
 		const float p = m->plot();
-		return std::format("camera at {:.1f},{:.1f} (height {:.0f}), {:.1f} plots away, pitch {:.2f}", m->camera.target.x / p, m->camera.target.y / p,
+		return std::format("camera at {:.1f},{:.1f} (height {:.0f}), {:.1f} plots away, pitch {:.2f}", m->view ? m->view->grid().units(m->camera.target.x, m->camera.target.y).x : m->camera.target.x / p,
+			m->view ? m->view->grid().units(m->camera.target.x, m->camera.target.y).y : m->camera.target.y / p,
 			m->camera.target.z, m->camera.distance / p, m->camera.pitch);
 	}
 	void MapWindow::setUiHelp(const std::string& text, float x, float y, float width, bool expandRight, bool expandDown, bool framed, int fit, bool floating)

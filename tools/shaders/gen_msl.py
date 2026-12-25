@@ -36,6 +36,11 @@ SOURCES = {
     "terrain.hlsl": FRAME + literal("src/render/MapView.cpp", "kTerrainHlsl"),
     "water.hlsl": FRAME + literal("src/render/MapView.cpp", "kWaterHlsl"),
 }
+# The Hex Map mod's fragment shaders: the same sources with OC4_HEX_MAP defined (the hexagons' code
+# is inside #ifdef OC4_HEX_MAP, so the shaders above are what they were without it).
+HEX = "#define OC4_HEX_MAP 1\n"
+for _name in ("model", "terrain", "water"):
+    SOURCES[_name + "-hex.hlsl"] = HEX + SOURCES[_name + ".hlsl"]
 # (file, entry point, stage, uniform buffers: storage buffers come after them)
 ENTRIES = [
     ("model.hlsl", "VSMain", "vert", 4),
@@ -52,6 +57,10 @@ ENTRIES = [
     ("terrain.hlsl", "PSBorder", "frag", 2),
     ("water.hlsl", "VSWater", "vert", 2),
     ("water.hlsl", "PSWater", "frag", 2),
+    ("model-hex.hlsl", "PSMain", "frag", 2),
+    ("terrain-hex.hlsl", "PSTerrain", "frag", 2),
+    ("terrain-hex.hlsl", "PSBorder", "frag", 2),
+    ("water-hex.hlsl", "PSWater", "frag", 2),
 ]
 
 

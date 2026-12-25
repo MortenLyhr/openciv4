@@ -1548,6 +1548,7 @@ namespace oc4::host
 		s.height = map.getGridHeight();
 		s.wrapX = map.isWrapX();
 		s.wrapY = map.isWrapY();
+		s.hex = GC.getDefineINT("HEX_MAP") != 0; // (the Hex Map mod's switch; no such define: 0)
 		s.minimapCentered = game.getActivePlayer() == NO_PLAYER || game.shouldCenterMinimap();
 		s.plotSize = GC.getPLOT_SIZE();
 		s.cameraFov = defineOr("FIELD_OF_VIEW", 42);

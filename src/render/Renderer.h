@@ -171,6 +171,50 @@ float3 globeBend(float3 p)
 	return lerp(p, s, globeMap.z);
 }
 
+#ifdef OC4_HEX_MAP
+// (only in the Hex Map mod's fragment shaders, "<name>-hex.hlsl": the same sources with OC4_HEX_MAP
+// defined, so that without the mod the shaders are what they were)
+// The Hex Map mod's plots (core/HexGrid.h, render/PlotGrid.h): pointy-top hexagons one plot wide,
+// odd rows half a plot east, rows sqrt(3)/2 of a plot apart. The three plot centres round a point p
+// (in plots: the corners of the triangle of centres it lies in; not wrapped, not clamped), as
+// columns and rows and as axial coordinates (whole numbers along the row and along the north-east
+// diagonal), and each one's share of p: 1 at its own centre, 0 on the line between the other two,
+// the three adding up to 1. The largest share is the plot p lies in; half the difference of two
+// shares is the distance, in plots, to the side between those two plots. What the ground blends
+// between plot centres it blends by these (PlotGrid::nearest is the same in C++).
+static const float kHexRadius = 0.5773502692;
+static const float kHexRow = 0.8660254038;
+struct HexNear
+{
+	int2 plot[3];
+	int2 axial[3];
+	float3 w;
+};
+HexNear hexNear(float2 p)
+{
+	HexNear n;
+	const float r = (p.y - kHexRadius) / kHexRow, q = p.x - 0.5 - r * 0.5;
+	const float2 b = floor(float2(q, r)), f = float2(q, r) - b;
+	const int2 ib = int2(b);
+	const bool low = f.x + f.y < 1;
+	n.axial[0] = low ? ib : ib + int2(1, 1);
+	n.axial[1] = ib + int2(1, 0);
+	n.axial[2] = ib + int2(0, 1);
+	n.w = low ? float3(1 - f.x - f.y, f.x, f.y) : float3(f.x + f.y - 1, 1 - f.y, 1 - f.x);
+	[unroll] for (int k = 0; k < 3; ++k)
+		n.plot[k] = int2(n.axial[k].x + (n.axial[k].y - (n.axial[k].y & 1)) / 2, n.axial[k].y);
+	return n;
+}
+// A hexagon's centre, in plots, from its axial coordinates.
+float2 hexCentre(int2 axial) { return float2(axial.x + 0.5 + axial.y * 0.5, kHexRadius + axial.y * kHexRow); }
+// The shares, smoothed as the squares' blend between four plot centres is: they add up to 1.
+float3 hexSmooth(float3 w)
+{
+	const float3 s = w * w * w * (w * (w * 6 - 15) + 10);
+	return s / (s.x + s.y + s.z);
+}
+#endif
+
 // The globe's light: the original lights it with a spotlight of its own (CIV4DetailManager.xml's
 // GLOBE_SPOTLIGHT_*, GLOBE_MATERIAL_*), so it is darker towards its rim. How those numbers are used
 // is not in any file; this is fitted to pictures of the original on Windows (pn50-globe): the light
@@ -343,7 +387,7 @@ float distanceFog(float3 p)
 		void setWasVisible(float brightness) { m_wasVisible = brightness; }
 		// The fog of war over the models, as the terrain shows it: the plots (RGBA16, their
 		// brightness in blue: 0 never seen, wasVisible seen before, 1 seen now) of plotSize; nullptr for none.
-		void setFog(const GpuImage* plots, float plotSize, uint32_t columns, uint32_t rows, bool wrapX, bool wrapY);
+		void setFog(const GpuImage* plots, float plotSize, uint32_t columns, uint32_t rows, bool wrapX, bool wrapY, bool hex = false);
 
 		// Textures: subresources layer by layer, each layer's mips from the largest, rows tightly packed.
 		// array retains an array view even with one layer (Texture2DArray in the shader).
@@ -430,6 +474,7 @@ float distanceFog(float3 p)
 			bool zTest = true, zWrite = true, zAlways = false;
 			int cull = 0;
 			uint32_t samples = 1;
+			bool hex = false; // (the Hex Map mod: the model's fragment shader with the hexagons' fog of war)
 			auto operator<=>(const PipelineKey&) const = default;
 		};
 
@@ -504,6 +549,8 @@ float distanceFog(float3 p)
 		float m_fogPlot = 0;
 		float m_wasVisible = 0.43f;
 		uint32_t m_fogColumns = 0, m_fogRows = 0, m_fogWrap = 0;
+		bool m_fogHex = false;
+		SDL_GPUShader* m_psHex = nullptr; // ("model-hex.hlsl": made when first needed)
 		std::shared_ptr<GpuImage> loadImage(const AssetResolver& assets, const AssetLocation& location);
 		std::map<std::string, std::shared_ptr<GpuImage>> m_textures; // by asset key
 
