@@ -5,6 +5,12 @@ is in) and runs each game as a program of its own with no player (`oc4core --ser
 
     oc4server --data <folder> --game <oc4core> --civ4 <Beyond the Sword> --web <folder with openciv4.html>
 
+Without `--civ4` the setup page asks for the player's Civilization IV folder: the browser sends the game's rules (XML, Python, map
+scripts; about 5 MB packed), which are kept in the data folder and never handed out.
+
+In a container: `tools/server/image.sh` stages the folder a `docker build` takes (none of the game's own files are in it), and
+`tools/server/compose.yaml` runs it, on this computer only or behind a Cloudflare tunnel.
+
 It listens on this computer only (`127.0.0.1:8710`, `--listen` for another address). Everything goes through that one port,
 WebSockets included, so a tunnel or a web server with a certificate in front of it is all it takes for others to come; give
 the address they use with `--address https://games.example.com`. Browsers run the game only on `localhost` or over https.

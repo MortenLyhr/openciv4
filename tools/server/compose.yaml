@@ -1,0 +1,29 @@
+# docker compose up -d, then docker compose logs: the setup link is there.
+# On this computer only:            nothing to change, the lobby is http://localhost:8710
+# For others, through Cloudflare:   put ADDRESS and TUNNEL_TOKEN into a file .env beside this one, then docker compose --profile cloudflare up -d
+#                                   (Cloudflare, Zero Trust, Tunnels: a tunnel whose public name leads to http://server:8710)
+services:
+  server:
+    image: openciv4-server
+    command: ["--address", "${ADDRESS:-}"]
+    ports: ["127.0.0.1:8710:8710"]
+    volumes: ["data:/data"]
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 1m # (the games are saved first)
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${MEMORY:-2g}
+    pids_limit: 512
+    logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+  cloudflare:
+    image: cloudflare/cloudflared:latest
+    profiles: [cloudflare]
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment: { TUNNEL_TOKEN: "${TUNNEL_TOKEN:-}" }
+    depends_on: [server]
+    restart: unless-stopped
+volumes:
+  data:
