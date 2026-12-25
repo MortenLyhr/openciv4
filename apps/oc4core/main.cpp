@@ -1177,6 +1177,7 @@ namespace
 		std::optional<std::pair<int, int>> pathShown; // where the way the window shows leads
 		std::optional<std::vector<IDInfo>> selectedBeforeClick; // (the units selected before the last left click on the map)
 		bool heldSeen[2] = {};       // (the mouse buttons a frame saw held, for the scripts' isLeftMouseDown, ...)
+		std::pair<int, int> loggedOver{ -1, -1 }; // (the play log: the plot the mouse was over)
 		std::tuple<int, int, int> highlighted{ -2, -2, -2 }; // (the plot the interface mode outlines, and the mode)
 		bool pickPress = false;      // (a press begun while a script picks a plot, still held)
 		std::pair<const void*, int> pathFrom{};        // (the unit it starts from and its plot: the gamepad's plot cursor shows it all the while)
@@ -2471,7 +2472,11 @@ namespace
 					// held, "\<x,y>" let go there (a drag, as the mouse's); "!<x,y>" and ";<x,y>" the same
 					// with the left button.
 					if (script.front() == '?')
+					{
+						if (log)
+							std::printf("  mouse at %d,%d\n", px, py);
 						window.mouseMove(px, py);
+					}
 					else
 						window.mouseButton(px, py, script.front() == '!' || script.front() == ';', script.front() == '/' || script.front() == '!');
 					script.erase(0, script.find('>') + 1);
@@ -2573,6 +2578,12 @@ namespace
 			{
 				const auto [hx, hy] = window.hoveredPlot();
 				ui.mouseOverMap = hx >= 0 && window.uiHovered() < 0;
+				// (the play log: the plot the mouse is over, -1,-1 none)
+				if (const std::pair<int, int> over = ui.mouseOverMap ? std::pair{ hx, hy } : std::pair{ -1, -1 }; log && over != loggedOver)
+				{
+					loggedOver = over;
+					std::printf("  mouse over plot %d,%d\n", over.first, over.second);
+				}
 				int px = ui.mouseOverMap ? hx : ui.mouseX, py = ui.mouseOverMap ? hy : ui.mouseY;
 				bool clicked[2] = {};
 				for (const auto& click : clicks)
@@ -2980,11 +2991,19 @@ namespace
 				if (founds)
 				{
 					const NiColorA& c = GC.getColorInfo(static_cast<ColorTypes>(GC.getPlayerColorInfo(CvPlayerAI::getPlayerNonInl(me).getPlayerColor()).getColorTypePrimary())).getColor();
-					for (int dy = -1; dy <= 1; ++dy)
-						for (int dx = -1; dx <= 1; ++dx)
-							// (the Hex Map mod: the plot and its six neighbours; plotXY gives no plot further than a step)
-							if (const CvPlot* p = isHexMap() ? plotXY(head->getX(), head->getY(), dx, dy) : GC.getMap().plot(head->getX() + dx, head->getY() + dy))
+					if (isHexMap())
+					{
+						// (the Hex Map mod: the plot and its six neighbours)
+						engine.mark({ head->getX(), head->getY(), c.r, c.g, c.b, 0.9f, AREA_BORDER_LAYER_FOUNDING_BORDER, true, false });
+						for (int d = 0; d < NUM_DIRECTION_TYPES; ++d)
+							if (const CvPlot* p = plotDirection(head->getX(), head->getY(), DirectionTypes(d)))
 								engine.mark({ p->getX(), p->getY(), c.r, c.g, c.b, 0.9f, AREA_BORDER_LAYER_FOUNDING_BORDER, true, false });
+					}
+					else
+						for (int dy = -1; dy <= 1; ++dy)
+							for (int dx = -1; dx <= 1; ++dx)
+								if (const CvPlot* p = GC.getMap().plot(head->getX() + dx, head->getY() + dy))
+									engine.mark({ p->getX(), p->getY(), c.r, c.g, c.b, 0.9f, AREA_BORDER_LAYER_FOUNDING_BORDER, true, false });
 				}
 			}
 			coloredFor = selected;

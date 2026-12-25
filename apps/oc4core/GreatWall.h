@@ -27,7 +27,12 @@ namespace oc4::host
 	struct GreatWallChain
 	{
 		bool closed = false;
-		std::vector<std::array<int, 2>> corners; // plot corners (plot x, y is the corner at its south-west)
+		// plot corners (plot x, y is the corner at its south-west). On the Hex Map mod's map: the
+		// hexagons' corners on a lattice of half columns and quarter heights: corner (i, j) stands
+		// at x = i / 2 plots, y = j * (1 / sqrt 3) / 2 plots from the map's south-west corner (a
+		// plot (x, y)'s middle is i = 2x + 1 + (y & 1), j = 2 + 3y; its corners, clockwise from the
+		// north one, are (0, +2), (+1, +1), (+1, -1), (0, -2), (-1, -1), (-1, +1) from it).
+		std::vector<std::array<int, 2>> corners;
 	};
 
 	struct GreatWall

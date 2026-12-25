@@ -2482,6 +2482,144 @@ namespace oc4::render
 			edges(0, m.color, std::min(1.0f, 0.82f * m.alpha + 0.1f), tx(3));
 		}
 
+		// Hexagons: the outline of a plot `inset` plots inside its sides, as lines on the ground: the
+		// sides marked in `sides` (side i faces the neighbour PlotGrid::across(x, y, i)), with the
+		// corner between two of them rounded (radius in plots; a corner of 120 degrees). Each side's
+		// run goes to `emit` as screen points; a run with a point off the screen is left out.
+		template <typename Emit> void hexOutline(int x, int y, const bool sides[6], float inset, float radius, Emit&& emit)
+		{
+			const PlotGrid::Point c = grid().centre(x, y);
+			const float S = plot(), scale = (0.5f - inset) / 0.5f, R = hex::kRadius * scale, side = R;
+			// (the corners, clockwise from the north one, as PlotGrid::corners)
+			const float cx[6] = { 0, 0.5f * scale, 0.5f * scale, 0, -0.5f * scale, -0.5f * scale }, cy[6] = { R, R / 2, -R / 2, -R, -R / 2, R / 2 };
+			const float cut = std::min(radius / 1.7320508f, side * 0.45f), r = cut * 1.7320508f; // (where the round begins, along a side)
+			for (int k = 0; k < 6; ++k)
+			{
+				if (!sides[k])
+					continue;
+				const int n = (k + 1) % 6;
+				const float ax = cx[k], ay = cy[k], bx = cx[n], by = cy[n], ux = (bx - ax) / side, uy = (by - ay) / side;
+				const float from = sides[(k + 5) % 6] ? cut : 0, to = side - (sides[n] ? cut : 0);
+				std::vector<std::array<float, 2>> run, line;
+				constexpr int kParts = 3;
+				for (int i = 0; i <= kParts; ++i)
+				{
+					const float t = from + (to - from) * float(i) / kParts;
+					run.push_back({ ax + ux * t, ay + uy * t });
+				}
+				if (sides[n] && r > 0)
+				{
+					// (the round: its middle on the line from the corner to the plot's middle, r / sin 60 in;
+					// from this side's end 60 degrees clockwise to the next side's start)
+					const float in = 1 - r / 0.8660254f / R, mx = bx * in, my = by * in;
+					const float a0 = std::atan2(run.back()[1] - my, run.back()[0] - mx);
+					constexpr int kArc = 5;
+					for (int i = 1; i <= kArc; ++i)
+					{
+						const float a = a0 - 1.0471976f * float(i) / kArc;
+						run.push_back({ mx + r * std::cos(a), my + r * std::sin(a) });
+					}
+				}
+				for (const auto& q : run)
+					if (float sx = 0, sy = 0; groundToScreen(c.x + q[0] * S, c.y + q[1] * S, 3, sx, sy))
+						line.push_back({ sx, sy });
+				if (line.size() == run.size())
+					emit(line);
+			}
+		}
+
+		// Hexagons: a bordered plot of a hatched area, in the square map's style (drawHatched, the
+		// original's AreaBorder.dds: the same line, glow, fill and stripes, measured there in texels of
+		// 128 a plot): the bright line along the sides the next plot is not of the set, 2 texels in,
+		// the corners between two such sides rounded; a faint fill; the thin lines at 45 degrees every
+		// 18.5 texels, the same lines running on from plot to plot.
+		void drawHatchedHex(const MapWindow::PlotMarks::Mark& m, const std::set<std::pair<int, int>>& set)
+		{
+			const auto& map = view->map();
+			const PlotGrid g = grid();
+			const PlotGrid::Point c = g.centre(m.x, m.y);
+			const float S = plot();
+			bool open[6];
+			for (int k = 0; k < 6; ++k)
+			{
+				auto [nx, ny] = g.across(m.x, m.y, k);
+				if (map.wrapX)
+					nx = (nx % map.width + map.width) % map.width;
+				open[k] = !set.contains({ nx, ny });
+			}
+			constexpr float kTexel = 1.0f / 128;
+			constexpr float kInset = 2 * kTexel, kRadius = 30 * kTexel, kGlow = 6 * kTexel;
+			const auto project = [&](float dx, float dy, float& sx, float& sy) { return groundToScreen(c.x + dx * S, c.y + dy * S, 3, sx, sy); };
+			float perPlot = 0; // (pixels a plot across, near its middle)
+			if (float ax = 0, ay = 0, ex = 0, ey = 0; project(0, 0, ax, ay) && project(0.1f, 0, ex, ey))
+				perPlot = 10 * std::hypot(ex - ax, ey - ay);
+			const auto tx = [&](float texels) { return std::max(1.0f, texels * kTexel * perPlot); };
+			// the fill
+			{
+				std::array<PlotGrid::Point, 6> corners;
+				g.corners(m.x, m.y, corners);
+				std::vector<std::array<float, 2>> shape;
+				for (const auto& q : corners)
+					if (float sx = 0, sy = 0; groundToScreen(q.x, q.y, 3, sx, sy))
+						shape.push_back({ sx, sy });
+				if (shape.size() == 6)
+					overlay->polygon(shape, m.color, 0.10f * m.alpha);
+			}
+			// the diagonal lines x - y = c (in plots, the same lines over the whole map), each cut to
+			// the hexagon: inside every side (2 texels in where the side shows) and inside the chord
+			// across each rounded corner
+			const Color pale{ m.color.r + (1 - m.color.r) * 0.4f, m.color.g + (1 - m.color.g) * 0.4f, m.color.b + (1 - m.color.b) * 0.4f };
+			struct Half { float nx, ny, most; }; // (n . p <= most)
+			std::vector<Half> halves;
+			for (int k = 0; k < 6; ++k)
+			{
+				// (side k faces north-east, then every 60 degrees clockwise; corner k is 30 degrees before it)
+				const float a = (60.0f - 60.0f * float(k)) * 3.14159265f / 180, b = a + 3.14159265f / 6;
+				halves.push_back({ std::cos(a), std::sin(a), 0.5f - (open[k] ? kInset : 0) });
+				if (open[k] && open[(k + 5) % 6])
+					halves.push_back({ std::cos(b), std::sin(b), hex::kRadius * (1 - 2 * kInset) - kRadius * (1 / 0.8660254f - 1) });
+			}
+			const float step = 18.5f * kTexel, at = (c.x - c.y) / S;
+			for (float line = std::ceil((at - 0.8f) / step) * step; line < at + 0.8f; line += step)
+			{
+				// (the points (t + d, t - d) round the plot's middle, d half the line's offset from it)
+				const float d = (line - at) / 2;
+				float t0 = -1, t1 = 1;
+				for (const Half& h : halves)
+				{
+					const float along = h.nx + h.ny, base = h.nx * d - h.ny * d;
+					if (std::fabs(along) < 1e-5f)
+					{
+						if (base > h.most)
+							t1 = t0 - 1;
+					}
+					else if (along > 0)
+						t1 = std::min(t1, (h.most - base) / along);
+					else
+						t0 = std::max(t0, (h.most - base) / along);
+				}
+				if (t1 - t0 < 0.02f)
+					continue;
+				constexpr int kParts = 6;
+				std::vector<std::array<float, 2>> stripe;
+				for (int i = 0; i <= kParts; ++i)
+				{
+					const float t = t0 + (t1 - t0) * float(i) / kParts;
+					if (float sx = 0, sy = 0; project(t + d, t - d, sx, sy))
+						stripe.push_back({ sx, sy });
+				}
+				if (stripe.size() == kParts + 1)
+					overlay->polyline(stripe, pale, 0.28f * m.alpha, tx(2));
+			}
+			// the sides: the glow inside, a dark line under, the bright line
+			const auto ring = [&](float inset, float radius, Color color, float alpha, float width) {
+				hexOutline(m.x, m.y, open, inset, radius, [&](const std::vector<std::array<float, 2>>& line) { overlay->polyline(line, color, alpha, width); });
+			};
+			ring(kInset + kGlow, kRadius - kGlow, m.color, 0.20f * m.alpha, tx(12));
+			ring(kInset, kRadius, { 0, 0, 0 }, 0.35f * m.alpha, tx(3) + 2);
+			ring(kInset, kRadius, m.color, std::min(1.0f, 0.82f * m.alpha + 0.1f), tx(3));
+		}
+
 		// A coloured plot of the original's PlotStyles TARGET (22) or DOT_TARGET (23): its picture in
 		// plottexture.dds (a 128-texel cell of the plot), laid on the ground in the plot's colour:
 		// four rounded corners 4 texels wide, 8 in from the plot's edges, reaching 30 texels along
@@ -2502,6 +2640,36 @@ namespace oc4::render
 			const float width = std::max(1.0f, 4 * kTexel * perPlot);
 			const float alpha = std::min(1.0f, m.alpha);
 			constexpr float pi = 3.14159265f;
+			if (hexMap())
+			{
+				// (hexagons: a bracket round each of the six corners, as far in from the sides and as
+				// wide; each reaches a third of a side along it)
+				const float reach = hex::kEdge * (0.5f - kEdge) / 0.5f / 3, S2 = plot();
+				const PlotGrid::Point c = grid().centre(m.x, m.y);
+				const float scale = (0.5f - kEdge) / 0.5f, R = hex::kRadius * scale, cut = kRound / 1.7320508f;
+				const float cx6[6] = { 0, 0.5f * scale, 0.5f * scale, 0, -0.5f * scale, -0.5f * scale }, cy6[6] = { R, R / 2, -R / 2, -R, -R / 2, R / 2 };
+				for (int k = 0; k < 6; ++k)
+				{
+					const int before = (k + 5) % 6, after = (k + 1) % 6;
+					const auto towards = [&](int other, float t) {
+						const float dx = cx6[other] - cx6[k], dy = cy6[other] - cy6[k], len = std::hypot(dx, dy);
+						return std::array<float, 2>{ cx6[k] + dx / len * t, cy6[k] + dy / len * t };
+					};
+					std::vector<std::array<float, 2>> path{ towards(before, reach), towards(before, cut) };
+					const float in = 1 - kRound / 0.8660254f / R, mx = cx6[k] * in, my = cy6[k] * in;
+					const float a0 = std::atan2(path.back()[1] - my, path.back()[0] - mx);
+					for (int i = 1; i <= 4; ++i)
+						path.push_back({ mx + kRound * std::cos(a0 - 1.0471976f * float(i) / 4), my + kRound * std::sin(a0 - 1.0471976f * float(i) / 4) });
+					path.push_back(towards(after, reach));
+					std::vector<std::array<float, 2>> line;
+					for (const auto& q : path)
+						if (float sx = 0, sy = 0; groundToScreen(c.x + q[0] * S2, c.y + q[1] * S2, 3, sx, sy))
+							line.push_back({ sx, sy });
+					if (line.size() == path.size())
+						overlay->polyline(line, m.color, alpha, width);
+				}
+			}
+			else
 			// a corner: along one edge, round, along the other (u, v from the corner, mirrored)
 			for (const auto& [su, sv] : { std::pair{ 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } })
 			{
@@ -2591,8 +2759,8 @@ namespace oc4::render
 					continue;
 				if (m.border && hexMap())
 				{
-					// (hexagons: the sides whose plot beyond is not of the set; a hatched area's plots
-					// with a faint fill, without the squares' stripes)
+					// (hexagons: the sides whose plot beyond is not of the set; a hatched area's plots as
+					// the squares', drawHatchedHex)
 					const auto& set = sets[key(m)];
 					const PlotGrid g = grid();
 					std::array<PlotGrid::Point, 6> corners;
@@ -2605,10 +2773,8 @@ namespace oc4::render
 						continue;
 					if (m.hatched)
 					{
-						std::vector<std::array<float, 2>> shape;
-						for (int k = 0; k < count; ++k)
-							shape.push_back({ sx[k], sy[k] });
-						overlay->polygon(shape, m.color, 0.14f * m.alpha);
+						drawHatchedHex(m, set);
+						continue;
 					}
 					for (int k = 0; k < count; ++k)
 					{
