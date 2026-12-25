@@ -4036,6 +4036,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			// junction's arms would not know where the road is): the road's middle at each of
 			// kBins stretches along the piece, the mean of the points there, smoothed.
 			constexpr int kBins = 24;
+			constexpr float kMeanderKept = 0.7f;
 			float middle[kBins] = {};
 			int counted[kBins] = {};
 			const auto bin = [&](float y) { return std::clamp(int((y + half) / (2 * half) * kBins), 0, kBins - 1); };
@@ -4070,7 +4071,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				for (auto& v : item.vertices)
 				{
 					Vec3 w = toModel.point(v.position);
-					w.x -= meander(w.y);
+					w.x -= (1 - kMeanderKept) * meander(w.y);
 					const float t = std::clamp((w.y + half) / (2 * half), 0.0f, 1.0f), u = 1 - t;
 					float tx = -2 * u * m1x + 2 * t * m2x, ty = -2 * u * m1y + 2 * t * m2y;
 					const float len = std::max(std::hypot(tx, ty), 1e-4f);
