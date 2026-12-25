@@ -551,7 +551,7 @@ namespace
 			else if (a == L"--open-router")
 				o.openRouter = true;
 			else if (a == L"--humans")
-				o.humans = std::max(2, std::stoi(next().wstring()));
+				o.humans = std::stoi(next().wstring());
 			else if (a == L"--join")
 				o.join = next().string();
 			else if (a == L"--seat")
@@ -654,6 +654,7 @@ namespace
 		if ((o.view || o.menu) && o.screenshot.empty() && !o.where && !o.update && !o.updateCheck && !host::Starter::get() && !std::getenv("OC4_UNLOCKED"))
 			handToStarter(argc, argv);
 #endif
+		o.humans = std::max(o.serve ? 1 : 2, o.humans); // (a server has no player of its own: one may play there alone)
 		if (o.serve)
 			o.game.humans = o.humans;
 		std::string hint;
