@@ -120,7 +120,8 @@ func setUp(t *testing.T) (*server, *standIn, func() browser) {
 	named := []named{{Type: "X", Name: "X"}}
 	plain := &mod{Lists: lists{Maps: []string{"Terra"}, Sizes: named, Speeds: named, Difficulties: named}}
 	o := newStandIn()
-	s := &server{accounts: players, web: t.TempDir(), games: &games{data: data, mods: []*mod{plain}, most: 1, each: 2}, steamAt: o.URL + "/openid/login", discordAt: o.URL}
+	s := &server{accounts: players, web: t.TempDir(), games: &games{data: data, most: 1, each: 2}, rules: &rules{has: true}, steamAt: o.URL + "/openid/login", discordAt: o.URL}
+	s.games.setMods([]*mod{plain})
 	here := httptest.NewServer(s.handler())
 	s.address = here.URL
 	t.Cleanup(func() { here.Close(); o.Close() })

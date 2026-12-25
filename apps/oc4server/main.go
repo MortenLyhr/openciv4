@@ -36,6 +36,7 @@ type request struct {
 type server struct {
 	games              *games
 	accounts           *accounts
+	rules              *rules
 	web, address       string
 	steamAt, discordAt string
 }
@@ -44,7 +45,7 @@ func main() {
 	listen := flag.String("listen", "127.0.0.1:8710", "where the server listens")
 	data := flag.String("data", "", "the folder it keeps its games in")
 	game := flag.String("game", "", "the game's program, oc4core")
-	civ4 := flag.String("civ4", "", "the folder of Civilization IV: Beyond the Sword")
+	civ4 := flag.String("civ4", "", "the folder of Civilization IV: Beyond the Sword (empty: its rules are sent with the browser, at the setup)")
 	web := flag.String("web", "", "the folder of the browser version (openciv4.html)")
 	modFolder := flag.String("mods", "", "a folder with mods: those packed for the browser version can be played")
 	idle := flag.Duration("idle", 10*time.Minute, "a game nobody is in is saved and put away after so long")
@@ -52,6 +53,7 @@ func main() {
 	each := flag.Int("each", 5, "games one player may have made")
 	address := flag.String("address", "", "the server's address as players have it, https://... (empty: this computer only)")
 	newAdmin := flag.Bool("new-admin", false, "only print a new setup link: who signs in with it is an administrator (the server may be running)")
+	healthy := flag.Bool("healthy", false, "only ask the server on this computer whether it is well")
 	steamAt := flag.String("steam-at", "https://steamcommunity.com/openid/login", "(for tests)")
 	discordAt := flag.String("discord-at", "https://discord.com", "(for tests)")
 	flag.Parse()
@@ -62,6 +64,14 @@ func main() {
 	} else if u, err := url.Parse(at); err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "" || u.RawQuery != "" {
 		log.Fatal("--address is like https://games.example.com")
 	}
+	if *healthy {
+		_, port, _ := net.SplitHostPort(*listen)
+		a, err := (&http.Client{Timeout: 5 * time.Second}).Get("http://127.0.0.1:" + port + "/api/me")
+		if err != nil || a.StatusCode != http.StatusOK {
+			os.Exit(1)
+		}
+		return
+	}
 	if *newAdmin && *data != "" {
 		key, err := (&accounts{data: *data}).setupKey()
 		if err != nil {
@@ -70,9 +80,9 @@ func main() {
 		fmt.Printf("Sign in here to be an administrator (it works once):\n%s/#setup=%s\n", at, key)
 		return
 	}
-	for _, needed := range []string{*data, *game, *civ4, *web} {
+	for _, needed := range []string{*data, *game, *web} {
 		if needed == "" {
-			log.Fatal("needed: --data, --game, --civ4, --web")
+			log.Fatal("needed: --data, --game, --web")
 		}
 	}
 	if err := os.MkdirAll(*data, 0o700); err != nil {
@@ -82,15 +92,25 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	mods, err := readMods(*data, *game, *civ4, *modFolder, *web)
+	kept := &rules{folder: *civ4}
+	if kept.folder == "" {
+		kept.folder = filepath.Join(*data, "civ4")
+	}
+	kept.load = func() ([]*mod, error) { return readMods(*data, *game, kept.folder, *modFolder, *web) }
+	all, err := openGames(*data, *game, kept.folder, *idle, *most, *each)
 	if err != nil {
 		log.Fatal(err)
 	}
-	all, err := openGames(*data, *game, *civ4, mods, *idle, *most, *each)
-	if err != nil {
-		log.Fatal(err)
+	if kept.has = hasRules(kept.folder); kept.has {
+		mods, err := kept.load()
+		if err != nil {
+			log.Fatal(err)
+		}
+		all.setMods(mods)
+	} else if *civ4 != "" {
+		log.Fatal("no Beyond the Sword in ", *civ4)
 	}
-	s := &server{games: all, accounts: players, web: *web, address: at, steamAt: *steamAt, discordAt: *discordAt}
+	s := &server{games: all, rules: kept, accounts: players, web: *web, address: at, steamAt: *steamAt, discordAt: *discordAt}
 	listener, err := net.Listen("tcp", *listen)
 	if err != nil {
 		log.Fatal(err)
@@ -117,7 +137,7 @@ type handler = func(w http.ResponseWriter, r *http.Request, u *account)
 func (s *server) handler() http.Handler {
 	mux := http.NewServeMux()
 	lobby, _ := fs.Sub(page, "page")
-	for _, name := range []string{"/{$}", "/lobby.js", "/lobby.css", "/steam.png", "/admin.html", "/admin.js"} {
+	for _, name := range []string{"/{$}", "/lobby.js", "/setup.js", "/lobby.css", "/steam.png", "/admin.html", "/admin.js"} {
 		mux.Handle("GET "+name, http.FileServerFS(lobby))
 	}
 	mux.Handle("GET /", http.FileServer(noLists{http.Dir(s.web)}))
@@ -129,7 +149,7 @@ func (s *server) handler() http.Handler {
 		answer(w, true)
 	})
 	mux.HandleFunc("GET /api/me", func(w http.ResponseWriter, r *http.Request) {
-		out := map[string]any{"ready": s.accounts.ready(), "setup": s.mayset(r), "discord": s.accounts.discordID() != ""}
+		out := map[string]any{"ready": s.accounts.ready() && s.rules.there(), "rules": s.rules.there(), "setup": s.mayset(r), "discord": s.accounts.discordID() != ""}
 		if u := s.accounts.of(r); u != nil {
 			out["me"] = map[string]any{"name": u.Name, "admin": u.Admin, "steam": u.Steam != "", "discord": u.Discord != ""}
 		}
@@ -189,7 +209,8 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /api/games", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, map[string]any{"games": s.games.list(s.accounts.of(r), r.URL.Query().Get("game"))})
 	})
-	mux.HandleFunc("GET /api/mods", func(w http.ResponseWriter, r *http.Request) { answer(w, s.games.mods) })
+	mux.HandleFunc("GET /api/mods", func(w http.ResponseWriter, r *http.Request) { answer(w, s.games.allMods()) })
+	mux.HandleFunc("POST /api/rules", s.takeRules)
 	mux.HandleFunc("POST /api/games", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
 		var in settings
 		if !read(w, r, &in) {

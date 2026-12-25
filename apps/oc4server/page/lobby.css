@@ -31,3 +31,4 @@ table { width: 100%; border-collapse: collapse; } th, td { padding: 8px 10px 8px
 .wide { overflow-x: auto; }
 nav { align-items: center; }
 a.picture { display: inline-flex; border-radius: 4px; } a.picture:hover, a.picture:focus-visible { outline: 2px solid #c9a545; outline-offset: 2px; }
+label.button { display: inline-block; padding: 8px 18px; border: 1px solid #c9a545; border-radius: 6px; background: #7a5d14; color: #fff; cursor: pointer; }

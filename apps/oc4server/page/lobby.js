@@ -1,7 +1,7 @@
 const $ = id => document.getElementById(id);
 const said = $('said'), list = $('games'), make = $('make'), form = make.querySelector('form'), sitting = $('sit'), sit = sitting.querySelector('form');
 const only = new URLSearchParams(location.search).get('game');
-let mods = [], shown = '', me = null;
+let mods = [], about, shown = '', me = null;
 
 async function ask(path, body) {
 	const answer = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -113,7 +113,7 @@ async function show() {
 	list.replaceChildren(...mine.length && others.length ? [element('h3', 'My games'), ...mine.map(card), element('h3', 'Other games'), ...others.map(card)] : games.map(card));
 	if (!games.length)
 		list.textContent = only ? 'This game is not here any more.' : 'No games yet.';
-	if (me && make.hidden) {
+	if (me && mods.length && make.hidden) {
 		form.elements.Mod.append(...mods.map(m => new Option(m.label, m.name)));
 		fill();
 		make.hidden = false;
@@ -172,8 +172,10 @@ function people(about) {
 	});
 	$('who').replaceChildren(...me ? [element('span', `Signed in as ${me.name || 'a new player'}`), ...services.filter(s => !me[s]).map(s => door(s, `Add ${names[s]}`, 'small', true)),
 		...(me.admin ? [link('Administration', 'admin.html', 'small')] : []), button('Sign out', async () => { await ask('api/signout', {}); location.reload(); }, 'small')] : []);
-	$('setup').hidden = !about.setup || !!me?.admin;
-	$('first').replaceChildren(...doors());
+	$('setup').hidden = !about.setup || !!me?.admin && about.rules;
+	$('rules').hidden = about.rules;
+	$('run').hidden = $('discord').hidden = !!me?.admin;
+	$('first').replaceChildren(...me?.admin ? [] : doors());
 	$('back').textContent = about.back ?? '';
 	$('discord').querySelector('input').value = about.discordID ?? '';
 	const enter = $('enter');
@@ -181,6 +183,21 @@ function people(about) {
 	$('why').textContent = about.ready ? 'Sign in to join a game or make your own. This server gets your player number there, and your name from Discord. Never your password or e-mail.' : 'This server is still being set up. Come back later.';
 	enter.querySelector('nav').replaceChildren(...about.ready ? doors() : []);
 }
+
+// (the game's rules, sent by setup.js: the lobby has its lists then)
+$('rules').querySelector('input').onchange = trying(async () => {
+	const input = $('rules').querySelector('input');
+	try {
+		await sendRules([...input.files], $('sending'));
+	} finally {
+		$('sending').textContent = input.value = '';
+	}
+	[mods, about] = await Promise.all([ask('api/mods'), ask('api/me')]);
+	shown = '';
+	people(about);
+	await show();
+	said.textContent = 'The server has the rules.';
+});
 
 $('discord').querySelector('form').onsubmit = trying(async () => {
 	await ask('api/discord', { ID: $('discord').querySelector('input').value });
@@ -195,7 +212,8 @@ trying(async () => {
 	let trouble = problem ?? '';
 	if (key)
 		await ask('api/setup', { Key: key }).catch(e => trouble = e.message);
-	const [about, all] = await Promise.all([ask('api/me'), ask('api/mods')]);
+	let all;
+	[about, all] = await Promise.all([ask('api/me'), ask('api/mods')]);
 	mods = all;
 	people(about);
 	await show();

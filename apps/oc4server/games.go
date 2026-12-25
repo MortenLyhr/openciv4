@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 )
@@ -67,7 +68,7 @@ type running struct {
 
 type games struct {
 	data, program, civ4 string
-	mods                []*mod
+	mods                atomic.Pointer[[]*mod] // (none until the server has the rules)
 	idle                time.Duration
 	most, each          int // games that may run at once, and that one account may have made
 
@@ -75,8 +76,8 @@ type games struct {
 	all []*game
 }
 
-func openGames(data, program, civ4 string, mods []*mod, idle time.Duration, most, each int) (*games, error) {
-	a := &games{data: data, program: program, civ4: civ4, mods: mods, idle: idle, most: most, each: each}
+func openGames(data, program, civ4 string, idle time.Duration, most, each int) (*games, error) {
+	a := &games{data: data, program: program, civ4: civ4, idle: idle, most: most, each: each}
 	b, err := os.ReadFile(a.file())
 	if err == nil {
 		if err = json.Unmarshal(b, &a.all); err != nil {
@@ -110,8 +111,17 @@ func (a *games) keep() { // (a.mu held)
 	}
 }
 
+func (a *games) setMods(mods []*mod) { a.mods.Store(&mods) }
+
+func (a *games) allMods() []*mod {
+	if mods := a.mods.Load(); mods != nil {
+		return *mods
+	}
+	return []*mod{}
+}
+
 func (a *games) mod(name string) *mod {
-	for _, m := range a.mods {
+	for _, m := range a.allMods() {
 		if m.Name == name {
 			return m
 		}
