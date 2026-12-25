@@ -5842,7 +5842,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					span = std::max(span, p.stop > p.start ? std::min((p.stop - p.start) / p.frequency, 10.0f) : p.loop ? 3.0f : 0.0f);
 			b.until = time + std::max(span / b.rate, std::min(0.5f, span));
 			// (then gone at once, its particles too: in the original a burning wreck 10 s after it was
-			// set off, a city's fire 3.3 s, and the smokestack's smoke,
+			// set off, a city's fire 3.3 s, a great person's light 2.7 s, and the smokestack's smoke,
 			// whose emitter goes round in 13.3 s, at 16.3 to 16.9 s: its longest controller, the smoke
 			// texture's turning, is 16.667)
 			if (span > 0)
@@ -5885,8 +5885,8 @@ float4 PSWater(WaterOut i) : SV_Target
 				{
 					const size_t before = bursts.size();
 					addBurst(effectModel(art->nif), at * placement({}, 0, art->scale > 0 ? art->scale : 1), art->rate);
-					if (bursts.size() > before)
-						bursts.back().cut = k.cut;
+					if (bursts.size() > before && k.cut >= 0)
+						bursts.back().cut = bursts.back().cut < 0 ? k.cut : std::min(bursts.back().cut, k.cut);
 				}
 			}
 		}
@@ -6752,7 +6752,8 @@ float4 PSWater(WaterOut i) : SV_Target
 		else
 			m->drawYieldSymbols(frustum, options, false);
 		m->drawBursts(frustum);
-		m->drawIceCaps();
+		if (!hide.hideTerrain)
+			m->drawIceCaps();
 		m->drawClouds();
 		// (the particles of what is no longer drawn: gone)
 		std::erase_if(m->effects, [&](const auto& e) { return e.second.drawn != m->effectFrame; });

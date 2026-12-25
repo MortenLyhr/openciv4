@@ -1379,6 +1379,7 @@ namespace oc4::host
 		{
 			std::lock_guard lock(m_shownMutex);
 			m_shown.clear();
+			m_places.clear();
 			m_waiting.clear();
 		}
 		m_minimapBase.clear();
