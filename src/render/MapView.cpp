@@ -6404,6 +6404,8 @@ float4 PSWater(WaterOut i) : SV_Target
 		// plots are all fogged, seen on Windows)
 		if (borders && !m->groundCircles.empty())
 		{
+			// (what waits to be blended first, in the fog: resources on land never seen would show)
+			m->renderer.drawBlendedNow();
 			m->renderer.setFog(nullptr, m->S(), uint32_t(m->map.width), uint32_t(m->map.height), m->map.wrapX, m->map.wrapY);
 			m->drawGroundCircles(frustum);
 			m->renderer.drawBlendedNow();
