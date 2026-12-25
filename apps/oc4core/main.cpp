@@ -90,6 +90,7 @@
 #include "render/Input.h"
 #include "render/KeyMap.h"
 #include "render/MapWindow.h"
+#include "render/PlotGrid.h"
 
 #include "CvGameCoreDLL.h"
 #include "CvArtFileMgr.h"
@@ -1085,7 +1086,15 @@ namespace
 			for (int dy = -radius; dy <= radius; ++dy)
 				for (int dx = -radius; dx <= radius; ++dx)
 				{
-					const float d = std::hypot(float(cx + dx) + 0.5f - look.x, float(cy + dy) + 0.5f - look.y);
+					float d = std::hypot(float(cx + dx) + 0.5f - look.x, float(cy + dy) + 0.5f - look.y);
+					if (isHexMap())
+					{
+						// (the Hex Map mod: between the place looked at and the hexagon's middle)
+						render::PlotGrid grid;
+						grid.hex = true;
+						const render::PlotGrid::Point at = grid.point(look.x, look.y), c = grid.centre(cx + dx, cy + dy);
+						d = std::hypot(c.x - at.x, c.y - at.y);
+					}
 					const float w = std::max(0.0f, 1 - d / float(radius + 1));
 					const CvPlot* p = w > 0 ? map.plot(cx + dx, cy + dy) : nullptr;
 					if (!p)
