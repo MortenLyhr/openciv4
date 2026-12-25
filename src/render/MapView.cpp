@@ -375,6 +375,8 @@ float4 hexBorder(float2 p)
 		}
 		here = min(here, hexSegment(l, a, b));
 		bool wet = river[s];
+		// (how far inside this side's line along a river the point is, for the bank's line)
+		float mine = wet ? here : 1;
 		// (an end where it turns round this plot's own corner: the corner cut off along an arc.
 		// Not where three owners meet: there the three borders run on to the corner, as the
 		// squares' borders do, and no owner's colour lies in a cut-off corner of another's)
@@ -386,6 +388,13 @@ float4 hexBorder(float2 p)
 			if (dot(from, away) >= reach * 0.8660254)
 			{
 				here = min(here, kBorderRound - reach);
+				// (one of the corner's two sides along a river: the bank's line leaves the side's
+				// own line evenly across the arc, from the river's side to the dry one)
+				if (river[s] || river[next])
+				{
+					const float u = dot(from, (along - away * 0.5) / 0.8660254) / max(0.5 * reach, 1e-5);
+					mine = min(mine, kBorderRound - reach + (river[s] && river[next] ? 0 : 0.15 * saturate(river[s] ? (u + 1) / 2 : (1 - u) / 2)));
+				}
 				wet = wet || river[next];
 				if (reach > kBorderRound)
 				{
@@ -400,8 +409,7 @@ float4 hexBorder(float2 p)
 			}
 		}
 		d = min(d, here);
-		if (wet)
-			byRiver = min(byRiver, here);
+		byRiver = min(byRiver, mine);
 		// (the border goes on along a river between the two plots beyond a corner: the bank's
 		// line starts here as it does in the neighbour of the same owner, no step between them)
 		if (beyond[prev] == o && beyondOn[prev] && beyondOn[s] && hexRiverBetween(h + kHexStep[prev], beyondFlags[prev], h + kHexStep[s], beyondFlags[s]))
@@ -2680,7 +2688,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		{
 			// (the plots' shapes bent: hexWarp)
 			const auto [px, py] = hexWarp(wx / S(), wy / S());
-			// (the rivers' beds: a narrow one cut into the ground, and a wide valley through hills and peaks)
+			// (the rivers' beds: a narrow one cut into the ground, and through hills and peaks a valley no wider)
 			float bed = 0, valley = 0;
 			{
 				const auto [ox, oy] = grid().plotAt(px * S(), py * S());
@@ -2703,7 +2711,7 @@ float4 PSWater(WaterOut i) : SV_Target
 							const float t = std::clamp(((px - a.x) * vx + (py - a.y) * vy) / (vx * vx + vy * vy), 0.0f, 1.0f);
 							const float away = std::hypot(px - a.x - vx * t, py - a.y - vy * t);
 							bed = std::max(bed, 1 - smoother(away / 0.2f));
-							valley = std::max(valley, 1 - smoother(std::clamp((away - 0.06f) / 0.3f, 0.0f, 1.0f)));
+							valley = std::max(valley, 1 - smoother(std::clamp((away - 0.05f) / 0.15f, 0.0f, 1.0f)));
 						}
 				}
 			}
@@ -4391,7 +4399,6 @@ float4 PSWater(WaterOut i) : SV_Target
 			if (std::ranges::any_of(straights, [](const HexRiverTile& t) { return t.widest <= 30; }))
 				std::erase_if(straights, [](const HexRiverTile& t) { return t.widest > 30; });
 			const auto sources = hexRiverTiles(1 << 4, RiverArt::Delta::None);
-			const auto deltas = hexRiverTiles(1 << 0, RiverArt::Delta::Straight);
 			const LoadedModel* piece = pieceNif.empty() ? nullptr : model(pieceNif, {});
 			const auto location = assets.locate(makeAssetKey(pieceNif));
 			if (straights.empty() || !piece || !piece->water || !location)
@@ -4662,10 +4669,13 @@ float4 PSWater(WaterOut i) : SV_Target
 				struct Stretch { float from, to; const HexRiverTile* tile; float y0, y1; bool straight = false; };
 				std::vector<Stretch> stretches;
 				// (an end on dry land, far from any water: the river runs out in dry branches, the
-				// source piece turned round; the delta's fan is open water at its far end)
-				const bool spring = chain.source && !sources.empty(), mouth = !chain.joins && chain.sea && !deltas.empty();
+				// source piece turned round. A mouth at water: the river runs into it at its own
+				// width and fades there. The squares' delta piece is not laid: a plot wide, it
+				// stood over the shore's bends as a patch of sand and water, and a short river
+				// was fans from end to end.)
+				const bool spring = chain.source && !sources.empty(), mouth = !chain.joins && chain.sea;
 				const bool sink = !chain.joins && !chain.sea && !sources.empty();
-				float begin = spring ? 0.75f : 0, end = mouth ? length - 0.5f : sink ? length - 0.75f : length;
+				float begin = spring ? 0.75f : 0, end = sink ? length - 0.75f : length;
 				if (end < begin)
 					begin = end = std::clamp((begin + end) / 2, 0.0f, length);
 				// (downstream is the tiles' south: the source piece's arm leaves it there, the delta's river comes from the north)
@@ -4679,8 +4689,6 @@ float4 PSWater(WaterOut i) : SV_Target
 					stretches.back().to = end;
 				else if (!count && end > begin)
 					begin = end;
-				if (mouth)
-					stretches.push_back({ end, length + 0.5f, &deltas[(chain.salt >> 8) % deltas.size()], 90, -90 });
 				if (sink)
 					stretches.push_back({ end, length + 0.25f, &sources[(chain.salt >> 8) % sources.size()], -90, 90 });
 				static constexpr float kAcross[] = { -1, -0.6f, -0.36f, -0.18f, 0, 0.18f, 0.36f, 0.6f, 1 };
@@ -4697,11 +4705,12 @@ float4 PSWater(WaterOut i) : SV_Target
 						// (wide at its ends, for the branches and the fan; narrower along it, where
 						// the curves are tight)
 						const float wide = 0.3f + 0.2f * std::max(spring ? 1 - smoother(std::clamp(s / 0.5f, 0.0f, 1.0f)) : 0.0f,
-							mouth ? smoother(std::clamp((s - (length - 0.35f)) / 0.35f, 0.0f, 1.0f)) :
 							sink ? smoother(std::clamp((s - (length - 0.5f)) / 0.5f, 0.0f, 1.0f)) : 0.0f);
 						float alpha = 1;
 						if (!chain.source)
 							alpha = std::min(alpha, smoother(std::clamp(s / 0.25f, 0.0f, 1.0f)));
+						if (mouth)
+							alpha = std::min(alpha, 1 - smoother(std::clamp((s - (length - 0.2f)) / 0.2f, 0.0f, 1.0f)));
 						// (a river that flows into another: its banks fade out along its last curve,
 						// its water runs on into the other's)
 						const float banks = fadeFrom < 0 ? alpha : std::min(alpha, 1 - smoother(std::clamp((s - fadeFrom) / std::max(length - fadeFrom, 1e-3f), 0.0f, 1.0f)));
