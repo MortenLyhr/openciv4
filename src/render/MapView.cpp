@@ -4675,7 +4675,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					return place(s);
 				};
 				// The tiles along it: the source's (from a quarter plot before the first corner),
-				// straight ones, the delta's (to half a plot past the last corner).
+				// straight ones to the last corner.
 				struct Stretch { float from, to; const HexRiverTile* tile; float y0, y1; bool straight = false; };
 				std::vector<Stretch> stretches;
 				// (an end on dry land, far from any water: the river runs out in dry branches, the
