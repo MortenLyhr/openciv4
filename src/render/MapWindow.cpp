@@ -1300,7 +1300,7 @@ namespace oc4::render
 					const int way = onMap ? padEightWay(padAxis[SDL_GAMEPAD_AXIS_LEFTX], padAxis[SDL_GAMEPAD_AXIS_LEFTY]) : 0;
 					for (int i = padFlickSteps(padTileFlick, way, dt, true, 0.28f, 0.085f); i > 0 && padPlotX >= 0; --i)
 					{
-						const auto [dx, dy] = padDigitStep(padTileFlick.digit);
+						const auto [dx, dy] = padDigitStep(padTileFlick.digit, padPlotY);
 						padPlaceCursor(padPlotX + dx, padPlotY + dy);
 					}
 				}
@@ -1328,7 +1328,8 @@ namespace oc4::render
 						// (the city screen's camera holds: no plot steps there either)
 					for (int i = padFlickSteps(padTileFlick, leftWay, dt, true); i > 0 && !cityView; --i)
 						{
-							const auto [dx, dy] = padDigitStep(padTileFlick.digit);
+							// (hexagons: the step depends on the row of the plot stepped from)
+							const auto [dx, dy] = padDigitStep(padTileFlick.digit, grid().plotAt(camera.target.x, camera.target.y).second);
 							const auto centred = [&](float v, int d) { return (std::floor(v / plot()) + float(d) + 0.5f) * plot(); };
 							if (hexMap())
 							{
@@ -3282,6 +3283,8 @@ namespace oc4::render
 		// The minimap in the lower right corner, with what the camera sees on it.
 		// The map in the box (keeping its shape, at the box's bottom right), with the ground the
 		// camera sees outlined.
+		std::vector<uint8_t> hexPixels; // (the minimap's plots on the hex map, two pixels a plot)
+		uint64_t hexPixelsFor = ~0ull;
 		void drawMinimap(float bx0, float by0, float bx1, float by1, bool background)
 		{
 			uint64_t version = 0;
@@ -3291,7 +3294,8 @@ namespace oc4::render
 				return;
 			if (!background)
 				--bx1, --by1; // (its last column and row left out, 200 by 121 of the script's 201 by 122: seen in Wine)
-			const float aspect = float(map.height) / float(map.width);
+			// (hexagons: the world's own proportions, the rows closer than the plots are wide)
+			const float aspect = hexMap() ? grid().worldH() / grid().worldW() : float(map.height) / float(map.width);
 			const float w = std::min(bx1 - bx0, (by1 - by0) / aspect), h = w * aspect;
 			// (in the middle of its place, black beside it, seen in Wine on a map of 150 by 104)
 			const float x0 = std::round((bx0 + bx1 - w) / 2), y0 = std::round((by0 + by1 - h) / 2), x1 = x0 + w, y1 = y0 + h;
@@ -3302,7 +3306,27 @@ namespace oc4::render
 				overlay->rect(bx0, by0, bx1, by1, { 0, 0, 0 }, 1);
 			if (minimapGround[0].target.color)
 				overlay->bitmap(minimapGround[0].target.color.get(), x0, y0, x1, y1, 1);
-			overlay->image(pixels, uint32_t(map.width), uint32_t(map.height), version, x0, y0, x1, y1);
+			if (hexMap())
+			{
+				// (hexagons: two pixels a plot, the odd rows a pixel east, as the plots stand; on a
+				// map that goes round the last pixel of an odd row is the first)
+				const size_t W = size_t(map.width), H = size_t(map.height), wide = map.wrapX ? 2 * W : 2 * W + 1;
+				if (hexPixelsFor != version || hexPixels.size() != wide * H * 4)
+				{
+					hexPixelsFor = version;
+					hexPixels.assign(wide * H * 4, 0);
+					for (size_t row = 0; row < H && pixels.size() >= W * H * 4; ++row)
+						for (size_t x = 0; x < W; ++x)
+							for (size_t half = 0; half < 2; ++half)
+							{
+								const size_t column = (2 * x + ((H - 1 - row) & 1) + half) % wide;
+								std::copy_n(&pixels[(row * W + x) * 4], 4, &hexPixels[(row * wide + column) * 4]);
+							}
+				}
+				overlay->image(hexPixels, uint32_t(wide), uint32_t(H), version, x0, y0, x1, y1);
+			}
+			else
+				overlay->image(pixels, uint32_t(map.width), uint32_t(map.height), version, x0, y0, x1, y1);
 			// The ground under the screen's corners.
 			const Vec3 size = view->worldSize();
 			// (on a minimap moved so that what the team has seen is in its middle: the camera's ground

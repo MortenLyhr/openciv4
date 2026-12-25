@@ -2934,7 +2934,8 @@ namespace
 					const NiColorA& c = GC.getColorInfo(static_cast<ColorTypes>(GC.getPlayerColorInfo(CvPlayerAI::getPlayerNonInl(me).getPlayerColor()).getColorTypePrimary())).getColor();
 					for (int dy = -1; dy <= 1; ++dy)
 						for (int dx = -1; dx <= 1; ++dx)
-							if (const CvPlot* p = GC.getMap().plot(head->getX() + dx, head->getY() + dy))
+							// (the Hex Map mod: the plot and its six neighbours; plotXY gives no plot further than a step)
+							if (const CvPlot* p = isHexMap() ? plotXY(head->getX(), head->getY(), dx, dy) : GC.getMap().plot(head->getX() + dx, head->getY() + dy))
 								engine.mark({ p->getX(), p->getY(), c.r, c.g, c.b, 0.9f, AREA_BORDER_LAYER_FOUNDING_BORDER, true, false });
 				}
 			}

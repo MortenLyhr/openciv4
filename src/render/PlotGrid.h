@@ -170,7 +170,14 @@ namespace oc4::render
 					dx += width;
 			}
 			if (hex)
-				return oc4::hex::distance(dx, y1 - y0, y0);
+			{
+				// (round the seam the shorter way is not always the smaller column difference: the
+				// odd rows' half plot)
+				int steps = oc4::hex::distance(dx, y1 - y0, y0);
+				if (wrapX && width > 0 && 2 * std::abs(dx) + 1 >= width)
+					steps = std::min(steps, oc4::hex::distance(dx > 0 ? dx - width : dx + width, y1 - y0, y0));
+				return steps;
+			}
 			return std::max(std::abs(dx), std::abs(y1 - y0));
 		}
 	};

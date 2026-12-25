@@ -4210,7 +4210,9 @@ float4 PSWater(WaterOut i) : SV_Target
 
 		void addGreatWall()
 		{
-			if (map.greatWall.empty())
+			// (hexagons: the wall's lines are traced along the squares' sides, which the hex map
+			// does not have; not drawn there until it is traced along the hexagons' sides)
+			if (map.greatWall.empty() || hex())
 				return;
 			LoadedModel* segment = model(map.greatWallSegment.nif, "");
 			LoadedModel* post = model(map.greatWallPost.nif, "");
