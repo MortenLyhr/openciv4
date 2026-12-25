@@ -3684,6 +3684,15 @@ namespace oc4::render
 		m->updateTitle();
 	}
 	std::pair<int, int> MapWindow::hoveredPlot() const { return m->hoveredPlot(); }
+	std::optional<std::pair<int, int>> MapWindow::plotPixel(int x, int y) const
+	{
+		float sx = 0, sy = 0;
+		if (m->view->empty() || !m->groundToScreen(m->centreX(x, y), m->centreY(x, y), 0, sx, sy))
+			return std::nullopt;
+		if (sx < 0 || sy < 0 || sx >= m->overlay->screenWidth() || sy >= m->overlay->screenHeight())
+			return std::nullopt;
+		return std::pair{ int(std::floor(sx)), int(std::floor(sy)) };
+	}
 	void MapWindow::setPlotHelp(std::function<std::string(int x, int y, bool cityBar)> help) { m->plotHelp = std::move(help); }
 	void MapWindow::setPlaying(bool playing)
 	{

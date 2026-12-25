@@ -42,6 +42,8 @@
 // right button there and holds it, "\<x,y>" lets it go there (a drag, as the mouse's), "!<x,y>"
 // and ";<x,y>" do the same with the left button, and "%x" types Esc into the window (where '~'
 // is the game's Esc). The mouse's ("?<x,y>", "<x,y>", "!<x,y>", ";<x,y>") reaches a popup up.
+// "=[x,y]" and "=(x,y)" click a plot through the pixel its middle is drawn at ("=?[x,y]" moves
+// the mouse there, "=/[x,y]" holds the right button there), and "`4" types the numpad's 4.
 //
 // --menu (and no options at all) opens the window on a temporary main menu: a new game, with
 // the leader, map script, world and difficulty to choose, or a saved one, played as with
@@ -840,6 +842,15 @@ namespace
 		way.attack = GC.getMap().plot(destX, destY)->isVisibleEnemyUnit(head->getOwner());
 		way.route = ui.getInterfaceMode() == INTERFACEMODE_ROUTE_TO;
 		return way;
+	}
+
+	// The play log's line for a way shown: its plots, each with the turn it is reached in.
+	void logWay(const char* what, const render::MapWindow::PathView& way)
+	{
+		std::string plots;
+		for (const auto& p : way.points)
+			plots += std::format(" {},{}:{}", p.x, p.y, p.turn);
+		std::printf("  %s (%s, %zu plots):%s\n", what, way.reachable ? "found" : "no way", way.points.size(), plots.c_str());
 	}
 
 	// The selected units' own way, as the original draws it while they are selected with no button
@@ -2357,6 +2368,31 @@ namespace
 				typed = now;
 				if (script.front() == '|')
 					script.erase(0, 1); // (typed at once, the others moving or not)
+				// "=[x,y]", "=(x,y)": that plot clicked through the pixel its middle is drawn at, as the
+				// mouse would ("=[x,y]" is "<px,py>", "=(x,y)" is "/<px,py>\<px,py>"); what stands between
+				// '=' and the bracket goes before the pixel ("=?[x,y]" moves the mouse there, "=/[x,y]"
+				// presses the right button there and holds it, "=*[x,y]" double clicks, "=+[x,y]" with Shift).
+				if (script.front() == '=')
+					if (const size_t at = script.find_first_of("[("), close = script.find_first_of(")]"); at != std::string::npos && close != std::string::npos && close > at)
+					{
+						int x = -1, y = -1;
+						std::string as;
+						if (std::sscanf(script.c_str() + at + 1, "%d,%d", &x, &y) == 2)
+						{
+							if (const auto pixel = window.plotPixel(x, y))
+							{
+								const std::string where = std::format("<{},{}>", pixel->first, pixel->second), before = script.substr(1, at - 1);
+								as = script[at] == '(' ? before + "/" + where + "\\" + where : before + where;
+								if (log)
+									std::printf("  plot %d,%d is drawn at pixel %d,%d\n", x, y, pixel->first, pixel->second);
+							}
+							else
+								std::printf("  plot %d,%d is not on the screen\n", x, y);
+						}
+						script.replace(0, close + 1, as);
+						if (script.empty())
+							script = "."; // (nothing to click: a wait)
+					}
 				render::MapWindow::PlotClick click;
 				int button = -1;
 				if (script.front() == '%' && script.size() > 1)
@@ -2504,6 +2540,12 @@ namespace
 						press({ render::key::Return, true, false, false });
 					else if (c == '~')
 						press({ render::key::Escape, false, false, false });
+					else if (c == '`' && n + 1 < script.size() && std::isdigit(static_cast<unsigned char>(script[n + 1])))
+					{
+						// ("`4": the numpad's 4, the engine's own key for a step west)
+						press({ render::key::Numpad0 + unsigned(script[n + 1] - '0'), shift, ctrl, alt });
+						++n;
+					}
 					else if (std::isalnum(static_cast<unsigned char>(c)) || c == ' ')
 						typed(unsigned(std::toupper(static_cast<unsigned char>(c))));
 					else if (c == '%' && n + 1 < script.size())
@@ -2884,7 +2926,10 @@ namespace
 				pathFrom = from;
 				pathFoundIn = ui.getInterfaceMode();
 				ui.setGotoPlot(target ? GC.getMap().plot(target->first, target->second) : nullptr);
-				window.setPath(target ? findPath(ui, *target) : render::MapWindow::PathView{});
+				render::MapWindow::PathView way = target ? findPath(ui, *target) : render::MapWindow::PathView{};
+				if (log && target)
+					logWay("the way shown", way);
+				window.setPath(std::move(way));
 				pathMission.clear();
 			}
 			// (no plot pointed at: the selected units' own Go To orders, if they have any)
@@ -2892,7 +2937,10 @@ namespace
 				if (auto key = playing ? missionKey(ui) : MissionKey{}; key != pathMission)
 				{
 					pathMission = std::move(key);
-					window.setPath(missionPath(ui, pathMission));
+					render::MapWindow::PathView way = missionPath(ui, pathMission);
+					if (log && !way.points.empty())
+						logWay("the units' own way", way);
+					window.setPath(std::move(way));
 				}
 			// (development: OC4_MP_MOUSE=<seed> rests the mouse on another plot each frame, as far as the
 			// game core can tell: the plot's help, and the selected units' way there)

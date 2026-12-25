@@ -505,6 +505,9 @@ namespace oc4::render
 		void setGameFontLayout(std::vector<ButtonArt::FontGroup> groups);
 		// The plot under the cursor, (-1, -1) if none.
 		std::pair<int, int> hoveredPlot() const;
+		// The pixel of the window a plot's middle is drawn at (the ground there, as it stands), for
+		// scripted tests that click a plot through its pixel; none when it is off the screen.
+		std::optional<std::pair<int, int>> plotPixel(int x, int y) const;
 
 		// Art that could not be loaded, once per asset.
 		const std::vector<std::string>& problems() const;
