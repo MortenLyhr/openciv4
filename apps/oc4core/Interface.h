@@ -72,16 +72,17 @@ namespace oc4::host
 		bool isCitySelection() override { return getHeadSelectedCity() != nullptr; }
 		bool isCityScreenUp() override { return m_cityScreen && isCitySelection(); }
 		// A screen of its own up that holds the input (a new tech's window, an advisor): set once a
-		// frame by the window's thread. New messages wait for the screen to go (seen in Wine).
+		// frame by the window's thread. New messages wait for the screen to go (seen in Wine), but
+		// for the forced ones.
 		std::atomic<bool> screensHoldInput = false;
 		std::atomic<bool> screenQueued = false; // (and a script's screen queued, set with it)
-		// Once a frame, on the window's thread: the lines' time goes on, or stands still while a
-		// popup or such a screen is up.
-		void passMessageTime(bool stopped);
 		// The spaceship screen (the scripts' SPACE_SHIP_SCREEN) is shown: Home and End don't
 		// change the city then (CvGame::canDoControl's CONTROL_NEXTCITY, CONTROL_PREVCITY).
 		bool isSpaceshipScreenUp() const override;
 		std::function<bool()> spaceshipScreenUp;
+		// Such a screen, a popup or a talk is up, set with it: the lines' time stands still.
+		std::atomic<bool> messagesStopped = false;
+		std::atomic<bool> messagesCleared = false; // (a city's screen is up)
 		CLLNode<IDInfo>* headSelectedCitiesNode() override { return m_cities.head(); }
 		CLLNode<IDInfo>* nextSelectedCitiesNode(CLLNode<IDInfo>* pNode) override { return m_cities.next(pNode); }
 
@@ -446,12 +447,13 @@ namespace oc4::host
 			NiColorA color{ 1, 1, 1, 1 };
 			int x = -1, y = -1;
 			bool offScreen = false, onScreen = false;
+			bool coloured = false; // (the message had a colour: one without is not shown)
 		};
 		std::vector<MessagePlace> messagePlaces() const;
 		std::vector<uint32_t> minimapTerrainColors;
 
 	private:
-		void show(const std::wstring& text, int seconds, ColorTypes color, MessagePlace place);
+		void show(const std::wstring& text, int seconds, ColorTypes color, MessagePlace place, bool force = true, const std::string& sound = {});
 		void show(const std::wstring& text, int seconds, ColorTypes color = NO_COLOR) { show(text, seconds, color, MessagePlace()); }
 		bool m_exiting = false;
 		struct Shown
@@ -459,7 +461,6 @@ namespace oc4::host
 			std::wstring text;
 			NiColorA color{ 1, 1, 1, 1 };
 			std::chrono::steady_clock::time_point until;
-			int count = 1; // (the same message again while it is up: one line, "(x3)")
 		};
 		mutable std::mutex m_shownMutex;
 		mutable std::deque<Shown> m_shown;
@@ -472,14 +473,20 @@ namespace oc4::host
 		void showPlace(MessagePlace place, std::chrono::steady_clock::time_point until) const; // (m_shownMutex held)
 		struct Waiting
 		{
-			Shown shown;
+			std::wstring text;
+			NiColorA color{ 1, 1, 1, 1 };
 			MessagePlace place;
-			int seconds;
-			bool forScreen; // (a screen's popup was queued: waits for that screen to come and go)
+			int seconds = 0;
+			std::string sound;
+			bool forScreen = false; // (a screen's popup was queued: waits for that screen to come and go)
 			std::chrono::steady_clock::time_point since;
 		};
 		mutable std::deque<Waiting> m_waiting;
-		std::chrono::steady_clock::time_point m_messageTime = std::chrono::steady_clock::now(); // (passMessageTime's last)
+		void showLine(Waiting message, std::chrono::steady_clock::time_point now) const; // (m_shownMutex held)
+		void passMessageTime() const; // (m_shownMutex held)
+		std::chrono::milliseconds m_stagger{ 3300 }; // (between two that wait)
+		mutable std::chrono::steady_clock::time_point m_lastLine{}; // (when the last line was shown)
+		mutable std::chrono::steady_clock::time_point m_messageTime = std::chrono::steady_clock::now(); // (passMessageTime's last)
 		static constexpr size_t kShownLines = 6; // (the original's box holds six)
 		mutable std::vector<unsigned char> m_minimapBase;
 		bool selected(const CvUnit* pUnit) const;
