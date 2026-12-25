@@ -1,0 +1,122 @@
+// In the browser: the mods packed beside the page (tools/wasm/pack_mods.py), and an art pack. With no arguments the page asks
+// what to play; the game's own list of mods has them too. A mod's files are fetched when it is played, to /mods/<name>; what it
+// writes into its UserSettings is kept in the browser's storage. Without packs/packs.json there is only the game.
+Module['oc4Page'] ??= ''; // (which page this is: "mod/" the one with a mod's game core linked in)
+const oc4Mods = {
+	root: Module['oc4Page'] ? '../' : './',
+	packs: null, // packs.json
+
+	async fetchInto(folder, pack) {
+		const answer = await fetch(`${this.root}packs/${pack}`);
+		if (!answer.ok)
+			throw new Error(`${pack}: ${answer.status}`);
+		const bytes = await answer.arrayBuffer(), length = new DataView(bytes).getUint32(0, true);
+		let at = 4 + length;
+		for (const [path, size] of JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 4, length)))) {
+			const full = `${folder}/${path}`;
+			FS.mkdirTree(full.slice(0, full.lastIndexOf('/')));
+			FS.writeFile(full, new Uint8Array(bytes, at, size), { canOwn: true });
+			at += size;
+		}
+	},
+
+	// What to play: a mod's name, '' for the game alone.
+	ask() {
+		return new Promise(resolve => {
+			const panel = document.createElement('div');
+			panel.id = 'choose';
+			panel.innerHTML = `<style>
+	#choose { width: min(22em, 90%); display: flex; flex-direction: column; gap: 10px; pointer-events: auto; text-align: center; }
+	#choose button { padding: 12px; border: 1px solid #54627f; border-radius: 6px; background: #1c2a4a; color: #eee; font: 16px sans-serif; cursor: pointer; }
+	#choose button:hover, #choose button:focus { background: #2a3d6b; border-color: #c9a545; outline: 0; }
+	#choose p { margin: 6px 0 0; color: #99a; line-height: 1.4; }
+</style>`;
+			const last = localStorage.getItem('oc4Played') ?? '';
+			for (const { name, label } of [{ name: '', label: 'Civilization IV: Beyond the Sword' }, ...this.packs.mods]) {
+				const button = document.createElement('button');
+				button.textContent = label;
+				button.dataset.mod = name;
+				button.onclick = () => { panel.remove(); resolve(name); };
+				panel.append(button);
+			}
+			if (this.packs.art) {
+				const note = document.createElement('p');
+				note.textContent = 'Blue Marble, by Kai Fiebach, goes with each of them: turn its parts on and off in the game, in Options (Ctrl+O).';
+				panel.append(note);
+			}
+			document.getElementById('start').prepend(panel);
+			([...panel.querySelectorAll('button')].find(b => b.dataset.mod === last) ?? panel.querySelector('button')).focus();
+		});
+	},
+
+	pageOf(name) { return this.packs?.mods.find(m => m.name === name)?.page ?? ''; },
+
+	// The page's address for these arguments: a mod is played on the page that has its game core.
+	address(args) {
+		const at = args.indexOf('--mod'), mod = at < 0 ? '' : args[at + 1].replace(/^\/mods\//, '');
+		const url = new URL(`${this.root}${this.pageOf(mod)}openciv4.html`, location.href);
+		url.search = new URLSearchParams(args.map(a => ['arg', a]));
+		return url;
+	},
+};
+
+// (called by civ4-files.js before anything else is read; the arguments are filled in here)
+Module['oc4Mods'] = async args => {
+	const answer = await fetch(`${oc4Mods.root}packs/packs.json`, { cache: 'no-cache' }).catch(() => null);
+	if (!answer?.ok)
+		return;
+	const packs = oc4Mods.packs = await answer.json();
+	if (!args.length) {
+		Module.setStatus('');
+		const name = await oc4Mods.ask();
+		localStorage.setItem('oc4Played', name);
+		args.push('--civ4', '/civ4', '--python-home', '/python', '--menu', ...(name ? ['--mod', '/mods/' + name] : []));
+	}
+	// Never a mod on the other page's game core (an address typed or kept by hand too): the game would differ.
+	const played = args.includes('--mod') ? args[args.indexOf('--mod') + 1].replace(/^\/mods\//, '') : '';
+	if (oc4Mods.pageOf(played) !== Module['oc4Page']) {
+		location.replace(oc4Mods.address(args));
+		return new Promise(() => {}); // (this page ends here)
+	}
+	// The game lists the folders with Assets in them; only the one played gets its files.
+	for (const { name } of packs.mods)
+		FS.mkdirTree(`/mods/${name}/Assets`);
+	// Files name each other in any case, as on Windows: one not there as written is found without its case.
+	const folder = FS.lookupPath('/mods').node.node_ops;
+	folder.lookup = (parent, name) => {
+		const found = Object.keys(parent.contents).find(n => n.toLowerCase() === name.toLowerCase());
+		if (found === undefined)
+			throw new FS.ErrnoError(44); // ENOENT
+		return parent.contents[found];
+	};
+	Module.setStatus('Loading the mod\'s files…');
+	const mod = packs.mods.find(m => args[args.indexOf('--mod') + 1] === '/mods/' + m.name);
+	const loads = [];
+	if (mod)
+		loads.push(oc4Mods.fetchInto('/mods/' + mod.name, mod.pack));
+	if (packs.art) {
+		loads.push(oc4Mods.fetchInto('/art', packs.art));
+		if (!args.includes('--art'))
+			args.push('--art', '/art');
+	}
+	await Promise.all(loads);
+	const settings = mod && `/mods/${mod.name}/UserSettings`, packed = settings + '.packed';
+	if (!mod || !FS.analyzePath(packed).exists)
+		return;
+	FS.mkdirTree(settings);
+	FS.mount(IDBFS, { autoPersist: true }, settings);
+	// The settings kept from before win; the mod's own fill in the files that are missing.
+	const fill = (from, to) => {
+		for (const name of FS.readdir(from).filter(n => n !== '.' && n !== '..')) {
+			const a = `${from}/${name}`, b = `${to}/${name}`, there = FS.analyzePath(b).exists;
+			if (FS.isDir(FS.stat(a).mode)) {
+				if (!there)
+					FS.mkdir(b);
+				fill(a, b);
+			} else if (!there)
+				FS.writeFile(b, FS.readFile(a));
+		}
+	};
+	Module['oc4StorageRead'] = () => fill(packed, settings);
+};
+Module['oc4Address'] = args => oc4Mods.address(args);

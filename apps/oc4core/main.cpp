@@ -3400,7 +3400,13 @@ namespace
 			if (std::none_of(out.begin(), out.end(), [&](const KnownMod& o) { return _stricmp(o.folder.c_str(), m.folder.c_str()) == 0; }))
 				out.push_back(m);
 		};
-		for (const fs::path& root : { installedModsFolder(), btsDir / "Mods" })
+#ifdef __EMSCRIPTEN__
+		add({ "", {}, thisProgram() }); // (the game without a mod is always there: its page is beside the mods')
+		const fs::path roots[] = { installedModsFolder(), "/mods" }; // (tools/wasm/mods.js)
+#else
+		const fs::path roots[] = { installedModsFolder(), btsDir / "Mods" };
+#endif
+		for (const fs::path& root : roots)
 			for (const fs::path& f : mods::modFolders(root))
 				add({ "Mods\\" + utf8Path(f.filename()) + "\\", fs::absolute(f), thisProgram() });
 		for (const KnownMod& m : readKnownMods())
