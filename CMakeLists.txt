@@ -355,8 +355,8 @@ if(EMSCRIPTEN)
 	add_executable(openciv4 $<TARGET_OBJECTS:oc4core>)
 	target_link_libraries(openciv4 PRIVATE CvGameCoreDLL oc4_core oc4_render oc4_audio oc4_zlib oc4_mods oc4_options)
 	set(OC4_WASM_PAGE "${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files.js" "${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files-worker.js"
-		"${PROJECT_SOURCE_DIR}/tools/wasm/isolation.js" "${PROJECT_SOURCE_DIR}/tools/wasm/shell.html")
-	target_link_options(openciv4 PRIVATE -lidbfs.js "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files.js" "--shell-file=${PROJECT_SOURCE_DIR}/tools/wasm/shell.html"
+		"${PROJECT_SOURCE_DIR}/tools/wasm/isolation.js" "${PROJECT_SOURCE_DIR}/tools/wasm/shell.html" "${PROJECT_SOURCE_DIR}/tools/wasm/saves.js")
+	target_link_options(openciv4 PRIVATE -lidbfs.js "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files.js" "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/saves.js" "--shell-file=${PROJECT_SOURCE_DIR}/tools/wasm/shell.html"
 		-sENVIRONMENT=web,worker -sJSPI -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB -sPTHREAD_POOL_SIZE=8 -sFORCE_FILESYSTEM=1
 		"--preload-file=${OC4_CPYTHON27_SOURCE_DIR}/Lib@/python/lib/python2.7")
 	foreach(_skip IN ITEMS */test/* */tests/* */lib2to3/* */idlelib/* */lib-tk/* */plat-* */distutils/* */ensurepip/* *.pyc)
