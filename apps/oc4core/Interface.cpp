@@ -591,7 +591,12 @@ namespace oc4::host
 			return head ? head->getGroup() : nullptr;
 		if (!m_selectionGroup)
 		{
-			m_selectionGroup = std::make_shared<CvSelectionGroupAI>();
+			// (room to spare: the constructor is the mod's, and its class can be larger than the one here, as Chronicles of Mankind's is)
+			constexpr size_t kRoom = sizeof(CvSelectionGroupAI) + 4096;
+			m_selectionGroup = std::shared_ptr<CvSelectionGroupAI>(new (::operator new(kRoom)) CvSelectionGroupAI, [](CvSelectionGroupAI* group) {
+				group->~CvSelectionGroupAI();
+				::operator delete(group);
+			});
 			m_selectionGroup->init(FFreeList::INVALID_INDEX, NO_PLAYER);
 		}
 		CvSelectionGroup& list = *m_selectionGroup;
