@@ -1,0 +1,31 @@
+#pragma once
+
+// A game with no player of its own (--serve): no window and no seat, everybody comes over the network. The game is
+// there before anyone has joined; who comes gets a free seat and the game as it is then, the way a player does whose
+// link broke (Net::pollReturning). It stands still while a seat is awaited, and while nobody is there.
+// Its program (apps/oc4server) starts one for each game, reads its lines from the standard output and ends it by
+// closing its standard input.
+
+#include "Net.h"
+
+#include <filesystem>
+#include <map>
+#include <string>
+
+namespace oc4::host
+{
+	class GameSession;
+	class Utility;
+
+	struct ServerSettings
+	{
+		int port = 0, humans = 2;
+		bool onlyHere = true;           // (nobody from outside this computer: apps/oc4server is the way in)
+		Net::Patience patience;
+		std::map<std::string, bool> options; // (Net::setOptions)
+		std::filesystem::path save;     // written at each new turn, and when it ends (empty: nowhere)
+	};
+
+	// Plays the game started or loaded in the session until the standard input ends. False: the game broke off.
+	bool serve(GameSession& session, Utility& utility, const ServerSettings& settings);
+}

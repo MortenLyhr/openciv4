@@ -1,4 +1,5 @@
 #include "Net.h"
+#include "WebLink.h"
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -243,6 +244,9 @@ namespace oc4::host
 		{
 			if (Door* door = Door::get())
 				return door->send(uint32_t(s), data, size);
+#ifdef __EMSCRIPTEN__
+			return weblink::send(uint32_t(s), data, size);
+#endif
 			while (size > 0)
 			{
 				const int n = ::send(s, data, int(std::min<size_t>(size, 1 << 20)), kSendFlags);
@@ -260,6 +264,9 @@ namespace oc4::host
 		{
 			if (Door* door = Door::get())
 				return door->receive(uint32_t(s), data, size, timeoutSeconds() * 1000);
+#ifdef __EMSCRIPTEN__
+			return weblink::receive(uint32_t(s), data, size, timeoutSeconds() * 1000);
+#endif
 			while (size > 0)
 			{
 				const int n = ::recv(s, data, int(std::min<size_t>(size, 1 << 20)), 0);
@@ -282,14 +289,22 @@ namespace oc4::host
 			if (Door* door = Door::get())
 				door->shut(uint32_t(s));
 			else
+#ifdef __EMSCRIPTEN__
+				weblink::shut(uint32_t(s));
+#else
 				shutdown(s, how);
+#endif
 		}
 		void closeLink(SOCKET s)
 		{
 			if (Door* door = Door::get())
 				door->shut(uint32_t(s));
 			else
+#ifdef __EMSCRIPTEN__
+				weblink::shut(uint32_t(s));
+#else
 				closesocket(s);
+#endif
 		}
 	}
 
@@ -493,6 +508,9 @@ namespace oc4::host
 
 		bool readable(SOCKET s)
 		{
+#ifdef __EMSCRIPTEN__
+			return weblink::readable(uint32_t(s));
+#endif
 			fd_set ready;
 			FD_ZERO(&ready);
 			FD_SET(s, &ready);
@@ -633,7 +651,7 @@ namespace oc4::host
 			link->epoch = c.u32();
 			const uint32_t port = c.u32();
 			const std::string name = text(c);
-			if (c.ok)
+			if (c.ok && !m_server) // (a server's game goes on nowhere else)
 				link->address = wayTo(name, from, port);
 			return link;
 		}
@@ -838,6 +856,16 @@ namespace oc4::host
 				throw std::runtime_error("multiplayer: cannot reach " + address);
 			return uintptr_t(c);
 		}
+#ifdef __EMSCRIPTEN__
+		for (int attempt = 0; attempt < tries && !m_cancelJoin; ++attempt)
+		{
+			if (const uint32_t link = weblink::connect(address, 8000, m_cancelJoin); link != 0)
+				return uintptr_t(link);
+			for (int wait = 0; attempt + 1 < tries && wait < 10 && !m_cancelJoin; ++wait)
+				std::this_thread::sleep_for(std::chrono::milliseconds(100));
+		}
+		throw std::runtime_error(m_cancelJoin ? "multiplayer: cancelled" : "multiplayer: cannot reach " + address);
+#endif
 		startWinsock();
 		const size_t colon = address.rfind(':');
 		std::string name = colon == std::string::npos ? address : address.substr(0, colon);

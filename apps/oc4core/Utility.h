@@ -316,7 +316,7 @@ namespace oc4::host
 		bool isConnected(int) override { return false; }
 		bool isGameActive() override { return m_gameActive; }
 		int GetLocalNetworkID() override { return -1; }
-		bool IsPitbossHost() const override { return false; }
+		bool IsPitbossHost() const override { return false; } // (Server.h: the game core would only send mails)
 		bool IsModem() override { return false; } // (the options screen's network settings: no dial-up)
 		// The cheat level: the Game Details popup's "Allow Debug Tools" box sets it (BUTTONPOPUP_ADMIN,
 		// single player only), or the option Cheat mode (CivilizationIV.ini's CheatCode = chipotle, with

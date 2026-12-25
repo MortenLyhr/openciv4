@@ -156,6 +156,8 @@ namespace oc4::host
 		// a frame. An even one would meet the same one or two parts each time.)
 		static constexpr uint32_t kChecksumEvery = 31;
 		static_assert(kChecksumEvery % 2 == 1);
+		// A host with no player of its own (Server.h): no player takes the game over should it be lost, it is awaited.
+		void setServer() { m_server = true; }
 		void executed(uint32_t frame, int checksum);
 		// ... and, at every kPieceEvery-th, a piece of the whole state, before executed() of that frame:
 		// the host compares its mark with the players'. When one differs it sends its own piece to that
@@ -364,6 +366,7 @@ namespace oc4::host
 		uint32_t m_mapSeed = 0;
 		Patience m_patience;
 		std::string m_address;                   // a player's: the host's
+		bool m_server = false;
 		int m_seat = -1;                         // ... its own, and the key it has for it
 		uint64_t m_key = 0;
 		std::atomic<bool> m_away = false, m_hopeless = false;

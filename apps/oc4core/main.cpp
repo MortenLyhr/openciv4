@@ -63,6 +63,7 @@
 #include "GameSession.h"
 #include "HostVote.h"
 #include "LostPlayers.h"
+#include "Server.h"
 #include "Net.h"
 #include "PlayedBefore.h"
 #include "PortMap.h"
@@ -207,6 +208,8 @@ namespace
 		host::NewGameSettings game;
 		// Multiplayer: host on this port, for this many humans in all; or join a host ("name:port").
 		int hostPort = 0;
+		bool serve = false; // a server's game: hostPort for `humans` players and none here (Server.h)
+		fs::path serveSave;  // ... kept in this file, turn by turn
 		bool freePort = false; // hosting: the next free port when this one is taken (another game hosted here)
 		bool noHeal = false; // hosting: healing failed in this game before: parted games start again instead
 		int resynced = -1, resyncs = 0; // hosting: the turn this game was last started again at, as the games had parted; how often
@@ -510,6 +513,12 @@ namespace
 				o.load = next();
 			else if (a == L"--host")
 				o.hostPort = std::stoi(next().wstring());
+			else if (a == L"--serve") // (port, the file the game is kept in)
+			{
+				o.serve = true;
+				o.hostPort = std::stoi(next().wstring());
+				o.serveSave = next();
+			}
 			else if (a == L"--free-port")
 				o.freePort = true;
 			else if (a == L"--no-heal")
@@ -644,7 +653,7 @@ namespace
 		if (const auto first = o.game.slots.find(0); o.hostPort && first != o.game.slots.end() && first->second.status == host::SlotSetting::Status::AI)
 			throw std::runtime_error("--slot 0=ai (watching the AI play) is for a single player game, not with --host");
 		// The engine works in the Beyond the Sword folder: resolve command line paths first.
-		for (fs::path* p : { &o.civ4Root, &o.pythonHome, &o.logDir, &o.probeSave, &o.load, &o.save, &o.exec, &o.execFirst, &o.profileOut, &o.screenshot })
+		for (fs::path* p : { &o.civ4Root, &o.pythonHome, &o.logDir, &o.probeSave, &o.load, &o.save, &o.exec, &o.execFirst, &o.profileOut, &o.screenshot, &o.serveSave })
 			if (!p->empty())
 				*p = fs::absolute(*p);
 		// (--map is a map script's name, or a scenario's file: a file here is resolved too)
@@ -4303,7 +4312,7 @@ int wmain(int argc, wchar_t** argv)
 			session.probeSave(opt.probeSave);
 		}
 
-		if (opt.turns > 0 || !opt.load.empty() || opt.view || opt.menu || !opt.save.empty())
+		if (opt.serve || opt.turns > 0 || !opt.load.empty() || opt.view || opt.menu || !opt.save.empty())
 		{
 			host::GameSession session(utility, python);
 			session.setModFolder(modFolder);
@@ -4534,6 +4543,13 @@ int wmain(int argc, wchar_t** argv)
 				// Hosting a multiplayer game: a new one is saved and started again from its save (all
 				// the players then begin from the same file); a loaded one waits for the others, gives
 				// them their seats and the file, and the frames begin.
+				if (played.serve)
+				{
+					host::ServerSettings server{ .port = played.hostPort, .humans = played.humans, .patience = played.patience, .save = played.serveSave };
+					if (gameCore.parent_path() == modDir.value_or("") / "Assets")
+						server.options = sharedOptions(python);
+					return host::serve(session, utility, server) ? 0 : 1;
+				}
 				if (played.hostPort > 0 && played.load.empty())
 				{
 					const fs::path file = multiplayerFile(L"host-start");
