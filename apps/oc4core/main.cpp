@@ -76,6 +76,7 @@
 #include "mods/ModInstaller.h"
 #include "mods_ini.h"
 #include "render/Input.h"
+#include "core/CvHexMap.h"
 #include "render/KeyMap.h"
 #include "render/MapWindow.h"
 
@@ -3112,6 +3113,11 @@ int wmain(int argc, wchar_t** argv)
 		stage("LoadPlayerOptions", [&] { return loader.LoadPlayerOptions(); });
 		stage("LoadGraphicOptions", [&] { return loader.LoadGraphicOptions(); });
 		stage("SetGlobalDefines", [&] { return loader.SetGlobalDefines(); });
+		// The hex grid's switch (core/CvHexMap.h): the host's own copy of the flag. A mod's game core
+		// sets its own when it reads the defines. A missing define reads 0, so nothing changes
+		// without a mod that sets HEX_MAP.
+		setHexMap(GC.getDefineINT("HEX_MAP") != 0);
+		render::setHexKeys(isHexMap());
 		stage("SetGlobalTypes", [&] { return loader.SetGlobalTypes(); });
 		stage("LoadBasicInfos", [&] { return loader.LoadBasicInfos(); });
 		stage("LoadGlobalText", [&] { return loader.LoadGlobalText(); });

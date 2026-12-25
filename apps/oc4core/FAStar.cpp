@@ -1,4 +1,5 @@
 #include "FAStar.h"
+#include "core/CvHexMap.h"
 
 #include <algorithm>
 #include <utility>
@@ -217,11 +218,18 @@ namespace oc4::host
 				{ 1, 1 }, // DIRECTION_NORTHEAST
 			} };
 
-			const size_t range = f.cardinalOnly ? 4 : 8;
+			// The hex map (CvHexMap.h): six neighbours, which ones depends on the row; "cardinal
+			// only" (neighbours that share a side) is all six there.
+			static constexpr auto hexDirection = std::array<int, 6>{ hexmap::W, hexmap::E, hexmap::NW, hexmap::SW, hexmap::SE, hexmap::NE };
+
+			const size_t range = f.hex ? hexDirection.size() : (f.cardinalOnly ? 4 : 8);
 
 			for (size_t iI = 0; iI < range; ++iI)
 			{
-				FAStarNode* child = nodeAt(f, node->m_iX + plotDirection[iI].first, node->m_iY + plotDirection[iI].second);
+				int dx = plotDirection[iI].first, dy = plotDirection[iI].second;
+				if (f.hex)
+					hexmap::step(hexDirection[iI], node->m_iY, dx, dy);
+				FAStarNode* child = nodeAt(f, node->m_iX + dx, node->m_iY + dy);
 				if (!child)
 					continue;
 				if (f.valid && !f.valid(node, child, 0, f.data, &f))
@@ -270,6 +278,7 @@ namespace oc4::host
 		f->rows = std::max(iRows, 0);
 		f->wrapX = bWrapX;
 		f->wrapY = bWrapY;
+		f->hex = isHexMap();
 		f->destValid = DestValidFunc;
 		f->heuristic = HeuristicFunc;
 		f->cost = CostFunc;
