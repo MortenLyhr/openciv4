@@ -48,7 +48,8 @@ namespace oc4::render
 		// cancelled or there is no window. The window waits meanwhile.
 		std::optional<std::filesystem::path> pickFile(const char* filterName, const char* extensions);
 		// The first map frames the camera on the active player's capital (focusX/Y) or the middle.
-		void setMap(const MapSnapshot& snapshot, int focusX = -1, int focusY = -1);
+		// first: a game's first map, whose fog of war is there at once (it fades to later changes).
+		void setMap(const MapSnapshot& snapshot, int focusX = -1, int focusY = -1, bool first = false);
 		// The game left for the main menu: the window stays, empty, as before the first game; the
 		// next game's setMap frames its own start.
 		void clearMap();

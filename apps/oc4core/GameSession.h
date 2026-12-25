@@ -72,7 +72,8 @@ namespace oc4::host
 		void probeSave(const std::filesystem::path& path);
 
 	private:
-		void setupScenarioInitCore(const NewGameSettings& s);
+		bool setupScenarioInitCore(const NewGameSettings& s);
+		void setupPlayers(const NewGameSettings& s);
 		void setupInitCore(const NewGameSettings& settings);
 		void activateFirstTurn();
 		void readInitCore(const SaveFile& save);

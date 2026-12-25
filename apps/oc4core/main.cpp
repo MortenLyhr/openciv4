@@ -102,7 +102,9 @@
 #include <windows.h>
 #include <fstream>
 #include <shlobj.h>
-#ifndef _WIN32
+#ifdef __EMSCRIPTEN__
+#include <emscripten/em_asm.h>
+#elif !defined(_WIN32)
 #include <spawn.h>
 #include <unistd.h>
 extern char** environ;
@@ -1454,14 +1456,15 @@ namespace
 					else if (ui.getCycleSelectionCounter() == 0 && !ui.getHeadSelectedUnit() && !ui.getHeadSelectedCity() && player.isTurnActive() &&
 						!ui.worldBuilder() && !ui.isDiploOrPopupWaiting() && !keptAttacker && !ui.isCityScreenUp())
 						game.updateSelectionList();
-					if (!ui.isDiploOrPopupWaiting())
+					// (no end of turn in Advanced Start: the original asks for none there, seen on Windows)
+					if (!ui.isDiploOrPopupWaiting() && !ui.isInAdvancedStart())
 						game.updateTestEndTurn();
 					// Ending idle turns (the option): the "press Enter" lasting, nothing up over the map.
 					const host::AutoEndTurnView idle{
 						.on = utility.autoEndTurn(),
 						.turnActive = player.isTurnActive(),
 						.endTurnMessage = ui.isEndTurnMessage(),
-						.blocked = ui.isDiploOrPopupWaiting() || ui.shownPopup() || ui.isCitySelection() || screens.menuUp() || game.isHotSeat() || game.isPbem(),
+						.blocked = ui.isInAdvancedStart() || ui.isDiploOrPopupWaiting() || ui.shownPopup() || ui.isCitySelection() || screens.menuUp() || game.isHotSeat() || game.isPbem(),
 						.turn = game.getGameTurn(),
 						.inputs = window.inputCount(),
 					};
@@ -1791,7 +1794,7 @@ namespace
 					changed = true;
 				}
 			}
-			window.setWorldBuilder(ui.worldBuilder());
+			window.setWorldBuilder(ui.worldBuilder() && !ui.isInAdvancedStart()); // (the fog stays in Advanced Start)
 			// (CvMainInterface.updateHelpStrings: none with INTERFACE_HIDE_ALL; none in the WorldBuilder either, seen in Wine)
 			window.setHelpHidden(ui.getShowInterface() == INTERFACE_HIDE_ALL || ui.getShowInterface() == INTERFACE_MINIMAP_ONLY);
 			window.setTalking(utility.diplomacy().active());
@@ -2257,7 +2260,8 @@ namespace
 			// live until it is done, and this frame's rest waits for it)
 			const int turn = game.getGameTurn();
 			// (a battle shown: the game goes on a battle slice at a time, as its animation)
-			if (player.isTurnActive() && !host::Entities::battleWait() && !ui.worldBuilder())
+			// (not in the WorldBuilder, but in Advanced Start: what is bought there is carried out by the game)
+			if (player.isTurnActive() && !host::Entities::battleWait() && (!ui.worldBuilder() || ui.isInAdvancedStart()))
 			{
 				worker.start([&session] { session.update(); });
 				if (!worker.finishWithin(std::chrono::milliseconds(20)))
@@ -2627,6 +2631,11 @@ namespace
 			CloseHandle(pi.hThread);
 			CloseHandle(pi.hProcess);
 		}
+#elif defined(__EMSCRIPTEN__)
+		std::string lines;
+		for (const std::wstring& a : args)
+			lines += (lines.empty() ? "" : "\n") + fs::path(a).string();
+		EM_ASM({ Module['startAgain']?.(UTF8ToString($0).split('\n')); }, lines.c_str());
 #else
 		std::error_code ec;
 		fs::current_path(startDir, ec);
@@ -2805,7 +2814,7 @@ namespace
 		const double captureMs = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
 		const auto focus = opt.lookX >= 0 ? std::pair{ opt.lookX, opt.lookY } : capture.focus();
 		const auto t1 = Clock::now();
-		window.setMap(first, focus.first, focus.second);
+		window.setMap(first, focus.first, focus.second, true);
 		if (focus.first >= 0)
 			window.lookAt(focus.first, focus.second, opt.lookDistance);
 		std::printf("\nmap view: %dx%d plots of %.0f, %zu unit stacks, %zu cities, %zu models (read %.0f ms, built %.0f ms), looking at %d,%d\n",

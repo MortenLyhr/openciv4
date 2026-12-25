@@ -145,7 +145,10 @@ namespace oc4::host
 	void Utility::setModFolder(const std::string& folder)
 	{
 		m_modFolder = folder;
-		m_modName = std::filesystem::path(folder).parent_path().filename().string();
+		// Its last part. The folder ends in '\' on every system ("Mods\Name\", or a full path and '\'),
+		// which only Windows' std::filesystem takes for a separator: elsewhere it gave "Mods".
+		const std::string name = folder.substr(0, folder.find_last_not_of("/\\") + 1);
+		m_modName = name.substr(name.find_last_of("/\\") + 1);
 	}
 
 	void Engine::TriggerEffect(int iEffect, NiPoint3 pt3Point, float rotation)
