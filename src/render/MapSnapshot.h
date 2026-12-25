@@ -154,6 +154,7 @@ namespace oc4::render
 		bool water = false, hills = false, peak = false;
 		bool revealed = true, visible = true; // to the active team
 		bool riverSouth = false, riverEast = false; // a river along the plot's south / east edge
+		int8_t riverSouthFlow = -1, riverEastFlow = -1; // where each flows to (CardinalDirectionTypes; -1 not known)
 		uint8_t bonusState = 0; // the resource's look (CvPlot::getVisibleBonusState): 1 not improved, 2 improved, 3 improved and worked
 		uint8_t improvementState = 0; // the improvement's (CvPlot::getVisibleImprovementState): 2 not worked, 3 worked (its KFM's NotWorked / On)
 		int16_t layout = -1; // what the plot LSystem lays out on it instead of the improvement's art: into MapSnapshot::plotLayouts
@@ -394,11 +395,18 @@ namespace oc4::render
 		// which the globe view is up (the map's own ground gone); DF_GLOBE_MORPH's keys, from which
 		// distance the flat map bends into the globe, all round at that share of the camera's
 		// farthest distance ("%CAMERA_MAX_DISTANCE*0.97").
+		// The far picture of the ground comes in from DF_GLOBE_TERRAIN's first key to its last.
+		float farGroundFrom = 6000;
 		float globeDistance = 6400, globeMorphFrom = 6400, globeMorphTo = 0.97f;
 		// The world view's clouds (ART_GLOBEVIEW_CLOUDS's picture, GLOBE_SKY_HEIGHT over the ground) and
 		// how strong they are by the camera's distance (DF_SKY).
 		std::string cloudTexture;
 		float cloudHeight = 65;
+		// Round the globe: its ice cap (ART_GLOBEVIEW_WORLD_CAP), from the map's south and north edges to
+		// the poles, GLOBE_CAP_RADIUS the model's radius at such an edge, GLOBE_CAP_BIAS how far out it is
+		// moved; the night sky (ART_GLOBEVIEW_NIGHTSKY), GLOBE_NIGHTSKY_SCALE times its size.
+		std::string capModel, nightSkyModel;
+		float capRadius = 83, capBias = 0, nightSkyScale = 4;
 		std::vector<std::pair<float, float>> skyFade{ { 6000.0f, 0.0f }, { 6400.0f, 1.0f } };
 		std::string sunLight; // the light on the map's models (LIGHTING_SUNLIGHT's file)
 		float cameraTravelDistance = 3000; // (CAMERA_MAX_TRAVEL_DISTANCE: farther, the camera jumps instead of gliding)

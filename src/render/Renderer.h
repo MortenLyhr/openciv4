@@ -36,6 +36,7 @@ namespace oc4::render
 		float distance = 100;
 		float fovY = 0.75f;
 		float centreUp = 0.5f; // where on the screen what it looks at is drawn: 0 bottom, 1 top
+		float aspect = 0;      // how much wider than high it sees, whatever the picture's size (0: as the picture)
 
 		Vec3 eye() const;
 		// The perspective (right-handed, DirectXMath's row-vector order), shifted up or down so
@@ -146,7 +147,8 @@ cbuffer Frame : register(b0, UNIFORMS)
 	float4 groundGrid;   // terrain heights: 1 / cell size, columns, rows, wrap width (0: none)
 	float4 fogGrid;      // the fog of war: plot size (0: none), columns, rows, wrap (1 X, 2 Y)
 	float4 globe;        // the globe view: the point it is centred on (xy), its radius (z, 0: flat), the map's wrap width (w)
-	float4 globeMap;     // ... the map's middle row (x), how far the flat map has bent into it (z: 0 flat, 1 the globe)
+	float4 globeMap;     // ... the map's middle row (x), the radius of its curve from south to north (y), how far the
+	                     // flat map has bent into it (z: 0 flat, 1 the globe), a world unit of the map eastwards (w: units of arc)
 	float3 unitLightDir;     float wasVisible; // (the fog of war: how bright what was seen but is not now is)
 	                         // the units' own light (flags bit 14): Art/Terrain/Lights/UnitLight.nif
 	float3 unitLightColor;   float pad5;
@@ -154,32 +156,52 @@ cbuffer Frame : register(b0, UNIFORMS)
 	float3 mechLightDir;     float pad7; // the mech units' light (flags bit 19): Art/Terrain/Lights/mechlight.nif, the unit light's colours
 };
 
-// The globe view (a map that wraps east-west): the flat map laid on a sphere at its own scale
-// (a world unit of the map a world unit of arc), its middle row on the equator and the point looked
-// at on top (heights above the surface); morphed from the flat map by globeMap.z. Each copy of a
-// wrapping map goes on round the sphere. The same as GlobeBend.h's.
+// The globe view (a map that wraps east-west): the flat map laid round a globe, its middle row on
+// the equator and the point looked at on top (heights above the surface); morphed from the flat map
+// by globeMap.z. Each copy of a wrapping map goes on round the globe. The shape is GlobeBend.h's.
 float3 globeBend(float3 p)
 {
 	if (globe.z <= 0 || globeMap.z <= 0)
 		return p;
-	const float lon = (p.x - globe.x) / globe.z;
-	const float lat = (p.y - globeMap.x) / globe.z, lat0 = (globe.y - globeMap.x) / globe.z;
-	const float3 u = float3(cos(lat) * sin(lon), sin(lat), cos(lat) * cos(lon));
-	const float3 r = float3(u.x, u.y * cos(lat0) - u.z * sin(lat0), u.y * sin(lat0) + u.z * cos(lat0));
-	const float h = globe.z + p.z;
-	const float3 s = float3(globe.x + r.x * h, globe.y + r.y * h, r.z * h - globe.z);
+	const float lon = (p.x - globe.x) * globeMap.w / globe.z;
+	const float lat = (p.y - globeMap.x) / globeMap.y, lat0 = (globe.y - globeMap.x) / globeMap.y;
+	const float rim = globe.z - globeMap.y + (globeMap.y + p.z) * cos(lat), rim0 = globe.z - globeMap.y + globeMap.y * cos(lat0);
+	const float north = (globeMap.y + p.z) * sin(lat) - globeMap.y * sin(lat0), up = rim * cos(lon) - rim0;
+	const float3 s = float3(globe.x + rim * sin(lon), globe.y + north * cos(lat0) - up * sin(lat0), north * sin(lat0) + up * cos(lat0));
 	return lerp(p, s, globeMap.z);
+}
+
+// The globe's light: the original lights it with a spotlight of its own (CIV4DetailManager.xml's
+// GLOBE_SPOTLIGHT_*, GLOBE_MATERIAL_*), so it is darker towards its rim. How those numbers are used
+// is not in any file; this is fitted to pictures of the original on Windows (pn50-globe): the light
+// from the eye, a part of it ambient. The globe's normal at a point as drawn, found by undoing
+// globeBend; 1 off the globe (the night sky is drawn unbent) and while it is still flat.
+static const float kGlobeLit = 0.95, kGlobeAmbient = 0.4;
+float globeShade(float3 s)
+{
+	if (globe.z <= 0 || globeMap.z <= 0)
+		return 1;
+	const float lat0 = (globe.y - globeMap.x) / globeMap.y, c0 = cos(lat0), s0 = sin(lat0);
+	const float dy = s.y - globe.y, north = dy * c0 + s.z * s0, up = s.z * c0 - dy * s0;
+	const float X = s.x - globe.x, Z = up + globe.z - globeMap.y + globeMap.y * c0;
+	const float lon = atan2(X, Z);
+	const float lat = atan2(north + globeMap.y * s0, length(float2(X, Z)) - (globe.z - globeMap.y));
+	const float3 n0 = float3(cos(lat) * sin(lon), sin(lat), cos(lat) * cos(lon));
+	const float3 n = float3(n0.x, n0.y * c0 - n0.z * s0, n0.y * s0 + n0.z * c0);
+	const float lit = kGlobeLit * (kGlobeAmbient + (1 - kGlobeAmbient) * saturate(dot(n, normalize(eyePos - s))));
+	return lerp(1, lit, globeMap.z);
 }
 
 // The original's distance fog (the landscape's iFogR/G/B: black), linear in the distance from the
 // eye: none up to 1.2 times the camera's distance from the point it looks at, black at 1.8 times.
 // So it scales with the zoom: seen straight down nothing is that far; at the tilted zooms the top
-// of the view (its corners most) darkens. The multiplier for a colour at p (bent: as drawn).
+// of the view (its corners most) darkens. The multiplier for a colour at p (bent: as drawn), the
+// globe's light in it.
 float distanceFog(float3 p)
 {
 	if (fogDistance <= 0)
-		return 1;
-	return saturate((1.8 - length(p - eyePos) / fogDistance) / 0.6);
+		return globeShade(p);
+	return saturate((1.8 - length(p - eyePos) / fogDistance) / 0.6) * globeShade(p);
 }
 )hlsl";
 
@@ -290,6 +312,10 @@ float distanceFog(float3 p)
 		// target. endInset draws its blended items and goes back to the frame's target and camera.
 		void beginInset(OffscreenTarget& target, uint32_t width, uint32_t height, const Camera& camera, Vec3 clearColor);
 		void endInset();
+		// A target's picture into another of this size, with its smaller levels (after endInset).
+		void reduce(const OffscreenTarget& from, OffscreenTarget& to, uint32_t width, uint32_t height, uint32_t levels);
+		// A target's picture in place of a model's own textures (the target outlives the model's use).
+		void setPicture(GpuModel& model, const OffscreenTarget& target);
 		// In a view: what was drawn so far (its blended items too) becomes the backdrop of what
 		// comes next, which nothing of it hides (a leader in front of the scene behind him).
 		void viewLayer();
@@ -360,9 +386,13 @@ float distanceFog(float3 p)
 		void setGlobe(const GlobeShape& g)
 		{
 			m_globe[0] = g.x, m_globe[1] = g.y, m_globe[2] = g.radius, m_globe[3] = g.wrapWidth;
-			m_globeMap[0] = g.equator, m_globeMap[2] = g.morph;
+			m_globeMap[0] = g.equator, m_globeMap[1] = g.curve, m_globeMap[2] = g.morph, m_globeMap[3] = g.across;
 		}
+		GlobeShape globeShape() const { return { m_globe[0], m_globe[1], m_globe[2], m_globe[3], m_globeMap[0], m_globeMap[2], m_globeMap[1], m_globeMap[3] }; }
 		bool globe() const { return m_globe[2] > 0 && m_globeMap[2] > 0; }
+		// What is drawn while this is off stands where it is put, not bent with the map (the sky
+		// round the globe). What is drawn later, sorted or blended, is not affected: draw opaque.
+		void bendWithGlobe(bool on);
 		// Low resolution textures (the game's graphic option): every texture with mipmaps drawn
 		// from its half size level (the samplers' lowest level 1); from the next beginFrame.
 		void setLowResTextures(bool on) { m_lowResWanted = on; }
@@ -402,7 +432,7 @@ float distanceFog(float3 p)
 
 		void createTargets();
 		void createSampleTargets();
-		void makeTarget(OffscreenTarget& target, uint32_t width, uint32_t height);
+		void makeTarget(OffscreenTarget& target, uint32_t width, uint32_t height, uint32_t levels = 1);
 		void createPipelines();
 		SDL_GPUGraphicsPipeline* pipeline(const PipelineKey& key);
 		SDL_GPUGraphicsPipeline* modelPipeline(const scene::Material& m, bool particles = false);
@@ -477,6 +507,7 @@ float distanceFog(float3 p)
 		float m_frame[64]{}; // the frame constants pushed with each pass
 		float m_viewProj[16]{};
 		float m_globe[4]{};
+		bool m_distanceFog = true; // (bendWithGlobe)
 		float m_globeMap[4]{};
 		bool m_inView = false;        // between beginView and endView
 		bool m_fixedLit = false;      // setFixedLights: m_fixedLights hold the lights

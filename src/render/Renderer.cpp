@@ -396,7 +396,7 @@ float4 PSMain(PSIn i, bool front : SV_IsFrontFace) : SV_Target
 		c.rgb += leaderEnv.Sample(baseSampler, uvXform(baseUv, i.uv)).rgb;
 	if ((flags & 2) && !passes(alphaFunc, round(c.a * 255.0), alphaRef))
 		discard;
-	c.rgb *= fogAt((flags & 33554432) ? fogPoint.xy : i.world.xy) * distanceFog(i.world);
+	c.rgb *= fogAt((flags & 33554432) ? fogPoint.xy : i.flat) * distanceFog(i.world);
 	if (flags & 1024)
 		c.a = 1; // (opaque in a picture: its texture's alpha is no coverage, or the page showed through the vine's trunk)
 	if (flags & 8192)
@@ -678,7 +678,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 	{
 		using namespace DirectX;
 		// (y + 2 * (centreUp - 0.5) * w: a shift on the screen that does not change with depth)
-		return XMMatrixPerspectiveFovRH(fovY, aspect, nearZ, farZ) * XMMatrixSet(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 2 * (centreUp - 0.5f), 0, 1);
+		return XMMatrixPerspectiveFovRH(fovY, this->aspect > 0 ? this->aspect : aspect, nearZ, farZ) * XMMatrixSet(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 2 * (centreUp - 0.5f), 0, 1);
 	}
 
 	Renderer::Renderer(SDL_Window* window, uint32_t width, uint32_t height) : m_window(window), m_width(width), m_height(height)
@@ -1614,7 +1614,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		fc.eyePos = { eye.x, eye.y, eye.z };
 		fc.wasVisible = m_wasVisible;
 		// (none on the globe: its far side and limb are as bright as its middle, seen in Wine)
-		fc.fogDistance = globe() ? 0 : camera.distance;
+		fc.fogDistance = globe() || !m_distanceFog ? 0 : camera.distance;
 		fc.globe = { m_globe[0], m_globe[1], m_globe[2], m_globe[3] };
 		fc.globeMap = { m_globeMap[0], m_globeMap[1], m_globeMap[2], m_globeMap[3] };
 		fc.groundGrid = m_ground ? XMFLOAT4{ 1.0f / m_groundCell, float(m_groundColumns), float(m_groundRows), m_groundWrap } : XMFLOAT4{ 0, 0, 0, 0 };
@@ -1622,6 +1622,18 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		std::memcpy(m_frame, &fc, sizeof(fc));
 		if (m_pass)
 			pushFrameConstants();
+	}
+
+	void Renderer::bendWithGlobe(bool on)
+	{
+		// (nor is it in the fog of war, or darker the farther away it is)
+		const float morph = m_globeMap[2];
+		const GpuImage* fog = m_fog;
+		const bool distanceFog = m_distanceFog;
+		if (!on)
+			m_globeMap[2] = 0, m_fog = nullptr, m_distanceFog = false;
+		uploadFrameConstants();
+		m_globeMap[2] = morph, m_fog = fog, m_distanceFog = distanceFog;
 	}
 
 	void Renderer::setFog(const GpuImage* plots, float plotSize, uint32_t columns, uint32_t rows, bool wrapX, bool wrapY)
@@ -1940,7 +1952,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		m_particleDraws.clear();
 	}
 
-	void Renderer::makeTarget(OffscreenTarget& t, uint32_t width, uint32_t height)
+	void Renderer::makeTarget(OffscreenTarget& t, uint32_t width, uint32_t height, uint32_t levels)
 	{
 		if (!t.color || t.width != width || t.height != height)
 		{
@@ -1952,13 +1964,14 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 			ci.width = width;
 			ci.height = height;
 			ci.layer_count_or_depth = 1;
-			ci.num_levels = 1;
+			ci.num_levels = levels;
 			SDL_GPUTexture* color = SDL_CreateGPUTexture(m_device, &ci);
 			if (!color)
 				fail("SDL_CreateGPUTexture(view)");
 			t.color = std::make_shared<GpuImage>(m_device, color);
-			t.color->width = width, t.color->height = height;
+			t.color->width = width, t.color->height = height, t.color->mips = levels;
 			ci.format = m_depthFormat;
+			ci.num_levels = 1;
 			ci.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
 			SDL_GPUTexture* depth = SDL_CreateGPUTexture(m_device, &ci);
 			if (!depth)
@@ -1995,6 +2008,31 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		m_camera = m_frameCamera;
 		m_target = { m_color->texture, m_depth->texture, m_width, m_height };
 		uploadFrameConstants();
+	}
+
+	void Renderer::reduce(const OffscreenTarget& from, OffscreenTarget& to, uint32_t width, uint32_t height, uint32_t levels)
+	{
+#ifdef __EMSCRIPTEN__
+		levels = 1; // (the browser's driver makes no mipmaps: src/render/webgpu)
+#endif
+		endPass();
+		makeTarget(to, width, height, levels);
+		SDL_GPUBlitInfo blit{};
+		blit.source.texture = from.color->texture;
+		blit.source.w = from.width, blit.source.h = from.height;
+		blit.destination.texture = to.color->texture;
+		blit.destination.w = width, blit.destination.h = height;
+		blit.load_op = SDL_GPU_LOADOP_DONT_CARE;
+		blit.filter = SDL_GPU_FILTER_LINEAR;
+		SDL_BlitGPUTexture(commands(), &blit);
+		if (levels > 1)
+			SDL_GenerateMipmapsForGPUTexture(commands(), to.color->texture);
+	}
+
+	void Renderer::setPicture(GpuModel& model, const OffscreenTarget& target)
+	{
+		for (auto& mesh : model.m_meshes)
+			mesh.texture = target.color.get();
 	}
 
 	void Renderer::beginView(OffscreenTarget& t, uint32_t width, uint32_t height, std::span<const float, 16> viewProj, Vec3 eye, const ViewLight& light,
