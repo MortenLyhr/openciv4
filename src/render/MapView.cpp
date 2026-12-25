@@ -427,7 +427,8 @@ float4 hexTerrain(PSIn i)
 	// reaching over a side as far as a noise of its own lets it, so that the seam is ragged and
 	// wide where the original's blend masks make it so. Two plots of one terrain have the same
 	// noise: no seam between them.
-	const HexNear nw = hexNear(hexWarp(p));
+	const float2 pw = hexWarp(p);
+	const HexNear nw = hexNear(pw);
 	const float3 smoothW = hexSmooth(nw.w);
 	float3 share = pow(max(nw.w, 0), 4);
 	uint4 e[3];
@@ -437,27 +438,49 @@ float4 hexTerrain(PSIn i)
 		const int2 q = wrapPlot(nw.plot[a]);
 		e[a] = uint4(round(cells.Load(int3(q.x * 2, q.y, 0)) * 65535.0));
 		dry[a] = (plotAt(nw.plot[a]).a & 1) != 0 ? 0 : 1;
-		const float kind = float(e[a].r & 0x3FFF);
-		const float reach = 0.6 * valueNoise(p + kind * float2(7.31, 3.17), 5) + 0.4 * valueNoise(p + kind * float2(3.11, 9.7), 13);
-		share[a] *= exp2(5 * (reach - 0.5));
+	}
+	// (the three plots of one terrain and tile, as nearly everywhere inside a field: nothing to
+	// blend, the tile and its detail are read once and the seam's noises not at all)
+	const bool one = e[0].r == e[1].r && e[0].r == e[2].r;
+	if (!one)
+	{
+		[unroll] for (int r = 0; r < 3; ++r)
+		{
+			const float kind = float(e[r].r & 0x3FFF);
+			const float reach = 0.6 * valueNoise(p + kind * float2(7.31, 3.17), 5) + 0.4 * valueNoise(p + kind * float2(3.11, 9.7), 13);
+			share[r] *= exp2(5 * (reach - 0.5));
+		}
 	}
 	share /= share.x + share.y + share.z;
-	const float2 bend = float2(valueNoise(p, 4), valueNoise(p + 37.5, 4)) - 0.5;
 
 	float3 color = 0, lineColor = 0, detail = 0, landColor = 0, seaColor = 0;
 	float lineWidth = 0;
 	const float2 dp = p * 0.5;
-	[unroll] for (int t = 0; t < 3; ++t)
+	if (one)
 	{
-		const float4 s = hexTile(e[t].r, p, dpx, dpy);
-		landColor += share[t] * dry[t] * s.rgb;
-		seaColor += share[t] * (1 - dry[t]) * s.rgb;
-		const float3 ds = details.SampleGrad(detailSampler, float3(dp, (e[t].r & 0x3FFF) >> 5), dpx * 0.5, dpy * 0.5).rgb;
-		const float4 gl = gridLines[min((e[t].r & 0x3FFF) >> 5, 63u)];
-		color += share[t] * s.rgb;
-		detail += share[t] * ds;
-		lineColor += share[t] * lerp(s.rgb, gl.xxx, gl.y);
-		lineWidth += share[t] * gl.z;
+		const float4 s = hexTile(e[0].r, p, dpx, dpy);
+		const float4 gl = gridLines[min((e[0].r & 0x3FFF) >> 5, 63u)];
+		color = s.rgb;
+		detail = details.SampleGrad(detailSampler, float3(dp, (e[0].r & 0x3FFF) >> 5), dpx * 0.5, dpy * 0.5).rgb;
+		lineColor = lerp(s.rgb, gl.xxx, gl.y);
+		lineWidth = gl.z;
+		landColor = dot(share, dry) * s.rgb;
+		seaColor = (1 - dot(share, dry)) * s.rgb;
+	}
+	else
+	{
+		[unroll] for (int t = 0; t < 3; ++t)
+		{
+			const float4 s = hexTile(e[t].r, p, dpx, dpy);
+			landColor += share[t] * dry[t] * s.rgb;
+			seaColor += share[t] * (1 - dry[t]) * s.rgb;
+			const float3 ds = details.SampleGrad(detailSampler, float3(dp, (e[t].r & 0x3FFF) >> 5), dpx * 0.5, dpy * 0.5).rgb;
+			const float4 gl = gridLines[min((e[t].r & 0x3FFF) >> 5, 63u)];
+			color += share[t] * s.rgb;
+			detail += share[t] * ds;
+			lineColor += share[t] * lerp(s.rgb, gl.xxx, gl.y);
+			lineWidth += share[t] * gl.z;
+		}
 	}
 	// The shore, as the original's: where land and water plots meet, the water terrain's tile for
 	// a straight shore (its beach and shallows, by its own alpha) laid over the land's ground,
@@ -486,7 +509,6 @@ float4 hexTerrain(PSIn i)
 	// Hills and peaks: the original's picture of a lone one, the four tiles round its plot's middle
 	// that have it at one corner (a peak's rock, snow and shaded side, a hill's slopes), laid over
 	// the ground by the tiles' own alpha; neighbouring ones' pictures run into each other.
-	const float2 pw = hexWarp(p);
 	[unroll] for (int o = 0; o < 3; ++o)
 	{
 		if (e[o].g == 0xFFFF)
@@ -505,7 +527,7 @@ float4 hexTerrain(PSIn i)
 			s.a *= 1 - smoothstep(0.55, 0.85, length(from)); // (and away from the hill itself: its shade is not laid on the flat land round it)
 		}
 		else
-			s = float4(hexTile(e[o].g, p, dpx, dpy).rgb, smoothstep(0.3, 0.6, smoothW[o] + 0.25 * bend.x));
+			s = float4(hexTile(e[o].g, p, dpx, dpy).rgb, smoothstep(0.3, 0.6, smoothW[o] + 0.25 * (valueNoise(p, 4) - 0.5)));
 		color = lerp(color, s.rgb, s.a);
 		lineColor = lerp(lineColor, s.rgb * 0.5, s.a);
 	}
@@ -3515,9 +3537,46 @@ float4 PSWater(WaterOut i) : SV_Target
 		// pieces lowered alike), or the piece itself where it reaches no land.
 		LoadedModel* iceOverLand(LoadedModel& lm, const std::string& nif, const Affine& place)
 		{
-			scene::Model sunk = lm.model;
+			// (hexagons: no land within three columns and two rows of the piece's plot: none under
+			// the piece, which is half a plot across there, however the plots' shapes are bent.
+			// landShare works those shapes out for every point, which is slow.)
+			if (hex())
+			{
+				const auto [px, py] = grid().plotAt(place.translation.x, place.translation.y);
+				bool land = false;
+				for (int dy = -2; dy <= 2 && !land; ++dy)
+					for (int dx = -3; dx <= 3 && !land; ++dx)
+						if (const PlotView* q = plotNear(px + dx, py + dy))
+							land = !q->water;
+				if (!land)
+					return &lm;
+			}
+			// (first how far each point drops, without a copy: most pieces reach no land)
 			std::string key = "ice-over-land|" + makeAssetKey(nif);
+			std::vector<float> drops;
 			bool reaches = false;
+			for (const auto& item : lm.model.items)
+			{
+				if (item.node < 0 || item.skinned)
+					continue;
+				const Affine toWorld = place * lm.bindWorld[size_t(item.node)];
+				for (const auto& v : item.vertices)
+				{
+					const Vec3 w = toWorld.point(v.position);
+					const float share = landShare(w.x, w.y);
+					const float drop = share > 0 ? share * (place.translation.z - (ground(w.x, w.y) - kOriginalLandOverWater)) : 0;
+					const int16_t step = int16_t(std::lround(drop * 16));
+					key.append(reinterpret_cast<const char*>(&step), sizeof step);
+					drops.push_back(step == 0 ? 0 : drop);
+					reaches = reaches || step != 0;
+				}
+			}
+			if (!reaches)
+				return &lm;
+			if (const auto known = models.find(key); known != models.end() && known->second)
+				return known->second->ok ? known->second.get() : &lm;
+			scene::Model sunk = lm.model;
+			size_t n = 0;
 			for (auto& item : sunk.items)
 			{
 				if (item.node < 0 || item.skinned)
@@ -3525,20 +3584,9 @@ float4 PSWater(WaterOut i) : SV_Target
 				const Affine toWorld = place * lm.bindWorld[size_t(item.node)];
 				const Mat33 back = transpose(toWorld.rotation);
 				for (auto& v : item.vertices)
-				{
-					const Vec3 w = toWorld.point(v.position);
-					const float share = landShare(w.x, w.y);
-					const float drop = share > 0 ? share * (place.translation.z - (ground(w.x, w.y) - kOriginalLandOverWater)) : 0;
-					const int16_t step = int16_t(std::lround(drop * 16));
-					key.append(reinterpret_cast<const char*>(&step), sizeof step);
-					if (step == 0)
-						continue;
-					reaches = true;
-					v.position = v.position + back * Vec3{ 0, 0, -drop / toWorld.scale };
-				}
+					if (const float drop = drops[n++]; drop != 0)
+						v.position = v.position + back * Vec3{ 0, 0, -drop / toWorld.scale };
 			}
-			if (!reaches)
-				return &lm;
 			auto& slot = models[key];
 			if (!slot)
 			{
