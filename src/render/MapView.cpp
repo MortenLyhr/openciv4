@@ -375,10 +375,15 @@ float4 hexBorder(float2 p)
 			{
 				here = min(here, kBorderRound - reach);
 				wet = wet || river[next];
-				if (reach > kBorderRound && beyond[s] == beyond[next] && beyond[s] != 0)
+				if (reach > kBorderRound)
 				{
-					other = beyond[s];
-					otherD = reach - kBorderRound - (wet ? kBorderBank : 0);
+					// (the plots beyond of one owner: theirs; of two: each one's half, so that no bare notch is left)
+					const uint nearer = dot(from, kHexOut[s] - kHexOut[next]) >= 0 ? beyond[s] : beyond[next];
+					if (nearer != 0)
+					{
+						other = nearer;
+						otherD = reach - kBorderRound - (wet ? kBorderBank : 0);
+					}
 				}
 			}
 		}
@@ -2708,7 +2713,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				// (a knoll a plot, rounded, with bumps of its own)
 				const float shape = massif(false, 0.8f, 0.6f, 0.7f, 96);
 				const float rough = 0.6f * groundNoise(px, py, 2, 91) + 0.4f * groundNoise(px, py, 5, 95);
-				h += std::floor(230 * map.hillScale) * hill * (0.45f + 0.55f * smoother(shape)) * (0.75f + 0.5f * rough) * (1 - 0.85f * valley);
+				h += std::floor(230 * map.hillScale) * hill * (0.6f + 0.6f * smoother(shape)) * (0.75f + 0.5f * rough) * (1 - 0.85f * valley);
 			}
 			if (peak > 0)
 			{
@@ -3811,7 +3816,10 @@ float4 PSWater(WaterOut i) : SV_Target
 					}
 					return out;
 				};
-				float px = piece.x, py = piece.y;
+				// (and the whole layout is kLayoutScale of its size, fields too: a square of that
+				// size all but fits in the hexagon, so a farm keeps its fields)
+				constexpr float kLayoutScale = 0.8f;
+				float px = piece.x * (hex() ? kLayoutScale : 1.0f), py = piece.y * (hex() ? kLayoutScale : 1.0f);
 				if (hex() && (piece.node.empty() || piece.standing))
 					if (const float out = towardsSide(px, py); out > 0.46f)
 						px *= 0.46f / out, py *= 0.46f / out;
@@ -3889,7 +3897,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				const Vec3 origin = lm->bindWorld[size_t(part->node)].translation;
 				Instance inst;
 				inst.model = lm;
-				inst.place = placement({ at.x, at.y, lift }, piece.yaw, art.scale) * translation({ -origin.x, -origin.y, 0 });
+				inst.place = placement({ at.x, at.y, lift }, piece.yaw, art.scale * (hex() ? kLayoutScale : 1.0f)) * translation({ -origin.x, -origin.y, 0 });
 				if (hex() && !part->bounds.empty())
 				{
 					// (hexagons: a field whose corner would lie more than kOver of a plot beyond a side)
@@ -3976,6 +3984,34 @@ float4 PSWater(WaterOut i) : SV_Target
 			const float half = S() / 2, pi = std::numbers::pi_v<float>;
 			const float a0 = 30 * pi / 180, a1 = float(30 + turn) * pi / 180;
 			const float m1x = half * std::sin(a0), m1y = half * std::cos(a0), m2x = half * std::sin(a1), m2y = half * std::cos(a1);
+			// The piece's own meander is taken out first (a bent road with it has kinks, and a
+			// junction's arms would not know where the road is): the road's middle at each of
+			// kBins stretches along the piece, the mean of the points there, smoothed.
+			constexpr int kBins = 24;
+			float middle[kBins] = {};
+			int counted[kBins] = {};
+			const auto bin = [&](float y) { return std::clamp(int((y + half) / (2 * half) * kBins), 0, kBins - 1); };
+			for (const auto& item : lm.model.items)
+				if (item.node >= 0 && !item.skinned && size_t(item.node) < lm.bindWorld.size())
+					for (const auto& v : item.vertices)
+					{
+						const Vec3 w = lm.bindWorld[size_t(item.node)].point(v.position);
+						middle[bin(w.y)] += w.x, ++counted[bin(w.y)];
+					}
+			for (int k = 0; k < kBins; ++k)
+				middle[k] = counted[k] ? middle[k] / float(counted[k]) : 0;
+			for (int k = 0; k < kBins; ++k) // (a stretch without points: its neighbours')
+				if (!counted[k])
+					for (int n = 1; n < kBins; ++n)
+						if (k - n >= 0 && counted[k - n]) { middle[k] = middle[k - n]; break; }
+						else if (k + n < kBins && counted[k + n]) { middle[k] = middle[k + n]; break; }
+			const auto meander = [&](float y) {
+				const float at = std::clamp((y + half) / (2 * half) * kBins - 0.5f, 0.0f, float(kBins - 1));
+				const int k = std::min(int(at), kBins - 2);
+				// (nothing at the ends: there the road meets the neighbour's)
+				const float ends = std::clamp(std::min(y + half, half - y) / (0.15f * half), 0.0f, 1.0f);
+				return (middle[k] + (middle[k + 1] - middle[k]) * (at - float(k))) * ends;
+			};
 			scene::Model bent = lm.model;
 			for (auto& item : bent.items)
 			{
@@ -3985,7 +4021,8 @@ float4 PSWater(WaterOut i) : SV_Target
 				const Mat33 back = transpose(toModel.rotation);
 				for (auto& v : item.vertices)
 				{
-					const Vec3 w = toModel.point(v.position);
+					Vec3 w = toModel.point(v.position);
+					w.x -= meander(w.y);
 					const float t = std::clamp((w.y + half) / (2 * half), 0.0f, 1.0f), u = 1 - t;
 					float tx = -2 * u * m1x + 2 * t * m2x, ty = -2 * u * m1y + 2 * t * m2y;
 					const float len = std::max(std::hypot(tx, ty), 1e-4f);
@@ -4634,7 +4671,6 @@ float4 PSWater(WaterOut i) : SV_Target
 				LoadedModel* bent = bentRoute(*whole, *straight, turn * 60);
 				if (!bent)
 					return;
-				addLaid(bent, at, from * 60, 0.6f, true);
 				// The other arms: the one-armed piece, leading from its side's middle to where the
 				// curve's road is half way along.
 				const auto [arm, armDegrees] = piece(1 << 0);
@@ -4642,7 +4678,9 @@ float4 PSWater(WaterOut i) : SV_Target
 				for (int i = 0; i < armCount && one; ++i)
 					if (i != through[0] && i != through[1])
 						if (LoadedModel* branch = branchArm(*one, *arm, armDegrees, *bent, *straight, turn * 60, ((arms[i] - from) % 6 + 6) % 6 * 60))
-							addLaid(branch, at, from * 60, 0.6f, true);
+							addLaid(branch, at, from * 60, 0.55f, true);
+				// (the through road last and a little higher: it lies over the arms' ends)
+				addLaid(bent, at, from * 60, 0.6f, true);
 				return;
 			}
 			static constexpr int kDx[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, kDy[8] = { 1, 1, 0, -1, -1, -1, 0, 1 }; // DirectionTypes
