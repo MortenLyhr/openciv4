@@ -172,11 +172,12 @@ Module['preRun'] = [].concat(Module['preRun'] || [], async () => {
 			// IDBFS stores what changes by itself, and takes the files it reads here for changes: it would store the first ones
 			// while the others are still to come, and so delete those from the storage. Nothing is stored until all are read.
 			civ4Stores().forEach(m => { m.idbPersistState = 'reading'; });
-			FS.syncfs(true, e => {
+			FS.syncfs(true, async e => {
 				civ4Stores().forEach(m => { m.idbPersistState = 0; });
 				if (e)
 					console.error('saved games:', e);
 				Module['oc4StorageRead']?.(); // (one syncfs reads every mount's storage, a mod's settings too)
+				await Module['oc4Folder'].start();
 				removeRunDependency('civ4');
 			});
 		}

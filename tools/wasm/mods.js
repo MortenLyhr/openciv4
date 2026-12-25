@@ -22,7 +22,7 @@ const oc4Mods = {
 
 	// What to play: a mod's name, '' for the game alone.
 	async ask() {
-		const noMovies = await Module['oc4MoviesMissing']();
+		const noMovies = await Module['oc4MoviesMissing'](), folder = Module['oc4Folder'], shared = await folder.line();
 		return new Promise(resolve => {
 			const panel = document.createElement('div');
 			panel.id = 'choose';
@@ -30,6 +30,7 @@ const oc4Mods = {
 	#choose { width: min(22em, 90%); display: flex; flex-direction: column; gap: 10px; pointer-events: auto; text-align: center; }
 	#choose button { padding: 12px; border: 1px solid #54627f; border-radius: 6px; background: #1c2a4a; color: #eee; font: 16px sans-serif; cursor: pointer; }
 	#choose button:hover, #choose button:focus { background: #2a3d6b; border-color: #c9a545; outline: 0; }
+	#choose p button { padding: 3px 10px; font-size: 14px; }
 	#choose p { margin: 6px 0 0; color: #99a; line-height: 1.4; }
 </style>`;
 			const last = localStorage.getItem('oc4Played') ?? '';
@@ -37,7 +38,7 @@ const oc4Mods = {
 				const button = document.createElement('button');
 				button.textContent = label;
 				button.dataset.mod = name;
-				button.onclick = () => { panel.remove(); resolve(name); };
+				button.onclick = async () => { await folder.allow(); panel.remove(); resolve(name); };
 				panel.append(button);
 			}
 			if (this.packs.art) {
@@ -55,6 +56,7 @@ const oc4Mods = {
 				line.append(label);
 				panel.append(line);
 			}
+			panel.append(shared);
 			document.getElementById('start').prepend(panel);
 			([...panel.querySelectorAll('button')].find(b => b.dataset.mod === last) ?? panel.querySelector('button')).focus();
 		});
