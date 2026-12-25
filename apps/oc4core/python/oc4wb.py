@@ -145,12 +145,40 @@ def addWBPlayerControlTabs(): _draw()
 def getWBToolNormalMapTabCtrl(): return _ctrls['map']
 def setWBInitialCtrlTabPlacement():
 	# (the player's palette shown first, as the original opens)
-	if not any(c.isEnabled() for c in _ctrls.values()):
+	if not any(c.isEnabled() for c in _ctrls.values()) and not oc4host.ui_in_advanced_start():
 		_ctrls['player'].enabled = True
 	_draw()
-def initWBToolAdvancedStartControl(): _fresh('advanced')
+def initWBToolAdvancedStartControl():
+	# (made anew after each purchase, Advanced_Start_DIRTY_BIT: folded or not as it was; the item chosen no
+	# longer framed, though still the one placed, as seen in the original on Windows)
+	was = _ctrls['advanced']
+	c = _fresh('advanced')
+	c.enabled = True
+	c.folded, c.tabFirst = getattr(was, 'folded', False), getattr(was, 'tabFirst', 0)
+	_picked.difference_update([p for p in _picked if p[0] == 'advanced'])
 def getWBToolAdvancedStartTabCtrl(): return _ctrls['advanced']
-def addWBAdvancedStartControlTabs(): _draw()
+def addWBAdvancedStartControlTabs():
+	_asLists[:] = oc4host.ui_advanced_start_lists()
+	_draw()
+
+
+# Advanced Start's lists, by tab and list: [(id, help, button)] (the game core's, CvGameTextMgr's
+# get...DataForAS). The script gives a place in a list and asks what is there: -1 past its end, as
+# logged in the original on Windows (testgames/shots/pn50-advstart/lists.txt).
+_asLists = []
+
+
+def _asAt(tab, l, i):
+	try:
+		return _asLists[tab][l][i][0] if i >= 0 else -1
+	except IndexError:
+		return -1
+
+
+def getASUnit(i): return _asAt(1, 0, i)
+def getASBuilding(i): return _asAt(0, 2, i)
+def getASRoute(i): return _asAt(2, 0, i)
+def getASImprovement(i): return _asAt(2, 1, i)
 def initWBToolEditCtrl(): _fresh('edit')
 def getWBToolEditTabCtrl(): return _ctrls['edit']
 
@@ -314,6 +342,17 @@ def _items(ctrl):
 				if p.isEverAlive():
 					civ = gc.getCivilizationInfo(p.getCivilizationType())
 					out.append((0, i, civ.getButton(), p.getCivilizationShortDescription(0), sel(0, i), None))
+	elif ctrl.kind == 'advanced':
+		try:
+			current = (wb.m_iAdvancedStartCurrentList[tab], wb.m_iAdvancedStartCurrentIndexes[tab])
+		except Exception:
+			current = None
+		for l, items in enumerate(_asLists[tab] if tab < len(_asLists) else ()):
+			for i, (what, text, button) in enumerate(items):
+				# (the script knows a city, population and culture by their own numbers 0, 1 and 2, not by
+				# their places: the city alone is there until the first city)
+				n = what if (tab, l) == (0, 0) else i
+				out.append((l, n, button, text, (l, n) == current, None))
 	elif ctrl.kind == 'edit':
 		plot = getattr(wb, 'm_pActivePlot', 0)
 		if not plot:
@@ -426,7 +465,8 @@ _TAB_CUT = _TAB_STYLE + 'GFC_CtrlTheme_Bitmap_Control_Tab_Skin_EndCut_'
 # Civ4/tab_arrows.tga 14 x 14 in their middle); an arrow with nothing more that way is grey.
 _TAB_ARROWS = ('SF_CtrlTheme_Civ4_Control_Tab_Arrow_LeftButton_Style', 'SF_CtrlTheme_Civ4_Control_Tab_Arrow_RightButton_Style')
 _TAB_END, _ARROW_INDENT, _ARROW_X, _ARROW_Y, _ARROW_H = 11, 30, (38, 26), 6, 25
-_TITLES = {'player': 'TXT_KEY_WB_PLAYER_MODE', 'map': 'TXT_KEY_WB_MAP_MODE', 'edit': 'TXT_KEY_WB_WORLD_BUILDER_EDIT_CONTROL'}
+_TITLES = {'player': 'TXT_KEY_WB_PLAYER_MODE', 'map': 'TXT_KEY_WB_MAP_MODE', 'edit': 'TXT_KEY_WB_WORLD_BUILDER_EDIT_CONTROL',
+	'advanced': 'TXT_KEY_GAME_OPTION_ADVANCED_START'}
 _WX, _WY, _WW = 0, 0, 315   # (seen in Wine at 1600 x 900: 315 wide in player and map mode)
 # (a tab: as wide as its word and 23, the next 3 over it, so one dark line parts them; the chosen
 # one over both its neighbours, a pixel lower, where it covers the light line under the tabs)
@@ -436,6 +476,16 @@ _TAB_ROOM, _TAB_OVER, _TAB_WORD = 23, 3, 5
 # and FrameExtent 1 over it, Civ4Theme_Tab.thm; seen so in Wine, the page 59 to 225 down)
 _BODY_X, _BODY_Y, _BODY_IN = 12, 59, 8
 _GRID_H = 149       # four rows and a half show, as the original's
+
+
+def _place(kind):
+	"""A palette's x, y, width and the height of its items: where it was dragged to, else where it opens.
+	Advanced Start's at the bottom, 291 in, 498 wide and 174 high: measured on Windows at 1600 x 900."""
+	if kind in _places:
+		return _places[kind]
+	if kind == 'advanced':
+		return (290, _screen().getYResolution() - 175, 500, 89)
+	return (_WX, _WY, _WW, _GRID_H)
 
 
 def _text(key):
@@ -474,10 +524,10 @@ def _draw():
 		tabs = _tabWidths(ctrl)
 		# (as the original's: as wide as the player mode's; the tabs that do not fit scrolled to
 		# with the two arrows at the right, the map mode's)
-		wx, wy, width, gridH = _places.get(ctrl.kind, (_WX, _WY, _WW, _GRID_H))
+		wx, wy, width, gridH = _place(ctrl.kind)
 		body_w = width - 2 * _BODY_X
 		items = _items(ctrl)
-		body_h = (gridH if items or ctrl.kind in _places else 0) + 2 * _BODY_IN + 1
+		body_h = (gridH if items or ctrl.kind == 'advanced' or ctrl.kind in _places else 0) + 2 * _BODY_IN + 1
 		folded = getattr(ctrl, 'folded', False)
 		height = _TITLE_H if folded else _BODY_Y + body_h + 10
 		# (the window: its inside and its frame under the title bar, the title on the bar)
@@ -520,7 +570,7 @@ def _drags(screen, key, rect, bar, smallest, call):
 
 
 def _resizePalette(key, was, to):
-	x, y, w, h = _places.get(key, (_WX, _WY, _WW, _GRID_H))
+	x, y, w, h = _place(key)
 	_places[key] = (to[0], to[1], to[2], max(0, h + to[3] - was[3]))
 	_draw()
 
@@ -673,7 +723,7 @@ def _item(screen, ctrl, item, k, parent, cx, cy):
 		if item[5]:
 			w.helpWidget = (int(item[5][0]), int(item[5][1]), -1)
 		else:
-			w.help = u'<link=literal>' + _u(item[3]) + u'</link>'
+			w.help = _u(item[3]) if ctrl.kind == 'advanced' else u'<link=literal>' + _u(item[3]) + u'</link>'
 
 
 def _gridPlaces(items, columns):
@@ -705,7 +755,8 @@ def _drawGrid(screen, ctrl, items, x, y, w, h, k0=0):
 	columns = max(1, (w - 6) / _CELL)
 	places = _gridPlaces(items, columns)
 	if places and (places[-1][1] + 1) * _CELL > h - 6:
-		columns = max(1, (w - 26) / _CELL)  # (eight in the edit window as it opens: seen on Windows)
+		# (eight in the edit window as it opens, thirteen in Advanced Start's: seen on Windows)
+		columns = max(1, (w - (16 if ctrl.kind == 'advanced' else 26)) / _CELL)
 		places = _gridPlaces(items, columns)
 	for k, item in enumerate(items):
 		_item(screen, ctrl, item, k0 + k, grid, places[k][0] * _CELL, places[k][1] * _CELL)
@@ -1091,5 +1142,6 @@ for _name in ('initWBToolPlayerControl', 'getWBToolNormalPlayerTabCtrl', 'addWBP
 		'setWBInitialCtrlTabPlacement', 'initWBToolAdvancedStartControl', 'getWBToolAdvancedStartTabCtrl', 'addWBAdvancedStartControlTabs',
 		'initWBToolEditCtrl', 'getWBToolEditTabCtrl', 'initWBToolEditCtrlTab', 'refreshWBEditCtrlReligionButtons',
 		'refreshWBEditCtrlCorporationButtons', 'initWBDiplomacyCtrl', 'getWBToolDiplomacyTabCtrl', 'destroyWBDiplomacyCtrl',
-		'saveDiplomacySettings', 'setDiplomacySettings', 'isMouseOverGameSurface', 'setFocusToCVG', 'getWBSaveExtension', 'CyGFlyoutMenu'):
+		'saveDiplomacySettings', 'setDiplomacySettings', 'isMouseOverGameSurface', 'setFocusToCVG', 'getWBSaveExtension', 'CyGFlyoutMenu',
+		'getASUnit', 'getASBuilding', 'getASRoute', 'getASImprovement'):
 	setattr(_cpe, _name, globals()[_name])
