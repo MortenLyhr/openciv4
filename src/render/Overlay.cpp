@@ -611,7 +611,8 @@ namespace oc4::render
 
 	const Overlay::Layout* Overlay::layout(std::wstring_view text, float size, bool bold, float maxWidth, bool markup)
 	{
-		const auto key = std::tuple{ std::wstring(text), int(std::lround(size * 4)), bold, int(std::lround(maxWidth)), markup };
+		const auto key = std::tuple{ std::wstring(text), int(std::lround(size * 4)), bold, int(std::lround(maxWidth)), markup, m_mapFont };
+		const std::wstring& family = m_mapFont && !m_mapFamily.empty() ? m_mapFamily : m_family;
 		auto [it, added] = m_layouts.try_emplace(key);
 		Layout& l = it->second;
 		if (added)
@@ -620,12 +621,12 @@ namespace oc4::render
 			if (markup)
 			{
 				const std::wstring plain = parseMarkup(text, size, bold, m_sizes, spans, l.inlines, l.art, m_art);
-				l.laid = layOut(m_fonts, m_family, plain, spans, l.inlines, maxWidth);
+				l.laid = layOut(m_fonts, family, plain, spans, l.inlines, maxWidth);
 			}
 			else
 			{
 				spans.push_back({ 0, text.size(), TextStyle{ size, bold } });
-				l.laid = layOut(m_fonts, m_family, text, spans, {}, maxWidth);
+				l.laid = layOut(m_fonts, family, text, spans, {}, maxWidth);
 			}
 		}
 		l.used = m_frame;

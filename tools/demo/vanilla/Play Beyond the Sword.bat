@@ -7,9 +7,9 @@ rem --civ4 "<the folder with Assets and Beyond the Sword>" to the lines below.
 rem The log of a run goes to openciv4.log beside this file.
 setlocal
 if "%~1"=="" (
-	"%~dp0oc4core.exe" --menu > "%~dp0openciv4.log" 2>&1
+	"%~dp0oc4start.exe" --menu > "%~dp0openciv4.log" 2>&1
 ) else (
-	"%~dp0oc4core.exe" --play --load "%~f1" > "%~dp0openciv4.log" 2>&1
+	"%~dp0oc4start.exe" --play --load "%~f1" > "%~dp0openciv4.log" 2>&1
 )
 if errorlevel 1 (
 	echo.

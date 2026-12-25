@@ -3,6 +3,7 @@
 #include "core/FileUtil.h"
 
 #include <algorithm>
+#include <atomic>
 #include <map>
 #include <mutex>
 #include <system_error>
@@ -15,6 +16,19 @@ namespace oc4
 	{
 		std::mutex lock;
 		std::unordered_map<std::string, std::optional<AssetLocation>> byKey;
+	};
+
+	struct AssetResolver::ArtPack
+	{
+		struct File
+		{
+			fs::path path;
+			uint32_t part = 0; // its bit
+		};
+		std::vector<ArtPart> parts;
+		std::unordered_map<std::string, File> files; // by key; not changed once read
+		uint32_t there = 0;
+		std::atomic<uint32_t> on{ 0 };
 	};
 
 	namespace
@@ -46,7 +60,7 @@ namespace oc4
 		}
 	}
 
-	AssetResolver::AssetResolver() : m_found(std::make_unique<Found>()) {}
+	AssetResolver::AssetResolver() : m_found(std::make_unique<Found>()), m_art(std::make_unique<ArtPack>()) {}
 	AssetResolver::~AssetResolver() = default;
 	AssetResolver::AssetResolver(AssetResolver&&) noexcept = default;
 	AssetResolver& AssetResolver::operator=(AssetResolver&&) noexcept = default;
@@ -90,10 +104,68 @@ namespace oc4
 		m_found->byKey.clear();
 	}
 
+	void AssetResolver::addArtPack(const fs::path& folder, std::vector<ArtPart> parts)
+	{
+		auto pack = std::make_unique<ArtPack>();
+		pack->parts = std::move(parts);
+		std::error_code ec;
+		for (auto it = fs::recursive_directory_iterator(folder, fs::directory_options::skip_permission_denied, ec);
+			!ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+		{
+			std::error_code no;
+			if (!it->is_regular_file(no))
+				continue;
+			const std::string ext = toLowerAscii(utf8Path(it->path().extension()));
+			std::string key = makeAssetKey(utf8GenericPath(it->path().lexically_relative(folder)));
+			constexpr std::string_view assets = "customassets/";
+			if (key.starts_with(assets))
+			{
+				key.erase(0, assets.size());
+				if (!(key.starts_with("art/") && (ext == ".dds" || ext == ".tga" || ext == ".nif")) &&
+					!(key.starts_with("res/cursors/") && (ext == ".ani" || ext == ".cur")))
+					continue;
+			}
+			else if (key != kArtTheme)
+				continue;
+			for (size_t i = 0; i < pack->parts.size() && i < 32; ++i)
+				if (std::ranges::any_of(pack->parts[i].under, [&](const std::string& u) { return key.starts_with(u); }))
+				{
+					pack->there |= 1u << i;
+					pack->files.try_emplace(std::move(key), ArtPack::File{ it->path(), 1u << i });
+					break;
+				}
+		}
+		m_art = std::move(pack);
+	}
+
+	uint32_t AssetResolver::artPartsThere() const { return m_art->there; }
+	uint32_t AssetResolver::artParts() const { return m_art->on; }
+	fs::path AssetResolver::artTheme() const
+	{
+		const auto f = m_art->files.find(std::string(kArtTheme));
+		return f != m_art->files.end() && (f->second.part & m_art->on) ? f->second.path : fs::path();
+	}
+	const std::vector<ArtPart>& AssetResolver::artPackParts() const { return m_art->parts; }
+
+	std::vector<std::string> AssetResolver::setArtParts(uint32_t parts) const
+	{
+		parts &= m_art->there;
+		const uint32_t changed = m_art->on.exchange(parts) ^ parts;
+		std::vector<std::string> keys;
+		if (changed)
+			for (const auto& [key, file] : m_art->files)
+				if (file.part & changed)
+					keys.push_back(key);
+		return keys;
+	}
+
 	std::optional<AssetLocation> AssetResolver::locateKey(const std::string& key) const
 	{
 		if (key.empty())
 			return std::nullopt;
+		if (const uint32_t on = m_art->on; on && key != kArtTheme) // (that one is no asset: artTheme)
+			if (const auto f = m_art->files.find(key); f != m_art->files.end() && (f->second.part & on))
+				return AssetLocation{ key, 0, f->second.path, nullptr, nullptr };
 		{
 			std::lock_guard hold(m_found->lock);
 			if (const auto f = m_found->byKey.find(key); f != m_found->byKey.end())

@@ -104,6 +104,10 @@ namespace oc4::host
 		float lookAtBattleDirX = 0;
 		bool releaseCamera = false;
 		void releaseLockedCamera() override { releaseCamera = true; }
+		// The whole game replaced in place while it is played (GameSession::heal): what is open and
+		// selected stays, but for units and cities that are no longer there; all is drawn anew.
+		void beforeReplaced();
+		void afterReplaced();
 		bool isSelected(const CvUnit* pUnit) const { return selected(pUnit); }
 		void lookAtCityOffset(int iCity) override;
 		// The scripts' CyInterface.lookAtCityBuilding (CvWonderMovieScreen, before a wonder's,
@@ -202,6 +206,8 @@ namespace oc4::host
 		bool isDiploOrPopupWaiting() override { return isPopupUp() || isPopupQueued() || (diplomacyWaiting && diplomacyWaiting()); }
 		// A talk is up or waits (the host's diplomacy).
 		std::function<bool()> diplomacyWaiting;
+		// The player retires or opens the WorldBuilder from the game's menu: the AI that played for them (Watch.h) stops first.
+		std::function<void()> beforeRetire;
 		std::function<void(CvDiploParameters*, PlayerTypes)> diplomacyAsked; // (a talk the player asked for)
 		// The player's contact with a leader (CvPlayer::contact): the talk waits in the player's
 		// queue for the screen, as the AI's do.
@@ -386,6 +392,9 @@ namespace oc4::host
 		// The game menu's way out to the main menu (a save to load there, or none): for whoever
 		// plays the game to do.
 		std::function<void(const std::string& load)> onExitToMainMenu;
+		// A button of ours in the game's menu, before its last one: what it says ("" none), and what it does.
+		std::function<std::wstring()> menuExtra;
+		std::function<void()> onMenuExtra;
 		void exitingToMainMenu(const char* szLoadFile) override
 		{
 			m_exiting = true;
@@ -501,6 +510,7 @@ namespace oc4::host
 		int m_endTurnCounter = 0, m_cycleSelectionCounter = 0;
 		bool m_combatFocus = false;
 		std::optional<IDInfo> m_focusAttacker;
+		std::optional<IDInfo> m_lastSelectedId; // (while the game is replaced under the interface)
 
 		Popup* popupOf(CvPopup* pPopup) { return reinterpret_cast<Popup*>(pPopup); }
 		void closePopup();

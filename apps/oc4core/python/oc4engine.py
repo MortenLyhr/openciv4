@@ -51,6 +51,20 @@ def _knowOriginalsFolder(path):
 			return False
 	path.isfile = there
 
+	# Locked in on Windows (apps/oc4start) the game may look into Beyond the Sword, but not at My Games
+	# round it: BUG asks for that one first, was told no and looked no further. It is there when the
+	# folder in it is.
+	isdir = path.isdir
+
+	def folderThere(name):
+		if isdir(name):
+			return True
+		try:
+			return path.basename(path.normpath(name)).lower() == 'my games' and isdir(path.join(name, 'Beyond the Sword'))
+		except Exception:
+			return False
+	path.isdir = folderThere
+
 _knowOriginalsFolder(__import__('os').path)
 
 
@@ -130,7 +144,7 @@ def shuffleList(num, rand, shuffled):
 		shuffled[i], shuffled[j] = shuffled[j], shuffled[i]
 
 
-# The cheat level, 0 without cheats: the game's own CvEventManager asks it in its debug
+# The cheat level, 0 without cheats and in a game with others: the game's own CvEventManager asks it in its debug
 # popups, and K-Mod's kind of BUG (AdvCiv) at every key, with an error on the screen each time where it is missing.
 def getChtLvl():
 	return oc4host.cheat_level()

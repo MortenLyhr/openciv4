@@ -1,0 +1,26 @@
+// Made by CMakeLists.txt: what Windows shows as the program's details.
+1 VERSIONINFO
+FILEVERSION @LABEL_NUMBERS@
+PRODUCTVERSION @LABEL_NUMBERS@
+FILEOS 0x40004L
+FILETYPE 0x1L
+BEGIN
+	BLOCK "StringFileInfo"
+	BEGIN
+		BLOCK "040904B0"
+		BEGIN
+			VALUE "CompanyName", "The openciv4 contributors"
+			VALUE "FileDescription", "OpenCiv4"
+			VALUE "FileVersion", "@LABEL_VERSION@"
+			VALUE "InternalName", "oc4core"
+			VALUE "LegalCopyright", "MIT License, github.com/bssth/openciv4"
+			VALUE "OriginalFilename", "oc4core.exe"
+			VALUE "ProductName", "OpenCiv4"
+			VALUE "ProductVersion", "@LABEL_VERSION@"
+		END
+	END
+	BLOCK "VarFileInfo"
+	BEGIN
+		VALUE "Translation", 0x409, 1200
+	END
+END

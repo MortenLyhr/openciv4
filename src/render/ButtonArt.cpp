@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cmath>
 #include <filesystem>
+#include <set>
 
 namespace oc4::render
 {
@@ -85,6 +86,26 @@ namespace oc4::render
 		}
 		icon.key = kFlagKeys + ++s_next;
 		return &icon;
+	}
+
+	void ButtonArt::forget(const std::vector<std::string>& keys)
+	{
+		const std::set<std::string> gone(keys.begin(), keys.end());
+		std::erase_if(m_pictures, [&](const auto& p) { return gone.contains(p.first); });
+		std::erase_if(m_flags, [&](const auto& f) { return gone.contains(std::get<0>(f.first)); });
+		std::erase_if(m_icons, [&](const auto& icon) {
+			std::string_view art = icon.first;
+			if (art.starts_with("opaque:"))
+				art.remove_prefix(7);
+			for (size_t at = 0; at <= art.size();)
+			{
+				const size_t end = std::min(art.find(',', at), art.size());
+				if (gone.contains(makeAssetKey(art.substr(at, end - at))))
+					return true;
+				at = end + 1;
+			}
+			return false;
+		});
 	}
 
 	void ButtonArt::setFontLayout(std::vector<FontGroup> groups)

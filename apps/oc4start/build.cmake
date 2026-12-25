@@ -1,0 +1,17 @@
+# Builds the starter (CMakeLists.txt): with the address and checksums of the Tailscale helper, when it is to
+# be downloaded (getlink.go).
+set(flags "-s -w")
+if(WINDOWS)
+	string(APPEND flags " -H windowsgui")
+endif()
+if(LINK_ZIP)
+	file(SHA256 "${LINK_ZIP}" zip)
+	file(SHA256 "${LINK}" program)
+	string(APPEND flags " -X main.linkURL=${LINK_URL} -X main.linkZip=${zip} -X main.linkSum=${program}")
+endif()
+set(ENV{CGO_ENABLED} 0)
+set(ENV{GOTOOLCHAIN} local)
+execute_process(COMMAND "${GO}" build -trimpath -ldflags "${flags}" -o "${OUT}" . RESULT_VARIABLE failed)
+if(failed)
+	message(FATAL_ERROR "the starter was not built")
+endif()

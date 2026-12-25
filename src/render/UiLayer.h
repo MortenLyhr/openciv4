@@ -27,6 +27,12 @@ namespace oc4::render
 	{
 	public:
 		UiLayer(ButtonArt& art, Theme& theme) : m_art(art), m_theme(theme) {}
+		// The theme was loaded again.
+		void themeChanged()
+		{
+			m_namedSkins.clear();
+			readTheme();
+		}
 
 		void set(std::vector<MapWindow::UiItem> items);
 		bool active() const { return !m_items.empty(); }
@@ -102,6 +108,7 @@ namespace oc4::render
 			float a0 = 0, t0 = 0, t1 = 0, a1 = 0, g0 = 0, g1 = 0;
 			float r0 = 0, r1 = 0; // (where its grip can go: a little into the arrows)
 		};
+		void readTheme();
 		static BarParts barParts(const Item& it);
 		BarPart barPartAt(const Item& it, int x, int y) const;
 		void barStep(int x, int y);

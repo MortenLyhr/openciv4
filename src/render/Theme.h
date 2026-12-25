@@ -111,8 +111,12 @@ namespace oc4::render
 		~Theme();
 
 		// roots: the layers' Assets folders, highest first (Resource/Civ4.thm beside one, or in it).
-		bool load(const std::vector<std::filesystem::path>& roots);
+		// common: a file read in the place of Beyond the Sword's own Civ4Theme_Common.thm, the fonts and
+		// colours (an art pack's; a mod's own theme keeps its own). Loading again takes the looks given out
+		// before with it (panel, button, table); the pictures in a Skin stay.
+		bool load(const std::vector<std::filesystem::path>& roots, const std::filesystem::path& common = {});
 		bool loaded() const;
+		bool commonRead() const; // (load's common was read)
 		// The folder whose Resource it came from.
 		std::filesystem::path file() const;
 		// The folders the game keeps its fonts in (it ships Sylfaen, which macOS lacks): each

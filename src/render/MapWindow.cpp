@@ -22,11 +22,13 @@
 #include "media/Movie.h"
 
 #include <SDL3/SDL_dialog.h>
+#include <SDL3/SDL_clipboard.h>
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_keyboard.h>
+#include <SDL3/SDL_misc.h>
 #include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_timer.h>
 #include <SDL3/SDL_video.h>
@@ -101,18 +103,23 @@ namespace oc4::render
 			overlay->setArt(&art);
 			// The game's interface theme: the screens' and the popups' look, the text's face (the
 			// game's own Sylfaen, from its folders or Wine's, where the system lacks it).
-			const bool themed = theme.load(assets.layerRoots());
+			readTheme();
 			overlay->addFontFolders(theme.fontFolders());
-			if (themed)
-			{
-				std::array<float, 5> sizes{};
-				for (int i = 0; i < 5; ++i)
-					sizes[size_t(i)] = theme.font(i).size;
-				overlay->setFonts(theme.font(2).family, sizes);
-			}
 			camera.yaw = yaw;
 			if (window)
 				SDL_ShowWindow(window);
+		}
+
+		void readTheme()
+		{
+			themeFile = resolver.artTheme();
+			if (!theme.load(resolver.layerRoots(), themeFile))
+				return;
+			std::array<float, 5> sizes{};
+			for (int i = 0; i < 5; ++i)
+				sizes[size_t(i)] = theme.font(i).size;
+			overlay->setFonts(theme.font(2).family, sizes);
+			overlay->setMapFont(theme.commonRead() ? L"Sylfaen" : L"");
 		}
 
 		~Impl()
@@ -290,6 +297,7 @@ namespace oc4::render
 		std::vector<std::pair<int, int>> selectedCities; // (their bars glow)
 		ButtonArt art;
 		Theme theme;
+		std::filesystem::path themeFile; // (the art pack's fonts and colours it was read with)
 		PopupPanel popup;
 		std::function<std::string(int)> popupHelp;
 		bool busy = false; // the game runs on another thread: nothing asked of it
@@ -1393,8 +1401,8 @@ namespace oc4::render
 		{
 			auto& o = view->options;
 			const auto [shift, ctrl, alt] = held;
-			// A popup takes the keys (Esc closes it, Enter is its OK).
-			if (popup.active() && !ctrl)
+			// A popup takes the keys (Esc closes it, Enter is its OK), but for Pause: a multiplayer game is paused whatever is up.
+			if (popup.active() && !ctrl && k != key::Pause)
 			{
 				if (k == key::Back)
 					popup.character(L'\b');
@@ -1405,8 +1413,24 @@ namespace oc4::render
 				popup.key(k == key::Tab && shift ? key::Up : k);
 				return;
 			}
-			// An edit box of the screens: its keys (the characters come as text).
-			if (uiTextFocus && !ctrl && !alt)
+			// An edit box of the screens: Ctrl+V types what is on the clipboard (its first line),
+			if (uiTextFocus && ctrl && !alt && k == 'V')
+			{
+				if (char* text = SDL_GetClipboardText())
+				{
+					for (const wchar_t c : widen(text))
+					{
+						if (c == L'\r' || c == L'\n')
+							break;
+						if (c >= L' ')
+							uiTyped += c;
+					}
+					SDL_free(text);
+				}
+				return;
+			}
+			// and its keys (the characters come as text).
+			if (uiTextFocus && !ctrl && !alt && k != key::Pause)
 			{
 				if (k == key::Back || k == key::Return || k == key::Escape)
 					uiTyped += wchar_t(k == key::Back ? L'\b' : k == key::Return ? L'\r' : L'\x1b');
@@ -2119,6 +2143,8 @@ namespace oc4::render
 		void render()
 		{
 			renderMinimapGround();
+			renderer->setGlobe({});
+			view->renderFarGround();
 			renderInsets();
 			const GlobeShape g = globeShape();
 			renderer->setGlobe(g);
@@ -2237,8 +2263,8 @@ namespace oc4::render
 		}
 
 		// The globe view on a map that wraps: the map on a sphere under the point looked at, of
-		// radius 0.7025 x the map's height (seen in Wine: the globe's edge 0.343 x the camera's
-		// distance from its middle at the farthest, 2.048 x the map's height), bent into it from
+		// radius 0.7087 x the map's height at the equator, 1.1057 x its curve from south to north,
+		// the map 1.198 x as wide (measured in the original: GlobeBend.h), bent into it from
 		// DF_GLOBE_MORPH's first distance to its last (CIV4DetailManager.xml). A map that doesn't
 		// wrap stays flat (seen in Wine: a flat map from above).
 		GlobeShape globeShape() const
@@ -2251,7 +2277,7 @@ namespace oc4::render
 			const float morph = std::clamp((camera.distance - from) / (to - from), 0.0f, 1.0f);
 			if (morph <= 0)
 				return {};
-			return { camera.target.x, camera.target.y, 0.7025f * size.y, size.x, size.y / 2, morph };
+			return { camera.target.x, camera.target.y, 0.7087f * size.y, size.x, size.y / 2, morph, 1.1057f * size.y, 1.198f };
 		}
 
 		// A point of the map's ground on the screen (the copy nearest the camera on a wrapping
@@ -2520,6 +2546,7 @@ namespace oc4::render
 			}
 			for (const auto& s : plotMarks.signs)
 			{
+				const Overlay::MapFont mapFont(*overlay);
 				float sx = 0, sy = 0, depth = 0;
 				// (its pointer's tip on the plot's middle, on the ground: seen in Wine, the unit gallery's
 				// signs among the units and in the city view keep their distance from the figures round
@@ -3447,37 +3474,6 @@ namespace oc4::render
 		return m->open;
 	}
 
-	std::optional<std::filesystem::path> MapWindow::pickFile(const char* filterName, const char* extensions)
-	{
-		if (!m->window)
-			return std::nullopt;
-		struct Picked
-		{
-			std::atomic<bool> done{ false };
-			std::string file;
-		} picked;
-		const SDL_DialogFileFilter filter{ filterName, extensions };
-		SDL_ShowOpenFileDialog(
-			[](void* user, const char* const* files, int) {
-				auto* p = static_cast<Picked*>(user);
-				if (files && files[0])
-					p->file = files[0];
-				p->done = true;
-			},
-			&picked, m->window, &filter, 1, nullptr, false);
-		// (the window's own events wait: a click behind the dialog is not the menu's)
-		while (!picked.done)
-		{
-			for (SDL_Event e; SDL_PollEvent(&e);)
-				if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
-					m->onEvent(e);
-			SDL_Delay(15);
-		}
-		if (picked.file.empty())
-			return std::nullopt;
-		return std::filesystem::path(std::u8string(picked.file.begin(), picked.file.end()));
-	}
-
 	void MapWindow::setMap(const MapSnapshot& snapshot, int focusX, int focusY, bool first)
 	{
 		m->view->setMap(snapshot);
@@ -3551,6 +3547,13 @@ namespace oc4::render
 		m->updateTitle();
 	}
 	bool MapWindow::takeTurnRequest() { return std::exchange(m->turnRequest, false); }
+	void MapWindow::copyText(const std::string& text) { SDL_SetClipboardText(text.c_str()); }
+	void MapWindow::openPage(const std::string& address)
+	{
+		// (web pages only: the same call opens files and programs)
+		if (address.starts_with("https://") || address.starts_with("http://"))
+			SDL_OpenURL(address.c_str());
+	}
 	void MapWindow::setStatus(const std::string& text)
 	{
 		m->status = text;
@@ -3684,6 +3687,26 @@ namespace oc4::render
 			m->renderer->setSamples(uint32_t(std::max(1, g.samples)));
 		}
 		setFullscreen(g.fullscreen);
+	}
+
+	void MapWindow::setArtParts(uint32_t parts)
+	{
+		if (parts == m->resolver.artParts())
+			return;
+		const auto start = std::chrono::steady_clock::now();
+		const std::vector<std::string> keys = m->resolver.setArtParts(parts);
+		if (keys.empty())
+			return;
+		m->renderer->reloadTextures(m->resolver, keys);
+		m->art.forget(keys);
+		m->view->reloadArt(keys);
+		if (m->resolver.artTheme() != m->themeFile)
+		{
+			m->readTheme();
+			m->ui.themeChanged();
+			m->popup.themeChanged();
+		}
+		std::printf("  art parts %x: %zu files, %.0f ms\n", parts, keys.size(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
 	}
 
 	void MapWindow::setFullscreen(bool on)

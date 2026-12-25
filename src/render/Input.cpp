@@ -13,6 +13,7 @@ namespace oc4::render
 		constexpr std::pair<SDL_Keycode, unsigned> kNamed[] = {
 			{ SDLK_BACKSPACE, key::Back },
 			{ SDLK_TAB, key::Tab },
+			{ SDLK_PAUSE, key::Pause },
 			{ SDLK_RETURN, key::Return },
 			{ SDLK_KP_ENTER, key::Return },
 			{ SDLK_LSHIFT, key::Shift },

@@ -39,7 +39,7 @@ namespace oc4::render
 		constexpr uint32_t kTile = 128;  // atlas tiles are resampled to this size
 		constexpr uint32_t kTileMips = 8; // 128 .. 1
 		constexpr uint32_t kSlots = 32;  // atlas slots per terrain
-		constexpr int kSub = 8;          // terrain quads per plot side
+		constexpr int kSub = 16;         // terrain quads per plot side (the original has a height every 1/16 plot)
 		constexpr size_t kMaxPlayers = 256;
 		constexpr std::array<float, 4> kDefaultGridLine = { 0, 0.5f, 1.0f / 128, 0 }; // a terrain without grid art: as BtS's land
 		constexpr size_t kGridTerrains = 64; // terrains with their own grid line (gridLines in the shader); more take the 64th's
@@ -718,6 +718,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			std::vector<std::array<float, 2>> uvs;
 			std::shared_ptr<const std::vector<uint8_t>> alpha; // 2: water, 1: its bed, 0: neither
 			uint32_t width = 0, height = 0;
+			std::string texture; // (its key)
 		};
 		std::optional<Water> water;
 		std::vector<int> top;
@@ -830,6 +831,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		MapSnapshot map;
 		bool hasMap = false;
 		uint64_t artGeneration = ~0ull;
+		uint64_t artReloads = 0; // (reloadArt: the pictures made of the map are drawn again)
 		float time = 0;
 		// The particles of the instances drawn (their emitters at work): by instance, kept while
 		// it is drawn.
@@ -1758,27 +1760,8 @@ float4 PSWater(WaterOut i) : SV_Target
 			if (!texture)
 				return;
 			LoadedModel::Water w;
-			auto& cached = waterAlpha[texture->key];
-			if (!cached.alpha)
-				try
-				{
-					const gfx::Image image = gfx::loadTexture(assets.read(*texture));
-					const auto pixels = gfx::decodeBgra(image);
-					auto alpha = std::make_shared<std::vector<uint8_t>>(size_t(image.width) * image.height);
-					// (water: blue where it is drawn; the rest of what it draws is the river's bed of
-					// sand, which a sandy ground shows to the edge of the grid)
-					for (size_t i = 0; i < alpha->size(); ++i)
-						(*alpha)[i] = pixels[i * 4 + 3] < 128 ? 0 : int(pixels[i * 4]) > int(pixels[i * 4 + 2]) + 16 ? 2 : 1;
-					cached = { alpha, image.width, image.height };
-				}
-				catch (const std::exception& e)
-				{
-					problem(std::format("{}: {}", texture->key, e.what()));
-					return;
-				}
-			w.alpha = cached.alpha;
-			w.width = cached.width;
-			w.height = cached.height;
+			if (!setWaterAlpha(w, *texture))
+				return;
 			const scene::Model& m = lm.model;
 			const auto world = m.worldTransforms(m.bindLocals());
 			const Affine& at = item->node >= 0 && size_t(item->node) < world.size() ? world[size_t(item->node)] : Affine{};
@@ -1789,6 +1772,34 @@ float4 PSWater(WaterOut i) : SV_Target
 				w.uvs.push_back({ v.uv.x, v.uv.y });
 			}
 			lm.water = std::move(w);
+		}
+
+		// Where a river's texture is water.
+		bool setWaterAlpha(LoadedModel::Water& w, const AssetLocation& texture)
+		{
+			auto& cached = waterAlpha[texture.key];
+			if (!cached.alpha)
+				try
+				{
+					const gfx::Image image = gfx::loadTexture(assets.read(texture));
+					const auto pixels = gfx::decodeBgra(image);
+					auto alpha = std::make_shared<std::vector<uint8_t>>(size_t(image.width) * image.height);
+					// (water: blue where it is drawn; the rest of what it draws is the river's bed of
+					// sand, which a sandy ground shows to the edge of the grid)
+					for (size_t i = 0; i < alpha->size(); ++i)
+						(*alpha)[i] = pixels[i * 4 + 3] < 128 ? 0 : int(pixels[i * 4]) > int(pixels[i * 4 + 2]) + 16 ? 2 : 1;
+					cached = { alpha, image.width, image.height };
+				}
+				catch (const std::exception& e)
+				{
+					problem(std::format("{}: {}", texture.key, e.what()));
+					return false;
+				}
+			w.texture = texture.key;
+			w.alpha = cached.alpha;
+			w.width = cached.width;
+			w.height = cached.height;
+			return true;
 		}
 
 		LoadedModel* model(const std::string& nif, const std::string& kfm, const ButtonArt::Icon* flag = nullptr, bool medallions = false, bool draped = false)
@@ -2048,8 +2059,81 @@ float4 PSWater(WaterOut i) : SV_Target
 			return p && p->water ? -0.05f * S() : 0.012f * S();
 		}
 
+		// The original's hill and peak relief: the height tiles in its art,
+		// Art/Terrain/HeightMap/Hills/hill_NN_01.tga and Peaks/peak_NN_01.tga, 16 x 16 grey each.
+		// A tile fills the square between four plot centres; NN is which of its corners stand on a
+		// hill (or peak): 1 north-west, 2 north-east, 4 south-east, 8 south-west (the tiles show it:
+		// 230 at those corners, 0 at the others). Measured in the original under Wine (backlog
+		// #125: heights read with the camera's look-at every 1/16 plot through a lone hill, a lone
+		// peak, a 2x2 of hills): one height a 1/16 plot, straight lines between them; the tile's
+		// pixel column c lies c/16 east of the west centres, its row r (top first) (16 - r)/16 north
+		// of the south centres; a hill adds floor(pixel * fHillScale), a peak floor(pixel *
+		// fPeakScale) (CIV4TerrainSettings.xml: 0.13, 0.44), in world units (fZScale 1); a peak
+		// plot has only the peak tile, a hill only the hill tile; every plot took variant _01.
+		struct ReliefTiles
+		{
+			bool loaded = false, ok = false;
+			std::array<std::array<uint8_t, 256>, 16> hill{}, peak{}; // [corners][row * 16 + column]
+		};
+		mutable ReliefTiles relief;
+
+		void loadRelief() const
+		{
+			if (relief.loaded)
+				return;
+			relief.loaded = true;
+			relief.ok = true;
+			for (int kind = 0; kind < 2; ++kind)
+				for (int n = 1; n < 16; ++n)
+				{
+					const std::string key = makeAssetKey(kind == 0 ? std::format("art/terrain/heightmap/hills/hill_{:02}_01.tga", n)
+																	 : std::format("art/terrain/heightmap/peaks/peak_{:02}_01.tga", n));
+					auto& tile = (kind == 0 ? relief.hill : relief.peak)[size_t(n)];
+					try
+					{
+						const auto loc = assets.locate(key);
+						if (!loc)
+							throw std::runtime_error("not found");
+						const gfx::Image image = gfx::loadTga(assets.read(*loc));
+						if (image.width != 16 || image.height != 16)
+							throw std::runtime_error("not 16 x 16");
+						const std::vector<uint8_t> px = gfx::decodeBgra(image);
+						for (size_t i = 0; i < 256; ++i)
+							tile[i] = px[i * 4 + 1]; // (grey: B = G = R)
+					}
+					catch (const std::exception& e)
+					{
+						relief.ok = false;
+						std::fprintf(stderr, "MapView: height tile %s: %s\n", key.c_str(), e.what());
+					}
+				}
+		}
+
+		// The relief at a point of the 1/16-plot grid: (i, j) = 16 x the position in plots, plot
+		// (x, y)'s centre at (16x, 16y).
+		float reliefSample(int i, int j) const
+		{
+			const auto floorDiv = [](int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); };
+			const int tx = floorDiv(i, 16), column = i - 16 * tx;
+			const int ty = floorDiv(j - 1, 16), row = 16 - (j - 16 * ty);
+			float h = 0;
+			for (int kind = 0; kind < 2; ++kind)
+			{
+				const auto on = [&](int x, int y) {
+					const PlotView* q = map.plot(x, y);
+					return q && !q->water && (kind == 0 ? q->hills && !q->peak : q->peak);
+				};
+				const int corners = (on(tx, ty + 1) ? 1 : 0) | (on(tx + 1, ty + 1) ? 2 : 0) | (on(tx + 1, ty) ? 4 : 0) | (on(tx, ty) ? 8 : 0);
+				if (corners == 0)
+					continue;
+				const uint8_t v = (kind == 0 ? relief.hill : relief.peak)[size_t(corners)][size_t(row * 16 + column)];
+				h += std::floor(float(v) * (kind == 0 ? map.hillScale : map.peakScale));
+			}
+			return h;
+		}
+
 		// Height of the ground in world units: land and water levels blended between plot
-		// centres, hills and peaks as lumps around their plot.
+		// centres, hills and peaks from the original's height tiles (reliefSample).
 		float terrainHeight(float wx, float wy) const
 		{
 			const float px = wx / S(), py = wy / S();
@@ -2061,27 +2145,16 @@ float4 PSWater(WaterOut i) : SV_Target
 			float h = b0 + (b1 - b0) * fy;
 
 			const int ox = int(std::floor(px)), oy = int(std::floor(py));
-			const float hill = map.hillScale * S(), peak = map.peakScale * S();
-			for (int dy = -1; dy <= 1; ++dy)
-				for (int dx = -1; dx <= 1; ++dx)
-				{
-					const PlotView* q = map.plot(ox + dx, oy + dy);
-					if (!q || q->water || !(q->hills || q->peak))
-						continue;
-					const int hx = map.wrapX ? ((ox + dx) % map.width + map.width) % map.width : ox + dx;
-					const int hy = map.wrapY ? ((oy + dy) % map.height + map.height) % map.height : oy + dy;
-					const float qx = float(ox + dx) + 0.5f, qy = float(oy + dy) + 0.5f;
-					for (int k = 0; k < 3; ++k)
-					{
-						const float jx = (unitFloat(hash(hx, hy, k)) - 0.5f) * (q->peak ? 0.2f : 0.4f);
-						const float jy = (unitFloat(hash(hx, hy, k + 11)) - 0.5f) * (q->peak ? 0.2f : 0.4f);
-						const float d = std::hypot(px - qx - jx, py - qy - jy);
-						if (q->peak)
-							h += peak * (k == 0 ? 1.0f : 0.3f) * std::pow(bump(d / (k == 0 ? 0.6f : 0.4f)), 1.4f);
-						else
-							h += hill * (k == 0 ? 0.75f : 0.45f) * bump(d / (k == 0 ? 0.48f : 0.33f));
-					}
-				}
+			if (relief.ok)
+			{
+				// (between the 1/16-plot points, straight lines: bilinear)
+				const float gx = cx * 16, gy = cy * 16;
+				const int gi = int(std::floor(gx)), gj = int(std::floor(gy));
+				const float ux = gx - float(gi), uy = gy - float(gj);
+				const float r0 = reliefSample(gi, gj) + (reliefSample(gi + 1, gj) - reliefSample(gi, gj)) * ux;
+				const float r1 = reliefSample(gi, gj + 1) + (reliefSample(gi + 1, gj + 1) - reliefSample(gi, gj + 1)) * ux;
+				h += r0 + (r1 - r0) * uy;
+			}
 			// River beds along the plot edges with river, as the original carves them.
 			float bed = 0;
 			const auto segment = [&](float ax, float ay, float bx, float by) {
@@ -2177,6 +2250,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			gridH = H * kSub + 1;
 			const float step = S() / kSub;
 			heights.assign(size_t(gridW) * gridH, 0);
+			loadRelief(); // (before the threads: terrainHeight only reads the tiles)
 			sharedOut(size_t(gridH), [&](size_t j) {
 				for (int i = 0; i < gridW; ++i)
 					heights[j * size_t(gridW) + size_t(i)] = terrainHeight(float(i) * step, float(j) * step);
@@ -2258,6 +2332,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			if (indices.empty())
 				return;
 			constexpr size_t kAtOnce = 1024;
+			loadRelief();
 			sharedOut((vertices.size() + kAtOnce - 1) / kAtOnce, [&](size_t part) {
 				for (size_t i = part * kAtOnce; i < std::min(vertices.size(), (part + 1) * kAtOnce); ++i)
 				{
@@ -3094,7 +3169,9 @@ float4 PSWater(WaterOut i) : SV_Target
 		}
 
 		// Rivers run along plot edges: at every plot corner the piece for the edges from it
-		// that have river, a delta where one ends at the coast.
+		// that have river. Where one ends, by where it flows to: its mouth is a delta, a fan of
+		// water, at the sea, a lake or in the middle of the land; its start dry branches, also right
+		// at a lake (both seen in the original on Windows, with rivers flowing all four ways).
 		void addRivers()
 		{
 			const auto south = [&](int x, int y) { const PlotView* q = map.plot(x, y); return q && q->riverSouth; };
@@ -3113,6 +3190,19 @@ float4 PSWater(WaterOut i) : SV_Target
 						continue;
 					const bool end = (mask & (mask - 1)) == 0;
 					const bool coast = water(cx - 1, cy) || water(cx, cy) || water(cx, cy - 1) || water(cx - 1, cy - 1);
+					// (which way the one river here flows, where it ends: 1 to this corner, 0 from it)
+					int mouth = -1;
+					if (end)
+					{
+						const auto flow = [&](int x, int y, bool along, int towards) {
+							const PlotView* q = map.plot(x, y);
+							const int f = q ? (along ? q->riverSouthFlow : q->riverEastFlow) : -1;
+							return f < 0 ? -1 : int(f == towards);
+						};
+						// (CardinalDirectionTypes: 0 north, 1 east, 2 south, 3 west)
+						mouth = mask == 1 << 0 ? flow(cx - 1, cy, false, 2) : mask == 1 << 2 ? flow(cx, cy, true, 3)
+							: mask == 1 << 4 ? flow(cx - 1, cy - 1, false, 0) : flow(cx - 1, cy, true, 1);
+					}
 					std::vector<std::pair<const RiverArt*, int>> fits, deltas;
 					for (const RiverArt& r : map.rivers)
 						for (const int degrees : r.rotations.empty() ? std::vector<int>{ 0 } : r.rotations)
@@ -3125,7 +3215,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					// over both plots ahead, the clockwise one over the south-west one (to the
 					// river's right), the counter-clockwise one over the south-east one; one at a
 					// bend (two connections) over the plot outside the bend.
-					if (coast && !deltas.empty())
+					if ((coast || mouth == 1) && mouth != 0 && !deltas.empty())
 					{
 						const int sea = (water(cx, cy) ? 1 << 1 : 0) | (water(cx, cy - 1) ? 1 << 3 : 0) | (water(cx - 1, cy - 1) ? 1 << 5 : 0) |
 							(water(cx - 1, cy) ? 1 << 7 : 0);
@@ -4543,6 +4633,221 @@ float4 PSWater(WaterOut i) : SV_Target
 				renderer.draw(*cloudGpu.gpu, world, visible, material);
 			}
 		}
+
+		// Round the globe (a map that wraps, seen from far out): the night sky behind it, and an ice cap
+		// from the map's south and north edges to the poles. The models, pictures and sizes are the
+		// original's (CIV4ArtDefines_Misc.xml, CIV4DetailManager.xml).
+		struct GlobePart { std::string of; scene::Model model; std::unique_ptr<GpuModel> gpu; };
+		GlobePart nightSky, caps[2];
+
+		// The part's file read, if it has changed; whether it is to be uploaded.
+		// uvSet: which of its sets of coordinates its picture is laid by.
+		bool globePart(GlobePart& part, const std::string& file, const std::string& key, uint32_t uvSet, std::optional<AssetLocation>& loc)
+		{
+			if (part.of == key)
+				return false;
+			part.of = key;
+			part.gpu = nullptr;
+			try
+			{
+				loc = file.empty() ? std::nullopt : assets.locate(file);
+				if (!loc)
+					return false;
+				nif::File model = nif::parseFile(assets.read(*loc));
+				for (const auto& block : model.blocks)
+					if (auto* t = dynamic_cast<nif::NiTexturingProperty*>(block.get()); t && t->maps[nif::kTexBase])
+						t->maps[nif::kTexBase]->uvSet = uvSet;
+				part.model = scene::buildModel(model);
+				return true;
+			}
+			catch (const std::exception&)
+			{
+				return false; // (none drawn)
+			}
+		}
+
+		// World units to a unit of the ice cap's model: GLOBE_CAP_RADIUS, the model's radius in its own
+		// middle plane, is the globe's where the map ends. (Put so, its outline follows the original's in
+		// three views within 7 pixels of a picture 960 wide; the best fit of all, within 6.)
+		float globeCapScale(const GlobeShape& g) const
+		{
+			return (g.radius - g.curve + g.curve * std::cos(worldH() / 2 / g.curve)) / std::max(map.capRadius, 1.0f);
+		}
+
+		void drawNightSky()
+		{
+			if (!renderer.globe())
+				return;
+			const GlobeShape g = renderer.globeShape();
+			std::optional<AssetLocation> loc;
+			if (globePart(nightSky, map.nightSkyModel, map.nightSkyModel, 0, loc))
+			{
+				for (auto& item : nightSky.model.items)
+				{
+					item.material.zTest = item.material.zWrite = false;
+					item.material.alphaBlend = item.material.alphaTest = false;
+					item.material.cull = scene::Cull::None;
+				}
+				nightSky.gpu = renderer.upload(nightSky.model, assets, *loc);
+			}
+			if (!nightSky.gpu)
+				return;
+			// A ball round the globe's middle that turns with it, as its file has it when the map's west
+			// edge is looked at. (Found by the stars beside the globe in seven views of the original, held
+			// against the model's picture on the ball: its radius about 360 plots on a map 52 high.)
+			const float lat0 = (g.y - g.equator) / g.curve, lon0 = g.x * g.across / g.radius;
+			const float cl = std::cos(lon0), sl = std::sin(lon0), ct = std::cos(lat0), st = std::sin(lat0);
+			const float rim0 = g.radius - g.curve + g.curve * ct, north0 = g.curve * st;
+			Affine at;
+			at.rotation.m[0] = { cl, 0, -sl };
+			at.rotation.m[1] = { -sl * st, ct, -cl * st };
+			at.rotation.m[2] = { sl * ct, st, cl * ct };
+			at.translation = { g.x, g.y - north0 * ct + rim0 * st, -north0 * st - rim0 * ct };
+			at.scale = map.nightSkyScale * 0.0173f * worldH();
+			std::vector<Affine> world = nightSky.model.worldTransforms(nightSky.model.bindLocals());
+			for (Affine& n : world)
+				n = at * n;
+			const std::vector<uint8_t> visible(world.size(), 1);
+			renderer.bendWithGlobe(false);
+			renderer.draw(*nightSky.gpu, world, visible, {});
+			renderer.bendWithGlobe(true);
+		}
+
+		// The cap is half a dome, its flat side away from who looks. Its points are put where the flat map
+		// would have them (so many plots past its edge, so high), and bend into the globe with it. Its
+		// picture lies by the model's second set of coordinates (seen in the original: the ice is
+		// bright to far past the map's edge; by the first set it turns black right there).
+		void drawIceCaps()
+		{
+			if (!renderer.globe() || map.capRadius <= 0)
+				return;
+			const GlobeShape g = renderer.globeShape();
+			const float stands = g.curve * std::sin(worldH() / 2 / g.curve), size = globeCapScale(g);
+			for (const int side : { -1, 1 })
+			{
+				GlobePart& cap = caps[side > 0];
+				std::optional<AssetLocation> loc;
+				if (globePart(cap, map.capModel, map.capModel + ' ' + std::to_string(map.width) + 'x' + std::to_string(map.height) + ' ' + std::to_string(g.radius), 1, loc))
+				{
+					const auto places = cap.model.worldTransforms(cap.model.bindLocals());
+					for (auto& item : cap.model.items)
+					{
+						const Affine place = item.node >= 0 ? places[size_t(item.node)] : Affine{};
+						for (auto& v : item.vertices)
+						{
+							const Vec3 p = place.point(v.position);
+							const float rim = std::hypot(p.x, p.y) * size - (g.radius - g.curve), north = stands + p.z * size;
+							const float lat = std::atan2(north, rim);
+							v.position = { std::atan2(p.x, -p.y) * g.radius / g.across, g.equator + side * lat * g.curve, std::hypot(rim, north) - g.curve + map.capBias * size };
+							// (our own: the two are nearly one surface where the cap goes on under the map; a little
+							// over the map's end, then down under it, so that it meets the ice there as in the original)
+							const float under = worldH() / 2 - std::abs(v.position.y - g.equator);
+							v.position.z += under < S() / 2 ? 0.25f * S() : -0.2f * under;
+							v.normal = { 0, 0, 1 }; // (lit as the flat map's ground, as the rest of the globe)
+						}
+						// (mirrored for the south: its faces' order turned round, or they would be lit from behind)
+						for (size_t i = 0; side < 0 && i + 2 < item.indices.size(); i += 3)
+							std::swap(item.indices[i], item.indices[i + 1]);
+						item.node = 0;
+						item.material.cull = scene::Cull::None;
+						item.material.blendUnsorted = true;
+						item.material.zTest = item.material.zWrite = true;
+					}
+					cap.model.nodes.resize(1);
+					cap.gpu = renderer.upload(cap.model, assets, *loc);
+				}
+				if (!cap.gpu)
+					continue;
+				const Affine world[] = { translation({ g.x, 0, 0 }) };
+				const uint8_t visible[] = { 1 };
+				renderer.draw(*cap.gpu, world, visible, {});
+			}
+		}
+
+		// The ground from far out. Past DF_GLOBE_TERRAIN's keys (6000 to 6400) the original draws no
+		// live ground but one picture of the whole map from straight above, lying flat: the land with
+		// its hills and peaks, trees, rivers, roads, improvements and the sea, still. The cities stay
+		// live over it. Measured on the original: its detail ends at 13.7 points a plot eastwards and
+		// about 20 northwards on a 150x100 map, finer on an 84x52 one, so the picture is 2048 x 2048
+		// whatever the map's size.
+		static constexpr uint32_t kFarSize = 2048, kFarLevels = 12;
+		OffscreenTarget farTarget;
+		uint64_t farKey = 0;
+		std::string farOf; // (the map's size the sheet was made for)
+		Symbol farSheet;
+		float farShown() const { return fader({ { map.farGroundFrom, 0.0f }, { std::max(map.globeDistance, map.farGroundFrom + 1), 1.0f } }, 0); }
+
+		// What the picture shows, as one number.
+		uint64_t farGroundKey() const
+		{
+			uint64_t k = 1469598103934665603ull;
+			const auto add = [&](uint64_t v) { k = (k ^ v) * 1099511628211ull; };
+			add(uint64_t(map.width)), add(uint64_t(map.height)), add(uint64_t(artGeneration)), add(artReloads);
+			for (const uint8_t v : shape)
+				add(v);
+			for (const int32_t v : featureKey)
+				add(uint64_t(uint32_t(v)));
+			for (const uint64_t v : decorKey)
+				add(v);
+			for (const PlotView& p : map.plots)
+				add(uint64_t(uint32_t(p.terrain)) << 16 ^ uint64_t(uint8_t(p.riverSouthFlow)) << 8 ^ uint64_t(uint8_t(p.riverEastFlow)));
+			return k | 1;
+		}
+
+		// The sheet it is drawn on: a quad a plot, for the globe to bend.
+		void drawFarGround(float shown)
+		{
+			if (shown <= 0 || !farTarget.color)
+				return;
+			const std::string size = std::to_string(map.width) + 'x' + std::to_string(map.height);
+			if (farOf != size)
+			{
+				farOf = size;
+				scene::Model model;
+				model.nodes.push_back({ "FarGround" });
+				scene::DrawItem sheet;
+				sheet.node = 0;
+				for (int y = 0; y <= map.height; ++y)
+					for (int x = 0; x <= map.width; ++x)
+					{
+						scene::Vertex vertex{ { float(x) * S(), float(y) * S(), 0 }, { 0, 0, 1 } };
+						vertex.uv = { float(x) / float(map.width), 1 - float(y) / float(map.height) };
+						sheet.vertices.push_back(vertex);
+						if (x < map.width && y < map.height)
+						{
+							const auto a = uint32_t(y * (map.width + 1) + x), b = a + uint32_t(map.width) + 1;
+							for (const uint32_t i : { a, a + 1, b + 1, a, b + 1, b })
+								sheet.indices.push_back(i);
+						}
+					}
+				sheet.material.baseClamp = scene::TexClamp::ClampClamp;
+				sheet.material.lightingMode = 0;
+				sheet.material.emissive = { 1, 1, 1 }; // (the light is in the picture)
+				sheet.material.blendUnsorted = true;
+				farSheet = {};
+				farSheet.material = sheet.material;
+				model.items.push_back(std::move(sheet));
+				farSheet.gpu = renderer.upload(model, assets, AssetLocation{});
+			}
+			if (!farSheet.gpu)
+				return;
+			renderer.setPicture(*farSheet.gpu, farTarget);
+			// (coming in over the live ground, whatever that stands up; alone, it is the ground)
+			std::vector<scene::Material> material{ farSheet.material };
+			const bool alone = shown >= 1;
+			material[0].alpha = shown;
+			material[0].alphaBlend = !alone;
+			material[0].zTest = material[0].zWrite = alone;
+			renderer.drawBlendedNow();
+			for (const float dx : map.wrapX ? std::vector<float>{ -worldW(), 0, worldW() } : std::vector<float>{ 0 })
+			{
+				const Affine world[] = { translation({ dx, 0, 0 }) };
+				const uint8_t visible[] = { 1 };
+				renderer.draw(*farSheet.gpu, world, visible, material);
+			}
+			renderer.drawBlendedNow();
+		}
+
 		scene::Model symbolModel(const std::string& texture) const
 		{
 			scene::Model m;
@@ -4707,6 +5012,41 @@ float4 PSWater(WaterOut i) : SV_Target
 							renderer.draw(*sym.gpu, world, visible, material);
 						}
 				}
+		}
+		// The light on the map's models, from its file: a directional light, shining along its node's x
+		// axis (Gamebryo's), and an ambient one.
+		void readSunLight()
+		{
+			const auto loc = map.sunLight.empty() ? std::nullopt : assets.locate(map.sunLight);
+			if (!loc)
+				return;
+			try
+			{
+				const nif::File file = nif::parseFile(assets.read(*loc));
+				const scene::Model nodes = scene::buildModel(file);
+				const auto world = nodes.worldTransforms(nodes.bindLocals());
+				ViewLight sun{ {}, {}, {} };
+				bool found = false;
+				for (size_t i = 0; i < nodes.nodes.size() && i < world.size(); ++i)
+					if (const auto* light = file.get<nif::NiLight>(nodes.nodes[i].block); light && light->switchState)
+					{
+						const auto by = [&](const nif::Color3& c) { return Vec3{ c.r, c.g, c.b } * light->dimmer; };
+						sun.ambient = sun.ambient + by(light->ambient);
+						if (file.typeOf(nodes.nodes[i].block) == "NiDirectionalLight" && !found)
+						{
+							const auto& r = world[i].rotation.m;
+							sun.direction = { r[0][0], r[1][0], r[2][0] };
+							sun.color = by(light->diffuse);
+							found = true;
+						}
+					}
+				if (found)
+					renderer.setSunLight(sun);
+			}
+			catch (const std::exception& e)
+			{
+				problem(std::format("{}: {}", map.sunLight, e.what()));
+			}
 		}
 
 		void drawFlags(const Frustum& frustum)
@@ -5569,7 +5909,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					span = std::max(span, p.stop > p.start ? std::min((p.stop - p.start) / p.frequency, 10.0f) : p.loop ? 3.0f : 0.0f);
 			b.until = time + std::max(span / b.rate, std::min(0.5f, span));
 			// (then gone at once, its particles too: in the original a burning wreck 10 s after it was
-			// set off, a city's fire 3.3 s, and the smokestack's smoke,
+			// set off, a city's fire 3.3 s, a great person's light 2.7 s, and the smokestack's smoke,
 			// whose emitter goes round in 13.3 s, at 16.3 to 16.9 s: its longest controller, the smoke
 			// texture's turning, is 16.667)
 			if (span > 0)
@@ -5612,8 +5952,8 @@ float4 PSWater(WaterOut i) : SV_Target
 				{
 					const size_t before = bursts.size();
 					addBurst(effectModel(art->nif), at * placement({}, 0, art->scale > 0 ? art->scale : 1), art->rate);
-					if (bursts.size() > before)
-						bursts.back().cut = k.cut;
+					if (bursts.size() > before && k.cut >= 0)
+						bursts.back().cut = bursts.back().cut < 0 ? k.cut : std::min(bursts.back().cut, k.cut);
 				}
 			}
 		}
@@ -5802,8 +6142,18 @@ float4 PSWater(WaterOut i) : SV_Target
 		// laid: -1 every instance, 1 only those laid on the terrain (Instance::laid), 0 the others.
 		bool hideRoutes = false, hideBonuses = false;
 		int afloatPass = 0; // drawInstances: 1 only the figures afloat, 2 all but those, 0 all
+		bool overSeam = false;
+		float seamShift = 0;
 		void drawInstances(const std::vector<Instance>& list, const Frustum& frustum, bool needsSight = false, int laid = -1)
 		{
+			// (the far picture holds the map once: what hangs over its seam comes in at the other side)
+			if (overSeam && seamShift == 0 && map.wrapX)
+				for (const float dx : { -worldW(), worldW() })
+				{
+					seamShift = dx;
+					drawInstances(list, frustum, needsSight, laid);
+					seamShift = 0;
+				}
 			std::vector<Affine> world;
 			std::vector<scene::Material> materials, shadowMaterials;
 			const float zoom = figureZoom();
@@ -5869,7 +6219,7 @@ float4 PSWater(WaterOut i) : SV_Target
 						yaw = std::atan2(d.y, d.x) + std::numbers::pi_v<float> / 2;
 				}
 				const Vec3 center = motion || battle.fighting || flying ? anchor : inst.center;
-				const float dx = wrapOffset(center.x);
+				const float dx = wrapOffset(center.x) + seamShift;
 				if (!frustum.sphere(center + Vec3{ dx, 0, 0 }, inst.radius * (inst.figure ? zoom : 1)))
 					continue;
 				// A unit's figure (and what it carries) in the units' own light, as the original's.
@@ -6108,6 +6458,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			m->buildAtlas();
 			m->buildDecals();
 			m->buildWaterArt();
+			m->readSunLight();
 			m->artGeneration = snapshot.artGeneration;
 		}
 		if (reshaped)
@@ -6141,6 +6492,40 @@ float4 PSWater(WaterOut i) : SV_Target
 				if (inst.plot < 0)
 					if (const auto p = plotAt(inst.center))
 						inst.plot = p->first + p->second * snapshot.width;
+	}
+
+	void MapView::reloadArt(const std::vector<std::string>& keys)
+	{
+		if (keys.empty())
+			return;
+		// (kept for the trees that stand in rivers; read again when next asked for)
+		bool rivers = false;
+		for (const std::string& key : keys)
+			m->waterAlpha.erase(key);
+		for (auto& [name, lm] : m->models)
+			if (lm && lm->water && std::ranges::find(keys, lm->water->texture) != keys.end())
+				if (const auto loc = m->assets.locate(lm->water->texture))
+					rivers = m->setWaterAlpha(*lm->water, *loc) || rivers;
+		if (!m->hasMap)
+		{
+			m->artGeneration = ~0ull; // (the next game's map reads it all)
+			return;
+		}
+		const auto any = [&](std::string_view under) { return std::ranges::any_of(keys, [&](const std::string& k) { return k.starts_with(under); }); };
+		++m->artReloads;
+		if (any("art/terrain/textures/"))
+			m->buildAtlas();
+		if (any("art/terrain/features/"))
+			m->buildDecals();
+		if (any("art/terrain/water/"))
+			m->buildWaterArt();
+		if (rivers)
+		{
+			m->featureKey.clear();
+			setMap(MapSnapshot(m->map));
+		}
+		else
+			m->updateMinimap();
 	}
 
 	bool MapView::empty() const { return !m->hasMap; }
@@ -6283,6 +6668,35 @@ float4 PSWater(WaterOut i) : SV_Target
 		m->fog = fog;
 	}
 
+	void MapView::renderFarGround()
+	{
+		if (!m->hasMap || m->farShown() <= 0)
+			return;
+		const uint64_t key = m->farGroundKey();
+		if (key == m->farKey && m->farTarget.color)
+			return;
+		m->farKey = key;
+		Camera above = minimapCamera(true);
+		above.aspect = m->worldW() / m->worldH(); // (the picture is square, the map is not)
+		// (at the picture's own size: drawn larger and reduced, the rivers and roads come out sharper
+		// than the original's)
+		OffscreenTarget drawn;
+		m->renderer.beginInset(drawn, Impl::kFarSize, Impl::kFarSize, above, { 0, 0, 0 });
+		const Options kept = options;
+		const bool fog = m->fog;
+		options = {};
+		options.borders = options.cities = options.units = options.banners = options.flags = options.healthBars = options.effects = false;
+		options.fog = m->fog = false; // (laid over the sheet when it is drawn)
+		options.frozen = true;
+		m->overSeam = true;
+		drawScene(true);
+		m->overSeam = false;
+		options = kept;
+		m->fog = fog;
+		m->renderer.endInset();
+		m->renderer.reduce(drawn, m->farTarget, Impl::kFarSize, Impl::kFarSize, Impl::kFarLevels);
+	}
+
 	Camera MapView::minimapCamera(bool whole) const
 	{
 		const auto [sx, sy] = whole ? std::pair{ 0, 0 } : m->shift();
@@ -6302,7 +6716,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		const auto [sx, sy] = whole ? std::pair{ 0, 0 } : m->shift();
 		uint64_t k = 1469598103934665603ull;
 		const auto add = [&](uint64_t v) { k = (k ^ v) * 1099511628211ull; };
-		add(uint64_t(m->map.width)), add(uint64_t(m->map.height)), add(uint64_t(uint32_t(sx))), add(uint64_t(uint32_t(sy)));
+		add(uint64_t(m->map.width)), add(uint64_t(m->map.height)), add(uint64_t(uint32_t(sx))), add(uint64_t(uint32_t(sy))), add(m->artReloads);
 		for (const PlotView& p : m->map.plots)
 			add(uint64_t(uint32_t(p.terrain)) << 32 ^ uint64_t(uint32_t(p.feature)) << 8 ^ uint64_t((p.water ? 1 : 0) | (p.hills ? 2 : 0) | (p.peak ? 4 : 0) |
 				(p.riverSouth ? 8 : 0) | (p.riverEast ? 16 : 0)));
@@ -6333,14 +6747,21 @@ float4 PSWater(WaterOut i) : SV_Target
 			++m->effectFrame;
 			m->effectsThisFrame.clear();
 		}
-		if (!hide.hideTerrain)
+		if (!inset)
+			m->drawNightSky();
+		// (far out: the ground's picture over the live ground, then in place of it; with something
+		// hidden by the Debug Menu the live ground, which can leave it out)
+		const bool parts = hide.hideTerrain || hide.hideWater || hide.hideFeatures || hide.hideImprovements || hide.hideRoutes || hide.hideBonuses;
+		const float farShown = inset || parts || !options.improvements || !options.features ? 0 : m->farShown();
+		const bool live = farShown < 1 || !m->farTarget.color;
+		if (!hide.hideTerrain && live)
 			m->drawTerrain(frustum, options);
 		m->renderer.setFog(options.fog ? m->plotTex.get() : nullptr, m->S(), uint32_t(m->map.width), uint32_t(m->map.height), m->map.wrapX,
 			m->map.wrapY);
 		// The culture borders over the ground and what is laid on it (the original: their line over
 		// a river's water along its bank), under what stands on it (the soft dirt under resources
 		// and improvements blends over the border as over the ground).
-		if (options.improvements && !hide.hideImprovements)
+		if (options.improvements && !hide.hideImprovements && live)
 		{
 			m->drawInstances(m->decor, frustum, false, 1);
 			m->renderer.drawGroundBlended();
@@ -6348,16 +6769,16 @@ float4 PSWater(WaterOut i) : SV_Target
 		const bool borders = inset || (m->skyShown() <= 0 && !hide.hideCulture); // (none in the world view)
 		if (borders)
 			m->drawBorders(frustum, options, 1);
-		if (options.improvements && !hide.hideImprovements)
+		if (options.improvements && !hide.hideImprovements && live)
 		{
 			m->patchesOnly = true;
 			m->drawInstances(m->decor, frustum, false, 0);
 			m->patchesOnly = false;
 			m->renderer.drawGroundBlended();
 		}
-		if (options.features && !hide.hideFeatures)
+		if (options.features && !hide.hideFeatures && live)
 			m->drawInstances(m->features, frustum);
-		if (options.improvements && !hide.hideImprovements)
+		if (options.improvements && !hide.hideImprovements && live)
 		{
 			m->laidDrawn = true;
 			m->drawInstances(m->decor, frustum, false, 0);
@@ -6389,10 +6810,11 @@ float4 PSWater(WaterOut i) : SV_Target
 			m->renderer.setUnitLight(false);
 			m->renderer.setMechLight(false);
 		}
-		if (!hide.hideWater)
+		if (!hide.hideWater && live)
 			m->drawWater(frustum, options);
 		if (borders)
 			m->drawBorders(frustum, options, 2);
+		m->drawFarGround(farShown);
 		if (options.cities && !hide.hideCities && (options.globeBuildings || !m->renderer.globe()))
 			m->drawInstances(m->cities, frustum);
 		if (inset)
@@ -6431,6 +6853,8 @@ float4 PSWater(WaterOut i) : SV_Target
 		else
 			m->drawYieldSymbols(frustum, options, false);
 		m->drawBursts(frustum);
+		if (!hide.hideTerrain)
+			m->drawIceCaps();
 		m->drawClouds();
 		// (the particles of what is no longer drawn: gone)
 		std::erase_if(m->effects, [&](const auto& e) { return e.second.drawn != m->effectFrame; });
@@ -6488,8 +6912,11 @@ float4 PSWater(WaterOut i) : SV_Target
 	{
 		// (no bars drawn, none to click: a city's screen hides them where they were)
 		m->cityBars.clear();
-		if (!m->hasMap || !options.banners || debug.hideBillboards || !options.cities || options.cityScreen || m->renderer.globe())
+		if (!m->hasMap || !options.banners || debug.hideBillboards || !options.cities || options.cityScreen)
 			return;
+		const Overlay::MapFont mapFont(overlay);
+		// (on the globe the cities' bars only, as the original: no units' flags)
+		const bool onGlobe = m->renderer.globe();
 		const float* vp = m->renderer.viewProjection();
 		const float distance = m->renderer.camera().distance / m->S();
 		const float scale = std::clamp(1.3f - distance / 60, 0.7f, 1.1f);
@@ -6506,7 +6933,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		const UnitView* bubble = nullptr;
 		std::pair<float, float> bubbleTip;
 		// (none while the camera is in close over a battle: Combat Zoom, as drawFlags)
-		if (options.flags && !debug.hideUnits && !debug.hideFlags && !options.battleZoom && options.units && m->skyShown() <= 0 && m->renderer.camera().distance > m->map.cameraMinDistance + 0.5f)
+		if (!onGlobe && options.flags && !debug.hideUnits && !debug.hideFlags && !options.battleZoom && options.units && m->skyShown() <= 0 && m->renderer.camera().distance > m->map.cameraMinDistance + 0.5f)
 			for (const UnitView& u : m->map.units)
 			{
 				const int plot = u.x + u.y * m->map.width;
@@ -6633,12 +7060,30 @@ float4 PSWater(WaterOut i) : SV_Target
 			p.x += m->wrapOffset(p.x);
 			p.z = m->ground(p.x, p.y);
 			p = p + towardsScreenBottom * (radius * civ);
+			// On the globe: where it bends the place to, none round its far side, and smaller towards
+			// its rim, by CIV4DetailManager's CITYBILLBOARD_ANGLE_SCALE (0 to 0.75 to 1; taken to be of
+			// how much the globe faces the eye there, which the original's smaller bars near the rim
+			// fit, pn50-globe).
+			float shrink = 1;
+			if (onGlobe)
+			{
+				const GlobeShape g = m->renderer.globeShape();
+				const Vec3 eye = m->renderer.camera().eye();
+				const GlobePoint flat{ p.x, p.y, p.z }, a = globeBend(g, flat), b = globeBend(g, { p.x, p.y, p.z + 10 });
+				Vec3 up{ b.x - a.x, b.y - a.y, b.z - a.z }, to{ eye.x - a.x, eye.y - a.y, eye.z - a.z };
+				const float facing = dot(up, to) / std::max(std::sqrt(dot(up, up) * dot(to, to)), 1e-6f);
+				if (facing <= 0)
+					continue;
+				shrink = facing < 0.2f ? facing / 0.2f * 0.75f : 0.75f + (facing - 0.2f) / 0.8f * 0.25f;
+				p = { a.x, a.y, a.z };
+			}
 			float ox = 0, oy = 0;
 			if (!toScreen(p, ox, oy))
 				continue;
 			// (a point of the bar's model on the screen)
-			const auto X = [&](float u) { return ox + u * k; };
-			const auto Y = [&](float v) { return oy - v * k; };
+			const float kc = k * shrink;
+			const auto X = [&](float u) { return ox + u * kc; };
+			const auto Y = [&](float v) { return oy - v * kc; };
 
 			// (a click on it is one on the city: the population's circle to the production symbol)
 			m->cityBars.push_back({ X(bar.population.x0), Y(bar.outline.y0), X(bar.symbol.x1), Y(bar.outline.y1), c.x, c.y });
@@ -6655,7 +7100,7 @@ float4 PSWater(WaterOut i) : SV_Target
 
 			// The banner: its background, the growth (upper half) and production (lower half)
 			// bars, then its outline.
-			overlay.rect(X(bar.background.x0), Y(bar.background.y0), X(bar.background.x1), Y(bar.background.y1), { 0, 0, 0 }, 0.5f, 16 * k); // (CityBar.nif's BaseBarBackground: its material's alpha)
+			overlay.rect(X(bar.background.x0), Y(bar.background.y0), X(bar.background.x1), Y(bar.background.y1), { 0, 0, 0 }, 0.5f, 16 * kc); // (CityBar.nif's BaseBarBackground: its material's alpha)
 			for (const auto& [stored, rate, color, top] :
 				{ std::tuple{ c.foodStored, c.foodRate, c.foodBar, 0.0f }, std::tuple{ c.productionStored, c.productionRate, c.productionBar, -16.0f } })
 			{
@@ -6672,7 +7117,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			overlay.art(c.capital ? "Art/Interface/CityBar/CityBar_Star.tga" : "Art/Interface/CityBar/CityBar_Circle.tga", X(bar.population.x0), Y(bar.population.y0),
 				X(bar.population.x1), Y(bar.population.y1),
 				c.sizeDot);
-			const float popSize = 26 * k;
+			const float popSize = 26 * kc;
 			overlay.text(std::to_wstring(c.population), X(bar.size.x), Y((bar.population.y0 + bar.population.y1) / 2) - popSize * 0.71f, popSize, c.sizeText, 1, false, Overlay::Align::Center,
 				false);
 
@@ -6688,11 +7133,11 @@ float4 PSWater(WaterOut i) : SV_Target
 			// The name in the upper half, what it builds in the lower, the icons above; without a shadow
 			// (seen in the original; the size as its words are wide at five zooms).
 			const std::wstring name = wide(c.name);
-			overlay.text(name, X(bar.name.x), Y(bar.name.y + 1.8f), 14.3f * k, { 1, 1, 1 }, 1, false, Overlay::Align::Center, false);
+			overlay.text(name, X(bar.name.x), Y(bar.name.y + 1.8f), 14.3f * kc, { 1, 1, 1 }, 1, false, Overlay::Align::Center, false);
 			if (!c.production.empty())
-				overlay.richText(wide(c.production), X(bar.production.x), Y(bar.production.y + 1.8f), 14.3f * k, false, { 1, 1, 1 }, 1, Overlay::Align::Center, false);
+				overlay.richText(wide(c.production), X(bar.production.x), Y(bar.production.y + 1.8f), 14.3f * kc, false, { 1, 1, 1 }, 1, Overlay::Align::Center, false);
 			if (!c.icons.empty())
-				overlay.richText(wide(c.icons), X(bar.icons.x), Y(bar.icons.y), 14.3f * k, false, { 1, 1, 1 }, 1, Overlay::Align::Center, false);
+				overlay.richText(wide(c.icons), X(bar.icons.x), Y(bar.icons.y), 14.3f * kc, false, { 1, 1, 1 }, 1, Overlay::Align::Center, false);
 		}
 	}
 
