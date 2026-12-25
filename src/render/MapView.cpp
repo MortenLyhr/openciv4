@@ -4311,8 +4311,8 @@ float4 PSWater(WaterOut i) : SV_Target
 		// tile a piece). Here a river is a ribbon a plot wide that follows its sides from its source
 		// to its mouth, round every corner in a curve (the three sides at a corner meet at 120
 		// degrees), textured with the same art: the source piece's tile at its start (River00: the
-		// dry branches), the straight pieces' tiles along it (River01, a tile a plot's length), the
-		// straight delta's at its mouth (River05a: the fan over the water ahead). Where one river
+		// dry branches), the straight pieces' tiles along it (River01, a tile a plot's length), to
+		// the shore at the river's width (no delta piece: see buildHexRivers). Where one river
 		// flows into another its ribbon bends into the other's and fades out. Laid on the ground as
 		// the pieces are (their material).
 		static constexpr int kRiverBins = 24;
