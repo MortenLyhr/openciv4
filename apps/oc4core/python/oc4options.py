@@ -1434,6 +1434,10 @@ class CyGTabCtrl(object):
 			w = _screen()._s.get('OptW%d' % n.id)
 			if w is not None:
 				n.text = w.text
+			if name == 'ProfileNameEditBox':
+				# (the script turns a new profile's name into Latin-1 itself)
+				import oc4letters
+				return oc4letters.safe(n.text)
 		return n.text
 
 	def changeDropdownContents(self, name, items):
