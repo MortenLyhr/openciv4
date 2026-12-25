@@ -713,6 +713,7 @@ namespace oc4::host
 			const auto at = utility.assets().locate(file);
 			return media::available() && at && !at->file.empty();
 		});
+		host.def("cheat_level", [&utility] { return utility.getChtLvl(); });
 		// the scripts' messages (CyInterface.addMessage; addImmediateMessage: the active player's,
 		// only shown)
 		host.def("ui_add_combat_message", [&ui](int player, py::object text) {
