@@ -29,3 +29,5 @@ code { padding: 2px 6px; border-radius: 4px; background: #0d1424; overflow-wrap:
 #games h3 { margin: 10px 0 0; font-size: 1.05em; }
 table { width: 100%; border-collapse: collapse; } th, td { padding: 8px 10px 8px 0; border-bottom: 1px solid #2a3654; text-align: left; vertical-align: top; } th { color: #a9b2cb; font-weight: normal; }
 .wide { overflow-x: auto; }
+nav { align-items: center; }
+a.picture { display: inline-flex; border-radius: 4px; } a.picture:hover, a.picture:focus-visible { outline: 2px solid #c9a545; outline-offset: 2px; }

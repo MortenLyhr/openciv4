@@ -117,7 +117,7 @@ type handler = func(w http.ResponseWriter, r *http.Request, u *account)
 func (s *server) handler() http.Handler {
 	mux := http.NewServeMux()
 	lobby, _ := fs.Sub(page, "page")
-	for _, name := range []string{"/{$}", "/lobby.js", "/lobby.css", "/admin.html", "/admin.js"} {
+	for _, name := range []string{"/{$}", "/lobby.js", "/lobby.css", "/steam.png", "/admin.html", "/admin.js"} {
 		mux.Handle("GET "+name, http.FileServerFS(lobby))
 	}
 	mux.Handle("GET /", http.FileServer(noLists{http.Dir(s.web)}))

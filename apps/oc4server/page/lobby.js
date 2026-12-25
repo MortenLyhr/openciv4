@@ -162,7 +162,14 @@ const door = (service, text, name, add) => link(text, `signin/${service}?` + new
 function people(about) {
 	me = about.me ?? null;
 	const services = about.discord ? ['steam', 'discord'] : ['steam'], names = { steam: 'Steam', discord: 'Discord' };
-	const doors = () => services.map(s => door(s, `Sign in through ${names[s]}`, ''));
+	const doors = () => services.map(s => {
+		const way = door(s, `Sign in through ${names[s]}`, '');
+		if (s === 'steam') { // (Steam's own picture, as it asks of sites)
+			way.className = 'picture';
+			way.replaceChildren(Object.assign(new Image(180, 35), { src: 'steam.png', alt: way.textContent }));
+		}
+		return way;
+	});
 	$('who').replaceChildren(...me ? [element('span', `Signed in as ${me.name || 'a new player'}`), ...services.filter(s => !me[s]).map(s => door(s, `Add ${names[s]}`, 'small', true)),
 		...(me.admin ? [link('Administration', 'admin.html', 'small')] : []), button('Sign out', async () => { await ask('api/signout', {}); location.reload(); }, 'small')] : []);
 	$('setup').hidden = !about.setup || !!me?.admin;
