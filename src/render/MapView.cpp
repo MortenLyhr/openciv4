@@ -3759,7 +3759,24 @@ float4 PSWater(WaterOut i) : SV_Target
 			float lift = 0.5f;
 			for (const PlotPiece& piece : pieces)
 			{
-				const Vec3 at{ center.x + piece.x * S(), center.y + piece.y * S(), 0 };
+				// (hexagons: the layouts are for a square plot, whose corners lie outside the hexagon.
+				// A piece that stands there, a house, is moved in to the hexagon's side; one laid
+				// on the ground, a field, is left out if it reaches over a side: below.)
+				// (how far a point, in plots from the plot's middle, is towards the nearest side: 0.5 on it)
+				const auto towardsSide = [](float qx, float qy) {
+					float out = 0;
+					for (int k = 0; k < 6; ++k)
+					{
+						const float bearing = float(30 + 60 * k) * std::numbers::pi_v<float> / 180;
+						out = std::max(out, qx * std::sin(bearing) + qy * std::cos(bearing));
+					}
+					return out;
+				};
+				float px = piece.x, py = piece.y;
+				if (hex() && (piece.node.empty() || piece.standing))
+					if (const float out = towardsSide(px, py); out > 0.46f)
+						px *= 0.46f / out, py *= 0.46f / out;
+				const Vec3 at{ center.x + px * S(), center.y + py * S(), 0 };
 				if (piece.cut > 0 && !(piece.standing && !piece.node.empty()))
 					layoutCuts.push_back({ at, piece.cut * S() });
 				if (piece.node.empty())
@@ -3834,6 +3851,20 @@ float4 PSWater(WaterOut i) : SV_Target
 				Instance inst;
 				inst.model = lm;
 				inst.place = placement({ at.x, at.y, lift }, piece.yaw, art.scale) * translation({ -origin.x, -origin.y, 0 });
+				if (hex() && !part->bounds.empty())
+				{
+					// (hexagons: a field whose corner would lie more than kOver of a plot beyond a side)
+					constexpr float kOver = 0.06f;
+					float out = 0;
+					for (const float bx : { part->bounds.min.x, part->bounds.max.x })
+						for (const float by : { part->bounds.min.y, part->bounds.max.y })
+						{
+							const Vec3 w = inst.place.point({ bx, by, 0 });
+							out = std::max(out, towardsSide((w.x - center.x) / S(), (w.y - center.y) / S()));
+						}
+					if (out > 0.5f + kOver)
+						continue;
+				}
 				inst.world.resize(lm->bindWorld.size());
 				for (size_t i = 0; i < inst.world.size(); ++i)
 					inst.world[i] = inst.place * lm->bindWorld[i];
@@ -4692,7 +4723,7 @@ float4 PSWater(WaterOut i) : SV_Target
 								if (riverOnSide(x, y, side))
 								{
 									const auto [nx, ny] = grid().across(x, y, side);
-									const Vec3 to = centre(nx, ny) - center;
+									const Vec3 to = between(x, y, nx, ny);
 									at = center + to * 0.4f;
 									yaw = std::atan2(to.y, to.x);
 								}
@@ -5347,7 +5378,16 @@ float4 PSWater(WaterOut i) : SV_Target
 				const int count = grid().neighbours(c.x, c.y, around);
 				for (int k = 0; k < count; ++k)
 					if (const PlotView* q = map.plot(around[size_t(k)].first, around[size_t(k)].second); q && q->water)
-						toWater += normalize(centre(around[size_t(k)].first, around[size_t(k)].second) - centre(c.x, c.y));
+						toWater += normalize(between(c.x, c.y, around[size_t(k)].first, around[size_t(k)].second));
+				// (towards the middle of one side: the water neighbour nearest that way)
+				Vec3 side{};
+				float best = -2;
+				for (int k = 0; k < count && length(toWater) >= 1e-3f; ++k)
+					if (const PlotView* q = map.plot(around[size_t(k)].first, around[size_t(k)].second); q && q->water)
+						if (const Vec3 to = normalize(between(c.x, c.y, around[size_t(k)].first, around[size_t(k)].second)); dot(to, normalize(toWater)) > best)
+							best = dot(to, normalize(toWater)), side = to;
+				if (best > -2)
+					toWater = side;
 			}
 			if (length(toWater) < 1e-3f)
 				return;
@@ -6650,6 +6690,18 @@ float4 PSWater(WaterOut i) : SV_Target
 			if (needsSight)
 				return !map.plots[size_t(inst.plot)].visible;
 			const int W = map.width, H = map.height, x = inst.plot % W, y = inst.plot / W;
+			if (hex())
+			{
+				// (hexagons: the plot and its six neighbours)
+				if (map.plots[size_t(inst.plot)].revealed)
+					return false;
+				std::array<std::pair<int, int>, 8> around;
+				const int count = grid().neighbours(x, y, around);
+				for (int k = 0; k < count; ++k)
+					if (const PlotView* q = map.plot(around[size_t(k)].first, around[size_t(k)].second); q && q->revealed)
+						return false;
+				return true;
+			}
 			for (int dy = -1; dy <= 1; ++dy)
 				for (int dx = -1; dx <= 1; ++dx)
 				{
