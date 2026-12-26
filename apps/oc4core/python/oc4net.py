@@ -123,6 +123,8 @@ def _content():
 		if me in seats[6:]:
 			return title, lines + [_own(u'You have answered.', u'Tu as r\xe9pondu.')], []
 		return title, lines, [('moveyes', _own(u'Yes', u'Oui')), ('moveno', _own(u'No', u'Non'))]
+	if kind == 'waitref':
+		return _own(u'One moment', u'Un instant'), [_own(u'The referee is gone. The game waits until it is back.', u"L'arbitre est parti. La partie attend son retour.")], [('quit', stop)]
 	if kind == 'newhost': # the host is gone, a server's lobby asks who goes on: (seconds left, this player's word or -1, then seat and votes of each)
 		seconds, mine = seats[:2]
 		me = _cpe.CyGlobalContext().getGame().getActivePlayer()

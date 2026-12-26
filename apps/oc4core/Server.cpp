@@ -145,7 +145,7 @@ except Exception, e:
 		return say + "]}";
 	}
 
-	bool serve(GameSession& session, Utility& utility, const ServerSettings& settings)
+	int serve(GameSession& session, Utility& utility, const ServerSettings& settings)
 	{
 		using Time = LostPlayers::Time;
 		using Clock = Time::clock;
@@ -164,6 +164,9 @@ except Exception, e:
 		net.setPatience(settings.patience);
 		net.setOptions(settings.options);
 		net.setServer();
+		Door* const lobby = Net::relayed() ? Door::get() : nullptr;
+		if (lobby)
+			net.open(1, false);
 		net.listen(uint16_t(settings.port), settings.onlyHere);
 		net.welcome(seats, { -1 }, {});
 		std::filesystem::path players = settings.save; // (beside the save, which has the original's layout and no place for it)
@@ -233,9 +236,28 @@ except Exception, e:
 		});
 		std::printf("server: ready on port %d, %zu seats\n", settings.port, seats.size());
 		std::fflush(stdout);
+		const auto keepNow = [&] {
+			if (!lobby)
+				return keep(settings.save, session.broken() ? session.brokenState() : session.stateBytes());
+			if (session.broken())
+				return;
+			const auto save = session.saveBytes();
+			lobby->giveSave(savedTurn, save.data(), save.size());
+		};
+		if (lobby)
+		{
+			lobby->stand("hosting " + std::to_string(lobby->role().hosting));
+			keepNow();
+		}
+		bool gone = false; // (another hosts)
 
 		while (g_end == End::No && !session.broken())
 		{
+			if (lobby && !lobby->role().mine())
+			{
+				gone = true;
+				break;
+			}
 			const Time now = Clock::now();
 			const auto came = net.pollReturning();
 			for (const int seat : net.takeLostSeats())
@@ -334,7 +356,7 @@ except Exception, e:
 			if (game.getGameTurn() != savedTurn && !session.broken())
 			{
 				savedTurn = game.getGameTurn();
-				keep(settings.save, session.stateBytes());
+				keepNow();
 			}
 
 			const std::string say = gameStatus(seats, pausedBy >= 0, [&](int p) { return retired.contains(p) ? "ai" : lost.has(p) ? "free" : "here"; });
@@ -342,6 +364,8 @@ except Exception, e:
 			{
 				told = say;
 				toldAt = now;
+				if (lobby)
+					lobby->tell("status " + say);
 				std::printf("server-status %s\n", say.c_str());
 				std::fflush(stdout);
 			}
@@ -350,7 +374,8 @@ except Exception, e:
 				std::this_thread::sleep_for(std::chrono::milliseconds(3));
 		}
 		const bool broken = session.broken();
-		keep(settings.save, broken ? session.brokenState() : session.stateBytes());
+		if (!lobby)
+			keepNow();
 		if (g_end == End::ForGood)
 		{
 			net.notify(Net::Notice::HostQuit);
@@ -359,6 +384,6 @@ except Exception, e:
 		net.stop();
 		std::printf("server: ended at turn %d%s\n", game.getGameTurn(), broken ? ", the game broke off" : "");
 		std::fflush(stdout);
-		return !broken;
+		return gone ? 3 : broken;
 	}
 }

@@ -213,6 +213,7 @@ namespace
 		std::vector<int> vacant; // a server's: the seats nobody has
 		std::string relay; // a server's lobby (Door::relay): it says whether this player hosts the game, and links the players
 		std::map<int, std::string> names; // ... the players' names, by their seat
+		std::string referee; // a server's lobby and the key there (Server.h)
 		bool serve = false; // a server's game: hostPort for `humans` players and none here (Server.h)
 		fs::path serveSave;  // ... kept in this file, turn by turn
 		bool freePort = false; // hosting: the next free port when this one is taken (another game hosted here)
@@ -546,6 +547,12 @@ namespace
 			}
 			else if (a == L"--relay") // (a server's lobby, ws://...)
 				o.relay = next().string();
+			else if (a == L"--referee") // (a server's lobby, ws://..., the key in OC4_REFEREE_KEY: hosts a game there without a seat)
+			{
+				const char* key = std::getenv("OC4_REFEREE_KEY");
+				o.serve = true;
+				o.referee = next().string() + ' ' + (key ? key : "");
+			}
 			else if (a == L"--free-port")
 				o.freePort = true;
 			else if (a == L"--no-heal")
@@ -1705,6 +1712,12 @@ namespace
 			retired.insert(now.begin(), now.end());
 			net.notify(host::Net::Notice::Retired, now);
 		};
+		const auto giveSave = [&] {
+			const auto from = Clock::now();
+			const auto save = session.saveBytes();
+			lobby->giveSave(savedTurn, save.data(), save.size());
+			std::printf("  save for the server: turn %d, %zu bytes, %.0f ms\n", savedTurn, save.size(), std::chrono::duration<double, std::milli>(Clock::now() - from).count());
+		};
 		if (lobby && host::Net::get().isHost())
 		{
 			vacate(opt.vacant);
@@ -1712,8 +1725,7 @@ namespace
 				if (p != int(game.getActivePlayer()) && !retired.contains(p) && CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(p)).isAlive())
 					lost.lost(p, host::LostPlayers::Time::clock::now());
 			lobby->stand("hosting " + std::to_string(lobby->role().hosting)); // (first: only a host's save is taken)
-			const auto state = session.saveBytes();
-			lobby->giveSave(savedTurn, state.data(), state.size());
+			giveSave();
 		}
 		while (!leave && window.pump() && (opt.viewSeconds <= 0 || std::chrono::duration<double>(Clock::now() - start).count() < opt.viewSeconds))
 		{
@@ -1830,6 +1842,11 @@ namespace
 							awayShown = true;
 							screens.showNetDialog("newhost", shown);
 						}
+						else if (*order == "waits" && !net.isHost())
+						{
+							awayShown = true;
+							screens.showNetDialog("waitref");
+						}
 						else if (*order == "end")
 						{
 							hostLost = true;
@@ -1841,8 +1858,7 @@ namespace
 						if (game.getGameTurn() != savedTurn)
 						{
 							savedTurn = game.getGameTurn();
-							const auto state = session.saveBytes();
-							lobby->giveSave(savedTurn, state.data(), state.size());
+							giveSave();
 						}
 						std::vector<int> seats;
 						for (int p = 0; p < opt.humans; ++p)
@@ -4077,6 +4093,16 @@ namespace
 		played.names = o.names;
 	}
 
+	void beginFrom(Options& played, const host::Door::Begin& begin)
+	{
+		setGame(played, begin.made);
+		if (!begin.save.empty())
+		{
+			played.load = multiplayerFile(L"from-server");
+			std::ofstream(played.load, std::ios::binary).write(begin.save.data(), std::streamsize(begin.save.size()));
+		}
+	}
+
 	// A server's game (Options::relay): waits until the lobby has said who hosts it. This player does (`hosts`): `played` is then
 	// what the game is begun from, its settings or the save the server has. Another does: joined, as soon as their game is there,
 	// or until they are gone and this player is to host after all. False: the player cancelled.
@@ -4102,13 +4128,7 @@ namespace
 			}
 			if (door.role().mine())
 			{
-				host::Door::Begin begin = door.takeBegin().value_or(host::Door::Begin{});
-				setGame(played, begin.made);
-				if (!begin.save.empty())
-				{
-					played.load = multiplayerFile(L"from-server");
-					std::ofstream(played.load, std::ios::binary).write(begin.save.data(), std::streamsize(begin.save.size()));
-				}
+				beginFrom(played, door.takeBegin().value_or(host::Door::Begin{}));
 				hosts = true;
 				return true;
 			}
@@ -4720,6 +4740,17 @@ int wmain(int argc, wchar_t** argv)
 					}
 					haveJoined = !relayHost;
 				}
+				if (!played.referee.empty())
+				{
+					host::Door& door = host::Door::relay(played.referee);
+					while (!door.awaitRole(std::chrono::seconds(1)) || !door.role().mine())
+					{
+						if (const std::string no = door.refused(); !no.empty())
+							throw std::runtime_error("referee: " + no);
+						std::this_thread::sleep_for(std::chrono::milliseconds(100));
+					}
+					beginFrom(played, door.takeBegin().value_or(host::Door::Begin{}));
+				}
 				// Joining a multiplayer game: the host's save, loaded as any other.
 				if (!played.join.empty())
 				{
@@ -4793,7 +4824,9 @@ int wmain(int argc, wchar_t** argv)
 					host::ServerSettings server{ .port = played.hostPort, .humans = played.humans, .patience = played.patience, .vacant = played.vacant, .save = played.serveSave };
 					if (gameCore.parent_path() == modDir.value_or("") / "Assets")
 						server.options = sharedOptions(python);
-					return host::serve(session, utility, server) ? 0 : 1;
+					for (const auto& [seat, name] : played.names)
+						GC.getInitCore().setLeaderName(static_cast<PlayerTypes>(seat), CvWString(wideOf(name).c_str()));
+					return host::serve(session, utility, server);
 				}
 				if (relayHost)
 				{

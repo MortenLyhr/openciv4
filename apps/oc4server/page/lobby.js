@@ -97,6 +97,11 @@ function card(game) {
 		if (!game.started && free && free < game.seats.length)
 			nav.append(button('Start now, the computer plays the free seats', async () => { await ask(`api/games/${game.id}/start`, {}); await show(); }));
 		nav.append(button('Copy link', () => navigator.clipboard.writeText(new URL(`?game=${game.id}`, location.origin).href), 'small'),
+			button('Referee…', async () => {
+				if (!confirm('A referee hosts the game without playing. It is a program on somebody\'s computer. This makes its link; a link made before ends.')) return;
+				const link = await ask(`api/games/${game.id}/referee`, {});
+				prompt('Start it with this (once the game has started):', `node referee.mjs '${link}' --civ4 '…'${s.Mod && ' --mods \'…\''}`);
+			}, 'small'),
 			button('Delete', async () => { if (confirm(`Delete “${s.Name}” for everyone, with its save?`)) { await ask(`api/games/${game.id}/end`, {}); await show(); } }, 'small'));
 	}
 	if (nav.children.length)
@@ -173,7 +178,7 @@ form.elements.Mod.onchange = fill;
 make.ontoggle = () => { if (make.open && !lists) fill(); };
 
 form.onsubmit = trying(async () => {
-	const f = form.elements, in_ = { Hidden: f.Hidden.checked, Lists: lists };
+	const f = form.elements, in_ = { Hidden: f.Hidden.checked, Referee: f.Referee.checked, Through: f.Through.checked, Lists: lists };
 	for (const name of ['Name', 'Password', 'Mod', 'Map', 'Size', 'Speed', 'Difficulty'])
 		in_[name] = f[name].value;
 	for (const name of ['Seats', 'Civs', 'Timer', 'Wait'])

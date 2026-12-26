@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/binary"
 	"fmt"
@@ -23,6 +24,7 @@ import (
 // through here. The server says who that is, keeps the save of each turn, and never plays itself. Every player has one link, made
 // of pieces as in apps/oc4core/Door.h: [kind][channel, 4 bytes][length, 4 bytes][data]; channel 0 is the server's own.
 type room struct {
+	stun string // (who tells a page its address as others see it)
 	game *game
 	made func() (string, []byte) // what a host begins from: the settings, and the save (none: a new game)
 	keep func(turn int, save []byte) error
@@ -48,15 +50,19 @@ const (
 	silent   = 25 * time.Second // (a page that does not answer the beat, though its link is there, is not there itself)
 )
 
+// The referee: a program of somebody's (referee.mjs) that hosts the game and has no seat in it.
+const refereeSeat = 99
+
 type guest struct {
-	seat   int
-	name   string
-	stands string // "": not said yet; none, playing, hosting
-	heard  time.Time
-	ping   time.Duration
-	wants  bool // (to be linked to the host's game once it is up)
-	out    *outbox
-	end    context.CancelFunc
+	seat     int
+	name     string
+	stands   string // "": not said yet; none, playing, hosting
+	heard    time.Time
+	indirect bool // (a direct link to the host was tried and did not work, or broke)
+	ping     time.Duration
+	wants    bool // (to be linked to the host's game once it is up)
+	out      *outbox
+	end      context.CancelFunc
 
 	channels map[uint32]*pair // (of the present link to the host: a player has one, the host one for each player)
 	next     uint32
@@ -69,6 +75,7 @@ type pair struct {
 	host, player     *guest
 	atHost, atPlayer uint32
 	said             cutter
+	signals          int
 }
 
 func newRoom(g *game) *room {
@@ -134,6 +141,10 @@ func (r *room) look(now time.Time) {
 	if r.ended || len(r.here) == 0 {
 		return
 	}
+	referee := r.here[refereeSeat]
+	if referee != nil && (referee.stands != "none" || r.tried[refereeSeat]) {
+		referee = nil
+	}
 	if host := r.here[r.host]; host != nil {
 		if r.up || now.Sub(r.since) < hostLoad {
 			return
@@ -157,7 +168,21 @@ func (r *room) look(now time.Time) {
 	if len(playing) == 0 {
 		playing = may("playing", true)
 	}
+	if r.game.Settings.Referee && r.here[refereeSeat] == nil { // (nobody else may)
+		if r.host != -1 {
+			r.host = -1
+			for _, g := range playing {
+				g.order("waits")
+			}
+		}
+		return
+	}
 	switch {
+	case referee != nil && (len(playing) == 0 || r.game.Settings.Referee):
+		r.choose(referee, now)
+	case referee != nil: // (a player has the game as it is; the referee has it from them as the next turn begins)
+		r.votes = nil
+		r.choose(slices.MinFunc(playing, func(a, b *guest) int { return cmp.Compare(a.ping, b.ping) }), now)
 	case len(playing) > 1:
 		r.vote(now, playing)
 	case len(playing) == 1:
@@ -267,6 +292,10 @@ func (r *room) open() {
 			host.channels[p.atHost], g.channels[p.atPlayer] = p, p
 			host.out.put(kindOpened, p.atHost, []byte(fmt.Sprintf("%d %s", g.seat, g.name)))
 			g.out.put(kindOpened, p.atPlayer, nil)
+			if !r.game.Settings.Through && !g.indirect && g.seat != refereeSeat && host.seat != refereeSeat { // (a referee is no browser)
+				host.order(fmt.Sprintf("direct %d 0 %s", p.atHost, r.stun))
+				g.order(fmt.Sprintf("direct %d 1 %s", p.atPlayer, r.stun))
+			}
 		}
 	}
 }
@@ -297,6 +326,14 @@ func (r *room) hear(g *guest, kind byte, channel uint32, data []byte) bool {
 			return false
 		} else {
 			p.host.out.put(kindData, p.atHost, data)
+		}
+	case kindSwitch:
+		if p := g.channels[channel]; p != nil && len(data) == 0 {
+			if p.host == g {
+				p.player.out.put(kindSwitch, p.atPlayer, nil)
+			} else {
+				p.host.out.put(kindSwitch, p.atHost, nil)
+			}
 		}
 	case kindClosed:
 		if p := g.channels[channel]; p != nil {
@@ -359,6 +396,26 @@ func (r *room) told(g *guest, line string, hosts bool) bool {
 			r.game.said(rest)
 		}
 	case "beat":
+	case "signal": // (for the other page: how it can be reached)
+		number, words, _ := strings.Cut(rest, " ")
+		n, err := strconv.ParseUint(number, 10, 32)
+		if err != nil || len(words) > 16<<10 {
+			return false
+		}
+		if p := g.channels[uint32(n)]; p != nil {
+			if p.signals++; p.signals > 200 {
+				return false
+			}
+			if p.host == g {
+				p.player.order(fmt.Sprintf("signal %d %s", p.atPlayer, words))
+			} else {
+				p.host.order(fmt.Sprintf("signal %d %s", p.atHost, words))
+			}
+		}
+	case "indirect": // (no direct way between these two)
+		if n, err := strconv.ParseUint(rest, 10, 32); err == nil && g.channels[uint32(n)] != nil {
+			g.channels[uint32(n)].player.indirect = true
+		}
 	case "leave":
 		r.gone(g)
 		g.end()
@@ -435,6 +492,8 @@ func (r *room) saved(g *guest, data []byte, hosts bool) bool {
 		if hosts {
 			if err := r.keep(g.turn, save); err != nil {
 				log.Printf("game %s: the save could not be kept: %v", r.game.ID, err)
+			} else if o := r.here[refereeSeat]; o != nil && o.stands == "none" && !r.tried[refereeSeat] {
+				r.choose(o, time.Now())
 			}
 		}
 	}
@@ -474,6 +533,9 @@ func (r *room) close(forGood bool) {
 func (r *room) count() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.here[refereeSeat] != nil { // (alone it only waits)
+		return len(r.here) - 1
+	}
 	return len(r.here)
 }
 
@@ -630,23 +692,66 @@ func (s *server) play(w http.ResponseWriter, r *http.Request, u *account) {
 		fail(w, http.StatusForbidden, "Take a seat in the lobby first.")
 		return
 	}
+	s.sit(w, r, g, &guest{seat: number, name: who.Name}, func() bool {
+		now, _ := s.games.place(g, u.ID)
+		return now == number && !s.accounts.blocked(u.ID)
+	})
+}
+
+func (s *server) sit(w http.ResponseWriter, r *http.Request, g *game, who *guest, still func() bool) {
 	room, err := s.games.open(g)
 	if err != nil {
 		fail(w, http.StatusServiceUnavailable, err.Error())
 		return
 	}
-	socket, err := websocket.Accept(w, r, nil) // (from this server's own pages only)
+	socket, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{refereeWord}}) // (from this server's own pages only)
 	if err != nil {
 		return
 	}
 	defer socket.CloseNow()
 	socket.SetReadLimit(1 << 20)
 	ctx, cancel := context.WithCancel(context.Background())
-	if now, _ := s.games.place(g, u.ID); now != number || s.accounts.blocked(u.ID) { // (changed meanwhile)
+	if !still() { // (changed meanwhile)
 		cancel()
 		return
 	}
-	room.serve(ctx, cancel, socket, &guest{seat: number, name: who.Name})
+	room.serve(ctx, cancel, socket, who)
+}
+
+// The game's referee comes with the key its maker was given, in the place of the link's protocol: not in the address, which gets written down.
+const refereeWord = "oc4-referee"
+
+func (s *server) referee(w http.ResponseWriter, r *http.Request) {
+	key, is := strings.CutPrefix(strings.ReplaceAll(r.Header.Get("Sec-WebSocket-Protocol"), " ", ""), refereeWord+",")
+	g := s.games.get(r.PathValue("id"))
+	if !is || g == nil || !s.games.referees(g, key) {
+		fail(w, http.StatusForbidden, "This is not the key of the game's referee.")
+		return
+	}
+	s.sit(w, r, g, &guest{seat: refereeSeat, name: "Referee"}, func() bool { return s.games.referees(g, key) })
+}
+
+func (a *games) referees(g *game, key string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return g.Started && g.Referee != "" && same(hashOf(key), g.Referee)
+}
+
+// A new key for the referee; one who came with the key before is out.
+func (a *games) newReferee(g *game) string {
+	key := random() + random()
+	a.mu.Lock()
+	g.Referee = hashOf(key)
+	a.keep(g)
+	a.mu.Unlock()
+	if r := g.playing(); r != nil {
+		r.mu.Lock()
+		if o := r.here[refereeSeat]; o != nil {
+			o.end()
+		}
+		r.mu.Unlock()
+	}
+	return key
 }
 
 // What the game's host begins it from: its settings as the program's options, a line each, and its save if it has one.

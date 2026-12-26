@@ -37,7 +37,7 @@ type table struct {
 }
 
 func sitDown(t *testing.T, seats int) *table {
-	r := newRoom(&game{ID: "A", Seats: make([]seat, seats)})
+	r := newRoom(&game{ID: "A", Seats: make([]seat, seats), Settings: settings{Through: true}})
 	x := &table{T: t, room: r, ended: map[*guest]bool{}}
 	r.made = func() (string, []byte) { return "--map\nTerra", x.save }
 	r.keep = func(turn int, b []byte) error { x.save, x.turn = b, turn; return nil }
@@ -364,6 +364,76 @@ func TestTurnsKept(t *testing.T) {
 	a.keepSave(g, 100, []byte("anew"))
 	if all := a.turnSaves(g); all[len(all)-1] != 100 || now() != "anew" {
 		t.Fatal(all, now())
+	}
+}
+
+func TestDirect(t *testing.T) {
+	x := sitDown(t, 2)
+	x.stun, x.game.Settings.Through = "stun:x", false
+	a, b := x.comes(0, "none"), x.comes(1, "none")
+	x.says(a, "stand hosting 1")
+	x.says(b, "reach")
+	a.out.heard()
+	x.hears(b, "role 1 0 1", "3 1 ", "direct 1 1 stun:x")
+	x.says(b, `signal 1 {"d":1}`)
+	x.hears(a, `signal 1 {"d":1}`)
+	x.hear(a, kindSwitch, 1, nil)
+	x.hears(b, "8 1 ")
+	x.says(a, "indirect 1")
+	x.hear(a, kindClosed, 1, nil)
+	x.says(b, "reach")
+	x.hears(b, "5 1 ", "3 2 ")
+	if x.hear(b, kindOrder, 0, []byte("signal 2 "+strings.Repeat("a", 17<<10))) {
+		t.Fatal("too much")
+	}
+}
+
+func TestReferee(t *testing.T) {
+	x, a, b, c := playing(t)
+	r := x.comes(refereeSeat, "none")
+	if x.host != 0 {
+		t.Fatal("not before a turn ends")
+	}
+	x.says(a, "save 3 5")
+	x.hear(a, kindData, 0, []byte("abcde"))
+	x.hears(r, "role 99 0 1", "begin 5\n--map\nTerra", "4 0 abcde", "role 99 99 2")
+	x.says(r, "stand hosting 2")
+	for _, g := range []*guest{a, b, c} {
+		x.says(g, "stand playing")
+	}
+	x.leave(r)
+	x.later(hostAway + time.Second)
+	if x.host >= 0 || x.votes == nil {
+		t.Fatal("no vote")
+	}
+	x.comes(refereeSeat, "none") // (while they vote: a player has the game on, and hands it over)
+	if x.host < 0 || x.host == refereeSeat || x.votes != nil {
+		t.Fatal(x.host, x.votes)
+	}
+	if x.count() != 3 {
+		t.Fatal(x.count())
+	}
+}
+
+func TestOnlyReferee(t *testing.T) {
+	x := sitDown(t, 2)
+	x.game.Settings.Referee = true
+	a := x.comes(0, "none")
+	x.later(time.Hour)
+	if x.host != -1 {
+		t.Fatal("a player hosts")
+	}
+	r := x.comes(refereeSeat, "none")
+	x.says(r, "stand hosting 1")
+	x.says(a, "stand playing")
+	a.out.heard()
+	x.leave(r)
+	x.later(hostAway + time.Second)
+	x.later(hostAway + 2*time.Second)
+	x.hears(a, "waits")
+	x.comes(refereeSeat, "none")
+	if x.host != refereeSeat {
+		t.Fatal(x.host)
 	}
 }
 

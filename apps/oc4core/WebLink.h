@@ -17,4 +17,13 @@ namespace oc4::host::weblink
 	bool receive(uint32_t link, char* data, size_t size, int milliseconds);
 	bool readable(uint32_t link); // (something has come, or it has ended)
 	void shut(uint32_t link);
+
+	// A direct way to another player's page (WebRTC), which the two pages find with what they tell each other through the server. The
+	// numbers are the caller's own, each used once. `Ended` comes at most once, also when no way was found.
+	enum class DirectEvent { Open = 1, Ended, Data, Signal }; // (Signal: words for the other page)
+	void directHandler(void (*handler)(uint32_t id, DirectEvent what, const char* data, size_t size));
+	void direct(uint32_t id, bool offers, const std::string& stun); // (stun: who tells a page its address as others see it)
+	void directSignal(uint32_t id, const std::string& words);
+	void directSend(uint32_t id, const char* data, size_t size);
+	void directShut(uint32_t id);
 }

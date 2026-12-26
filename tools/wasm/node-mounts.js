@@ -20,7 +20,7 @@ Module['preRun'] = [].concat(Module['preRun'] || [], () => {
 		FS.mount(NODEFS, { root: host }, guest);
 	}
 	FS.chdir('/work');
-	for (const name of ['OC4_TRIAL_THREAD', 'OC4_DOOR', 'OC4_DOCUMENTS', 'OC4_MP_LOG'])
+	for (const name of ['OC4_TRIAL_THREAD', 'OC4_DOOR', 'OC4_DOCUMENTS', 'OC4_MP_LOG', 'OC4_REFEREE_KEY'])
 		if (process.env[name])
 			ENV[name] = process.env[name];
 });

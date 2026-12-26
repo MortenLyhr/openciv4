@@ -28,10 +28,49 @@
 
 namespace oc4::host
 {
+	// What a player's program may say to the host's (the kinds of Net.cpp), message by message: [length, 4 bytes][kind]. A server's
+	// lobby looks too (door.go), but does not see what comes directly.
+	class MessageCheck
+	{
+	public:
+		bool pass(const char* data, size_t size)
+		{
+			while (size > 0)
+			{
+				if (m_left > 0)
+				{
+					const size_t n = (std::min)(size, size_t(m_left));
+					m_left -= uint32_t(n);
+					data += n;
+					size -= n;
+					continue;
+				}
+				m_head[m_have++] = *data++;
+				--size;
+				if (m_have == 5)
+				{
+					uint32_t length = 0;
+					std::memcpy(&length, m_head, 4);
+					static constexpr uint8_t says[] = { 1, 3, 5, 6, 10, 12, 14, 15, 18, 19 };
+					if (length == 0 || length > (64u << 10) || std::ranges::find(says, uint8_t(m_head[4])) == std::end(says))
+						return false;
+					m_left = length - 1;
+					m_have = 0;
+				}
+			}
+			return true;
+		}
+
+	private:
+		char m_head[5];
+		int m_have = 0;
+		uint32_t m_left = 0;
+	};
+
 	class Door
 	{
 	public:
-		enum Kind : uint8_t { Opened = 3, Data, Closed, Failed, Order };
+		enum Kind : uint8_t { Opened = 3, Data, Closed, Failed, Order, Switched }; // (Switched: what follows on this channel comes directly)
 
 		// The door this game has, if any.
 		static Door* get()
@@ -58,6 +97,7 @@ namespace oc4::host
 			{
 				s_relay = new Door;
 				s_relay->m_address = address;
+				weblink::directHandler([](uint32_t id, weblink::DirectEvent what, const char* data, size_t size) { s_relay->direct(id, what, data, size); });
 				std::thread([d = s_relay] { d->stayLinked(); }).detach();
 			}
 			return *s_relay;
@@ -206,16 +246,21 @@ namespace oc4::host
 
 		bool send(uint32_t channel, const char* data, size_t size)
 		{
+			std::lock_guard whole(m_sending);
 			while (size > 0)
 			{
 				const size_t n = (std::min)(size, kMost);
+				uint32_t direct = 0;
 				{
 					std::lock_guard lock(m_mutex);
 					const auto at = m_channels.find(channel);
 					if (at == m_channels.end() || at->second.ended)
 						return false;
+					direct = at->second.out ? at->second.direct : 0;
 				}
-				if (!put(Data, channel, data, n))
+				if (direct)
+					weblink::directSend(direct, data, n);
+				else if (!put(Data, channel, data, n))
 					return false;
 				data += n;
 				size -= n;
@@ -261,8 +306,12 @@ namespace oc4::host
 		{
 			{
 				std::lock_guard lock(m_mutex);
-				if (m_channels.erase(channel) == 0) // (with what still waited there)
+				const auto at = m_channels.find(channel);
+				if (at == m_channels.end())
 					return;
+				if (at->second.direct)
+					weblink::directShut(at->second.direct);
+				m_channels.erase(at); // (with what still waited there)
 			}
 			put(Closed, channel, nullptr, 0);
 			m_changed.notify_all();
@@ -274,6 +323,11 @@ namespace oc4::host
 			std::deque<char> bytes;
 			std::string from;
 			bool ended = false;
+			// (the direct way to the same player, if one is found: each side says through the lobby from where on it uses it)
+			uint32_t direct = 0;
+			bool out = false, in = false, lost = false;
+			std::vector<char> early; // (came directly before that word)
+			MessageCheck check;
 		};
 		static constexpr size_t kMost = 64 << 10;
 
@@ -336,10 +390,17 @@ namespace oc4::host
 				}
 				else if (head[0] == Data)
 				{
-					if (const auto at = m_channels.find(channel); at != m_channels.end() && !at->second.ended)
+					if (const auto at = m_channels.find(channel); at != m_channels.end() && !at->second.ended && !at->second.in)
+						take(at->second, data.data(), data.size());
+				}
+				else if (link && head[0] == Switched)
+				{
+					if (const auto at = m_channels.find(channel); at != m_channels.end() && at->second.direct)
 					{
-						at->second.bytes.insert(at->second.bytes.end(), data.begin(), data.end());
-						at->second.ended = at->second.bytes.size() > m_most; // (faster than the game can take it)
+						at->second.in = true;
+						const std::vector<char> early = std::exchange(at->second.early, {});
+						take(at->second, early.data(), early.size());
+						at->second.ended = at->second.ended || at->second.lost;
 					}
 				}
 				else if (head[0] == Closed)
@@ -356,9 +417,70 @@ namespace oc4::host
 			std::lock_guard lock(m_mutex);
 			if (link) // (made again: only the channels are gone)
 				for (auto& [number, c] : m_channels)
+				{
 					c.ended = true;
+					if (const uint32_t direct = std::exchange(c.direct, 0))
+						weblink::directShut(direct);
+				}
 			else
 				m_gone = true;
+			m_changed.notify_all();
+		}
+
+		// (m_mutex held)
+		void take(Channel& c, const char* data, size_t size)
+		{
+			if (relayed() && !c.from.empty() && !c.check.pass(data, size)) // (a player's words to the host: only what a player may say)
+				c.ended = true;
+			if (c.ended)
+				return;
+			c.bytes.insert(c.bytes.end(), data, data + size);
+			c.ended = c.bytes.size() > m_most; // (faster than the game can take it)
+		}
+
+		// What the direct ways say (on the links' thread, and on the page's).
+		void direct(uint32_t id, weblink::DirectEvent what, const char* data, size_t size)
+		{
+			using Event = weblink::DirectEvent;
+			std::unique_lock whole(m_sending, std::defer_lock);
+			if (what == Event::Open)
+				whole.lock(); // (nothing is said between the word and the change)
+			uint32_t channel = 0;
+			bool over = false;
+			{
+				std::lock_guard lock(m_mutex);
+				const auto at = std::ranges::find_if(m_channels, [&](const auto& c) { return c.second.direct == id; });
+				if (at == m_channels.end())
+					return;
+				channel = at->first;
+				Channel& c = at->second;
+				if (what == Event::Open)
+					c.out = true;
+				else if (what == Event::Data && c.in)
+					take(c, data, size);
+				else if (what == Event::Data && c.early.size() + size <= m_most)
+					c.early.insert(c.early.end(), data, data + size);
+				else if (what == Event::Ended)
+				{
+					c.lost = true;
+					c.ended = c.ended || c.in || c.out; // (made anew through the lobby)
+					over = c.ended;
+				}
+			}
+			if (what == Event::Open)
+			{
+				put(Switched, channel, nullptr, 0);
+				std::printf("  multiplayer: linked directly\n");
+			}
+			else if (what == Event::Signal)
+				tell("signal " + std::to_string(channel) + ' ' + std::string(data, size));
+			else if (what == Event::Ended)
+			{
+				std::printf("  multiplayer: no direct link, through the server\n");
+				tell("indirect " + std::to_string(channel));
+				if (over)
+					put(Closed, channel, nullptr, 0);
+			}
 			m_changed.notify_all();
 		}
 
@@ -391,6 +513,22 @@ namespace oc4::host
 						m_begin->made.push_back(line.substr(at + 1, end - at - 1));
 						at = end;
 					}
+				}
+				else if (line.starts_with("direct ")) // (channel, 1: this page makes the offer, the helper)
+				{
+					uint32_t number = 0;
+					int offers = 0;
+					char helper[200] = "";
+					if (std::sscanf(line.c_str(), "direct %u %d %199s", &number, &offers, helper) >= 2)
+						if (const auto at = m_channels.find(number); at != m_channels.end() && !at->second.direct)
+							weblink::direct(at->second.direct = ++m_directs, offers != 0, helper);
+				}
+				else if (line.starts_with("signal "))
+				{
+					char* rest = nullptr;
+					const uint32_t number = uint32_t(std::strtoul(line.c_str() + 7, &rest, 10));
+					if (const auto at = m_channels.find(number); at != m_channels.end() && at->second.direct && *rest == ' ')
+						weblink::directSignal(at->second.direct, rest + 1);
 				}
 				else if (line.starts_with("refused "))
 					m_refused = line.substr(8);
@@ -438,7 +576,8 @@ namespace oc4::host
 		size_t m_saveSize = 0;
 		HandedFile m_in, m_out;
 		std::atomic<size_t> m_most = 4u << 20;
-		std::mutex m_mutex, m_writing;
+		std::mutex m_mutex, m_writing, m_sending;
+		uint32_t m_directs = 0;
 		std::condition_variable m_changed;
 		std::map<uint32_t, Channel> m_channels;
 		std::deque<uint32_t> m_came, m_reached;

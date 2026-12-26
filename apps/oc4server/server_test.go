@@ -340,7 +340,7 @@ func TestStoreBefore(t *testing.T) { // (a server's file of the time before a ga
 	if all, err := s.games.store.read(); err != nil || len(all.Games) != 1 || !all.Games[0].Lists.leads("X", "X") {
 		t.Fatal(all, err)
 	}
-	if _, err := s.games.store.db.Exec("ALTER TABLE games DROP COLUMN lists; PRAGMA user_version = 1"); err != nil {
+	if _, err := s.games.store.db.Exec("ALTER TABLE games DROP COLUMN lists; ALTER TABLE games DROP COLUMN referee; PRAGMA user_version = 1"); err != nil {
 		t.Fatal(err)
 	}
 	again, err := openStore(filepath.Join(s.games.data, "server.db"))

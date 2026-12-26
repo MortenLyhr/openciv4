@@ -11,6 +11,7 @@ const (
 	kindData   = 4
 	kindClosed = 5
 	kindOrder  = 7
+	kindSwitch = 8 // the rest of this channel goes directly (WebRTC)
 	pieceMost  = 64 << 10
 	pieceCosts = 64       // (what each takes besides its bytes)
 	waitsMost  = 24 << 20 // what may wait for a slow player, before the link to them ends (the whole game goes through it)

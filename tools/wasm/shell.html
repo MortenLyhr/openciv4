@@ -33,6 +33,22 @@ if (!crossOriginIsolated) {
 	else
 		worker.register('isolation.js').then(() => worker.ready).then(() => location.reload(), e => { start.textContent = e.message; });
 }
+// A page in the background has its timers slowed down, after five minutes to one a minute, and a player whose page is behind another
+// may host the others. A worker's timers keep their time: those of a hidden page run there.
+{
+	const plain = setTimeout, stopPlain = clearTimeout, there = new Map();
+	const clock = new Worker(URL.createObjectURL(new Blob(['onmessage = e => setTimeout(() => postMessage(e.data[0]), e.data[1])'])));
+	let next = 1e9;
+	clock.onmessage = e => { const work = there.get(e.data); there.delete(e.data); work?.(); };
+	window.setTimeout = (work, wait = 0, ...more) => {
+		if (!document.hidden || typeof work !== 'function')
+			return plain(work, wait, ...more);
+		there.set(++next, () => work(...more));
+		clock.postMessage([next, wait]);
+		return next;
+	};
+	window.clearTimeout = id => { if (!there.delete(id)) stopPlain(id); };
+}
 var Module = {
 	canvas: document.getElementById('canvas'),
 	arguments: new URLSearchParams(location.search).getAll('arg'),

@@ -7,6 +7,7 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <cstring>
 #include <map>
 #include <mutex>
 #include <vector>
@@ -24,7 +25,75 @@ namespace
 	std::condition_variable g_changed;
 	std::map<uint32_t, Stream> g_streams;
 	uint32_t g_next = 1;
+	pthread_t g_thread{};
+
+	std::mutex g_directMutex;
+	std::map<uint32_t, std::vector<char>> g_directOut;
+	void (*g_directHandler)(uint32_t, oc4::host::weblink::DirectEvent, const char*, size_t) = nullptr;
 }
+
+extern "C" EMSCRIPTEN_KEEPALIVE void oc4_direct_event(uint32_t id, int what, const char* data, size_t size)
+{
+	if (g_directHandler)
+		g_directHandler(id, static_cast<oc4::host::weblink::DirectEvent>(what), data, size);
+}
+
+// The page's own thread makes the ways, and the links' thread gets each one's channel: a page busy with a turn still hears of what comes.
+EM_JS_DEPS(oc4_direct, "free,$stringToNewUTF8,$lengthBytesUTF8,$UTF8ToString,$PThread");
+EM_JS(void, oc4_direct_make, (uint32_t id, int offers, char* stun, pthread_t thread), {
+	const helper = UTF8ToString(stun), all = (globalThis.oc4Direct ??= new Map());
+	_free(stun);
+	const ended = () => { if (all.delete(id)) { peer?.close(); _oc4_direct_event(id, 2, 0, 0); } };
+	let peer;
+	all.set(id, null);
+	try {
+		peer = new RTCPeerConnection({ iceServers: helper ? [{ urls: helper }] : [] });
+	} catch {
+		ended();
+		return;
+	}
+	const tell = what => { const words = JSON.stringify(what), text = stringToNewUTF8(words); _oc4_direct_event(id, 4, text, lengthBytesUTF8(words)); _free(text); };
+	const give = channel => PThread.pthreads[thread]?.postMessage({ oc4Direct: id, channel }, [channel]);
+	const early = [];
+	let work = Promise.resolve();
+	const next = todo => { work = work.then(todo).catch(e => { console.log('direct link: ' + e.message); ended(); }); };
+	all.set(id, { peer, hear: what => next(async () => {
+		if (what.d) {
+			await peer.setRemoteDescription(what.d);
+			for (const c of early.splice(0))
+				await peer.addIceCandidate(c);
+			if (what.d.type === 'offer') {
+				await peer.setLocalDescription();
+				tell({ d: peer.localDescription });
+			}
+		} else if (!peer.remoteDescription)
+			early.push(what.c);
+		else
+			await peer.addIceCandidate(what.c);
+	}) });
+	peer.onicecandidate = e => { if (e.candidate) tell({ c: e.candidate }); };
+	peer.onconnectionstatechange = () => { if (peer.connectionState === 'failed' || peer.connectionState === 'closed') ended(); };
+	peer.ondatachannel = e => { try { give(e.channel); } catch { ended(); } };
+	if (offers)
+		next(async () => {
+			give(peer.createDataChannel('game'));
+			await peer.setLocalDescription();
+			tell({ d: peer.localDescription });
+		});
+	setTimeout(() => { if (all.has(id) && peer.connectionState !== 'connected') ended(); }, 30000);
+});
+EM_JS(void, oc4_direct_hear, (uint32_t id, char* words), {
+	const text = UTF8ToString(words);
+	_free(words);
+	try {
+		globalThis.oc4Direct?.get(id)?.hear(JSON.parse(text));
+	} catch {}
+});
+EM_JS(void, oc4_direct_end, (uint32_t id), {
+	const one = globalThis.oc4Direct?.get(id);
+	globalThis.oc4Direct?.delete(id);
+	one?.peer.close();
+});
 
 // Under Node (Starter.h, HandedFile). What may block is asked again a little later: whether a file number waits is its other side's business.
 EM_JS(int, oc4_node_read, (int file, char* data, int size), {
@@ -61,7 +130,8 @@ EM_JS(void, oc4_weblink_open, (uint32_t id, const char* address), {
 	const all = (globalThis.oc4Links ??= new Map());
 	let socket;
 	try {
-		socket = new WebSocket(UTF8ToString(address));
+		const [url, key] = UTF8ToString(address).split(' '); // (a referee's key)
+		socket = key ? new WebSocket(url, ['oc4-referee', key]) : new WebSocket(url);
 	} catch {
 		_oc4_weblink_event(id, 2, 0, 0);
 		return;
@@ -83,7 +153,41 @@ EM_JS(void, oc4_weblink_send, (uint32_t id, const char* data, size_t size), {
 		socket?.send(HEAPU8.slice(data + at, data + Math.min(size, at + most)));
 });
 EM_JS(void, oc4_weblink_close, (uint32_t id), { globalThis.oc4Links?.get(id)?.close(); });
-EM_JS(void, oc4_weblink_run, (), { setInterval(() => _oc4_weblink_pump(), 4); });
+EM_JS(void, oc4_weblink_run, (), {
+	const channels = (globalThis.oc4Channels = new Map());
+	globalThis.addEventListener?.('message', e => { // (a direct link's channel, from the page's thread: oc4_direct_make)
+		const id = e.data?.oc4Direct, channel = e.data?.channel;
+		if (!channel)
+			return;
+		channel.binaryType = 'arraybuffer';
+		channels.set(id, channel);
+		const open = () => _oc4_direct_event(id, 1, 0, 0);
+		channel.onclose = () => { if (channels.delete(id)) _oc4_direct_event(id, 2, 0, 0); };
+		channel.onmessage = m => {
+			const bytes = new Uint8Array(m.data), at = _malloc(bytes.length);
+			HEAPU8.set(bytes, at);
+			_oc4_direct_event(id, 3, at, bytes.length);
+			_free(at);
+		};
+		if (channel.readyState === 'open')
+			open();
+		else
+			channel.onopen = open;
+	});
+	setInterval(() => _oc4_weblink_pump(), 4);
+});
+EM_JS(void, oc4_channel_send, (uint32_t id, const char* data, size_t size), {
+	const channel = globalThis.oc4Channels.get(id);
+	try {
+		for (let at = 0; at < size; at += 65536)
+			channel?.send(HEAPU8.slice(data + at, data + Math.min(size, at + 65536)));
+	} catch { // (closed, or more waits than it can take)
+		if (globalThis.oc4Channels.delete(id)) {
+			channel.close();
+			_oc4_direct_event(id, 2, 0, 0);
+		}
+	}
+});
 
 extern "C"
 {
@@ -139,6 +243,13 @@ extern "C"
 			if (job.shut)
 				oc4_weblink_close(job.id);
 		}
+		std::map<uint32_t, std::vector<char>> direct;
+		{
+			std::lock_guard lock(g_directMutex);
+			direct.swap(g_directOut);
+		}
+		for (const auto& [id, bytes] : direct)
+			oc4_channel_send(id, bytes.data(), bytes.size());
 	}
 }
 
@@ -147,10 +258,12 @@ namespace oc4::host::weblink
 	uint32_t connect(const std::string& address, int milliseconds, const std::atomic<bool>& cancel)
 	{
 		static const bool running = [] {
-			pthread_t thread;
+			pthread_t& thread = g_thread;
 			const auto run = [](void*) -> void* {
 				// (a page one has gone back from is kept as it is, with its links: they end, and it is loaded anew when it is shown again)
 				MAIN_THREAD_ASYNC_EM_ASM({
+					if (typeof document === 'undefined')
+						return;
 					addEventListener('pagehide', () => PThread.terminateAllThreads());
 					addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 				});
@@ -224,6 +337,35 @@ namespace oc4::host::weblink
 			at->second.shut = true;
 		g_changed.notify_all();
 	}
+
+	void directHandler(void (*handler)(uint32_t, DirectEvent, const char*, size_t)) { g_directHandler = handler; }
+
+	void direct(uint32_t id, bool offers, const std::string& stun)
+	{
+		MAIN_THREAD_ASYNC_EM_ASM({
+			if (typeof RTCPeerConnection !== 'undefined')
+				oc4_direct_make($0, $1, $2, $3);
+			else
+				_free($2);
+		}, id, int(offers), strdup(stun.c_str()), g_thread);
+	}
+
+	void directSignal(uint32_t id, const std::string& words)
+	{
+		MAIN_THREAD_ASYNC_EM_ASM({ oc4_direct_hear($0, $1); }, id, strdup(words.c_str()));
+	}
+
+	void directSend(uint32_t id, const char* data, size_t size)
+	{
+		std::lock_guard lock(g_directMutex);
+		auto& out = g_directOut[id];
+		out.insert(out.end(), data, data + size);
+	}
+
+	void directShut(uint32_t id)
+	{
+		MAIN_THREAD_ASYNC_EM_ASM({ oc4_direct_end($0); }, id);
+	}
 }
 #endif
 #ifndef __EMSCRIPTEN__
@@ -237,5 +379,10 @@ namespace oc4::host::weblink
 	bool receive(uint32_t, char*, size_t, int) { return false; }
 	bool readable(uint32_t) { return true; }
 	void shut(uint32_t) {}
+	void directHandler(void (*)(uint32_t, DirectEvent, const char*, size_t)) {}
+	void direct(uint32_t, bool, const std::string&) {}
+	void directSignal(uint32_t, const std::string&) {}
+	void directSend(uint32_t, const char*, size_t) {}
+	void directShut(uint32_t) {}
 }
 #endif

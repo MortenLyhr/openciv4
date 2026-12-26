@@ -38,7 +38,7 @@ CREATE TABLE seats (
 CREATE TABLE entered (game TEXT NOT NULL REFERENCES games ON DELETE CASCADE, account TEXT NOT NULL, PRIMARY KEY (game, account)) STRICT;
 PRAGMA user_version = 1;`
 
-const second = `ALTER TABLE games ADD COLUMN lists TEXT NOT NULL DEFAULT '{}'; PRAGMA user_version = 2;`
+const second = `ALTER TABLE games ADD COLUMN lists TEXT NOT NULL DEFAULT '{}'; ALTER TABLE games ADD COLUMN referee TEXT NOT NULL DEFAULT ''; PRAGMA user_version = 2;`
 
 // All of it, as the server has it in memory.
 type contents struct {
@@ -121,7 +121,7 @@ func putGame(t *sql.Tx, g *game) error {
 	from, _ := json.Marshal(g.Lists)
 	_, err := t.Exec("DELETE FROM games WHERE id=?", g.ID)
 	if err == nil {
-		_, err = t.Exec("INSERT INTO games VALUES (?,?,?,?,?,?,?,?,?)", g.ID, g.Maker, string(about), g.Started, g.Seed, g.Salt, g.Hash, g.Made.Unix(), string(from))
+		_, err = t.Exec("INSERT INTO games VALUES (?,?,?,?,?,?,?,?,?,?)", g.ID, g.Maker, string(about), g.Started, g.Seed, g.Salt, g.Hash, g.Made.Unix(), string(from), g.Referee)
 	}
 	for i, p := range g.Seats {
 		if err == nil {
@@ -227,11 +227,11 @@ func (s *store) read() (contents, error) {
 			}
 			return err
 		}),
-		s.rows("SELECT id, maker, settings, started, seed, salt, hash, made, lists FROM games ORDER BY made, id", func(scan func(...any) error) error {
+		s.rows("SELECT id, maker, settings, started, seed, salt, hash, made, lists, referee FROM games ORDER BY made, id", func(scan func(...any) error) error {
 			g := &game{}
 			var about, from string
 			var made int64
-			err := scan(&g.ID, &g.Maker, &about, &g.Started, &g.Seed, &g.Salt, &g.Hash, &made, &from)
+			err := scan(&g.ID, &g.Maker, &about, &g.Started, &g.Seed, &g.Salt, &g.Hash, &made, &from, &g.Referee)
 			if err == nil {
 				err = errors.Join(json.Unmarshal([]byte(about), &g.Settings), json.Unmarshal([]byte(from), &g.Lists))
 			}

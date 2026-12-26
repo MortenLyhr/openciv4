@@ -54,6 +54,7 @@ func main() {
 	data := flag.String("data", "", "the folder it keeps its games in")
 	web := flag.String("web", "", "the folder of the browser version (openciv4.html)")
 	most := flag.Int("most", 50, "games that may be played at once")
+	stun := flag.String("stun", "stun:stun.cloudflare.com:3478", "a STUN server, which tells players' browsers how they can reach each other directly (empty: only in one network)")
 	address := flag.String("address", "", "the server's address as players have it, https://... (empty: this computer only)")
 	newAdmin := flag.Bool("new-admin", false, "only print a new setup link: who signs in with it is an administrator (the server may be running)")
 	cloudflare := flag.Bool("behind-cloudflare", false, "players come through Cloudflare alone (its tunnel): it is believed when it says where one comes from")
@@ -106,6 +107,7 @@ func main() {
 		log.Fatal("packs.json: ", err)
 	}
 	games := openGames(*data, mods, *most, kept, all.Games, players.limits)
+	games.stun = strings.ReplaceAll(*stun, " ", "")
 	s := newServer(games, players, *web, at)
 	s.steamAt, s.discordAt, s.cloudflare = *steamAt, *discordAt, *cloudflare
 	go s.backups.daily()
@@ -295,6 +297,7 @@ func (s *server) handler() http.Handler {
 		s.games.remove(g)
 		answer(w, true)
 	}))
+	mux.HandleFunc("POST /api/games/{id}/referee", maker(func(w http.ResponseWriter, g *game) { answer(w, s.address+"/#referee="+g.ID+"."+s.games.newReferee(g)) }))
 	mux.HandleFunc("POST /api/games/{id}/start", maker(func(w http.ResponseWriter, g *game) {
 		if err := s.games.begin(g, true); err != nil {
 			fail(w, http.StatusConflict, "Somebody has to take a seat first.")
@@ -353,6 +356,7 @@ func (s *server) handler() http.Handler {
 		}
 	}))
 	mux.HandleFunc("GET /play/{id}", s.signed(s.play))
+	mux.HandleFunc("GET /play/{id}/referee", s.limited(s.tries, s.referee))
 	return headers(contentPolicy(s.web), s.fewAtOnce(http.NewCrossOriginProtection().Handler(s.limitedWays(mux))))
 }
 

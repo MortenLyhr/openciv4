@@ -3,8 +3,8 @@
 // A game with no player of its own (--serve): no window and no seat, everybody comes over the network. The game is
 // there before anyone has joined; who comes gets a free seat and the game as it is then, the way a player does whose
 // link broke (Net::pollReturning). It stands still while a seat is awaited, and while nobody is there.
-// Its program (apps/oc4server) starts one for each game, reads its lines from the standard output and ends it by
-// closing its standard input.
+// A referee's is such a game: it hosts a game of a server's lobby (apps/oc4server) with no seat of its own.
+// Without a lobby: whoever starts it reads its lines from the standard output and ends it by closing its standard input.
 
 #include "Net.h"
 
@@ -35,6 +35,7 @@ namespace oc4::host
 	// How the game stands, for the lobby: JSON (`state`: a seat's, "here", "free" or "ai").
 	std::string gameStatus(const std::vector<int>& seats, bool paused, const std::function<const char*(int)>& state);
 
-	// Plays the game started or loaded in the session until the standard input ends. False: the game broke off.
-	bool serve(GameSession& session, Utility& utility, const ServerSettings& settings);
+	// Plays the game started or loaded in the session until the standard input ends. As a referee (Door::relay) until the lobby ends
+	// the game, or has another host it. What the program returns: 0 ended, 1 the game broke off, 3 another hosts now.
+	int serve(GameSession& session, Utility& utility, const ServerSettings& settings);
 }

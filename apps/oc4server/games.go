@@ -25,6 +25,8 @@ type settings struct {
 	Timer                                             int  // the turns' time limit, of the mod's timers (-1: none)
 	Wait                                              int  // minutes a missing player is awaited (0: until they are back)
 	Hidden                                            bool // (not in the list: only for who has the link)
+	Through                                           bool // (all goes through the server: the players do not learn each other's address)
+	Referee                                           bool // (nobody but the referee may host)
 }
 
 type seat struct {
@@ -42,6 +44,7 @@ type game struct {
 	Maker      string   // the account that made it: may start it, free seats, end it
 	In         []string // the accounts that gave the password
 	Salt, Hash []byte   // the password's (none: open to all)
+	Referee    string   // its key, hashed (empty: none has been given)
 	Seed       int
 	Made       time.Time
 	Lists      lists // (what it can be made with, as its maker's own game says)
@@ -69,6 +72,7 @@ type games struct {
 	data   string
 	mods   []*mod
 	most   int // games that may be played at once
+	stun   string
 	store  *store
 	limits func(account string) (made, running int)
 
@@ -142,6 +146,7 @@ func (a *games) open(g *game) (*room, error) {
 	defer g.mu.Unlock()
 	if g.room == nil {
 		g.room = newRoom(g)
+		g.room.stun = a.stun
 		g.room.made = func() (string, []byte) { return a.beginning(g) }
 		g.room.keep = func(turn int, save []byte) error { return a.keepSave(g, turn, save) }
 		g.room.drop = func(turn int) { a.dropSave(g, turn) }

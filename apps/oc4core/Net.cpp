@@ -642,7 +642,7 @@ namespace oc4::host
 			Bytes hello;
 			if (drop || !link->receive(type, hello, kHelloMax) || type != kHello)
 			{
-				if (!drop && type == kSeat && m_server)
+				if (!drop && type == kSeat && m_server && !relayed())
 				{
 					Cursor c{ hello };
 					Knock seated = knocked;
@@ -1762,6 +1762,8 @@ namespace oc4::host
 					mine = m.serial;
 					continue;
 				}
+				if (m.seat < 0) // (a referee's: nobody's seat, and nobody waits for it)
+					continue;
 				m_seats[m.seat] = { m.mark, m.serial, m.serial, m.state == kTheAIs, m.address };
 				if (m.state != kTheAIs)
 					m_lostSeats.push_back(m.seat);
