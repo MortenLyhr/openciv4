@@ -37,6 +37,7 @@ type journey struct {
 	State, Verifier string
 	Add             bool   // (one more way into the account signed in)
 	Game            string // where they were in the lobby
+	Page, Challenge string // (another site's page: pages.go)
 }
 
 func (s *server) signIn(w http.ResponseWriter, r *http.Request) {
@@ -47,6 +48,12 @@ func (s *server) signIn(w http.ResponseWriter, r *http.Request) {
 	j := journey{State: random(), Verifier: random() + random(), Add: r.URL.Query().Has("add")}
 	if g := r.URL.Query().Get("game"); gameID.MatchString(g) {
 		j.Game = g
+	}
+	if q := r.URL.Query(); q.Has("page") {
+		if j.Page, j.Challenge = q.Get("page"), q.Get("challenge"); !slices.Contains(s.pages, j.Page) || !challengeWord.MatchString(j.Challenge) || j.Add {
+			http.Error(w, "This server does not let players in from that page. Its own page is "+s.address, http.StatusForbidden)
+			return
+		}
 	}
 	service := r.PathValue("service")
 	back := s.address + "/signin/" + service + "/back"
@@ -83,9 +90,17 @@ func (s *server) signedIn(w http.ResponseWriter, r *http.Request) {
 	if gameID.MatchString(j.Game) {
 		home = "/?game=" + j.Game
 	}
+	if j.Page != "" && !slices.Contains(s.pages, j.Page) {
+		http.Error(w, "This server does not let players in from that page.", http.StatusForbidden)
+		return
+	}
 	problem := func(what string, err error) {
 		if err != nil {
 			log.Printf("signing in with %s: %v", service, err)
+		}
+		if j.Page != "" {
+			http.Redirect(w, r, j.Page+"/#"+url.Values{"server": {s.address}, "problem": {what}}.Encode(), http.StatusSeeOther)
+			return
 		}
 		http.Redirect(w, r, home+"#problem="+what, http.StatusSeeOther)
 	}
@@ -120,16 +135,20 @@ func (s *server) signedIn(w http.ResponseWriter, r *http.Request) {
 		into = me.ID
 	}
 	setup := false
-	if c, err := r.Cookie("oc4-setup"); err == nil {
+	if c, err := r.Cookie("oc4-setup"); err == nil && j.Page == "" {
 		setup = s.accounts.isSetup(c.Value)
 	}
-	session, err := s.accounts.signIn(service, number, name, into, setup)
+	session, err := s.accounts.signIn(service, number, name, into, setup, j.Page != "")
 	switch {
 	case errors.Is(err, errSetup) || errors.Is(err, errBlocked) || errors.Is(err, errTaken):
 		problem(err.Error(), nil)
 		return
 	case err != nil:
 		problem("again", err)
+		return
+	}
+	if j.Page != "" {
+		http.Redirect(w, r, j.Page+"/#"+url.Values{"server": {s.address}, "code": {s.codes.put(session, j.Challenge)}}.Encode(), http.StatusSeeOther)
 		return
 	}
 	if setup {

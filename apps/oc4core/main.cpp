@@ -5161,13 +5161,13 @@ int wmain(int argc, wchar_t** argv)
 		{
 			// (a server's game goes on through its lobby, which says again who hosts)
 			if (!opt.relay.empty() && g_relaunch->front() != L"--menu")
-				g_relaunch = std::vector<std::wstring>{ L"--play", L"--relay", fs::path(opt.relay).wstring() };
+				g_relaunch = std::vector<std::wstring>{ L"--play", L"--relay", fs::path(opt.relay.substr(0, opt.relay.find(' '))).wstring() }; // (the page adds a player's key again)
 #ifdef __EMSCRIPTEN__
-			else if (!opt.relay.empty()) // (left: the server's page with its games)
+			else if (!opt.relay.empty()) // (left: the lobby this page came from)
 			{
 				host::Door::get()->quit();
 				std::this_thread::sleep_for(std::chrono::milliseconds(100));
-				EM_ASM({ location.href = new URL('/', UTF8ToString($0).replace(/^ws/, 'http')).href; }, opt.relay.c_str());
+				EM_ASM({ location.href = location.pathname.replace(/(mod[/])?openciv4[.]html$/, String()); });
 				return 0;
 			}
 #endif

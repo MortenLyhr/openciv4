@@ -246,7 +246,7 @@ func TestSignedInTooOften(t *testing.T) {
 	var last string
 	for i := range 30 {
 		var err error
-		if last, err = s.accounts.signIn("steam", "76561190000000001", "", "", i == 0); err != nil {
+		if last, err = s.accounts.signIn("steam", "76561190000000001", "", "", i == 0, false); err != nil {
 			t.Fatal(err)
 		}
 	}

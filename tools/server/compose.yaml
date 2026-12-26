@@ -2,10 +2,11 @@
 # On this computer only:            nothing to change, the lobby is http://localhost:8710
 # For others, through Cloudflare:   put ADDRESS and TUNNEL_TOKEN into a file .env beside this one, then docker compose --profile cloudflare up -d
 #                                   (Cloudflare, Zero Trust, Tunnels: a tunnel whose public name leads to http://server:8710)
+# For players who come from a page for many servers (page.mjs): PAGES=https://that.page in the same .env
 services:
   server:
     image: ${IMAGE:-openciv4-server}
-    command: ["--address", "${ADDRESS:-}", "${TUNNEL_TOKEN:+--behind-cloudflare}"]
+    command: ["--address", "${ADDRESS:-}", "--pages", "${PAGES:-}", "${TUNNEL_TOKEN:+--behind-cloudflare}"]
     ports: ["127.0.0.1:8710:8710"]
     volumes: ["data:/data"]
     restart: unless-stopped

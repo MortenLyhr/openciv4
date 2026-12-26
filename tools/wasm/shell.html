@@ -51,7 +51,11 @@ if (!crossOriginIsolated) {
 }
 var Module = {
 	canvas: document.getElementById('canvas'),
-	arguments: new URLSearchParams(location.search).getAll('arg'),
+	arguments: new URLSearchParams(location.search).getAll('arg').map((a, i, all) => {
+		// (a server that is not this page's own: with the player's key, which the lobby keeps, not in the address)
+		const key = all[i - 1] === '--relay' && localStorage.getItem('oc4-key ' + new URL(a).origin.replace(/^ws/, 'http'));
+		return key ? `${a} ${key}` : a;
+	}),
 	print: text => {
 		console.log(text);
 		if (parent !== window && text.startsWith('server-lists ')) // (asked by a server's lobby, in a frame of its own page)

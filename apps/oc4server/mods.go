@@ -35,7 +35,8 @@ type lists struct {
 type mod struct {
 	Name  string `json:"name"` // (empty: the game without a mod)
 	Label string `json:"label"`
-	Page  string `json:"page"` // the page of the browser version that has its game core
+	Page  string `json:"page"`          // the page of the browser version that has its game core
+	Sum   string `json:"sum,omitempty"` // (of its pack: two pages with the same one have the same mod)
 }
 
 // The mods the browser version has packed (packs/packs.json).

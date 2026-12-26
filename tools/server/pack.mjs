@@ -1,10 +1,18 @@
 // node pack.mjs <folder>: puts <file>.br beside each file that gets clearly smaller by it. oc4server hands those out.
-import { readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'fs';
+import { createHash } from 'crypto';
+import { existsSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { promisify } from 'util';
 import zlib from 'zlib';
 const folder = process.argv[2], brotli = promisify(zlib.brotliCompress), c = zlib.constants;
 let before = 0, after = 0;
+const list = join(folder, 'packs/packs.json'); // (each mod's checksum, for pages of other sites that have the same mods)
+if (existsSync(list)) {
+	const packs = JSON.parse(readFileSync(list));
+	for (const mod of packs.mods)
+		mod.sum = createHash('sha256').update(readFileSync(join(folder, 'packs', mod.pack))).digest('hex').slice(0, 20);
+	writeFileSync(list, JSON.stringify(packs));
+}
 await Promise.all(readdirSync(folder, { recursive: true }).map(async name => {
 	const file = join(folder, name), about = statSync(file);
 	if (!about.isFile() || about.size < 1000 || name.endsWith('.br'))

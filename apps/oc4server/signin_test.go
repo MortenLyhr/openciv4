@@ -128,6 +128,7 @@ func setUp(t *testing.T) (*server, *standIn, func() browser) {
 	o := newStandIn()
 	players.options = options{Creates: "all", Made: 2, Running: 1}
 	s := newServer(openGames(data, []*mod{{}}, 2, kept, all.Games, players.limits), players, t.TempDir(), "")
+	s.pages = []string{"https://games.example"}
 	s.steamAt, s.discordAt = o.URL+"/openid/login", o.URL
 	s.tries = newLimiter(1000, time.Second)
 	here := httptest.NewServer(s.handler())
@@ -356,6 +357,113 @@ func TestGames(t *testing.T) {
 	}
 	if left, _ := filepath.Glob(filepath.Join(s.games.data, "*.part")); len(left) != 0 {
 		t.Fatal(left)
+	}
+}
+
+// The lobby on another site's page.
+func TestPage(t *testing.T) {
+	s, o, open := setUp(t)
+	const page = "https://games.example"
+	host := open()
+	host.setsUp(s)
+	host.signsIn("steam", "/")
+	verifier := strings.Repeat("v", 43)
+	sum := sha256.Sum256([]byte(verifier))
+	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
+	b := open()
+	b.CheckRedirect = func(r *http.Request, _ []*http.Request) error {
+		if strings.HasPrefix(r.URL.String(), page) {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}
+	code := func(b browser) string {
+		t.Helper()
+		a, err := b.Get(b.at + "/signin/steam?" + url.Values{"page": {page}, "challenge": {challenge}}.Encode())
+		if err != nil {
+			t.Fatal(err)
+		}
+		to, _ := url.Parse(a.Header.Get("Location"))
+		q, _ := url.ParseQuery(to.Fragment)
+		if to.Scheme+"://"+to.Host+to.Path != page+"/" || q.Get("code") == "" {
+			t.Fatal(a.Status, to)
+		}
+		return q.Get("code")
+	}
+	asks := func(b browser, method, path, from, key, body string) (*http.Response, string) {
+		t.Helper()
+		r, _ := http.NewRequest(method, b.at+path, strings.NewReader(body))
+		r.Header.Set("Origin", from)
+		r.Header.Set("Sec-Fetch-Site", "cross-site")
+		if key != "" {
+			r.Header.Set("Authorization", "Bearer "+key)
+		}
+		a, err := b.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text, _ := io.ReadAll(a.Body)
+		return a, string(text)
+	}
+	keyFor := func(b browser) string {
+		t.Helper()
+		a, text := asks(b, "POST", "/api/key", page, "", `{"Code":"`+code(b)+`","Verifier":"`+verifier+`"}`)
+		var key string
+		if json.Unmarshal([]byte(text), &key); a.StatusCode != 200 || key == "" {
+			t.Fatal(text)
+		}
+		return key
+	}
+	// a page that is not let in, and a page that did not begin it
+	if a, _ := b.Get(b.at + "/signin/steam?" + url.Values{"page": {"https://elsewhere.example"}, "challenge": {challenge}}.Encode()); a.StatusCode != 403 {
+		t.Fatal(a.Status)
+	}
+	stolen := code(b)
+	if a, _ := asks(b, "POST", "/api/key", page, "", `{"Code":"`+stolen+`","Verifier":"another"}`); a.StatusCode != 403 {
+		t.Fatal("a stolen code is good")
+	}
+	if a, _ := asks(b, "POST", "/api/key", page, "", `{"Code":"`+stolen+`","Verifier":"`+verifier+`"}`); a.StatusCode != 403 {
+		t.Fatal("a code has two tries")
+	}
+	// the administrator's own key: signed in, not an administrator there, may make games
+	key := keyFor(b)
+	a, text := asks(b, "GET", "/api/me", page, key, "")
+	if a.Header.Get("Access-Control-Allow-Origin") != page || a.Header.Get("Access-Control-Allow-Credentials") != "" || !strings.Contains(text, `"admin":false`) || !strings.Contains(text, `"creates":"yes"`) {
+		t.Fatal(text, a.Header)
+	}
+	if a, _ := asks(b, "GET", "/api/admin", page, key, ""); a.StatusCode != 403 {
+		t.Fatal("a page administers")
+	}
+	// the server's cookie does not count for a page, nor a page's key as a cookie
+	if _, text := asks(host, "GET", "/api/me", page, "", ""); strings.Contains(text, `"me"`) {
+		t.Fatal("the cookie counts for a page")
+	}
+	r, _ := http.NewRequest("GET", b.at+"/api/me", nil)
+	r.AddCookie(&http.Cookie{Name: "oc4-session", Value: key})
+	if a, err := http.DefaultClient.Do(r); err != nil {
+		t.Fatal(err)
+	} else if text, _ := io.ReadAll(a.Body); strings.Contains(string(text), `"me"`) {
+		t.Fatal("the key counts as a cookie")
+	}
+	if a, _ := asks(b, "OPTIONS", "/api/games", page, "", ""); a.StatusCode != 204 {
+		t.Fatal(a.Status)
+	}
+	if a, _ := asks(b, "POST", "/api/signout", "https://elsewhere.example", key, "{}"); a.StatusCode != 403 || a.Header.Get("Access-Control-Allow-Origin") != "" {
+		t.Fatal("another page is let in")
+	}
+	asks(b, "POST", "/api/signout", page, key, "{}")
+	if _, text := asks(b, "GET", "/api/me", page, key, ""); strings.Contains(text, `"me"`) {
+		t.Fatal("still signed in")
+	}
+	host.says("/api/me", `"admin":true`)
+	o.change = func(q url.Values) { q.Set("openid.mode", "cancel") }
+	if a, _ := b.Get(b.at + "/signin/steam?" + url.Values{"page": {page}, "challenge": {challenge}}.Encode()); !strings.HasPrefix(a.Header.Get("Location"), page+"/#") {
+		t.Fatal(a.Header)
+	}
+	for in, fits := range map[string]bool{"": true, "https://a.example, http://localhost:9": true, "http://a.example": false, "https://*.example": false, "https://a.example/x": false} {
+		if _, got := pagesOf(in); got != fits {
+			t.Error(in, got)
+		}
 	}
 }
 

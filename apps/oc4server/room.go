@@ -704,7 +704,7 @@ func (s *server) sit(w http.ResponseWriter, r *http.Request, g *game, who *guest
 		fail(w, http.StatusServiceUnavailable, err.Error())
 		return
 	}
-	socket, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{refereeWord}}) // (from this server's own pages only)
+	socket, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{keyWord}, OriginPatterns: s.pages})
 	if err != nil {
 		return
 	}
@@ -718,13 +718,11 @@ func (s *server) sit(w http.ResponseWriter, r *http.Request, g *game, who *guest
 	room.serve(ctx, cancel, socket, who)
 }
 
-// The game's referee comes with the key its maker was given, in the place of the link's protocol: not in the address, which gets written down.
-const refereeWord = "oc4-referee"
-
+// The game's referee comes with the key its maker was given.
 func (s *server) referee(w http.ResponseWriter, r *http.Request) {
-	key, is := strings.CutPrefix(strings.ReplaceAll(r.Header.Get("Sec-WebSocket-Protocol"), " ", ""), refereeWord+",")
+	key := keyOf(r)
 	g := s.games.get(r.PathValue("id"))
-	if !is || g == nil || !s.games.referees(g, key) {
+	if key == "" || g == nil || !s.games.referees(g, key) {
 		fail(w, http.StatusForbidden, "This is not the key of the game's referee.")
 		return
 	}

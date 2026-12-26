@@ -44,6 +44,8 @@ type server struct {
 	steamAt, discordAt string
 	cloudflare         bool
 	backups            *backups
+	pages              []string
+	codes              codes
 
 	often, tries, passwords, plays *limiter
 	asking                         counter
@@ -55,6 +57,7 @@ func main() {
 	web := flag.String("web", "", "the folder of the browser version (openciv4.html)")
 	most := flag.Int("most", 50, "games that may be played at once")
 	stun := flag.String("stun", "stun:stun.cloudflare.com:3478", "a STUN server, which tells players' browsers how they can reach each other directly (empty: only in one network)")
+	pages := flag.String("pages", "", "other sites whose page of the browser version players may come from, https://... (several: with a space between)")
 	address := flag.String("address", "", "the server's address as players have it, https://... (empty: this computer only)")
 	newAdmin := flag.Bool("new-admin", false, "only print a new setup link: who signs in with it is an administrator (the server may be running)")
 	cloudflare := flag.Bool("behind-cloudflare", false, "players come through Cloudflare alone (its tunnel): it is believed when it says where one comes from")
@@ -109,6 +112,11 @@ func main() {
 	games := openGames(*data, mods, *most, kept, all.Games, players.limits)
 	games.stun = strings.ReplaceAll(*stun, " ", "")
 	s := newServer(games, players, *web, at)
+	if from, fits := pagesOf(*pages); fits {
+		s.pages = from
+	} else {
+		log.Fatal("--pages is like https://games.example.com")
+	}
 	s.steamAt, s.discordAt, s.cloudflare = *steamAt, *discordAt, *cloudflare
 	go s.backups.daily()
 	listener, err := net.Listen("tcp", *listen)
@@ -167,7 +175,7 @@ func (s *server) handler() http.Handler {
 		answer(w, true)
 	})
 	mux.HandleFunc("GET /api/me", func(w http.ResponseWriter, r *http.Request) {
-		out := map[string]any{"ready": s.accounts.ready(), "setup": s.mayset(r), "discord": s.accounts.discordID() != ""}
+		out := map[string]any{"speaks": speaks, "ready": s.accounts.ready(), "setup": s.mayset(r), "discord": s.accounts.discordID() != ""}
 		if u := s.accounts.of(r); u != nil {
 			me := map[string]any{"name": u.Name, "admin": u.Admin, "steam": u.Steam != "", "discord": u.Discord != "", "creates": s.accounts.creates(u)}
 			if u.Admin {
@@ -180,6 +188,17 @@ func (s *server) handler() http.Handler {
 		}
 		answer(w, out)
 	})
+	mux.HandleFunc("POST /api/key", s.limited(s.tries, func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Code, Verifier string }
+		if !read(w, r, &in) {
+			return
+		} else if key := s.codes.take(in.Code, in.Verifier); key == "" {
+			fail(w, http.StatusForbidden, "Signing in took too long or began in another tab. Try again.")
+		} else {
+			answer(w, key)
+		}
+	}))
+	mux.HandleFunc("GET /servers.json", func(w http.ResponseWriter, r *http.Request) { answer(w, []string{""}) }) // (this page is one server's own)
 	mux.HandleFunc("POST /api/setup", s.limited(s.tries, func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Key string }
 		if !read(w, r, &in) {
@@ -357,7 +376,11 @@ func (s *server) handler() http.Handler {
 	}))
 	mux.HandleFunc("GET /play/{id}", s.signed(s.play))
 	mux.HandleFunc("GET /play/{id}/referee", s.limited(s.tries, s.referee))
-	return headers(contentPolicy(s.web), s.fewAtOnce(http.NewCrossOriginProtection().Handler(s.limitedWays(mux))))
+	own := http.NewCrossOriginProtection()
+	for _, p := range s.pages {
+		own.AddTrustedOrigin(p)
+	}
+	return headers(contentPolicy(s.web), s.fromPages(s.fewAtOnce(own.Handler(s.limitedWays(mux)))))
 }
 
 func (s *server) limitedWays(next http.Handler) http.Handler {

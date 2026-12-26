@@ -130,8 +130,8 @@ EM_JS(void, oc4_weblink_open, (uint32_t id, const char* address), {
 	const all = (globalThis.oc4Links ??= new Map());
 	let socket;
 	try {
-		const [url, key] = UTF8ToString(address).split(' '); // (a referee's key)
-		socket = key ? new WebSocket(url, ['oc4-referee', key]) : new WebSocket(url);
+		const [url, key] = UTF8ToString(address).split(' '); // (a referee's, or a player's whose page is not the server's own)
+		socket = key ? new WebSocket(url, ['oc4-key', key]) : new WebSocket(url);
 	} catch {
 		_oc4_weblink_event(id, 2, 0, 0);
 		return;

@@ -113,11 +113,10 @@ func hashOf(session string) string {
 
 // Who is asking (a copy; nil: nobody signed in).
 func (a *accounts) of(r *http.Request) *account {
-	c, err := r.Cookie("oc4-session")
-	if err != nil || c.Value == "" {
+	hash, page := sessionOf(r)
+	if hash == "" {
 		return nil
 	}
-	hash := hashOf(c.Value)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, u := range a.all {
@@ -128,6 +127,9 @@ func (a *accounts) of(r *http.Request) *account {
 			}
 			copied := *u
 			copied.Sessions = nil
+			if page && u.Admin { // (makes games, but does not run the server from there)
+				copied.Admin, copied.Creates = false, "yes"
+			}
 			return &copied
 		}
 	}
@@ -136,7 +138,7 @@ func (a *accounts) of(r *http.Request) *account {
 
 // Steam or Discord has said who this is: their account, a new one if need be, or one more way into the account they have.
 // The answer is what their browser is to have from now on.
-func (a *accounts) signIn(service, number, name, into string, setup bool) (string, error) {
+func (a *accounts) signIn(service, number, name, into string, setup, page bool) (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if !setup && !a.hasAdmin() {
@@ -203,17 +205,21 @@ func (a *accounts) signIn(service, number, name, into string, setup bool) (strin
 		delete(u.Sessions, oldest)
 	}
 	session := random()
-	u.Sessions[hashOf(session)] = time.Now().Add(signedIn)
+	hash := hashOf(session)
+	if page {
+		hash = "page:" + hash
+	}
+	u.Sessions[hash] = time.Now().Add(signedIn)
 	return session, a.keep(u)
 }
 
 func (a *accounts) signOut(r *http.Request) {
-	if c, err := r.Cookie("oc4-session"); err == nil {
+	if hash, _ := sessionOf(r); hash != "" {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		for _, u := range a.all {
-			if _, is := u.Sessions[hashOf(c.Value)]; is {
-				delete(u.Sessions, hashOf(c.Value))
+			if _, is := u.Sessions[hash]; is {
+				delete(u.Sessions, hash)
 				a.keep(u)
 			}
 		}
@@ -267,13 +273,17 @@ func (a *accounts) setOptions(o options) error {
 }
 
 // Whether they may make games: "yes", "ask" (they can ask for it), "asked", "no".
+func (a *accounts) isAdmin(id string) bool { // (a.mu held)
+	return slices.ContainsFunc(a.all, func(u *account) bool { return u.ID == id && u.Admin })
+}
+
 func (a *accounts) creates(u *account) string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	switch {
 	case u.Admin:
 		return "yes"
-	case u.Creates == "no" || a.options.Creates == "admins":
+	case u.Creates == "no" || a.options.Creates == "admins" && !a.isAdmin(u.ID):
 		return "no"
 	case u.Creates == "yes" || a.options.Creates == "all":
 		return "yes"
