@@ -5,6 +5,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"embed"
@@ -168,11 +169,17 @@ type handler = func(w http.ResponseWriter, r *http.Request, u *account)
 func (s *server) handler() http.Handler {
 	mux := http.NewServeMux()
 	lobby, _ := fs.Sub(page, "page")
-	for _, name := range []string{"/{$}", "/lobby.js", "/lobby.css", "/steam.png", "/admin.html", "/admin.js"} {
+	for _, name := range []string{"/lobby.js", "/lobby.css", "/steam.png", "/admin.js"} {
 		mux.Handle("GET "+name, http.FileServerFS(lobby))
 	}
-	mux.HandleFunc("GET /multiplayer.html", func(w http.ResponseWriter, r *http.Request) { http.ServeFileFS(w, r, lobby, "index.html") }) // (the name it has beside the game, page.mjs)
-	mux.Handle("GET /", smaller(s.web, http.FileServer(noLists{http.Dir(s.web)})))
+	for way, name := range map[string]string{"/{$}": "index.html", "/multiplayer.html": "index.html", "/admin.html": "admin.html"} { // (multiplayer.html: its name beside the game, page.mjs)
+		text := versioned(lobby, name)
+		mux.HandleFunc("GET "+way, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Write(text)
+		})
+	}
+	mux.Handle("GET /", exactly(s.web, smaller(s.web, http.FileServer(noLists{http.Dir(s.web)}))))
 	mux.HandleFunc("GET /signin/{service}", s.limited(s.tries, s.signIn))
 	mux.HandleFunc("GET /signin/{service}/back", s.limited(s.tries, s.signedIn))
 	mux.HandleFunc("POST /api/signout", func(w http.ResponseWriter, r *http.Request) {
@@ -489,7 +496,7 @@ func headers(policy string, next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "SAMEORIGIN")
 		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("Cache-Control", "no-cache")
+		h.Set("Cache-Control", "private, no-cache") // (private: Cloudflare would keep scripts, and tell browsers to for four hours)
 		next.ServeHTTP(w, r)
 	})
 }
@@ -523,6 +530,30 @@ func smaller(folder string, next http.Handler) http.Handler {
 		w.Header().Set("Content-Type", what)
 		w.Header().Set("Content-Encoding", "br")
 		http.ServeContent(w, r, "", about.ModTime(), f)
+	})
+}
+
+// A browser that has a file asks for it again only if it is another one. Its time alone does not say so: a version gone back to is older.
+func exactly(folder string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if about, err := os.Stat(filepath.Join(folder, filepath.FromSlash(path.Clean("/"+r.URL.Path)))); err == nil {
+			w.Header().Set("ETag", fmt.Sprintf(`W/"%x-%x"`, about.ModTime().UnixNano(), about.Size()))
+		}
+		r.Header.Del("If-Modified-Since")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// A page whose scripts and styles are asked for by their content too, as tools/server/versions.mjs does: no older one is taken for them.
+func versioned(folder fs.FS, name string) []byte {
+	text, _ := fs.ReadFile(folder, name)
+	return regexp.MustCompile(`(src|href)="([a-z]+\.(js|css))"`).ReplaceAllFunc(text, func(found []byte) []byte {
+		at := bytes.Split(found, []byte{'"'})
+		file, err := fs.ReadFile(folder, string(at[1]))
+		if err != nil {
+			return found
+		}
+		return fmt.Appendf(nil, "%s\"%s?v=%x\"", at[0], at[1], sha256.Sum256(file))
 	})
 }
 

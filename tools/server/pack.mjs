@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync, statSync, utimesSync, writeFileS
 import { join } from 'path';
 import { promisify } from 'util';
 import zlib from 'zlib';
+import { versions } from './versions.mjs';
 const folder = process.argv[2], brotli = promisify(zlib.brotliCompress), c = zlib.constants;
 let before = 0, after = 0;
 const list = join(folder, 'packs/packs.json'); // (each mod's checksum, for pages of other sites that have the same mods)
@@ -14,6 +15,7 @@ if (existsSync(list)) {
 	packs.lobby = true; // (multiplayer.html is there: the menu's Multiplayer leads to it)
 	writeFileSync(list, JSON.stringify(packs));
 }
+versions(folder);
 await Promise.all(readdirSync(folder, { recursive: true }).map(async name => {
 	const file = join(folder, name), about = statSync(file);
 	if (!about.isFile() || about.size < 1000 || /\.(br|part)$/.test(name))

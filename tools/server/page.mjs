@@ -6,6 +6,7 @@ import { createHash } from 'crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'fs';
 import { basename, dirname, join } from 'path';
 import { fileURLToPath } from 'url';
+import { versions } from './versions.mjs';
 const [, , bin, out, ...servers] = process.argv, lobby = join(dirname(fileURLToPath(import.meta.url)), '../../apps/oc4server/page');
 if (!servers.length || servers.some(s => new URL(s).origin !== s))
 	throw new Error('node page.mjs <bin> <out> https://server.example.com ...');
@@ -31,6 +32,7 @@ execFileSync('node', [join(dirname(fileURLToPath(import.meta.url)), 'art.mjs'), 
 cpSync(join(out, 'openciv4.html'), join(out, 'index.html'));
 for (const [name, as = name] of [['index.html', 'multiplayer.html'], ['lobby.js'], ['lobby.css'], ['steam.png']])
 	cpSync(join(lobby, name), join(out, as));
+versions(out);
 writeFileSync(join(out, 'servers.json'), JSON.stringify(servers));
 const known = new Set(['openciv4.html', 'mod/openciv4.html'].flatMap(n => [...readFileSync(join(out, n), 'utf8').matchAll(/<script>(.*?)<\/script>/gs)].map(m => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`)));
 // (as oc4server's own, contentPolicy in main.go, but for the servers it may speak to: any the player adds)
@@ -42,6 +44,7 @@ writeFileSync(join(out, '_headers'), `/*
   X-Content-Type-Options: nosniff
   X-Frame-Options: SAMEORIGIN
   Referrer-Policy: no-referrer
+  Cache-Control: no-cache
   Content-Security-Policy: ${policy}
 `);
 const files = readdirSync(out, { recursive: true }).map(n => join(out, n)).filter(f => statSync(f).isFile());
