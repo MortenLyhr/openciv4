@@ -1700,7 +1700,7 @@ namespace
 			host::Net& net = host::Net::get();
 			std::vector<int> now;
 			for (const int seat : which)
-				if (seat != int(game.getActivePlayer()) && seat >= 0 && seat < opt.humans && !retired.contains(seat))
+				if (seat != int(game.getActivePlayer()) && seat >= 0 && seat < MAX_CIV_PLAYERS && !retired.contains(seat) && CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(seat)).isHuman())
 				{
 					lost.back(seat);
 					utility.sendMakeAI(static_cast<PlayerTypes>(seat));

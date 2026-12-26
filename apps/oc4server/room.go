@@ -766,13 +766,19 @@ func (a *games) beginning(g *game) (string, []byte) {
 			lines = append(lines, "--seat-name", fmt.Sprintf("%d=%s", i, s.Name))
 		}
 	}
-	if len(vacant) > 0 {
-		lines = append(lines, "--vacant", strings.Join(vacant, ","))
-	}
 	if file := a.saved(g); isSave(file) {
 		if save, err := os.ReadFile(file); err == nil && len(save) > 0 {
+			for i := len(g.Seats); i < 18; i++ { // (a save may have more people in it than the game has seats: nobody waits for them)
+				vacant = append(vacant, strconv.Itoa(i))
+			}
+			if len(vacant) > 0 {
+				lines = append(lines, "--vacant", strings.Join(vacant, ","))
+			}
 			return strings.Join(lines, "\n"), save
 		}
+	}
+	if len(vacant) > 0 {
+		lines = append(lines, "--vacant", strings.Join(vacant, ","))
 	}
 	lines = append(lines, "--map", of.Map, "--size", strings.TrimPrefix(of.Size, "WORLDSIZE_"), "--speed", strings.TrimPrefix(of.Speed, "GAMESPEED_"),
 		"--difficulty", strings.TrimPrefix(of.Difficulty, "HANDICAP_"), "--players", strconv.Itoa(of.Civs), "--seed", strconv.Itoa(g.Seed))
