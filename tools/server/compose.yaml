@@ -4,8 +4,8 @@
 #                                   (Cloudflare, Zero Trust, Tunnels: a tunnel whose public name leads to http://server:8710)
 services:
   server:
-    image: openciv4-server
-    command: ["--address", "${ADDRESS:-}"]
+    image: ${IMAGE:-openciv4-server}
+    command: ["--address", "${ADDRESS:-}", "${TUNNEL_TOKEN:+--behind-cloudflare}"]
     ports: ["127.0.0.1:8710:8710"]
     volumes: ["data:/data"]
     restart: unless-stopped

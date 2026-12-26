@@ -49,12 +49,14 @@ async function show() {
 			for (const [name, value, usual, what] of [['MostMade', p.mostMade, o.Made, 'Games'], ['MostRunning', p.mostRunning, o.Running, 'Running at once']]) {
 				const field = Object.assign(document.createElement('input'), { type: 'number', min: 1, max: 100, value: value || '', placeholder: usual, title: `${what} (empty: ${usual}, as everybody)`, ariaLabel: what });
 				field.onchange = trying(set({ [name]: Number(field.value) }));
-				many.append(field);
+				const label = document.createElement('label');
+				label.append(field, what === 'Games' ? 'games' : 'at once');
+				many.append(label);
 			}
 		}
 		const steam = p.steam && Object.assign(document.createElement('a'), { textContent: 'Steam', href: `https://steamcommunity.com/profiles/${p.steam}`, target: '_blank', rel: 'noopener' });
 		return row('tr', cell((p.name || 'no name yet') + (p.me ? ' (you)' : '') + (p.admin ? ', administrator' : '') + (p.blocked ? ', blocked' : '')),
-			cell(...[steam, steam && p.discord && ', ', p.discord && `Discord (${p.discord})`].filter(Boolean)), cell(may), cell(`has ${p.made}, may have `, many), cell(p.seated), cell(new Date(p.seen).toLocaleString()), cell(nav));
+			cell(...[steam, steam && p.discord && ', ', p.discord && `Discord (${p.discord})`].filter(Boolean)), cell(may), cell(`has ${p.made}, may have:`, many), cell(p.seated), cell(new Date(p.seen).toLocaleString()), cell(nav));
 	}));
 	const warning = 'The server becomes what this copy says: its players, games and saves. All games stop, and everybody but you signs in again. What is here now is kept as a copy first. Go on?';
 	const file = Object.assign(document.createElement('input'), { type: 'file', accept: '.zip', hidden: true });

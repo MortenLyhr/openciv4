@@ -12,12 +12,15 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"mime"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -166,7 +169,7 @@ func (s *server) handler() http.Handler {
 	for _, name := range []string{"/{$}", "/lobby.js", "/setup.js", "/lobby.css", "/steam.png", "/admin.html", "/admin.js"} {
 		mux.Handle("GET "+name, http.FileServerFS(lobby))
 	}
-	mux.Handle("GET /", http.FileServer(noLists{http.Dir(s.web)}))
+	mux.Handle("GET /", smaller(s.web, http.FileServer(noLists{http.Dir(s.web)})))
 	mux.HandleFunc("GET /signin/{service}", s.limited(s.tries, s.signIn))
 	mux.HandleFunc("GET /signin/{service}/back", s.limited(s.tries, s.signedIn))
 	mux.HandleFunc("POST /api/signout", func(w http.ResponseWriter, r *http.Request) {
@@ -547,6 +550,38 @@ func headers(next http.Handler) http.Handler {
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Cache-Control", "no-cache")
 		next.ServeHTTP(w, r)
+	})
+}
+
+// Files that are there packed as well (openciv4.wasm.br, tools/server/pack.mjs) go out like that: a quarter of the bytes.
+func smaller(folder string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := path.Clean("/" + r.URL.Path)
+		at := filepath.Join(folder, filepath.FromSlash(name)+".br")
+		if about, err := os.Stat(at); err != nil || !about.Mode().IsRegular() {
+			next.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("Vary", "Accept-Encoding")
+		takes := slices.ContainsFunc(strings.Split(r.Header.Get("Accept-Encoding"), ","), func(way string) bool { return strings.TrimSpace(way) == "br" })
+		f, err := os.Open(at)
+		if !takes || err != nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+		defer f.Close()
+		about, err := f.Stat()
+		if err != nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+		what := mime.TypeByExtension(path.Ext(name))
+		if what == "" {
+			what = "application/octet-stream"
+		}
+		w.Header().Set("Content-Type", what)
+		w.Header().Set("Content-Encoding", "br")
+		http.ServeContent(w, r, "", about.ModTime(), f)
 	})
 }
 
