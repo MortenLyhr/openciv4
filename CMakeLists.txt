@@ -394,7 +394,7 @@ if(EMSCRIPTEN)
 	set(OC4_WASM_NODE_THREADS 4 CACHE STRING "Threads the program for Node has ready (a server's games: one for each player and four more)")
 	# Node: the install, the Python library and the working folder mounted from the host (tools/wasm/node-mounts.js).
 	target_link_options(oc4core PRIVATE -lnodefs.js "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/node-mounts.js" --profiling-funcs
-		-sENVIRONMENT=node -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB -sMAXIMUM_MEMORY=${OC4_WASM_NODE_MEMORY} -sSTACK_SIZE=8MB -sPTHREAD_POOL_SIZE=${OC4_WASM_NODE_THREADS} -sEXIT_RUNTIME=1
+		-sENVIRONMENT=node -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB -sMAXIMUM_MEMORY=${OC4_WASM_NODE_MEMORY} -sSTACK_SIZE=8MB -sPTHREAD_POOL_SIZE=${OC4_WASM_NODE_THREADS} -sPROXY_TO_PTHREAD=1 -sDEFAULT_PTHREAD_STACK_SIZE=2MB -sEXIT_RUNTIME=1
 		-sFORCE_FILESYSTEM=1)
 	if(TARGET CvGameCoreDLL_linked)
 		# (the engine's objects are the same; only the core differs)

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -264,7 +266,7 @@ func TestLimits(t *testing.T) {
 func TestDoor(t *testing.T) {
 	toGame, fromLobby := io.Pipe()
 	toLobby, fromGame := io.Pipe()
-	d := openDoor(fromLobby, toLobby)
+	d := openDoor(fromLobby, toLobby, func() {})
 	piece := func(kind byte, channel uint32, data string) []byte {
 		b := binary.LittleEndian.AppendUint32([]byte{kind}, channel)
 		return append(binary.LittleEndian.AppendUint32(b, uint32(len(data))), data...)
@@ -308,6 +310,110 @@ func TestDoor(t *testing.T) {
 	}
 	fromGame.Close()
 	<-d.over
+}
+
+// (as the review of 2026-12-26 found them)
+func TestGameTakenOver(t *testing.T) {
+	// it no longer listens: it is ended, and nobody waits for it
+	s, _, _ := setUp(t)
+	_, never := io.Pipe()
+	stuck := make(chan struct{})
+	killed := sync.OnceFunc(func() { close(stuck); never.Close() })
+	d := openDoor(never, strings.NewReader(""), killed)
+	g := &game{ID: "A", Seats: []seat{{Owner: "x", Name: "x"}}, run: &running{order: d.order}}
+	s.games.all = append(s.games.all, g)
+	go s.games.stand(g, 0)
+	time.Sleep(50 * time.Millisecond)
+	listed := make(chan bool)
+	go func() { s.games.list(nil, ""); listed <- true }()
+	select {
+	case <-listed:
+	case <-time.After(time.Second):
+		t.Fatal("the lobby waits for a game")
+	}
+	select {
+	case <-stuck:
+	case <-time.After(doorSlow + 2*time.Second):
+		t.Fatal("not ended")
+	}
+	// many pieces of nothing, or of next to nothing
+	p := &guest{}
+	p.changed.L = &p.mu
+	for range 1000 {
+		p.take(nil)
+	}
+	if len(p.waiting) != 0 {
+		t.Fatal("empty pieces are kept")
+	}
+	for range doorWaits/doorPiece + 1 {
+		p.take([]byte{1})
+	}
+	if !p.ended || len(p.waiting) != 0 {
+		t.Fatal("no end to small pieces")
+	}
+	// its folder
+	s.games.all = []*game{{ID: "ABCDEFGHIJ", Seats: []seat{{}}}, {ID: "BBCDEFGHIJ", Seats: []seat{{}}}, {ID: "CBCDEFGHIJ", Seats: []seat{{}}}}
+	at := func(i int) string { return s.games.saved(s.games.all[i]) }
+	os.MkdirAll(at(0), 0o700)
+	os.MkdirAll(filepath.Dir(at(1)), 0o700)
+	os.MkdirAll(filepath.Dir(at(2)), 0o700)
+	os.WriteFile(at(1), nil, 0o600)
+	os.Truncate(at(1), 1<<40)
+	os.WriteFile(at(2), []byte("good"), 0o600)
+	os.WriteFile(at(2)+".x", []byte("bad"), 0o600)
+	name, err := s.backups.make()
+	if err != nil {
+		t.Fatal(err)
+	}
+	z, _ := zip.OpenReader(filepath.Join(s.backups.folder(), name))
+	defer z.Close()
+	if len(z.File) != 2 || z.File[1].Name != "games/CBCDEFGHIJ/game.CivBeyondSwordSave" {
+		t.Fatal(z.File)
+	}
+	for i := range 3 {
+		tidy(filepath.Dir(at(i)))
+	}
+	if left, _ := filepath.Glob(filepath.Join(s.games.data, "games", "*", "*")); len(left) != 1 || left[0] != at(2) {
+		t.Fatal(left)
+	}
+}
+
+func TestSignedInTooOften(t *testing.T) {
+	s, _, _ := setUp(t)
+	var last string
+	for i := range 30 {
+		var err error
+		if last, err = s.accounts.signIn("steam", "76561190000000001", "", "", i == 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	u := s.accounts.all[0]
+	if len(u.Sessions) != 20 {
+		t.Fatal(len(u.Sessions))
+	}
+	r := httptest.NewRequest("GET", "/", nil)
+	r.AddCookie(&http.Cookie{Name: "oc4-session", Value: last})
+	if s.accounts.of(r) == nil {
+		t.Fatal("the newest is gone")
+	}
+	if s.accounts.blocked(u.ID) || !s.accounts.blocked("nobody") {
+		t.Fatal("wrong about who is blocked")
+	}
+	u.Blocked = true
+	if !s.accounts.blocked(u.ID) {
+		t.Fatal("not blocked")
+	}
+}
+
+func TestAtOnce(t *testing.T) {
+	c := counter{}
+	if !c.enter("a", 2) || !c.enter("a", 2) || c.enter("a", 2) || !c.enter("b", 2) {
+		t.Fatal("wrong count")
+	}
+	c.leave("a")
+	if !c.enter("a", 2) {
+		t.Fatal("nobody leaves")
+	}
 }
 
 func TestWhatPlayersSay(t *testing.T) {

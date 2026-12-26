@@ -193,6 +193,15 @@ func (a *accounts) signIn(service, number, name, into string, setup bool) (strin
 	if u.Sessions == nil {
 		u.Sessions = map[string]time.Time{}
 	}
+	for len(u.Sessions) >= 20 { // (the oldest goes)
+		oldest := ""
+		for hash, until := range u.Sessions {
+			if oldest == "" || until.Before(u.Sessions[oldest]) {
+				oldest = hash
+			}
+		}
+		delete(u.Sessions, oldest)
+	}
 	session := random()
 	u.Sessions[hashOf(session)] = time.Now().Add(signedIn)
 	return session, a.keep(u)
@@ -284,6 +293,12 @@ func (a *accounts) ask(id string) error {
 		}
 	}
 	return errors.New("There is nothing to ask for.")
+}
+
+func (a *accounts) blocked(id string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return !slices.ContainsFunc(a.all, func(u *account) bool { return u.ID == id && !u.Blocked })
 }
 
 func (a *accounts) asking() int {

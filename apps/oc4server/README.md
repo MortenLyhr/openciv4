@@ -3,7 +3,12 @@
 A multiplayer server for the browser version: one program that hands out the page, keeps the lobby (games, passwords, who
 is in) and runs each game as a program of its own with no player (`oc4core --serve <port> <save> --humans <n>`).
 
-    oc4server --data <folder> --game <oc4core> --civ4 <Beyond the Sword> --web <folder with openciv4.html>
+The game is the WebAssembly build for Node 26 (`--game .../oc4core.js`), the same file on every system. Each game is locked in: Node's
+permissions let it read the rules, its mod and its own folder and write only that folder, with no network and no other programs. It has
+no socket either: the lobby hands it what players send through a pipe, and only the kinds of message a player has a right to. A native
+`oc4core` works too, without that lock.
+
+    oc4server --data <folder> --game <oc4core.js> --civ4 <Beyond the Sword> --web <folder with openciv4.html>
 
 Without `--civ4` the setup page asks for the player's Civilization IV folder: the browser sends the game's rules (XML, Python, map
 scripts; about 5 MB packed), which are kept in the data folder and never handed out.
@@ -20,8 +25,15 @@ At the first start it prints a setup link. Who signs in with it runs the server;
 
 Players sign in with Steam (nothing to set up) or Discord (an application of one's own at Discord, its Client ID entered on
 the setup page). The server has no passwords of its own; it keeps the player's number there, Discord's name, the name last
-used in a game, and a hash for each browser signed in (`accounts.json`). Who is signed in may make games (`--each`, five by
-default) and runs those; an administrator runs all, and can block players.
+used in a game, and a hash for each browser signed in. An administrator says who may make games (everybody, those let one by one,
+which is the standard, or administrators only) and how many (three, one of them running; other numbers for a person).
+Players run the games they made; an administrator runs all, and can block players. Nothing is deleted by itself.
+
+Accounts, games and settings are in one SQLite file, `server.db`; the saves are ordinary files beside it (`games/<id>`). Each day a
+copy of both is made (`backups`, the last seven are kept). The administration page downloads one and restores one, also on an empty
+server. A copy has no sign-ins and none of the game's own files.
+
+Behind Cloudflare start it with `--behind-cloudflare`: the limits for each address then go by the visitor's.
 
 A game nobody has been in for ten minutes (`--idle`) is saved and put away, and started again for the next who comes. The
 saves have the original's format; who has which seat is kept beside them (`.players`). The server never hands out the game's

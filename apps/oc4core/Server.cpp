@@ -340,6 +340,7 @@ except Exception, e:
 				std::printf("server-status %s\n", say.c_str());
 				std::fflush(stdout);
 			}
+			net.letGo();
 			if (waiting == 0)
 				std::this_thread::sleep_for(std::chrono::milliseconds(3));
 		}

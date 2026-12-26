@@ -5,7 +5,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"embed"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"flag"
@@ -20,6 +22,7 @@ import (
 	"os/signal"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -46,6 +49,7 @@ type server struct {
 	backups            *backups
 
 	often, tries, passwords, plays *limiter
+	asking                         counter
 }
 
 func main() {
@@ -158,7 +162,9 @@ func newServer(games *games, rules *rules, players *accounts, web, address strin
 
 // (what is sent here may take a while: the game's rules, a copy of a server)
 func patient(w http.ResponseWriter) {
-	http.NewResponseController(w).SetReadDeadline(time.Now().Add(15 * time.Minute))
+	c := http.NewResponseController(w)
+	c.SetReadDeadline(time.Now().Add(15 * time.Minute))
+	c.SetWriteDeadline(time.Now().Add(20 * time.Minute))
 }
 
 type handler = func(w http.ResponseWriter, r *http.Request, u *account)
@@ -366,7 +372,7 @@ func (s *server) handler() http.Handler {
 		}
 	}))
 	mux.HandleFunc("GET /play/{id}", s.signed(s.play))
-	return headers(http.NewCrossOriginProtection().Handler(s.limitedWays(mux)))
+	return headers(contentPolicy(s.web), s.fewAtOnce(http.NewCrossOriginProtection().Handler(s.limitedWays(mux))))
 }
 
 func (s *server) limitedWays(next http.Handler) http.Handler {
@@ -375,7 +381,7 @@ func (s *server) limitedWays(next http.Handler) http.Handler {
 		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/play/") {
 			api(w, r)
 		} else {
-			next.ServeHTTP(w, r)
+			next.ServeHTTP(&steady{w}, r)
 		}
 	})
 }
@@ -418,7 +424,7 @@ func (s *server) overview(me *account) map[string]any {
 		g.mu.Unlock()
 	}
 	s.games.mu.Unlock()
-	disk := sizeOf(s.games.data)
+	disk, _ := sizeOf(s.games.data, 100000)
 	all := []map[string]any{}
 	s.accounts.mu.Lock()
 	defer s.accounts.mu.Unlock()
@@ -489,6 +495,9 @@ func (s *server) play(w http.ResponseWriter, r *http.Request, u *account) {
 		return
 	}
 	g.linked(number, cancel)
+	if now, _ := s.games.place(g, u.ID); now != number || s.accounts.blocked(u.ID) { // (while the game was starting)
+		return
+	}
 	go func() {
 		for beat := time.NewTicker(30 * time.Second); ; { // (a browser that is gone without a word)
 			select {
@@ -539,12 +548,33 @@ func (s *server) play(w http.ResponseWriter, r *http.Request, u *account) {
 	}
 }
 
+var inline = regexp.MustCompile(`(?s)<script>(.*?)</script>`)
+
+// Only this server's own scripts run in its pages, and they speak to it alone. (The script inside the game's page is known by its hash.)
+func contentPolicy(web string) string {
+	known := map[string]bool{}
+	scripts := "script-src 'self' blob: 'wasm-unsafe-eval'" // (blob: the game's sound makes its own)
+	for _, name := range []string{"openciv4.html", "mod/openciv4.html"} {
+		b, _ := os.ReadFile(filepath.Join(web, filepath.FromSlash(name)))
+		for _, script := range inline.FindAllSubmatch(b, -1) {
+			sum := sha256.Sum256(script[1])
+			if hash := base64.StdEncoding.EncodeToString(sum[:]); !known[hash] {
+				known[hash] = true
+				scripts += " 'sha256-" + hash + "'"
+			}
+		}
+	}
+	return "default-src 'self'; " + scripts + "; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' data: blob:; " +
+		"worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
+}
+
 // What the program needs to run threads (SharedArrayBuffer), and that no other page puts this one in a frame.
-func headers(next http.Handler) http.Handler {
+func headers(policy string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Cross-Origin-Embedder-Policy", "require-corp")
+		h.Set("Content-Security-Policy", policy)
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "SAMEORIGIN")
 		h.Set("Referrer-Policy", "no-referrer")

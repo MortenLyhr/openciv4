@@ -158,6 +158,7 @@ namespace oc4::host
 		static_assert(kChecksumEvery % 2 == 1);
 		// A host with no player of its own (Server.h): no player takes the game over should it be lost, it is awaited.
 		void setServer() { m_server = true; }
+		void letGo();
 		// ... and what it knows its players by, kept with the game: started again, it gives each their own seat (after welcome()).
 		std::map<int, uint64_t> seatMarks() const;
 		void setSeatMarks(const std::map<int, uint64_t>& marks);

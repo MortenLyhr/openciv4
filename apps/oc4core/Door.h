@@ -168,10 +168,8 @@ namespace oc4::host
 		{
 			{
 				std::lock_guard lock(m_mutex);
-				const auto at = m_channels.find(channel);
-				if (at == m_channels.end() || at->second.shut)
+				if (m_channels.erase(channel) == 0) // (with what still waited there)
 					return;
-				at->second.shut = at->second.ended = true;
 			}
 			put(Closed, channel, nullptr, 0);
 			m_changed.notify_all();
@@ -182,7 +180,7 @@ namespace oc4::host
 		{
 			std::deque<char> bytes;
 			std::string from;
-			bool ended = false, shut = false;
+			bool ended = false;
 		};
 		static constexpr size_t kMost = 64 << 10;
 

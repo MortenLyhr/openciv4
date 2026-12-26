@@ -171,26 +171,39 @@ func (a *games) create(in settings, maker *account) (*game, error) {
 	var seed [2]byte
 	rand.Read(seed[:])
 	g := &game{ID: random()[:10], Maker: maker.ID, Seats: make([]seat, in.Seats), Seed: 1 + int(seed[0])<<8 | int(seed[1]), Made: time.Now(), used: time.Now()}
-	most, _ := a.limits(maker.ID)
-	if in.Password != "" {
-		g.Salt = []byte(random())
-		g.Hash = hashed(in.Password, g.Salt)
-	}
+	password := in.Password
 	in.Password = ""
 	g.Settings = in
+	most, _ := a.limits(maker.ID)
+	room := func() error { // (a.mu held)
+		if len(a.all) >= 200 {
+			return errors.New("This server has 200 games, the most it takes.")
+		}
+		made := 0
+		for _, o := range a.all {
+			if o.Maker == maker.ID {
+				made++
+			}
+		}
+		if most > 0 && made >= most {
+			return fmt.Errorf("You have %d games here, the most you may have. Delete one first.", made)
+		}
+		return nil
+	}
+	a.mu.Lock()
+	err := room()
+	a.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	if password != "" { // (takes a while: only once there is room, and nobody waits for it)
+		g.Salt = []byte(random())
+		g.Hash = hashed(password, g.Salt)
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if len(a.all) >= 200 {
-		return nil, errors.New("This server has 200 games, the most it takes.")
-	}
-	made := 0
-	for _, o := range a.all {
-		if o.Maker == maker.ID {
-			made++
-		}
-	}
-	if most > 0 && made >= most {
-		return nil, fmt.Errorf("You have %d games here, the most you may have. Delete one first.", made)
+	if err := room(); err != nil {
+		return nil, err
 	}
 	a.all = append(a.all, g)
 	a.keep(g)
@@ -250,12 +263,13 @@ func (a *games) stand(g *game, number int) {
 	a.keep(g)
 	a.mu.Unlock()
 	g.mu.Lock()
-	defer g.mu.Unlock()
+	run := g.run
 	if end := g.links[number]; end != nil {
 		end()
 	}
-	if g.run != nil {
-		g.run.order("vacant " + strconv.Itoa(number))
+	g.mu.Unlock()
+	if run != nil { // (outside: a game that does not listen holds up nobody)
+		run.order("vacant " + strconv.Itoa(number))
 	}
 }
 
@@ -374,10 +388,11 @@ func (a *games) remove(g *game) {
 		log.Print(err)
 	}
 	g.mu.Lock()
-	if g.run != nil {
-		g.run.order("end")
-	}
+	run := g.run
 	g.mu.Unlock()
+	if run != nil {
+		run.order("end")
+	}
 	g.stop()
 	if err := os.RemoveAll(a.folder(g)); err != nil {
 		log.Print(err)
@@ -567,12 +582,16 @@ func (a *games) start(g *game) (*running, error) {
 		return nil, err
 	}
 	run.kill = func() { c.Process.Kill() }
+	gentle(c.Process.Pid)
 	var link *door
 	if a.engine.wasm() {
-		link = openDoor(in, said)
+		link = openDoor(in, said, run.kill)
 		run.order, run.connect = link.order, link.connect
 	} else {
-		run.order = func(line string) { io.WriteString(in, line+"\n") }
+		run.order = func(line string) {
+			defer time.AfterFunc(doorSlow, run.kill).Stop()
+			io.WriteString(in, line+"\n")
+		}
 		run.connect = func() (io.ReadWriteCloser, error) {
 			return net.DialTimeout("tcp", "127.0.0.1:"+strconv.Itoa(port), 5*time.Second)
 		}
@@ -634,11 +653,20 @@ func (a *games) putAway() {
 		if g.run != nil && time.Since(g.run.heard) > 4*time.Minute { // (a late turn takes seconds)
 			log.Printf("game %s hangs and is ended; it goes on from its last turn", g.ID)
 			g.run.kill()
-		} else if g.run != nil && sizeOf(a.folder(g)) > 100<<20 { // (a save has about one)
-			log.Printf("game %s fills the disk and is ended", g.ID)
-			g.run.kill()
 		}
+		run := g.run
 		g.mu.Unlock()
+		if run != nil {
+			if bytes, files := sizeOf(a.folder(g), 1000); bytes > 100<<20 || files >= 1000 { // (a save has about one MB)
+				log.Printf("game %s fills the disk and is ended", g.ID)
+				a.starting.Lock()
+				run.kill()
+				<-run.ended
+				tidy(a.folder(g))
+				a.starting.Unlock()
+				continue
+			}
+		}
 		if away {
 			a.starting.Lock()
 			g.stop()
@@ -647,8 +675,11 @@ func (a *games) putAway() {
 	}
 }
 
-func sizeOf(folder string) (size int64) {
+func sizeOf(folder string, most int) (size int64, files int) {
 	filepath.WalkDir(folder, func(_ string, d fs.DirEntry, err error) error {
+		if files++; files >= most {
+			return fs.SkipAll
+		}
 		if err == nil && d.Type().IsRegular() {
 			if about, err := d.Info(); err == nil {
 				size += about.Size()
@@ -656,7 +687,26 @@ func sizeOf(folder string) (size int64) {
 		}
 		return nil
 	})
-	return size
+	return size, files
+}
+
+// The files of a game that are kept with the server's: its save, and which player had which key.
+var saveFiles = []string{"game.CivBeyondSwordSave", "game.CivBeyondSwordSave.players"}
+
+// (a game taken over may have put anything there)
+func isSave(file string) bool {
+	about, err := os.Lstat(file)
+	return err == nil && about.Mode().IsRegular() && about.Size() <= saveMost
+}
+
+// Nothing stays in a game's folder but its save.
+func tidy(folder string) {
+	all, _ := os.ReadDir(folder)
+	for _, f := range all {
+		if at := filepath.Join(folder, f.Name()); !slices.Contains(saveFiles, f.Name()) || !isSave(at) {
+			os.RemoveAll(at)
+		}
+	}
 }
 
 // (a log grown long begins anew)
@@ -706,7 +756,7 @@ func (g *game) connect() (io.ReadWriteCloser, error) {
 }
 
 func (g *game) opens(password string) bool {
-	return g.Hash == nil || len(password) <= 100 && subtle.ConstantTimeCompare(hashed(password, g.Salt), g.Hash) == 1
+	return g.Hash == nil || password != "" && len(password) <= 100 && subtle.ConstantTimeCompare(hashed(password, g.Salt), g.Hash) == 1
 }
 
 func hashed(password string, salt []byte) []byte {

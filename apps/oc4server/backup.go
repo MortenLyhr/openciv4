@@ -93,22 +93,27 @@ func (b *backups) makeOne() (string, error) { // (b.mu held)
 	z := zip.NewWriter(out)
 	add := func(name, file string) error {
 		in, err := os.Open(file)
-		if errors.Is(err, os.ErrNotExist) {
-			return nil // (a game not started yet has no save)
-		} else if err != nil {
+		if err != nil {
 			return err
 		}
 		defer in.Close()
 		w, err := z.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate, Modified: time.Now()})
 		if err == nil {
-			_, err = io.Copy(w, in)
+			_, err = io.Copy(w, io.LimitReader(in, saveMost))
 		}
 		return err
 	}
 	err = add("server.db", db)
 	for _, id := range ids {
-		for _, name := range []string{"game.CivBeyondSwordSave", "game.CivBeyondSwordSave.players"} {
-			err = errors.Join(err, add("games/"+id+"/"+name, filepath.Join(b.data, "games", id, name)))
+		for _, name := range saveFiles {
+			file := filepath.Join(b.data, "games", id, name)
+			if isSave(file) {
+				if e := add("games/"+id+"/"+name, file); e != nil { // (one game spoils no copy of the others)
+					log.Printf("not in the copy: %s: %v", file, e)
+				}
+			} else if _, e := os.Lstat(file); e == nil {
+				log.Printf("not in the copy, for it is no save: %s", file)
+			}
 		}
 	}
 	if err = errors.Join(err, z.Close(), out.Sync(), out.Close()); err != nil {

@@ -323,6 +323,7 @@ namespace oc4::host
 		std::mutex sending;
 		std::thread reader;
 		std::atomic<bool> alive = true;
+		std::chrono::steady_clock::time_point ended{}; // (letGo)
 		bool told = false;               // the game knows it is gone (Net::gone, m_mutex held)
 		int refused = 0; // orders left out (the reader's own)
 		std::atomic<uint32_t> acked = 0; // frames it has run
@@ -2183,6 +2184,34 @@ namespace oc4::host
 			gone(link);
 		if (!m_host)
 			g_welcomed.notify_all();
+	}
+
+	// A server's game runs for days: what a link that ended took is given back, its thread at once,
+	// itself when nobody can be at work with it any more. (Called by the game's thread, which starts the readers.)
+	void Net::letGo()
+	{
+		const auto now = std::chrono::steady_clock::now();
+		std::vector<std::unique_ptr<Link>> old;
+		std::vector<std::thread> readers;
+		{
+			std::lock_guard lock(m_mutex);
+			for (auto& link : m_links)
+			{
+				if (link->alive)
+					continue;
+				if (link->ended == std::chrono::steady_clock::time_point{})
+					link->ended = now;
+				if (now - link->ended > std::chrono::seconds(1) && link->reader.joinable())
+					readers.push_back(std::move(link->reader));
+				else if (now - link->ended > std::chrono::seconds(30))
+					old.push_back(std::move(link));
+			}
+			std::erase(m_links, nullptr);
+		}
+		for (std::thread& reader : readers) // (its socket is shut: it ends by itself)
+			reader.join();
+		for (const auto& link : old)
+			closeLink(link->socket);
 	}
 
 	// What a lost link means for the game (m_mutex held; once a link). Before start() there is no

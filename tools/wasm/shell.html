@@ -19,9 +19,10 @@
 </style>
 </head>
 <body>
-<canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+<canvas id="canvas" tabindex="-1"></canvas>
 <div id="start"><div id="status"><span>Loading…</span><div id="track"><div id="bar" class="busy"></div></div></div></div>
 <script>
+document.getElementById('canvas').addEventListener('contextmenu', e => e.preventDefault());
 // The program's arguments: ?arg=--civ4&arg=/civ4 ... (each one its own arg).
 const start = document.getElementById('start'), status = document.getElementById('status'), bar = document.getElementById('bar');
 if (!crossOriginIsolated) {

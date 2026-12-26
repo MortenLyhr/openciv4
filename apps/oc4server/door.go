@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"sync"
+	"time"
 )
 
 // The link to a game that has no network of its own: its standard input and output. Every player is a channel on it, as in
@@ -17,12 +18,15 @@ const (
 	doorClosed = 5
 	doorOrder  = 7
 	doorMost   = 64 << 10
-	doorWaits  = 48 << 20 // what may wait for a slow player, before the link to them ends (the whole game goes through it)
+	doorPiece  = 64               // (what each piece takes besides its bytes)
+	doorWaits  = 16 << 20         // what may wait for a slow player, before the link to them ends (the whole game goes through it)
+	doorSlow   = 10 * time.Second // a game that does not take what it is told for so long is ended: a thread of it does nothing else
 )
 
 type door struct {
 	writing sync.Mutex
 	out     io.WriteCloser
+	kill    func()
 
 	mu     sync.Mutex
 	guests map[uint32]*guest
@@ -31,8 +35,8 @@ type door struct {
 	over   chan struct{} // (all the game said is read)
 }
 
-func openDoor(out io.WriteCloser, in io.Reader) *door {
-	d := &door{out: out, guests: map[uint32]*guest{}, over: make(chan struct{})}
+func openDoor(out io.WriteCloser, in io.Reader, kill func()) *door {
+	d := &door{out: out, kill: kill, guests: map[uint32]*guest{}, over: make(chan struct{})}
 	go d.read(in)
 	return d
 }
@@ -44,6 +48,7 @@ func (d *door) put(kind byte, channel uint32, data []byte) error {
 	binary.LittleEndian.PutUint32(b[5:], uint32(len(data)))
 	d.writing.Lock()
 	defer d.writing.Unlock()
+	defer time.AfterFunc(doorSlow, d.kill).Stop()
 	_, err := d.out.Write(append(b, data...))
 	return err
 }
@@ -118,8 +123,11 @@ type guest struct {
 func (g *guest) take(b []byte) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.size += len(b); g.size > doorWaits {
-		g.ended = true
+	if len(b) == 0 {
+		return
+	}
+	if g.size += len(b) + doorPiece; g.size > doorWaits {
+		g.ended, g.waiting = true, nil
 	}
 	if !g.ended {
 		g.waiting = append(g.waiting, b)
@@ -146,6 +154,7 @@ func (g *guest) Read(b []byte) (int, error) {
 	n := copy(b, g.waiting[0])
 	if g.waiting[0] = g.waiting[0][n:]; len(g.waiting[0]) == 0 {
 		g.waiting = g.waiting[1:]
+		g.size -= doorPiece
 	}
 	g.size -= n
 	return n, nil

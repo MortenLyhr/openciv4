@@ -4,6 +4,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"strings"
 	"sync"
 	"time"
 )
@@ -134,4 +135,66 @@ type letIn struct {
 func (c *letIn) Close() error {
 	c.leave()
 	return c.Conn.Close()
+}
+
+// How much is being done at once, by who does it.
+type counter struct {
+	mu  sync.Mutex
+	now map[string]int
+}
+
+func (c *counter) enter(who string, most int) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.now[who] >= most {
+		return false
+	}
+	if c.now == nil {
+		c.now = map[string]int{}
+	}
+	c.now[who]++
+	return true
+}
+
+func (c *counter) leave(who string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.now[who]--; c.now[who] <= 0 {
+		delete(c.now, who)
+	}
+}
+
+// Nobody has more than some requests open (players' links to their games are counted by account).
+func (s *server) fewAtOnce(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/play/") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		who := s.from(r)
+		if !s.asking.enter(who, 40) {
+			w.Header().Set("Retry-After", "5")
+			fail(w, http.StatusTooManyRequests, "Too much at once.")
+			return
+		}
+		defer s.asking.leave(who)
+		next.ServeHTTP(w, r)
+	})
+}
+
+// A file goes out as long as it is taken: who takes nothing for a while is cut off.
+type steady struct{ http.ResponseWriter }
+
+func (w *steady) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *steady) Write(b []byte) (int, error) {
+	done := 0
+	for part := range bytesOf(b, 256<<10) {
+		http.NewResponseController(w.ResponseWriter).SetWriteDeadline(time.Now().Add(30 * time.Second))
+		n, err := w.ResponseWriter.Write(part)
+		if done += n; err != nil {
+			return done, err
+		}
+	}
+	return done, nil
 }
