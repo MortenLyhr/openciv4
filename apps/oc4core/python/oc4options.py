@@ -68,7 +68,7 @@ _INI_NUMBERS = (('autoSaveInterval', 4), ('autoSavesKept', 5), ('fieldOfView', 0
 
 # The parts of the art pack Blue Marble (ArtPacks.h, by the same names): what the player reads of each. Off
 # until turned on, and kept in profile.ini for every game.
-_ART_PARTS = (
+ART_PARTS = (
 	('artGround', u'Ground and sea', u'The land and the sea, made from NASA\'s pictures of the Earth.'),
 	('artRivers', u'Rivers and oases', u'The rivers and oases in the colours of Blue Marble\'s ground.'),
 	('artDetails', u'Trees, farms, resources and railroads', u'The trees, the farms\' crops, some resources, the aqueduct and the railroads.'),
@@ -80,7 +80,7 @@ _ART_PARTS = (
 	('artTheme', u'Fonts and colours', u'The interface in another font, with light text and olive windows. A mod with an '
 		u'interface theme of its own keeps that one.'),
 )
-_ART_KEYS = tuple(p[0] for p in _ART_PARTS)
+_ART_KEYS = tuple(p[0] for p in ART_PARTS)
 
 
 def _fresh():
@@ -407,7 +407,7 @@ def _artThere():
 		there = [str(p) for p in oc4host.art_parts()]
 	except Exception:
 		return ()
-	return tuple(p for p in _ART_PARTS if p[0] in there)
+	return tuple(p for p in ART_PARTS if p[0] in there)
 
 
 def _applyArt():
@@ -415,6 +415,18 @@ def _applyArt():
 		oc4host.set_art_parts([k for k in _ART_KEYS if _profile[k]])
 	except Exception:
 		pass
+
+
+def artOn():
+	return [k for k in _ART_KEYS if _profile[k]]
+
+
+def setArt(on):
+	"""These parts on, the others off (the main menu's Blue Marble page)."""
+	for k in _ART_KEYS:
+		_profile[k] = k in on
+	_save()
+	_applyArt()
 
 
 def handleArtClicked(args):

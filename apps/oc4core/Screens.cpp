@@ -60,6 +60,11 @@ EM_JS(char*, oc4_servers, (const char* words), {
 	const now = Module['oc4Servers']?.(UTF8ToString(words)) ?? '';
 	return now && stringToNewUTF8(now);
 });
+// (the same for the art pack: tools/wasm/mods.js)
+EM_JS(char*, oc4_art, (const char* word), {
+	const now = Module['oc4Art']?.(UTF8ToString(word)) ?? '';
+	return now && stringToNewUTF8(now);
+});
 #endif
 
 namespace
@@ -451,6 +456,13 @@ namespace oc4::host
 		// (the servers and their games, which the page speaks to: tools/wasm/servers.js, python/oc4lobby.py)
 		host.def("servers", [](const std::string& words) {
 			char* now = oc4_servers(words.c_str());
+			const py::bytes said(now ? now : "");
+			std::free(now);
+			return said;
+		});
+		// (Blue Marble, which the page fetches when it is first wanted: tools/wasm/mods.js, python/oc4menu.py)
+		host.def("art_pack", [](const std::string& word) {
+			char* now = oc4_art(word.c_str());
 			const py::bytes said(now ? now : "");
 			std::free(now);
 			return said;
@@ -1462,6 +1474,11 @@ if _walls:
 							set.team = v["team"].cast<int>();
 						choice.game.slots[slot.cast<int>()] = std::move(set);
 					}
+				if (d.contains("mod"))
+				{
+					choice.mod = d["mod"].cast<std::string>();
+					choice.withMod = true;
+				}
 				if (d.contains("host"))
 					choice.host = d["host"].cast<int>();
 			}

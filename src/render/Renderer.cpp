@@ -2282,6 +2282,9 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		// until the screen takes the next one.
 		if (m_window)
 			waitForScreen();
+		// (the first pictures are on the screen: the page takes its own away, tools/wasm/start.js)
+		if (static int shown = 0; m_window && shown < 3 && ++shown == 3)
+			EM_ASM({ Module['oc4Shown']?.(); });
 #endif
 	}
 

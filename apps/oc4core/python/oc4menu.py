@@ -24,6 +24,7 @@ _state = {
 	'known': None, # what the starter says of the mods there are (_knownMods), None: not yet
 	'installable': [], # (section, label, from, state, the folder it saves in) of those it can install; state 'installed', 'update' or 'ready'
 	'modRow': 0,   # the mods page's row
+	'artShown': None, 'artAsk': None, # the Blue Marble page: how the pack stands, the parts that wait for it
 	'updating': u'', # what the notice of a newer release says in its place, once it was chosen
 	'asking': None, # what to do with the starter's answer, while it is awaited
 	'choice': None,
@@ -83,7 +84,7 @@ def show(title, maps, folders, message='', page='', mods=()):
 	_state['choice'] = None
 	_state['lists'] = {}
 	_state['message'] = _u(message)
-	_state['page'] = page if page in ('new', 'custom', 'load', 'mods', 'install', 'multi', 'wait') else 'load' if message else 'main'
+	_state['page'] = page if page in ('new', 'custom', 'load', 'mods', 'install', 'multi', 'wait') or page == 'art' and _artPack() else 'load' if message else 'main'
 	_state['up'] = True
 	if _state['page'] in ('mods', 'install'):
 		_askMods()
@@ -110,6 +111,8 @@ def takeChoice():
 	({slot: {'status': 'human'|'ai'|'closed', 'civ', 'leader', 'team'}}) and 'advancedStartPoints';
 	left out, the usual. ('relay', 'ws://... key') is a server's game (oc4lobby)."""
 	_hearStarter()
+	if _state['page'] == 'art':
+		_artLook()
 	if _servers():
 		_lobby().look()
 	c = _state['choice']
@@ -192,6 +195,8 @@ def escape():
 	if _servers() and _lobby().back():
 		_draw()
 		return True
+	if _state['page'] == 'art' and _state['artShown']['loading'] is not None:
+		return True # (the menu is there again when the pictures are)
 	if _state['page'] == 'wait':
 		# (the waiting room's way out is its Cancel)
 		_state['choice'] = ('exit',)
@@ -241,7 +246,7 @@ def _draw():
 	screen.setLabel('MenuVersion', 'Background', u'<font=1>' + _versionText() + u'</font>', 1 << 1, W - 12, H - 24, 0,
 		_cpe.FontTypes.SMALL_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 	{'main': _mainPage, 'new': _newPage, 'load': _loadPage, 'multi': _multiPage, 'mods': _modsPage, 'install': _installPage,
-		'wait': _waitPage}[_state['page']](screen, W, H)
+		'wait': _waitPage, 'art': _artPage}[_state['page']](screen, W, H)
 	table = screen._s.get('MenuModList')
 	if table is not None:
 		table.offset = scrolled # (the list stays where it was as another row is chosen)
@@ -304,7 +309,10 @@ def _mainPage(screen, W, H):
 	_button(screen, 'MenuCustom', _t('TXT_KEY_MAIN_MENU_CUSTOM_GAME', u'Custom Game'), x + 30, y + 112, w - 60)
 	_button(screen, 'MenuLoad', _t('TXT_KEY_MAIN_MENU_LOAD_GAME', u'Load Game'), x + 30, y + 164, w - 60)
 	_button(screen, 'MenuMulti', _t('TXT_KEY_MAIN_MENU_MULTIPLAYER', u'Multiplayer'), x + 30, y + 216, w - 60)
-	_button(screen, 'MenuMods', _t('TXT_KEY_MAIN_MENU_LOAD_MOD', u'Load a Mod'), x + 30, y + 268, w - 60)
+	if _artPack():
+		_button(screen, 'MenuArt', u'Blue Marble', x + 30, y + 268, w - 60)
+	elif not _mods():
+		_button(screen, 'MenuMods', _t('TXT_KEY_MAIN_MENU_LOAD_MOD', u'Load a Mod'), x + 30, y + 268, w - 60)
 	_button(screen, 'MenuExit', _t('TXT_KEY_MAIN_MENU_EXIT_GAME', u'Exit Game'), x + 30, y + 336, w - 60)
 	_updateNotice(screen, W, y + h)
 
@@ -859,7 +867,7 @@ def _define(name, infoType, fallback):
 
 def _newPage(screen, W, H):
 	gc = _gc()
-	w, h = 700, 560
+	w, h = 700, _mods() and 610 or 560
 	x, y = (W - w) / 2, (H - h) / 2
 	screen.addOwnPanel('MenuNewPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 	screen.setLabel('MenuNewHeader', 'Background', u'<font=3b>' + _t('TXT_KEY_MAIN_MENU_PLAY_NOW', u'Play Now!') + u'</font>',
@@ -884,6 +892,8 @@ def _newPage(screen, W, H):
 		('MenuHandicap', _t('TXT_KEY_MAIN_MENU_SELECT_DIFFICULTY', u'Difficulty'),
 			_infos(gc.getNumHandicapInfos(), gc.getHandicapInfo, _define('STANDARD_HANDICAP', 'HANDICAP_NOBLE', 0))),
 	]
+	if _mods():
+		rows.insert(0, ('MenuMod', _own(u'Mod', u'Mod'), [(n, i, m == _custom()['mod']) for i, (n, m) in enumerate(_mods())]))
 	picked = _state['picked']
 	ry = y + 60
 	for name, label, items in rows:
@@ -896,6 +906,8 @@ def _newPage(screen, W, H):
 		ry += 50
 	if _state['message']:
 		_label(screen, 'MenuNewMessage', u'<color=255,96,96>' + _state['message'] + u'</color>', W / 2, y + h - 100, 2, 1 << 2)
+	elif _mods() and _modNote(_custom()['mod']):
+		_label(screen, 'MenuModNote', _modNote(_custom()['mod']), W / 2, y + h - 92, 2, 1 << 2)
 	_button(screen, 'MenuLaunch', _t('TXT_KEY_MAIN_MENU_LAUNCH', u'Launch!'), x + w - 230, y + h - 64, 200)
 	_button(screen, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), x + 30, y + h - 64, 200)
 
@@ -942,6 +954,90 @@ def _loadPage(screen, W, H):
 			_cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 	_button(screen, 'MenuLoadGo', _t('TXT_KEY_MAIN_MENU_LOAD_GAME', u'Load Game'), x + w - 230, y + h - 64, 200)
 	_button(screen, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), x + 30, y + h - 64, 200)
+
+
+# ---------------------------------------------------------------- Blue Marble (the browser version's: elsewhere the pack is installed, and its parts are in the options only)
+
+def _artPack(word=''):
+	"""How it stands with the art pack the page can fetch (tools/wasm/mods.js), after the word said; None without one."""
+	import os
+	if not os.environ.get('OC4_ART'):
+		return None
+	import json
+	import oc4host
+	said = oc4host.art_pack(word)
+	return said and json.loads(said) or None
+
+
+def _artPage(screen, W, H):
+	import oc4options
+	pack, on = _state['artShown'], oc4options.artOn()
+	pack = _state['artShown'] = _artPack()
+	parts = oc4options.ART_PARTS
+	w, h = 700, 236 + 28 * len(parts)
+	x, y = (W - w) / 2, (H - h) / 2
+	screen.addOwnPanel('MenuArtPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	screen.setLabel('MenuArtHeader', 'Background', u'<font=3b>Blue Marble</font>', 1 << 2, W / 2, y + 18, 0, _cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+	_label(screen, 'MenuArtAbout', _own(u'The world as it looks from space, by Kai Fiebach (ColdFever).', u"Le monde vu de l'espace, par Kai Fiebach (ColdFever)."), W / 2, y + 52, 2, 1 << 2)
+	_label(screen, 'MenuArtNasa', _own(u"Its ground is made from NASA's Blue Marble pictures of the Earth.", u'Son sol est fait des images Blue Marble de la Terre, par la NASA.'), W / 2, y + 72, 2, 1 << 2)
+	for i, (key, title, help) in enumerate(parts):
+		ry = y + 108 + 28 * i
+		screen.addCheckBoxGFC('MenuArtPart%d' % i, '', '', x + 40, ry, 20, 20, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, _cpe.ButtonStyles.BUTTON_STYLE_LABEL)
+		screen.setStyle('MenuArtPart%d' % i, '__setupCheck')
+		screen.setState('MenuArtPart%d' % i, key in on)
+		_label(screen, 'MenuArtText%d' % i, title, x + 70, ry + 2, 2, 1 << 0, help)
+	megabytes = pack['size'] / 1000000
+	if pack['loading'] is not None:
+		line = _own(u'Fetching the pictures: %d of %d MB', u'Chargement des images : %d sur %d Mo') % (megabytes * pack['loading'], megabytes)
+	elif pack['trouble']:
+		line = u'<color=255,96,96>%s</color>' % (_own(u'The pictures could not be fetched: %s', u'Les images ne sont pas arriv\xe9es : %s') % pack['trouble'])
+	elif _state['artAsk']:
+		line = _own(u'The pictures are fetched once, %d MB. Fetch them now?', u'Les images sont charg\xe9es une fois, %d Mo. Les charger maintenant ?') % megabytes
+	elif pack['here']:
+		line = _own(u'Changes show at once. In a game you find these in the options, Ctrl+O.', u'Les changements se voient aussit\xf4t. En jeu, ils sont dans les options, Ctrl+O.')
+	else:
+		line = _own(u'Turn a part on, and the pictures are fetched: %d MB.', u'Active une partie, et les images sont charg\xe9es : %d Mo.') % megabytes
+	_label(screen, 'MenuArtLine', line, W / 2, y + h - 100, 2, 1 << 2)
+	if _state['artAsk']:
+		_button(screen, 'MenuArtNo', _own(u'Not Now', u'Pas maintenant'), x + 30, y + h - 64, 200)
+		_button(screen, 'MenuArtFetch', _own(u'Fetch', u'Charger'), x + w - 230, y + h - 64, 200)
+	elif pack['loading'] is None:
+		_button(screen, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), x + 30, y + h - 64, 200)
+		_button(screen, 'MenuArtAll', on and _own(u'All Off', u'Tout d\xe9sactiver') or _own(u'All On', u'Tout activer'), x + w - 230, y + h - 64, 200)
+
+
+def _artLook():
+	"""The page again as the pictures come in."""
+	now = _artPack()
+	if now and now != _state['artShown']:
+		_draw()
+
+
+def _artInput(function, id):
+	import oc4options
+	parts, on = [p[0] for p in oc4options.ART_PARTS], oc4options.artOn()
+	if _state['artShown']['loading'] is not None:
+		return 1
+	if function == 'MenuArtFetch':
+		oc4options.setArt(_state['artAsk'])
+		_state['artAsk'] = None
+		_artPack('get')
+	elif function == 'MenuArtNo':
+		_state['artAsk'] = None
+	elif function in ('MenuArtPart', 'MenuArtAll'):
+		if function == 'MenuArtAll':
+			on = not on and parts or []
+		else:
+			on = [p for i, p in enumerate(parts) if (p in on) != (i == id)]
+		if on and not _state['artShown']['here']:
+			_state['artAsk'] = on
+		else:
+			oc4options.setArt(on)
+			_artPack(on and 'on' or 'off')
+	else:
+		return 0
+	_draw()
+	return 1
 
 
 # ---------------------------------------------------------------- the custom game page
@@ -1074,6 +1170,20 @@ def _openSlots(c, n):
 			slot['status'] = 'ai' if p < n else 'closed'
 
 
+def _mods():
+	"""(label, folder as saves have it) of the mods a new game can be played with, the game without one first; none
+	where a mod is loaded for the whole program instead (Load a Mod), as in every version but the browser's."""
+	import os
+	lines = [_u(l).split(u'\t') for l in os.environ.get('OC4_MODS', '').split('\n') if l]
+	return lines and [(_own(u'None', u'Aucun'), u'')] + [(l[1], u'Mods\\%s\\' % l[0]) for l in lines]
+
+
+def _modNote(folder):
+	"""What Launch will do first, with a mod chosen; '' without one."""
+	name = dict([(m, n) for n, m in _mods()]).get(folder)
+	return folder and name and _own(u'Launch loads %s first, for this game only. It takes a few seconds.', u"Au lancement, %s est charg\xe9 d'abord, pour cette partie seulement. Cela prend quelques secondes.") % name or u''
+
+
 def _customDefaults():
 	gc = _gc()
 	maps = _state['maps']
@@ -1091,6 +1201,10 @@ def _customDefaults():
 		c[key] = default
 	_openSlots(c, _defaultPlayers(c['size']))
 	saved = _readCustomFile()
+	if _mods():
+		c['mod'] = saved and saved.get('mod') or u''
+		if c['mod'] not in [m for n, m in _mods()]:
+			c['mod'] = u''
 	if saved:
 		# (what the last game was set up with, as far as this game's XML has it)
 		if saved.get('map', u'').lower() in names:
@@ -1315,6 +1429,8 @@ def _setupSettings(screen, width, c, items, random):
 	panel = 'CGSettingsPanel'
 	mapOptions, climate, sea = _mapOptions(c['map'])
 	rows = [('map', _t('TXT_KEY_PITBOSS_MAP', u'Map').rstrip(u': '), [(m, m) for m in _state['maps']], c['map'])]
+	if _mods():
+		rows.insert(0, ('mod', _own(u'Mod', u'Mod'), _mods(), c['mod']))
 	short = {'size': ('SIZE', u'Size'), 'climate': ('CLIMATE', u'Climate'), 'sea': ('SEALEVEL', u'Sea Level'),
 		'era': ('ERA', u'Era'), 'speed': ('SPEED', u'Speed')}
 	for key, label, count, get, default in _worldRows():
@@ -1408,6 +1524,8 @@ def _customPage(screen, W, H):
 	screen.setStyle('MenuCustomLaunch', '__setupPrimary')
 	if _state['message']:
 		_label(screen, 'CGMessage', u'<color=255,172,139>%s</color>' % _state['message'], W / 2, fy + 14, 2, 1 << 2)
+	elif _modNote(c.get('mod')) and 'GAMEOPTION_ADVANCED_START' not in c['options']:
+		_label(screen, 'CGModNote', u'<color=193,201,210>%s</color>' % _modNote(c['mod']), W / 2, fy + 14, 2, 1 << 2)
 	elif 'GAMEOPTION_ADVANCED_START' in c['options']:
 		_label(screen, 'CGStartPointsLabel', u'Advanced Start Base Points', W / 2 - 16, fy + 14, 2, 1 << 1)
 		screen.addEditBoxGFC('CGStartPoints', W / 2, fy + 10, 76, 26, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, _cpe.FontTypes.GAME_FONT)
@@ -1443,6 +1561,9 @@ def _keepCustom():
 	v = picked('CGMap')
 	if v is not None:
 		c['map'] = v
+	v = picked('CGmod')
+	if v is not None:
+		c['mod'] = v
 	for key, label, count, get, default in _worldRows():
 		v = picked('CG' + key)
 		if v is not None:
@@ -1571,6 +1692,8 @@ def _customLaunch():
 		if s['leader']:
 			slot['leader'] = str(s['leader'])
 		slots[k] = slot
+	if _mods():
+		settings['mod'] = c['mod'].encode('utf-8')
 	settings['slots'] = slots
 	settings['players'] = len(open)
 	settings['seed'] = int(time.time() * 1000) & 0x7fffffff
@@ -1587,6 +1710,8 @@ def _keepPicks():
 	screen = _screen()
 	for name in _DROPDOWNS:
 		_state['picked'][name] = screen.getSelectedPullDownID(name)
+	if _mods():
+		_custom()['mod'] = _mods()[max(0, screen.getSelectedPullDownID('MenuMod'))][1]
 
 
 def _data(name):
@@ -1612,6 +1737,10 @@ def _launch():
 		i = _data(name)
 		if i >= 0:
 			settings[key] = get(i).getType()
+	if _mods():
+		c = _custom()
+		settings['mod'] = c['mod'].encode('utf-8')
+		_writeCustomFile(c) # (the next game's too, unless another is chosen)
 	settings['seed'] = int(time.time() * 1000) & 0x7fffffff
 	settings['host'] = _state.get('host', 0)
 	_state['choice'] = ('new', settings)
@@ -1634,13 +1763,21 @@ def handleInput(args):
 			_state['modRow'] = data
 			_draw()
 		return 1
+	if notify == 11 and function == 'MenuMod':
+		_keepPicks()
+		_draw() # (what is told of it above the buttons)
+		return 1
 	if notify != 0: # (NOTIFY_CLICKED; a pull down's or a table's choice needs nothing now)
 		return 0
 	screen = _screen()
 	if _state['asking'] and _state['page'] in ('mods', 'install'):
 		return 1 # (the starter's answer first)
+	if _state['page'] == 'art' and function != 'MenuBack':
+		return _artInput(function, args[3])
 	if function == 'MenuNew':
 		_state['page'] = 'new'
+	elif function == 'MenuArt':
+		_state['page'], _state['artAsk'] = 'art', None
 	elif function == 'MenuCustom':
 		_state['message'] = u''
 		_state['page'] = 'custom'

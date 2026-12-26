@@ -4,7 +4,7 @@
 // cursors and the interface theme's file of fonts and colours, each in the place of one the game has (looked
 // through file by file, 2026-12-23), so each part can be
 // turned on and off while a game runs. The parts, by where their files are; what the player reads of
-// them is in python/oc4options.py (_ART_PARTS), by the same names.
+// them is in python/oc4options.py (ART_PARTS), by the same names.
 
 #include "core/AssetResolver.h"
 

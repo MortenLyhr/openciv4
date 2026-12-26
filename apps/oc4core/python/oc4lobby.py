@@ -206,7 +206,7 @@ def _tell(screen, x, w, y, text=u''):
 
 def _gamesPage(screen, W, H):
 	now = _L['now']
-	x, w, top, bottom = _frame(screen, W, H, _t('TXT_KEY_MAIN_MENU_MULTIPLAYER', u'Multiplayer'), _plain(now['mod']))
+	x, w, top, bottom = _frame(screen, W, H, _t('TXT_KEY_MAIN_MENU_MULTIPLAYER', u'Multiplayer'), now['at'] and now['host'] or u'')
 	left, gap, under = max(270, w * 25 / 100), 12, 0
 	me = now['me']
 	if me:
@@ -573,7 +573,7 @@ def _makePage(screen, W, H):
 	gc, c, make = _cpe.CyGlobalContext(), oc4menu._custom(), _L['make']
 	now = _L['now']
 	items = oc4menu._state['customItems'] = {}
-	x, w, top, bottom = _frame(screen, W, H, _t('TXT_KEY_HOST_GAME', u'Host Game'), u'%s, %s' % (_plain(now['mod']), now['host']))
+	x, w, top, bottom = _frame(screen, W, H, _t('TXT_KEY_HOST_GAME', u'Host Game'), now['host'])
 	gap = 12
 	_setupPanel(screen, 'LBMakeFrame', '__setupPanel', x, top, w, 116)
 	cell = (w - 26 - 3 * gap) / 4
@@ -683,7 +683,7 @@ def _make():
 	if problem:
 		_say(problem)
 		return
-	game = {'Name': make['name'].strip(), 'Password': make['password'], 'Seats': make['seats'], 'Civs': make['civs'], 'Timer': make['timer'], 'Wait': make['wait'],
+	game = {'Mod': c.get('mod', u'').rstrip(u'\\').split(u'\\')[-1], 'Name': make['name'].strip(), 'Password': make['password'], 'Seats': make['seats'], 'Civs': make['civs'], 'Timer': make['timer'], 'Wait': make['wait'],
 		'Hidden': make['hidden'], 'Through': make['through'], 'Referee': make['referee'], 'Lists': _lists()}
 	s = oc4menu._customSettings(c)
 	game.update({'Map': c['map'], 'Size': s['size'], 'Speed': s['speed'], 'Difficulty': s['handicap'], 'Climate': s.get('climate', ''), 'Sea': s.get('sea', ''), 'Era': s.get('era', ''), 'Options': s['options'], 'Victories': s['victories'] or ['NONE'],

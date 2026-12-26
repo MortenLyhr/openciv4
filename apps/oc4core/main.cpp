@@ -147,6 +147,23 @@ extern char** environ;
 namespace fs = std::filesystem;
 using namespace oc4;
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten/emscripten.h>
+// The page says what is being done (tools/wasm/start.js); it can draw only when the program waits a moment.
+EM_JS_DEPS(oc4_step_words, "$UTF8ToString");
+EM_ASYNC_JS(void, oc4_step, (const char* name), {
+	if (!Module['oc4Step'])
+		return;
+	Module['oc4Step'](UTF8ToString(name));
+	await new Promise(go => {
+		const late = setTimeout(go, document.hidden ? 0 : 100);
+		requestAnimationFrame(() => { clearTimeout(late); setTimeout(go); });
+	});
+});
+#else
+static void oc4_step(const char*) {}
+#endif
+
 namespace
 {
 	using host::documentsFolder;
@@ -612,6 +629,8 @@ namespace
 				o.probeSave = next();
 			else if (a == L"--civ")
 				o.game.civilization = next().string(); // (the human's: CIVILIZATION_..., a scenario's player of it)
+			else if (a == L"--leader")
+				o.game.leader = next().string();
 			else if (a == L"--seed")
 				o.game.seed = static_cast<unsigned>(std::stoul(next().wstring()));
 			else if (a == L"--view")
@@ -4501,6 +4520,7 @@ int wmain(int argc, wchar_t** argv)
 		});
 		std::printf("  (%zu game scripts indexed)\n", python.scriptCount());
 
+		oc4_step("rules");
 		stage("CvGlobals::init", [&] {
 			GC.init();
 			ARTFILEMGR.Init(); // allocates the tag -> art info maps
@@ -4633,6 +4653,9 @@ int wmain(int argc, wchar_t** argv)
 						if (!choice || choice->kind == host::MenuChoice::Kind::Exit)
 						{
 							std::printf("\nmenu: %s\n", choice ? "exit" : "closed");
+#ifdef __EMSCRIPTEN__
+							EM_ASM({ Module['oc4Ended']?.(""); }); // (to the page's greeting)
+#endif
 							return 0;
 						}
 #ifdef __EMSCRIPTEN__
@@ -4701,6 +4724,19 @@ int wmain(int argc, wchar_t** argv)
 							try
 							{
 								session.checkNewGame(played.game);
+								// (with another mod: that mod's program begins it)
+								if (choice->withMod && _stricmp(choice->mod.c_str(), modFolder.c_str()) != 0)
+								{
+									KnownMod wanted{ {}, {}, thisProgram() };
+									for (const KnownMod& m : availableMods(btsDir))
+										if (_stricmp(m.folder.c_str(), choice->mod.c_str()) == 0)
+											wanted = m;
+									std::vector<std::wstring> then{ L"--play" };
+									for (const std::string& a : host::setup::arguments(played.game))
+										then.push_back(fs::path(a).wstring());
+									if (startAgain(opt, wanted, then))
+										return 0;
+								}
 								break;
 							}
 							catch (const std::exception& e)
@@ -4819,6 +4855,7 @@ int wmain(int argc, wchar_t** argv)
 					std::printf("  multiplayer: seat %d, %zu humans, the game %zu bytes\n", joined.seat, joined.humans.size(), joined.save.size());
 					played.load = file;
 				}
+				oc4_step("world");
 				if (!played.load.empty())
 				{
 					std::printf("\nload: %s\n", utf8Path(played.load.filename()).c_str());
@@ -5127,6 +5164,16 @@ int wmain(int argc, wchar_t** argv)
 						g_relaunch->insert(g_relaunch->end(), { L"--menu-page", fs::path(next.menuPage).wstring() });
 					break;
 				}
+#ifdef __EMSCRIPTEN__
+				// (the menu is the game's own, in which the mod of the next game is chosen)
+				if (next.menu && modDir)
+				{
+					g_relaunch = std::vector<std::wstring>{ L"--menu" };
+					if (!next.menuPage.empty())
+						g_relaunch->insert(g_relaunch->end(), { L"--menu-page", fs::path(next.menuPage).wstring() });
+					break;
+				}
+#endif
 				// The game over, the next in this window: the main menu (on its load page) or a save.
 				std::printf("\nleaving the game for %s\n", next.menu ? "the main menu" : utf8Path(next.load.filename()).c_str());
 				host::Screens::endGame();
@@ -5204,10 +5251,21 @@ int wmain(int argc, wchar_t** argv)
 						g_relaunch->insert(g_relaunch->end(), { L"--menu-page", L"multi" });
 				}
 			}
+#ifdef __EMSCRIPTEN__
+			if (g_relaunch->front() == L"--menu")
+			{
+				startAgain(opt, KnownMod{ {}, {}, thisProgram() }, *g_relaunch);
+				return 0;
+			}
+#endif
 			std::vector<std::wstring> args = opt.kept;
 			args.insert(args.end(), g_relaunch->begin(), g_relaunch->end());
 			startAgain(opt.startDir, thisProgram(), args);
 		}
+#ifdef __EMSCRIPTEN__
+		else
+			EM_ASM({ Module['oc4Ended']?.(""); }); // (the game was left for good: the page's greeting)
+#endif
 		return 0;
 	}
 	catch (const std::exception& e)
