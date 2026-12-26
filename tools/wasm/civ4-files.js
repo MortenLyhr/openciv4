@@ -176,6 +176,7 @@ Module['preRun'] = [].concat(Module['preRun'] || [], async () => {
 				civ4Stores().forEach(m => { m.idbPersistState = 0; });
 				if (e)
 					console.error('saved games:', e);
+				FS.mkdirTree('/documents/My Games/Beyond the Sword/Saves'); // (BUG looks for it as it starts, before anything was saved)
 				Module['oc4StorageRead']?.(); // (one syncfs reads every mount's storage, a mod's settings too)
 				await Module['oc4Folder'].start();
 				removeRunDependency('civ4');

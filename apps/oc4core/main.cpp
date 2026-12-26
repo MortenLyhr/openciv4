@@ -677,7 +677,7 @@ namespace
 		if ((o.view || o.menu) && o.screenshot.empty() && !o.where && !o.update && !o.updateCheck && !host::Starter::get() && !std::getenv("OC4_UNLOCKED"))
 			handToStarter(argc, argv);
 #endif
-		o.humans = std::max(o.serve || !o.relay.empty() ? 1 : 2, o.humans); // (a server has no player of its own: one may play there alone)
+		o.humans = std::max(o.hostPort && !o.serve ? 2 : 1, o.humans); // (through a server one may play alone)
 		if (o.serve)
 			o.game.humans = o.humans;
 		std::string hint;
