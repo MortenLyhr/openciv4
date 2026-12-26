@@ -8,8 +8,6 @@
 	html, body { margin: 0; height: 100%; background: #000; color: #ccc; font: 14px sans-serif; overflow: hidden; }
 	#canvas { display: block; width: 100%; height: 100%; }
 	#start { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; pointer-events: none; }
-	#import { width: min(34em, 90%); line-height: 1.5; pointer-events: auto; }
-	#import label { display: inline-block; padding: 6px 14px; border: 1px solid #888; border-radius: 4px; cursor: pointer; }
 	#status { width: min(24em, 90%); text-align: center; }
 	#track { height: 6px; margin-top: 12px; border-radius: 3px; background: #333; overflow: hidden; }
 	#bar { height: 100%; background: #c9a545; transform-origin: left; }
@@ -22,28 +20,25 @@
 <canvas id="canvas" tabindex="-1"></canvas>
 <div id="start"><div id="status"><span>Loading…</span><div id="track"><div id="bar" class="busy"></div></div></div></div>
 <script>
-// Back from signing in to a server: that is a window beside the game. A link to a server's game: the game's multiplayer page finds it.
-if (/[#&]server=/.test(location.hash))
-	location.replace('signed-in.html' + location.hash);
-if (/[?&]game=/.test(location.search)) {
-	sessionStorage.setItem('oc4-invite', JSON.stringify(Object.fromEntries(new URLSearchParams(location.search))));
-	history.replaceState(null, '', location.pathname);
-}
-document.getElementById('canvas').addEventListener('contextmenu', e => e.preventDefault());
-// The program's arguments: ?arg=--civ4&arg=/civ4 ... (each one its own arg).
-const start = document.getElementById('start'), status = document.getElementById('status'), bar = document.getElementById('bar');
-if (!crossOriginIsolated) {
-	stop(); // (the program cannot run without the headers: isolation.js adds them once the page is loaded again)
-	const worker = navigator.serviceWorker;
-	if (!worker || worker.controller)
-		start.textContent = 'This browser does not let the page use threads.';
-	else
-		worker.register('isolation.js').then(() => worker.ready).then(() => location.reload(), e => { start.textContent = e.message; });
-}
-if (!WebAssembly.Suspending) { // (JSPI, which the program is built with)
+// The game's frame in the page (start.html, which says what is to be played); opened by itself, it goes there.
+const here = parent.oc4Page?.frame?.contentWindow === window;
+if (!here) {
 	stop();
-	start.textContent = 'This browser is too old for the game, or cannot run it. The newest Edge or Chrome can.';
+	location.replace((/\/mod\/[^/]*$/.test(location.pathname) ? '../' : './') + location.search + location.hash);
 }
+{
+	const canvas = document.getElementById('canvas'), page = parent.document;
+	canvas.addEventListener('contextmenu', e => e.preventDefault());
+	// Full screen is the page's around this frame, which stays when another program comes.
+	canvas.requestFullscreen = async options => {
+		if (!page.fullscreenElement)
+			return page.documentElement.requestFullscreen(options);
+		setTimeout(() => canvas.dispatchEvent(new Event('fullscreenchange', { bubbles: true })));
+	};
+	document.exitFullscreen = async () => page.fullscreenElement && page.exitFullscreen();
+	Object.defineProperty(document, 'fullscreenElement', { get: () => page.fullscreenElement && canvas });
+}
+const start = document.getElementById('start'), status = document.getElementById('status'), bar = document.getElementById('bar');
 // A page in the background has its timers slowed down, after five minutes to one a minute, and a player whose page is behind another
 // may host the others. A worker's timers keep their time: those of a hidden page run there.
 {
@@ -60,37 +55,15 @@ if (!WebAssembly.Suspending) { // (JSPI, which the program is built with)
 	};
 	window.clearTimeout = id => { if (!there.delete(id)) stopPlain(id); };
 }
-// ?go= names arguments this tab has kept (mods.js). ?arg= may come in a link from anybody: on a page that is not this computer's own it
-// only starts a game of a lobby, and only at this page's own server or one the player has signed in to.
+// A player's key goes with a server's game: the lobby keeps it, and neither the address nor the page's list of arguments has it.
 function argumentsHere() {
-	const given = new URLSearchParams(location.search), kept = given.has('go');
-	const args = kept ? JSON.parse(sessionStorage.getItem('oc4-go ' + given.get('go')) ?? '[]') : given.getAll('arg');
-	const here = kept || ['localhost', '127.0.0.1'].includes(location.hostname);
-	const fit = { '--civ4': '/civ4', '--python-home': '/python', '--play': 0, '--mod': /^\/mods\/[^/]+$/, '--relay': /^wss?:/ };
-	for (let i = 0; i < args.length; ++i) {
-		const want = fit[args[i]];
-		if (args[i] === '--relay') {
-			const at = new URL(args[i + 1]).origin.replace(/^ws/, 'http'), key = localStorage.getItem('oc4-key ' + at);
-			if (!key && at !== location.origin)
-				throw refused('This link leads to a server you have not signed in to.');
-			++i;
-			if (key) // (the player's, which the lobby keeps: not in the address, nor in what the tab keeps)
-				args[i] += ' ' + key;
-		} else if (want === undefined) {
-			if (!here)
-				throw refused('This link asks for something a link may not ask for.');
-		} else if (want !== 0) {
-			++i;
-			if (!here && !(want instanceof RegExp ? want.test(args[i]) : want === args[i]))
-				throw refused('This link asks for something a link may not ask for.');
-		}
+	const args = here ? [...parent.oc4Page.arguments] : [], i = args.indexOf('--relay') + 1;
+	if (i) {
+		const key = localStorage.getItem('oc4-key ' + new URL(args[i]).origin.replace(/^ws/, 'http'));
+		if (key)
+			args[i] += ' ' + key;
 	}
 	return args;
-}
-function refused(why) {
-	start.textContent = why;
-	stop();
-	return new Error(why);
 }
 var Module = {
 	canvas: document.getElementById('canvas'),
@@ -98,9 +71,13 @@ var Module = {
 	print: text => console.log(text),
 	printErr: text => {
 		console.error(text);
-		if (/^oc4core: /.test(text)) // (what stopped the program: without this the page only stays black)
-			start.textContent = text;
+		if (/^oc4core: (?!x64 host)/.test(text)) // (what stopped the program)
+			Module.oc4Ended(`The game stopped: ${text.slice(9)}.`);
 	},
+	// How far the program has come, for the page around it (start.js).
+	oc4Step: (name, bytes) => parent.oc4Page.step(name, bytes),
+	oc4Shown: () => parent.oc4Page.shown(window),
+	onAbort: why => Module.oc4Ended(`The game stopped: ${why}`),
 	// Without `part` (0 to 1) the bar only shows that work goes on.
 	setStatus: (text, part) => {
 		status.hidden = !text;
@@ -126,7 +103,7 @@ var Module = {
 			device.addEventListener('uncapturederror', e => console.error('WebGPU:', e.error.message));
 			Module.preinitializedWebGPUDevice = device;
 			removeRunDependency('webgpu');
-		})().catch(e => { start.textContent = e.message; console.error(e); });
+		})().catch(e => { console.error(e); Module.oc4Ended(`The game cannot be shown: ${e.message}.`); });
 	}],
 };
 </script>

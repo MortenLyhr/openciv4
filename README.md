@@ -209,7 +209,7 @@ cmake --build build/wasm --target openciv4
 python3 tools/wasm/serve.py build/wasm/bin 8700
 ```
 
-The page is then `http://localhost:8700/openciv4.html`. `.github/workflows/web.yml` builds it the
+The page is then `http://localhost:8700/`. `.github/workflows/web.yml` builds it the
 same way and puts master's on GitHub Pages. After changing a shader run
 `python3 tools/shaders/gen_wgsl.py` (needs `glslang` and `naga`).
 

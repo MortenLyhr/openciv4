@@ -443,6 +443,11 @@ if(EMSCRIPTEN)
 		target_link_options(openciv4 PRIVATE "SHELL:--exclude-file ${_skip}")
 	endforeach()
 	set_target_properties(openciv4 PROPERTIES SUFFIX ".html" LINK_DEPENDS "${OC4_WASM_PAGE}")
+	# The page itself, a greeting with the player's folders and the game in a frame of it: index.html.
+	add_custom_target(openciv4_page ALL
+		COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/wasm/start.html" "$<TARGET_FILE_DIR:openciv4>/index.html"
+		COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/wasm/start.js" "${PROJECT_SOURCE_DIR}/tools/wasm/saves-folder.js" "$<TARGET_FILE_DIR:openciv4>")
+	add_dependencies(openciv4 openciv4_page)
 	add_custom_command(TARGET openciv4 POST_BUILD
 		COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files-worker.js" "${PROJECT_SOURCE_DIR}/tools/wasm/isolation.js" "$<TARGET_FILE_DIR:openciv4>")
 	# A second page, bin/mod/openciv4.html, with a mod's game core (OC4_LINKED_CORE_DIR) linked in; the mods' files are packed

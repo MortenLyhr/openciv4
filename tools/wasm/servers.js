@@ -22,7 +22,7 @@ const oc4Servers = {
 	key() { return localStorage.getItem(this.keyAt(this.at)); },
 	added: () => JSON.parse(localStorage.getItem('oc4-servers') ?? '[]'),
 	all() { return [...new Set([...this.first ?? [], ...this.added()])]; },
-	// A game's link was followed (shell.html).
+	// A game's link was followed (start.js).
 	invite() {
 		const { server, game } = JSON.parse(sessionStorage.getItem('oc4-invite') ?? '{}'), at = server ? this.address(server) : this.first?.[0];
 		return at && game ? { at, game } : null;
@@ -151,7 +151,7 @@ const oc4Servers = {
 		async askleave() { await this.ask('api/v1/ask', {}); await this.go(this.at); },
 		leaders({ id }) { return this.ask(`api/v1/games/${id}/leaders`); },
 		async make({ game }) {
-			const mod = this.mods().find(m => m.name === this.loaded());
+			const mod = this.mods().find(m => m.name === game.Mod);
 			const id = await this.ask('api/v1/games', { ...game, Mod: mod.name, ModSum: mod.sum ?? '', ModLabel: mod.label, ModCore: !!mod.page });
 			await this.look();
 			return id;
@@ -176,8 +176,8 @@ const oc4Servers = {
 			const link = `${this.at.replace(/^http/, 'ws')}/api/v1/play/${id}`;
 			if (mod.name === this.loaded())
 				this.play = `${link} ${this.key()}`;
-			else // (the page that has that mod)
-				await Module['startAgain'](['--civ4', '/civ4', '--python-home', '/python', '--play', '--relay', link, ...(mod.name ? ['--mod', '/mods/' + mod.name] : [])]);
+			else // (the program with that mod)
+				await Module['startAgain'](['--play', '--relay', link, ...(mod.name ? ['--mod', '/mods/' + mod.name] : [])]);
 		},
 	},
 	// (only right at the click)
@@ -228,7 +228,6 @@ const oc4Servers = {
 			servers: this.all().map(at => ({ at, host: this.host(at), added: !this.first?.includes(at), key: !!localStorage.getItem(this.keyAt(at)) })),
 			at: this.at, host: this.at && this.host(this.at), state: this.first ? this.state : 'asking', why: this.why,
 			ready: this.about?.ready ?? false, discord: this.about?.discord ?? false, me: this.about?.me ?? null, games: this.games ?? [],
-			mod: this.mods().find(m => m.name === this.loaded())?.label ?? this.loaded(),
 			invite: invite && { ...invite, host: this.host(invite.at), known: this.all().includes(invite.at) }, trouble, done: this.done, play: this.play,
 		});
 	},
@@ -250,20 +249,4 @@ Module['oc4Servers'] = words => {
 	oc4Servers.told = now;
 	oc4Servers.play = '';
 	return now;
-};
-// The mod of the game a link leads to, if the player may see it already: the page then begins with that one (mods.js).
-Module['oc4Invited'] = async () => {
-	const s = oc4Servers;
-	if (!sessionStorage.getItem('oc4-invite'))
-		return null;
-	await s.start();
-	const invite = s.invite();
-	if (!invite)
-		return null;
-	const key = localStorage.getItem(s.keyAt(invite.at));
-	if (!key)
-		return {};
-	const all = await fetch(`${invite.at}/api/v1/games?game=${encodeURIComponent(invite.game)}`, { headers: { Authorization: 'Bearer ' + key }, signal: AbortSignal.timeout(4000) }).then(a => a.json()).catch(() => ({}));
-	const game = all.games?.find(g => g.id === invite.game);
-	return { name: game?.settings.Name, mod: game && s.modOf(game)?.name };
 };

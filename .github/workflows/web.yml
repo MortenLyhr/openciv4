@@ -64,8 +64,7 @@ jobs:
         run: |
           mkdir -p site/licenses
           cd build/wasm/bin
-          cp openciv4.html "$GITHUB_WORKSPACE/site/index.html"
-          cp openciv4.js openciv4.wasm openciv4.data civ4-files-worker.js isolation.js "$GITHUB_WORKSPACE/site"
+          cp index.html start.js saves-folder.js openciv4.html openciv4.js openciv4.wasm openciv4.data civ4-files-worker.js isolation.js "$GITHUB_WORKSPACE/site"
           cd "$GITHUB_WORKSPACE"
           cp LICENSE site/licenses/openciv4.txt
           cp external/Python-2.7.18/LICENSE site/licenses/python.txt

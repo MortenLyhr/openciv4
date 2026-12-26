@@ -1,0 +1,271 @@
+// The page: a greeting with the player's folders, then the game in a frame inside it. The page stays while games come and go. A game with another
+// mod, or the main menu after it, is another program: the frame is taken away and a new one put there, and the page keeps the sound
+// allowed, full screen, the leave to use the saves folder, and the mods' files once fetched. The frame's side is civ4-files.js and mods.js.
+const oc4Page = {
+	packs: null,        // packs/packs.json
+	arguments: [],      // the program's, for the frame to take
+	frame: null,
+	fetched: new Map(), // the packs' files
+	main: document.querySelector('main'),
+	$: selector => document.querySelector(selector),
+
+	// ---------------------------------------------------------------- the game
+
+	modOf(args) {
+		const at = args.indexOf('--mod');
+		return at < 0 ? '' : args[at + 1].replace(/^\/mods\//, '');
+	},
+
+	// (stored: a promise, once the program before has put its saves away)
+	async start(args, stored) {
+		this.packs ??= await fetch('packs/packs.json', { cache: 'no-cache' }).then(a => a.ok ? a.json() : null).catch(() => null) ?? { mods: [], art: null };
+		const mod = this.packs.mods.find(m => m.name === this.modOf(args));
+		if (!mod && this.modOf(args))
+			return this.ended(`This page does not have the mod “${this.modOf(args)}”.`);
+		for (const [name, value] of [['--civ4', '/civ4'], ['--python-home', '/python']])
+			if (!args.includes(name))
+				args.push(name, value);
+		args = args.map(String);
+		const last = this.arguments; // (a list of this page's own: one of the frame's would keep all of that program in memory)
+		this.arguments = args;
+		sessionStorage.setItem('oc4-now', JSON.stringify(args)); // (this page loaded again: on with the same)
+		await Promise.all([this.tell(args, mod, last), stored]);
+		await this.clear();
+		this.step('mod');
+		this.main.hidden = true;
+		const frame = this.frame = document.createElement('iframe');
+		frame.allow = 'autoplay; fullscreen; clipboard-write; clipboard-read; gamepad; cross-origin-isolated';
+		frame.src = `${mod?.page ?? ''}openciv4.html`; // (a mod is played on the page that has its game core)
+		frame.onload = () => frame.contentWindow.focus();
+		document.body.append(frame);
+	},
+
+	// ---------------------------------------------------------------- what happens between two programs, and that it is done
+
+	async tell(args, mod, last) {
+		const menu = args.includes('--menu'), swap = this.$('#swap'), before = !!this.frame, [title, note] = [swap.querySelector('h2'), swap.querySelector('p')];
+		const what = args.includes('--relay') ? 'Joining the game' : args.includes('--load') ? 'Loading your saved game' : 'Starting your game';
+		this.menu = menu;
+		title.textContent = menu ? args.includes('art') ? 'Turning on Blue Marble' : before ? 'Back to the main menu' : 'Starting OpenCiv4' : what + (mod ? ` with ${mod.label}` : '');
+		note.textContent = menu || !mod ? '' : `${mod.label} is loaded for this game only. When you leave it you are back in the main menu, where you can choose another mod.`;
+		this.steps = [before && ['leave', menu ? last.includes('--menu') ? 'Closing the menu' : 'Leaving the game' : last.includes('--menu') ? 'Closing the menu' : 'Leaving the game before'],
+			mod && ['mod', `Loading ${mod.label}`], this.packs.art && localStorage.getItem('oc4Art') === '1' && ['art', 'Loading Blue Marble'], ['rules', 'Reading the game\'s rules'],
+			!menu && ['world', args.includes('--relay') ? 'Meeting the other players' : args.includes('--load') ? 'Opening the saved game' : 'Making the world']].filter(Boolean)
+			.map(([name, text]) => { const line = document.createElement('li'); line.textContent = text; return { name, text, line }; });
+		swap.querySelector('ol').replaceChildren(...this.steps.map(s => s.line));
+		swap.className = 'up';
+		this.step('leave');
+		await new Promise(resolve => setTimeout(resolve, before ? 300 : 0)); // (the old picture fades out first)
+	},
+
+	// The program is at that step (its bytes so far, for one that is fetched): those before are done.
+	step(name, bytes) {
+		const at = this.steps.findIndex(s => s.name === name);
+		this.steps.forEach(({ text, line }, i) => {
+			if (at < 0)
+				return;
+			line.className = i < at ? 'done' : i === at ? 'now' : '';
+			if (i === at)
+				line.textContent = bytes ? `${text}: ${(bytes / 1e6).toFixed(0)} MB` : text;
+		});
+	},
+
+	// It shows its first pictures: say so, and make way.
+	async shown(frame) {
+		const swap = this.$('#swap');
+		if (frame !== this.frame?.contentWindow || !swap.classList.contains('up'))
+			return;
+		this.steps.forEach(({ line }) => { line.className = 'done'; });
+		swap.classList.add('ready');
+		if (!this.menu) {
+			swap.querySelector('h2').textContent = 'Ready';
+			await new Promise(resolve => setTimeout(resolve, 600));
+		}
+		swap.classList.remove('up');
+		frame.focus();
+	},
+
+	// The program before is gone, with its threads and memory, before the next one asks for its own.
+	async clear() {
+		const frame = this.frame;
+		this.frame = null;
+		if (!frame)
+			return;
+		await new Promise(resolve => { frame.onload = resolve; frame.src = 'about:blank'; setTimeout(resolve, 2000); });
+		frame.remove();
+	},
+
+	// The game was left, or could not go on: `why`.
+	async ended(why) {
+		sessionStorage.removeItem('oc4-now');
+		await this.clear();
+		document.title = 'OpenCiv4';
+		this.$('#swap').className = '';
+		await this.greet(why);
+	},
+
+	// A pack's bytes. (It is one file, or the pieces of one packed small: tools/server/art.mjs)
+	pack(pack, progress) {
+		const key = JSON.stringify(pack);
+		if (!this.fetched.has(key)) {
+			const load = (async () => {
+				let done = 0;
+				const kept = pack.parts && await caches.open('oc4-packs').catch(() => null); // (fetched once: their names change with what is in them)
+				const files = await Promise.all((pack.parts ?? [pack]).map(async name => {
+					const before = await kept?.match('packs/' + name), answer = before ?? await fetch('packs/' + name), pieces = [];
+					if (!answer.ok)
+						throw new Error(`${name}: ${answer.status}`);
+					for (const reader = answer.body.getReader(); ;) {
+						const { done: end, value } = await reader.read();
+						if (end)
+							break;
+						pieces.push(value);
+						progress?.(done += value.length);
+					}
+					const whole = new Blob(pieces);
+					if (kept && !before)
+						await kept.put('packs/' + name, new Response(whole)).catch(() => {}); // (no room: fetched again another time)
+					return whole;
+				}));
+				for (const old of await kept?.keys() ?? [])
+					if (!pack.parts.includes(old.url.split('/').pop()))
+						await kept.delete(old);
+				return pack.parts ? new Response(new Blob(files).stream().pipeThrough(new DecompressionStream('gzip'))).blob() : files[0];
+			})();
+			this.fetched.set(key, load);
+			load.catch(() => this.fetched.delete(key));
+		}
+		return this.fetched.get(key);
+	},
+
+	// ---------------------------------------------------------------- the greeting
+
+	// 'ready', 'no movies' (copied before they came along), '' none.
+	async copied() {
+		try {
+			const index = await (await navigator.storage.getDirectory()).getFileHandle('civ4.json');
+			return /\.bik"/i.test(await (await index.getFile()).text()) ? 'ready' : 'no movies';
+		} catch {
+			return '';
+		}
+	},
+
+	cannot() {
+		if (!navigator.gpu)
+			return 'This browser cannot show the game: it has no WebGPU. The newest Edge or Chrome on a computer can.';
+		if (!WebAssembly.Suspending) // (JSPI, which the program is built with)
+			return 'This browser is too old for the game, or cannot run it. The newest Edge or Chrome can.';
+		return crossOriginIsolated ? '' : 'This browser does not let the page use threads.';
+	},
+
+	async greet(why) {
+		const cannot = this.cannot(), said = this.$('#said'), state = await this.copied(), text = this.$('#game .text');
+		said.textContent = cannot || why || '';
+		said.hidden = !said.textContent;
+		text.textContent = state === 'ready' ? 'Ready: its files are in this browser, and are sent nowhere.' : state ? 'Ready, but without the movies. Choose the folder again to add them (0.4 GB more).' :
+			'Choose the folder Civilization IV is installed in, with Assets, Warlords and Beyond the Sword in it. Its files are copied into this browser once (about 3 GB), and are sent nowhere.';
+		text.classList.toggle('ready', !!state);
+		this.$('#game label').hidden = !!cannot || state === 'ready';
+		this.$('#game label').firstChild.textContent = state ? 'Choose it again… ' : 'Choose the game\'s folder… ';
+		const invited = !!sessionStorage.getItem('oc4-invite');
+		this.$('#join').hidden = !invited;
+		this.$('#play').textContent = invited ? 'Main menu' : 'Play';
+		this.$('#play').classList.toggle('go', !invited);
+		for (const button of [this.$('#join'), this.$('#play')])
+			button.disabled = !!cannot || !state;
+		this.main.hidden = false;
+		(invited ? this.$('#join') : this.$('#play')).focus();
+	},
+
+	async go(multi) {
+		await Module['oc4Folder'].allow(); // (right at the click: the browser may ask)
+		if (!multi)
+			sessionStorage.removeItem('oc4-invite');
+		await this.start(['--menu', ...(multi ? ['--menu-page', 'multi'] : [])]);
+	},
+
+	// What the game reads, but for mods and the intro films (0.2 GB), which are not played.
+	wanted: path => /^((Warlords|Beyond the Sword)\/)?(Assets|PublicMaps|Resource)\//i.test(path) && !/\/Movies\/Intros\//i.test(path),
+
+	async copy(all) {
+		const text = this.$('#game .text'), tell = (words, part) => { text.textContent = words; this.$('#bar').style.transform = `scaleX(${part ?? 0})`; };
+		// (the game's folder, or one above it)
+		const game = all.map(f => /^(.*?\/)Warlords\/Assets\//i.exec(f.webkitRelativePath)?.[1]).find(Boolean) ?? '';
+		const files = all.filter(f => f.webkitRelativePath.startsWith(game)).map(f => [f.webkitRelativePath.slice(game.length), f]).filter(([path]) => this.wanted(path));
+		if (!['Assets/', 'Warlords/Assets/', 'Beyond the Sword/Assets/'].every(folder => files.some(([path]) => path.startsWith(folder))))
+			return this.greet(`You chose “${all[0]?.webkitRelativePath.split('/')[0] ?? ''}” with ${all.length} files. That is not it: Assets, Warlords/Assets and Beyond the Sword/Assets are not all in it.`);
+		text.classList.remove('ready');
+		this.$('#said').hidden = this.$('#game label').hidden = this.$('#play').disabled = this.$('#join').disabled = true;
+		this.$('#copying').hidden = false;
+		let why = '';
+		try {
+			// A File's size is slow to ask for the first time (and to send unasked), and it holds the page up.
+			let total = 0;
+			for (let i = 0; i < files.length; i += 100) {
+				tell(`Reading the folder: ${i} of ${files.length} files`, i / files.length);
+				await new Promise(resolve => setTimeout(resolve));
+				for (const [, file] of files.slice(i, i + 100))
+					total += file.size;
+			}
+			await navigator.storage.persist();
+			const worker = new Worker('civ4-files-worker.js'), gigabytes = bytes => (bytes / 1e9).toFixed(2);
+			await new Promise((resolve, reject) => {
+				worker.onerror = e => reject(new Error(e.message));
+				worker.onmessage = ({ data }) => {
+					if (data.total)
+						tell(`Copying the game's files: ${gigabytes(data.done)} of ${gigabytes(data.total)} GB`, data.done / data.total);
+					else if (data.storing)
+						tell('Storing the files…', 1);
+					else
+						data.error ? reject(new Error(data.error)) : resolve();
+				};
+				worker.postMessage({ files, total });
+			}).finally(() => worker.terminate());
+		} catch (e) {
+			why = `The game's files could not be copied: ${e.message}.`;
+		}
+		this.$('#copying').hidden = true;
+		await this.greet(why);
+	},
+
+	async begin() {
+		// Back from signing in to a server: that is a window beside the game. A link to a server's game: the game's multiplayer page finds it.
+		if (/[#&]server=/.test(location.hash))
+			return location.replace('signed-in.html' + location.hash);
+		const asked = new URLSearchParams(location.search);
+		if (asked.has('game')) {
+			sessionStorage.setItem('oc4-invite', JSON.stringify(Object.fromEntries(asked)));
+			sessionStorage.removeItem('oc4-now');
+		}
+		if (location.search && !asked.has('arg'))
+			history.replaceState(null, '', location.pathname);
+		if (!crossOriginIsolated && navigator.serviceWorker && !navigator.serviceWorker.controller) // (a host without the headers: isolation.js adds them once the page is loaded again)
+			return navigator.serviceWorker.register('isolation.js').then(() => navigator.serviceWorker.ready).then(() => location.reload(), e => this.greet(e.message));
+		const input = this.$('#game input');
+		input.onclick = () => { this.$('#game .text').textContent = 'Reading the folder…'; }; // (the browser lists all of it before it hands it over)
+		input.oncancel = () => this.greet();
+		input.onchange = () => this.copy([...input.files]).finally(() => { input.value = ''; });
+		this.$('#play').onclick = () => this.go(false);
+		this.$('#join').onclick = () => this.go(true);
+		// (the page is what is full screen, so that it stays so from one program to the next: shell.html)
+		document.onfullscreenchange = () => this.frame?.contentDocument?.getElementById('canvas')?.dispatchEvent(new Event('fullscreenchange', { bubbles: true }));
+		setInterval(() => {
+			const title = this.frame?.contentDocument?.title;
+			if (title && title !== document.title)
+				document.title = title;
+		}, 500);
+		if (typeof showDirectoryPicker === 'function')
+			this.$('#folder .line').replaceWith(await Module['oc4Folder'].line());
+		else
+			this.$('#folder .line').textContent = 'They stay in this browser: it cannot share a folder of yours with the page (Edge and Chrome can). In the game, the Saves tab at the left edge downloads them, and a server you sign in to keeps them too.';
+		// Arguments in the address only on one's own computer: a link from elsewhere cannot say any of it.
+		if (asked.has('arg') && ['localhost', '127.0.0.1'].includes(location.hostname))
+			return this.start(asked.getAll('arg'));
+		const now = JSON.parse(sessionStorage.getItem('oc4-now') ?? 'null');
+		if (now && performance.getEntriesByType('navigation')[0]?.type === 'reload' && !this.cannot() && await this.copied())
+			return this.start(now);
+		await this.greet();
+	},
+};
+window.oc4Page = oc4Page;
+oc4Page.begin();

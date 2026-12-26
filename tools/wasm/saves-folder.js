@@ -242,7 +242,7 @@ const oc4Folder = {
 			if (message)
 				text.textContent = message;
 		};
-		const started = !!FS.analyzePath('/documents').exists;
+		const started = typeof FS !== 'undefined' && FS.analyzePath('/documents').exists; // (else the start page, start.js)
 		line.append(text, button);
 		this.lines.push({ text, button });
 		await this.find();

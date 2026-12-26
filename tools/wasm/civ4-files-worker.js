@@ -69,7 +69,9 @@ onmessage = async ({ data }) => {
 			await importFiles(root, data.files, data.total);
 		const found = await readIndex(root);
 		postMessage({ index: found?.index ?? null });
-		if (found)
+		if (found && !data.shared) // (only copied, by start.js)
+			found.pack.close();
+		else if (found)
 			serve(found.pack, data.shared);
 	} catch (e) {
 		postMessage({ error: e.message });

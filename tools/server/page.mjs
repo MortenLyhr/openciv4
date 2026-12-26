@@ -14,7 +14,7 @@ if (existsSync(out) && !existsSync(join(out, 'servers.json')))
 	throw new Error(`${out} is there and is not such a page`);
 rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, 'packs'), { recursive: true });
-const page = /^(openciv4\.(html|js|wasm|data)|civ4-files-worker\.js|isolation\.js)$/;
+const page = /^(index\.html|start\.js|saves-folder\.js|openciv4\.(html|js|wasm|data)|civ4-files-worker\.js|isolation\.js)$/;
 for (const folder of ['', 'mod'])
 	for (const name of readdirSync(join(bin, folder)).filter(n => page.test(n)))
 		cpSync(join(bin, folder, name), join(out, folder, name));
@@ -28,13 +28,12 @@ if (packs.art)
 packs.lobby = true; // (servers.json is there: the menu's Multiplayer has the servers and their games)
 writeFileSync(join(out, 'packs/packs.json'), JSON.stringify(packs));
 execFileSync('node', [join(here, 'art.mjs'), join(out, 'packs')]);
-// The page is the game; signing in to a server ends in a window of its own.
-cpSync(join(out, 'openciv4.html'), join(out, 'index.html'));
+// (signing in to a server ends in a window of its own)
 for (const name of ['signed-in.html', 'signed-in.js'])
 	cpSync(join(here, name), join(out, name));
 versions(out);
 writeFileSync(join(out, 'servers.json'), JSON.stringify(servers));
-const known = new Set(['openciv4.html', 'mod/openciv4.html'].flatMap(n => [...readFileSync(join(out, n), 'utf8').matchAll(/<script>(.*?)<\/script>/gs)].map(m => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`)));
+const known = new Set(['index.html', 'openciv4.html', 'mod/openciv4.html'].flatMap(n => [...readFileSync(join(out, n), 'utf8').matchAll(/<script>(.*?)<\/script>/gs)].map(m => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`)));
 // (it may speak to any server the player adds)
 const policy = `default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval' ${[...known].join(' ')}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; `
 	+ `connect-src 'self' data: blob: https: wss: http://localhost:* ws://localhost:*; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'`;
