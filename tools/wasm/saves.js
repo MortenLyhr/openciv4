@@ -17,9 +17,10 @@ if (typeof document !== 'undefined') { // (the threads' workers run this file to
 	#saves ul { list-style: none; margin: 10px 0 0; padding: 0; }
 	#saves li { padding: 5px 4px; border-top: 1px solid #2c3a5a; overflow-wrap: anywhere; }
 	#saves li:hover, #saves label:hover { background: #2a3d6b; }
+	#saves p.kept { margin: 14px 0 0; } #saves p.kept label { display: block; padding: 0; border: 0; }
 	#saves small { display: block; color: #99a; }
-</style><div><p></p><label>Add a saved game… <input type="file" multiple hidden></label><ul></ul></div><button>Saves</button>`;
-	const text = panel.querySelector('p'), list = panel.querySelector('ul'), input = panel.querySelector('input');
+</style><div><p></p><label>Add a saved game… <input type="file" multiple hidden></label><ul></ul><p class="kept"></p><ul class="kept"></ul></div><button>Saves</button>`;
+	const text = panel.querySelector('p'), list = panel.querySelector('ul'), keptText = panel.querySelector('p.kept'), keptList = panel.querySelector('ul.kept'), input = panel.querySelector('input');
 	const HELP = 'Click a saved game to download it.';
 
 	const find = (folder, into = []) => {
@@ -51,6 +52,42 @@ if (typeof document !== 'undefined') { // (the threads' workers run this file to
 			return item;
 		}));
 	};
+	// The second place, on the server: what lies there can be brought back, on another computer too.
+	const kept = Module['oc4Kept'];
+	const showKept = async () => {
+		keptList.replaceChildren();
+		if (!kept.key()) {
+			keptText.textContent = Module['oc4Lobby'] ? 'Sign in to a server in Multiplayer, and the games you save here are kept there too.' : '';
+			return;
+		}
+		const label = document.createElement('label'), tick = document.createElement('input'), state = document.createElement('span');
+		tick.type = 'checkbox';
+		tick.checked = kept.on();
+		tick.onchange = () => { localStorage.setItem('oc4SavesKept', tick.checked ? '1' : ''); kept.from(Date.now()); kept.trouble = ''; showKept(); };
+		label.append(tick, ` Keep the games I save here on ${kept.host()} too`);
+		keptText.replaceChildren(label, state);
+		try {
+			const all = await kept.list();
+			state.textContent = kept.trouble ? `The last one did not get there: ${kept.trouble}.` : all.length ? 'There now (click one to bring it here):' : 'None is there yet.';
+			keptList.replaceChildren(...all.map(({ id, path, time }) => {
+				const item = document.createElement('li'), about = document.createElement('small'), name = path.split('/').pop();
+				about.textContent = `${path.slice(0, -name.length - 1)}, ${new Date(time).toLocaleString()}`;
+				item.append(name.slice(0, -ENDING.length), about);
+				item.onclick = async () => {
+					state.textContent = 'Bringing it here…';
+					try {
+						await add([new File([await kept.get(id)], name)]);
+					} catch (e) {
+						state.textContent = `It did not come: ${e.message}.`;
+					}
+				};
+				return item;
+			}));
+		} catch (e) {
+			state.textContent = `${kept.host()}: ${e.message}.`;
+		}
+	};
+	kept.shows = () => { if (panel.classList.contains('open')) showKept(); };
 	const add = async files => {
 		const added = [];
 		for (const file of files) {
@@ -69,8 +106,10 @@ if (typeof document !== 'undefined') { // (the threads' workers run this file to
 	};
 
 	panel.querySelector(':scope > button').onclick = () => {
-		if (panel.classList.toggle('open'))
+		if (panel.classList.toggle('open')) {
 			show(HELP);
+			showKept();
+		}
 		Module.canvas.focus(); // (the keys stay the game's)
 	};
 	input.onchange = () => add([...input.files]).then(() => { input.value = ''; Module.canvas.focus(); });
@@ -85,6 +124,7 @@ if (typeof document !== 'undefined') { // (the threads' workers run this file to
 	Module['onRuntimeInitialized'] = (before => () => {
 		before?.();
 		document.body.append(panel);
+		kept.start();
 		Module['oc4Folder'].line().then(line => text.after(line));
 	})(Module['onRuntimeInitialized']);
 }
