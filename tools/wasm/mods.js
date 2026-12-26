@@ -68,7 +68,13 @@ const oc4Mods = {
 	address(args) {
 		const at = args.indexOf('--mod'), mod = at < 0 ? '' : args[at + 1].replace(/^\/mods\//, '');
 		const url = new URL(`${this.root}${this.pageOf(mod)}openciv4.html`, location.href);
-		url.search = new URLSearchParams(args.map(a => ['arg', a]));
+		// (kept in this tab, not in the address: a link from elsewhere cannot say any of it, shell.html)
+		const kept = Object.keys(sessionStorage).filter(k => k.startsWith('oc4-go '));
+		if (kept.length > 20)
+			kept.forEach(k => sessionStorage.removeItem(k));
+		const go = crypto.randomUUID();
+		sessionStorage.setItem('oc4-go ' + go, JSON.stringify(args));
+		url.search = new URLSearchParams({ go });
 		return url;
 	},
 };

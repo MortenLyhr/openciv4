@@ -368,7 +368,7 @@ func TestPage(t *testing.T) {
 	host.setsUp(s)
 	host.signsIn("steam", "/")
 	verifier := strings.Repeat("v", 43)
-	sum := sha256.Sum256([]byte(verifier))
+	sum := sha256.Sum256([]byte(verifier + " " + s.address))
 	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
 	b := open()
 	b.CheckRedirect = func(r *http.Request, _ []*http.Request) error {
@@ -425,6 +425,14 @@ func TestPage(t *testing.T) {
 	if a, _ := asks(b, "POST", "/api/key", page, "", `{"Code":"`+stolen+`","Verifier":"`+verifier+`"}`); a.StatusCode != 403 {
 		t.Fatal("a code has two tries")
 	}
+	// another server that sent the player here (its page's challenge names that one) cannot use the code
+	elsewhere := sha256.Sum256([]byte(verifier + " https://evil.example"))
+	own := challenge
+	challenge = base64.RawURLEncoding.EncodeToString(elsewhere[:])
+	if a, _ := asks(b, "POST", "/api/key", page, "", `{"Code":"`+code(b)+`","Verifier":"`+verifier+`"}`); a.StatusCode != 403 {
+		t.Fatal("another server's code is good")
+	}
+	challenge = own
 	// the administrator's own key: signed in, not an administrator there, may make games
 	key := keyFor(b)
 	a, text := asks(b, "GET", "/api/me", page, key, "")

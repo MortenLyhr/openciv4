@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -15,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -29,6 +31,8 @@ type room struct {
 	made func() (string, []byte) // what a host begins from: the settings, and the save (none: a new game)
 	keep func(turn int, save []byte) error
 	drop func(turn int) // (that turn's save is not to be gone on from)
+
+	people atomic.Int32 // the players here (read without r.mu, which is the first of the three to be taken: then games.mu, then game.mu)
 
 	mu      sync.Mutex
 	here    map[int]*guest // by their seat
@@ -66,9 +70,19 @@ type guest struct {
 
 	channels map[uint32]*pair // (of the present link to the host: a player has one, the host one for each player)
 	next     uint32
-	saving   []byte // (a save on its way here)
+	saving   []byte // (a save on its way here: `size` bytes in all, `got` so far; of one who does not host nothing is kept)
 	size     int
+	got      int
 	turn     int
+	keeps    bool
+
+	reaches, often *limiter
+	queued         atomic.Int64 // what of theirs waits for others
+}
+
+func (g *guest) unsave() {
+	allWaits.Add(-int64(len(g.saving)))
+	g.saving, g.size, g.got = nil, 0, 0
 }
 
 type pair struct {
@@ -103,7 +117,9 @@ func (r *room) join(g *guest) bool {
 		before.end()
 	}
 	g.channels, g.heard = map[uint32]*pair{}, time.Now()
+	g.reaches, g.often = newLimiter(5, time.Second), newLimiter(2000, 10*time.Millisecond)
 	r.here[g.seat] = g
+	r.counted()
 	return true
 }
 
@@ -119,6 +135,8 @@ func (r *room) gone(g *guest) {
 		return
 	}
 	delete(r.here, g.seat)
+	r.counted()
+	g.unsave()
 	for _, p := range g.channels {
 		r.part(p)
 	}
@@ -145,8 +163,10 @@ func (r *room) look(now time.Time) {
 	if referee != nil && (referee.stands != "none" || r.tried[refereeSeat]) {
 		referee = nil
 	}
+	only := r.game.Settings.Referee
 	if host := r.here[r.host]; host != nil {
-		if r.up || now.Sub(r.since) < hostLoad {
+		if r.up || only || now.Sub(r.since) < hostLoad {
+			r.open(now)
 			return
 		}
 		r.tried[r.host] = true // (it does not get the game up)
@@ -168,8 +188,10 @@ func (r *room) look(now time.Time) {
 	if len(playing) == 0 {
 		playing = may("playing", true)
 	}
-	if r.game.Settings.Referee && r.here[refereeSeat] == nil { // (nobody else may)
-		if r.host != -1 {
+	if only { // (nobody else may, whatever the referee does)
+		if g := r.here[refereeSeat]; g != nil && g.stands == "none" {
+			r.choose(g, now)
+		} else if r.host != -1 {
 			r.host = -1
 			for _, g := range playing {
 				g.order("waits")
@@ -178,7 +200,7 @@ func (r *room) look(now time.Time) {
 		return
 	}
 	switch {
-	case referee != nil && (len(playing) == 0 || r.game.Settings.Referee):
+	case referee != nil && len(playing) == 0:
 		r.choose(referee, now)
 	case referee != nil: // (a player has the game as it is; the referee has it from them as the next turn begins)
 		r.votes = nil
@@ -197,6 +219,8 @@ func (r *room) look(now time.Time) {
 		}
 	}
 }
+
+func (r *room) may(seat int) bool { return !r.game.Settings.Referee || seat == refereeSeat } // (host this game)
 
 // (somebody comes who is in the middle of the game: this server was started again, and their host is about to come too)
 func (r *room) goesOn() bool {
@@ -275,13 +299,13 @@ func (r *room) pairs() []*pair {
 }
 
 // The host's game is up: who waits for it is let to it.
-func (r *room) open() {
+func (r *room) open(now time.Time) {
 	host := r.here[r.host]
 	if host == nil || !r.up {
 		return
 	}
 	for _, g := range r.here {
-		if g != host && g.wants {
+		if g != host && g.wants && g.reaches.take("") { // (who asks again and again waits: look comes each second)
 			g.wants = false
 			for _, p := range g.channels {
 				r.part(p)
@@ -309,6 +333,9 @@ func (r *room) hear(g *guest, kind byte, channel uint32, data []byte) bool {
 	}
 	g.heard = time.Now()
 	hosts := g.seat == r.host && r.up
+	if kind != kindData && !g.often.take("") || !hosts && g.queued.Load() > waitsFair { // (more than anybody plays)
+		return false
+	}
 	switch kind {
 	case kindOrder:
 		return r.told(g, string(data), hosts)
@@ -321,18 +348,18 @@ func (r *room) hear(g *guest, kind byte, channel uint32, data []byte) bool {
 			return true
 		}
 		if p.host == g {
-			p.player.out.put(kindData, p.atPlayer, data)
+			p.player.out.from(g, kindData, p.atPlayer, data)
 		} else if !p.said.pass(data) {
 			return false
 		} else {
-			p.host.out.put(kindData, p.atHost, data)
+			p.host.out.from(g, kindData, p.atHost, data)
 		}
 	case kindSwitch:
 		if p := g.channels[channel]; p != nil && len(data) == 0 {
 			if p.host == g {
-				p.player.out.put(kindSwitch, p.atPlayer, nil)
+				p.player.out.from(g, kindSwitch, p.atPlayer, nil)
 			} else {
-				p.host.out.put(kindSwitch, p.atHost, nil)
+				p.host.out.from(g, kindSwitch, p.atHost, nil)
 			}
 		}
 	case kindClosed:
@@ -363,7 +390,7 @@ func (r *room) told(g *guest, line string, hosts bool) bool {
 		}
 		if how == "hosting" {
 			n, _ := strconv.ParseUint(count, 10, 32)
-			if r.hosting == 0 && r.host < 0 && n > 0 { // (the server was started again, the game went on)
+			if r.hosting == 0 && r.host < 0 && n > 0 && r.may(g.seat) { // (the server was started again, the game went on)
 				r.host, r.hosting = g.seat, uint32(n)
 				for _, o := range r.here {
 					r.role(o)
@@ -372,7 +399,7 @@ func (r *room) told(g *guest, line string, hosts bool) bool {
 			if g.seat == r.host && uint32(n) == r.hosting {
 				r.up = true
 				clear(r.tried)
-				r.open()
+				r.open(now)
 			} else {
 				g.stands = "playing" // (it hosted once; another does now, or is to)
 			}
@@ -380,14 +407,14 @@ func (r *room) told(g *guest, line string, hosts bool) bool {
 		r.look(now)
 	case "reach":
 		g.wants = true
-		r.open()
+		r.open(now)
 	case "vote":
 		if seat, err := strconv.Atoi(rest); err == nil && r.votes != nil && g.stands == "playing" && r.here[seat] != nil && r.here[seat].stands == "playing" {
 			r.votes[g.seat] = seat
 			r.look(now)
 		}
 	case "give": // (the players voted, and have been told: Net.cpp, stepMove)
-		if seat, err := strconv.Atoi(rest); err == nil && hosts && r.here[seat] != nil && seat != g.seat {
+		if seat, err := strconv.Atoi(rest); err == nil && hosts && r.here[seat] != nil && seat != g.seat && r.may(seat) {
 			g.stands = "playing"
 			r.choose(r.here[seat], now)
 		}
@@ -399,17 +426,17 @@ func (r *room) told(g *guest, line string, hosts bool) bool {
 	case "signal": // (for the other page: how it can be reached)
 		number, words, _ := strings.Cut(rest, " ")
 		n, err := strconv.ParseUint(number, 10, 32)
-		if err != nil || len(words) > 16<<10 {
+		if err != nil || len(words) > 8<<10 {
 			return false
 		}
 		if p := g.channels[uint32(n)]; p != nil {
-			if p.signals++; p.signals > 200 {
+			if p.signals++; p.signals > 100 {
 				return false
 			}
 			if p.host == g {
-				p.player.order(fmt.Sprintf("signal %d %s", p.atPlayer, words))
+				p.player.out.from(g, kindOrder, 0, fmt.Appendf(nil, "signal %d %s", p.atPlayer, words))
 			} else {
-				p.host.order(fmt.Sprintf("signal %d %s", p.atHost, words))
+				p.host.out.from(g, kindOrder, 0, fmt.Appendf(nil, "signal %d %s", p.atHost, words))
 			}
 		}
 	case "indirect": // (no direct way between these two)
@@ -435,7 +462,8 @@ func (r *room) told(g *guest, line string, hosts bool) bool {
 		if err != nil || wrong != nil || n <= 0 || n > turnMost {
 			return false
 		}
-		g.saving, g.size, g.turn = make([]byte, 0, min(n, 1<<20)), n, int(at)
+		g.unsave()
+		g.size, g.turn, g.keeps = n, int(at), hosts
 	default:
 		return false
 	}
@@ -483,13 +511,20 @@ func (r *room) check(g *guest, words []string) bool {
 }
 
 func (r *room) saved(g *guest, data []byte, hosts bool) bool {
-	if len(g.saving)+len(data) > g.size {
+	if len(data) == 0 || g.got+len(data) > g.size {
 		return false
 	}
-	if g.saving = append(g.saving, data...); len(g.saving) == g.size {
-		save := g.saving
-		g.saving, g.size = nil, 0
-		if hosts {
+	if g.got += len(data); g.keeps {
+		if allWaits.Add(int64(len(data))) > waitsAll && g.got > waitsFair {
+			allWaits.Add(-int64(len(data)))
+			return false
+		}
+		g.saving = append(g.saving, data...)
+	}
+	if g.got == g.size {
+		save, keeps := g.saving, g.keeps
+		g.unsave()
+		if hosts && keeps {
 			if err := r.keep(g.turn, save); err != nil {
 				log.Printf("game %s: the save could not be kept: %v", r.game.ID, err)
 			} else if o := r.here[refereeSeat]; o != nil && o.stands == "none" && !r.tried[refereeSeat] {
@@ -530,22 +565,55 @@ func (r *room) close(forGood bool) {
 	}
 }
 
-func (r *room) count() int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+func (r *room) count() int { return int(r.people.Load()) }
+
+func (r *room) counted() { // (r.mu held)
+	n := len(r.here)
 	if r.here[refereeSeat] != nil { // (alone it only waits)
-		return len(r.here) - 1
+		n--
 	}
-	return len(r.here)
+	r.people.Store(int32(n))
 }
 
 // What waits to be sent to a player: nobody waits for a slow one, and one who is too slow is let go.
 type outbox struct {
 	mu      sync.Mutex
 	changed sync.Cond
-	waiting [][]byte
+	waiting []piece
 	size    int
 	ended   bool
+}
+
+type piece struct {
+	b    []byte
+	from *guest // (nil: the server)
+}
+
+func (p piece) costs() int { return len(p.b) + pieceCosts }
+
+var allWaits atomic.Int64 // what waits in the memory of this server, for all
+
+func (o *outbox) count(p piece, n int) { // (o.mu held)
+	o.size += n * p.costs()
+	allWaits.Add(int64(n * p.costs()))
+	if p.from != nil {
+		p.from.queued.Add(int64(n * p.costs()))
+	}
+}
+
+// (nobody takes it any more)
+func (o *outbox) drop() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.empty()
+}
+
+func (o *outbox) empty() { // (o.mu held)
+	for _, p := range o.waiting {
+		o.count(p, -1)
+	}
+	o.ended, o.waiting = true, nil
+	o.changed.Signal()
 }
 
 func newOutbox() *outbox {
@@ -554,7 +622,9 @@ func newOutbox() *outbox {
 	return o
 }
 
-func (o *outbox) put(kind byte, channel uint32, data []byte) {
+func (o *outbox) put(kind byte, channel uint32, data []byte) { o.from(nil, kind, channel, data) }
+
+func (o *outbox) from(sender *guest, kind byte, channel uint32, data []byte) {
 	b := make([]byte, 9, 9+len(data))
 	b[0] = kind
 	binary.LittleEndian.PutUint32(b[1:], channel)
@@ -565,10 +635,11 @@ func (o *outbox) put(kind byte, channel uint32, data []byte) {
 	if o.ended {
 		return
 	}
-	if o.size += len(b) + pieceCosts; o.size > waitsMost {
-		o.ended, o.waiting = true, nil
-	} else {
-		o.waiting = append(o.waiting, b)
+	p := piece{b, sender}
+	o.waiting = append(o.waiting, p)
+	o.count(p, 1)
+	if o.size > waitsMost || o.size > waitsFair && allWaits.Load() > waitsAll {
+		o.empty()
 	}
 	o.changed.Signal()
 }
@@ -592,16 +663,16 @@ func (o *outbox) take() []byte {
 		o.changed.Wait()
 	}
 	all := []byte{}
-	for len(o.waiting) > 0 && (len(all) == 0 || len(all)+len(o.waiting[0]) < 256<<10) {
-		all = append(all, o.waiting[0]...)
-		o.size -= len(o.waiting[0]) + pieceCosts
+	for len(o.waiting) > 0 && (len(all) == 0 || len(all)+len(o.waiting[0].b) < 256<<10) {
+		all = append(all, o.waiting[0].b...)
+		o.count(o.waiting[0], -1)
 		o.waiting = o.waiting[1:]
 	}
 	return all
 }
 
 // A player's link, for as long as it lasts.
-func (r *room) serve(ctx context.Context, cancel context.CancelFunc, socket *websocket.Conn, g *guest) {
+func (r *room) serve(ctx context.Context, cancel context.CancelFunc, socket *websocket.Conn, g *guest, still func() bool) {
 	defer cancel()
 	g.out, g.end = newOutbox(), cancel
 	if !r.join(g) {
@@ -610,6 +681,7 @@ func (r *room) serve(ctx context.Context, cancel context.CancelFunc, socket *web
 	defer r.leave(g)
 	defer g.out.last()
 	go func() {
+		defer g.out.drop()
 		defer cancel()
 		for {
 			b := g.out.take()
@@ -655,6 +727,9 @@ func (r *room) serve(ctx context.Context, cancel context.CancelFunc, socket *web
 			}
 		}
 	}()
+	if !still() { // (blocked, or the seat lost, meanwhile)
+		return
+	}
 	in := bufio.NewReaderSize(websocket.NetConn(ctx, socket, websocket.MessageBinary), 64<<10)
 	head := make([]byte, 9)
 	for {
@@ -711,11 +786,7 @@ func (s *server) sit(w http.ResponseWriter, r *http.Request, g *game, who *guest
 	defer socket.CloseNow()
 	socket.SetReadLimit(1 << 20)
 	ctx, cancel := context.WithCancel(context.Background())
-	if !still() { // (changed meanwhile)
-		cancel()
-		return
-	}
-	room.serve(ctx, cancel, socket, who)
+	room.serve(ctx, cancel, socket, who, still)
 }
 
 // The game's referee comes with the key its maker was given.
@@ -812,6 +883,9 @@ func (a *games) turnSave(g *game, turn int) string {
 }
 
 func (a *games) keepSave(g *game, turn int, save []byte) error {
+	if a.disk.Load() > a.diskMost {
+		return errors.New("the server's games take all the disk they may")
+	}
 	if err := os.MkdirAll(a.turns(g), 0o700); err != nil {
 		return err
 	}

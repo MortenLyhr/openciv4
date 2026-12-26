@@ -15,6 +15,8 @@ const (
 	pieceMost  = 64 << 10
 	pieceCosts = 64       // (what each takes besides its bytes)
 	waitsMost  = 24 << 20 // what may wait for a slow player, before the link to them ends (the whole game goes through it)
+	waitsFair  = 1 << 20  // what of a player's may wait for the host
+	waitsAll   = 200 << 20
 	turnMost   = 16 << 20 // a save a host sends
 )
 

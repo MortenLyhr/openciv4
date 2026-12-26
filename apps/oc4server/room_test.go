@@ -16,14 +16,18 @@ func (o *outbox) heard() []string {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	all := []string{}
-	for _, b := range o.waiting {
+	for _, p := range o.waiting {
+		b := p.b
 		if text := string(b[9:]); b[0] == kindOrder {
 			all = append(all, text)
 		} else {
 			all = append(all, fmt.Sprintf("%d %d %s", b[0], binary.LittleEndian.Uint32(b[1:]), text))
 		}
 	}
-	o.waiting, o.size = nil, 0
+	for _, p := range o.waiting {
+		o.count(p, -1)
+	}
+	o.waiting = nil
 	return all
 }
 

@@ -38,8 +38,9 @@ type options struct {
 var usual = options{Creates: "approved", Made: 3, Running: 1}
 
 type accounts struct {
-	data  string
-	store *store
+	cookies string // what their names begin with
+	data    string
+	store   *store
 
 	mu      sync.Mutex
 	discord string // this server's application at Discord (empty: no sign-in with Discord)
@@ -113,7 +114,7 @@ func hashOf(session string) string {
 
 // Who is asking (a copy; nil: nobody signed in).
 func (a *accounts) of(r *http.Request) *account {
-	hash, page := sessionOf(r)
+	hash, page := a.sessionOf(r)
 	if hash == "" {
 		return nil
 	}
@@ -214,7 +215,7 @@ func (a *accounts) signIn(service, number, name, into string, setup, page bool) 
 }
 
 func (a *accounts) signOut(r *http.Request) {
-	if hash, _ := sessionOf(r); hash != "" {
+	if hash, _ := a.sessionOf(r); hash != "" {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		for _, u := range a.all {

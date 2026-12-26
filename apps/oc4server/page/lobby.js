@@ -29,8 +29,6 @@ const trying = (work, tell = said) => async event => {
 const element = (tag, text, name = '') => Object.assign(document.createElement(tag), { textContent: text, className: name });
 const button = (text, work, name = '') => { const b = element('button', text, name); b.type = 'button'; b.onclick = trying(work); return b; };
 const modOf = game => mods.find(m => m.name === game.settings.Mod);
-const nameOf = (items, type) => items?.find(i => i.type === type)?.name ?? '';
-const leaderOf = (game, seat) => { const civ = game.lists.civs?.find(c => c.type === seat.civ); return civ ? `${nameOf(civ.leaders, seat.leader)}, ${civ.name}` : 'Leader by chance'; };
 
 async function play(game) {
 	said.textContent = 'The game is getting ready…';
@@ -42,8 +40,8 @@ async function play(game) {
 	location.href = `${mod.page}openciv4.html?` + new URLSearchParams(args.map(a => ['arg', a]));
 }
 
-function take(game, number, before) {
-	const f = sit.elements, civs = game.lists.civs ?? [];
+async function take(game, number, before) {
+	const f = sit.elements, civs = game.started ? [] : await ask(`api/games/${game.id}/leaders`) ?? [];
 	sit.querySelector('h2').textContent = game.settings.Name;
 	sit.querySelector('p').textContent = '';
 	f.Name.value = before?.name || me.name;
@@ -73,17 +71,17 @@ function take(game, number, before) {
 
 function card(game) {
 	const host = game.runs;
-	const box = element('section', '', 'game'), mod = modOf(game), s = game.settings, l = game.lists, live = game.status?.seats ?? [];
+	const box = element('section', '', 'game'), mod = modOf(game), s = game.settings, live = game.status?.seats ?? [];
 	const mine = game.seats.findIndex(p => p.mine), free = game.seats.filter(p => !p.taken).length;
 	box.append(element('h2', (game.locked ? '🔒 ' : '') + s.Name));
-	const facts = [mod?.label ?? s.Mod, s.Map.replaceAll('_', ' '), nameOf(l?.sizes, s.Size), nameOf(l?.speeds, s.Speed), nameOf(l?.difficulties, s.Difficulty), `${s.Civs} civilizations`,
+	const facts = [mod?.label ?? s.Mod, s.Map.replaceAll('_', ' '), game.size, game.speed, game.difficulty, `${s.Civs} civilizations`,
 		game.status ? `turn ${game.status.turn}` : game.started ? 'started' : 'waiting for players'];
-	box.append(element('p', facts.join(' · ')));
+	box.append(element('p', facts.filter(Boolean).join(' · ')));
 	game.seats.forEach((seat, i) => {
 		const row = element('div', '', 'seat' + (seat.mine ? ' mine' : '')), nav = document.createElement('nav'), now = live[i];
 		const here = game.running && now?.state === 'here';
 		row.append(element(seat.taken ? 'b' : 'span', seat.taken ? (seat.name || 'A player') + (seat.mine ? ' (you)' : '') : 'Free seat'),
-			element('span', now ? `${now.leader}, ${now.civ}` : leaderOf(game, seat)),
+			element('span', now ? `${now.leader}, ${now.civ}` : seat.plays || (game.started ? '' : 'Leader by chance')),
 			element('span', here ? 'here' : !seat.taken ? (game.started ? 'computer plays' : '') : game.started ? (game.running && now?.state === 'ai' ? 'computer plays' : 'away') : 'ready'), nav);
 		if (me && !seat.taken && (mine < 0 || !game.started))
 			nav.append(button(mine < 0 ? 'Take' : 'Move here', () => take(game, i, mine < 0 ? null : game.seats[mine]), 'small'));
@@ -108,6 +106,8 @@ function card(game) {
 			button('Referee…', async () => {
 				if (!confirm('A referee hosts the game without playing. It is a program on somebody\'s computer. This makes its link; a link made before ends.')) return;
 				const link = await ask(`api/games/${game.id}/referee`, {});
+				if (!/^https?:\/\/[a-z0-9.:-]+\/#referee=[A-Z0-9]+\.[A-Z0-9]+$/i.test(link)) // (it goes into a command line)
+					throw new Error('The server\'s answer is no referee\'s link.');
 				prompt('Start it with this (once the game has started):', `node referee.mjs '${link}' --civ4 '…'${s.Mod && ' --mods \'…\''}`);
 			}, 'small'),
 			button('Delete', async () => { if (confirm(`Delete “${s.Name}” for everyone, with its save?`)) { await ask(`api/games/${game.id}/end`, {}); await show(); } }, 'small'));
@@ -210,7 +210,7 @@ function door(service, text, name, add) {
 	if (at)
 		to.onclick = trying(async () => { // (back comes a code, which is worth nothing without the verifier kept here)
 			const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
-			const challenge = base64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+			const challenge = base64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${verifier} ${at}`)));
 			sessionStorage.setItem('oc4-journey', JSON.stringify({ at, verifier, search: location.search }));
 			location.href = `${at}/signin/${service}?` + new URLSearchParams({ page: location.origin, challenge });
 		});
@@ -243,6 +243,10 @@ async function whichServer() {
 	sessionStorage.removeItem('oc4-journey');
 	if (journey && hash.has('server')) {
 		at = journey.at;
+		if (hash.get('server') !== at) { // (a server must not get the code of another)
+			history.replaceState(null, '', location.pathname);
+			throw new Error(`You went to ${new URL(at).host} to sign in, but another server answered. Nothing was sent to it.`);
+		}
 		if (journey.search)
 			history.replaceState(null, '', location.pathname + journey.search + location.hash);
 		if (hash.has('code'))

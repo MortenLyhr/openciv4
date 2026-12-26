@@ -81,7 +81,7 @@ func (s *server) signIn(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) signedIn(w http.ResponseWriter, r *http.Request) {
 	var j journey
-	if c, err := r.Cookie("oc4-journey"); err == nil {
+	if c, err := r.Cookie(s.accounts.cookies + "oc4-journey"); err == nil {
 		b, _ := base64.RawURLEncoding.DecodeString(c.Value)
 		json.Unmarshal(b, &j)
 	}
@@ -135,7 +135,7 @@ func (s *server) signedIn(w http.ResponseWriter, r *http.Request) {
 		into = me.ID
 	}
 	setup := false
-	if c, err := r.Cookie("oc4-setup"); err == nil && j.Page == "" {
+	if c, err := r.Cookie(s.accounts.cookies + "oc4-setup"); err == nil && j.Page == "" {
 		setup = s.accounts.isSetup(c.Value)
 	}
 	session, err := s.accounts.signIn(service, number, name, into, setup, j.Page != "")

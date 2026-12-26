@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 )
@@ -76,6 +77,9 @@ type games struct {
 	store  *store
 	limits func(account string) (made, running int)
 
+	disk     atomic.Int64 // what the data folder takes, looked at now and then
+	diskMost int64
+
 	starting sync.Mutex // (one at a time: a game started, or ended, or all of them exchanged)
 
 	mu  sync.Mutex
@@ -83,7 +87,13 @@ type games struct {
 }
 
 func openGames(data string, mods []*mod, most int, store *store, all []*game, limits func(string) (int, int)) *games {
-	a := &games{data: data, mods: mods, most: most, store: store, all: all, limits: limits}
+	a := &games{data: data, mods: mods, most: most, store: store, all: all, limits: limits, diskMost: 20 << 30}
+	go func() {
+		for ; ; time.Sleep(5 * time.Minute) {
+			size, _ := sizeOf(data, 100000)
+			a.disk.Store(size)
+		}
+	}()
 	go func() {
 		for range time.Tick(time.Second) {
 			for _, r := range a.rooms() {
@@ -351,18 +361,22 @@ func (a *games) letIn(g *game, u *account) {
 
 // Somebody blocked is out of every game at once; their seats stay theirs until who runs the game frees them.
 func (a *games) cut(player string) {
+	at := map[*room]int{}
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	for _, g := range a.all {
 		if number := g.seatOf(player); number >= 0 {
 			if r := g.playing(); r != nil {
-				r.mu.Lock()
-				if o := r.here[number]; o != nil {
-					o.end()
-				}
-				r.mu.Unlock()
+				at[r] = number
 			}
 		}
+	}
+	a.mu.Unlock()
+	for r, number := range at {
+		r.mu.Lock()
+		if o := r.here[number]; o != nil {
+			o.end()
+		}
+		r.mu.Unlock()
 	}
 }
 
@@ -436,23 +450,32 @@ func (a *games) list(u *account, asked string) []map[string]any {
 			if u == nil { // (players' names are for players)
 				name = ""
 			}
-			seats = append(seats, map[string]any{"name": name, "civ": s.Civ, "leader": s.Leader, "taken": s.Owner != "", "mine": i == mine})
+			seats = append(seats, map[string]any{"name": name, "civ": s.Civ, "leader": s.Leader, "taken": s.Owner != "", "mine": i == mine, "plays": g.Lists.called(s.Leader, s.Civ)})
 		}
 		g.mu.Lock()
 		out = append(out, map[string]any{"id": g.ID, "settings": g.Settings, "started": g.Started, "seats": seats, "runs": g.runs(u),
-			"made": u != nil && u.ID == g.Maker, "locked": g.Hash != nil && !in, "lists": g.shown(), "running": g.room != nil && g.room.count() > 0, "status": g.status})
+			"made": u != nil && u.ID == g.Maker, "locked": g.Hash != nil && !in, "size": called(g.Lists.Sizes, g.Settings.Size), "speed": called(g.Lists.Speeds, g.Settings.Speed), "difficulty": called(g.Lists.Difficulties, g.Settings.Difficulty), "running": g.room != nil && g.room.count() > 0, "status": g.status})
 		g.mu.Unlock()
 	}
 	return out
 }
 
-// (the leaders only until the game starts: they are the most of it)
-func (g *game) shown() lists {
-	l := lists{Sizes: g.Lists.Sizes, Speeds: g.Lists.Speeds, Difficulties: g.Lists.Difficulties}
-	if !g.Started {
-		l.Civs = g.Lists.Civs
+func called(all []named, what string) string {
+	for _, n := range all {
+		if n.Type == what {
+			return n.Name
+		}
 	}
-	return l
+	return ""
+}
+
+func (l *lists) called(leader, of string) string {
+	for _, c := range l.Civs {
+		if c.Type == of {
+			return called(c.Leaders, leader) + ", " + c.Name
+		}
+	}
+	return ""
 }
 
 func sizeOf(folder string, most int) (size int64, files int) {

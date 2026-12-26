@@ -64,6 +64,7 @@ func main() {
 	healthy := flag.Bool("healthy", false, "only ask the server on this computer whether it is well")
 	steamAt := flag.String("steam-at", "https://steamcommunity.com/openid/login", "(for tests)")
 	discordAt := flag.String("discord-at", "https://discord.com", "(for tests)")
+	disk := flag.Int("disk", 20, "gigabytes its data may take: no saves are kept beyond that")
 	flag.Parse()
 	at := strings.TrimSuffix(*address, "/")
 	if at == "" {
@@ -110,6 +111,7 @@ func main() {
 		log.Fatal("packs.json: ", err)
 	}
 	games := openGames(*data, mods, *most, kept, all.Games, players.limits)
+	games.diskMost = int64(*disk) << 30
 	games.stun = strings.ReplaceAll(*stun, " ", "")
 	s := newServer(games, players, *web, at)
 	if from, fits := pagesOf(*pages); fits {
@@ -147,6 +149,9 @@ func main() {
 }
 
 func newServer(games *games, players *accounts, web, address string) *server {
+	if strings.HasPrefix(address, "https://") {
+		players.cookies = "__Host-" // (so that no other name under the same domain can set one)
+	}
 	return &server{games: games, accounts: players, web: web, address: address, backups: &backups{data: games.data, accounts: players, games: games},
 		often: newLimiter(300, 200*time.Millisecond), tries: newLimiter(20, 15*time.Second), passwords: newLimiter(10, 6*time.Second), plays: newLimiter(20, 3*time.Second)}
 }
@@ -192,7 +197,7 @@ func (s *server) handler() http.Handler {
 		var in struct{ Code, Verifier string }
 		if !read(w, r, &in) {
 			return
-		} else if key := s.codes.take(in.Code, in.Verifier); key == "" {
+		} else if key := s.codes.take(in.Code, in.Verifier, s.address); key == "" {
 			fail(w, http.StatusForbidden, "Signing in took too long or began in another tab. Try again.")
 		} else {
 			answer(w, key)
@@ -280,13 +285,20 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /api/games", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, map[string]any{"games": s.games.list(s.accounts.of(r), r.URL.Query().Get("game"))})
 	})
+	mux.HandleFunc("GET /api/games/{id}/leaders", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
+		if g := s.games.get(r.PathValue("id")); g == nil {
+			fail(w, http.StatusNotFound, "This game is not here any more.")
+		} else {
+			answer(w, g.Lists.Civs)
+		}
+	}))
 	mux.HandleFunc("GET /api/mods", func(w http.ResponseWriter, r *http.Request) { answer(w, s.games.mods) })
 	mux.HandleFunc("POST /api/games", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
 		var in struct {
 			settings
 			Lists lists
 		}
-		if !readUpTo(w, r, &in, 256<<10) {
+		if !readUpTo(w, r, &in, 64<<10) {
 			return
 		}
 		if s.accounts.creates(u) != "yes" {
@@ -387,6 +399,9 @@ func (s *server) limitedWays(next http.Handler) http.Handler {
 	api := s.limited(s.often, next.ServeHTTP)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/play/") {
+			if strings.HasPrefix(r.URL.Path, "/api/") { // (who does not take the answer is cut off; a copy of the server gives itself longer)
+				http.NewResponseController(w).SetWriteDeadline(time.Now().Add(20 * time.Second))
+			}
 			api(w, r)
 		} else {
 			next.ServeHTTP(&steady{w}, r)
@@ -409,7 +424,7 @@ func (s *server) mayset(r *http.Request) bool {
 	if u := s.accounts.of(r); u != nil && u.Admin {
 		return true
 	}
-	c, err := r.Cookie("oc4-setup")
+	c, err := r.Cookie(s.accounts.cookies + "oc4-setup")
 	return err == nil && s.accounts.isSetup(c.Value)
 }
 
@@ -530,7 +545,7 @@ func (s *server) cookie(w http.ResponseWriter, name, value string, last time.Dur
 	if last < 0 {
 		age = -1
 	}
-	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
+	http.SetCookie(w, &http.Cookie{Name: s.accounts.cookies + name, Value: value, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
 		Secure: strings.HasPrefix(s.address, "https://"), MaxAge: age})
 }
 
@@ -546,7 +561,9 @@ func readUpTo(w http.ResponseWriter, r *http.Request, into any, most int64) bool
 
 func answer(w http.ResponseWriter, what any) {
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(what)
+	to := json.NewEncoder(w)
+	to.SetEscapeHTML(false) // (six times as long, and nobody reads this as HTML)
+	to.Encode(what)
 }
 
 func fail(w http.ResponseWriter, code int, why string) {

@@ -172,6 +172,13 @@ func (s *server) fewAtOnce(next http.Handler) http.Handler {
 			return
 		}
 		who := s.from(r)
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			if !s.asking.enter("all", 400) {
+				fail(w, http.StatusServiceUnavailable, "The server is busy. Try again in a moment.")
+				return
+			}
+			defer s.asking.leave("all")
+		}
 		if !s.asking.enter(who, 40) {
 			w.Header().Set("Retry-After", "5")
 			fail(w, http.StatusTooManyRequests, "Too much at once.")

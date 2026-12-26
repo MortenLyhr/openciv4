@@ -49,13 +49,42 @@ if (!crossOriginIsolated) {
 	};
 	window.clearTimeout = id => { if (!there.delete(id)) stopPlain(id); };
 }
+// ?go= names arguments this tab has kept (mods.js). ?arg= may come in a link from anybody: on a page that is not this computer's own it
+// only starts a game of a lobby, and only at this page's own server or one the player has signed in to.
+function argumentsHere() {
+	const given = new URLSearchParams(location.search);
+	if (given.has('go'))
+		return JSON.parse(sessionStorage.getItem('oc4-go ' + given.get('go')) ?? '[]');
+	const args = given.getAll('arg'), here = ['localhost', '127.0.0.1'].includes(location.hostname);
+	const fit = { '--civ4': '/civ4', '--python-home': '/python', '--play': 0, '--server-lists': 0, '--mod': /^\/mods\/[^/]+$/, '--relay': /^wss?:/ };
+	for (let i = 0; i < args.length; ++i) {
+		const want = fit[args[i]];
+		if (args[i] === '--relay') {
+			const at = new URL(args[i + 1]).origin.replace(/^ws/, 'http'), key = localStorage.getItem('oc4-key ' + at);
+			if (!key && at !== location.origin)
+				throw refused('This link leads to a server you have not signed in to.');
+			++i;
+			if (key) // (the player's, which the lobby keeps, not in the address)
+				args[i] += ' ' + key;
+		} else if (want === undefined) {
+			if (!here)
+				throw refused('This link asks for something a link may not ask for.');
+		} else if (want !== 0) {
+			++i;
+			if (!here && !(want instanceof RegExp ? want.test(args[i]) : want === args[i]))
+				throw refused('This link asks for something a link may not ask for.');
+		}
+	}
+	return args;
+}
+function refused(why) {
+	start.textContent = why;
+	stop();
+	return new Error(why);
+}
 var Module = {
 	canvas: document.getElementById('canvas'),
-	arguments: new URLSearchParams(location.search).getAll('arg').map((a, i, all) => {
-		// (a server that is not this page's own: with the player's key, which the lobby keeps, not in the address)
-		const key = all[i - 1] === '--relay' && localStorage.getItem('oc4-key ' + new URL(a).origin.replace(/^ws/, 'http'));
-		return key ? `${a} ${key}` : a;
-	}),
+	arguments: argumentsHere(),
 	print: text => {
 		console.log(text);
 		if (parent !== window && text.startsWith('server-lists ')) // (asked by a server's lobby, in a frame of its own page)
