@@ -97,7 +97,7 @@ function askForCiv4(message) {
 	return new Promise(resolve => {
 		const panel = document.createElement('div');
 		panel.id = 'import';
-		panel.innerHTML = '<p></p><label>Choose the folder… <input type="file" webkitdirectory hidden></label>';
+		panel.innerHTML = '<p></p><label>Choose the game\'s folder… <input type="file" webkitdirectory hidden></label>';
 		panel.firstChild.textContent = message;
 		const input = panel.querySelector('input');
 		// The browser lists the whole folder before it hands it over.

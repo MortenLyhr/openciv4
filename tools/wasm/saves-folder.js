@@ -34,7 +34,19 @@ const oc4Folder = {
 			this.known = JSON.parse(localStorage.getItem('oc4SavesKnown') ?? '{}');
 		}
 		this.open = !!this.folder && await this.folder.queryPermission({ mode: 'readwrite' }) === 'granted';
+		if (this.open && await this.isGame(this.folder)) { // (chosen when that was let through: no saves belong there)
+			await this.stored('readwrite', s => s.delete('saves'));
+			localStorage.removeItem('oc4SavesKnown');
+			this.known = {};
+			this.folder = null;
+			this.open = false;
+		}
 		return this.open;
+	},
+
+	// The folder the game is installed in has a "Beyond the Sword" too.
+	async isGame(folder) {
+		return !!await this.inside(folder, 'Assets') || !!await this.inside(folder, 'Warlords') && !!await this.inside(folder, 'Mods');
 	},
 
 	async inside(folder, name) {
@@ -42,6 +54,8 @@ const oc4Folder = {
 	},
 
 	async keep(folder) {
+		if (await this.isGame(folder))
+			throw new Error('That is the folder of the game itself. The saved games are in another one, called "My Games".');
 		// (macOS: openciv4's is in "My Games (OpenCiv4)")
 		if (!await this.inside(folder, 'Beyond the Sword'))
 			folder = await this.inside(folder, 'My Games') ?? folder;
@@ -239,8 +253,8 @@ const oc4Folder = {
 	show() {
 		for (const { text, button } of this.lines) {
 			text.textContent = this.trouble ? `Your saves folder: ${this.trouble} ` : this.open ? 'Saved games are shared with your folder. ' :
-				this.folder ? 'Your saves folder needs your yes again. ' : 'Share saved games with the normal game: choose its folder "My Games". ';
-			button.textContent = this.folder && !this.open ? 'Allow' : this.folder ? 'Another folder…' : 'Choose the folder…';
+				this.folder ? 'Your saves folder needs your yes again. ' : `Share saved games with the normal game: choose its folder "My Games${/Mac/.test(navigator.platform) ? ' (OpenCiv4)' : ''}" in your Documents. `;
+			button.textContent = this.folder && !this.open ? 'Allow' : this.folder ? 'Another saves folder…' : 'Choose the saves folder…';
 		}
 	},
 };
