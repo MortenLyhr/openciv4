@@ -18,6 +18,12 @@ const page = /^(index\.html|start\.js|saves-folder\.js|openciv4\.(html|js|wasm|d
 for (const folder of ['', 'mod'])
 	for (const name of readdirSync(join(bin, folder)).filter(n => page.test(n)))
 		cpSync(join(bin, folder, name), join(out, folder, name));
+// (Python's files are the same for both programs: fetched once, tools/wasm/shell.html)
+if (existsSync(join(out, 'mod/openciv4.data'))) {
+	if (!readFileSync(join(out, 'openciv4.data')).equals(readFileSync(join(out, 'mod/openciv4.data'))))
+		throw new Error('the two programs have other openciv4.data');
+	rmSync(join(out, 'mod/openciv4.data'));
+}
 const packs = JSON.parse(readFileSync(join(bin, 'packs/packs.json')));
 for (const mod of packs.mods) {
 	cpSync(join(bin, 'packs', mod.pack), join(out, 'packs', mod.pack));
@@ -27,7 +33,7 @@ if (packs.art)
 	cpSync(join(bin, 'packs', packs.art), join(out, 'packs', packs.art));
 packs.lobby = true; // (servers.json is there: the menu's Multiplayer has the servers and their games)
 writeFileSync(join(out, 'packs/packs.json'), JSON.stringify(packs));
-execFileSync('node', [join(here, 'art.mjs'), join(out, 'packs')]);
+execFileSync('node', [join(here, 'packs.mjs'), join(out, 'packs')]);
 // (signing in to a server ends in a window of its own)
 for (const name of ['signed-in.html', 'signed-in.js'])
 	cpSync(join(here, name), join(out, name));
@@ -45,7 +51,9 @@ writeFileSync(join(out, '_headers'), `/*
   Referrer-Policy: no-referrer
   Cache-Control: no-cache
   Content-Security-Policy: ${policy}
-`);
+/openciv4.data
+  Content-Type: application/wasm
+`); // (a type Cloudflare sends packed small)
 const files = readdirSync(out, { recursive: true }).map(n => join(out, n)).filter(f => statSync(f).isFile());
 const big = files.filter(f => statSync(f).size > 25 * 2 ** 20).map(f => basename(f));
 console.log(`${out}: ${files.length} files, ${(files.reduce((n, f) => n + statSync(f).size, 0) / 1e6).toFixed(1)} MB${big.length ? `; too big for Cloudflare Pages: ${big}` : ''}`);

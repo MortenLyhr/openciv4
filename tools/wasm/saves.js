@@ -1,4 +1,4 @@
-// In the browser: the saved games out of the page and into it, as files. A tab at the left edge opens the list: a save
+// In the browser: the saved games out of the page and into it, as files. The menu's Load Game page opens the list (its button Files): a save
 // clicked is downloaded, one chosen (or dropped on the page) goes to the single player saves, where Load Game finds it.
 // The files are copied as they are.
 if (typeof document !== 'undefined') { // (the threads' workers run this file too)
@@ -6,20 +6,19 @@ if (typeof document !== 'undefined') { // (the threads' workers run this file to
 	const panel = document.createElement('div');
 	panel.id = 'saves';
 	panel.innerHTML = `<style>
-	#saves { position: absolute; left: 0; top: 50%; transform: translateY(-50%); display: flex; align-items: center; font: 13px sans-serif; color: #ddd; }
-	#saves > button { writing-mode: vertical-rl; padding: 10px 3px; border: 0; border-radius: 0 6px 6px 0; background: #1c2a4a; color: #ddd; opacity: .35; cursor: pointer; }
-	#saves > button:hover, #saves.open > button { opacity: 1; }
-	#saves > div { display: none; width: 24em; max-height: 70vh; overflow: auto; padding: 12px; background: #121a30f0; border: 1px solid #54627f; border-left: 0; }
-	#saves.open > div { display: block; }
+	#saves { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: #0008; font: 13px sans-serif; color: #ddd; }
+	#saves.open { display: flex; }
+	#saves > div { width: 32em; max-width: 90vw; max-height: 80vh; overflow: auto; padding: 16px; background: #121a30; border: 1px solid #54627f; border-radius: 6px; }
+	#saves button.close { float: right; padding: 5px 12px; border: 1px solid #888; border-radius: 4px; background: none; color: inherit; font: inherit; cursor: pointer; }
 	#saves p { margin: 0 0 8px; }
 	#saves label, #saves li { cursor: pointer; }
 	#saves label { display: inline-block; padding: 5px 12px; border: 1px solid #888; border-radius: 4px; }
 	#saves ul { list-style: none; margin: 10px 0 0; padding: 0; }
 	#saves li { padding: 5px 4px; border-top: 1px solid #2c3a5a; overflow-wrap: anywhere; }
-	#saves li:hover, #saves label:hover { background: #2a3d6b; }
+	#saves li:hover, #saves label:hover, #saves button.close:hover { background: #2a3d6b; }
 	#saves p.kept { margin: 14px 0 0; } #saves p.kept label { display: block; padding: 0; border: 0; }
 	#saves small { display: block; color: #99a; }
-</style><div><p></p><label>Add a saved game… <input type="file" multiple hidden></label><ul></ul><p class="kept"></p><ul class="kept"></ul></div><button>Saves</button>`;
+</style><div><button class="close">Close</button><p></p><label>Add a saved game… <input type="file" multiple hidden></label><ul></ul><p class="kept"></p><ul class="kept"></ul></div>`;
 	const text = panel.querySelector('p'), list = panel.querySelector('ul'), keptText = panel.querySelector('p.kept'), keptList = panel.querySelector('ul.kept'), input = panel.querySelector('input');
 	const HELP = 'Click a saved game to download it.';
 
@@ -100,19 +99,33 @@ if (typeof document !== 'undefined') { // (the threads' workers run this file to
 			FS.mkdirTree(`${SAVES}/single`);
 			FS.writeFile(`${SAVES}/single/${name}${ENDING}`, bytes);
 			added.push(name);
+			++put;
 		}
 		panel.classList.add('open');
 		show(added.length ? `Added: ${added.join(', ')}. Load Game in the game's menu has it.` : `Only saved games (${ENDING}) can be added.`);
 	};
 
-	panel.querySelector(':scope > button').onclick = () => {
-		if (panel.classList.toggle('open')) {
+	const close = () => { panel.classList.remove('open'); Module.canvas.focus(); };
+	panel.querySelector('button.close').onclick = close;
+	panel.onclick = e => { if (e.target === panel) close(); };
+	addEventListener('keydown', e => {
+		if (!panel.classList.contains('open'))
+			return;
+		e.stopImmediatePropagation(); // (none of the menu's)
+		if (e.key === 'Escape')
+			close();
+	}, true);
+	// (for the menu, oc4menu.py: opens the list; how many saves were put in so far)
+	let put = 0;
+	Module['oc4Files'] = open => {
+		if (open) {
+			panel.classList.add('open');
 			show(HELP);
 			showKept();
 		}
-		Module.canvas.focus(); // (the keys stay the game's)
+		return put;
 	};
-	input.onchange = () => add([...input.files]).then(() => { input.value = ''; Module.canvas.focus(); });
+	input.onchange = () => add([...input.files]).then(() => { input.value = ''; });
 	addEventListener('dragover', e => e.preventDefault(), true);
 	addEventListener('drop', e => {
 		e.preventDefault();

@@ -61,6 +61,7 @@ EM_JS(char*, oc4_servers, (const char* words), {
 	return now && stringToNewUTF8(now);
 });
 // (the same for the art pack: tools/wasm/mods.js)
+EM_JS(int, oc4_files, (int open), { return Module['oc4Files']?.(!!open) ?? 0; });
 EM_JS(char*, oc4_art, (const char* word), {
 	const now = Module['oc4Art']?.(UTF8ToString(word)) ?? '';
 	return now && stringToNewUTF8(now);
@@ -467,6 +468,8 @@ namespace oc4::host
 			std::free(now);
 			return said;
 		});
+		// (the saves as files, out of the browser and into it: tools/wasm/saves.js; how many came in)
+		host.def("save_files", [](bool open) { return oc4_files(open); });
 #endif
 		// (a text on the clipboard, for the player to paste elsewhere: a multiplayer game's address)
 		host.def("copy_text", [](const std::string& text) { render::MapWindow::copyText(text); });
@@ -2070,6 +2073,8 @@ if _walls:
 					{
 						item.modelLayers = item.leaderButton.substr(second + 1);
 						item.leaderButton.resize(second);
+						if (item.modelLayers == "menu")
+							item.modelMenu = true, item.modelLayers.clear();
 					}
 				}
 				item.text.clear();

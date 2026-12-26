@@ -3717,7 +3717,7 @@ namespace
 		if (const fs::path documents = documentsFolder(); !documents.empty())
 		{
 			const fs::path bts = documents / L"My Games" / L"Beyond the Sword" / L"Saves";
-			saveFolders = { { bts / L"single", "single" }, { bts / L"single" / L"auto", "auto" }, { bts / L"multi", "multi" }, { bts / L"multi" / L"auto", "multi auto" },
+			saveFolders = { { bts / L"single", "single" }, { bts / L"single" / L"auto", "auto" }, { bts / L"single" / L"quick", "quick" }, { bts / L"multi", "multi" }, { bts / L"multi" / L"auto", "multi auto" },
 				{ documents / L"My Games" / L"openciv4" / L"Saves" / L"auto", "openciv4 auto" } };
 		}
 		if (opt.uiScale >= 0)

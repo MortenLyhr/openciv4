@@ -26,6 +26,9 @@ const oc4Page = {
 			if (!args.includes(name))
 				args.push(name, value);
 		args = args.map(String);
+		this.$('#said').textContent = '';
+		if (!args.includes('--menu'))
+			localStorage.setItem('oc4Mod', this.modOf(args));
 		const last = this.arguments; // (a list of this page's own: one of the frame's would keep all of that program in memory)
 		this.arguments = args;
 		sessionStorage.setItem('oc4-now', JSON.stringify(args)); // (this page loaded again: on with the same)
@@ -58,6 +61,8 @@ const oc4Page = {
 		await new Promise(resolve => setTimeout(resolve, before ? 300 : 0)); // (the old picture fades out first)
 	},
 
+	starting() { return this.$('#swap').classList.contains('up'); },
+
 	// The program is at that step (its bytes so far, for one that is fetched): those before are done.
 	step(name, bytes) {
 		const at = this.steps.findIndex(s => s.name === name);
@@ -68,6 +73,23 @@ const oc4Page = {
 			if (i === at)
 				line.textContent = bytes ? `${text}: ${(bytes / 1e6).toFixed(0)} MB` : text;
 		});
+	},
+
+	// What will be wanted next, fetched while nobody waits for it: the program while the greeting is read, in the menu the mod played last.
+	ahead(mod) {
+		const link = file => {
+			if (document.head.querySelector(`link[href="${file}"]`))
+				return;
+			const next = document.createElement('link');
+			next.rel = 'prefetch';
+			next.href = file;
+			document.head.append(next);
+		};
+		link(`${mod?.page ?? ''}openciv4.wasm`);
+		if (mod)
+			this.pack(mod.pack).catch(() => {});
+		else
+			link('openciv4.data');
 	},
 
 	// It shows its first pictures: say so, and make way.
@@ -83,6 +105,9 @@ const oc4Page = {
 		}
 		swap.classList.remove('up');
 		frame.focus();
+		const next = this.menu && this.packs.mods.find(m => m.name === localStorage.getItem('oc4Mod'));
+		if (next)
+			this.ahead(next);
 	},
 
 	// The program before is gone, with its threads and memory, before the next one asks for its own.
@@ -104,7 +129,7 @@ const oc4Page = {
 		await this.greet(why);
 	},
 
-	// A pack's bytes. (It is one file, or the pieces of one packed small: tools/server/art.mjs)
+	// A pack's bytes. (It is one file, or the pieces of one packed small: tools/server/packs.mjs)
 	pack(pack, progress) {
 		const key = JSON.stringify(pack);
 		if (!this.fetched.has(key)) {
@@ -127,8 +152,9 @@ const oc4Page = {
 						await kept.put('packs/' + name, new Response(whole)).catch(() => {}); // (no room: fetched again another time)
 					return whole;
 				}));
+				const wanted = [...this.packs.mods.map(m => m.pack), this.packs.art].flatMap(p => p?.parts ?? []);
 				for (const old of await kept?.keys() ?? [])
-					if (!pack.parts.includes(old.url.split('/').pop()))
+					if (!wanted.includes(old.url.split('/').pop()))
 						await kept.delete(old);
 				return pack.parts ? new Response(new Blob(files).stream().pipeThrough(new DecompressionStream('gzip'))).blob() : files[0];
 			})();
@@ -174,6 +200,8 @@ const oc4Page = {
 		for (const button of [this.$('#join'), this.$('#play')])
 			button.disabled = !!cannot || !state;
 		this.main.hidden = false;
+		if (!cannot)
+			this.ahead();
 		(invited ? this.$('#join') : this.$('#play')).focus();
 	},
 
@@ -257,7 +285,7 @@ const oc4Page = {
 		if (typeof showDirectoryPicker === 'function')
 			this.$('#folder .line').replaceWith(await Module['oc4Folder'].line());
 		else
-			this.$('#folder .line').textContent = 'They stay in this browser: it cannot share a folder of yours with the page (Edge and Chrome can). In the game, the Saves tab at the left edge downloads them, and a server you sign in to keeps them too.';
+			this.$('#folder .line').textContent = 'They stay in this browser: it cannot share a folder of yours with the page (Edge and Chrome can). Load Game in the main menu can download them (its button Files), and a server you sign in to keeps them too.';
 		// Arguments in the address only on one's own computer: a link from elsewhere cannot say any of it.
 		if (asked.has('arg') && ['localhost', '127.0.0.1'].includes(location.hostname))
 			return this.start(asked.getAll('arg'));

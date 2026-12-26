@@ -305,6 +305,7 @@ namespace oc4::render
 			// ... or its KFM's clips as layers ("camera=<node>;<event code>:<e|l|o>;...", see
 			// ModelView): the spaceship screen's launch pad.
 			std::string modelLayers;
+			bool modelMenu = false;   // the opening menu's scene, behind it all
 			std::string modelScene;   // the landscape it stands in (a NIF), "": on nothing
 			int modelSceneView = 0;   // ... and where that is seen from (a SceneView)
 			std::string modelShadow, modelShadowNode; // a unit's shadow on that ground (a NIF, its art's), under this node

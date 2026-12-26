@@ -65,9 +65,17 @@ function argumentsHere() {
 	}
 	return args;
 }
+// A file that does not come (the connection is gone, the page is being put up anew) ends the start, and is said.
+addEventListener('unhandledrejection', ({ reason }) => {
+	const why = String(reason?.message ?? reason);
+	if (here && parent.oc4Page.starting() && /^\d{3}: |fetch|network|load failed/i.test(why))
+		Module.oc4Ended(`Not everything could be loaded (${why}). Is the connection there? Try again.`);
+});
 var Module = {
 	canvas: document.getElementById('canvas'),
 	arguments: argumentsHere(),
+	// (Python's files are the same for both programs: the mods' page, in mod/, takes the other's)
+	locateFile: (path, folder) => (path === 'openciv4.data' && /\/mod\/[^/]*$/.test(location.pathname) ? '../' : folder) + path,
 	print: text => console.log(text),
 	printErr: text => {
 		console.error(text);
@@ -101,6 +109,12 @@ var Module = {
 				requiredLimits: Object.fromEntries(['maxTextureArrayLayers', 'maxTextureDimension2D', 'maxBufferSize'].map(l => [l, adapter.limits[l]])),
 			});
 			device.addEventListener('uncapturederror', e => console.error('WebGPU:', e.error.message));
+			device.lost.then(({ reason, message }) => {
+				if (reason === 'destroyed')
+					return;
+				console.error('WebGPU lost:', message);
+				Module.oc4Ended(`The browser lost the graphics card. Press Play, then Load Game: the last autosave is there.`);
+			});
 			Module.preinitializedWebGPUDevice = device;
 			removeRunDependency('webgpu');
 		})().catch(e => { console.error(e); Module.oc4Ended(`The game cannot be shown: ${e.message}.`); });

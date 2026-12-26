@@ -47,6 +47,9 @@ namespace oc4::render
 		// little to spare, a little more of it below the middle than above; its blended parts
 		// over the panel with their alpha counted twice (the fringe). Measured against Wine.
 		void frameAsFlag() { m_flag = true; }
+		// Its camera's frustum as wide as the picture, which cuts off above and below when it is
+		// wider than 4:3: the opening menu's scene (seen in the original, 1600x900).
+		void fillWidth() { m_fillWidth = true; }
 		void update(float dt);
 		// Draws it into its picture, width x height; the picture for the overlay (null if none).
 		const GpuImage* render(uint32_t width, uint32_t height);
@@ -80,7 +83,7 @@ namespace oc4::render
 		bool m_layered = false;
 		float m_time = 0;
 		Affine m_cameraLocal;
-		float m_frustumTop = 0.4f, m_frustumNear = 1, m_frustumFar = 10000;
+		float m_frustumTop = 0.4f, m_frustumRight = 0.53f, m_frustumNear = 1, m_frustumFar = 10000;
 		// Bloomed as the original blooms it, when its scene says how (its "BloomFactors" and
 		// "BloomColorChannelMix" lights): Civ4Bloom.fx's g_f3BloomFactors and channel mix.
 		bool m_bloom = false;
@@ -101,6 +104,6 @@ namespace oc4::render
 		float m_xRotation = 0, m_zRotation = 0, m_scale = 1;
 		bool m_animate = true;
 		Vec3 m_teamColor = kDefaultTeamColor;
-		bool m_flag = false;
+		bool m_flag = false, m_fillWidth = false;
 	};
 }

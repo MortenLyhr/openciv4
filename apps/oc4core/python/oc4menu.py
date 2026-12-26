@@ -24,6 +24,7 @@ _state = {
 	'known': None, # what the starter says of the mods there are (_knownMods), None: not yet
 	'installable': [], # (section, label, from, state, the folder it saves in) of those it can install; state 'installed', 'update' or 'ready'
 	'modRow': 0,   # the mods page's row
+	'saveFiles': None, # how many saves came in as files, when the load page was drawn (the browser version)
 	'artShown': None, 'artAsk': None, # the Blue Marble page: how the pack stands, the parts that wait for it
 	'updating': u'', # what the notice of a newer release says in its place, once it was chosen
 	'asking': None, # what to do with the starter's answer, while it is awaited
@@ -113,6 +114,8 @@ def takeChoice():
 	_hearStarter()
 	if _state['page'] == 'art':
 		_artLook()
+	elif _state['page'] == 'load' and _saveFiles() != _state['saveFiles']:
+		_draw() # (a save more)
 	if _servers():
 		_lobby().look()
 	c = _state['choice']
@@ -227,8 +230,12 @@ def _draw():
 	screen.setDimensions(0, 0, W, H)
 	screen.showScreen(_cpe.PopupStates.POPUPSTATE_IMMEDIATE, False)
 	screen.setCloseOnEscape(False)
-	art = _background()
-	if art:
+	scene = _scene()
+	art = not scene and _background()
+	if scene:
+		w = screen._image('model', 'MenuScene', None, scene, 0, 0, W, H, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 'abs')
+		w.tex2, w.text = '', u'0 0 1 1||menu'
+	elif art:
 		# (the loading screen's picture, 4:3, over the whole window)
 		scale = max(W / 1024.0, H / 768.0)
 		w, h = int(1024 * scale), int(768 * scale)
@@ -240,10 +247,12 @@ def _draw():
 	if _servers():
 		_lobby().draw(screen, W, H)
 		return
-	screen.addOwnPanel('MenuTitleBar', u'', u'', True, False, 0, 0, W, 56, _cpe.PanelStyles.PANEL_STYLE_TOPBAR)
-	screen.setLabel('MenuTitle', 'Background', u'<font=4b>' + _state['title'] + u'</font>', 1 << 2, W / 2, 14, 0,
-		_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
-	screen.setLabel('MenuVersion', 'Background', u'<font=1>' + _versionText() + u'</font>', 1 << 1, W - 12, H - 24, 0,
+	if not scene:
+		screen.addOwnPanel('MenuTitleBar', u'', u'', True, False, 0, 0, W, 56, _cpe.PanelStyles.PANEL_STYLE_TOPBAR)
+		screen.setLabel('MenuTitle', 'Background', u'<font=4b>' + _state['title'] + u'</font>', 1 << 2, W / 2, 14, 0,
+			_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+	screen.addOwnPanel('MenuBottomBar', u'', u'', True, False, 0, H - BAR, W, BAR, _cpe.PanelStyles.PANEL_STYLE_BOTTOMBAR)
+	screen.setLabel('MenuVersion', 'Background', u'<font=1>' + _versionText() + u'</font>', 1 << 1, W - 12, H - 32, 0,
 		_cpe.FontTypes.SMALL_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 	{'main': _mainPage, 'new': _newPage, 'load': _loadPage, 'multi': _multiPage, 'mods': _modsPage, 'install': _installPage,
 		'wait': _waitPage, 'art': _artPage}[_state['page']](screen, W, H)
@@ -264,8 +273,17 @@ def _openingMenu():
 	return None
 
 
+def _scene():
+	"""The chosen opening menu's scene, a model with its own camera (CIV4MainMenus.xml's Scene), or '' (Warlords' is an animated one, KFM)."""
+	try:
+		path = str(_cpe.CyArtFileMgr().getInterfaceArtInfo(_openingMenu().getScene()).getPath())
+		return path.lower().endswith('.nif') and path or ''
+	except Exception:
+		return ''
+
+
 def _background():
-	"""The chosen opening menu's loading picture (the original shows its 3D scene), else BtS's."""
+	"""The chosen opening menu's loading picture (where its scene is not one we show), else BtS's."""
 	afm = _cpe.CyArtFileMgr()
 	menu = _openingMenu()
 	tags = ((menu.getLoading(),) if menu else ()) + ('MAINMENU_LOAD_BTS', 'MAINMENU_LOAD')
@@ -293,27 +311,39 @@ def _button(screen, name, text, x, y, w, h=40):
 		_cpe.ButtonStyles.BUTTON_STYLE_STANDARD)
 
 
+BAR = 53 # the bar at the window's foot (seen in the original at 1600x900, as all of _mainPage's places)
+
+
+def _line(screen, name, text, x, y, w, h):
+	_button(screen, name, text, x, y, w, h)
+	screen._s.get(name).text = text.upper()
+	screen.setStyle(name, '__menuLine')
+
+
 def _mainPage(screen, W, H):
-	back = _returnAddress()
-	w, h = 360, 406 + (back and 62 or 0)
-	x, y = (W - w) / 2, (H - h) / 2
-	_state['host'] = 0
-	screen.addOwnPanel('MenuMainPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
-	if back:
+	"""As the original's opening menu looks: its lines on the clear blue panel, the way out in the bar at the foot. What is on it is the
+	original's Single Player page and Multiplayer."""
+	lines = []
+	if _returnAddress():
 		# (the multiplayer game this player was in, after a crash or a restart: the seat is theirs still)
-		_button(screen, 'MenuReturn', _own(u'Return to the game', u'Retourner dans la partie'), x + 30, y + 20, w - 60)
-		y, h = y + 62, h - 62
-	screen.setLabel('MenuMainHeader', 'Background', u'<font=3b>' + _t('TXT_KEY_MAIN_MENU_SINGLE_PLAYER', u'Single Player') + u'</font>',
-		1 << 2, W / 2, y + 18, 0, _cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
-	_button(screen, 'MenuNew', _t('TXT_KEY_MAIN_MENU_PLAY_NOW', u'Play Now!'), x + 30, y + 60, w - 60)
-	_button(screen, 'MenuCustom', _t('TXT_KEY_MAIN_MENU_CUSTOM_GAME', u'Custom Game'), x + 30, y + 112, w - 60)
-	_button(screen, 'MenuLoad', _t('TXT_KEY_MAIN_MENU_LOAD_GAME', u'Load Game'), x + 30, y + 164, w - 60)
-	_button(screen, 'MenuMulti', _t('TXT_KEY_MAIN_MENU_MULTIPLAYER', u'Multiplayer'), x + 30, y + 216, w - 60)
+		lines.append(('MenuReturn', _own(u'Return to the game', u'Retourner dans la partie')))
+	lines.append(('MenuNew', _t('TXT_KEY_MAIN_MENU_PLAY_NOW', u'Play Now!')))
+	lines.append(('MenuLoad', _t('TXT_KEY_MAIN_MENU_LOAD_GAME', u'Load Game')))
+	lines.append(('MenuCustom', _t('TXT_KEY_MAIN_MENU_CUSTOM_GAME', u'Custom Game')))
+	lines.append(('MenuMulti', _t('TXT_KEY_MAIN_MENU_MULTIPLAYER', u'Multiplayer')))
 	if _artPack():
-		_button(screen, 'MenuArt', u'Blue Marble', x + 30, y + 268, w - 60)
+		lines.append(('MenuArt', u'Blue Marble'))
 	elif not _mods():
-		_button(screen, 'MenuMods', _t('TXT_KEY_MAIN_MENU_LOAD_MOD', u'Load a Mod'), x + 30, y + 268, w - 60)
-	_button(screen, 'MenuExit', _t('TXT_KEY_MAIN_MENU_EXIT_GAME', u'Exit Game'), x + 30, y + 336, w - 60)
+		lines.append(('MenuMods', _t('TXT_KEY_MAIN_MENU_LOAD_MOD', u'Load a Mod')))
+	_state['host'] = 0
+	w, h = 432, 45 * len(lines) + 23
+	x, y = (W - w) / 2, min(H * 412 / 900, H - BAR - h - 12)
+	screen.addOwnPanel('MenuMainPanel', u'', u'', True, False, x - 5, y - 4, w + 10, h + 9, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	screen._s.get('MenuMainPanel').pstyle = '__mainStart'
+	for i, (name, text) in enumerate(lines):
+		_line(screen, name, text, x, y + 13 + 45 * i, w, 45)
+	out = _t('TXT_KEY_MAIN_MENU_EXIT_GAME', u'Exit Game').upper()
+	screen.setText('MenuExit', 'Background', u'<font=4>' + out + u'</font>', 1 << 0, 51, H - 36, 0, _cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 	_updateNotice(screen, W, y + h)
 
 
@@ -335,7 +365,7 @@ def _versionText():
 		version = u''
 	if version:
 		return u'OpenCiv4 ' + version
-	return u'openciv4 - temporary menu'
+	return u'OpenCiv4'
 
 
 def _updated(answer):
@@ -954,6 +984,16 @@ def _loadPage(screen, W, H):
 			_cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 	_button(screen, 'MenuLoadGo', _t('TXT_KEY_MAIN_MENU_LOAD_GAME', u'Load Game'), x + w - 230, y + h - 64, 200)
 	_button(screen, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), x + 30, y + h - 64, 200)
+	if _saveFiles() is not None:
+		_state['saveFiles'] = _saveFiles()
+		_button(screen, 'MenuLoadFiles', _own(u'Files...', u'Fichiers...'), x + w / 2 - 80, y + h - 64, 160)
+
+
+def _saveFiles(open=False):
+	"""How many saves were put into the browser as files (and shows the page's list to do it); None where saves are files anyway."""
+	import oc4host
+	files = getattr(oc4host, 'save_files', None)
+	return files and files(open)
 
 
 # ---------------------------------------------------------------- Blue Marble (the browser version's: elsewhere the pack is installed, and its parts are in the options only)
@@ -1880,6 +1920,9 @@ def handleInput(args):
 		_state['page'] = 'main'
 	elif function == 'MenuLaunch':
 		_launch()
+		return 1
+	elif function == 'MenuLoadFiles':
+		_saveFiles(True)
 		return 1
 	elif function == 'MenuLoadGo':
 		for i, s in enumerate(_state['saves']):
