@@ -304,8 +304,20 @@ func TestGamesAtOnce(t *testing.T) {
 		t.Fatal(settings, save)
 	}
 	os.RemoveAll(a.folder(other))
-	if settings, save := a.beginning(other); save != nil || !strings.Contains(settings, "\n--slot\n1=human::") {
+	if settings, save := a.beginning(other); save != nil || !strings.Contains(settings, "\n--slot\n1=human::") || strings.Contains(settings, "--era") || strings.Contains(settings, "--option") {
 		t.Fatal(settings)
+	}
+	other.Settings.Era, other.Settings.Victories, other.Settings.StartPoints = "ERA_MEDIEVAL", []string{"VICTORY_TIME", "VICTORY_SCORE"}, 700
+	other.Settings.Options, other.Settings.MapOptions = map[string]bool{"GAMEOPTION_B": false, "GAMEOPTION_A": true}, map[int]int{1: 0, 0: 2}
+	if settings, _ := a.beginning(other); !other.Settings.restFits() || !strings.Contains(settings, "\n--era\nERA_MEDIEVAL\n--option\nGAMEOPTION_A=1\n--option\nGAMEOPTION_B=0\n"+
+		"--victories\nVICTORY_TIME,VICTORY_SCORE\n--map-option\n0=2\n--map-option\n1=0\n--advanced-start-points\n700\n") {
+		t.Fatal(settings)
+	}
+	for name, s := range map[string]settings{"era": {Era: "ERA_A\n--save"}, "another kind": {Era: "VICTORY_TIME"}, "option": {Options: map[string]bool{"GAMEOPTION_A=1\n--save": true}},
+		"victory": {Victories: []string{"VICTORY_A,B"}}, "map option": {MapOptions: map[int]int{-1: 0}}, "points": {StartPoints: -1}} {
+		if s.restFits() {
+			t.Error(name)
+		}
 	}
 	a.remove(other)
 	if other.playing() != nil {

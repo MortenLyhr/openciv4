@@ -307,14 +307,14 @@ func (s *server) backupWays(mux *http.ServeMux, admin func(handler) http.Handler
 		w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 		http.ServeContent(w, r, "", time.Time{}, f)
 	}
-	mux.HandleFunc("GET /api/admin/backups/{name}", admin(func(w http.ResponseWriter, r *http.Request, u *account) {
+	mux.HandleFunc("GET /api/v1/admin/backups/{name}", admin(func(w http.ResponseWriter, r *http.Request, u *account) {
 		if name := r.PathValue("name"); backupName.MatchString(name) {
 			give(w, r, name)
 		} else {
 			fail(w, http.StatusNotFound, "This copy is not here any more.")
 		}
 	}))
-	mux.HandleFunc("POST /api/admin/backups", admin(func(w http.ResponseWriter, r *http.Request, u *account) {
+	mux.HandleFunc("POST /api/v1/admin/backups", admin(func(w http.ResponseWriter, r *http.Request, u *account) {
 		if name, err := s.backups.make(); err != nil {
 			fail(w, http.StatusInternalServerError, "The copy could not be made: "+err.Error())
 		} else {
@@ -328,14 +328,14 @@ func (s *server) backupWays(mux *http.ServeMux, admin func(handler) http.Handler
 			answer(w, true)
 		}
 	}
-	mux.HandleFunc("POST /api/admin/backups/{name}/restore", admin(func(w http.ResponseWriter, r *http.Request, u *account) {
+	mux.HandleFunc("POST /api/v1/admin/backups/{name}/restore", admin(func(w http.ResponseWriter, r *http.Request, u *account) {
 		if name := r.PathValue("name"); backupName.MatchString(name) {
 			restored(w, s.backups.restore(filepath.Join(s.backups.folder(), name), u.ID))
 		} else {
 			fail(w, http.StatusNotFound, "This copy is not here any more.")
 		}
 	}))
-	mux.HandleFunc("POST /api/admin/restore", admin(func(w http.ResponseWriter, r *http.Request, u *account) {
+	mux.HandleFunc("POST /api/v1/admin/restore", admin(func(w http.ResponseWriter, r *http.Request, u *account) {
 		patient(w)
 		f, err := os.CreateTemp(s.backups.data, "sent-*.zip")
 		if err != nil {

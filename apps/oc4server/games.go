@@ -30,6 +30,33 @@ type settings struct {
 	Referee                                           bool   // (nobody but the referee may host)
 	ModSum, ModLabel                                  string // (of the mod's files on the page it was made on: who joins needs the same ones; what it is called there)
 	ModCore                                           bool   // (it has a game core of its own)
+	// The rest of a custom game: what is not said stays as the game has it.
+	Climate, Sea, Era string
+	Options           map[string]bool // GAMEOPTION_..., on or off
+	Victories         []string        // VICTORY_..., those that are on ("NONE": none)
+	MapOptions        map[int]int     // the map script's option, its value
+	StartPoints       int             // with Advanced Start
+}
+
+func (s *settings) restFits() bool {
+	word := func(what, kind string) bool { return strings.HasPrefix(what, kind) && typeWord.MatchString(what) }
+	for what := range s.Options {
+		if !word(what, "GAMEOPTION_") {
+			return false
+		}
+	}
+	for _, what := range s.Victories {
+		if what != "NONE" && !word(what, "VICTORY_") {
+			return false
+		}
+	}
+	for option, value := range s.MapOptions {
+		if option < 0 || option > 100 || value < 0 || value > 1000 {
+			return false
+		}
+	}
+	return (s.Climate == "" || word(s.Climate, "CLIMATE_")) && (s.Sea == "" || word(s.Sea, "SEALEVEL_")) && (s.Era == "" || word(s.Era, "ERA_")) &&
+		len(s.Options) <= 100 && len(s.Victories) <= 30 && len(s.MapOptions) <= 50 && s.StartPoints >= 0 && s.StartPoints <= 999999
 }
 
 type seat struct {
@@ -205,6 +232,8 @@ func (a *games) create(in settings, from lists, maker *account) (*game, error) {
 		return nil, errors.New("This game's maps and leaders cannot be used here.")
 	case !slices.Contains(from.Maps, in.Map) || !has(from.Sizes, in.Size) || !has(from.Speeds, in.Speed) || !has(from.Difficulties, in.Difficulty):
 		return nil, errors.New("Choose the map and the rest from the lists.")
+	case !in.restFits():
+		return nil, errors.New("These options cannot be used here.")
 	case in.Timer < -1 || in.Timer >= len(from.Timers) || in.Wait < 0 || in.Wait > 24*60:
 		return nil, errors.New("Choose the times from the lists.")
 	}
@@ -282,7 +311,7 @@ func (a *games) sit(g *game, player string, number int, name, civ, leader string
 			return errors.New("The game has started: leave your seat first.")
 		}
 		civ, leader = g.Seats[number].Civ, g.Seats[number].Leader
-	} else if (civ != "" || leader != "") && !g.Lists.leads(leader, civ) {
+	} else if (civ != "" || leader != "") && !g.Lists.leads(leader, civ, g.Settings.Options["GAMEOPTION_LEAD_ANY_CIV"]) {
 		return errors.New("Choose a leader from the list.")
 	}
 	if mine >= 0 {

@@ -167,12 +167,12 @@ func (c *counter) leave(who string) {
 // Nobody has more than some requests open (players' links to their games are counted by account).
 func (s *server) fewAtOnce(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/play/") {
+		if strings.HasPrefix(r.URL.Path, "/api/v1/play/") {
 			next.ServeHTTP(w, r)
 			return
 		}
 		who := s.from(r)
-		if strings.HasPrefix(r.URL.Path, "/api/") {
+		if strings.HasPrefix(r.URL.Path, "/api/v1/") {
 			if !s.asking.enter("all", 400) {
 				fail(w, http.StatusServiceUnavailable, "The server is busy. Try again in a moment.")
 				return

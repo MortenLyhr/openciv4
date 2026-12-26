@@ -18,8 +18,6 @@ import (
 // signing in with a code, good once and for a short time, and only for the page that began it, for this server (the challenge is made of
 // something only that page has, and of this server's address: another server cannot send its players here and use what comes back).
 
-const speaks = 2 // (what the lobby's page and the server say to each other: another number, another page is needed)
-
 // A key, or a referee's, in the place of a WebSocket's protocol: not in the address, which gets written down.
 const keyWord = "oc4-key"
 

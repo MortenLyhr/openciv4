@@ -100,7 +100,11 @@ func (b browser) post(path, body string) (int, string) {
 
 func (b browser) signsIn(how, want string) {
 	b.t.Helper()
-	if at, _ := b.get("/signin/" + how); at != want {
+	from := "/api/v1/signin/"
+	if strings.Contains(how, "/back") { // (where the service sends them: that address is given to Discord and stays)
+		from = "/signin/"
+	}
+	if at, _ := b.get(from + how); at != want {
 		b.t.Fatalf("signing in with %s ends at %s, not %s", how, at, want)
 	}
 }
@@ -142,7 +146,7 @@ func setUp(t *testing.T) (*server, *standIn, func() browser) {
 
 func (b browser) setsUp(s *server) {
 	b.t.Helper()
-	if code, text := b.post("/api/setup", `{"Key":"`+s.accounts.currentKey()+`"}`); code != 200 {
+	if code, text := b.post("/api/v1/setup", `{"Key":"`+s.accounts.currentKey()+`"}`); code != 200 {
 		b.t.Fatal(text)
 	}
 }
@@ -151,30 +155,30 @@ func TestSetup(t *testing.T) {
 	s, o, open := setUp(t)
 	stranger, host := open(), open()
 	stranger.signsIn("steam", "/#problem=setup")
-	if code, _ := stranger.post("/api/setup", `{"Key":"ABCDEFGHIJKLMNOPQRSTUVWXYZ"}`); code != 403 {
+	if code, _ := stranger.post("/api/v1/setup", `{"Key":"ABCDEFGHIJKLMNOPQRSTUVWXYZ"}`); code != 403 {
 		t.Fatal("a wrong key is taken")
 	}
-	if code, _ := stranger.post("/api/discord", `{"ID":"123456789012345678"}`); code != 403 {
+	if code, _ := stranger.post("/api/v1/discord", `{"ID":"123456789012345678"}`); code != 403 {
 		t.Fatal("a stranger sets Discord")
 	}
 	key := s.accounts.currentKey()
 	host.setsUp(s)
-	if code, text := host.post("/api/discord", `{"ID":"123456789012345678"}`); code != 200 {
+	if code, text := host.post("/api/v1/discord", `{"ID":"123456789012345678"}`); code != 200 {
 		t.Fatal(text)
 	}
 	host.signsIn("discord", "/")
-	host.says("/api/me", `"admin":true`)
-	host.says("/api/me", `"name":"Dora"`)
-	host.says("/api/admin", `"accounts"`)
+	host.says("/api/v1/me", `"admin":true`)
+	host.says("/api/v1/me", `"name":"Dora"`)
+	host.says("/api/v1/admin", `"accounts"`)
 	if s.accounts.currentKey() != "" {
 		t.Fatal("the setup link still works")
 	}
-	if code, _ := stranger.post("/api/setup", `{"Key":"`+key+`"}`); code != 403 {
+	if code, _ := stranger.post("/api/v1/setup", `{"Key":"`+key+`"}`); code != 403 {
 		t.Fatal("the setup link works twice")
 	}
 	stranger.signsIn("steam", "/")
-	stranger.says("/api/me", `"admin":false`)
-	stranger.says("/api/admin", "Only an administrator")
+	stranger.says("/api/v1/me", `"admin":false`)
+	stranger.says("/api/v1/admin", "Only an administrator")
 	// as after a restart: all as it was
 	kept, all, err := openData(s.accounts.data)
 	if err != nil {
@@ -186,16 +190,16 @@ func TestSetup(t *testing.T) {
 		t.Fatal("not kept", err)
 	}
 	s.accounts = again
-	host.says("/api/me", `"admin":true`)
+	host.says("/api/v1/me", `"admin":true`)
 	// the same player from another computer; signed out
 	other := open()
 	other.signsIn("discord", "/")
-	other.says("/api/me", `"admin":true`)
-	other.post("/api/signout", `{}`)
-	if _, text := other.get("/api/me"); strings.Contains(text, `"me"`) {
+	other.says("/api/v1/me", `"admin":true`)
+	other.post("/api/v1/signout", `{}`)
+	if _, text := other.get("/api/v1/me"); strings.Contains(text, `"me"`) {
 		t.Fatal("still signed in")
 	}
-	host.says("/api/me", `"admin":true`)
+	host.says("/api/v1/me", `"admin":true`)
 	// a new link for a lost administrator
 	if key, _ := again.setupKey(); key == "" {
 		t.Fatal("no new link")
@@ -204,7 +208,7 @@ func TestSetup(t *testing.T) {
 	late.setsUp(s)
 	o.steam = "76561190000000009"
 	late.signsIn("steam", "/")
-	late.says("/api/me", `"admin":true`)
+	late.says("/api/v1/me", `"admin":true`)
 }
 
 func TestFalseAnswers(t *testing.T) {
@@ -226,7 +230,7 @@ func TestFalseAnswers(t *testing.T) {
 		},
 	} {
 		o.change = change
-		if at, _ := b.get("/signin/steam"); at != "/#problem=steam" {
+		if at, _ := b.get("/api/v1/signin/steam"); at != "/#problem=steam" {
 			t.Errorf("%s: ends at %s", name, at)
 		}
 	}
@@ -239,13 +243,13 @@ func TestFalseAnswers(t *testing.T) {
 	b.signsIn("steam/back?state=x&openid.mode=id_res", "/#problem=again")
 	b.signsIn("steam/back", "/#problem=again")
 	b.signsIn("discord/back?code=c0de", "/#problem=again")
-	if at, _ := b.get("/signin/discord"); at != "/signin/discord" { // (not set up: 404)
+	if at, _ := b.get("/api/v1/signin/discord"); at != "/api/v1/signin/discord" { // (not set up: 404)
 		t.Error(at)
 	}
-	b.post("/api/discord", `{"ID":"123456789012345678"}`)
+	b.post("/api/v1/discord", `{"ID":"123456789012345678"}`)
 	o.cancel = true
 	b.signsIn("discord", "/#problem=cancelled")
-	if _, text := b.get("/api/me"); strings.Contains(text, `"me"`) {
+	if _, text := b.get("/api/v1/me"); strings.Contains(text, `"me"`) {
 		t.Fatal("signed in after all")
 	}
 }
@@ -254,34 +258,34 @@ func TestAddAndBlock(t *testing.T) {
 	s, o, open := setUp(t)
 	host, anna, bo := open(), open(), open()
 	host.setsUp(s)
-	host.post("/api/discord", `{"ID":"123456789012345678"}`)
+	host.post("/api/v1/discord", `{"ID":"123456789012345678"}`)
 	host.signsIn("steam", "/")
 	o.steam = "76561190000000002"
 	anna.signsIn("steam", "/")
 	anna.signsIn("discord?add=1", "/")
-	anna.says("/api/me", `"discord":true`)
+	anna.says("/api/v1/me", `"discord":true`)
 	o.steam = "76561190000000003"
 	bo.signsIn("steam", "/")
 	bo.signsIn("discord?add=1", "/#problem=taken")
-	bo.says("/api/me", `"discord":false`)
+	bo.says("/api/v1/me", `"discord":false`)
 	phone := open()
 	phone.signsIn("discord", "/")
-	phone.says("/api/me", `"steam":true`)
+	phone.says("/api/v1/me", `"steam":true`)
 	id := ""
 	for _, u := range s.accounts.all {
 		if u.Steam == "76561190000000002" {
 			id = u.ID
 		}
 	}
-	if code, _ := bo.post("/api/admin/accounts/"+id, `{"Blocked":true}`); code != 403 {
+	if code, _ := bo.post("/api/v1/admin/accounts/"+id, `{"Blocked":true}`); code != 403 {
 		t.Fatal("a player blocks another")
 	}
-	host.post("/api/admin/accounts/"+id, `{"Blocked":true}`)
-	if _, text := anna.get("/api/me"); strings.Contains(text, `"me"`) {
+	host.post("/api/v1/admin/accounts/"+id, `{"Blocked":true}`)
+	if _, text := anna.get("/api/v1/me"); strings.Contains(text, `"me"`) {
 		t.Fatal("blocked, and still in")
 	}
 	phone.signsIn("discord", "/#problem=blocked")
-	host.post("/api/admin/accounts/"+id, `{"Blocked":false}`)
+	host.post("/api/v1/admin/accounts/"+id, `{"Blocked":false}`)
 	phone.signsIn("discord", "/")
 }
 
@@ -295,15 +299,15 @@ func TestGames(t *testing.T) {
 	o.steam = "76561190000000003"
 	bo.signsIn("steam", "/")
 	made := `{"Name":"%s","Password":"tundra","Map":"Terra","Size":"X","Speed":"X","Difficulty":"X","Seats":2,"Civs":3,"Timer":-1,"Lists":{"maps":["Terra"],"sizes":[{"type":"X"}],"speeds":[{"type":"X"}],"difficulties":[{"type":"X"}]},"Hidden":%v}`
-	if code, _ := nobody.post("/api/games", fmt.Sprintf(made, "a", false)); code != 401 {
+	if code, _ := nobody.post("/api/v1/games", fmt.Sprintf(made, "a", false)); code != 401 {
 		t.Fatal("made without signing in")
 	}
-	code, text := anna.post("/api/games", fmt.Sprintf(made, "a", false))
+	code, text := anna.post("/api/v1/games", fmt.Sprintf(made, "a", false))
 	if code != 200 {
 		t.Fatal(text)
 	}
 	g := s.games.all[0]
-	at := "/api/games/" + g.ID
+	at := "/api/v1/games/" + g.ID
 	want := func(b browser, path, body string, code int) {
 		t.Helper()
 		if got, text := b.post(at+path, body); got != code {
@@ -318,39 +322,39 @@ func TestGames(t *testing.T) {
 	want(bo, "/stand", `{"Seat":0}`, 403)
 	want(bo, "/start", `{}`, 403)
 	want(bo, "/end", `{}`, 403)
-	anna.says("/api/games", `"name":"Bo"`)
-	for _, path := range []string{"/api/games", "/api/games?game=" + g.ID, at + "/leaders", at + "/referee", "/api/saves", "/api/admin", "/api/mods"} {
+	anna.says("/api/v1/games", `"name":"Bo"`)
+	for _, path := range []string{"/api/v1/games", "/api/v1/games?game=" + g.ID, at + "/leaders", at + "/referee", "/api/v1/saves", "/api/v1/admin", "/api/v1/mods"} {
 		if _, text := nobody.get(path); strings.Contains(text, `"games"`) || strings.Contains(text, "Terra") || !strings.Contains(text, "Sign in") && !strings.Contains(text, "key") && !strings.Contains(text, "404") {
 			t.Fatal(path, text)
 		}
 	}
-	if _, text := anna.get("/api/games"); strings.Contains(text, s.accounts.all[2].ID) || strings.Contains(text, "7656") {
+	if _, text := anna.get("/api/v1/games"); strings.Contains(text, s.accounts.all[2].ID) || strings.Contains(text, "7656") {
 		t.Fatal("others' numbers are told")
 	}
 	want(anna, "/stand", `{"Seat":1}`, 200)
 	want(bo, "/sit", `{"Seat":1,"Name":"Bo"}`, 200) // (the password was given)
 	want(host, "/stand", `{"Seat":1}`, 200)
 	want(anna, "/start", `{}`, 200)
-	if a, _ := nobody.Get(nobody.at + "/play/" + g.ID); a.StatusCode != 401 {
+	if a, _ := nobody.Get(nobody.at + "/api/v1/play/" + g.ID); a.StatusCode != 401 {
 		t.Fatal(a.StatusCode)
 	}
-	if a, _ := bo.Get(bo.at + "/play/" + g.ID); a.StatusCode != 403 {
+	if a, _ := bo.Get(bo.at + "/api/v1/play/" + g.ID); a.StatusCode != 403 {
 		t.Fatal(a.StatusCode)
 	}
-	if code, _ := anna.post("/api/games", fmt.Sprintf(made, "hid", true)); code != 200 {
+	if code, _ := anna.post("/api/v1/games", fmt.Sprintf(made, "hid", true)); code != 200 {
 		t.Fatal(code)
 	}
-	if code, text := anna.post("/api/games", fmt.Sprintf(made, "c", false)); code != 400 || !strings.Contains(text, "2 games") {
+	if code, text := anna.post("/api/v1/games", fmt.Sprintf(made, "c", false)); code != 400 || !strings.Contains(text, "2 games") {
 		t.Fatal("no end to games", text)
 	}
-	if _, text := bo.get("/api/games"); strings.Contains(text, `"hid"`) {
+	if _, text := bo.get("/api/v1/games"); strings.Contains(text, `"hid"`) {
 		t.Fatal("a hidden game is in the list")
 	}
-	bo.says("/api/games?game="+s.games.all[1].ID, `"hid"`)
-	host.says("/api/games", `"hid"`)
+	bo.says("/api/v1/games?game="+s.games.all[1].ID, `"hid"`)
+	host.says("/api/v1/games", `"hid"`)
 	want(host, "/end", `{}`, 200)
 	// another page cannot use the player's cookies
-	r, _ := http.NewRequest("POST", anna.at+"/api/signout", strings.NewReader("{}"))
+	r, _ := http.NewRequest("POST", anna.at+"/api/v1/signout", strings.NewReader("{}"))
 	r.Header.Set("Origin", "https://elsewhere.example")
 	r.Header.Set("Sec-Fetch-Site", "cross-site")
 	if a, err := anna.Do(r); err != nil || a.StatusCode != 403 {
@@ -380,7 +384,7 @@ func TestPage(t *testing.T) {
 	}
 	code := func(b browser) string {
 		t.Helper()
-		a, err := b.Get(b.at + "/signin/steam?" + url.Values{"page": {page}, "challenge": {challenge}}.Encode())
+		a, err := b.Get(b.at + "/api/v1/signin/steam?" + url.Values{"page": {page}, "challenge": {challenge}}.Encode())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -408,7 +412,7 @@ func TestPage(t *testing.T) {
 	}
 	keyFor := func(b browser) string {
 		t.Helper()
-		a, text := asks(b, "POST", "/api/key", page, "", `{"Code":"`+code(b)+`","Verifier":"`+verifier+`"}`)
+		a, text := asks(b, "POST", "/api/v1/key", page, "", `{"Code":"`+code(b)+`","Verifier":"`+verifier+`"}`)
 		var key string
 		if json.Unmarshal([]byte(text), &key); a.StatusCode != 200 || key == "" {
 			t.Fatal(text)
@@ -416,38 +420,38 @@ func TestPage(t *testing.T) {
 		return key
 	}
 	// a page that is not let in, and a page that did not begin it
-	if a, _ := b.Get(b.at + "/signin/steam?" + url.Values{"page": {"https://elsewhere.example"}, "challenge": {challenge}}.Encode()); a.StatusCode != 403 {
+	if a, _ := b.Get(b.at + "/api/v1/signin/steam?" + url.Values{"page": {"https://elsewhere.example"}, "challenge": {challenge}}.Encode()); a.StatusCode != 403 {
 		t.Fatal(a.Status)
 	}
 	stolen := code(b)
-	if a, _ := asks(b, "POST", "/api/key", page, "", `{"Code":"`+stolen+`","Verifier":"another"}`); a.StatusCode != 403 {
+	if a, _ := asks(b, "POST", "/api/v1/key", page, "", `{"Code":"`+stolen+`","Verifier":"another"}`); a.StatusCode != 403 {
 		t.Fatal("a stolen code is good")
 	}
-	if a, _ := asks(b, "POST", "/api/key", page, "", `{"Code":"`+stolen+`","Verifier":"`+verifier+`"}`); a.StatusCode != 403 {
+	if a, _ := asks(b, "POST", "/api/v1/key", page, "", `{"Code":"`+stolen+`","Verifier":"`+verifier+`"}`); a.StatusCode != 403 {
 		t.Fatal("a code has two tries")
 	}
 	// another server that sent the player here (its page's challenge names that one) cannot use the code
 	elsewhere := sha256.Sum256([]byte(verifier + " https://evil.example"))
 	own := challenge
 	challenge = base64.RawURLEncoding.EncodeToString(elsewhere[:])
-	if a, _ := asks(b, "POST", "/api/key", page, "", `{"Code":"`+code(b)+`","Verifier":"`+verifier+`"}`); a.StatusCode != 403 {
+	if a, _ := asks(b, "POST", "/api/v1/key", page, "", `{"Code":"`+code(b)+`","Verifier":"`+verifier+`"}`); a.StatusCode != 403 {
 		t.Fatal("another server's code is good")
 	}
 	challenge = own
 	// the administrator's own key: signed in, not an administrator there, may make games
 	key := keyFor(b)
-	a, text := asks(b, "GET", "/api/me", page, key, "")
+	a, text := asks(b, "GET", "/api/v1/me", page, key, "")
 	if a.Header.Get("Access-Control-Allow-Origin") != page || a.Header.Get("Access-Control-Allow-Credentials") != "" || !strings.Contains(text, `"admin":false`) || !strings.Contains(text, `"creates":"yes"`) {
 		t.Fatal(text, a.Header)
 	}
-	if a, _ := asks(b, "GET", "/api/admin", page, key, ""); a.StatusCode != 403 {
+	if a, _ := asks(b, "GET", "/api/v1/admin", page, key, ""); a.StatusCode != 403 {
 		t.Fatal("a page administers")
 	}
 	// the server's cookie does not count for a page, nor a page's key as a cookie
-	if _, text := asks(host, "GET", "/api/me", page, "", ""); strings.Contains(text, `"me"`) {
+	if _, text := asks(host, "GET", "/api/v1/me", page, "", ""); strings.Contains(text, `"me"`) {
 		t.Fatal("the cookie counts for a page")
 	}
-	r, _ := http.NewRequest("GET", b.at+"/api/me", nil)
+	r, _ := http.NewRequest("GET", b.at+"/api/v1/me", nil)
 	r.AddCookie(&http.Cookie{Name: "oc4-session", Value: key})
 	if a, err := http.DefaultClient.Do(r); err != nil {
 		t.Fatal(err)
@@ -455,9 +459,9 @@ func TestPage(t *testing.T) {
 		t.Fatal("the key counts as a cookie")
 	}
 	// Discord added to it from the page: only with the account's own key, and the key is another one then
-	host.post("/api/discord", `{"ID":"123456789012345678"}`)
+	host.post("/api/v1/discord", `{"ID":"123456789012345678"}`)
 	adds := func() string {
-		a, err := b.Get(b.at + "/signin/discord?" + url.Values{"page": {page}, "challenge": {challenge}, "add": {"1"}}.Encode())
+		a, err := b.Get(b.at + "/api/v1/signin/discord?" + url.Values{"page": {page}, "challenge": {challenge}, "add": {"1"}}.Encode())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -465,32 +469,32 @@ func TestPage(t *testing.T) {
 		q, _ := url.ParseQuery(to.Fragment)
 		return `{"Code":"` + q.Get("code") + `","Verifier":"` + verifier + `"}`
 	}
-	if a, _ := asks(b, "POST", "/api/key", page, "", adds()); a.StatusCode != 403 || len(s.accounts.all) != 1 || s.accounts.all[0].Discord != "" {
+	if a, _ := asks(b, "POST", "/api/v1/key", page, "", adds()); a.StatusCode != 403 || len(s.accounts.all) != 1 || s.accounts.all[0].Discord != "" {
 		t.Fatal("added without a key")
 	}
 	before := key
-	if a, text := asks(b, "POST", "/api/key", page, key, adds()); a.StatusCode != 200 || json.Unmarshal([]byte(text), &key) != nil || s.accounts.all[0].Discord == "" {
+	if a, text := asks(b, "POST", "/api/v1/key", page, key, adds()); a.StatusCode != 200 || json.Unmarshal([]byte(text), &key) != nil || s.accounts.all[0].Discord == "" {
 		t.Fatal(text)
 	}
-	if _, text := asks(b, "GET", "/api/me", page, key, ""); !strings.Contains(text, `"discord":true`) || !strings.Contains(text, `"runs":true`) {
+	if _, text := asks(b, "GET", "/api/v1/me", page, key, ""); !strings.Contains(text, `"discord":true`) || !strings.Contains(text, `"runs":true`) {
 		t.Fatal(text)
 	}
-	if _, text := asks(b, "GET", "/api/me", page, before, ""); before == key || strings.Contains(text, `"me"`) {
+	if _, text := asks(b, "GET", "/api/v1/me", page, before, ""); before == key || strings.Contains(text, `"me"`) {
 		t.Fatal("the key before is still good")
 	}
-	if a, _ := asks(b, "OPTIONS", "/api/games", page, "", ""); a.StatusCode != 204 {
+	if a, _ := asks(b, "OPTIONS", "/api/v1/games", page, "", ""); a.StatusCode != 204 {
 		t.Fatal(a.Status)
 	}
-	if a, _ := asks(b, "POST", "/api/signout", "https://elsewhere.example", key, "{}"); a.StatusCode != 403 || a.Header.Get("Access-Control-Allow-Origin") != "" {
+	if a, _ := asks(b, "POST", "/api/v1/signout", "https://elsewhere.example", key, "{}"); a.StatusCode != 403 || a.Header.Get("Access-Control-Allow-Origin") != "" {
 		t.Fatal("another page is let in")
 	}
-	asks(b, "POST", "/api/signout", page, key, "{}")
-	if _, text := asks(b, "GET", "/api/me", page, key, ""); strings.Contains(text, `"me"`) {
+	asks(b, "POST", "/api/v1/signout", page, key, "{}")
+	if _, text := asks(b, "GET", "/api/v1/me", page, key, ""); strings.Contains(text, `"me"`) {
 		t.Fatal("still signed in")
 	}
-	host.says("/api/me", `"admin":true`)
+	host.says("/api/v1/me", `"admin":true`)
 	o.change = func(q url.Values) { q.Set("openid.mode", "cancel") }
-	if a, _ := b.Get(b.at + "/signin/steam?" + url.Values{"page": {page}, "challenge": {challenge}}.Encode()); !strings.HasPrefix(a.Header.Get("Location"), page+"/#") {
+	if a, _ := b.Get(b.at + "/api/v1/signin/steam?" + url.Values{"page": {page}, "challenge": {challenge}}.Encode()); !strings.HasPrefix(a.Header.Get("Location"), page+"/#") {
 		t.Fatal(a.Header)
 	}
 	for in, fits := range map[string]bool{"": true, "https://a.example, http://localhost:9": true, "http://a.example": false, "https://*.example": false, "https://a.example/x": false} {

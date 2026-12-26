@@ -21,7 +21,7 @@ func TestOwnSaves(t *testing.T) {
 	now := time.Now().UnixMilli()
 	put := func(b browser, path string, at int64, save string, want int) {
 		t.Helper()
-		if code, text := b.post(fmt.Sprintf("/api/saves?path=%s&time=%d", path, at), save); code != want {
+		if code, text := b.post(fmt.Sprintf("/api/v1/saves?path=%s&time=%d", path, at), save); code != want {
 			t.Fatal(path, code, text)
 		}
 	}
@@ -43,11 +43,11 @@ func TestOwnSaves(t *testing.T) {
 		t.Fatal(all)
 	}
 	newest := s.games.ownSaves(id)[0].ID
-	anna.says("/api/saves/"+newest, "second")
-	host.says("/api/saves/"+newest, "not here")
-	host.says("/api/saves", "[]")
-	host.wants("/api/saves/"+newest+"/delete", "{}", 404)
-	anna.wants("/api/saves/"+newest+"/delete", "{}", 200)
+	anna.says("/api/v1/saves/"+newest, "second")
+	host.says("/api/v1/saves/"+newest, "not here")
+	host.says("/api/v1/saves", "[]")
+	host.wants("/api/v1/saves/"+newest+"/delete", "{}", 404)
+	anna.wants("/api/v1/saves/"+newest+"/delete", "{}", 200)
 	// too many: the game's own go first, those saved by hand stay
 	for i := range 120 {
 		put(anna, fmt.Sprintf("single/auto/AutoSave_%d.CivBeyondSwordSave", i), now+int64(i), fmt.Sprint(i), 200)
@@ -68,20 +68,20 @@ func TestOwnSaves(t *testing.T) {
 	s.games.diskMost = 1 << 30
 
 	// forgotten: her account, saves and name are gone, the game she made goes on for who is in it
-	anna.wants("/api/games", aGame, 200)
-	anna.wants("/api/games", aGame, 200)
-	at := "/api/games/" + s.games.all[0].ID
+	anna.wants("/api/v1/games", aGame, 200)
+	anna.wants("/api/v1/games", aGame, 200)
+	at := "/api/v1/games/" + s.games.all[0].ID
 	anna.wants(at+"/sit", `{"Seat":0,"Name":"Anna"}`, 200)
 	host.wants(at+"/sit", `{"Seat":1,"Name":"Bo"}`, 200)
-	host.wants("/api/forget", "{}", 409)
-	anna.wants("/api/forget", "{}", 200)
+	host.wants("/api/v1/forget", "{}", 409)
+	anna.wants("/api/v1/forget", "{}", 200)
 	if _, err := os.Stat(s.games.savesOf(id)); err == nil || len(s.accounts.all) != 1 || len(s.games.all) != 1 || s.games.all[0].Seats[0].Name != "" || s.games.all[0].Maker != "" {
 		t.Fatal("not forgotten", s.games.all)
 	}
 	if kept, err := s.accounts.store.read(); err != nil || len(kept.Accounts) != 1 || len(kept.Games) != 1 || kept.Games[0].Maker != "" {
 		t.Fatal(kept, err)
 	}
-	if a, _ := anna.Get(anna.at + "/api/saves"); a.StatusCode != 401 {
+	if a, _ := anna.Get(anna.at + "/api/v1/saves"); a.StatusCode != 401 {
 		t.Fatal("still signed in")
 	}
 }

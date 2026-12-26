@@ -24,7 +24,7 @@ const problems = {
 	taken: 'That account already belongs to another player here.', setup: 'This server is still being set up. Only its setup link lets you in now.',
 };
 function door(service, text, small) {
-	const way = Object.assign(document.createElement('a'), { href: `signin/${service}${small ? '?add=1' : ''}`, textContent: text, className: small ? 'button small' : 'button' });
+	const way = Object.assign(document.createElement('a'), { href: `api/v1/signin/${service}${small ? '?add=1' : ''}`, textContent: text, className: small ? 'button small' : 'button' });
 	if (service === 'steam' && !small) { // (Steam's own picture, as it asks of sites)
 		way.className = 'picture';
 		way.replaceChildren(Object.assign(new Image(180, 35), { src: 'steam.png', alt: text }));
@@ -33,8 +33,8 @@ function door(service, text, small) {
 }
 
 async function show() {
-	const about = await ask('api/me'), me = about.me, services = about.discord ? ['steam', 'discord'] : ['steam'], names = { steam: 'Steam', discord: 'Discord' };
-	$('who').replaceChildren(...me ? [`Signed in as ${me.name || 'a player'}`, ...(me.admin ? services.filter(s => !me[s]).map(s => door(s, `Add ${names[s]}`, true)) : []), button('Sign out', async () => { await ask('api/signout', {}); await show(); })] : []);
+	const about = await ask('api/v1/me'), me = about.me, services = about.discord ? ['steam', 'discord'] : ['steam'], names = { steam: 'Steam', discord: 'Discord' };
+	$('who').replaceChildren(...me ? [`Signed in as ${me.name || 'a player'}`, ...(me.admin ? services.filter(s => !me[s]).map(s => door(s, `Add ${names[s]}`, true)) : []), button('Sign out', async () => { await ask('api/v1/signout', {}); await show(); })] : []);
 	$('enter').hidden = !!me;
 	$('why').textContent = about.setup ? 'Sign in, and you run this server. The setup link works once.' : about.ready ? 'Sign in.' : 'This server is still being set up. Come back later.';
 	$('enter').querySelector('nav').replaceChildren(...about.ready || about.setup ? services.map(s => door(s, `Sign in through ${names[s]}`)) : []);
@@ -46,13 +46,13 @@ async function show() {
 	discord.elements.ID.value = about.discordID ?? '';
 	if (!me?.admin)
 		return;
-	const [all, { games }] = await Promise.all([ask('api/admin'), ask('api/games')]);
+	const [all, { games }] = await Promise.all([ask('api/v1/admin'), ask('api/v1/games')]);
 	$('games').replaceChildren(...games.map(g => {
 		const live = g.status?.seats ?? [], s = g.settings;
 		return row('tr', cell((g.locked || g.settings.Hidden ? '🔒 ' : '') + s.Name), cell([s.ModLabel || s.Mod || 'Beyond the Sword', s.Map.replaceAll('_', ' '), g.size, g.speed, g.difficulty].filter(Boolean).join(' · ')),
 			cell(g.status ? String(g.status.turn) : g.started ? 'started' : 'waits for players'),
 			cell(g.seats.map((p, i) => !p.taken ? 'free' : `${p.name}${g.running && live[i]?.state === 'here' ? ' (here)' : ''}`).join(', ')),
-			cell(button('Delete', async () => { if (confirm(`Delete “${s.Name}” for everyone, with its saves here?`)) { await ask(`api/games/${g.id}/end`, {}); await show(); } })));
+			cell(button('Delete', async () => { if (confirm(`Delete “${s.Name}” for everyone, with its saves here?`)) { await ask(`api/v1/games/${g.id}/end`, {}); await show(); } })));
 	}));
 	if (!games.length)
 		$('games').append(row('tr', Object.assign(cell('No games yet.'), { colSpan: 5 })));
@@ -65,7 +65,7 @@ async function show() {
 		const nav = document.createElement('nav'), may = document.createElement('nav'), many = document.createElement('nav');
 		const set = (what, sure) => async () => {
 			if (!sure || confirm(sure))
-				await ask(`api/admin/accounts/${p.id}`, { Blocked: p.blocked, Admin: p.admin, Creates: p.creates, MostMade: p.mostMade, MostRunning: p.mostRunning, ...what });
+				await ask(`api/v1/admin/accounts/${p.id}`, { Blocked: p.blocked, Admin: p.admin, Creates: p.creates, MostMade: p.mostMade, MostRunning: p.mostRunning, ...what });
 			await show();
 		};
 		if (!p.me)
@@ -98,28 +98,28 @@ async function show() {
 		if (!file.files.length || !confirm(warning))
 			return;
 		said.textContent = 'Sending the copy…';
-		const answer = await fetch('api/admin/restore', { method: 'POST', headers: { 'Content-Type': 'application/zip' }, body: file.files[0] });
+		const answer = await fetch('api/v1/admin/restore', { method: 'POST', headers: { 'Content-Type': 'application/zip' }, body: file.files[0] });
 		if (!answer.ok)
 			throw new Error((await answer.json().catch(() => ({}))).error ?? 'The server did not take it.');
 		await show();
 		said.textContent = 'The server is now as in the copy.';
 	});
-	$('copy').replaceChildren(button('Make a copy now', async () => { said.textContent = 'Making the copy…'; await ask('api/admin/backups', {}); await show(); said.textContent = 'Made.'; }), button('Restore from a file…', async () => file.click()), file);
+	$('copy').replaceChildren(button('Make a copy now', async () => { said.textContent = 'Making the copy…'; await ask('api/v1/admin/backups', {}); await show(); said.textContent = 'Made.'; }), button('Restore from a file…', async () => file.click()), file);
 	$('copies').replaceChildren(...all.backups.map(name => {
 		const [, day, h, m] = name.match(/server-(\d+-\d+-\d+)-(\d\d)(\d\d)/);
-		return row('li', `${day} ${h}:${m} `, Object.assign(document.createElement('a'), { textContent: 'Download', href: `api/admin/backups/${name}`, className: 'button small' }), ' ',
-			button('Restore', async () => { if (confirm(warning)) { said.textContent = 'Restoring…'; await ask(`api/admin/backups/${name}/restore`, {}); await show(); said.textContent = 'The server is now as in the copy.'; } }));
+		return row('li', `${day} ${h}:${m} `, Object.assign(document.createElement('a'), { textContent: 'Download', href: `api/v1/admin/backups/${name}`, className: 'button small' }), ' ',
+			button('Restore', async () => { if (confirm(warning)) { said.textContent = 'Restoring…'; await ask(`api/v1/admin/backups/${name}/restore`, {}); await show(); said.textContent = 'The server is now as in the copy.'; } }));
 	}));
 }
 
 $('options').onsubmit = trying(async () => {
 	const f = $('options').elements;
-	await ask('api/admin/options', { Creates: f.Creates.value, Made: Number(f.Made.value), Running: Number(f.Running.value) });
+	await ask('api/v1/admin/options', { Creates: f.Creates.value, Made: Number(f.Made.value), Running: Number(f.Running.value) });
 	await show();
 	said.textContent = 'Saved.';
 });
 discord.onsubmit = trying(async () => {
-	await ask('api/discord', { ID: discord.elements.ID.value });
+	await ask('api/v1/discord', { ID: discord.elements.ID.value });
 	await show();
 	said.textContent = 'Saved.';
 });
@@ -129,7 +129,7 @@ trying(async () => {
 		history.replaceState(null, '', location.pathname); // (the key does not stay in the address)
 	let trouble = problem ?? '';
 	if (key)
-		await ask('api/setup', { Key: key }).catch(e => { trouble = e.message; });
+		await ask('api/v1/setup', { Key: key }).catch(e => { trouble = e.message; });
 	await show();
 	said.textContent = trouble;
 })();

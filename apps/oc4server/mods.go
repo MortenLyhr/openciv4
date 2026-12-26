@@ -32,8 +32,10 @@ func has(list []named, what string) bool {
 	return slices.ContainsFunc(list, func(n named) bool { return n.Type == what })
 }
 
-func (l *lists) leads(leader, of string) bool {
-	return slices.ContainsFunc(l.Civs, func(c civ) bool { return c.Type == of && has(c.Leaders, leader) })
+// (a civilization may also be chosen without its leader)
+func (l *lists) leads(leader, of string, any bool) bool {
+	return slices.ContainsFunc(l.Civs, func(c civ) bool { return c.Type == of }) &&
+		(leader == "" || slices.ContainsFunc(l.Civs, func(c civ) bool { return (any || c.Type == of) && has(c.Leaders, leader) }))
 }
 
 // (both go onto the command line of who hosts, a line each: nothing that could be more than a name)

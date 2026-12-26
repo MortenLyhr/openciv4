@@ -112,7 +112,7 @@ func (a *games) keepOwn(player, path string, at int64, save []byte) error {
 }
 
 func (s *server) saveWays(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/saves", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) { answer(w, s.games.ownSaves(u.ID)) }))
+	mux.HandleFunc("GET /api/v1/saves", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) { answer(w, s.games.ownSaves(u.ID)) }))
 	one := func(do func(w http.ResponseWriter, r *http.Request, save keptSave)) http.HandlerFunc {
 		return s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
 			for _, save := range s.games.ownSaves(u.ID) {
@@ -124,7 +124,7 @@ func (s *server) saveWays(mux *http.ServeMux) {
 			fail(w, http.StatusNotFound, "This saved game is not here any more.")
 		})
 	}
-	mux.HandleFunc("GET /api/saves/{id}", one(func(w http.ResponseWriter, r *http.Request, save keptSave) {
+	mux.HandleFunc("GET /api/v1/saves/{id}", one(func(w http.ResponseWriter, r *http.Request, save keptSave) {
 		patient(w)
 		f, err := os.Open(save.file)
 		if err != nil {
@@ -135,14 +135,14 @@ func (s *server) saveWays(mux *http.ServeMux) {
 		w.Header().Set("Content-Type", "application/octet-stream")
 		http.ServeContent(w, r, "", time.Time{}, f)
 	}))
-	mux.HandleFunc("POST /api/saves/{id}/delete", one(func(w http.ResponseWriter, r *http.Request, save keptSave) {
+	mux.HandleFunc("POST /api/v1/saves/{id}/delete", one(func(w http.ResponseWriter, r *http.Request, save keptSave) {
 		if err := os.Remove(save.file); err != nil {
 			fail(w, http.StatusInternalServerError, "It could not be deleted.")
 			return
 		}
 		answer(w, true)
 	}))
-	mux.HandleFunc("POST /api/saves", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
+	mux.HandleFunc("POST /api/v1/saves", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
 		if !s.saves.take(u.ID) {
 			fail(w, http.StatusTooManyRequests, "Too many saved games at once. Wait a minute.")
 			return

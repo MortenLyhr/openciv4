@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -853,6 +854,27 @@ func (a *games) beginning(g *game) (string, []byte) {
 	}
 	lines = append(lines, "--map", of.Map, "--size", strings.TrimPrefix(of.Size, "WORLDSIZE_"), "--speed", strings.TrimPrefix(of.Speed, "GAMESPEED_"),
 		"--difficulty", strings.TrimPrefix(of.Difficulty, "HANDICAP_"), "--players", strconv.Itoa(of.Civs), "--seed", strconv.Itoa(g.Seed))
+	for _, one := range [][2]string{{"--climate", of.Climate}, {"--sea", of.Sea}, {"--era", of.Era}} {
+		if one[1] != "" {
+			lines = append(lines, one[0], one[1])
+		}
+	}
+	for _, what := range slices.Sorted(maps.Keys(of.Options)) {
+		on := "0"
+		if of.Options[what] {
+			on = "1"
+		}
+		lines = append(lines, "--option", what+"="+on)
+	}
+	if len(of.Victories) > 0 {
+		lines = append(lines, "--victories", strings.Join(of.Victories, ","))
+	}
+	for _, option := range slices.Sorted(maps.Keys(of.MapOptions)) {
+		lines = append(lines, "--map-option", fmt.Sprintf("%d=%d", option, of.MapOptions[option]))
+	}
+	if of.StartPoints > 0 {
+		lines = append(lines, "--advanced-start-points", strconv.Itoa(of.StartPoints))
+	}
 	for i, s := range g.Seats {
 		lines = append(lines, "--slot", fmt.Sprintf("%d=human:%s:%s", i, s.Civ, s.Leader))
 	}

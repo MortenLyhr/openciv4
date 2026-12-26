@@ -15,7 +15,7 @@ const oc4Kept = {
 	host() { return new URL(this.server()).host; },
 
 	async ask(path, what = {}) {
-		const answer = await fetch(`${this.server()}/api/saves${path}`, { ...what, headers: { Authorization: 'Bearer ' + this.key(), ...what.headers } })
+		const answer = await fetch(`${this.server()}/api/v1/saves${path}`, { ...what, headers: { Authorization: 'Bearer ' + this.key(), ...what.headers } })
 			.catch(() => { throw new Error('it cannot be reached'); });
 		if (!answer.ok)
 			throw new Error(answer.status === 401 ? 'sign in again, in Multiplayer' : (await answer.json().catch(() => ({}))).error ?? answer.status);

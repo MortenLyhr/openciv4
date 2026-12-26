@@ -36,32 +36,32 @@ func TestWhoMakesGames(t *testing.T) {
 	host.signsIn("steam", "/")
 	o.steam = "76561190000000002"
 	anna.signsIn("steam", "/")
-	anna.wants("/api/name", `{"Name":"<b>"}`, 400)
-	anna.wants("/api/name", `{"Name":" Anna  B "}`, 200)
-	anna.says("/api/me", `"name":"Anna B"`)
-	anna.says("/api/me", `"creates":"ask"`)
-	anna.wants("/api/games", aGame, 403)
-	anna.wants("/api/ask", `{}`, 200)
-	anna.wants("/api/ask", `{}`, 409)
-	anna.says("/api/me", `"creates":"asked"`)
-	host.says("/api/me", `"asking":1`)
+	anna.wants("/api/v1/name", `{"Name":"<b>"}`, 400)
+	anna.wants("/api/v1/name", `{"Name":" Anna  B "}`, 200)
+	anna.says("/api/v1/me", `"name":"Anna B"`)
+	anna.says("/api/v1/me", `"creates":"ask"`)
+	anna.wants("/api/v1/games", aGame, 403)
+	anna.wants("/api/v1/ask", `{}`, 200)
+	anna.wants("/api/v1/ask", `{}`, 409)
+	anna.says("/api/v1/me", `"creates":"asked"`)
+	host.says("/api/v1/me", `"asking":1`)
 	id := s.accounts.all[1].ID
-	anna.wants("/api/admin/accounts/"+id, `{"Creates":"yes"}`, 403)
-	anna.wants("/api/admin/options", `{"Creates":"all","Made":3,"Running":1}`, 403)
-	host.wants("/api/admin/accounts/"+id, `{"Creates":"yes","MostMade":1}`, 200)
-	anna.wants("/api/games", aGame, 200)
-	anna.wants("/api/games", aGame, 400)
-	host.wants("/api/admin/accounts/"+id, `{"Creates":"no"}`, 200)
-	anna.wants("/api/games", aGame, 403)
-	anna.wants("/api/ask", `{}`, 409)
-	host.wants("/api/admin/options", `{"Creates":"nobody","Made":3,"Running":1}`, 400)
-	host.wants("/api/admin/options", `{"Creates":"all","Made":2,"Running":1}`, 200)
-	host.wants("/api/admin/accounts/"+id, `{"Creates":""}`, 200)
-	anna.wants("/api/games", aGame, 200)
-	anna.wants("/api/games", aGame, 400)
-	host.wants("/api/admin/options", `{"Creates":"admins","Made":2,"Running":1}`, 200)
-	anna.says("/api/me", `"creates":"no"`)
-	host.wants("/api/games", aGame, 200)
+	anna.wants("/api/v1/admin/accounts/"+id, `{"Creates":"yes"}`, 403)
+	anna.wants("/api/v1/admin/options", `{"Creates":"all","Made":3,"Running":1}`, 403)
+	host.wants("/api/v1/admin/accounts/"+id, `{"Creates":"yes","MostMade":1}`, 200)
+	anna.wants("/api/v1/games", aGame, 200)
+	anna.wants("/api/v1/games", aGame, 400)
+	host.wants("/api/v1/admin/accounts/"+id, `{"Creates":"no"}`, 200)
+	anna.wants("/api/v1/games", aGame, 403)
+	anna.wants("/api/v1/ask", `{}`, 409)
+	host.wants("/api/v1/admin/options", `{"Creates":"nobody","Made":3,"Running":1}`, 400)
+	host.wants("/api/v1/admin/options", `{"Creates":"all","Made":2,"Running":1}`, 200)
+	host.wants("/api/v1/admin/accounts/"+id, `{"Creates":""}`, 200)
+	anna.wants("/api/v1/games", aGame, 200)
+	anna.wants("/api/v1/games", aGame, 400)
+	host.wants("/api/v1/admin/options", `{"Creates":"admins","Made":2,"Running":1}`, 200)
+	anna.says("/api/v1/me", `"creates":"no"`)
+	host.wants("/api/v1/games", aGame, 200)
 	// as after a restart
 	kept, all, err := openData(s.accounts.data)
 	if err != nil || all.Options.Creates != "admins" || len(all.Games) != 3 || len(all.Games[0].Seats) != 2 || all.Accounts[1].Name != "Anna B" {
@@ -101,18 +101,18 @@ func TestBackup(t *testing.T) {
 	host.signsIn("steam", "/")
 	o.steam = "76561190000000002"
 	anna.signsIn("steam", "/")
-	anna.wants("/api/games", aGame, 200)
+	anna.wants("/api/v1/games", aGame, 200)
 	g := s.games.all[0]
 	save := filepath.Join(s.games.folder(g), "game.CivBeyondSwordSave")
 	os.MkdirAll(filepath.Dir(save), 0o700)
 	os.WriteFile(save, []byte("a save"), 0o600)
-	anna.wants("/api/admin/backups", `{}`, 403)
-	name := strings.Trim(strings.TrimSpace(host.wants("/api/admin/backups", `{}`, 200)), `"`)
-	if _, text := anna.get("/api/admin/backups/" + name); !strings.Contains(text, "Only an administrator") {
+	anna.wants("/api/v1/admin/backups", `{}`, 403)
+	name := strings.Trim(strings.TrimSpace(host.wants("/api/v1/admin/backups", `{}`, 200)), `"`)
+	if _, text := anna.get("/api/v1/admin/backups/" + name); !strings.Contains(text, "Only an administrator") {
 		t.Fatal(text)
 	}
-	_, packed := host.get("/api/admin/backups/" + name)
-	if _, text := host.get("/api/admin/backups/..%2Fserver.db"); strings.Contains(text, "SQLite") {
+	_, packed := host.get("/api/v1/admin/backups/" + name)
+	if _, text := host.get("/api/v1/admin/backups/..%2Fserver.db"); strings.Contains(text, "SQLite") {
 		t.Fatal("any file is given")
 	}
 
@@ -122,9 +122,9 @@ func TestBackup(t *testing.T) {
 	eve := open2()
 	eve.setsUp(n)
 	eve.signsIn("steam", "/")
-	eve.wants("/api/games", aGame, 200)
-	eve.wants("/api/admin/restore", packed, 200)
-	eve.says("/api/me", `"admin":true`)
+	eve.wants("/api/v1/games", aGame, 200)
+	eve.wants("/api/v1/admin/restore", packed, 200)
+	eve.says("/api/v1/me", `"admin":true`)
 	if len(n.accounts.all) != 2 || len(n.games.all) != 1 || n.games.all[0].ID != g.ID || n.games.all[0].Seats == nil {
 		t.Fatal(n.games.all)
 	}
@@ -145,11 +145,11 @@ func TestBackup(t *testing.T) {
 			io.WriteString(w, files[i+1])
 		}
 		z.Close()
-		if text := eve.wants("/api/admin/restore", b.String(), 400); !strings.Contains(text, why) {
+		if text := eve.wants("/api/v1/admin/restore", b.String(), 400); !strings.Contains(text, why) {
 			t.Fatal(text)
 		}
 	}
-	eve.wants("/api/admin/restore", "rubbish", 400)
+	eve.wants("/api/v1/admin/restore", "rubbish", 400)
 	bad("not a copy", "games/ABCDEFGHIJ/game.CivBeyondSwordSave", "x")
 	bad("is in it", "../../x", "x")
 	bad("is in it", "games/ABCDEFGHIJ/../../../x.CivBeyondSwordSave", "x")
@@ -213,9 +213,9 @@ func TestLimits(t *testing.T) {
 	n.tries.most, n.tries.every = 3, time.Hour
 	b := open()
 	for range 3 {
-		b.wants("/api/setup", `{"Key":"x"}`, 403)
+		b.wants("/api/v1/setup", `{"Key":"x"}`, 403)
 	}
-	b.wants("/api/setup", `{"Key":"x"}`, 429)
+	b.wants("/api/v1/setup", `{"Key":"x"}`, 429)
 }
 
 // (as the review of 2026-12-26 found them)
@@ -313,7 +313,7 @@ func TestWhatPlayersSay(t *testing.T) {
 }
 
 func TestLists(t *testing.T) {
-	if l := plain; !l.fit() || !l.leads("X", "X") || l.leads("Y", "X") || l.leads("X", "Y") {
+	if l := plain; !l.fit() || !l.leads("X", "X", false) || !l.leads("", "X", false) || l.leads("Y", "X", true) || l.leads("X", "Y", true) {
 		t.Fatal("plain")
 	}
 	for name, l := range map[string]lists{
@@ -329,6 +329,21 @@ func TestLists(t *testing.T) {
 			t.Error(name)
 		}
 	}
+	any := lists{Civs: []civ{{named: named{Type: "A"}, Leaders: []named{{Type: "L"}}}, {named: named{Type: "B"}}}}
+	if !any.leads("L", "B", true) || any.leads("L", "B", false) || !any.leads("", "B", false) {
+		t.Fatal("any leader")
+	}
+}
+
+func TestVersions(t *testing.T) {
+	_, _, open := setUp(t)
+	b := open()
+	if _, text := b.get("/api"); strings.TrimSpace(text) != `{"versions":[1]}` {
+		t.Fatal(text)
+	}
+	if _, text := b.get("/api/me"); !strings.Contains(text, "404") {
+		t.Fatal(text)
+	}
 }
 
 func TestStoreBefore(t *testing.T) { // (a server's file of the time before a game kept its lists)
@@ -337,7 +352,7 @@ func TestStoreBefore(t *testing.T) { // (a server's file of the time before a ga
 	if err := s.games.store.game(g); err != nil {
 		t.Fatal(err)
 	}
-	if all, err := s.games.store.read(); err != nil || len(all.Games) != 1 || !all.Games[0].Lists.leads("X", "X") {
+	if all, err := s.games.store.read(); err != nil || len(all.Games) != 1 || !all.Games[0].Lists.leads("X", "X", false) {
 		t.Fatal(all, err)
 	}
 	if _, err := s.games.store.db.Exec("ALTER TABLE games DROP COLUMN lists; ALTER TABLE games DROP COLUMN referee; PRAGMA user_version = 1"); err != nil {

@@ -17,7 +17,7 @@ if (!key || !civ4)
 if (server.startsWith('http:') && !['localhost', '127.0.0.1'].includes(new URL(server).hostname))
 	stop('the server has to be reached by https');
 
-const answer = await fetch(`${server}/api/games/${id}/referee`, { headers: { Authorization: 'Bearer ' + key } }), about = await answer.json();
+const answer = await fetch(`${server}/api/v1/games/${id}/referee`, { headers: { Authorization: 'Bearer ' + key } }), about = await answer.json();
 if (!answer.ok)
 	stop(about.error);
 const mod = about.mod;
@@ -29,7 +29,7 @@ process.on('exit', () => fs.rmSync(work, { recursive: true, force: true }));
 const mounts = [['/civ4', whole(civ4)], ['/python', path.join(program, 'python')], ...(mod ? [['/mods/' + mod, whole(path.join(mods, mod))]] : [])];
 const node = ['--permission', '--allow-worker', '--allow-net', '--disable-warning=SecurityWarning', ...[program, work, ...mounts.map(m => m[1])].map(f => '--allow-fs-read=' + f), '--allow-fs-write=' + work,
 	path.join(program, about.core ? 'oc4core_mod.js' : 'oc4core.js'),
-	'--civ4', '/civ4', '--python-home', '/python', ...(mod ? ['--mod', '/mods/' + mod] : []), '--referee', `${server.replace(/^http/, 'ws')}/play/${id}/referee`];
+	'--civ4', '/civ4', '--python-home', '/python', ...(mod ? ['--mod', '/mods/' + mod] : []), '--referee', `${server.replace(/^http/, 'ws')}/api/v1/play/${id}/referee`];
 let running, ended = false;
 for (const signal of ['SIGINT', 'SIGTERM'])
 	process.on(signal, () => { ended = true; running?.kill(); });

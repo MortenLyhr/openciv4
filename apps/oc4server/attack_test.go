@@ -23,9 +23,9 @@ func TestNoStandstill(t *testing.T) { // (a host's words and strangers' looks at
 	a.setsUp(s)
 	a.signsIn("steam", "/")
 	var id string
-	json.Unmarshal([]byte(a.wants("/api/games", strings.Replace(aGame, `"Seats":2`, `"Seats":1`, 1), 200)), &id)
-	a.wants("/api/games/"+id+"/sit", `{"Seat":0,"Name":"A"}`, 200)
-	c, _, err := websocket.Dial(context.Background(), "ws"+strings.TrimPrefix(a.at, "http")+"/play/"+id, &websocket.DialOptions{HTTPClient: a.Client})
+	json.Unmarshal([]byte(a.wants("/api/v1/games", strings.Replace(aGame, `"Seats":2`, `"Seats":1`, 1), 200)), &id)
+	a.wants("/api/v1/games/"+id+"/sit", `{"Seat":0,"Name":"A"}`, 200)
+	c, _, err := websocket.Dial(context.Background(), "ws"+strings.TrimPrefix(a.at, "http")+"/api/v1/play/"+id, &websocket.DialOptions{HTTPClient: a.Client})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestNoStandstill(t *testing.T) { // (a host's words and strangers' looks at
 	}()
 	stranger := &http.Client{Timeout: 5 * time.Second}
 	for range 3000 {
-		r, err := stranger.Get(a.at + "/api/games")
+		r, err := stranger.Get(a.at + "/api/v1/games")
 		if err != nil {
 			t.Fatal(err)
 		}

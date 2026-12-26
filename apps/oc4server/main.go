@@ -71,7 +71,7 @@ func main() {
 	}
 	if *healthy {
 		_, port, _ := net.SplitHostPort(*listen)
-		a, err := (&http.Client{Timeout: 5 * time.Second}).Get("http://127.0.0.1:" + port + "/api/me")
+		a, err := (&http.Client{Timeout: 5 * time.Second}).Get("http://127.0.0.1:" + port + "/api/v1/me")
 		if err != nil || a.StatusCode != http.StatusOK {
 			os.Exit(1)
 		}
@@ -179,15 +179,17 @@ func (s *server) handler() http.Handler {
 			http.Redirect(w, r, s.pages[0]+"/", http.StatusSeeOther)
 		})
 	}
-	mux.HandleFunc("GET /signin/{service}", s.limited(s.tries, s.signIn))
+	mux.HandleFunc("GET /api/v1/signin/{service}", s.limited(s.tries, s.signIn))
 	mux.HandleFunc("GET /signin/{service}/back", s.limited(s.tries, s.signedIn))
-	mux.HandleFunc("POST /api/signout", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/v1/signout", func(w http.ResponseWriter, r *http.Request) {
 		s.accounts.signOut(r)
 		s.cookie(w, "oc4-session", "", -1)
 		answer(w, true)
 	})
-	mux.HandleFunc("GET /api/me", func(w http.ResponseWriter, r *http.Request) {
-		out := map[string]any{"speaks": speaks, "ready": s.accounts.ready(), "setup": s.mayset(r), "discord": s.accounts.discordID() != ""}
+	// Pages and programs name the version they speak: another one, beside it, can be made without breaking them.
+	mux.HandleFunc("GET /api", func(w http.ResponseWriter, r *http.Request) { answer(w, map[string]any{"versions": []int{1}}) })
+	mux.HandleFunc("GET /api/v1/me", func(w http.ResponseWriter, r *http.Request) {
+		out := map[string]any{"ready": s.accounts.ready(), "setup": s.mayset(r), "discord": s.accounts.discordID() != ""}
 		if len(s.pages) > 0 {
 			out["page"] = s.pages[0]
 		}
@@ -203,7 +205,7 @@ func (s *server) handler() http.Handler {
 		}
 		answer(w, out)
 	})
-	mux.HandleFunc("POST /api/key", s.limited(s.tries, func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/v1/key", s.limited(s.tries, func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Code, Verifier string }
 		if !read(w, r, &in) {
 			return
@@ -226,7 +228,7 @@ func (s *server) handler() http.Handler {
 		}
 		answer(w, h.key)
 	}))
-	mux.HandleFunc("POST /api/setup", s.limited(s.tries, func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/v1/setup", s.limited(s.tries, func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Key string }
 		if !read(w, r, &in) {
 			return
@@ -238,7 +240,7 @@ func (s *server) handler() http.Handler {
 		s.cookie(w, "oc4-setup", in.Key, time.Hour)
 		answer(w, true)
 	}))
-	mux.HandleFunc("POST /api/discord", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/v1/discord", func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ ID string }
 		if !s.mayset(r) {
 			fail(w, http.StatusForbidden, "Only an administrator can do this.")
@@ -259,8 +261,8 @@ func (s *server) handler() http.Handler {
 			do(w, r, u)
 		})
 	}
-	mux.HandleFunc("GET /api/admin", admin(func(w http.ResponseWriter, r *http.Request, u *account) { answer(w, s.overview(u)) }))
-	mux.HandleFunc("POST /api/admin/accounts/{id}", admin(func(w http.ResponseWriter, r *http.Request, u *account) {
+	mux.HandleFunc("GET /api/v1/admin", admin(func(w http.ResponseWriter, r *http.Request, u *account) { answer(w, s.overview(u)) }))
+	mux.HandleFunc("POST /api/v1/admin/accounts/{id}", admin(func(w http.ResponseWriter, r *http.Request, u *account) {
 		var in standing
 		if !read(w, r, &in) {
 			return
@@ -275,7 +277,7 @@ func (s *server) handler() http.Handler {
 			answer(w, true)
 		}
 	}))
-	mux.HandleFunc("POST /api/admin/options", admin(func(w http.ResponseWriter, r *http.Request, u *account) {
+	mux.HandleFunc("POST /api/v1/admin/options", admin(func(w http.ResponseWriter, r *http.Request, u *account) {
 		var in options
 		if !read(w, r, &in) {
 			return
@@ -286,7 +288,7 @@ func (s *server) handler() http.Handler {
 		}
 	}))
 	s.backupWays(mux, admin)
-	mux.HandleFunc("POST /api/name", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
+	mux.HandleFunc("POST /api/v1/name", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
 		var in struct{ Name string }
 		if !read(w, r, &in) {
 			return
@@ -297,17 +299,17 @@ func (s *server) handler() http.Handler {
 			answer(w, true)
 		}
 	}))
-	mux.HandleFunc("POST /api/ask", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
+	mux.HandleFunc("POST /api/v1/ask", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
 		if err := s.accounts.ask(u.ID); err != nil {
 			fail(w, http.StatusConflict, err.Error())
 		} else {
 			answer(w, true)
 		}
 	}))
-	mux.HandleFunc("GET /api/games", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
+	mux.HandleFunc("GET /api/v1/games", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
 		answer(w, map[string]any{"games": s.games.list(u, r.URL.Query().Get("game"))})
 	}))
-	mux.HandleFunc("GET /api/games/{id}/referee", s.limited(s.tries, func(w http.ResponseWriter, r *http.Request) { // (for its program, which has only the key)
+	mux.HandleFunc("GET /api/v1/games/{id}/referee", s.limited(s.tries, func(w http.ResponseWriter, r *http.Request) { // (for its program, which has only the key)
 		if g := s.games.get(r.PathValue("id")); g == nil || !s.games.referees(g, keyOf(r)) {
 			fail(w, http.StatusForbidden, "This is not the key of the game's referee, or the game has not started.")
 		} else {
@@ -315,7 +317,7 @@ func (s *server) handler() http.Handler {
 		}
 	}))
 	s.saveWays(mux)
-	mux.HandleFunc("POST /api/forget", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
+	mux.HandleFunc("POST /api/v1/forget", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
 		if err := s.forget(u.ID); err != nil {
 			fail(w, http.StatusConflict, err.Error())
 			return
@@ -323,14 +325,14 @@ func (s *server) handler() http.Handler {
 		s.cookie(w, "oc4-session", "", -1)
 		answer(w, true)
 	}))
-	mux.HandleFunc("GET /api/games/{id}/leaders", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
+	mux.HandleFunc("GET /api/v1/games/{id}/leaders", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
 		if g := s.games.get(r.PathValue("id")); g == nil {
 			fail(w, http.StatusNotFound, "This game is not here any more.")
 		} else {
 			answer(w, g.Lists.Civs)
 		}
 	}))
-	mux.HandleFunc("POST /api/games", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
+	mux.HandleFunc("POST /api/v1/games", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
 		var in struct {
 			settings
 			Lists lists
@@ -361,12 +363,12 @@ func (s *server) handler() http.Handler {
 			}
 		})
 	}
-	mux.HandleFunc("POST /api/games/{id}/end", maker(func(w http.ResponseWriter, g *game) {
+	mux.HandleFunc("POST /api/v1/games/{id}/end", maker(func(w http.ResponseWriter, g *game) {
 		s.games.remove(g)
 		answer(w, true)
 	}))
-	mux.HandleFunc("POST /api/games/{id}/referee", maker(func(w http.ResponseWriter, g *game) { answer(w, s.address+"/#referee="+g.ID+"."+s.games.newReferee(g)) }))
-	mux.HandleFunc("POST /api/games/{id}/start", maker(func(w http.ResponseWriter, g *game) {
+	mux.HandleFunc("POST /api/v1/games/{id}/referee", maker(func(w http.ResponseWriter, g *game) { answer(w, s.address+"/#referee="+g.ID+"."+s.games.newReferee(g)) }))
+	mux.HandleFunc("POST /api/v1/games/{id}/start", maker(func(w http.ResponseWriter, g *game) {
 		if err := s.games.begin(g, true); err != nil {
 			fail(w, http.StatusConflict, "Somebody has to take a seat first.")
 		} else {
@@ -398,7 +400,7 @@ func (s *server) handler() http.Handler {
 			do(w, r, u, g, in)
 		})
 	}
-	mux.HandleFunc("POST /api/games/{id}/sit", player(func(w http.ResponseWriter, r *http.Request, u *account, g *game, in request) {
+	mux.HandleFunc("POST /api/v1/games/{id}/sit", player(func(w http.ResponseWriter, r *http.Request, u *account, g *game, in request) {
 		if err := s.games.sit(g, u.ID, in.Seat, in.Name, in.Civ, in.Leader); err != nil {
 			fail(w, http.StatusConflict, err.Error())
 			return
@@ -406,7 +408,7 @@ func (s *server) handler() http.Handler {
 		s.accounts.called(u.ID, strings.Join(strings.Fields(in.Name), " "))
 		answer(w, true)
 	}))
-	mux.HandleFunc("POST /api/games/{id}/stand", player(func(w http.ResponseWriter, r *http.Request, u *account, g *game, in request) {
+	mux.HandleFunc("POST /api/v1/games/{id}/stand", player(func(w http.ResponseWriter, r *http.Request, u *account, g *game, in request) {
 		if mine, _ := s.games.place(g, u.ID); in.Seat != mine && !g.runs(u) {
 			fail(w, http.StatusForbidden, "This is not your seat.")
 			return
@@ -414,7 +416,7 @@ func (s *server) handler() http.Handler {
 		s.games.stand(g, in.Seat)
 		answer(w, true)
 	}))
-	mux.HandleFunc("POST /api/games/{id}/enter", player(func(w http.ResponseWriter, r *http.Request, u *account, g *game, in request) {
+	mux.HandleFunc("POST /api/v1/games/{id}/enter", player(func(w http.ResponseWriter, r *http.Request, u *account, g *game, in request) {
 		if mine, _ := s.games.place(g, u.ID); mine < 0 {
 			fail(w, http.StatusForbidden, "Take a seat first.")
 		} else if err := s.games.begin(g, false); err != nil {
@@ -423,8 +425,8 @@ func (s *server) handler() http.Handler {
 			answer(w, true)
 		}
 	}))
-	mux.HandleFunc("GET /play/{id}", s.signed(s.play))
-	mux.HandleFunc("GET /play/{id}/referee", s.limited(s.tries, s.referee))
+	mux.HandleFunc("GET /api/v1/play/{id}", s.signed(s.play))
+	mux.HandleFunc("GET /api/v1/play/{id}/referee", s.limited(s.tries, s.referee))
 	across := http.NewCrossOriginProtection()
 	for _, p := range s.pages {
 		across.AddTrustedOrigin(p)
@@ -435,8 +437,8 @@ func (s *server) handler() http.Handler {
 func (s *server) limitedWays(next http.Handler) http.Handler {
 	api := s.limited(s.often, next.ServeHTTP)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/play/") {
-			if strings.HasPrefix(r.URL.Path, "/api/") { // (who does not take the answer is cut off; a copy of the server gives itself longer)
+		if strings.HasPrefix(r.URL.Path, "/api") {
+			if !strings.HasPrefix(r.URL.Path, "/api/v1/play/") { // (who does not take the answer is cut off; a copy of the server gives itself longer)
 				http.NewResponseController(w).SetWriteDeadline(time.Now().Add(20 * time.Second))
 			}
 			api(w, r)
