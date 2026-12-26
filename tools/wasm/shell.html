@@ -55,10 +55,9 @@ if (!crossOriginIsolated) {
 // ?go= names arguments this tab has kept (mods.js). ?arg= may come in a link from anybody: on a page that is not this computer's own it
 // only starts a game of a lobby, and only at this page's own server or one the player has signed in to.
 function argumentsHere() {
-	const given = new URLSearchParams(location.search);
-	if (given.has('go'))
-		return JSON.parse(sessionStorage.getItem('oc4-go ' + given.get('go')) ?? '[]');
-	const args = given.getAll('arg'), here = ['localhost', '127.0.0.1'].includes(location.hostname);
+	const given = new URLSearchParams(location.search), kept = given.has('go');
+	const args = kept ? JSON.parse(sessionStorage.getItem('oc4-go ' + given.get('go')) ?? '[]') : given.getAll('arg');
+	const here = kept || ['localhost', '127.0.0.1'].includes(location.hostname);
 	const fit = { '--civ4': '/civ4', '--python-home': '/python', '--play': 0, '--server-lists': 0, '--mod': /^\/mods\/[^/]+$/, '--relay': /^wss?:/ };
 	for (let i = 0; i < args.length; ++i) {
 		const want = fit[args[i]];
@@ -67,7 +66,7 @@ function argumentsHere() {
 			if (!key && at !== location.origin)
 				throw refused('This link leads to a server you have not signed in to.');
 			++i;
-			if (key) // (the player's, which the lobby keeps, not in the address)
+			if (key) // (the player's, which the lobby keeps: not in the address, nor in what the tab keeps)
 				args[i] += ' ' + key;
 		} else if (want === undefined) {
 			if (!here)
