@@ -266,11 +266,14 @@ async function whichServer() {
 			at = all[0];
 	}
 	localStorage.setItem('oc4-server', at);
-	const choose = $('servers').querySelector('select');
-	choose.replaceChildren(...all.map(s => new Option(new URL(s).host, s)));
-	choose.value = at;
-	choose.onchange = () => goTo(choose.value);
-	$('servers').append(button('Add a server…', async () => {
+	$('menu').href = './';
+	$('servers').querySelector('div').replaceChildren(...all.map(s => {
+		const one = button(new URL(s).host, () => goTo(s));
+		if (s === at)
+			one.setAttribute('aria-current', 'true');
+		return one;
+	}));
+	$('servers').querySelector('nav').append(button('Add a server…', async () => {
 		const text = prompt('The server\'s address, like games.example.com');
 		if (!text) return;
 		const server = serverAt(text.trim());
@@ -292,6 +295,17 @@ async function modsOf() {
 		return theirs;
 	const packs = await fetch('packs/packs.json').then(a => a.ok ? a.json() : { mods: [] });
 	return [{ name: '', label: 'Beyond the Sword', page: '' }, ...packs.mods].filter(m => theirs.some(t => t.name === m.name && (!t.sum || !m.sum || t.sum === m.sum)));
+}
+
+// Blue Marble, for the page of the game (tools/wasm/mods.js): a large download, so only for those who want it.
+async function pictures() {
+	const art = (await fetch('packs/packs.json').then(a => a.ok ? a.json() : {}).catch(() => ({}))).art, tick = $('art').querySelector('input');
+	if (!art?.parts)
+		return;
+	tick.checked = localStorage.getItem('oc4Art') === '1';
+	tick.onchange = () => localStorage.setItem('oc4Art', tick.checked ? '1' : '');
+	$('art').querySelector('span').textContent = `Play with Blue Marble's pictures (${Math.round(art.size / 1e6)} MB the first time). Its parts are turned on and off in the game, in Options (Ctrl+O).`;
+	$('art').hidden = false;
 }
 
 function people(about) {
@@ -360,6 +374,7 @@ trying(async () => {
 		throw new Error('This server is of another version than this page. Use the server\'s own page.');
 	begun = true;
 	mods = all;
+	pictures();
 	people(about);
 	await show();
 	said.textContent = trouble;

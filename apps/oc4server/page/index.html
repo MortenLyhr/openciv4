@@ -3,13 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OpenCiv4 games</title>
+<title>OpenCiv4 multiplayer</title>
 <link rel="stylesheet" href="lobby.css">
 </head>
 <body>
 <main>
-	<header><h1>OpenCiv4 games</h1><nav id="who"></nav></header>
-	<nav id="servers" hidden><label>Server <select></select></label></nav>
+	<header><h1>Multiplayer</h1><nav id="who"></nav></header>
+	<p><a id="menu" href="openciv4.html">← Main menu</a></p>
+	<section id="servers" hidden><h2>Servers</h2><div role="list"></div><nav></nav></section>
 	<p id="said" role="status"></p>
 	<section id="setup" class="panel" hidden>
 		<h2>Set up this server</h2>
@@ -53,6 +54,8 @@
 			<button class="main">Make the game</button>
 		</form>
 	</details>
+	<p id="art" hidden><label class="tick"><input type="checkbox"> <span></span></label></p>
+	<footer>You need your own copy of Civilization IV: Beyond the Sword; its files stay on your computer. OpenCiv4 is free and has nothing to do with Firaxis or Take-Two. In it: <a href="https://ffmpeg.org">FFmpeg</a> 8.0 (LGPL 2.1 or later), the mods BUG and BULL by their authors, Blue Marble by Kai Fiebach, after pictures of NASA's Blue Marble.</footer>
 </main>
 <dialog id="sit">
 	<form method="dialog">

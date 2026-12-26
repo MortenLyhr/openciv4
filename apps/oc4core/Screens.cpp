@@ -1384,6 +1384,8 @@ if _walls:
 				choice.kind = MenuChoice::Kind::Join;
 				choice.join = t[1].cast<std::string>();
 			}
+			else if (kind == "lobby")
+				choice.kind = MenuChoice::Kind::Lobby;
 			else if (kind == "new")
 			{
 				choice.kind = MenuChoice::Kind::NewGame;

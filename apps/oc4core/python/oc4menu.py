@@ -1633,6 +1633,9 @@ def handleInput(args):
 			_state['choice'] = ('join', address.encode('utf-8'))
 		return 1
 	elif function == 'MenuMulti':
+		if os.environ.get('OC4_LOBBY'): # (in a browser: the page with the servers and their games, tools/wasm/mods.js)
+			_state['choice'] = ('lobby',)
+			return 1
 		_state['page'] = 'multi'
 	elif function in ('MenuMods', 'MenuTabLoad', 'MenuTabInstall'):
 		_state['page'] = function == 'MenuTabInstall' and 'install' or 'mods'

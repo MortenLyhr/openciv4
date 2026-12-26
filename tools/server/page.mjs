@@ -1,6 +1,7 @@
 // node page.mjs <browser version's bin> <out folder> <server> [<server> ...]: the page for many servers, as plain files for any host of static
 // pages. The servers are those a player finds there at first (https://...); each has to let the page in (oc4server --pages). _headers is
 // what Cloudflare Pages and Netlify read; elsewhere isolation.js does the needed part. Nothing of the game's own is in it.
+import { execFileSync } from 'child_process';
 import { createHash } from 'crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'fs';
 import { basename, dirname, join } from 'path';
@@ -17,17 +18,19 @@ for (const folder of ['', 'mod'])
 	for (const name of readdirSync(join(bin, folder)).filter(n => page.test(n)))
 		cpSync(join(bin, folder, name), join(out, folder, name));
 const packs = JSON.parse(readFileSync(join(bin, 'packs/packs.json')));
-if (!process.env.ART) // (others' work: only when it was asked for)
-	delete packs.art;
 for (const mod of packs.mods) {
 	cpSync(join(bin, 'packs', mod.pack), join(out, 'packs', mod.pack));
 	mod.sum = createHash('sha256').update(readFileSync(join(bin, 'packs', mod.pack))).digest('hex').slice(0, 20);
 }
 if (packs.art)
 	cpSync(join(bin, 'packs', packs.art), join(out, 'packs', packs.art));
+packs.lobby = true; // (multiplayer.html is there: the menu's Multiplayer leads to it)
 writeFileSync(join(out, 'packs/packs.json'), JSON.stringify(packs));
-for (const name of ['index.html', 'lobby.js', 'lobby.css', 'steam.png'])
-	cpSync(join(lobby, name), join(out, name));
+execFileSync('node', [join(dirname(fileURLToPath(import.meta.url)), 'art.mjs'), join(out, 'packs')]);
+// The page itself is the game, its lobby lies beside it.
+cpSync(join(out, 'openciv4.html'), join(out, 'index.html'));
+for (const [name, as = name] of [['index.html', 'multiplayer.html'], ['lobby.js'], ['lobby.css'], ['steam.png']])
+	cpSync(join(lobby, name), join(out, as));
 writeFileSync(join(out, 'servers.json'), JSON.stringify(servers));
 const known = new Set(['openciv4.html', 'mod/openciv4.html'].flatMap(n => [...readFileSync(join(out, n), 'utf8').matchAll(/<script>(.*?)<\/script>/gs)].map(m => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`)));
 // (as oc4server's own, contentPolicy in main.go, but for the servers it may speak to: any the player adds)

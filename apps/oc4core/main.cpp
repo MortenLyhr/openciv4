@@ -4627,6 +4627,13 @@ int wmain(int argc, wchar_t** argv)
 							std::printf("\nmenu: %s\n", choice ? "exit" : "closed");
 							return 0;
 						}
+#ifdef __EMSCRIPTEN__
+						if (choice->kind == host::MenuChoice::Kind::Lobby)
+						{
+							EM_ASM({ Module['oc4ToLobby'](); });
+							return 0;
+						}
+#endif
 						played.view = played.play = true;
 						played.turns = 0;
 						// (multiplayer: hosting it on the usual port, or joining one)
@@ -5167,7 +5174,7 @@ int wmain(int argc, wchar_t** argv)
 			{
 				host::Door::get()->quit();
 				std::this_thread::sleep_for(std::chrono::milliseconds(100));
-				EM_ASM({ location.href = location.pathname.replace(/(mod[/])?openciv4[.]html$/, String()); });
+				EM_ASM({ Module['oc4ToLobby'](); });
 				return 0;
 			}
 #endif

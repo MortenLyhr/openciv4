@@ -11,11 +11,12 @@ if (existsSync(list)) {
 	const packs = JSON.parse(readFileSync(list));
 	for (const mod of packs.mods)
 		mod.sum = createHash('sha256').update(readFileSync(join(folder, 'packs', mod.pack))).digest('hex').slice(0, 20);
+	packs.lobby = true; // (multiplayer.html is there: the menu's Multiplayer leads to it)
 	writeFileSync(list, JSON.stringify(packs));
 }
 await Promise.all(readdirSync(folder, { recursive: true }).map(async name => {
 	const file = join(folder, name), about = statSync(file);
-	if (!about.isFile() || about.size < 1000 || name.endsWith('.br'))
+	if (!about.isFile() || about.size < 1000 || /\.(br|part)$/.test(name))
 		return;
 	const bytes = readFileSync(file);
 	const quick = zlib.gzipSync(bytes.subarray(0, 4 << 20), { level: 1 }).length / Math.min(bytes.length, 4 << 20);

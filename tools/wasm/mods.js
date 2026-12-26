@@ -6,11 +6,16 @@ const oc4Mods = {
 	root: Module['oc4Page'] ? '../' : './',
 	packs: null, // packs.json
 
+	// (a pack is one file, or the pieces of one packed small: tools/server/art.mjs)
 	async fetchInto(folder, pack) {
-		const answer = await fetch(`${this.root}packs/${pack}`);
-		if (!answer.ok)
-			throw new Error(`${pack}: ${answer.status}`);
-		const bytes = await answer.arrayBuffer(), length = new DataView(bytes).getUint32(0, true);
+		const files = await Promise.all((pack.parts ?? [pack]).map(async name => {
+			const answer = await fetch(`${this.root}packs/${name}`);
+			if (!answer.ok)
+				throw new Error(`${name}: ${answer.status}`);
+			return answer.blob();
+		}));
+		const whole = pack.parts ? new Response(new Blob(files).stream().pipeThrough(new DecompressionStream('gzip'))) : files[0];
+		const bytes = await whole.arrayBuffer(), length = new DataView(bytes).getUint32(0, true);
 		let at = 4 + length;
 		for (const [path, size] of JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 4, length)))) {
 			const full = `${folder}/${path}`;
@@ -19,6 +24,9 @@ const oc4Mods = {
 			at += size;
 		}
 	},
+
+	// Others' pictures over the game's own, when the player wants them: a large download. (On one's own computer they are just there.)
+	art() { return !!this.packs?.art && (localStorage.getItem('oc4Art') ?? (this.packs.art.parts ? '' : '1')) === '1'; },
 
 	// What to play: a mod's name, '' for the game alone.
 	async ask() {
@@ -41,9 +49,21 @@ const oc4Mods = {
 				button.onclick = async () => { await folder.allow(); panel.remove(); resolve(name); };
 				panel.append(button);
 			}
+			if (Module['oc4Lobby']) {
+				const button = document.createElement('button');
+				button.textContent = 'Multiplayer';
+				button.id = 'multiplayer';
+				button.onclick = () => Module['oc4ToLobby']();
+				panel.append(button);
+			}
 			if (this.packs.art) {
-				const note = document.createElement('p');
-				note.textContent = 'Blue Marble, by Kai Fiebach, goes with each of them: turn its parts on and off in the game, in Options (Ctrl+O).';
+				const note = document.createElement('p'), tick = document.createElement('input'), label = document.createElement('label'), size = this.packs.art.size;
+				tick.type = 'checkbox';
+				tick.id = 'art';
+				tick.checked = this.art();
+				tick.onchange = () => localStorage.setItem('oc4Art', tick.checked ? '1' : '');
+				label.append(tick, ` Blue Marble, by Kai Fiebach: other ground, sea, clouds and leaders${size ? ` (${Math.round(size / 1e6)} MB the first time)` : ''}. Its parts are turned on and off in the game, in Options (Ctrl+O).`);
+				note.append(label);
 				panel.append(note);
 			}
 			if (noMovies) {
@@ -85,6 +105,9 @@ Module['oc4Mods'] = async args => {
 	if (!answer?.ok)
 		return;
 	const packs = oc4Mods.packs = await answer.json();
+	Module['oc4Lobby'] = !!packs.lobby;
+	if (packs.lobby)
+		ENV.OC4_LOBBY = '1'; // (oc4menu.py)
 	if (!args.length) {
 		Module.setStatus('');
 		const name = await oc4Mods.ask();
@@ -113,7 +136,7 @@ Module['oc4Mods'] = async args => {
 	const loads = [];
 	if (mod)
 		loads.push(oc4Mods.fetchInto('/mods/' + mod.name, mod.pack));
-	if (packs.art) {
+	if (oc4Mods.art()) {
 		loads.push(oc4Mods.fetchInto('/art', packs.art));
 		if (!args.includes('--art'))
 			args.push('--art', '/art');

@@ -171,6 +171,7 @@ func (s *server) handler() http.Handler {
 	for _, name := range []string{"/{$}", "/lobby.js", "/lobby.css", "/steam.png", "/admin.html", "/admin.js"} {
 		mux.Handle("GET "+name, http.FileServerFS(lobby))
 	}
+	mux.HandleFunc("GET /multiplayer.html", func(w http.ResponseWriter, r *http.Request) { http.ServeFileFS(w, r, lobby, "index.html") }) // (the name it has beside the game, page.mjs)
 	mux.Handle("GET /", smaller(s.web, http.FileServer(noLists{http.Dir(s.web)})))
 	mux.HandleFunc("GET /signin/{service}", s.limited(s.tries, s.signIn))
 	mux.HandleFunc("GET /signin/{service}/back", s.limited(s.tries, s.signedIn))
