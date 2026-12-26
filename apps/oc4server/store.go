@@ -38,6 +38,8 @@ CREATE TABLE seats (
 CREATE TABLE entered (game TEXT NOT NULL REFERENCES games ON DELETE CASCADE, account TEXT NOT NULL, PRIMARY KEY (game, account)) STRICT;
 PRAGMA user_version = 1;`
 
+const second = `ALTER TABLE games ADD COLUMN lists TEXT NOT NULL DEFAULT '{}'; PRAGMA user_version = 2;`
+
 // All of it, as the server has it in memory.
 type contents struct {
 	Discord  string // this server's application at Discord (empty: no sign-in with Discord)
@@ -62,8 +64,10 @@ func openStore(file string) (*store, error) {
 	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err == nil {
 		switch version {
 		case 0:
-			err = s.change(func(t *sql.Tx) error { _, err := t.Exec(schema); return err })
+			err = s.change(func(t *sql.Tx) error { _, err := t.Exec(schema + second); return err })
 		case 1:
+			err = s.change(func(t *sql.Tx) error { _, err := t.Exec(second); return err })
+		case 2:
 		default:
 			err = fmt.Errorf("%s is a newer server's", file)
 		}
@@ -114,9 +118,10 @@ func putAccount(t *sql.Tx, u *account) error {
 
 func putGame(t *sql.Tx, g *game) error {
 	about, _ := json.Marshal(g.Settings)
+	from, _ := json.Marshal(g.Lists)
 	_, err := t.Exec("DELETE FROM games WHERE id=?", g.ID)
 	if err == nil {
-		_, err = t.Exec("INSERT INTO games VALUES (?,?,?,?,?,?,?,?)", g.ID, g.Maker, string(about), g.Started, g.Seed, g.Salt, g.Hash, g.Made.Unix())
+		_, err = t.Exec("INSERT INTO games VALUES (?,?,?,?,?,?,?,?,?)", g.ID, g.Maker, string(about), g.Started, g.Seed, g.Salt, g.Hash, g.Made.Unix(), string(from))
 	}
 	for i, p := range g.Seats {
 		if err == nil {
@@ -222,13 +227,13 @@ func (s *store) read() (contents, error) {
 			}
 			return err
 		}),
-		s.rows("SELECT id, maker, settings, started, seed, salt, hash, made FROM games ORDER BY made, id", func(scan func(...any) error) error {
+		s.rows("SELECT id, maker, settings, started, seed, salt, hash, made, lists FROM games ORDER BY made, id", func(scan func(...any) error) error {
 			g := &game{}
-			var about string
+			var about, from string
 			var made int64
-			err := scan(&g.ID, &g.Maker, &about, &g.Started, &g.Seed, &g.Salt, &g.Hash, &made)
+			err := scan(&g.ID, &g.Maker, &about, &g.Started, &g.Seed, &g.Salt, &g.Hash, &made, &from)
 			if err == nil {
-				err = json.Unmarshal([]byte(about), &g.Settings)
+				err = errors.Join(json.Unmarshal([]byte(about), &g.Settings), json.Unmarshal([]byte(from), &g.Lists))
 			}
 			g.Made = time.Unix(made, 0)
 			all.Games = append(all.Games, g)

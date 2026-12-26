@@ -36,7 +36,11 @@ if (!crossOriginIsolated) {
 var Module = {
 	canvas: document.getElementById('canvas'),
 	arguments: new URLSearchParams(location.search).getAll('arg'),
-	print: text => console.log(text),
+	print: text => {
+		console.log(text);
+		if (parent !== window && text.startsWith('server-lists ')) // (asked by a server's lobby, in a frame of its own page)
+			parent.postMessage(text, location.origin);
+	},
 	printErr: text => {
 		console.error(text);
 		if (/^oc4core: /.test(text)) // (what stopped the program: without this the page only stays black)

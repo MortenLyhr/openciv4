@@ -12,11 +12,6 @@
 	<p id="said" role="status"></p>
 	<section id="setup" class="panel" hidden>
 		<h2>Set up this server</h2>
-		<div id="rules">
-			<p>The server plays by the rules of your own Civilization IV: Beyond the Sword. Choose the folder the game is installed in: your browser sends only the rules (about 5 MB), no art or sound. They stay on this server and are never handed out.</p>
-			<label class="button">Choose the Civilization IV folder… <input type="file" webkitdirectory hidden></label>
-			<p id="sending" role="status"></p>
-		</div>
 		<p id="run">Sign in, and you run this server. The setup link works once.</p>
 		<nav id="first"></nav>
 		<details id="discord">
@@ -38,6 +33,7 @@
 	<section id="may" class="panel" hidden><p></p><nav></nav></section>
 	<details id="make" hidden>
 		<summary>Make a new game</summary>
+		<p id="reading" hidden>Your own game is asked for its maps and leaders. The first time it needs the folder Civilization IV is installed in; nothing of it is sent to the server but the names.</p>
 		<form>
 			<label>Name <input name="Name" required maxlength="60"></label>
 			<label>Password (empty: open to all) <input name="Password" type="password" autocomplete="new-password"></label>
@@ -65,7 +61,6 @@
 		<nav><button class="main" value="sit">Take the seat</button><button value="" formnovalidate>Cancel</button></nav>
 	</form>
 </dialog>
-<script src="setup.js"></script>
 <script src="lobby.js"></script>
 </body>
 </html>

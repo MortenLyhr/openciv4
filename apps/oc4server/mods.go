@@ -2,11 +2,13 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
+	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 type named struct {
@@ -14,12 +16,15 @@ type named struct {
 	Name string `json:"name"`
 }
 
-// What a game can be made with, as the game itself says it (oc4core --server-lists).
+type civ struct {
+	named
+	Leaders []named `json:"leaders"`
+}
+
+// What a game can be made with. The game says it (oc4core --server-lists), in the browser of who makes one: the server has
+// none of the game's files. It is kept with the game, for the others to choose their leaders from.
 type lists struct {
-	Civs []struct {
-		named
-		Leaders []named `json:"leaders"`
-	} `json:"civs"`
+	Civs         []civ    `json:"civs"`
 	Maps         []string `json:"maps"`
 	Sizes        []named  `json:"sizes"`
 	Speeds       []named  `json:"speeds"`
@@ -28,68 +33,54 @@ type lists struct {
 }
 
 type mod struct {
-	Name   string `json:"name"` // (its folder's; empty: the game without a mod)
-	Label  string `json:"label"`
-	Page   string `json:"page"` // the page of the browser version that has its game core
-	Lists  lists  `json:"lists"`
-	folder string
+	Name  string `json:"name"` // (empty: the game without a mod)
+	Label string `json:"label"`
+	Page  string `json:"page"` // the page of the browser version that has its game core
 }
 
-// The mods the browser version has packed (packs/packs.json) and that are in the server's folder as well: both sides play
-// with their own copy, and the game refuses a player whose copy is another.
-func readMods(data string, engine engine, civ4, folder, web string) ([]*mod, error) {
+// The mods the browser version has packed (packs/packs.json).
+func readMods(web string) ([]*mod, error) {
 	all := []*mod{{Label: "Beyond the Sword"}}
-	var packs struct{ Mods []mod }
-	if b, err := os.ReadFile(filepath.Join(web, "packs", "packs.json")); err == nil && folder != "" {
-		if err := json.Unmarshal(b, &packs); err != nil {
-			return nil, err
-		}
+	b, err := os.ReadFile(filepath.Join(web, "packs", "packs.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return all, nil
 	}
-	for _, m := range packs.Mods {
-		at := filepath.Join(folder, filepath.Base(m.Name))
-		if about, err := os.Stat(filepath.Join(at, "Assets")); err != nil || !about.IsDir() {
-			fmt.Printf("%s is packed for the browser, but not in %s: it cannot be played here\n", m.Name, folder)
-			continue
-		}
-		m.folder = at
-		all = append(all, &m)
+	var packs struct{ Mods []*mod }
+	if err == nil {
+		err = json.Unmarshal(b, &packs)
 	}
-	for _, m := range all {
-		work := filepath.Join(data, "lists")
-		if err := os.MkdirAll(work, 0o700); err != nil {
-			return nil, err
-		}
-		out, err := engine.command(civ4, m, work, "--server-lists").Output()
-		found := false
-		for line := range strings.Lines(string(out)) {
-			if text, is := strings.CutPrefix(line, "server-lists "); is {
-				found = json.Unmarshal([]byte(text), &m.Lists) == nil
-			}
-		}
-		if err != nil || !found {
-			return nil, fmt.Errorf("%s does not start: %v\n%s", m.Label, err, last(out))
-		}
-		m.Lists.Maps = slices.DeleteFunc(m.Lists.Maps, func(name string) bool { return name == "aDebugMap" })
-	}
-	return all, nil
-}
-
-func last(out []byte) string {
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	return strings.Join(lines[max(0, len(lines)-5):], "\n")
+	return append(all, packs.Mods...), err
 }
 
 func has(list []named, what string) bool {
 	return slices.ContainsFunc(list, func(n named) bool { return n.Type == what })
 }
 
-func (m *mod) leads(leader, civ string) bool {
-	if m != nil {
-		for _, c := range m.Lists.Civs {
-			if c.Type == civ {
-				return has(c.Leaders, leader)
-			}
+func (l *lists) leads(leader, of string) bool {
+	return slices.ContainsFunc(l.Civs, func(c civ) bool { return c.Type == of && has(c.Leaders, leader) })
+}
+
+// (both go onto the command line of who hosts, a line each: nothing that could be more than a name)
+var (
+	typeWord = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,79}$`)
+	mapWord  = regexp.MustCompile(`^[\p{L}\p{N}_][\p{L}\p{N}_ .'()+-]{0,79}$`)
+)
+
+// Lists come from a player: they are names, and not many.
+func (l *lists) fit() bool {
+	text := func(s string) bool { return len(s) <= 120 && !strings.ContainsFunc(s, unicode.IsControl) }
+	names := func(list []named, most int) bool {
+		return len(list) <= most && !slices.ContainsFunc(list, func(n named) bool { return !typeWord.MatchString(n.Type) || !text(n.Name) })
+	}
+	for _, c := range l.Civs {
+		if !typeWord.MatchString(c.Type) || !text(c.Name) || !names(c.Leaders, 100) {
+			return false
 		}
 	}
-	return false
+	for _, m := range l.Maps {
+		if !mapWord.MatchString(m) {
+			return false
+		}
+	}
+	return len(l.Civs) <= 200 && len(l.Maps) <= 300 && names(l.Sizes, 40) && names(l.Speeds, 40) && names(l.Difficulties, 40) && names(l.Timers, 40)
 }

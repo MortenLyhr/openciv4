@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-const aGame = `{"Name":"a","Map":"Terra","Size":"X","Speed":"X","Difficulty":"X","Seats":2,"Civs":3,"Timer":-1}`
+const aGame = `{"Name":"a","Map":"Terra","Size":"X","Speed":"X","Difficulty":"X","Seats":2,"Civs":3,"Timer":-1,"Lists":{"maps":["Terra"],"sizes":[{"type":"X"}],"speeds":[{"type":"X"}],"difficulties":[{"type":"X"}]}}`
 
 func (b browser) wants(path, body string, code int) string {
 	b.t.Helper()
@@ -309,5 +309,46 @@ func TestWhatPlayersSay(t *testing.T) {
 	}
 	if len(kinds) > 0 && most != 21 || slices.Contains(playerSays, 21) {
 		t.Fatal("Net.cpp has other kinds of messages now:", most)
+	}
+}
+
+func TestLists(t *testing.T) {
+	if l := plain; !l.fit() || !l.leads("X", "X") || l.leads("Y", "X") || l.leads("X", "Y") {
+		t.Fatal("plain")
+	}
+	for name, l := range map[string]lists{
+		"a map that is an option":  {Maps: []string{"--save"}},
+		"a map with a second line": {Maps: []string{"Terra\n--save"}},
+		"a map with a path":        {Maps: []string{"../Terra"}},
+		"a type that is not one":   {Sizes: []named{{Type: "X\n--save"}}},
+		"a leader that is not one": {Civs: []civ{{named: few[0], Leaders: []named{{Type: "x y"}}}}},
+		"a long name":              {Speeds: []named{{Type: "X", Name: strings.Repeat("a", 121)}}},
+		"many":                     {Timers: slices.Repeat(few, 41)},
+	} {
+		if l.fit() {
+			t.Error(name)
+		}
+	}
+}
+
+func TestStoreBefore(t *testing.T) { // (a server's file of the time before a game kept its lists)
+	s, _, _ := setUp(t)
+	g := &game{ID: "ABCDEFGHIJ", Settings: settings{Map: "Terra"}, Seats: make([]seat, 2), Lists: plain}
+	if err := s.games.store.game(g); err != nil {
+		t.Fatal(err)
+	}
+	if all, err := s.games.store.read(); err != nil || len(all.Games) != 1 || !all.Games[0].Lists.leads("X", "X") {
+		t.Fatal(all, err)
+	}
+	if _, err := s.games.store.db.Exec("ALTER TABLE games DROP COLUMN lists; PRAGMA user_version = 1"); err != nil {
+		t.Fatal(err)
+	}
+	again, err := openStore(filepath.Join(s.games.data, "server.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.close()
+	if all, err := again.read(); err != nil || len(all.Games) != 1 || all.Games[0].Settings.Map != "Terra" || len(all.Games[0].Lists.Civs) != 0 {
+		t.Fatal(all, err)
 	}
 }

@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 	"unicode"
 )
@@ -45,6 +44,7 @@ type game struct {
 	Salt, Hash []byte   // the password's (none: open to all)
 	Seed       int
 	Made       time.Time
+	Lists      lists // (what it can be made with, as its maker's own game says)
 
 	mu     sync.Mutex
 	room   *room // (none: nobody is in it)
@@ -66,11 +66,11 @@ type status struct {
 }
 
 type games struct {
-	data, civ4 string
-	mods       atomic.Pointer[[]*mod] // (none until the server has the rules)
-	most       int                    // games that may be played at once
-	store      *store
-	limits     func(account string) (made, running int)
+	data   string
+	mods   []*mod
+	most   int // games that may be played at once
+	store  *store
+	limits func(account string) (made, running int)
 
 	starting sync.Mutex // (one at a time: a game started, or ended, or all of them exchanged)
 
@@ -78,8 +78,8 @@ type games struct {
 	all []*game
 }
 
-func openGames(data, civ4 string, most int, store *store, all []*game, limits func(string) (int, int)) *games {
-	a := &games{data: data, civ4: civ4, most: most, store: store, all: all, limits: limits}
+func openGames(data string, mods []*mod, most int, store *store, all []*game, limits func(string) (int, int)) *games {
+	a := &games{data: data, mods: mods, most: most, store: store, all: all, limits: limits}
 	go func() {
 		for range time.Tick(time.Second) {
 			for _, r := range a.rooms() {
@@ -171,46 +171,29 @@ func (a *games) keep(g *game) { // (a.mu held)
 	}
 }
 
-func (a *games) setMods(mods []*mod) { a.mods.Store(&mods) }
-
-func (a *games) allMods() []*mod {
-	if mods := a.mods.Load(); mods != nil {
-		return *mods
-	}
-	return []*mod{}
-}
-
-func (a *games) mod(name string) *mod {
-	for _, m := range a.allMods() {
-		if m.Name == name {
-			return m
-		}
-	}
-	return nil
-}
-
-func (a *games) create(in settings, maker *account) (*game, error) {
+func (a *games) create(in settings, from lists, maker *account) (*game, error) {
 	in.Name = strings.TrimSpace(in.Name)
-	m := a.mod(in.Mod)
 	switch {
 	case in.Name == "" || len([]rune(in.Name)) > 60 || strings.ContainsFunc(in.Name, unicode.IsControl):
 		return nil, errors.New("Give the game a name of up to 60 letters.")
 	case len(in.Password) > 100:
 		return nil, errors.New("A password has up to 100 letters.")
-	case m == nil:
+	case !slices.ContainsFunc(a.mods, func(m *mod) bool { return m.Name == in.Mod }):
 		return nil, errors.New("This server does not have that mod.")
 	case in.Seats < 1 || in.Seats > 18:
 		return nil, errors.New("A game has 1 to 18 players.")
 	case in.Civs < max(2, in.Seats) || in.Civs > 18:
 		return nil, errors.New("A game has at least 2 civilizations, one for each player, and at most 18.")
-	case !slices.Contains(m.Lists.Maps, in.Map) || !has(m.Lists.Sizes, in.Size) || !has(m.Lists.Speeds, in.Speed) || !has(m.Lists.Difficulties, in.Difficulty):
+	case !from.fit():
+		return nil, errors.New("This game's maps and leaders cannot be used here.")
+	case !slices.Contains(from.Maps, in.Map) || !has(from.Sizes, in.Size) || !has(from.Speeds, in.Speed) || !has(from.Difficulties, in.Difficulty):
 		return nil, errors.New("Choose the map and the rest from the lists.")
-	case in.Timer < -1 || in.Timer >= len(m.Lists.Timers) || in.Wait < 0 || in.Wait > 24*60:
+	case in.Timer < -1 || in.Timer >= len(from.Timers) || in.Wait < 0 || in.Wait > 24*60:
 		return nil, errors.New("Choose the times from the lists.")
 	}
 	var seed [2]byte
 	rand.Read(seed[:])
-	g := &game{ID: random()[:10], Maker: maker.ID, Seats: make([]seat, in.Seats), Seed: 1 + int(seed[0])<<8 | int(seed[1]), Made: time.Now()}
+	g := &game{ID: random()[:10], Maker: maker.ID, Seats: make([]seat, in.Seats), Seed: 1 + int(seed[0])<<8 | int(seed[1]), Made: time.Now(), Lists: from}
 	password := in.Password
 	in.Password = ""
 	g.Settings = in
@@ -278,7 +261,7 @@ func (a *games) sit(g *game, player string, number int, name, civ, leader string
 			return errors.New("The game has started: leave your seat first.")
 		}
 		civ, leader = g.Seats[number].Civ, g.Seats[number].Leader
-	} else if (civ != "" || leader != "") && !a.mod(g.Settings.Mod).leads(leader, civ) {
+	} else if (civ != "" || leader != "") && !g.Lists.leads(leader, civ) {
 		return errors.New("Choose a leader from the list.")
 	}
 	if mine >= 0 {
@@ -452,10 +435,19 @@ func (a *games) list(u *account, asked string) []map[string]any {
 		}
 		g.mu.Lock()
 		out = append(out, map[string]any{"id": g.ID, "settings": g.Settings, "started": g.Started, "seats": seats, "runs": g.runs(u),
-			"made": u != nil && u.ID == g.Maker, "locked": g.Hash != nil && !in, "running": g.room != nil && g.room.count() > 0, "status": g.status})
+			"made": u != nil && u.ID == g.Maker, "locked": g.Hash != nil && !in, "lists": g.shown(), "running": g.room != nil && g.room.count() > 0, "status": g.status})
 		g.mu.Unlock()
 	}
 	return out
+}
+
+// (the leaders only until the game starts: they are the most of it)
+func (g *game) shown() lists {
+	l := lists{Sizes: g.Lists.Sizes, Speeds: g.Lists.Speeds, Difficulties: g.Lists.Difficulties}
+	if !g.Started {
+		l.Civs = g.Lists.Civs
+	}
+	return l
 }
 
 func sizeOf(folder string, most int) (size int64, files int) {

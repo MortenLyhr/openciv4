@@ -72,7 +72,7 @@ type pair struct {
 }
 
 func newRoom(g *game) *room {
-	return &room{game: g, here: map[int]*guest{}, host: -1, tried: map[int]bool{}, checks: map[string]map[int]string{}}
+	return &room{game: g, here: map[int]*guest{}, host: -1, since: time.Now(), tried: map[int]bool{}, checks: map[string]map[int]string{}}
 }
 
 func (g *guest) order(line string) { g.out.put(kindOrder, 0, []byte(line)) }
@@ -140,7 +140,7 @@ func (r *room) look(now time.Time) {
 		}
 		r.tried[r.host] = true // (it does not get the game up)
 		r.host = -1
-	} else if r.host >= 0 && now.Sub(r.since) < hostAway {
+	} else if (r.host >= 0 || r.hosting == 0 && r.goesOn()) && now.Sub(r.since) < hostAway {
 		return
 	}
 	// The host is gone. Who plays on has the game as it is: one of them. Who has only opened the page begins from the save.
@@ -171,6 +171,16 @@ func (r *room) look(now time.Time) {
 			r.choose(waiting[0], now)
 		}
 	}
+}
+
+// (somebody comes who is in the middle of the game: this server was started again, and their host is about to come too)
+func (r *room) goesOn() bool {
+	for _, g := range r.here {
+		if g.stands != "playing" && g.stands != "" {
+			return false
+		}
+	}
+	return true
 }
 
 // Those who play say who goes on as host. Over once all have said it or the time is up: who has the most votes, then the best line.
@@ -315,7 +325,14 @@ func (r *room) told(g *guest, line string, hosts bool) bool {
 			r.role(g)
 		}
 		if how == "hosting" {
-			if n, _ := strconv.ParseUint(count, 10, 32); g.seat == r.host && uint32(n) == r.hosting {
+			n, _ := strconv.ParseUint(count, 10, 32)
+			if r.hosting == 0 && r.host < 0 && n > 0 { // (the server was started again, the game went on)
+				r.host, r.hosting = g.seat, uint32(n)
+				for _, o := range r.here {
+					r.role(o)
+				}
+			}
+			if g.seat == r.host && uint32(n) == r.hosting {
 				r.up = true
 				clear(r.tried)
 				r.open()

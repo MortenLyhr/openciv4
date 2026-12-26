@@ -10,13 +10,12 @@ services:
     volumes: ["data:/data"]
     restart: unless-stopped
     init: true
-    stop_grace_period: 1m # (the games are saved first)
     read_only: true
     tmpfs: ["/tmp"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    mem_limit: ${MEMORY:-3g} # (all games together: one takes up to about 1.3g, most take 0.4g)
-    pids_limit: 2048
+    mem_limit: ${MEMORY:-512m}
+    pids_limit: 256
     logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
   cloudflare:
     image: cloudflare/cloudflared:latest

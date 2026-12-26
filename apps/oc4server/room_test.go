@@ -366,3 +366,25 @@ func TestTurnsKept(t *testing.T) {
 		t.Fatal(all, now())
 	}
 }
+
+func TestServerAgain(t *testing.T) { // (started again while a game is played: who hosted hosts on)
+	x := sitDown(t, 3)
+	b := x.comes(1, "playing")
+	if x.host != -1 {
+		t.Fatal("another hosts")
+	}
+	x.comes(0, "hosting 7")
+	if x.host != 0 || !x.up || x.hosting != 7 {
+		t.Fatal(x.host, x.up, x.hosting)
+	}
+	x.says(b, "stand hosting 9")
+	if x.host != 0 || x.hosting != 7 {
+		t.Fatal("taken from who hosts")
+	}
+	y := sitDown(t, 3) // (the host does not come back)
+	y.comes(2, "playing")
+	y.later(hostAway + time.Second)
+	if y.host != 2 {
+		t.Fatal(y.host)
+	}
+}

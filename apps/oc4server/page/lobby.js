@@ -1,7 +1,7 @@
 const $ = id => document.getElementById(id);
 const said = $('said'), list = $('games'), make = $('make'), form = make.querySelector('form'), sitting = $('sit'), sit = sitting.querySelector('form');
 const only = new URLSearchParams(location.search).get('game');
-let mods = [], about, shown = '', me = null;
+let mods = [], about, shown = '', me = null, lists = null;
 
 async function ask(path, body) {
 	const answer = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -22,7 +22,7 @@ const element = (tag, text, name = '') => Object.assign(document.createElement(t
 const button = (text, work, name = '') => { const b = element('button', text, name); b.type = 'button'; b.onclick = trying(work); return b; };
 const modOf = game => mods.find(m => m.name === game.settings.Mod);
 const nameOf = (items, type) => items?.find(i => i.type === type)?.name ?? '';
-const leaderOf = (mod, seat) => { const civ = mod?.lists.civs.find(c => c.type === seat.civ); return civ ? `${nameOf(civ.leaders, seat.leader)}, ${civ.name}` : 'Leader by chance'; };
+const leaderOf = (game, seat) => { const civ = game.lists.civs?.find(c => c.type === seat.civ); return civ ? `${nameOf(civ.leaders, seat.leader)}, ${civ.name}` : 'Leader by chance'; };
 
 async function play(game) {
 	said.textContent = 'The game is getting ready…';
@@ -35,7 +35,7 @@ async function play(game) {
 }
 
 function take(game, number, before) {
-	const f = sit.elements, civs = modOf(game)?.lists.civs ?? [];
+	const f = sit.elements, civs = game.lists.civs ?? [];
 	sit.querySelector('h2').textContent = game.settings.Name;
 	sit.querySelector('p').textContent = '';
 	f.Name.value = before?.name || me.name;
@@ -65,7 +65,7 @@ function take(game, number, before) {
 
 function card(game) {
 	const host = game.runs;
-	const box = element('section', '', 'game'), mod = modOf(game), s = game.settings, l = mod?.lists, live = game.status?.seats ?? [];
+	const box = element('section', '', 'game'), mod = modOf(game), s = game.settings, l = game.lists, live = game.status?.seats ?? [];
 	const mine = game.seats.findIndex(p => p.mine), free = game.seats.filter(p => !p.taken).length;
 	box.append(element('h2', (game.locked ? '🔒 ' : '') + s.Name));
 	const facts = [mod?.label ?? s.Mod, s.Map.replaceAll('_', ' '), nameOf(l?.sizes, s.Size), nameOf(l?.speeds, s.Speed), nameOf(l?.difficulties, s.Difficulty), `${s.Civs} civilizations`,
@@ -75,7 +75,7 @@ function card(game) {
 		const row = element('div', '', 'seat' + (seat.mine ? ' mine' : '')), nav = document.createElement('nav'), now = live[i];
 		const here = game.running && now?.state === 'here';
 		row.append(element(seat.taken ? 'b' : 'span', seat.taken ? (seat.name || 'A player') + (seat.mine ? ' (you)' : '') : 'Free seat'),
-			element('span', now ? `${now.leader}, ${now.civ}` : leaderOf(mod, seat)),
+			element('span', now ? `${now.leader}, ${now.civ}` : leaderOf(game, seat)),
 			element('span', here ? 'here' : !seat.taken ? (game.started ? 'computer plays' : '') : game.started ? (game.running && now?.state === 'ai' ? 'computer plays' : 'away') : 'ready'), nav);
 		if (me && !seat.taken && (mine < 0 || !game.started))
 			nav.append(button(mine < 0 ? 'Take' : 'Move here', () => take(game, i, mine < 0 ? null : game.seats[mine]), 'small'));
@@ -115,15 +115,48 @@ async function show() {
 		list.textContent = only ? 'This game is not here any more.' : 'No games yet.';
 	if (me?.creates === 'yes' && mods.length && make.hidden) {
 		form.elements.Mod.append(...mods.map(m => new Option(m.label, m.name)));
-		fill();
 		make.hidden = false;
-		make.open = !games.length;
+
 	}
 }
 
-// (each mod has its own lists)
-function fill() {
-	const f = form.elements, l = mods.find(m => m.name === f.Mod.value).lists;
+// What a game can be made with, a mod's or the plain game's own: said by the player's copy of it, in the page a game is played in.
+const words = 'server-lists ';
+let asked = null; // (the frame it runs in)
+async function listsOf(mod) {
+	const kept = sessionStorage.getItem(words + mod.name);
+	if (kept)
+		return JSON.parse(kept);
+	asked?.remove();
+	const args = ['--civ4', '/civ4', '--python-home', '/python', '--server-lists', ...(mod.name ? ['--mod', '/mods/' + mod.name] : [])];
+	const frame = asked = Object.assign(document.createElement('iframe'), { title: 'Your game', src: `${mod.page}openciv4.html?` + new URLSearchParams(args.map(a => ['arg', a])) });
+	$('reading').after(frame);
+	const text = await new Promise(done => {
+		const hear = e => {
+			if (e.source === frame.contentWindow && e.origin === location.origin && typeof e.data === 'string' && e.data.startsWith(words)) {
+				removeEventListener('message', hear);
+				done(e.data.slice(words.length));
+			}
+		};
+		addEventListener('message', hear);
+	});
+	frame.remove();
+	const now = JSON.parse(text);
+	now.maps = now.maps.filter(m => m !== 'aDebugMap');
+	sessionStorage.setItem(words + mod.name, JSON.stringify(now));
+	return now;
+}
+
+async function fill() {
+	const f = form.elements, mod = mods.find(m => m.name === f.Mod.value), send = form.querySelector('button');
+	send.disabled = !(lists = null);
+	$('reading').hidden = false;
+	const l = await listsOf(mod);
+	if (f.Mod.value !== mod.name)
+		return; // (another was chosen meanwhile)
+	lists = l;
+	$('reading').hidden = true;
+	send.disabled = false;
 	const put = (field, items, first) => {
 		const before = field.value;
 		field.replaceChildren(...items.map(([value, name]) => new Option(name, value)));
@@ -137,9 +170,10 @@ function fill() {
 	put(f.Timer, [['-1', 'no limit'], ...l.timers.map((t, i) => [String(i), t.name])], '-1');
 }
 form.elements.Mod.onchange = fill;
+make.ontoggle = () => { if (make.open && !lists) fill(); };
 
 form.onsubmit = trying(async () => {
-	const f = form.elements, in_ = { Hidden: f.Hidden.checked };
+	const f = form.elements, in_ = { Hidden: f.Hidden.checked, Lists: lists };
 	for (const name of ['Name', 'Password', 'Mod', 'Map', 'Size', 'Speed', 'Difficulty'])
 		in_[name] = f[name].value;
 	for (const name of ['Seats', 'Civs', 'Timer', 'Wait'])
@@ -172,8 +206,7 @@ function people(about) {
 	});
 	$('who').replaceChildren(...me ? [element('span', me.name ? `Signed in as ${me.name}` : 'Signed in'), ...services.filter(s => !me[s]).map(s => door(s, `Add ${names[s]}`, 'small', true)),
 		...(me.admin ? [link(me.asking ? `Administration (${me.asking} asking)` : 'Administration', 'admin.html', 'small')] : []), button('Sign out', async () => { await ask('api/signout', {}); location.reload(); }, 'small')] : []);
-	$('setup').hidden = !about.setup || !!me?.admin && about.rules;
-	$('rules').hidden = about.rules;
+	$('setup').hidden = !about.setup || !!me?.admin;
 	$('run').hidden = $('discord').hidden = !!me?.admin;
 	$('first').replaceChildren(...me?.admin ? [] : doors());
 	$('back').textContent = about.back ?? '';
@@ -198,21 +231,6 @@ async function again() {
 $('called').querySelector('form').onsubmit = trying(async () => {
 	await ask('api/name', { Name: $('called').querySelector('input').value });
 	await again();
-});
-
-// (the game's rules, sent by setup.js: the lobby has its lists then)
-$('rules').querySelector('input').onchange = trying(async () => {
-	const input = $('rules').querySelector('input');
-	try {
-		await sendRules([...input.files], $('sending'));
-	} finally {
-		$('sending').textContent = input.value = '';
-	}
-	[mods, about] = await Promise.all([ask('api/mods'), ask('api/me')]);
-	shown = '';
-	people(about);
-	await show();
-	said.textContent = 'The server has the rules.';
 });
 
 $('discord').querySelector('form').onsubmit = trying(async () => {

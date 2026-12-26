@@ -112,6 +112,9 @@ func (b browser) says(path, want string) {
 	}
 }
 
+var few = []named{{Type: "X", Name: "X"}}
+var plain = lists{Maps: []string{"Terra"}, Sizes: few, Speeds: few, Difficulties: few, Civs: []civ{{named: few[0], Leaders: few}}}
+
 func setUp(t *testing.T) (*server, *standIn, func() browser) {
 	data := t.TempDir()
 	kept, all, err := openData(data)
@@ -122,14 +125,11 @@ func setUp(t *testing.T) (*server, *standIn, func() browser) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	named := []named{{Type: "X", Name: "X"}}
-	plain := &mod{Lists: lists{Maps: []string{"Terra"}, Sizes: named, Speeds: named, Difficulties: named}}
 	o := newStandIn()
 	players.options = options{Creates: "all", Made: 2, Running: 1}
-	s := newServer(openGames(data, "", 2, kept, all.Games, players.limits), &rules{has: true}, players, t.TempDir(), "")
+	s := newServer(openGames(data, []*mod{{}}, 2, kept, all.Games, players.limits), players, t.TempDir(), "")
 	s.steamAt, s.discordAt = o.URL+"/openid/login", o.URL
 	s.tries = newLimiter(1000, time.Second)
-	s.games.setMods([]*mod{plain})
 	here := httptest.NewServer(s.handler())
 	s.address = here.URL
 	t.Cleanup(func() { here.Close(); o.Close(); kept.close() })
@@ -294,7 +294,7 @@ func TestGames(t *testing.T) {
 	anna.signsIn("steam", "/")
 	o.steam = "76561190000000003"
 	bo.signsIn("steam", "/")
-	made := `{"Name":"%s","Password":"tundra","Map":"Terra","Size":"X","Speed":"X","Difficulty":"X","Seats":2,"Civs":3,"Timer":-1,"Hidden":%v}`
+	made := `{"Name":"%s","Password":"tundra","Map":"Terra","Size":"X","Speed":"X","Difficulty":"X","Seats":2,"Civs":3,"Timer":-1,"Lists":{"maps":["Terra"],"sizes":[{"type":"X"}],"speeds":[{"type":"X"}],"difficulties":[{"type":"X"}]},"Hidden":%v}`
 	if code, _ := nobody.post("/api/games", fmt.Sprintf(made, "a", false)); code != 401 {
 		t.Fatal("made without signing in")
 	}
