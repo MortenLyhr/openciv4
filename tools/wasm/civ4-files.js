@@ -104,7 +104,11 @@ function askForCiv4(message) {
 		input.onclick = () => Module.setStatus('Reading the folder…');
 		input.oncancel = () => Module.setStatus('');
 		input.onchange = () => {
-			const files = [...input.files].map(f => [f.webkitRelativePath.replace(/^[^/]*\//, ''), f]).filter(([path]) => civ4Wanted(path));
+			// (the game's folder, or one above it)
+			const all = [...input.files], game = all.map(f => /^(.*?\/)Warlords\/Assets\//i.exec(f.webkitRelativePath)?.[1]).find(Boolean) ?? '';
+			const files = all.filter(f => f.webkitRelativePath.startsWith(game)).map(f => [f.webkitRelativePath.slice(game.length), f]).filter(([path]) => civ4Wanted(path));
+			files.chosen = `"${all[0]?.webkitRelativePath.split('/')[0] ?? ''}" with ${all.length} files`;
+			Module.setStatus('');
 			panel.remove();
 			resolve(files);
 		};
@@ -149,7 +153,7 @@ Module['preRun'] = [].concat(Module['preRun'] || [], async () => {
 				worker.postMessage({ shared: civ4Files.shared, files, total });
 				return;
 			}
-			message = 'That folder is not it: it has no Assets, Warlords/Assets and Beyond the Sword/Assets. ' + intro;
+			message = `You chose ${files.chosen}. That is not it: Assets, Warlords/Assets and Beyond the Sword/Assets are not all in it. ${intro}`;
 		}
 	};
 	worker.onmessage = ({ data }) => {

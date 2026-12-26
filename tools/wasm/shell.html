@@ -36,6 +36,10 @@ if (!crossOriginIsolated) {
 	else
 		worker.register('isolation.js').then(() => worker.ready).then(() => location.reload(), e => { start.textContent = e.message; });
 }
+if (!WebAssembly.Suspending) { // (JSPI, which the program is built with)
+	stop();
+	start.textContent = 'This browser is too old for the game, or cannot run it. The newest Edge or Chrome can.';
+}
 // A page in the background has its timers slowed down, after five minutes to one a minute, and a player whose page is behind another
 // may host the others. A worker's timers keep their time: those of a hidden page run there.
 {
