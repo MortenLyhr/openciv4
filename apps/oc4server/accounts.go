@@ -22,6 +22,7 @@ type account struct {
 	Steam, Discord string // their number there
 	DiscordName    string
 	Admin, Blocked bool
+	Runs           bool   `json:"-"` // (an administrator, on a page that cannot do what one does)
 	Creates        string // may make games: "" (nothing said), "asked", "yes", "no"
 	MostMade       int    // games they may have, and may have running at once (0: as everybody)
 	MostRunning    int
@@ -129,7 +130,7 @@ func (a *accounts) of(r *http.Request) *account {
 			copied := *u
 			copied.Sessions = nil
 			if page && u.Admin { // (makes games, but does not run the server from there)
-				copied.Admin, copied.Creates = false, "yes"
+				copied.Admin, copied.Runs, copied.Creates = false, true, "yes"
 			}
 			return &copied
 		}
@@ -225,6 +226,19 @@ func (a *accounts) signOut(r *http.Request) {
 			}
 		}
 	}
+}
+
+func (a *accounts) forget(id string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.isAdmin(id) {
+		return errors.New("You run this server. Another administrator has to take that from you first.")
+	}
+	if err := a.store.forget(id); err != nil {
+		return err
+	}
+	a.all = slices.DeleteFunc(a.all, func(u *account) bool { return u.ID == id })
+	return nil
 }
 
 func (a *accounts) called(id, name string) {

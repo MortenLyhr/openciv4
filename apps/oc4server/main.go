@@ -9,20 +9,16 @@ import (
 	"context"
 	"crypto/sha256"
 	"embed"
-	"encoding/base64"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io/fs"
 	"log"
-	"mime"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
-	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -41,24 +37,23 @@ type request struct {
 type server struct {
 	games              *games
 	accounts           *accounts
-	web, address       string
+	address            string
 	steamAt, discordAt string
 	cloudflare         bool
 	backups            *backups
 	pages              []string
 	codes              codes
 
-	often, tries, passwords, plays *limiter
-	asking                         counter
+	often, tries, passwords, plays, saves *limiter
+	asking                                counter
 }
 
 func main() {
 	listen := flag.String("listen", "127.0.0.1:8710", "where the server listens")
 	data := flag.String("data", "", "the folder it keeps its games in")
-	web := flag.String("web", "", "the folder of the browser version (openciv4.html)")
 	most := flag.Int("most", 50, "games that may be played at once")
 	stun := flag.String("stun", "stun:stun.cloudflare.com:3478", "a STUN server, which tells players' browsers how they can reach each other directly (empty: only in one network)")
-	pages := flag.String("pages", "", "other sites whose page of the browser version players may come from, https://... (several: with a space between)")
+	pages := flag.String("pages", "https://openciv4.org", "the page with the game that players come from, https://... (several: with a space between; links to games lead to the first)")
 	address := flag.String("address", "", "the server's address as players have it, https://... (empty: this computer only)")
 	newAdmin := flag.Bool("new-admin", false, "only print a new setup link: who signs in with it is an administrator (the server may be running)")
 	cloudflare := flag.Bool("behind-cloudflare", false, "players come through Cloudflare alone (its tunnel): it is believed when it says where one comes from")
@@ -90,10 +85,8 @@ func main() {
 		fmt.Printf("Sign in here to be an administrator (it works once):\n%s/#setup=%s\n", at, key)
 		return
 	}
-	for _, needed := range []string{*data, *web} {
-		if needed == "" {
-			log.Fatal("needed: --data, --web")
-		}
+	if *data == "" {
+		log.Fatal("needed: --data")
 	}
 	if err := os.MkdirAll(*data, 0o700); err != nil {
 		log.Fatal(err)
@@ -107,14 +100,10 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	mods, err := readMods(*web)
-	if err != nil {
-		log.Fatal("packs.json: ", err)
-	}
-	games := openGames(*data, mods, *most, kept, all.Games, players.limits)
+	games := openGames(*data, *most, kept, all.Games, players.limits)
 	games.diskMost = int64(*disk) << 30
 	games.stun = strings.ReplaceAll(*stun, " ", "")
-	s := newServer(games, players, *web, at)
+	s := newServer(games, players, at)
 	if from, fits := pagesOf(*pages); fits {
 		s.pages = from
 	} else {
@@ -138,7 +127,7 @@ func main() {
 		<-stop.Done()
 		h.Close()
 	}()
-	fmt.Printf("The lobby: %s/\n", at)
+	fmt.Printf("This server: %s/\n", at)
 	if key := players.currentKey(); key != "" {
 		fmt.Printf("Finish the setup here (whoever signs in with this link runs the server; it works once):\n%s/#setup=%s\n", at, key)
 	}
@@ -149,12 +138,12 @@ func main() {
 	games.close()
 }
 
-func newServer(games *games, players *accounts, web, address string) *server {
+func newServer(games *games, players *accounts, address string) *server {
 	if strings.HasPrefix(address, "https://") {
 		players.cookies = "__Host-" // (so that no other name under the same domain can set one)
 	}
-	return &server{games: games, accounts: players, web: web, address: address, backups: &backups{data: games.data, accounts: players, games: games},
-		often: newLimiter(300, 200*time.Millisecond), tries: newLimiter(20, 15*time.Second), passwords: newLimiter(10, 6*time.Second), plays: newLimiter(20, 3*time.Second)}
+	return &server{games: games, accounts: players, address: address, backups: &backups{data: games.data, accounts: players, games: games},
+		often: newLimiter(300, 200*time.Millisecond), tries: newLimiter(20, 15*time.Second), passwords: newLimiter(10, 6*time.Second), plays: newLimiter(20, 3*time.Second), saves: newLimiter(30, 5*time.Second)}
 }
 
 // (what is sent here may take a while: a copy of a server)
@@ -168,18 +157,28 @@ type handler = func(w http.ResponseWriter, r *http.Request, u *account)
 
 func (s *server) handler() http.Handler {
 	mux := http.NewServeMux()
-	lobby, _ := fs.Sub(page, "page")
-	for _, name := range []string{"/lobby.js", "/lobby.css", "/steam.png", "/admin.js"} {
-		mux.Handle("GET "+name, http.FileServerFS(lobby))
+	own, _ := fs.Sub(page, "page")
+	for _, name := range []string{"/server.js", "/lobby.css", "/steam.png"} {
+		mux.Handle("GET "+name, http.FileServerFS(own))
 	}
-	for way, name := range map[string]string{"/{$}": "index.html", "/multiplayer.html": "index.html", "/admin.html": "admin.html"} { // (multiplayer.html: its name beside the game, page.mjs)
-		text := versioned(lobby, name)
-		mux.HandleFunc("GET "+way, func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			w.Write(text)
+	text := versioned(own, "index.html")
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		if id := r.URL.Query().Get("game"); gameID.MatchString(id) && len(s.pages) > 0 { // (a link to a game: it is played on the page)
+			http.Redirect(w, r, s.pages[0]+"/?"+url.Values{"server": {s.address}, "game": {id}}.Encode(), http.StatusSeeOther)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write(text)
+	})
+	for _, name := range []string{"/multiplayer.html", "/openciv4.html", "/mod/openciv4.html"} { // (where the game was, until a page of its own had it)
+		mux.HandleFunc("GET "+name, func(w http.ResponseWriter, r *http.Request) {
+			if len(s.pages) == 0 {
+				http.NotFound(w, r)
+				return
+			}
+			http.Redirect(w, r, s.pages[0]+"/", http.StatusSeeOther)
 		})
 	}
-	mux.Handle("GET /", exactly(s.web, smaller(s.web, http.FileServer(noLists{http.Dir(s.web)}))))
 	mux.HandleFunc("GET /signin/{service}", s.limited(s.tries, s.signIn))
 	mux.HandleFunc("GET /signin/{service}/back", s.limited(s.tries, s.signedIn))
 	mux.HandleFunc("POST /api/signout", func(w http.ResponseWriter, r *http.Request) {
@@ -189,8 +188,11 @@ func (s *server) handler() http.Handler {
 	})
 	mux.HandleFunc("GET /api/me", func(w http.ResponseWriter, r *http.Request) {
 		out := map[string]any{"speaks": speaks, "ready": s.accounts.ready(), "setup": s.mayset(r), "discord": s.accounts.discordID() != ""}
+		if len(s.pages) > 0 {
+			out["page"] = s.pages[0]
+		}
 		if u := s.accounts.of(r); u != nil {
-			me := map[string]any{"name": u.Name, "admin": u.Admin, "steam": u.Steam != "", "discord": u.Discord != "", "creates": s.accounts.creates(u)}
+			me := map[string]any{"name": u.Name, "admin": u.Admin, "steam": u.Steam != "", "discord": u.Discord != "", "creates": s.accounts.creates(u), "runs": u.Runs}
 			if u.Admin {
 				me["asking"] = s.accounts.asking()
 			}
@@ -205,13 +207,25 @@ func (s *server) handler() http.Handler {
 		var in struct{ Code, Verifier string }
 		if !read(w, r, &in) {
 			return
-		} else if key := s.codes.take(in.Code, in.Verifier, s.address); key == "" {
-			fail(w, http.StatusForbidden, "Signing in took too long or began in another tab. Try again.")
-		} else {
-			answer(w, key)
 		}
+		h, is := s.codes.take(in.Code, in.Verifier, s.address)
+		if h.add != nil && is { // (one more way into the account whose key the page has: only it can say which one)
+			if me := s.accounts.of(r); me == nil {
+				is = false
+			} else if key, err := h.add(me.ID); err != nil {
+				fail(w, http.StatusConflict, "That account already belongs to another player here.")
+				return
+			} else {
+				s.accounts.signOut(r) // (the key before)
+				h.key = key
+			}
+		}
+		if !is {
+			fail(w, http.StatusForbidden, "Signing in took too long or began in another tab. Try again.")
+			return
+		}
+		answer(w, h.key)
 	}))
-	mux.HandleFunc("GET /servers.json", func(w http.ResponseWriter, r *http.Request) { answer(w, []string{""}) }) // (this page is one server's own)
 	mux.HandleFunc("POST /api/setup", s.limited(s.tries, func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Key string }
 		if !read(w, r, &in) {
@@ -290,9 +304,25 @@ func (s *server) handler() http.Handler {
 			answer(w, true)
 		}
 	}))
-	mux.HandleFunc("GET /api/games", func(w http.ResponseWriter, r *http.Request) {
-		answer(w, map[string]any{"games": s.games.list(s.accounts.of(r), r.URL.Query().Get("game"))})
-	})
+	mux.HandleFunc("GET /api/games", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
+		answer(w, map[string]any{"games": s.games.list(u, r.URL.Query().Get("game"))})
+	}))
+	mux.HandleFunc("GET /api/games/{id}/referee", s.limited(s.tries, func(w http.ResponseWriter, r *http.Request) { // (for its program, which has only the key)
+		if g := s.games.get(r.PathValue("id")); g == nil || !s.games.referees(g, keyOf(r)) {
+			fail(w, http.StatusForbidden, "This is not the key of the game's referee, or the game has not started.")
+		} else {
+			answer(w, map[string]any{"name": g.Settings.Name, "mod": g.Settings.Mod, "label": g.Settings.ModLabel, "core": g.Settings.ModCore})
+		}
+	}))
+	s.saveWays(mux)
+	mux.HandleFunc("POST /api/forget", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
+		if err := s.forget(u.ID); err != nil {
+			fail(w, http.StatusConflict, err.Error())
+			return
+		}
+		s.cookie(w, "oc4-session", "", -1)
+		answer(w, true)
+	}))
 	mux.HandleFunc("GET /api/games/{id}/leaders", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
 		if g := s.games.get(r.PathValue("id")); g == nil {
 			fail(w, http.StatusNotFound, "This game is not here any more.")
@@ -300,7 +330,6 @@ func (s *server) handler() http.Handler {
 			answer(w, g.Lists.Civs)
 		}
 	}))
-	mux.HandleFunc("GET /api/mods", func(w http.ResponseWriter, r *http.Request) { answer(w, s.games.mods) })
 	mux.HandleFunc("POST /api/games", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
 		var in struct {
 			settings
@@ -396,11 +425,11 @@ func (s *server) handler() http.Handler {
 	}))
 	mux.HandleFunc("GET /play/{id}", s.signed(s.play))
 	mux.HandleFunc("GET /play/{id}/referee", s.limited(s.tries, s.referee))
-	own := http.NewCrossOriginProtection()
+	across := http.NewCrossOriginProtection()
 	for _, p := range s.pages {
-		own.AddTrustedOrigin(p)
+		across.AddTrustedOrigin(p)
 	}
-	return headers(contentPolicy(s.web), s.fromPages(s.fewAtOnce(own.Handler(s.limitedWays(mux)))))
+	return headers(s.fromPages(s.fewAtOnce(across.Handler(s.limitedWays(mux)))))
 }
 
 func (s *server) limitedWays(next http.Handler) http.Handler {
@@ -466,80 +495,18 @@ func (s *server) overview(me *account) map[string]any {
 	return map[string]any{"accounts": all, "games": total, "running": running, "most": s.games.most, "disk": disk, "options": s.accounts.options, "backups": s.backups.list()}
 }
 
-var inline = regexp.MustCompile(`(?s)<script>(.*?)</script>`)
+// Only this server's own scripts run in its page, they speak to it alone, and no other page puts this one in a frame.
+const policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
-// Only this server's own scripts run in its pages, and they speak to it alone. (The script inside the game's page is known by its hash.)
-func contentPolicy(web string) string {
-	known := map[string]bool{}
-	scripts := "script-src 'self' blob: 'wasm-unsafe-eval'" // (blob: the game's sound makes its own)
-	for _, name := range []string{"openciv4.html", "mod/openciv4.html"} {
-		b, _ := os.ReadFile(filepath.Join(web, filepath.FromSlash(name)))
-		for _, script := range inline.FindAllSubmatch(b, -1) {
-			sum := sha256.Sum256(script[1])
-			if hash := base64.StdEncoding.EncodeToString(sum[:]); !known[hash] {
-				known[hash] = true
-				scripts += " 'sha256-" + hash + "'"
-			}
-		}
-	}
-	return "default-src 'self'; " + scripts + "; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' data: blob:; " +
-		"worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
-}
-
-// What the program needs to run threads (SharedArrayBuffer), and that no other page puts this one in a frame.
-func headers(policy string, next http.Handler) http.Handler {
+func headers(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
-		h.Set("Cross-Origin-Embedder-Policy", "require-corp")
 		h.Set("Content-Security-Policy", policy)
 		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("X-Frame-Options", "SAMEORIGIN")
+		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Cache-Control", "private, no-cache") // (private: Cloudflare would keep scripts, and tell browsers to for four hours)
-		next.ServeHTTP(w, r)
-	})
-}
-
-// Files that are there packed as well (openciv4.wasm.br, tools/server/pack.mjs) go out like that: a quarter of the bytes.
-func smaller(folder string, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		name := path.Clean("/" + r.URL.Path)
-		at := filepath.Join(folder, filepath.FromSlash(name)+".br")
-		if about, err := os.Stat(at); err != nil || !about.Mode().IsRegular() {
-			next.ServeHTTP(w, r)
-			return
-		}
-		w.Header().Set("Vary", "Accept-Encoding")
-		takes := slices.ContainsFunc(strings.Split(r.Header.Get("Accept-Encoding"), ","), func(way string) bool { return strings.TrimSpace(way) == "br" })
-		f, err := os.Open(at)
-		if !takes || err != nil {
-			next.ServeHTTP(w, r)
-			return
-		}
-		defer f.Close()
-		about, err := f.Stat()
-		if err != nil {
-			next.ServeHTTP(w, r)
-			return
-		}
-		what := mime.TypeByExtension(path.Ext(name))
-		if what == "" {
-			what = "application/octet-stream"
-		}
-		w.Header().Set("Content-Type", what)
-		w.Header().Set("Content-Encoding", "br")
-		http.ServeContent(w, r, "", about.ModTime(), f)
-	})
-}
-
-// A browser that has a file asks for it again only if it is another one. Its time alone does not say so: a version gone back to is older.
-func exactly(folder string, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if about, err := os.Stat(filepath.Join(folder, filepath.FromSlash(path.Clean("/"+r.URL.Path)))); err == nil {
-			w.Header().Set("ETag", fmt.Sprintf(`W/"%x-%x"`, about.ModTime().UnixNano(), about.Size()))
-		}
-		r.Header.Del("If-Modified-Since")
 		next.ServeHTTP(w, r)
 	})
 }
@@ -555,20 +522,6 @@ func versioned(folder fs.FS, name string) []byte {
 		}
 		return fmt.Appendf(nil, "%s\"%s?v=%x\"", at[0], at[1], sha256.Sum256(file))
 	})
-}
-
-type noLists struct{ http.FileSystem }
-
-func (n noLists) Open(name string) (http.File, error) {
-	f, err := n.FileSystem.Open(name)
-	if err != nil {
-		return nil, err
-	}
-	if about, err := f.Stat(); err != nil || about.IsDir() {
-		f.Close()
-		return nil, os.ErrNotExist
-	}
-	return f, nil
 }
 
 // (Lax: a player comes back from Steam or Discord with it, but no other page can do anything with it)
@@ -602,4 +555,35 @@ func fail(w http.ResponseWriter, code int, why string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	json.NewEncoder(w).Encode(map[string]string{"error": why})
+}
+
+// Somebody wants to be forgotten: their account, their saved games, their name in games. A game they made goes on for the others in it.
+func (s *server) forget(id string) error {
+	if err := s.accounts.forget(id); err != nil {
+		return err
+	}
+	s.games.cut(id)
+	s.games.mu.Lock()
+	all := slices.Clone(s.games.all)
+	s.games.mu.Unlock()
+	for _, g := range all {
+		if number, _ := s.games.place(g, id); number >= 0 {
+			s.games.stand(g, number)
+		}
+		s.games.mu.Lock()
+		theirs := g.Maker == id
+		empty := !slices.ContainsFunc(g.Seats, func(p seat) bool { return p.Owner != "" })
+		g.In = slices.DeleteFunc(g.In, func(who string) bool { return who == id })
+		if theirs {
+			g.Maker = ""
+		}
+		s.games.keep(g)
+		s.games.mu.Unlock()
+		if theirs && empty {
+			s.games.remove(g)
+		}
+	}
+	s.games.saving.Lock()
+	defer s.games.saving.Unlock()
+	return os.RemoveAll(s.games.savesOf(id))
 }

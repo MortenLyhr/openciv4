@@ -18,6 +18,7 @@ import (
 
 // A copy of the server in one file: a zip with server.db (players, games, settings; nobody's sign-in) and each game's save. The
 // game's rules are not in it: they are sent at the setup, as the first time. One is made every day, and the last seven are kept.
+// (What players keep here of games they play alone is not in it: each has those in their own browser, too.)
 type backups struct {
 	data     string
 	accounts *accounts
@@ -282,7 +283,7 @@ func fits(all contents) error {
 	for _, g := range all.Games {
 		s := g.Settings
 		if !gameID.MatchString(g.ID) || len(g.Seats) < 1 || len(g.Seats) > 18 || s.Civs < 2 || s.Civs > 18 || len([]rune(s.Name)) > 60 ||
-			strings.ContainsAny(s.Map, `/\`) || strings.HasPrefix(s.Map, "-") || !plain.MatchString(s.Size) || !plain.MatchString(s.Speed) || !plain.MatchString(s.Difficulty) {
+			!s.modFits() || strings.ContainsAny(s.Map, `/\`) || strings.HasPrefix(s.Map, "-") || !plain.MatchString(s.Size) || !plain.MatchString(s.Speed) || !plain.MatchString(s.Difficulty) {
 			return bad
 		}
 		for _, p := range g.Seats {

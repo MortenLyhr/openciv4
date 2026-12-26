@@ -155,6 +155,11 @@ func (s *store) drop(id string) error {
 	return err
 }
 
+func (s *store) forget(account string) error {
+	_, err := s.db.Exec("DELETE FROM accounts WHERE id=?", account)
+	return err
+}
+
 func (s *store) settings(discord string, o options) error {
 	return s.change(func(t *sql.Tx) error { return putSettings(t, discord, o) })
 }

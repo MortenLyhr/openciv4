@@ -36,7 +36,6 @@ var (
 type journey struct {
 	State, Verifier string
 	Add             bool   // (one more way into the account signed in)
-	Game            string // where they were in the lobby
 	Page, Challenge string // (another site's page: pages.go)
 }
 
@@ -46,11 +45,8 @@ func (s *server) signIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	j := journey{State: random(), Verifier: random() + random(), Add: r.URL.Query().Has("add")}
-	if g := r.URL.Query().Get("game"); gameID.MatchString(g) {
-		j.Game = g
-	}
 	if q := r.URL.Query(); q.Has("page") {
-		if j.Page, j.Challenge = q.Get("page"), q.Get("challenge"); !slices.Contains(s.pages, j.Page) || !challengeWord.MatchString(j.Challenge) || j.Add {
+		if j.Page, j.Challenge = q.Get("page"), q.Get("challenge"); !slices.Contains(s.pages, j.Page) || !challengeWord.MatchString(j.Challenge) {
 			http.Error(w, "This server does not let players in from that page. Its own page is "+s.address, http.StatusForbidden)
 			return
 		}
@@ -86,10 +82,7 @@ func (s *server) signedIn(w http.ResponseWriter, r *http.Request) {
 		json.Unmarshal(b, &j)
 	}
 	s.cookie(w, "oc4-journey", "", -1)
-	service, home := r.PathValue("service"), "/"
-	if gameID.MatchString(j.Game) {
-		home = "/?game=" + j.Game
-	}
+	service := r.PathValue("service")
 	if j.Page != "" && !slices.Contains(s.pages, j.Page) {
 		http.Error(w, "This server does not let players in from that page.", http.StatusForbidden)
 		return
@@ -102,7 +95,7 @@ func (s *server) signedIn(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, j.Page+"/#"+url.Values{"server": {s.address}, "problem": {what}}.Encode(), http.StatusSeeOther)
 			return
 		}
-		http.Redirect(w, r, home+"#problem="+what, http.StatusSeeOther)
+		http.Redirect(w, r, "/#problem="+what, http.StatusSeeOther)
 	}
 	if j.State == "" || !same(r.URL.Query().Get("state"), j.State) {
 		problem("again", nil) // (another tab's, an old one, or not begun here at all)
@@ -123,6 +116,11 @@ func (s *server) signedIn(w http.ResponseWriter, r *http.Request) {
 		return
 	} else if err != nil {
 		problem(service, err)
+		return
+	}
+	if j.Page != "" && j.Add {
+		add := func(to string) (string, error) { return s.accounts.signIn(service, number, name, to, false, true) }
+		http.Redirect(w, r, j.Page+"/#"+url.Values{"server": {s.address}, "code": {s.codes.put(handed{challenge: j.Challenge, add: add})}}.Encode(), http.StatusSeeOther)
 		return
 	}
 	into := ""
@@ -148,7 +146,7 @@ func (s *server) signedIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if j.Page != "" {
-		http.Redirect(w, r, j.Page+"/#"+url.Values{"server": {s.address}, "code": {s.codes.put(session, j.Challenge)}}.Encode(), http.StatusSeeOther)
+		http.Redirect(w, r, j.Page+"/#"+url.Values{"server": {s.address}, "code": {s.codes.put(handed{key: session, challenge: j.Challenge})}}.Encode(), http.StatusSeeOther)
 		return
 	}
 	if setup {
@@ -156,7 +154,7 @@ func (s *server) signedIn(w http.ResponseWriter, r *http.Request) {
 	}
 	s.accounts.signOut(r) // (the session this browser had)
 	s.cookie(w, "oc4-session", session, signedIn)
-	http.Redirect(w, r, home, http.StatusSeeOther)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 var errNotNow = errors.New("cancelled")

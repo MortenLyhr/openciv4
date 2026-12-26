@@ -18,7 +18,7 @@ import (
 // signing in with a code, good once and for a short time, and only for the page that began it, for this server (the challenge is made of
 // something only that page has, and of this server's address: another server cannot send its players here and use what comes back).
 
-const speaks = 1 // (what the lobby's page and the server say to each other: another number, another page is needed)
+const speaks = 2 // (what the lobby's page and the server say to each other: another number, another page is needed)
 
 // A key, or a referee's, in the place of a WebSocket's protocol: not in the address, which gets written down.
 const keyWord = "oc4-key"
@@ -27,6 +27,7 @@ var challengeWord = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 
 type handed struct {
 	key, challenge string
+	add            func(to string) (string, error) // (instead of a key: another way into the account that asks)
 	until          time.Time
 }
 
@@ -35,7 +36,7 @@ type codes struct {
 	all map[string]handed
 }
 
-func (c *codes) put(key, challenge string) string {
+func (c *codes) put(h handed) string {
 	code := random()
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -47,20 +48,21 @@ func (c *codes) put(key, challenge string) string {
 			delete(c.all, old)
 		}
 	}
-	c.all[code] = handed{key, challenge, time.Now().Add(2 * time.Minute)}
+	h.until = time.Now().Add(2 * time.Minute)
+	c.all[code] = h
 	return code
 }
 
-func (c *codes) take(code, verifier, address string) string {
+func (c *codes) take(code, verifier, address string) (handed, bool) {
 	c.mu.Lock()
 	h, is := c.all[code]
 	delete(c.all, code) // (one try)
 	c.mu.Unlock()
 	sum := sha256.Sum256([]byte(verifier + " " + address))
 	if !is || time.Now().After(h.until) || !same(base64.RawURLEncoding.EncodeToString(sum[:]), h.challenge) {
-		return ""
+		return handed{}, false
 	}
-	return h.key
+	return h, true
 }
 
 // The pages of --pages, as a browser writes a page's origin.

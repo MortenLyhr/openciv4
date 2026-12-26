@@ -127,7 +127,7 @@ func setUp(t *testing.T) (*server, *standIn, func() browser) {
 	}
 	o := newStandIn()
 	players.options = options{Creates: "all", Made: 2, Running: 1}
-	s := newServer(openGames(data, []*mod{{}}, 2, kept, all.Games, players.limits), players, t.TempDir(), "")
+	s := newServer(openGames(data, 2, kept, all.Games, players.limits), players, "")
 	s.pages = []string{"https://games.example"}
 	s.steamAt, s.discordAt = o.URL+"/openid/login", o.URL
 	s.tries = newLimiter(1000, time.Second)
@@ -189,7 +189,7 @@ func TestSetup(t *testing.T) {
 	host.says("/api/me", `"admin":true`)
 	// the same player from another computer; signed out
 	other := open()
-	other.signsIn("discord?game=ABCDEFGHIJ", "/?game=ABCDEFGHIJ")
+	other.signsIn("discord", "/")
 	other.says("/api/me", `"admin":true`)
 	other.post("/api/signout", `{}`)
 	if _, text := other.get("/api/me"); strings.Contains(text, `"me"`) {
@@ -245,7 +245,6 @@ func TestFalseAnswers(t *testing.T) {
 	b.post("/api/discord", `{"ID":"123456789012345678"}`)
 	o.cancel = true
 	b.signsIn("discord", "/#problem=cancelled")
-	b.signsIn("discord?game=//elsewhere.example", "/#problem=cancelled")
 	if _, text := b.get("/api/me"); strings.Contains(text, `"me"`) {
 		t.Fatal("signed in after all")
 	}
@@ -320,8 +319,10 @@ func TestGames(t *testing.T) {
 	want(bo, "/start", `{}`, 403)
 	want(bo, "/end", `{}`, 403)
 	anna.says("/api/games", `"name":"Bo"`)
-	if _, text := nobody.get("/api/games"); strings.Contains(text, "Bo") || !strings.Contains(text, `"taken":true`) {
-		t.Fatal(text)
+	for _, path := range []string{"/api/games", "/api/games?game=" + g.ID, at + "/leaders", at + "/referee", "/api/saves", "/api/admin", "/api/mods"} {
+		if _, text := nobody.get(path); strings.Contains(text, `"games"`) || strings.Contains(text, "Terra") || !strings.Contains(text, "Sign in") && !strings.Contains(text, "key") && !strings.Contains(text, "404") {
+			t.Fatal(path, text)
+		}
 	}
 	if _, text := anna.get("/api/games"); strings.Contains(text, s.accounts.all[2].ID) || strings.Contains(text, "7656") {
 		t.Fatal("others' numbers are told")
@@ -452,6 +453,30 @@ func TestPage(t *testing.T) {
 		t.Fatal(err)
 	} else if text, _ := io.ReadAll(a.Body); strings.Contains(string(text), `"me"`) {
 		t.Fatal("the key counts as a cookie")
+	}
+	// Discord added to it from the page: only with the account's own key, and the key is another one then
+	host.post("/api/discord", `{"ID":"123456789012345678"}`)
+	adds := func() string {
+		a, err := b.Get(b.at + "/signin/discord?" + url.Values{"page": {page}, "challenge": {challenge}, "add": {"1"}}.Encode())
+		if err != nil {
+			t.Fatal(err)
+		}
+		to, _ := url.Parse(a.Header.Get("Location"))
+		q, _ := url.ParseQuery(to.Fragment)
+		return `{"Code":"` + q.Get("code") + `","Verifier":"` + verifier + `"}`
+	}
+	if a, _ := asks(b, "POST", "/api/key", page, "", adds()); a.StatusCode != 403 || len(s.accounts.all) != 1 || s.accounts.all[0].Discord != "" {
+		t.Fatal("added without a key")
+	}
+	before := key
+	if a, text := asks(b, "POST", "/api/key", page, key, adds()); a.StatusCode != 200 || json.Unmarshal([]byte(text), &key) != nil || s.accounts.all[0].Discord == "" {
+		t.Fatal(text)
+	}
+	if _, text := asks(b, "GET", "/api/me", page, key, ""); !strings.Contains(text, `"discord":true`) || !strings.Contains(text, `"runs":true`) {
+		t.Fatal(text)
+	}
+	if _, text := asks(b, "GET", "/api/me", page, before, ""); before == key || strings.Contains(text, `"me"`) {
+		t.Fatal("the key before is still good")
 	}
 	if a, _ := asks(b, "OPTIONS", "/api/games", page, "", ""); a.StatusCode != 204 {
 		t.Fatal(a.Status)

@@ -1,18 +1,18 @@
 const $ = id => document.getElementById(id);
 const said = $('said'), list = $('games'), make = $('make'), form = make.querySelector('form'), sitting = $('sit'), sit = sitting.querySelector('form');
 const only = new URLSearchParams(location.search).get('game');
-// The server this page speaks to ('': the one it comes from). A page for many servers (servers.json names the first ones) has a key for
-// each where the player signed in: the page of the game takes it from here too (tools/wasm/shell.html).
-const SPEAKS = 1, keyAt = where => 'oc4-key ' + where;
+// The server chosen (servers.json names those a player finds at first). There is a key for each where the player signed in: the page of
+// the game takes it from here too (tools/wasm/shell.html, saves-server.js).
+const SPEAKS = 2, keyAt = where => 'oc4-key ' + where;
 let at = '', begun = false;
 let mods = [], about, shown = '', me = null, lists = null;
 
 async function ask(path, body) {
-	const key = at && localStorage.getItem(keyAt(at)), headers = key ? { Authorization: 'Bearer ' + key } : {};
+	const key = localStorage.getItem(keyAt(at)), headers = key ? { Authorization: 'Bearer ' + key } : {};
 	if (body !== undefined)
 		headers['Content-Type'] = 'application/json';
-	const answer = await fetch(at ? `${at}/${path}` : path, body === undefined ? { headers } : { method: 'POST', headers, body: JSON.stringify(body) })
-		.catch(() => { throw new Error(at ? `${new URL(at).host} cannot be reached, or does not let players in from this page.` : 'The server cannot be reached.'); });
+	const answer = await fetch(`${at}/${path}`, body === undefined ? { headers } : { method: 'POST', headers, body: JSON.stringify(body) })
+		.catch(() => { throw new Error(`${new URL(at).host} cannot be reached, or does not let players in from this page.`); });
 	const what = await answer.json();
 	if (!answer.ok)
 		throw new Error(what.error ?? 'The server did not answer.');
@@ -28,14 +28,13 @@ const trying = (work, tell = said) => async event => {
 };
 const element = (tag, text, name = '') => Object.assign(document.createElement(tag), { textContent: text, className: name });
 const button = (text, work, name = '') => { const b = element('button', text, name); b.type = 'button'; b.onclick = trying(work); return b; };
-const modOf = game => mods.find(m => m.name === game.settings.Mod);
+const modOf = ({ settings: s }) => mods.find(m => m.name === s.Mod && (m.sum ?? '') === s.ModSum); // (the same files, or the game would differ)
 
 async function play(game) {
 	said.textContent = 'The game is getting ready…';
 	await ask(`api/games/${game.id}/enter`, {});
-	const link = new URL(`play/${game.id}`, at ? at + '/' : location.href), mod = modOf(game);
+	const link = new URL(`play/${game.id}`, at + '/'), mod = modOf(game);
 	link.protocol = link.protocol.replace('http', 'ws');
-	link.search = link.hash = '';
 	const args = ['--civ4', '/civ4', '--python-home', '/python', '--play', '--relay', link.href, ...(mod.name ? ['--mod', '/mods/' + mod.name] : [])];
 	location.href = `${mod.page}openciv4.html?` + new URLSearchParams(args.map(a => ['arg', a]));
 }
@@ -74,7 +73,7 @@ function card(game) {
 	const box = element('section', '', 'game'), mod = modOf(game), s = game.settings, live = game.status?.seats ?? [];
 	const mine = game.seats.findIndex(p => p.mine), free = game.seats.filter(p => !p.taken).length;
 	box.append(element('h2', (game.locked ? '🔒 ' : '') + s.Name));
-	const facts = [mod?.label ?? s.Mod, s.Map.replaceAll('_', ' '), game.size, game.speed, game.difficulty, `${s.Civs} civilizations`,
+	const facts = [s.ModLabel || s.Mod || 'Beyond the Sword', s.Map.replaceAll('_', ' '), game.size, game.speed, game.difficulty, `${s.Civs} civilizations`,
 		game.status ? `turn ${game.status.turn}` : game.started ? 'started' : 'waiting for players'];
 	box.append(element('p', facts.filter(Boolean).join(' · ')));
 	game.seats.forEach((seat, i) => {
@@ -98,11 +97,11 @@ function card(game) {
 	});
 	const nav = document.createElement('nav');
 	if (mine >= 0 && (game.started || !free))
-		nav.append(mod ? button('Play', () => play(game), 'main') : element('span', 'This page does not have the game\'s mod in the server\'s version. Play it on the server\'s own page.'));
+		nav.append(mod ? button('Play', () => play(game), 'main') : element('span', 'This page has another version of the game\'s mod, so you cannot play it here.'));
 	if (host) {
 		if (!game.started && free && free < game.seats.length)
 			nav.append(button('Start now, the computer plays the free seats', async () => { await ask(`api/games/${game.id}/start`, {}); await show(); }));
-		nav.append(button('Copy link', () => navigator.clipboard.writeText(new URL('?' + new URLSearchParams({ ...(at && { server: at }), game: game.id }), location.origin).href), 'small'),
+		nav.append(button('Copy link', () => navigator.clipboard.writeText(new URL('?' + new URLSearchParams({ ...(at !== first[0] && { server: at }), game: game.id }), location.origin).href), 'small'),
 			button('Referee…', async () => {
 				if (!confirm('A referee hosts the game without playing. It is a program on somebody\'s computer. This makes its link; a link made before ends.')) return;
 				const link = await ask(`api/games/${game.id}/referee`, {});
@@ -118,6 +117,10 @@ function card(game) {
 }
 
 async function show() {
+	if (!me) {
+		list.textContent = '';
+		return;
+	}
 	const all = await ask('api/games' + (only ? `?game=${encodeURIComponent(only)}` : '')), now = JSON.stringify(all);
 	if (now === shown)
 		return; // (nothing new: a button about to be pressed stays where it is)
@@ -129,7 +132,6 @@ async function show() {
 	if (me?.creates === 'yes' && mods.length && make.hidden) {
 		form.elements.Mod.append(...mods.map(m => new Option(m.label, m.name)));
 		make.hidden = false;
-
 	}
 }
 
@@ -186,7 +188,7 @@ form.elements.Mod.onchange = fill;
 make.ontoggle = () => { if (make.open && !lists) fill(); };
 
 form.onsubmit = trying(async () => {
-	const f = form.elements, in_ = { Hidden: f.Hidden.checked, Referee: f.Referee.checked, Through: f.Through.checked, Lists: lists };
+	const f = form.elements, mod = mods.find(m => m.name === f.Mod.value), in_ = { ModSum: mod.sum ?? '', ModLabel: mod.label, ModCore: !!mod.page, Hidden: f.Hidden.checked, Referee: f.Referee.checked, Through: f.Through.checked, Lists: lists };
 	for (const name of ['Name', 'Password', 'Mod', 'Map', 'Size', 'Speed', 'Difficulty'])
 		in_[name] = f[name].value;
 	for (const name of ['Seats', 'Civs', 'Timer', 'Wait'])
@@ -205,19 +207,19 @@ const problems = {
 };
 const link = (text, href, name = '') => Object.assign(element('a', text, 'button ' + name), { href });
 const base64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/[+/=]/g, c => ({ '+': '-', '/': '_', '=': '' })[c]);
-function door(service, text, name, add) {
-	const to = link(text, `${at && at + '/'}signin/${service}?` + new URLSearchParams({ ...(only && { game: only }), ...(add && { add: 1 }) }), name);
-	if (at)
-		to.onclick = trying(async () => { // (back comes a code, which is worth nothing without the verifier kept here)
-			const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
-			const challenge = base64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${verifier} ${at}`)));
-			sessionStorage.setItem('oc4-journey', JSON.stringify({ at, verifier, search: location.search }));
-			location.href = `${at}/signin/${service}?` + new URLSearchParams({ page: location.origin, challenge });
-		});
+function door(service, text, name, add) { // (back comes a code, which is worth nothing without the verifier kept here)
+	const to = link(text, '#', name);
+	to.onclick = trying(async () => {
+		const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
+		const challenge = base64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${verifier} ${at}`)));
+		sessionStorage.setItem('oc4-journey', JSON.stringify({ at, verifier, search: location.search }));
+		location.href = `${at}/signin/${service}?` + new URLSearchParams({ page: location.origin, challenge, ...(add && { add: 1 }) });
+	});
 	return to;
 }
 
-// The servers of a page for many.
+// The servers.
+let first = [];
 const added = () => JSON.parse(localStorage.getItem('oc4-servers') ?? '[]');
 function serverAt(text) { // as it is kept, or '' if it is no address
 	try {
@@ -228,17 +230,15 @@ function serverAt(text) { // as it is kept, or '' if it is no address
 	}
 }
 function goTo(server) {
-	localStorage.setItem('oc4-server', server);
-	location.href = location.pathname;
+	location.href = location.pathname + '?' + new URLSearchParams({ server });
 }
 function add(server) {
 	localStorage.setItem('oc4-servers', JSON.stringify([...new Set([...added(), server])]));
 	goTo(server);
 }
+// Which one: a link says it, or the player chooses, or they are still signed in where they were last. False: none, or the page goes on elsewhere.
 async function whichServer() {
-	const first = await fetch('servers.json').then(a => a.json());
-	if (first.includes(''))
-		return true;
+	first = await fetch('servers.json').then(a => a.json());
 	const all = [...new Set([...first, ...added()])], journey = JSON.parse(sessionStorage.getItem('oc4-journey') ?? 'null'), hash = new URLSearchParams(location.hash.slice(1));
 	sessionStorage.removeItem('oc4-journey');
 	if (journey && hash.has('server')) {
@@ -247,26 +247,24 @@ async function whichServer() {
 			history.replaceState(null, '', location.pathname);
 			throw new Error(`You went to ${new URL(at).host} to sign in, but another server answered. Nothing was sent to it.`);
 		}
-		if (journey.search)
-			history.replaceState(null, '', location.pathname + journey.search + location.hash);
-		if (hash.has('code'))
+		history.replaceState(null, '', location.pathname + journey.search + location.hash);
+		if (hash.has('code')) {
 			localStorage.setItem(keyAt(at), await ask('api/key', { Code: hash.get('code'), Verifier: journey.verifier }));
-		if (journey.search) { // (the game a link led to)
-			location.replace(location.pathname + journey.search);
+			localStorage.setItem('oc4-server', at);
+			location.replace(location.pathname + (journey.search || '?' + new URLSearchParams({ server: at })));
 			return false;
 		}
 	}
-	const wanted = new URLSearchParams(location.search).get('server');
-	at = wanted ? serverAt(wanted) : at || localStorage.getItem('oc4-server') || all[0];
-	if (!at || !all.includes(at)) {
-		if (wanted && at && confirm(`This link leads to the server ${new URL(at).host}, which you have not used before. Only go there if you know who sent it. Go there?`)) {
+	const wanted = new URLSearchParams(location.search).get('server'), last = localStorage.getItem('oc4-server');
+	at ||= wanted ? serverAt(wanted) : only ? first[0] : localStorage.getItem(keyAt(last)) ? last : '';
+	if (at && !all.includes(at)) {
+		if (confirm(`This link leads to the server ${new URL(at).host}, which you have not used before. Only go there if you know who sent it. Go there?`)) {
 			localStorage.setItem('oc4-servers', JSON.stringify([...added(), at]));
 			all.push(at);
 		} else
-			at = all[0];
+			at = '';
 	}
-	localStorage.setItem('oc4-server', at);
-	$('menu').href = './';
+	$('servers').querySelector('h2').textContent = at ? 'Servers' : 'Choose a server';
 	$('servers').querySelector('div').replaceChildren(...all.map(s => {
 		const one = button(new URL(s).host, () => goTo(s));
 		if (s === at)
@@ -283,18 +281,14 @@ async function whichServer() {
 		await ask('api/signout', {}).catch(() => {});
 		localStorage.removeItem(keyAt(at));
 		localStorage.setItem('oc4-servers', JSON.stringify(added().filter(s => s !== at)));
-		goTo(first[0]);
-	}, 'small')] : []), link('Its own page', at + '/', 'small'));
-	$('servers').hidden = false;
-	return true;
+		location.href = location.pathname;
+	}, 'small')] : []));
+	return !!at;
 }
-// A page for many servers brings its own mods, and plays with those the server has too.
+// The mods are the page's own: a server has none, it only knows what a game is played with.
 async function modsOf() {
-	const theirs = await ask('api/mods');
-	if (!at)
-		return theirs;
 	const packs = await fetch('packs/packs.json').then(a => a.ok ? a.json() : { mods: [] });
-	return [{ name: '', label: 'Beyond the Sword', page: '' }, ...packs.mods].filter(m => theirs.some(t => t.name === m.name && (!t.sum || !m.sum || t.sum === m.sum)));
+	return [{ name: '', label: 'Beyond the Sword', page: '' }, ...packs.mods];
 }
 
 // Blue Marble, for the page of the game (tools/wasm/mods.js): a large download, so only for those who want it.
@@ -319,21 +313,24 @@ function people(about) {
 		}
 		return way;
 	});
-	$('who').replaceChildren(...me ? [element('span', me.name ? `Signed in as ${me.name}` : 'Signed in'), ...services.filter(s => !at && !me[s]).map(s => door(s, `Add ${names[s]}`, 'small', true)),
-		...(me.admin ? [link(me.asking ? `Administration (${me.asking} asking)` : 'Administration', 'admin.html', 'small')] : []), button('Sign out', async () => { await ask('api/signout', {}); localStorage.removeItem(keyAt(at)); location.reload(); }, 'small')] : []);
-	$('setup').hidden = !about.setup || !!me?.admin;
-	$('run').hidden = $('discord').hidden = !!me?.admin;
-	$('first').replaceChildren(...me?.admin ? [] : doors());
-	$('back').textContent = about.back ?? '';
-	$('discord').querySelector('input').value = about.discordID ?? '';
+	$('who').replaceChildren(...me ? [element('span', me.name ? `Signed in as ${me.name}` : 'Signed in'), ...services.filter(s => !me[s]).map(s => door(s, `Add ${names[s]}`, 'small', true)),
+		...(me.runs ? [link('Administration', at + '/', 'small')] : []), button('Sign out', async () => { await ask('api/signout', {}); localStorage.removeItem(keyAt(at)); location.reload(); }, 'small')] : []);
+	$('keeps').hidden = false;
+	$('keeps').querySelector('nav').replaceChildren(...me && !me.runs ? [button('Delete my account here', async () => {
+		if (confirm(`Delete your account at ${new URL(at).host}? Your seats, your name and the saved games kept there for you are gone for good. What is saved in this browser stays.`)) {
+			await ask('api/forget', {});
+			localStorage.removeItem(keyAt(at));
+			location.reload();
+		}
+	}, 'small')] : []);
 	$('called').hidden = !me || !!me.name;
 	const may = $('may');
 	may.hidden = !me || !['ask', 'asked'].includes(me.creates);
 	may.querySelector('p').textContent = me?.creates === 'asked' ? 'You have asked to make games. An administrator will look at it.' : 'You can join games. To make your own, ask an administrator of this server.';
 	may.querySelector('nav').replaceChildren(...me?.creates === 'ask' ? [button('Ask to make games', async () => { await ask('api/ask', {}); await again(); })] : []);
 	const enter = $('enter');
-	enter.hidden = !!me || about.setup;
-	$('why').textContent = about.ready ? 'Sign in to join a game or make your own. This server gets your player number there, and your name from Discord. Never your password or e-mail.' : 'This server is still being set up. Come back later.';
+	enter.hidden = !!me;
+	$('why').textContent = about.ready ? `Sign in to ${new URL(at).host} ${only ? 'to join this game' : 'to join a game or make your own'}. You come back here afterwards.` : 'This server is still being set up. Come back later.';
 	enter.querySelector('nav').replaceChildren(...about.ready ? doors() : []);
 }
 
@@ -348,12 +345,6 @@ $('called').querySelector('form').onsubmit = trying(async () => {
 	await again();
 });
 
-$('discord').querySelector('form').onsubmit = trying(async () => {
-	await ask('api/discord', { ID: $('discord').querySelector('input').value });
-	people(await ask('api/me'));
-	said.textContent = 'Saved.';
-});
-
 trying(async () => {
 	try {
 		if (!await whichServer())
@@ -362,16 +353,13 @@ trying(async () => {
 		said.textContent = e.message;
 		return;
 	}
-	const hash = new URLSearchParams(location.hash.slice(1)), key = hash.get('setup'), problem = problems[hash.get('problem')];
+	const trouble = problems[new URLSearchParams(location.hash.slice(1)).get('problem')] ?? '';
 	if (location.hash)
-		history.replaceState(null, '', location.pathname + location.search); // (the key does not stay in the address)
-	let trouble = problem ?? '';
-	if (key && !at)
-		await ask('api/setup', { Key: key }).catch(e => trouble = e.message);
+		history.replaceState(null, '', location.pathname + location.search);
 	let all;
 	[about, all] = await Promise.all([ask('api/me'), modsOf()]);
-	if (at && about.speaks !== SPEAKS)
-		throw new Error('This server is of another version than this page. Use the server\'s own page.');
+	if (about.speaks !== SPEAKS)
+		throw new Error(about.speaks > SPEAKS ? 'This server is newer than this page. Load the page again.' : 'This server is older than this page: whoever runs it has to update it.');
 	begun = true;
 	mods = all;
 	pictures();

@@ -1,5 +1,5 @@
 // node page.mjs <browser version's bin> <out folder> <server> [<server> ...]: the page for many servers, as plain files for any host of static
-// pages. The servers are those a player finds there at first (https://...); each has to let the page in (oc4server --pages). _headers is
+// pages. The servers are those a player finds there at first (https://...); each has to let the page in (oc4server --pages, https://openciv4.org if nothing is said). _headers is
 // what Cloudflare Pages and Netlify read; elsewhere isolation.js does the needed part. Nothing of the game's own is in it.
 import { execFileSync } from 'child_process';
 import { createHash } from 'crypto';
@@ -7,7 +7,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statS
 import { basename, dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { versions } from './versions.mjs';
-const [, , bin, out, ...servers] = process.argv, lobby = join(dirname(fileURLToPath(import.meta.url)), '../../apps/oc4server/page');
+const [, , bin, out, ...servers] = process.argv, here = dirname(fileURLToPath(import.meta.url)), own = join(here, '../../apps/oc4server/page');
 if (!servers.length || servers.some(s => new URL(s).origin !== s))
 	throw new Error('node page.mjs <bin> <out> https://server.example.com ...');
 if (existsSync(out) && !existsSync(join(out, 'servers.json')))
@@ -27,15 +27,15 @@ if (packs.art)
 	cpSync(join(bin, 'packs', packs.art), join(out, 'packs', packs.art));
 packs.lobby = true; // (multiplayer.html is there: the menu's Multiplayer leads to it)
 writeFileSync(join(out, 'packs/packs.json'), JSON.stringify(packs));
-execFileSync('node', [join(dirname(fileURLToPath(import.meta.url)), 'art.mjs'), join(out, 'packs')]);
+execFileSync('node', [join(here, 'art.mjs'), join(out, 'packs')]);
 // The page itself is the game, its lobby lies beside it.
 cpSync(join(out, 'openciv4.html'), join(out, 'index.html'));
-for (const [name, as = name] of [['index.html', 'multiplayer.html'], ['lobby.js'], ['lobby.css'], ['steam.png']])
-	cpSync(join(lobby, name), join(out, as));
+for (const [from, as] of [[join(here, 'lobby.html'), 'multiplayer.html'], [join(here, 'lobby.js'), 'lobby.js'], [join(own, 'lobby.css'), 'lobby.css'], [join(own, 'steam.png'), 'steam.png']])
+	cpSync(from, join(out, as));
 versions(out);
 writeFileSync(join(out, 'servers.json'), JSON.stringify(servers));
 const known = new Set(['openciv4.html', 'mod/openciv4.html'].flatMap(n => [...readFileSync(join(out, n), 'utf8').matchAll(/<script>(.*?)<\/script>/gs)].map(m => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`)));
-// (as oc4server's own, contentPolicy in main.go, but for the servers it may speak to: any the player adds)
+// (it may speak to any server the player adds)
 const policy = `default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval' ${[...known].join(' ')}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; `
 	+ `connect-src 'self' data: blob: https: wss: http://localhost:* ws://localhost:*; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'`;
 writeFileSync(join(out, '_headers'), `/*

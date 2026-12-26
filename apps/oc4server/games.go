@@ -22,12 +22,14 @@ import (
 
 type settings struct {
 	Name, Password, Mod, Map, Size, Speed, Difficulty string
-	Seats, Civs                                       int  // (people, and civilizations in all: the rest are the computer's)
-	Timer                                             int  // the turns' time limit, of the mod's timers (-1: none)
-	Wait                                              int  // minutes a missing player is awaited (0: until they are back)
-	Hidden                                            bool // (not in the list: only for who has the link)
-	Through                                           bool // (all goes through the server: the players do not learn each other's address)
-	Referee                                           bool // (nobody but the referee may host)
+	Seats, Civs                                       int    // (people, and civilizations in all: the rest are the computer's)
+	Timer                                             int    // the turns' time limit, of the mod's timers (-1: none)
+	Wait                                              int    // minutes a missing player is awaited (0: until they are back)
+	Hidden                                            bool   // (not in the list: only for who has the link)
+	Through                                           bool   // (all goes through the server: the players do not learn each other's address)
+	Referee                                           bool   // (nobody but the referee may host)
+	ModSum, ModLabel                                  string // (of the mod's files on the page it was made on: who joins needs the same ones; what it is called there)
+	ModCore                                           bool   // (it has a game core of its own)
 }
 
 type seat struct {
@@ -71,7 +73,6 @@ type status struct {
 
 type games struct {
 	data   string
-	mods   []*mod
 	most   int // games that may be played at once
 	stun   string
 	store  *store
@@ -80,14 +81,15 @@ type games struct {
 	disk     atomic.Int64 // what the data folder takes, looked at now and then
 	diskMost int64
 
+	saving   sync.Mutex // (players' own saved games: one at a time)
 	starting sync.Mutex // (one at a time: a game started, or ended, or all of them exchanged)
 
 	mu  sync.Mutex
 	all []*game
 }
 
-func openGames(data string, mods []*mod, most int, store *store, all []*game, limits func(string) (int, int)) *games {
-	a := &games{data: data, mods: mods, most: most, store: store, all: all, limits: limits, diskMost: 20 << 30}
+func openGames(data string, most int, store *store, all []*game, limits func(string) (int, int)) *games {
+	a := &games{data: data, most: most, store: store, all: all, limits: limits, diskMost: 20 << 30}
 	go func() {
 		for ; ; time.Sleep(5 * time.Minute) {
 			size, _ := sizeOf(data, 100000)
@@ -193,8 +195,8 @@ func (a *games) create(in settings, from lists, maker *account) (*game, error) {
 		return nil, errors.New("Give the game a name of up to 60 letters.")
 	case len(in.Password) > 100:
 		return nil, errors.New("A password has up to 100 letters.")
-	case !slices.ContainsFunc(a.mods, func(m *mod) bool { return m.Name == in.Mod }):
-		return nil, errors.New("This server does not have that mod.")
+	case !in.modFits():
+		return nil, errors.New("This mod cannot be used here.")
 	case in.Seats < 1 || in.Seats > 18:
 		return nil, errors.New("A game has 1 to 18 players.")
 	case in.Civs < max(2, in.Seats) || in.Civs > 18:
@@ -246,6 +248,10 @@ func (a *games) create(in settings, from lists, maker *account) (*game, error) {
 	a.all = append(a.all, g)
 	a.keep(g)
 	return g, nil
+}
+
+func (s *settings) modFits() bool {
+	return (s.Mod == "" || mapWord.MatchString(s.Mod)) && modSum.MatchString(s.ModSum) && len(s.ModLabel) <= 80 && !strings.ContainsFunc(s.ModLabel, unicode.IsControl)
 }
 
 // A player takes a seat, or changes what they are called or play there. One seat a player in a game.
@@ -436,25 +442,18 @@ func (a *games) list(u *account, asked string) []map[string]any {
 	defer a.mu.Unlock()
 	out := []map[string]any{}
 	for _, g := range a.all {
-		mine := -1
-		if u != nil {
-			mine = g.seatOf(u.ID)
-		}
-		in := mine >= 0 || g.runs(u) || u != nil && slices.Contains(g.In, u.ID)
+		mine := g.seatOf(u.ID)
+		in := mine >= 0 || g.runs(u) || slices.Contains(g.In, u.ID)
 		if g.Settings.Hidden && !in && asked != g.ID {
 			continue
 		}
 		seats := []map[string]any{}
 		for i, s := range g.Seats {
-			name := s.Name
-			if u == nil { // (players' names are for players)
-				name = ""
-			}
-			seats = append(seats, map[string]any{"name": name, "civ": s.Civ, "leader": s.Leader, "taken": s.Owner != "", "mine": i == mine, "plays": g.Lists.called(s.Leader, s.Civ)})
+			seats = append(seats, map[string]any{"name": s.Name, "civ": s.Civ, "leader": s.Leader, "taken": s.Owner != "", "mine": i == mine, "plays": g.Lists.called(s.Leader, s.Civ)})
 		}
 		g.mu.Lock()
 		out = append(out, map[string]any{"id": g.ID, "settings": g.Settings, "started": g.Started, "seats": seats, "runs": g.runs(u),
-			"made": u != nil && u.ID == g.Maker, "locked": g.Hash != nil && !in, "size": called(g.Lists.Sizes, g.Settings.Size), "speed": called(g.Lists.Speeds, g.Settings.Speed), "difficulty": called(g.Lists.Difficulties, g.Settings.Difficulty), "running": g.room != nil && g.room.count() > 0, "status": g.status})
+			"made": u.ID == g.Maker, "locked": g.Hash != nil && !in, "size": called(g.Lists.Sizes, g.Settings.Size), "speed": called(g.Lists.Speeds, g.Settings.Speed), "difficulty": called(g.Lists.Difficulties, g.Settings.Difficulty), "running": g.room != nil && g.room.count() > 0, "status": g.status})
 		g.mu.Unlock()
 	}
 	return out

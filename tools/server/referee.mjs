@@ -17,8 +17,10 @@ if (!key || !civ4)
 if (server.startsWith('http:') && !['localhost', '127.0.0.1'].includes(new URL(server).hostname))
 	stop('the server has to be reached by https');
 
-const game = (await (await fetch(`${server}/api/games?game=${id}`)).json()).games.find(g => g.id === id) ?? stop('This game is not there.');
-const mod = game.settings.Mod, about = mod && (await (await fetch(`${server}/api/mods`)).json()).find(m => m.name === mod);
+const answer = await fetch(`${server}/api/games/${id}/referee`, { headers: { Authorization: 'Bearer ' + key } }), about = await answer.json();
+if (!answer.ok)
+	stop(about.error);
+const mod = about.mod;
 if (mod && (!mods || path.basename(mod) !== mod || !fs.existsSync(path.join(mods, mod, 'Assets'))))
 	stop(`The game is played with ${mod}: --mods <the folder it is in>`);
 
@@ -26,12 +28,12 @@ const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openciv4-ref
 process.on('exit', () => fs.rmSync(work, { recursive: true, force: true }));
 const mounts = [['/civ4', whole(civ4)], ['/python', path.join(program, 'python')], ...(mod ? [['/mods/' + mod, whole(path.join(mods, mod))]] : [])];
 const node = ['--permission', '--allow-worker', '--allow-net', '--disable-warning=SecurityWarning', ...[program, work, ...mounts.map(m => m[1])].map(f => '--allow-fs-read=' + f), '--allow-fs-write=' + work,
-	path.join(program, about?.page ? 'oc4core_mod.js' : 'oc4core.js'),
+	path.join(program, about.core ? 'oc4core_mod.js' : 'oc4core.js'),
 	'--civ4', '/civ4', '--python-home', '/python', ...(mod ? ['--mod', '/mods/' + mod] : []), '--referee', `${server.replace(/^http/, 'ws')}/play/${id}/referee`];
 let running, ended = false;
 for (const signal of ['SIGINT', 'SIGTERM'])
 	process.on(signal, () => { ended = true; running?.kill(); });
-console.log(`Referee of "${game.settings.Name}"${mod && ' with ' + about.label}`);
+console.log(`Referee of "${about.name}"${mod && ' with ' + about.label}`);
 for (let failed = 0; !ended;) {
 	const began = Date.now();
 	running = spawn(process.execPath, node, { cwd: work, stdio: ['ignore', 'inherit', 'inherit'], env: { PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT ?? '', OC4_MOUNTS: mounts.map(m => m.join('=')).join(';'), OC4_DOCUMENTS: '/work/documents', OC4_REFEREE_KEY: key } });

@@ -1,10 +1,6 @@
 package main
 
 import (
-	"encoding/json"
-	"errors"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -32,27 +28,6 @@ type lists struct {
 	Timers       []named  `json:"timers"`
 }
 
-type mod struct {
-	Name  string `json:"name"` // (empty: the game without a mod)
-	Label string `json:"label"`
-	Page  string `json:"page"`          // the page of the browser version that has its game core
-	Sum   string `json:"sum,omitempty"` // (of its pack: two pages with the same one have the same mod)
-}
-
-// The mods the browser version has packed (packs/packs.json).
-func readMods(web string) ([]*mod, error) {
-	all := []*mod{{Label: "Beyond the Sword"}}
-	b, err := os.ReadFile(filepath.Join(web, "packs", "packs.json"))
-	if errors.Is(err, os.ErrNotExist) {
-		return all, nil
-	}
-	var packs struct{ Mods []*mod }
-	if err == nil {
-		err = json.Unmarshal(b, &packs)
-	}
-	return append(all, packs.Mods...), err
-}
-
 func has(list []named, what string) bool {
 	return slices.ContainsFunc(list, func(n named) bool { return n.Type == what })
 }
@@ -64,6 +39,7 @@ func (l *lists) leads(leader, of string) bool {
 // (both go onto the command line of who hosts, a line each: nothing that could be more than a name)
 var (
 	typeWord = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,79}$`)
+	modSum   = regexp.MustCompile(`^[0-9a-f]{0,64}$`)
 	mapWord  = regexp.MustCompile(`^[\p{L}\p{N}_][\p{L}\p{N}_ .'()+-]{0,79}$`)
 )
 
