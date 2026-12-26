@@ -3,6 +3,7 @@
 // The links of a game that is locked in and has no network. The door (apps/oc4start), which has it, hands
 // over one open link, OC4_DOOR=<read>,<write>. Every other player is a channel on it:
 //   [kind][channel, 4 bytes][length, 4 bytes][data]
+// A server's game (Server.h) in WebAssembly has its lobby (apps/oc4server) at the other end.
 // Whom the door lets in or reaches, the game asks for at the starter (Starter.h), not here.
 
 #include "Starter.h"
@@ -26,7 +27,7 @@ namespace oc4::host
 	class Door
 	{
 	public:
-		enum Kind : uint8_t { Opened = 3, Data, Closed, Failed };
+		enum Kind : uint8_t { Opened = 3, Data, Closed, Failed, Order };
 
 		// The door this game has, if any.
 		static Door* get()
@@ -64,6 +65,18 @@ namespace oc4::host
 			std::lock_guard lock(m_mutex);
 			const auto at = m_channels.find(channel);
 			return at == m_channels.end() ? std::string() : at->second.from;
+		}
+
+		// What a server's lobby tells its game, a line each (false: the lobby is gone).
+		bool nextOrder(std::string& line)
+		{
+			std::unique_lock lock(m_mutex);
+			m_changed.wait(lock, [&] { return m_gone || !m_orders.empty(); });
+			if (m_orders.empty())
+				return false;
+			line = std::move(m_orders.front());
+			m_orders.pop_front();
+			return true;
 		}
 
 		// Nobody reached before this counts (a host reached after the player gave up).
@@ -236,6 +249,8 @@ namespace oc4::host
 				}
 				else if (head[0] == Failed)
 					m_failed = true;
+				else if (head[0] == Order)
+					m_orders.emplace_back(data.begin(), data.end());
 				m_changed.notify_all();
 			}
 			std::lock_guard lock(m_mutex);
@@ -249,6 +264,7 @@ namespace oc4::host
 		std::condition_variable m_changed;
 		std::map<uint32_t, Channel> m_channels;
 		std::deque<uint32_t> m_came, m_reached;
+		std::deque<std::string> m_orders;
 		bool m_gone = false, m_failed = false;
 	};
 }

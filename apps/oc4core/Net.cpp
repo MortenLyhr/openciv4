@@ -399,6 +399,12 @@ namespace oc4::host
 		if (Door* door = Door::get())
 		{
 			Starter* starter = Starter::get();
+			if (m_server && !starter) // (the lobby itself has the door's other end)
+			{
+				door->setMost(4u << 20);
+				m_listener = 0;
+				return true;
+			}
 			const std::string number = std::to_string(port);
 			const std::string may = !starter ? "no" : onlyHere ? starter->ask({ "host", number, "here" }) : starter->ask({ "host", number });
 			if (may == "no")

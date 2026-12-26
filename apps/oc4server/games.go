@@ -14,7 +14,6 @@ import (
 	"log"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -60,24 +59,28 @@ type game struct {
 }
 
 type running struct {
-	port  int
-	in    io.WriteCloser
-	ready chan struct{}
-	ended chan struct{}
+	input   io.Closer    // (closed: the game saves itself and stops)
+	order   func(string) // one line of the lobby's
+	connect func() (io.ReadWriteCloser, error)
+	kill    func()
+	ready   chan struct{}
+	ended   chan struct{}
+	heard   time.Time // (games.mu's game: when it last said how it is)
 }
 
 type games struct {
-	data, program, civ4 string
-	mods                atomic.Pointer[[]*mod] // (none until the server has the rules)
-	idle                time.Duration
-	most, each          int // games that may run at once, and that one account may have made
+	data, civ4 string
+	engine     engine
+	mods       atomic.Pointer[[]*mod] // (none until the server has the rules)
+	idle       time.Duration
+	most, each int // games that may run at once, and that one account may have made
 
 	mu  sync.Mutex
 	all []*game
 }
 
-func openGames(data, program, civ4 string, idle time.Duration, most, each int) (*games, error) {
-	a := &games{data: data, program: program, civ4: civ4, idle: idle, most: most, each: each}
+func openGames(data string, engine engine, civ4 string, idle time.Duration, most, each int) (*games, error) {
+	a := &games{data: data, engine: engine, civ4: civ4, idle: idle, most: most, each: each}
 	b, err := os.ReadFile(a.file())
 	if err == nil {
 		if err = json.Unmarshal(b, &a.all); err != nil {
@@ -232,7 +235,7 @@ func (a *games) stand(g *game, number int) {
 		end()
 	}
 	if g.run != nil {
-		fmt.Fprintf(g.run.in, "vacant %d\n", number)
+		g.run.order("vacant " + strconv.Itoa(number))
 	}
 }
 
@@ -344,7 +347,7 @@ func (a *games) remove(g *game) {
 	a.mu.Unlock()
 	g.mu.Lock()
 	if g.run != nil {
-		io.WriteString(g.run.in, "end\n")
+		g.run.order("end")
 	}
 	g.mu.Unlock()
 	g.stop()
@@ -424,23 +427,25 @@ func (a *games) start(g *game) (*running, error) {
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		return nil, err
 	}
-	free, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return nil, err
+	port := 0
+	if !a.engine.wasm() {
+		free, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			return nil, err
+		}
+		port = free.Addr().(*net.TCPAddr).Port
+		free.Close()
 	}
-	port := free.Addr().(*net.TCPAddr).Port
-	free.Close()
 	a.mu.Lock()
 	of, seats, seed := g.Settings, slices.Clone(g.Seats), g.Seed
 	a.mu.Unlock()
-	args := []string{"--civ4", a.civ4}
-	if m := a.mod(of.Mod); m == nil {
+	m := a.mod(of.Mod)
+	if m == nil {
 		return nil, fmt.Errorf("the mod %q is not here any more", of.Mod)
-	} else if m.folder != "" {
-		args = append(args, "--mod", m.folder)
 	}
-	args = append(args, "--serve", strconv.Itoa(port), a.saved(g), "--humans", strconv.Itoa(len(seats)), "--away", strconv.Itoa(of.Wait), "50",
-		"--turn-timer", strconv.Itoa(of.Timer))
+	saved := a.engine.in(folder, "game.CivBeyondSwordSave")
+	args := []string{"--serve", strconv.Itoa(port), saved, "--humans", strconv.Itoa(len(seats)), "--away", strconv.Itoa(of.Wait), "50",
+		"--turn-timer", strconv.Itoa(of.Timer)}
 	vacant := []string{}
 	for i, s := range seats {
 		if s.Owner == "" {
@@ -451,7 +456,7 @@ func (a *games) start(g *game) (*running, error) {
 		args = append(args, "--vacant", strings.Join(vacant, ","))
 	}
 	if _, err := os.Stat(a.saved(g)); err == nil {
-		args = append(args, "--load", a.saved(g))
+		args = append(args, "--load", saved)
 	} else {
 		args = append(args, "--map", of.Map, "--size", strings.TrimPrefix(of.Size, "WORLDSIZE_"), "--speed", strings.TrimPrefix(of.Speed, "GAMESPEED_"),
 			"--difficulty", strings.TrimPrefix(of.Difficulty, "HANDICAP_"), "--players", strconv.Itoa(of.Civs), "--seed", strconv.Itoa(seed))
@@ -463,21 +468,41 @@ func (a *games) start(g *game) (*running, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := exec.Command(a.program, args...)
-	c.Env = append(os.Environ(), "OC4_DOCUMENTS="+filepath.Join(folder, "documents"), "OC4_UNLOCKED=1", "SDL_MAC_BACKGROUND_APP=1")
-	c.Stderr = out
+	c := a.engine.command(a.civ4, m, folder, args...)
+	if a.engine.wasm() {
+		c.Env = append(c.Env, "OC4_DOOR=0,1")
+	}
 	in, err := c.StdinPipe()
 	if err != nil {
 		return nil, err
 	}
-	lines, err := c.StdoutPipe()
+	said, err := c.StdoutPipe()
 	if err != nil {
 		return nil, err
+	}
+	run := &running{input: in, ready: make(chan struct{}), ended: make(chan struct{}), heard: time.Now()}
+	lines := said
+	if a.engine.wasm() {
+		if lines, err = c.StderrPipe(); err != nil {
+			return nil, err
+		}
+	} else {
+		c.Stderr = out
 	}
 	if err := c.Start(); err != nil {
 		return nil, err
 	}
-	run := &running{port: port, in: in, ready: make(chan struct{}), ended: make(chan struct{})}
+	run.kill = func() { c.Process.Kill() }
+	var link *door
+	if a.engine.wasm() {
+		link = openDoor(in, said)
+		run.order, run.connect = link.order, link.connect
+	} else {
+		run.order = func(line string) { io.WriteString(in, line+"\n") }
+		run.connect = func() (io.ReadWriteCloser, error) {
+			return net.DialTimeout("tcp", "127.0.0.1:"+strconv.Itoa(port), 5*time.Second)
+		}
+	}
 	g.mu.Lock()
 	g.run = run
 	g.mu.Unlock()
@@ -491,6 +516,7 @@ func (a *games) start(g *game) (*running, error) {
 			if status, is := strings.CutPrefix(line, "server-status "); is && json.Valid([]byte(status)) {
 				g.mu.Lock()
 				g.status = json.RawMessage(status)
+				run.heard = time.Now()
 				g.mu.Unlock()
 				continue
 			}
@@ -501,6 +527,9 @@ func (a *games) start(g *game) (*running, error) {
 			}
 		}
 		io.Copy(io.Discard, lines)
+		if link != nil {
+			<-link.over
+		}
 		err := c.Wait()
 		log.Printf("game %s ended: %v", g.ID, err)
 		g.mu.Lock()
@@ -508,7 +537,7 @@ func (a *games) start(g *game) (*running, error) {
 		g.mu.Unlock()
 		close(run.ended)
 	}()
-	log.Printf("game %s started on port %d", g.ID, port)
+	log.Printf("game %s started", g.ID)
 	return run, nil
 }
 
@@ -527,6 +556,10 @@ func (a *games) putAway() {
 			}
 		}
 		away := g.run != nil && time.Since(g.used) > a.idle
+		if g.run != nil && time.Since(g.run.heard) > 4*time.Minute { // (a late turn takes seconds)
+			log.Printf("game %s hangs and is ended; it goes on from its last turn", g.ID)
+			g.run.kill()
+		}
 		g.mu.Unlock()
 		if away {
 			g.stop()
@@ -552,21 +585,24 @@ func (g *game) stop() {
 	if run == nil {
 		return
 	}
-	run.in.Close()
+	run.input.Close()
 	select {
 	case <-run.ended:
 	case <-time.After(30 * time.Second):
-		log.Printf("game %s does not end", g.ID)
+		log.Printf("game %s does not end by itself", g.ID)
+		run.kill()
+		<-run.ended
 	}
 }
 
-func (g *game) address() string {
+func (g *game) connect() (io.ReadWriteCloser, error) {
 	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.run == nil {
-		return ""
+	run := g.run
+	g.mu.Unlock()
+	if run == nil {
+		return nil, errors.New("the game has ended")
 	}
-	return "127.0.0.1:" + strconv.Itoa(g.run.port)
+	return run.connect()
 }
 
 // (ten wrong ones a minute, whoever they are from: behind a tunnel all come from the same address)

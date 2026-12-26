@@ -44,7 +44,8 @@ type server struct {
 func main() {
 	listen := flag.String("listen", "127.0.0.1:8710", "where the server listens")
 	data := flag.String("data", "", "the folder it keeps its games in")
-	game := flag.String("game", "", "the game's program, oc4core")
+	game := flag.String("game", "", "the game's program: oc4core.js (WebAssembly, locked in) or oc4core (for players one trusts)")
+	node := flag.String("node", "node", "Node, which runs oc4core.js")
 	civ4 := flag.String("civ4", "", "the folder of Civilization IV: Beyond the Sword (empty: its rules are sent with the browser, at the setup)")
 	web := flag.String("web", "", "the folder of the browser version (openciv4.html)")
 	modFolder := flag.String("mods", "", "a folder with mods: those packed for the browser version can be played")
@@ -96,8 +97,8 @@ func main() {
 	if kept.folder == "" {
 		kept.folder = filepath.Join(*data, "civ4")
 	}
-	kept.load = func() ([]*mod, error) { return readMods(*data, *game, kept.folder, *modFolder, *web) }
-	all, err := openGames(*data, *game, kept.folder, *idle, *most, *each)
+	kept.load = func() ([]*mod, error) { return readMods(*data, engine{*game, *node}, kept.folder, *modFolder, *web) }
+	all, err := openGames(*data, engine{*game, *node}, kept.folder, *idle, *most, *each)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -397,7 +398,7 @@ func (s *server) play(w http.ResponseWriter, r *http.Request, u *account) {
 		fail(w, http.StatusServiceUnavailable, err.Error())
 		return
 	}
-	link, err := net.DialTimeout("tcp", g.address(), 5*time.Second)
+	link, err := g.connect()
 	if err != nil {
 		fail(w, http.StatusServiceUnavailable, "The game does not answer.")
 		return
@@ -416,6 +417,10 @@ func (s *server) play(w http.ResponseWriter, r *http.Request, u *account) {
 	}
 	g.linked(number, cancel)
 	go func() {
+		<-ctx.Done() // (ended by the lobby, too)
+		link.Close()
+	}()
+	go func() {
 		defer cancel()
 		b := make([]byte, 64<<10)
 		for {
@@ -433,9 +438,13 @@ func (s *server) play(w http.ResponseWriter, r *http.Request, u *account) {
 			}
 		}
 	}()
-	for {
+	for said := (cutter{}); ; {
 		_, b, err := socket.Read(ctx)
 		if err != nil {
+			return
+		}
+		if !said.pass(b) {
+			log.Printf("game %s: %s sent something that is not the game's: the link is ended", g.ID, who.Name)
 			return
 		}
 		if _, err := link.Write(b); err != nil {

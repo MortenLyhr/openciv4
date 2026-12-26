@@ -13,6 +13,8 @@
 #ifdef _MSC_VER
 #include <intrin.h>
 #define OC4_CALLER _ReturnAddress()
+#elif defined(__EMSCRIPTEN__)
+#define OC4_CALLER nullptr // (there it takes a whole stack trace, for each of thousands of values)
 #else
 #define OC4_CALLER __builtin_return_address(0)
 #endif

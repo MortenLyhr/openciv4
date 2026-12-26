@@ -19,6 +19,10 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#elif defined(__EMSCRIPTEN__)
+// (Node: read and written by the thread that asks. The C library would have the main thread do it, which has a game to play. WebLink.cpp)
+extern "C" int oc4_handed_read(int file, char* data, int size);
+extern "C" int oc4_handed_write(int file, const char* data, int size);
 #else
 #include <cerrno>
 #include <unistd.h>
@@ -40,6 +44,9 @@ namespace oc4::host
 #ifdef _WIN32
 			DWORD n = 0;
 			return ReadFile(HANDLE(intptr_t(number)), data, DWORD(size), &n, nullptr) ? n : 0;
+#elif defined(__EMSCRIPTEN__)
+			const int n = oc4_handed_read(int(number), data, int(size));
+			return n > 0 ? size_t(n) : 0;
 #else
 			for (;;)
 			{
@@ -57,6 +64,10 @@ namespace oc4::host
 #ifdef _WIN32
 				DWORD n = 0;
 				if (!WriteFile(HANDLE(intptr_t(number)), data, DWORD(size), &n, nullptr) || n == 0)
+					return false;
+#elif defined(__EMSCRIPTEN__)
+				const int n = oc4_handed_write(int(number), data, int(size));
+				if (n <= 0)
 					return false;
 #else
 				const ssize_t n = ::write(int(number), data, size);

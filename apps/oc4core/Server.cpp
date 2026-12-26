@@ -6,6 +6,7 @@
 #include "CvInitCore.h"
 #include "CvPlayerAI.h"
 
+#include "Door.h"
 #include "GameFont.h"
 #include "CvInfos.h"
 
@@ -168,14 +169,20 @@ except Exception, e:
 
 		// (the program that started it says "end", or closes the input: then the game only stops, and the players wait for it)
 		std::thread([] {
-			std::string line;
-			while (std::getline(std::cin, line) && line != "end")
-				if (line.starts_with("vacant "))
+			Door* const door = Door::get();
+			const auto next = [door](std::string& line) { return door ? door->nextOrder(line) : bool(std::getline(std::cin, line)); };
+			for (std::string line; next(line);)
+				if (line == "end")
+				{
+					g_end = End::ForGood;
+					return;
+				}
+				else if (line.starts_with("vacant "))
 				{
 					std::lock_guard lock(g_mutex);
 					g_vacated.push_back(std::atoi(line.c_str() + 7));
 				}
-			g_end = std::cin ? End::ForGood : End::Stop;
+			g_end = End::Stop;
 		}).detach();
 
 		LostPlayers lost({ settings.patience.minutes, settings.patience.percent });
@@ -183,7 +190,7 @@ except Exception, e:
 		std::vector<int> board;
 		int pausedBy = -1, savedTurn = game.getGameTurn();
 		std::string told;
-		Time before = Clock::now(), healNext{};
+		Time before = Clock::now(), healNext{}, toldAt{};
 		bool healWanted = false;
 		// Nobody's any more, or never anybody's: the AI plays them, and nobody is awaited there.
 		const auto vacate = [&](const std::vector<int>& which) {
@@ -326,9 +333,10 @@ except Exception, e:
 					quoted(gameText(GC.getLeaderHeadInfo(player(p).getLeaderType()).getDescription())), state);
 			}
 			say += "]}";
-			if (say != told)
+			if (say != told || now - toldAt > std::chrono::seconds(10)) // (again and again: who started this program sees that it goes on)
 			{
 				told = say;
+				toldAt = now;
 				std::printf("server-status %s\n", say.c_str());
 				std::fflush(stdout);
 			}

@@ -26,6 +26,35 @@ namespace
 	uint32_t g_next = 1;
 }
 
+// Under Node (Starter.h, HandedFile). What may block is asked again a little later: whether a file number waits is its other side's business.
+EM_JS(int, oc4_node_read, (int file, char* data, int size), {
+	const fs = process.getBuiltinModule('fs'), wait = new Int32Array(new SharedArrayBuffer(4));
+	for (;;) {
+		try {
+			return fs.readSync(file, HEAPU8, data, size, null);
+		} catch (e) {
+			if (e.code !== 'EAGAIN')
+				return 0;
+			Atomics.wait(wait, 0, 0, 3);
+		}
+	}
+});
+EM_JS(int, oc4_node_write, (int file, const char* data, int size), {
+	const fs = process.getBuiltinModule('fs'), wait = new Int32Array(new SharedArrayBuffer(4));
+	for (;;) {
+		try {
+			return fs.writeSync(file, HEAPU8, data, size);
+		} catch (e) {
+			if (e.code !== 'EAGAIN')
+				return 0;
+			Atomics.wait(wait, 0, 0, 3);
+		}
+	}
+});
+
+extern "C" int oc4_handed_read(int file, char* data, int size) { return oc4_node_read(file, data, size); }
+extern "C" int oc4_handed_write(int file, const char* data, int size) { return oc4_node_write(file, data, size); }
+
 // (all of these on the links' own thread)
 EM_JS_DEPS(oc4_weblink, "malloc,free,$UTF8ToString");
 EM_JS(void, oc4_weblink_open, (uint32_t id, const char* address), {

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -38,7 +37,7 @@ type mod struct {
 
 // The mods the browser version has packed (packs/packs.json) and that are in the server's folder as well: both sides play
 // with their own copy, and the game refuses a player whose copy is another.
-func readMods(data, program, civ4, folder, web string) ([]*mod, error) {
+func readMods(data string, engine engine, civ4, folder, web string) ([]*mod, error) {
 	all := []*mod{{Label: "Beyond the Sword"}}
 	var packs struct{ Mods []mod }
 	if b, err := os.ReadFile(filepath.Join(web, "packs", "packs.json")); err == nil && folder != "" {
@@ -56,13 +55,11 @@ func readMods(data, program, civ4, folder, web string) ([]*mod, error) {
 		all = append(all, &m)
 	}
 	for _, m := range all {
-		args := []string{"--civ4", civ4, "--server-lists"}
-		if m.folder != "" {
-			args = append(args, "--mod", m.folder)
+		work := filepath.Join(data, "lists")
+		if err := os.MkdirAll(work, 0o700); err != nil {
+			return nil, err
 		}
-		c := exec.Command(program, args...)
-		c.Env = append(os.Environ(), "OC4_DOCUMENTS="+filepath.Join(data, "documents"), "OC4_UNLOCKED=1", "SDL_MAC_BACKGROUND_APP=1")
-		out, err := c.Output()
+		out, err := engine.command(civ4, m, work, "--server-lists").Output()
 		found := false
 		for line := range strings.Lines(string(out)) {
 			if text, is := strings.CutPrefix(line, "server-lists "); is {
