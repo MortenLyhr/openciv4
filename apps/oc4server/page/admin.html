@@ -11,12 +11,22 @@
 	<header><h1>This server</h1><nav><a class="button small" href="./">To the games</a></nav></header>
 	<p id="said" role="status"></p>
 	<p id="numbers"></p>
+	<h2>Who may make games</h2>
+	<form id="options">
+		<label>Allowed <select name="Creates"><option value="all">everybody signed in</option><option value="approved">who an administrator lets</option><option value="admins">administrators only</option></select></label>
+		<label>Games a player may have <input name="Made" type="number" min="1" max="100" required></label>
+		<label>Running at once <input name="Running" type="number" min="1" max="100" required></label>
+		<button>Save</button>
+	</form>
 	<h2>Players</h2>
 	<div class="wide"><table>
-		<thead><tr><th>Name</th><th>Signs in with</th><th>Games made</th><th>Seats</th><th>Last here</th><th></th></tr></thead>
+		<thead><tr><th>Name</th><th>Signs in with</th><th>Makes games</th><th>Games, running at once</th><th>Seats</th><th>Last here</th><th></th></tr></thead>
 		<tbody id="players"></tbody>
 	</table></div>
-	<br>
+	<h2>Copies of this server</h2>
+	<p>A copy is one file with the players, the games and their saves, without the rules of Civilization IV. The server makes one a day and keeps the last seven. Keep one somewhere else, too.</p>
+	<nav id="copy"></nav>
+	<ul id="copies"></ul>
 	<h2>Discord</h2>
 	<p>Return address for Discord: <code id="back"></code></p>
 	<form id="discord"><label>Client ID (empty: no sign-in with Discord) <input name="ID" inputmode="numeric" autocomplete="off"></label><button>Save</button></form>

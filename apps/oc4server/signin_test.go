@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A stand-in for Steam and Discord: who signs in is who the test says.
@@ -113,18 +114,25 @@ func (b browser) says(path, want string) {
 
 func setUp(t *testing.T) (*server, *standIn, func() browser) {
 	data := t.TempDir()
-	players, err := openAccounts(data)
+	kept, all, err := openData(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	players, err := openAccounts(data, kept, all)
 	if err != nil {
 		t.Fatal(err)
 	}
 	named := []named{{Type: "X", Name: "X"}}
 	plain := &mod{Lists: lists{Maps: []string{"Terra"}, Sizes: named, Speeds: named, Difficulties: named}}
 	o := newStandIn()
-	s := &server{accounts: players, web: t.TempDir(), games: &games{data: data, most: 1, each: 2}, rules: &rules{has: true}, steamAt: o.URL + "/openid/login", discordAt: o.URL}
+	players.options = options{Creates: "all", Made: 2, Running: 1}
+	s := newServer(openGames(data, engine{}, "", time.Hour, 1, kept, all.Games, players.limits), &rules{has: true}, players, t.TempDir(), "")
+	s.steamAt, s.discordAt = o.URL+"/openid/login", o.URL
+	s.tries = newLimiter(1000, time.Second)
 	s.games.setMods([]*mod{plain})
 	here := httptest.NewServer(s.handler())
 	s.address = here.URL
-	t.Cleanup(func() { here.Close(); o.Close() })
+	t.Cleanup(func() { here.Close(); o.Close(); kept.close() })
 	return s, o, func() browser {
 		jar, _ := cookiejar.New(nil)
 		return browser{&http.Client{Jar: jar}, t, here.URL}
@@ -167,7 +175,12 @@ func TestSetup(t *testing.T) {
 	stranger.says("/api/me", `"admin":false`)
 	stranger.says("/api/admin", "Only an administrator")
 	// as after a restart: all as it was
-	again, err := openAccounts(s.accounts.data)
+	kept, all, err := openData(s.accounts.data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer kept.close()
+	again, err := openAccounts(s.accounts.data, kept, all)
 	if err != nil || !again.ready() || again.discordID() != "123456789012345678" || again.currentKey() != "" {
 		t.Fatal("not kept", err)
 	}
@@ -255,7 +268,7 @@ func TestAddAndBlock(t *testing.T) {
 	phone.signsIn("discord", "/")
 	phone.says("/api/me", `"steam":true`)
 	id := ""
-	for _, u := range s.accounts.kept.All {
+	for _, u := range s.accounts.all {
 		if u.Steam == "76561190000000002" {
 			id = u.ID
 		}
@@ -309,7 +322,7 @@ func TestGames(t *testing.T) {
 	if _, text := nobody.get("/api/games"); strings.Contains(text, "Bo") || !strings.Contains(text, `"taken":true`) {
 		t.Fatal(text)
 	}
-	if _, text := anna.get("/api/games"); strings.Contains(text, s.accounts.kept.All[2].ID) || strings.Contains(text, "7656") {
+	if _, text := anna.get("/api/games"); strings.Contains(text, s.accounts.all[2].ID) || strings.Contains(text, "7656") {
 		t.Fatal("others' numbers are told")
 	}
 	want(anna, "/stand", `{"Seat":1}`, 200)

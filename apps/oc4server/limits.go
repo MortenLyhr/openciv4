@@ -1,0 +1,137 @@
+package main
+
+import (
+	"net"
+	"net/http"
+	"net/netip"
+	"sync"
+	"time"
+)
+
+// How often something may be done, by who does it (an address, an account): so many at once, and each comes back in time.
+type limiter struct {
+	most  float64
+	every time.Duration // one comes back
+
+	mu   sync.Mutex
+	used map[string]*usage
+}
+
+type usage struct {
+	left float64
+	at   time.Time
+}
+
+func newLimiter(most int, every time.Duration) *limiter {
+	return &limiter{most: float64(most), every: every, used: map[string]*usage{}}
+}
+
+func (l *limiter) take(who string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := time.Now()
+	if len(l.used) > 10000 { // (those who have all theirs back are forgotten; if it is still full, all are)
+		for name, u := range l.used {
+			if l.back(u, now) >= l.most {
+				delete(l.used, name)
+			}
+		}
+		if len(l.used) > 10000 {
+			clear(l.used)
+		}
+	}
+	u := l.used[who]
+	if u == nil {
+		u = &usage{left: l.most, at: now}
+		l.used[who] = u
+	}
+	u.left, u.at = l.back(u, now), now
+	if u.left < 1 {
+		return false
+	}
+	u.left--
+	return true
+}
+
+func (l *limiter) back(u *usage, now time.Time) float64 {
+	return min(l.most, u.left+float64(now.Sub(u.at))/float64(l.every))
+}
+
+// Where somebody comes from. Behind Cloudflare (--behind-cloudflare) every link is its tunnel's, and it says whose it is; without
+// that switch nobody is believed who says so. (An IPv6 home has a whole /64 of addresses.)
+func (s *server) from(r *http.Request) string {
+	host, _, _ := net.SplitHostPort(r.RemoteAddr)
+	if s.cloudflare {
+		if said := r.Header.Values("CF-Connecting-IP"); len(said) == 1 {
+			host = said[0]
+		}
+	}
+	at, err := netip.ParseAddr(host)
+	if err != nil {
+		return "?"
+	}
+	if at = at.Unmap().WithZone(""); at.Is6() {
+		if home, err := at.Prefix(64); err == nil {
+			return home.String()
+		}
+	}
+	return at.String()
+}
+
+func (s *server) limited(l *limiter, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !l.take(s.from(r)) {
+			w.Header().Set("Retry-After", "60")
+			fail(w, http.StatusTooManyRequests, "Too many tries. Wait a minute.")
+			return
+		}
+		next(w, r)
+	}
+}
+
+// No more open links than the server can keep, and, where the address of each is known, no more than so many from one.
+type doorkeeper struct {
+	net.Listener
+	all, each int // (each 0: any number)
+
+	mu    sync.Mutex
+	open  int
+	where map[string]int
+}
+
+func (d *doorkeeper) Accept() (net.Conn, error) {
+	for {
+		c, err := d.Listener.Accept()
+		if err != nil {
+			return nil, err
+		}
+		host, _, _ := net.SplitHostPort(c.RemoteAddr().String())
+		d.mu.Lock()
+		if d.open >= d.all || d.each > 0 && d.where[host] >= d.each {
+			d.mu.Unlock()
+			c.Close()
+			continue
+		}
+		d.open++
+		d.where[host]++
+		d.mu.Unlock()
+		return &letIn{Conn: c, leave: sync.OnceFunc(func() {
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			d.open--
+			if d.where[host]--; d.where[host] == 0 {
+				delete(d.where, host)
+			}
+		})}, nil
+	}
+}
+
+type letIn struct {
+	net.Conn
+	leave func()
+}
+
+func (c *letIn) Close() error {
+	c.leave()
+	return c.Conn.Close()
+}

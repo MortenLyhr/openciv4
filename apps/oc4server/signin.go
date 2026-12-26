@@ -25,10 +25,11 @@ import (
 const nobody = "http://specs.openid.net/auth/2.0/identifier_select" // (Steam finds out who it is)
 
 var (
-	steamID   = regexp.MustCompile(`^https://steamcommunity\.com/openid/id/([0-9]{17})$`)
-	discordID = regexp.MustCompile(`^[0-9]{15,22}$`)
-	gameID    = regexp.MustCompile(`^[A-Z0-9]{10}$`)
-	outside   = &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	steamID     = regexp.MustCompile(`^https://steamcommunity\.com/openid/id/([0-9]{17})$`)
+	steamNumber = regexp.MustCompile(`^[0-9]{17}$`)
+	discordID   = regexp.MustCompile(`^[0-9]{15,22}$`)
+	gameID      = regexp.MustCompile(`^[A-Z0-9]{10}$`)
+	outside     = &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 )
 
 // What a browser takes along to the service and back, in a cookie of its own.

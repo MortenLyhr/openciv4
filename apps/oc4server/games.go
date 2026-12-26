@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net"
 	"os"
@@ -48,14 +49,39 @@ type game struct {
 	In         []string // the accounts that gave the password
 	Salt, Hash []byte   // the password's (none: open to all)
 	Seed       int
+	Made       time.Time
 
 	mu     sync.Mutex
-	wrong  []time.Time
 	waking sync.Mutex // (one start at a time)
 	run    *running
-	status json.RawMessage
+	status *status
 	used   time.Time
 	links  map[int]context.CancelFunc // the players' links, by their seat
+}
+
+// What the game says about itself.
+type status struct {
+	Turn   int  `json:"turn"`
+	Paused bool `json:"paused"`
+	Over   bool `json:"over"`
+	Seats  []struct {
+		Seat   int    `json:"seat"`
+		Score  int    `json:"score"`
+		Civ    string `json:"civ"`
+		Leader string `json:"leader"`
+		State  string `json:"state"`
+	} `json:"seats"`
+}
+
+func (s *status) anyone() bool {
+	if s != nil {
+		for _, p := range s.Seats {
+			if p.State == "here" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 type running struct {
@@ -73,44 +99,35 @@ type games struct {
 	engine     engine
 	mods       atomic.Pointer[[]*mod] // (none until the server has the rules)
 	idle       time.Duration
-	most, each int // games that may run at once, and that one account may have made
+	most       int // games that may run at once
+	store      *store
+	limits     func(account string) (made, running int)
+
+	starting sync.Mutex // (one at a time: a game started, or ended, or all of them exchanged)
 
 	mu  sync.Mutex
 	all []*game
 }
 
-func openGames(data string, engine engine, civ4 string, idle time.Duration, most, each int) (*games, error) {
-	a := &games{data: data, engine: engine, civ4: civ4, idle: idle, most: most, each: each}
-	b, err := os.ReadFile(a.file())
-	if err == nil {
-		if err = json.Unmarshal(b, &a.all); err != nil {
-			// (another version's list: put aside, the saves stay where they are)
-			log.Printf("the list of games cannot be read, kept as %s.old: %v", a.file(), err)
-			a.all = nil
-			err = os.Rename(a.file(), a.file()+".old")
-		}
-	} else if errors.Is(err, os.ErrNotExist) {
-		err = nil
-	}
+func openGames(data string, engine engine, civ4 string, idle time.Duration, most int, store *store, all []*game, limits func(string) (int, int)) *games {
+	a := &games{data: data, engine: engine, civ4: civ4, idle: idle, most: most, store: store, all: all, limits: limits}
 	go func() {
 		for range time.Tick(15 * time.Second) {
 			a.putAway()
 		}
 	}()
-	return a, err
+	return a
 }
 
-func (a *games) file() string          { return filepath.Join(a.data, "games.json") }
 func (a *games) folder(g *game) string { return filepath.Join(a.data, "games", g.ID) }
 func (a *games) saved(g *game) string  { return filepath.Join(a.folder(g), "game.CivBeyondSwordSave") }
 
-func (a *games) keep() { // (a.mu held)
-	b, _ := json.MarshalIndent(a.all, "", "\t")
-	if err := os.WriteFile(a.file()+".part", b, 0o600); err == nil {
-		err = os.Rename(a.file()+".part", a.file())
-		if err != nil {
-			log.Print(err)
-		}
+func (a *games) keep(g *game) { // (a.mu held)
+	if !slices.Contains(a.all, g) { // (deleted meanwhile)
+		return
+	}
+	if err := a.store.game(g); err != nil {
+		log.Print(err)
 	}
 }
 
@@ -136,8 +153,10 @@ func (a *games) create(in settings, maker *account) (*game, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	m := a.mod(in.Mod)
 	switch {
-	case in.Name == "" || len(in.Name) > 60:
+	case in.Name == "" || len([]rune(in.Name)) > 60 || strings.ContainsFunc(in.Name, unicode.IsControl):
 		return nil, errors.New("Give the game a name of up to 60 letters.")
+	case len(in.Password) > 100:
+		return nil, errors.New("A password has up to 100 letters.")
 	case m == nil:
 		return nil, errors.New("This server does not have that mod.")
 	case in.Seats < 1 || in.Seats > 18:
@@ -151,7 +170,8 @@ func (a *games) create(in settings, maker *account) (*game, error) {
 	}
 	var seed [2]byte
 	rand.Read(seed[:])
-	g := &game{ID: random()[:10], Maker: maker.ID, Seats: make([]seat, in.Seats), Seed: 1 + int(seed[0])<<8 | int(seed[1]), used: time.Now()}
+	g := &game{ID: random()[:10], Maker: maker.ID, Seats: make([]seat, in.Seats), Seed: 1 + int(seed[0])<<8 | int(seed[1]), Made: time.Now(), used: time.Now()}
+	most, _ := a.limits(maker.ID)
 	if in.Password != "" {
 		g.Salt = []byte(random())
 		g.Hash = hashed(in.Password, g.Salt)
@@ -161,7 +181,7 @@ func (a *games) create(in settings, maker *account) (*game, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if len(a.all) >= 200 {
-		return nil, errors.New("This server has 200 games. End one first.")
+		return nil, errors.New("This server has 200 games, the most it takes.")
 	}
 	made := 0
 	for _, o := range a.all {
@@ -169,11 +189,11 @@ func (a *games) create(in settings, maker *account) (*game, error) {
 			made++
 		}
 	}
-	if made >= a.each && !maker.Admin {
-		return nil, fmt.Errorf("You have %d games here, the most one player may make. End one first.", made)
+	if most > 0 && made >= most {
+		return nil, fmt.Errorf("You have %d games here, the most you may have. Delete one first.", made)
 	}
 	a.all = append(a.all, g)
-	a.keep()
+	a.keep(g)
 	return g, nil
 }
 
@@ -212,7 +232,7 @@ func (a *games) sit(g *game, player string, number int, name, civ, leader string
 		g.Seats[mine] = seat{}
 	}
 	g.Seats[number] = seat{Owner: player, Name: name, Civ: civ, Leader: leader}
-	a.keep()
+	a.keep(g)
 	return nil
 }
 
@@ -227,7 +247,7 @@ func (a *games) stand(g *game, number int) {
 	if !g.Started {
 		g.Seats[number] = seat{}
 	}
-	a.keep()
+	a.keep(g)
 	a.mu.Unlock()
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -256,7 +276,7 @@ func (a *games) begin(g *game, host bool) error {
 		return errors.New("The game starts when every seat is taken, or when the host starts it.")
 	}
 	g.Started = true
-	a.keep()
+	a.keep(g)
 	return nil
 }
 
@@ -289,7 +309,7 @@ func (a *games) letIn(g *game, u *account) {
 	defer a.mu.Unlock()
 	if g.Hash != nil && !slices.Contains(g.In, u.ID) {
 		g.In = append(g.In, u.ID)
-		a.keep()
+		a.keep(g)
 	}
 }
 
@@ -339,18 +359,29 @@ func (a *games) get(id string) *game {
 	return nil
 }
 
-// A game ended for good leaves the list; its folder, with the save, stays.
+// A game ended for good is gone with its save.
 func (a *games) remove(g *game) {
+	a.starting.Lock()
+	defer a.starting.Unlock()
 	a.mu.Lock()
+	here := slices.Contains(a.all, g)
 	a.all = slices.DeleteFunc(a.all, func(o *game) bool { return o == g })
-	a.keep()
 	a.mu.Unlock()
+	if !here {
+		return
+	}
+	if err := a.store.drop(g.ID); err != nil {
+		log.Print(err)
+	}
 	g.mu.Lock()
 	if g.run != nil {
 		g.run.order("end")
 	}
 	g.mu.Unlock()
 	g.stop()
+	if err := os.RemoveAll(a.folder(g)); err != nil {
+		log.Print(err)
+	}
 }
 
 func (a *games) list(u *account, asked string) []map[string]any {
@@ -391,23 +422,9 @@ func (a *games) wake(ctx context.Context, g *game) error {
 	g.used = time.Now()
 	g.mu.Unlock()
 	if run == nil {
-		count := 0
-		a.mu.Lock()
-		for _, o := range a.all {
-			o.mu.Lock()
-			if o.run != nil {
-				count++
-			}
-			o.mu.Unlock()
-		}
-		a.mu.Unlock()
-		if count >= a.most {
-			return fmt.Errorf("%d games are running, the most this server may. Try again later.", count)
-		}
 		var err error
-		if run, err = a.start(g); err != nil {
-			log.Printf("%s: %v", g.ID, err)
-			return errors.New("The game could not be started.")
+		if run, err = a.startIn(g); err != nil {
+			return err
 		}
 	}
 	select {
@@ -421,6 +438,63 @@ func (a *games) wake(ctx context.Context, g *game) error {
 		return errors.New("The game takes too long to start.")
 	}
 }
+
+// A game started where there is room: for its maker, and on the server. A game nobody is in makes room for it.
+func (a *games) startIn(g *game) (*running, error) {
+	a.starting.Lock()
+	defer a.starting.Unlock()
+	_, each := a.limits(g.Maker)
+	for {
+		count, theirs := 0, 0
+		var free, freeTheirs *game // (the one longest empty)
+		longest := func(now, o *game) *game {
+			if !o.empty() || now != nil && now.used.Before(o.used) {
+				return now
+			}
+			return o
+		}
+		a.mu.Lock()
+		if !slices.Contains(a.all, g) {
+			a.mu.Unlock()
+			return nil, errors.New("This game is not here any more.")
+		}
+		for _, o := range a.all {
+			o.mu.Lock()
+			if o.run != nil {
+				count++
+				free = longest(free, o)
+				if o.Maker == g.Maker {
+					theirs++
+					freeTheirs = longest(freeTheirs, o)
+				}
+			}
+			o.mu.Unlock()
+		}
+		a.mu.Unlock()
+		full := each > 0 && theirs >= each
+		if full {
+			free = freeTheirs
+		}
+		if !full && count < a.most {
+			break
+		} else if free != nil {
+			free.stop()
+		} else if full {
+			return nil, errors.New("Another game of the player who made this one is being played. Only so many of theirs may run at once.")
+		} else {
+			return nil, fmt.Errorf("%d games are being played, the most this server can take. Try again later.", count)
+		}
+	}
+	run, err := a.start(g)
+	if err != nil {
+		log.Printf("%s: %v", g.ID, err)
+		return nil, errors.New("The game could not be started.")
+	}
+	return run, nil
+}
+
+// Nobody is in it, nor on their way (g.mu held).
+func (g *game) empty() bool { return !g.status.anyone() && time.Since(g.used) > time.Minute }
 
 func (a *games) start(g *game) (*running, error) {
 	folder := a.folder(g)
@@ -464,7 +538,7 @@ func (a *games) start(g *game) (*running, error) {
 			args = append(args, "--slot", fmt.Sprintf("%d=human:%s:%s", i, s.Civ, s.Leader))
 		}
 	}
-	out, err := os.OpenFile(filepath.Join(folder, "log.txt"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	out, err := os.OpenFile(filepath.Join(folder, "log.txt"), os.O_CREATE|os.O_WRONLY|appending(filepath.Join(folder, "log.txt")), 0o600)
 	if err != nil {
 		return nil, err
 	}
@@ -508,19 +582,24 @@ func (a *games) start(g *game) (*running, error) {
 	g.mu.Unlock()
 	go func() {
 		defer out.Close()
-		ready := false
+		ready, written := false, 0
 		scan := bufio.NewScanner(lines)
 		scan.Buffer(nil, 1<<20)
 		for scan.Scan() {
 			line := scan.Text()
-			if status, is := strings.CutPrefix(line, "server-status "); is && json.Valid([]byte(status)) {
-				g.mu.Lock()
-				g.status = json.RawMessage(status)
-				run.heard = time.Now()
-				g.mu.Unlock()
+			if text, is := strings.CutPrefix(line, "server-status "); is && len(text) < 16<<10 {
+				var now status
+				if json.Unmarshal([]byte(text), &now) == nil && len(now.Seats) <= 18 {
+					g.mu.Lock()
+					g.status = &now
+					run.heard = time.Now()
+					g.mu.Unlock()
+				}
 				continue
 			}
-			fmt.Fprintln(out, line)
+			if written += len(line); written < 4<<20 { // (a game gone wrong does not fill the disk)
+				fmt.Fprintln(out, line)
+			}
 			if !ready && strings.HasPrefix(line, "server: ready") {
 				ready = true
 				close(run.ready)
@@ -548,23 +627,44 @@ func (a *games) putAway() {
 	a.mu.Unlock()
 	for _, g := range all {
 		g.mu.Lock()
-		var s struct{ Seats []struct{ State string } }
-		json.Unmarshal(g.status, &s)
-		for _, seat := range s.Seats {
-			if seat.State == "here" && g.run != nil {
-				g.used = time.Now()
-			}
+		if g.run != nil && g.status.anyone() {
+			g.used = time.Now()
 		}
 		away := g.run != nil && time.Since(g.used) > a.idle
 		if g.run != nil && time.Since(g.run.heard) > 4*time.Minute { // (a late turn takes seconds)
 			log.Printf("game %s hangs and is ended; it goes on from its last turn", g.ID)
 			g.run.kill()
+		} else if g.run != nil && sizeOf(a.folder(g)) > 100<<20 { // (a save has about one)
+			log.Printf("game %s fills the disk and is ended", g.ID)
+			g.run.kill()
 		}
 		g.mu.Unlock()
 		if away {
+			a.starting.Lock()
 			g.stop()
+			a.starting.Unlock()
 		}
 	}
+}
+
+func sizeOf(folder string) (size int64) {
+	filepath.WalkDir(folder, func(_ string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			if about, err := d.Info(); err == nil {
+				size += about.Size()
+			}
+		}
+		return nil
+	})
+	return size
+}
+
+// (a log grown long begins anew)
+func appending(file string) int {
+	if about, err := os.Stat(file); err == nil && about.Size() > 8<<20 {
+		return os.O_TRUNC
+	}
+	return os.O_APPEND
 }
 
 func (a *games) close() {
@@ -605,26 +705,8 @@ func (g *game) connect() (io.ReadWriteCloser, error) {
 	return run.connect()
 }
 
-// (ten wrong ones a minute, whoever they are from: behind a tunnel all come from the same address)
-func (g *game) password(given string) (ok, wait bool) {
-	if g.Hash == nil {
-		return true, false
-	}
-	g.mu.Lock()
-	g.wrong = slices.DeleteFunc(g.wrong, func(t time.Time) bool { return time.Since(t) > time.Minute })
-	if len(g.wrong) >= 10 {
-		g.mu.Unlock()
-		return false, true
-	}
-	g.wrong = append(g.wrong, time.Now()) // (counted before it is looked at: many at once are no way round)
-	g.mu.Unlock()
-	if subtle.ConstantTimeCompare(hashed(given, g.Salt), g.Hash) != 1 {
-		return false, false
-	}
-	g.mu.Lock()
-	g.wrong = nil
-	g.mu.Unlock()
-	return true, false
+func (g *game) opens(password string) bool {
+	return g.Hash == nil || len(password) <= 100 && subtle.ConstantTimeCompare(hashed(password, g.Salt), g.Hash) == 1
 }
 
 func hashed(password string, salt []byte) []byte {

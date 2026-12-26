@@ -39,6 +39,10 @@ type server struct {
 	rules              *rules
 	web, address       string
 	steamAt, discordAt string
+	cloudflare         bool
+	backups            *backups
+
+	often, tries, passwords, plays *limiter
 }
 
 func main() {
@@ -51,9 +55,9 @@ func main() {
 	modFolder := flag.String("mods", "", "a folder with mods: those packed for the browser version can be played")
 	idle := flag.Duration("idle", 10*time.Minute, "a game nobody is in is saved and put away after so long")
 	most := flag.Int("most", 8, "games that may run at once")
-	each := flag.Int("each", 5, "games one player may have made")
 	address := flag.String("address", "", "the server's address as players have it, https://... (empty: this computer only)")
 	newAdmin := flag.Bool("new-admin", false, "only print a new setup link: who signs in with it is an administrator (the server may be running)")
+	cloudflare := flag.Bool("behind-cloudflare", false, "players come through Cloudflare alone (its tunnel): it is believed when it says where one comes from")
 	healthy := flag.Bool("healthy", false, "only ask the server on this computer whether it is well")
 	steamAt := flag.String("steam-at", "https://steamcommunity.com/openid/login", "(for tests)")
 	discordAt := flag.String("discord-at", "https://discord.com", "(for tests)")
@@ -89,34 +93,44 @@ func main() {
 	if err := os.MkdirAll(*data, 0o700); err != nil {
 		log.Fatal(err)
 	}
-	players, err := openAccounts(*data)
+	kept, all, err := openData(*data)
 	if err != nil {
 		log.Fatal(err)
 	}
-	kept := &rules{folder: *civ4}
-	if kept.folder == "" {
-		kept.folder = filepath.Join(*data, "civ4")
-	}
-	kept.load = func() ([]*mod, error) { return readMods(*data, engine{*game, *node}, kept.folder, *modFolder, *web) }
-	all, err := openGames(*data, engine{*game, *node}, kept.folder, *idle, *most, *each)
+	defer kept.close()
+	players, err := openAccounts(*data, kept, all)
 	if err != nil {
 		log.Fatal(err)
 	}
-	if kept.has = hasRules(kept.folder); kept.has {
-		mods, err := kept.load()
+	rules := &rules{folder: *civ4}
+	if rules.folder == "" {
+		rules.folder = filepath.Join(*data, "civ4")
+	}
+	runs := engine{*game, *node}
+	rules.load = func() ([]*mod, error) { return readMods(*data, runs, rules.folder, *modFolder, *web) }
+	games := openGames(*data, runs, rules.folder, *idle, *most, kept, all.Games, players.limits)
+	if rules.has = hasRules(rules.folder); rules.has {
+		mods, err := rules.load()
 		if err != nil {
 			log.Fatal(err)
 		}
-		all.setMods(mods)
+		games.setMods(mods)
 	} else if *civ4 != "" {
 		log.Fatal("no Beyond the Sword in ", *civ4)
 	}
-	s := &server{games: all, rules: kept, accounts: players, web: *web, address: at, steamAt: *steamAt, discordAt: *discordAt}
+	s := newServer(games, rules, players, *web, at)
+	s.steamAt, s.discordAt, s.cloudflare = *steamAt, *discordAt, *cloudflare
+	go s.backups.daily()
 	listener, err := net.Listen("tcp", *listen)
 	if err != nil {
 		log.Fatal(err)
 	}
-	h := &http.Server{Handler: s.handler(), ReadHeaderTimeout: 10 * time.Second}
+	keeper := &doorkeeper{Listener: listener, all: 2000, where: map[string]int{}}
+	if !*cloudflare {
+		keeper.each = 200
+	}
+	h := &http.Server{Handler: s.handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 15 * time.Minute, IdleTimeout: 2 * time.Minute,
+		MaxHeaderBytes: 32 << 10}
 	stop, done := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer done()
 	go func() {
@@ -127,10 +141,21 @@ func main() {
 	if key := players.currentKey(); key != "" {
 		fmt.Printf("Finish the setup here (whoever signs in with this link runs the server; it works once):\n%s/#setup=%s\n", at, key)
 	}
-	if err := h.Serve(listener); err != http.ErrServerClosed {
+	if err := h.Serve(keeper); err != http.ErrServerClosed {
 		log.Print(err)
 	}
-	all.close()
+	games.starting.Lock() // (none is started any more)
+	games.close()
+}
+
+func newServer(games *games, rules *rules, players *accounts, web, address string) *server {
+	return &server{games: games, rules: rules, accounts: players, web: web, address: address, backups: &backups{data: games.data, accounts: players, games: games},
+		often: newLimiter(300, 200*time.Millisecond), tries: newLimiter(20, 15*time.Second), passwords: newLimiter(10, 6*time.Second), plays: newLimiter(20, 3*time.Second)}
+}
+
+// (what is sent here may take a while: the game's rules, a copy of a server)
+func patient(w http.ResponseWriter) {
+	http.NewResponseController(w).SetReadDeadline(time.Now().Add(15 * time.Minute))
 }
 
 type handler = func(w http.ResponseWriter, r *http.Request, u *account)
@@ -142,8 +167,8 @@ func (s *server) handler() http.Handler {
 		mux.Handle("GET "+name, http.FileServerFS(lobby))
 	}
 	mux.Handle("GET /", http.FileServer(noLists{http.Dir(s.web)}))
-	mux.HandleFunc("GET /signin/{service}", s.signIn)
-	mux.HandleFunc("GET /signin/{service}/back", s.signedIn)
+	mux.HandleFunc("GET /signin/{service}", s.limited(s.tries, s.signIn))
+	mux.HandleFunc("GET /signin/{service}/back", s.limited(s.tries, s.signedIn))
 	mux.HandleFunc("POST /api/signout", func(w http.ResponseWriter, r *http.Request) {
 		s.accounts.signOut(r)
 		s.cookie(w, "oc4-session", "", -1)
@@ -152,14 +177,18 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /api/me", func(w http.ResponseWriter, r *http.Request) {
 		out := map[string]any{"ready": s.accounts.ready() && s.rules.there(), "rules": s.rules.there(), "setup": s.mayset(r), "discord": s.accounts.discordID() != ""}
 		if u := s.accounts.of(r); u != nil {
-			out["me"] = map[string]any{"name": u.Name, "admin": u.Admin, "steam": u.Steam != "", "discord": u.Discord != ""}
+			me := map[string]any{"name": u.Name, "admin": u.Admin, "steam": u.Steam != "", "discord": u.Discord != "", "creates": s.accounts.creates(u)}
+			if u.Admin {
+				me["asking"] = s.accounts.asking()
+			}
+			out["me"] = me
 		}
 		if s.mayset(r) {
 			out["discordID"], out["back"] = s.accounts.discordID(), s.address+"/signin/discord/back"
 		}
 		answer(w, out)
 	})
-	mux.HandleFunc("POST /api/setup", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/setup", s.limited(s.tries, func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Key string }
 		if !read(w, r, &in) {
 			return
@@ -170,7 +199,7 @@ func (s *server) handler() http.Handler {
 		}
 		s.cookie(w, "oc4-setup", in.Key, time.Hour)
 		answer(w, true)
-	})
+	}))
 	mux.HandleFunc("POST /api/discord", func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ ID string }
 		if !s.mayset(r) {
@@ -183,27 +212,57 @@ func (s *server) handler() http.Handler {
 			answer(w, true)
 		}
 	})
-	mux.HandleFunc("GET /api/admin", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
-		if !u.Admin {
-			fail(w, http.StatusForbidden, "Only an administrator can do this.")
-			return
-		}
-		answer(w, s.overview(u))
-	}))
-	mux.HandleFunc("POST /api/admin/accounts/{id}", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
-		var in struct{ Blocked, Admin bool }
-		if !u.Admin {
-			fail(w, http.StatusForbidden, "Only an administrator can do this.")
-		} else if !read(w, r, &in) {
+	admin := func(do handler) http.HandlerFunc {
+		return s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
+			if !u.Admin {
+				fail(w, http.StatusForbidden, "Only an administrator can do this.")
+				return
+			}
+			do(w, r, u)
+		})
+	}
+	mux.HandleFunc("GET /api/admin", admin(func(w http.ResponseWriter, r *http.Request, u *account) { answer(w, s.overview(u)) }))
+	mux.HandleFunc("POST /api/admin/accounts/{id}", admin(func(w http.ResponseWriter, r *http.Request, u *account) {
+		var in standing
+		if !read(w, r, &in) {
 			return
 		} else if id := r.PathValue("id"); id == u.ID {
 			fail(w, http.StatusConflict, "Another administrator has to do this for you.")
-		} else if err := s.accounts.set(id, in.Blocked, in.Admin); err != nil {
-			fail(w, http.StatusNotFound, err.Error())
+		} else if err := s.accounts.set(id, in); err != nil {
+			fail(w, http.StatusBadRequest, err.Error())
 		} else {
 			if in.Blocked {
 				s.games.cut(id)
 			}
+			answer(w, true)
+		}
+	}))
+	mux.HandleFunc("POST /api/admin/options", admin(func(w http.ResponseWriter, r *http.Request, u *account) {
+		var in options
+		if !read(w, r, &in) {
+			return
+		} else if err := s.accounts.setOptions(in); err != nil {
+			fail(w, http.StatusBadRequest, err.Error())
+		} else {
+			answer(w, true)
+		}
+	}))
+	s.backupWays(mux, admin)
+	mux.HandleFunc("POST /api/name", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
+		var in struct{ Name string }
+		if !read(w, r, &in) {
+			return
+		} else if name := strings.Join(strings.Fields(in.Name), " "); name == "" || name != fitName(name) {
+			fail(w, http.StatusBadRequest, "Your name: up to 20 letters, digits, spaces and - _ . '")
+		} else {
+			s.accounts.called(u.ID, name)
+			answer(w, true)
+		}
+	}))
+	mux.HandleFunc("POST /api/ask", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
+		if err := s.accounts.ask(u.ID); err != nil {
+			fail(w, http.StatusConflict, err.Error())
+		} else {
 			answer(w, true)
 		}
 	}))
@@ -215,6 +274,10 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("POST /api/games", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
 		var in settings
 		if !read(w, r, &in) {
+			return
+		}
+		if s.accounts.creates(u) != "yes" {
+			fail(w, http.StatusForbidden, "An administrator has to let you make games first.")
 			return
 		}
 		g, err := s.games.create(in, u)
@@ -260,10 +323,10 @@ func (s *server) handler() http.Handler {
 				return
 			}
 			if !s.games.entered(g, u) {
-				if ok, wait := g.password(in.Password); wait {
+				if in.Password != "" && !s.passwords.take(u.ID) {
 					fail(w, http.StatusTooManyRequests, "Too many wrong passwords. Try again in a minute.")
 					return
-				} else if !ok {
+				} else if !g.opens(in.Password) {
 					fail(w, http.StatusForbidden, "The password is not right.")
 					return
 				}
@@ -300,7 +363,18 @@ func (s *server) handler() http.Handler {
 		}
 	}))
 	mux.HandleFunc("GET /play/{id}", s.signed(s.play))
-	return headers(http.NewCrossOriginProtection().Handler(mux))
+	return headers(http.NewCrossOriginProtection().Handler(s.limitedWays(mux)))
+}
+
+func (s *server) limitedWays(next http.Handler) http.Handler {
+	api := s.limited(s.often, next.ServeHTTP)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/play/") {
+			api(w, r)
+		} else {
+			next.ServeHTTP(w, r)
+		}
+	})
 }
 
 func (s *server) signed(do handler) http.HandlerFunc {
@@ -341,23 +415,15 @@ func (s *server) overview(me *account) map[string]any {
 		g.mu.Unlock()
 	}
 	s.games.mu.Unlock()
-	var disk int64
-	filepath.WalkDir(s.games.data, func(_ string, d fs.DirEntry, err error) error {
-		if err == nil && d.Type().IsRegular() {
-			if about, err := d.Info(); err == nil {
-				disk += about.Size()
-			}
-		}
-		return nil
-	})
+	disk := sizeOf(s.games.data)
 	all := []map[string]any{}
 	s.accounts.mu.Lock()
 	defer s.accounts.mu.Unlock()
-	for _, u := range s.accounts.kept.All {
+	for _, u := range s.accounts.all {
 		all = append(all, map[string]any{"id": u.ID, "name": u.Name, "steam": u.Steam, "discord": u.DiscordName, "admin": u.Admin, "blocked": u.Blocked,
-			"since": u.Since, "seen": u.Seen, "made": made[u.ID], "seated": seated[u.ID], "me": u.ID == me.ID})
+			"creates": u.Creates, "mostMade": u.MostMade, "mostRunning": u.MostRunning, "since": u.Since, "seen": u.Seen, "made": made[u.ID], "seated": seated[u.ID], "me": u.ID == me.ID})
 	}
-	return map[string]any{"accounts": all, "games": total, "running": running, "most": s.games.most, "disk": disk}
+	return map[string]any{"accounts": all, "games": total, "running": running, "most": s.games.most, "disk": disk, "options": s.accounts.options, "backups": s.backups.list()}
 }
 
 // Said to the game before the player's own words: which seat this is, and who has it (Net.cpp, kSeat).
@@ -389,6 +455,10 @@ func (s *server) play(w http.ResponseWriter, r *http.Request, u *account) {
 		fail(w, http.StatusForbidden, "Enter the game in the lobby first.")
 		return
 	}
+	if !s.plays.take(u.ID) {
+		fail(w, http.StatusTooManyRequests, "Too many links. Wait a minute.")
+		return
+	}
 	number, who := s.games.place(g, u.ID)
 	if number < 0 || s.games.begin(g, false) != nil {
 		fail(w, http.StatusForbidden, "Take a seat in the lobby first.")
@@ -417,8 +487,21 @@ func (s *server) play(w http.ResponseWriter, r *http.Request, u *account) {
 	}
 	g.linked(number, cancel)
 	go func() {
-		<-ctx.Done() // (ended by the lobby, too)
-		link.Close()
+		for beat := time.NewTicker(30 * time.Second); ; { // (a browser that is gone without a word)
+			select {
+			case <-ctx.Done(): // (ended by the lobby, too)
+				beat.Stop()
+				link.Close()
+				return
+			case <-beat.C:
+				late, done := context.WithTimeout(ctx, 30*time.Second)
+				err := socket.Ping(late)
+				done()
+				if err != nil {
+					cancel()
+				}
+			}
+		}
 	}()
 	go func() {
 		defer cancel()

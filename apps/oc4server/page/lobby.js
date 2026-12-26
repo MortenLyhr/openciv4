@@ -97,7 +97,7 @@ function card(game) {
 		if (!game.started && free && free < game.seats.length)
 			nav.append(button('Start now, the computer plays the free seats', async () => { await ask(`api/games/${game.id}/start`, {}); await show(); }));
 		nav.append(button('Copy link', () => navigator.clipboard.writeText(new URL(`?game=${game.id}`, location.origin).href), 'small'),
-			button('End', async () => { if (confirm(`End “${s.Name}” for everyone? Its save stays on the server.`)) { await ask(`api/games/${game.id}/end`, {}); await show(); } }, 'small'));
+			button('Delete', async () => { if (confirm(`Delete “${s.Name}” for everyone, with its save?`)) { await ask(`api/games/${game.id}/end`, {}); await show(); } }, 'small'));
 	}
 	if (nav.children.length)
 		box.append(nav);
@@ -113,7 +113,7 @@ async function show() {
 	list.replaceChildren(...mine.length && others.length ? [element('h3', 'My games'), ...mine.map(card), element('h3', 'Other games'), ...others.map(card)] : games.map(card));
 	if (!games.length)
 		list.textContent = only ? 'This game is not here any more.' : 'No games yet.';
-	if (me && mods.length && make.hidden) {
+	if (me?.creates === 'yes' && mods.length && make.hidden) {
 		form.elements.Mod.append(...mods.map(m => new Option(m.label, m.name)));
 		fill();
 		make.hidden = false;
@@ -170,19 +170,35 @@ function people(about) {
 		}
 		return way;
 	});
-	$('who').replaceChildren(...me ? [element('span', `Signed in as ${me.name || 'a new player'}`), ...services.filter(s => !me[s]).map(s => door(s, `Add ${names[s]}`, 'small', true)),
-		...(me.admin ? [link('Administration', 'admin.html', 'small')] : []), button('Sign out', async () => { await ask('api/signout', {}); location.reload(); }, 'small')] : []);
+	$('who').replaceChildren(...me ? [element('span', me.name ? `Signed in as ${me.name}` : 'Signed in'), ...services.filter(s => !me[s]).map(s => door(s, `Add ${names[s]}`, 'small', true)),
+		...(me.admin ? [link(me.asking ? `Administration (${me.asking} asking)` : 'Administration', 'admin.html', 'small')] : []), button('Sign out', async () => { await ask('api/signout', {}); location.reload(); }, 'small')] : []);
 	$('setup').hidden = !about.setup || !!me?.admin && about.rules;
 	$('rules').hidden = about.rules;
 	$('run').hidden = $('discord').hidden = !!me?.admin;
 	$('first').replaceChildren(...me?.admin ? [] : doors());
 	$('back').textContent = about.back ?? '';
 	$('discord').querySelector('input').value = about.discordID ?? '';
+	$('called').hidden = !me || !!me.name;
+	const may = $('may');
+	may.hidden = !me || !['ask', 'asked'].includes(me.creates);
+	may.querySelector('p').textContent = me?.creates === 'asked' ? 'You have asked to make games. An administrator will look at it.' : 'You can join games. To make your own, ask an administrator of this server.';
+	may.querySelector('nav').replaceChildren(...me?.creates === 'ask' ? [button('Ask to make games', async () => { await ask('api/ask', {}); await again(); })] : []);
 	const enter = $('enter');
 	enter.hidden = !!me || about.setup;
 	$('why').textContent = about.ready ? 'Sign in to join a game or make your own. This server gets your player number there, and your name from Discord. Never your password or e-mail.' : 'This server is still being set up. Come back later.';
 	enter.querySelector('nav').replaceChildren(...about.ready ? doors() : []);
 }
+
+async function again() {
+	about = await ask('api/me');
+	people(about);
+	shown = '';
+	await show();
+}
+$('called').querySelector('form').onsubmit = trying(async () => {
+	await ask('api/name', { Name: $('called').querySelector('input').value });
+	await again();
+});
 
 // (the game's rules, sent by setup.js: the lobby has its lists then)
 $('rules').querySelector('input').onchange = trying(async () => {
@@ -220,3 +236,4 @@ trying(async () => {
 	said.textContent = trouble;
 })();
 setInterval(() => { if (!document.hidden) show().catch(() => {}); }, 3000);
+setInterval(() => { if (!document.hidden && me && me.creates !== 'yes') ask('api/me').then(now => { if (now.me?.creates !== me.creates) again(); }).catch(() => {}); }, 15000);

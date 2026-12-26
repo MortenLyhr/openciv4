@@ -99,6 +99,7 @@ func (s *server) takeRules(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, "The server has the game's rules already.")
 		return
 	}
+	patient(w)
 	part := s.rules.folder + ".part"
 	os.RemoveAll(part)
 	defer os.RemoveAll(part)

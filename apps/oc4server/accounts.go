@@ -3,7 +3,6 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
@@ -23,18 +22,29 @@ type account struct {
 	Steam, Discord string // their number there
 	DiscordName    string
 	Admin, Blocked bool
+	Creates        string // may make games: "" (nothing said), "asked", "yes", "no"
+	MostMade       int    // games they may have, and may have running at once (0: as everybody)
+	MostRunning    int
 	Since, Seen    time.Time
 	Sessions       map[string]time.Time // the browsers signed in (a hash of what each has), and until when
 }
 
-type accounts struct {
-	data string
+// Who may make games ("all" signed in, "approved" by an administrator, "admins" only), and how many each.
+type options struct {
+	Creates       string
+	Made, Running int
+}
 
-	mu   sync.Mutex
-	kept struct {
-		DiscordID string // this server's application at Discord (empty: no sign-in with Discord)
-		All       []*account
-	}
+var usual = options{Creates: "approved", Made: 3, Running: 1}
+
+type accounts struct {
+	data  string
+	store *store
+
+	mu      sync.Mutex
+	discord string // this server's application at Discord (empty: no sign-in with Discord)
+	options options
+	all     []*account
 }
 
 const signedIn = 60 * 24 * time.Hour
@@ -45,29 +55,19 @@ var (
 	errTaken   = errors.New("taken")   // to be added to an account, but another's
 )
 
-func openAccounts(data string) (*accounts, error) {
-	a := &accounts{data: data}
-	b, err := os.ReadFile(a.file())
-	if err == nil {
-		err = json.Unmarshal(b, &a.kept)
-	} else if errors.Is(err, os.ErrNotExist) {
-		err = nil
+func openAccounts(data string, store *store, all contents) (*accounts, error) {
+	a := &accounts{data: data, store: store, discord: all.Discord, options: all.Options, all: all.Accounts}
+	if a.ready() {
+		return a, nil
 	}
-	if err == nil && !a.ready() {
-		_, err = a.setupKey()
-	}
+	_, err := a.setupKey()
 	return a, err
 }
 
-func (a *accounts) file() string    { return filepath.Join(a.data, "accounts.json") }
 func (a *accounts) keyFile() string { return filepath.Join(a.data, "setup-key") }
 
-func (a *accounts) keep() error { // (a.mu held)
-	b, _ := json.MarshalIndent(a.kept, "", "\t")
-	err := os.WriteFile(a.file()+".part", b, 0o600)
-	if err == nil {
-		err = os.Rename(a.file()+".part", a.file())
-	}
+func (a *accounts) keep(u *account) error { // (a.mu held)
+	err := a.store.account(u)
 	if err != nil {
 		log.Print(err)
 	}
@@ -103,7 +103,7 @@ func (a *accounts) ready() bool { // somebody runs this server
 }
 
 func (a *accounts) hasAdmin() bool {
-	return slices.ContainsFunc(a.kept.All, func(u *account) bool { return u.Admin && !u.Blocked })
+	return slices.ContainsFunc(a.all, func(u *account) bool { return u.Admin && !u.Blocked })
 }
 
 func hashOf(session string) string {
@@ -120,11 +120,11 @@ func (a *accounts) of(r *http.Request) *account {
 	hash := hashOf(c.Value)
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	for _, u := range a.kept.All {
+	for _, u := range a.all {
 		if until, is := u.Sessions[hash]; is && !u.Blocked && time.Now().Before(until) {
 			if time.Since(u.Seen) > time.Hour {
 				u.Seen = time.Now()
-				a.keep()
+				a.keep(u)
 			}
 			copied := *u
 			copied.Sessions = nil
@@ -149,7 +149,7 @@ func (a *accounts) signIn(service, number, name, into string, setup bool) (strin
 		return &u.Discord
 	}
 	var u *account
-	for _, o := range a.kept.All {
+	for _, o := range a.all {
 		if *at(o) == number {
 			u = o
 		}
@@ -158,7 +158,7 @@ func (a *accounts) signIn(service, number, name, into string, setup bool) (strin
 		if u != nil && u.ID != into {
 			return "", errTaken
 		}
-		for _, o := range a.kept.All {
+		for _, o := range a.all {
 			if o.ID == into {
 				u = o
 			}
@@ -166,14 +166,14 @@ func (a *accounts) signIn(service, number, name, into string, setup bool) (strin
 	}
 	if u == nil {
 		u = &account{ID: random(), Since: time.Now()}
-		a.kept.All = append(a.kept.All, u)
+		a.all = append(a.all, u)
 	}
 	if u.Blocked {
 		return "", errBlocked
 	}
 	*at(u) = number
 	if service == "discord" {
-		u.DiscordName = name
+		u.DiscordName = string([]rune(name)[:min(64, len([]rune(name)))])
 	}
 	if u.Name == "" {
 		u.Name = fitName(name)
@@ -195,17 +195,17 @@ func (a *accounts) signIn(service, number, name, into string, setup bool) (strin
 	}
 	session := random()
 	u.Sessions[hashOf(session)] = time.Now().Add(signedIn)
-	return session, a.keep()
+	return session, a.keep(u)
 }
 
 func (a *accounts) signOut(r *http.Request) {
 	if c, err := r.Cookie("oc4-session"); err == nil {
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		for _, u := range a.kept.All {
+		for _, u := range a.all {
 			if _, is := u.Sessions[hashOf(c.Value)]; is {
 				delete(u.Sessions, hashOf(c.Value))
-				a.keep()
+				a.keep(u)
 			}
 		}
 	}
@@ -214,34 +214,115 @@ func (a *accounts) signOut(r *http.Request) {
 func (a *accounts) called(id, name string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	for _, u := range a.kept.All {
+	for _, u := range a.all {
 		if u.ID == id && u.Name != name {
 			u.Name = name
-			a.keep()
+			a.keep(u)
 		}
 	}
 }
 
-// An administrator blocks somebody, or makes them one of their own.
-func (a *accounts) set(id string, blocked, admin bool) error {
+// What an administrator says about somebody.
+type standing struct {
+	Blocked, Admin        bool
+	Creates               string
+	MostMade, MostRunning int
+}
+
+func (a *accounts) set(id string, now standing) error {
+	if !slices.Contains([]string{"", "asked", "yes", "no"}, now.Creates) || now.MostMade < 0 || now.MostMade > 100 || now.MostRunning < 0 || now.MostRunning > 100 {
+		return errors.New("Choose from what is there.")
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	for _, u := range a.kept.All {
+	for _, u := range a.all {
 		if u.ID == id {
-			u.Blocked, u.Admin = blocked, admin && !blocked
-			if blocked {
+			u.Blocked, u.Admin, u.Creates, u.MostMade, u.MostRunning = now.Blocked, now.Admin && !now.Blocked, now.Creates, now.MostMade, now.MostRunning
+			if u.Blocked {
 				u.Sessions = nil
 			}
-			return a.keep()
+			return a.keep(u)
 		}
 	}
 	return errors.New("This account is not here any more.")
 }
 
+func (a *accounts) setOptions(o options) error {
+	if !slices.Contains([]string{"all", "approved", "admins"}, o.Creates) || o.Made < 1 || o.Made > 100 || o.Running < 1 || o.Running > 100 {
+		return errors.New("Choose from what is there: 1 to 100 games.")
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.options = o
+	return a.store.settings(a.discord, a.options)
+}
+
+// Whether they may make games: "yes", "ask" (they can ask for it), "asked", "no".
+func (a *accounts) creates(u *account) string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	switch {
+	case u.Admin:
+		return "yes"
+	case u.Creates == "no" || a.options.Creates == "admins":
+		return "no"
+	case u.Creates == "yes" || a.options.Creates == "all":
+		return "yes"
+	case u.Creates == "asked":
+		return "asked"
+	}
+	return "ask"
+}
+
+func (a *accounts) ask(id string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, u := range a.all {
+		if u.ID == id && u.Creates == "" && a.options.Creates == "approved" {
+			u.Creates = "asked"
+			return a.keep(u)
+		}
+	}
+	return errors.New("There is nothing to ask for.")
+}
+
+func (a *accounts) asking() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	n := 0
+	for _, u := range a.all {
+		if u.Creates == "asked" && !u.Blocked {
+			n++
+		}
+	}
+	return n
+}
+
+// How many games somebody may have, and may have running (0: any number).
+func (a *accounts) limits(id string) (made, running int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	made, running = a.options.Made, a.options.Running
+	for _, u := range a.all {
+		if u.ID == id {
+			if u.Admin {
+				return 0, 0
+			}
+			if u.MostMade > 0 {
+				made = u.MostMade
+			}
+			if u.MostRunning > 0 {
+				running = u.MostRunning
+			}
+		}
+	}
+	return made, running
+}
+
 func (a *accounts) discordID() string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.kept.DiscordID
+	return a.discord
 }
 
 var clientID = regexp.MustCompile(`^[0-9]{16,22}$`)
@@ -253,6 +334,6 @@ func (a *accounts) setDiscord(id string) error {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.kept.DiscordID = id
-	return a.keep()
+	a.discord = id
+	return a.store.settings(a.discord, a.options)
 }
