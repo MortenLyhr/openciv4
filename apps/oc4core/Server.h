@@ -9,6 +9,7 @@
 #include "Net.h"
 
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -30,6 +31,9 @@ namespace oc4::host
 
 	// What a game can be made with, for the lobby: a line "server-lists {...}" (civilizations and leaders, maps, sizes ...).
 	void printServerLists(const std::vector<std::filesystem::path>& mapFolders);
+
+	// How the game stands, for the lobby: JSON (`state`: a seat's, "here", "free" or "ai").
+	std::string gameStatus(const std::vector<int>& seats, bool paused, const std::function<const char*(int)>& state);
 
 	// Plays the game started or loaded in the session until the standard input ends. False: the game broke off.
 	bool serve(GameSession& session, Utility& utility, const ServerSettings& settings);

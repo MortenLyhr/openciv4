@@ -65,6 +65,7 @@ namespace oc4::host
 		SaveFile gameToSave();
 		// The game as a save has it, for a player who comes into it (nothing is saved here: no OnPreSave).
 		std::vector<std::byte> stateBytes();
+		std::vector<std::byte> saveBytes(); // (a whole save, with the scripts' data: what saveGame writes)
 		// A multiplayer game, after every player loaded the same save: the human seats (the rest
 		// AI players), simultaneous turns, this game's own seat.
 		void setupMultiplayer(const std::vector<int>& humans, int seat);

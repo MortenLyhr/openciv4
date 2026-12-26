@@ -30,7 +30,7 @@ async function play(game) {
 	const link = new URL(`play/${game.id}`, location.href), mod = modOf(game);
 	link.protocol = link.protocol.replace('http', 'ws');
 	link.search = link.hash = '';
-	const args = ['--civ4', '/civ4', '--python-home', '/python', '--play', '--join', link.href, ...(mod.name ? ['--mod', '/mods/' + mod.name] : [])];
+	const args = ['--civ4', '/civ4', '--python-home', '/python', '--play', '--relay', link.href, ...(mod.name ? ['--mod', '/mods/' + mod.name] : [])];
 	location.href = `${mod.page}openciv4.html?` + new URLSearchParams(args.map(a => ['arg', a]));
 }
 

@@ -397,6 +397,12 @@ namespace oc4::host
 
 	bool Net::open(uint16_t port, bool onlyHere)
 	{
+		if (Door* door = Door::get(); door && door->relayed())
+		{
+			door->setMost(4u << 20);
+			m_listener = 0;
+			return true;
+		}
 		if (Door* door = Door::get())
 		{
 			Starter* starter = Starter::get();
@@ -582,9 +588,17 @@ namespace oc4::host
 			while (const uint32_t c = door->accept())
 			{
 				if (m_knocks.size() >= kKnocksMax)
+				{
 					door->shut(c);
-				else
-					m_knocks.push_back({ uintptr_t(c), std::chrono::steady_clock::now() + kHelloTime, door->from(c) });
+					continue;
+				}
+				m_knocks.push_back({ uintptr_t(c), std::chrono::steady_clock::now() + kHelloTime, door->from(c) });
+				if (Knock& came = m_knocks.back(); door->relayed()) // (whose link this is, the lobby says: "seat name")
+				{
+					const size_t end = came.from.find(' ');
+					came.seat = std::atoi(came.from.c_str());
+					came.name = end == came.from.npos ? std::string() : came.from.substr(end + 1);
+				}
 			}
 		while (!Door::get() && readable(SOCKET(m_listener)))
 		{
@@ -677,7 +691,7 @@ namespace oc4::host
 			const uint32_t port = c.u32();
 			const std::string name = text(c);
 			if (c.ok && !m_server) // (a server's game goes on nowhere else)
-				link->address = wayTo(name, from, port);
+				link->address = relayed() ? "lobby" : wayTo(name, from, port);
 			return link;
 		}
 		return nullptr;
@@ -864,6 +878,21 @@ namespace oc4::host
 	// cancels (cancelJoin). Throws when there is none.
 	uintptr_t Net::reach(const std::string& address, int tries)
 	{
+		// (a server's lobby: whoever hosts, as soon as their game is there; it is asked for once on each link to the lobby)
+		if (Door* door = Door::get(); door && door->relayed())
+		{
+			door->setMost(size_t(kGameMax) + (1u << 20));
+			door->forget();
+			const auto until = std::chrono::steady_clock::now() + (tries > 1 ? std::chrono::minutes(10) : std::chrono::seconds(20));
+			for (uint32_t asked = 0; !m_cancelJoin && std::chrono::steady_clock::now() < until && door->refused().empty() && !door->role().mine();)
+			{
+				if (const uint32_t link = door->link(); link != 0 && link != asked && door->tell("reach"))
+					asked = link;
+				if (const uint32_t c = door->reached(500, m_cancelJoin))
+					return uintptr_t(c);
+			}
+			throw std::runtime_error(m_cancelJoin ? "multiplayer: cancelled" : door->role().mine() ? "multiplayer: this player hosts" : "multiplayer: cannot reach the host");
+		}
 		if (Door* door = Door::get())
 		{
 			door->setMost(size_t(kGameMax) + (1u << 20));
@@ -1096,6 +1125,8 @@ namespace oc4::host
 	{
 		std::lock_guard lock(m_mutex);
 		std::vector<std::string> out{ m_address };
+		if (relayed())
+			return out;
 		for (const Member& m : m_roster)
 		{
 			if (m.seat == m_seat && !all)
@@ -1133,7 +1164,7 @@ namespace oc4::host
 	Net::Reply Net::tryAt(const std::string& address)
 	{
 		Reply reply;
-		if (const auto skip = m_skip.find(address); skip != m_skip.end() && std::chrono::steady_clock::now() < skip->second)
+		if (const auto skip = m_skip.find(address); !relayed() && skip != m_skip.end() && std::chrono::steady_clock::now() < skip->second)
 			return reply;
 		uintptr_t s = 0;
 		try
@@ -1213,6 +1244,8 @@ namespace oc4::host
 				if (!m_moved)
 					seekFormer();
 			}
+			else if (m_host && relayed())
+				followRole();
 			else if (m_host)
 				invite();
 		}
@@ -1224,6 +1257,21 @@ namespace oc4::host
 	{
 		if (m_skipNone.exchange(false))
 			m_skip.clear();
+		// (the lobby says who goes on as host. A game older than the host's cannot: that player joins anew)
+		if (relayed() && Door::get()->role().mine())
+		{
+			std::unique_lock lock(m_mutex);
+			if (m_stateFirst)
+			{
+				m_notices.push_back({ Notice::Rehost, {} });
+				m_hopeless = true;
+				return;
+			}
+			lock.unlock();
+			if (m_open && m_open(m_ownPort))
+				m_change = Change::TakeOver;
+			return;
+		}
 		const std::vector<std::string> all = before(true);
 		for (const std::string& address : all)
 		{
@@ -1269,6 +1317,8 @@ namespace oc4::host
 				return;
 			}
 		}
+		if (relayed())
+			return;
 		const int at = rank();
 		const auto now = std::chrono::steady_clock::now();
 		if (at < 0 || now - m_awaySince < takeOverAfter() * (at + 1) || !m_running)
@@ -1284,6 +1334,11 @@ namespace oc4::host
 	// This one opened the game, and nothing has gone on yet: the host before, and who comes before this one, still count.
 	void Net::seekFormer()
 	{
+		if (relayed())
+		{
+			followRole();
+			return;
+		}
 		for (const std::string& address : before(false))
 		{
 			if (!m_running || !m_gathering)
@@ -1304,6 +1359,23 @@ namespace oc4::host
 			door->setMost(4u << 20);
 	}
 
+	bool Net::relayed()
+	{
+		const Door* door = Door::get();
+		return door && door->relayed();
+	}
+
+	// The lobby has another player host by now: this one was cut off for too long.
+	void Net::followRole()
+	{
+		if (const Door::Role role = Door::get()->role(); role.host >= 0 && !role.mine() && m_moveStage != 4)
+		{
+			std::lock_guard lock(m_mutex);
+			m_foundAt = m_address.empty() ? "lobby" : m_address;
+			m_change = Change::Follow;
+		}
+	}
+
 	// The hosts before this one, as long as they are not here: should one only have been cut off, its game stands still there.
 	void Net::invite()
 	{
@@ -1311,6 +1383,8 @@ namespace oc4::host
 		if (now < m_nextInvite)
 			return;
 		m_nextInvite = now + std::chrono::seconds(5);
+		if (relayed())
+			return;
 		std::vector<std::string> to;
 		{
 			std::lock_guard lock(m_mutex);
@@ -1464,6 +1538,8 @@ namespace oc4::host
 		}
 		if (job.what == kOpenUp)
 			ok = !m_host && m_ownPort != 0 && m_open && m_open(m_ownPort);
+		else if (job.what == kTry && relayed())
+			ok = true;
 		else if (job.what == kTry)
 			for (int tries = 0; tries < 2 && !ok && m_running; ++tries)
 				try
@@ -1644,6 +1720,8 @@ namespace oc4::host
 		std::ranges::stable_partition(players, [&](Link* l) { return l->seat == m_moveSeat; });
 		for (Link* link : players)
 			link->send(kMove, b);
+		if (relayed()) // (after the word to the players, on the same link)
+			Door::get()->tell("give " + std::to_string(m_moveSeat));
 		m_moved = true;
 		m_moveUntil = std::chrono::steady_clock::now() + std::chrono::seconds(2);
 		m_moveStage = 4;
@@ -1747,7 +1825,7 @@ namespace oc4::host
 				m_gone.push_back(std::move(link));
 			m_links.clear();
 			m_links.push_back(std::move(next));
-			if (found || m_moved)
+			if (found || m_moved || relayed())
 				m_address = m_foundAt;
 			if (m_moved)
 			{
@@ -2491,6 +2569,7 @@ namespace oc4::host
 	{
 		std::lock_guard lock(m_mutex);
 		m_healedFrame = frame;
+		m_chain = 0;
 		m_checksums.clear();
 		m_pieces.clear();
 		std::erase_if(m_theirs, [&](const Theirs& t) { return t.check.frame < frame; });
@@ -2661,6 +2740,9 @@ namespace oc4::host
 		{
 			std::lock_guard lock(m_mutex);
 			m_strict = strict;
+			m_chainTurn = piece.turn;
+			if (strict)
+				chain(mark);
 			// (as long as a difference in it can still be found: the host is at most kMaxLead ahead)
 			m_pieces.push_back({ frame, std::move(piece) });
 			while (m_pieces.size() > 2 * kMaxLead / kPieceEvery + 2)
@@ -2682,12 +2764,26 @@ namespace oc4::host
 		}
 	}
 
+	// All that has been checked since the games were last made alike, in one number: the same in every game after the same frame.
+	// A server's lobby is told it once a turn, so that it too knows whether they are.
+	void Net::chain(uint64_t mark)
+	{
+		m_chain = (m_chain ^ mark) * 0x9E3779B97F4A7C15ull;
+		m_chain ^= m_chain >> 29;
+	}
+
 	void Net::executed(uint32_t frame, int checksum)
 	{
 		const bool has = frame % kChecksumEvery == 0;
 		{
 			std::lock_guard lock(m_mutex);
 			m_executed = frame + 1;
+			if (has)
+			{
+				chain(uint32_t(checksum));
+				if (relayed() && m_chainTurn != std::exchange(m_toldTurn, m_chainTurn))
+					Door::get()->tell(std::format("check {} {} {:016x}", m_chainTurn, frame, m_chain));
+			}
 			if (m_host && has)
 				m_checksums.push_back({ frame, false, uint32_t(checksum) });
 			if (m_host)
@@ -2745,7 +2841,7 @@ namespace oc4::host
 			return std::nullopt;
 		const uint64_t mark = link->key != 0 ? markOf(link->key) : 0;
 		// (one whose game has gone on with a newer host, or this very player)
-		if (link->epoch > m_epoch || (mark != 0 && mark == markOf(m_key)))
+		if ((link->epoch > m_epoch && !relayed()) || (mark != 0 && mark == markOf(m_key)))
 		{
 			Bytes b;
 			putText(b, "yours");

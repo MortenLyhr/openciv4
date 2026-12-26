@@ -78,7 +78,9 @@ EM_JS(void, oc4_weblink_open, (uint32_t id, const char* address), {
 	};
 });
 EM_JS(void, oc4_weblink_send, (uint32_t id, const char* data, size_t size), {
-	globalThis.oc4Links?.get(id)?.send(HEAPU8.slice(data, data + size));
+	const socket = globalThis.oc4Links?.get(id), most = 256 << 10; // (a server takes messages up to a size)
+	for (let at = 0; at < size; at += most)
+		socket?.send(HEAPU8.slice(data + at, data + Math.min(size, at + most)));
 });
 EM_JS(void, oc4_weblink_close, (uint32_t id), { globalThis.oc4Links?.get(id)?.close(); });
 EM_JS(void, oc4_weblink_run, (), { setInterval(() => _oc4_weblink_pump(), 4); });
@@ -147,6 +149,11 @@ namespace oc4::host::weblink
 		static const bool running = [] {
 			pthread_t thread;
 			const auto run = [](void*) -> void* {
+				// (a page one has gone back from is kept as it is, with its links: they end, and it is loaded anew when it is shown again)
+				MAIN_THREAD_ASYNC_EM_ASM({
+					addEventListener('pagehide', () => PThread.terminateAllThreads());
+					addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+				});
 				oc4_weblink_run();
 				emscripten_exit_with_live_runtime();
 			};
@@ -217,5 +224,18 @@ namespace oc4::host::weblink
 			at->second.shut = true;
 		g_changed.notify_all();
 	}
+}
+#endif
+#ifndef __EMSCRIPTEN__
+#include "WebLink.h"
+
+// (a program that is no browser's has sockets: a server's lobby is for those in WebAssembly)
+namespace oc4::host::weblink
+{
+	uint32_t connect(const std::string&, int, const std::atomic<bool>&) { return 0; }
+	bool send(uint32_t, const char*, size_t) { return false; }
+	bool receive(uint32_t, char*, size_t, int) { return false; }
+	bool readable(uint32_t) { return true; }
+	void shut(uint32_t) {}
 }
 #endif

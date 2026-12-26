@@ -245,6 +245,7 @@ namespace oc4::host
 		// nothing has gone on, the host before counts: it is tried on, and followed again if it is there after all.
 		// Once the game has gone on (the epoch), that host, should it have been cut off only, is told to join.
 		void setTakeOver(uint16_t port, std::string name, std::function<bool(uint16_t)> open);
+		static bool relayed();            // (all links go through a server's lobby, which says who hosts: Door::relay)
 		bool open(uint16_t port, bool onlyHere); // (listen, while a player)
 		enum class Change { None, TakeOver, Follow };
 		Change change() const { return m_change; }
@@ -318,6 +319,7 @@ namespace oc4::host
 		void seek();
 		void seekFormer();
 		void invite();
+		void followRole();
 		void runMoveJobs();
 		void moveMessage(Link* from, const Bytes& payload);
 		void giveUpMove();
@@ -468,6 +470,9 @@ namespace oc4::host
 		std::vector<Theirs> m_theirs;            // the host's: the players' not yet compared
 		std::vector<int> m_lostSeats;
 		std::string m_problem;                   // out of sync, a lost link
+		void chain(uint64_t mark);
+		uint64_t m_chain = 0;
+		int m_chainTurn = -1, m_toldTurn = -1;
 		uint32_t m_matched = 0;                  // the host's: checksums and pieces that agreed
 		struct Kept
 		{

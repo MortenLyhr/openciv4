@@ -63,6 +63,7 @@
 #include "GameSession.h"
 #include "HostVote.h"
 #include "LostPlayers.h"
+#include "Door.h"
 #include "Server.h"
 #include "Net.h"
 #include "PlayedBefore.h"
@@ -210,6 +211,8 @@ namespace
 		int hostPort = 0;
 		bool serverLists = false; // what a server's game can be made with, printed
 		std::vector<int> vacant; // a server's: the seats nobody has
+		std::string relay; // a server's lobby (Door::relay): it says whether this player hosts the game, and links the players
+		std::map<int, std::string> names; // ... the players' names, by their seat
 		bool serve = false; // a server's game: hostPort for `humans` players and none here (Server.h)
 		fs::path serveSave;  // ... kept in this file, turn by turn
 		bool freePort = false; // hosting: the next free port when this one is taken (another game hosted here)
@@ -250,6 +253,11 @@ namespace
 	// may join, the helper's door.
 	void standBy(const std::string& name)
 	{
+		if (host::Net::relayed()) // (the lobby finds the others the way)
+		{
+			host::Net::get().setTakeOver(1, {}, [](uint16_t at) { return at == 0 || host::Net::get().open(at, false); });
+			return;
+		}
 		const char* given = std::getenv("OC4_MP_PORT"); // (development: several copies on a computer)
 		const uint16_t port = given ? uint16_t(std::atoi(given)) : uint16_t(2057 + std::random_device()() % 100);
 		const bool friends = !name.empty();
@@ -530,6 +538,14 @@ namespace
 				o.hostPort = std::stoi(next().wstring());
 				o.serveSave = next();
 			}
+			else if (a == L"--seat-name") // (a server's: 1=Anna)
+			{
+				const std::string said = fs::path(next()).string();
+				if (const size_t cut = said.find('='); cut != said.npos)
+					o.names[std::atoi(said.c_str())] = said.substr(cut + 1);
+			}
+			else if (a == L"--relay") // (a server's lobby, ws://...)
+				o.relay = next().string();
 			else if (a == L"--free-port")
 				o.freePort = true;
 			else if (a == L"--no-heal")
@@ -654,7 +670,7 @@ namespace
 		if ((o.view || o.menu) && o.screenshot.empty() && !o.where && !o.update && !o.updateCheck && !host::Starter::get() && !std::getenv("OC4_UNLOCKED"))
 			handToStarter(argc, argv);
 #endif
-		o.humans = std::max(o.serve ? 1 : 2, o.humans); // (a server has no player of its own: one may play there alone)
+		o.humans = std::max(o.serve || !o.relay.empty() ? 1 : 2, o.humans); // (a server has no player of its own: one may play there alone)
 		if (o.serve)
 			o.game.humans = o.humans;
 		std::string hint;
@@ -1657,6 +1673,48 @@ namespace
 		const auto othersMove = [&utility, &game] {
 			return utility.watch().on() ? utility.watch().runs() : !CvPlayerAI::getPlayerNonInl(game.getActivePlayer()).isTurnActive();
 		};
+		// (a server's game this player hosts: nobody else is there yet; the lobby is given each turn's save and how the game stands)
+		int savedTurn = game.getGameTurn();
+		std::string told;
+		Clock::time_point toldAt{};
+		std::map<int, std::string> cameNames;
+		host::Door* const lobby = opt.relay.empty() ? nullptr : host::Door::get();
+		if (lobby)
+			session.setBeforeState([&] {
+				for (const auto& [seat, name] : std::exchange(cameNames, {}))
+					GC.getInitCore().setLeaderName(static_cast<PlayerTypes>(seat), CvWString(wideOf(name).c_str()));
+			});
+		struct ForgetNames
+		{
+			host::GameSession& session;
+			~ForgetNames() { session.setBeforeState({}); }
+		} forgetNames{ session };
+		const auto vacate = [&](const std::vector<int>& which) {
+			host::Net& net = host::Net::get();
+			std::vector<int> now;
+			for (const int seat : which)
+				if (seat != int(game.getActivePlayer()) && seat >= 0 && seat < opt.humans && !retired.contains(seat))
+				{
+					lost.back(seat);
+					utility.sendMakeAI(static_cast<PlayerTypes>(seat));
+					now.push_back(seat);
+				}
+			if (now.empty())
+				return;
+			net.retire(now);
+			retired.insert(now.begin(), now.end());
+			net.notify(host::Net::Notice::Retired, now);
+		};
+		if (lobby && host::Net::get().isHost())
+		{
+			vacate(opt.vacant);
+			for (int p = 0; p < opt.humans; ++p)
+				if (p != int(game.getActivePlayer()) && !retired.contains(p) && CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(p)).isAlive())
+					lost.lost(p, host::LostPlayers::Time::clock::now());
+			lobby->stand("hosting " + std::to_string(lobby->role().hosting)); // (first: only a host's save is taken)
+			const auto state = session.saveBytes();
+			lobby->giveSave(savedTurn, state.data(), state.size());
+		}
 		while (!leave && window.pump() && (opt.viewSeconds <= 0 || std::chrono::duration<double>(Clock::now() - start).count() < opt.viewSeconds))
 		{
 			++frames;
@@ -1750,8 +1808,57 @@ namespace
 					}
 					hostKnown = seat;
 				}
+				if (lobby && net.active() && net.change() == host::Net::Change::None)
+				{
+					const host::Door::Role role = lobby->role();
+					const bool hosting = net.isHost() && role.mine();
+					lobby->stand(hosting ? "hosting " + std::to_string(role.hosting) : "playing");
+					while (const auto order = lobby->takeOrder())
+						if (order->starts_with("vacant ") && net.isHost())
+							vacate({ std::atoi(order->c_str() + 7) });
+						else if (order->starts_with("vote ") && !net.isHost())
+						{
+							// (the host is gone: "vote <seconds> <seat>:<votes> ... mine:<seat>")
+							std::istringstream words(order->substr(5));
+							std::vector<int> shown(2, -1);
+							words >> shown[0];
+							for (std::string word; words >> word;)
+								if (const size_t cut = word.find(':'); word.starts_with("mine:"))
+									shown[1] = std::atoi(word.c_str() + 5);
+								else if (cut != word.npos)
+									shown.insert(shown.end(), { std::atoi(word.c_str()), std::atoi(word.c_str() + cut + 1) });
+							awayShown = true;
+							screens.showNetDialog("newhost", shown);
+						}
+						else if (*order == "end")
+						{
+							hostLost = true;
+							net.stop();
+							screens.showNetDialog("hostquit");
+						}
+					if (hosting && !session.broken())
+					{
+						if (game.getGameTurn() != savedTurn)
+						{
+							savedTurn = game.getGameTurn();
+							const auto state = session.saveBytes();
+							lobby->giveSave(savedTurn, state.data(), state.size());
+						}
+						std::vector<int> seats;
+						for (int p = 0; p < opt.humans; ++p)
+							seats.push_back(p);
+						const std::string say = host::gameStatus(seats, pausedBy >= 0, [&](int p) { return retired.contains(p) ? "ai" : lost.has(p) ? "free" : "here"; });
+						if (say != told || Clock::now() - toldAt > std::chrono::seconds(10))
+						{
+							told = say;
+							toldAt = Clock::now();
+							lobby->tell("status " + say);
+						}
+						net.letGo();
+					}
+				}
 				// (where to find this game again after a crash, the host's program too: PlayedBefore::last)
-				if (net.active() && !leave && Clock::now() - returnKept > std::chrono::seconds(1))
+				if (net.active() && !lobby && !leave && Clock::now() - returnKept > std::chrono::seconds(1))
 				{
 					returnKept = Clock::now();
 					std::string all;
@@ -1929,6 +2036,8 @@ namespace
 						}
 					if (came)
 						lost.loading(came->seat, now);
+					if (came && !came->name.empty())
+						cameNames[came->seat] = came->name;
 					if (came && came->needsGame)
 					{
 						std::vector<int> humans = humansNow();
@@ -2056,7 +2165,8 @@ namespace
 					if (choice == "quit")
 					{
 						multiSave(L"Multiplayer.CivBeyondSwordSave");
-						net.notify(host::Net::Notice::HostQuit);
+						if (!lobby) // (the others go on, with another host)
+							net.notify(host::Net::Notice::HostQuit);
 						playedBefore().over();
 						g_relaunch = std::vector<std::wstring>{ L"--menu", L"--menu-page", L"multi" };
 						leave = true;
@@ -2151,7 +2261,9 @@ namespace
 					if (!leave)
 					{
 						const std::string choice = screens.takeNetChoice();
-						if (choice.starts_with("vote:") && net.active())
+						if (choice.starts_with("newhost:") && lobby)
+							lobby->tell("vote " + choice.substr(8));
+						else if (choice.starts_with("vote:") && net.active())
 							net.vote(std::atoi(choice.c_str() + 5));
 						else if (choice.starts_with("move:") && net.active())
 						{
@@ -2166,6 +2278,8 @@ namespace
 							net.requestPause(pausedBy < 0);
 						else if (choice == "alone")
 						{
+							if (lobby)
+								lobby->quit();
 							net.stop();
 							pausedBy = -1;
 							screens.setNetPlayers({});
@@ -3940,6 +4054,103 @@ namespace
 						 : "Cannot reach " + address + ".\nCheck the address, and that the other player is waiting in its game.";
 		return false;
 	}
+	// What a server's lobby gives a game to begin from: options as the command line's, only those of the game itself.
+	void setGame(Options& played, const std::vector<std::string>& made)
+	{
+		static const std::set<std::string> known{ "--map", "--size", "--speed", "--difficulty", "--players", "--seed", "--slot", "--humans", "--away", "--turn-timer", "--vacant", "--seat-name" };
+		std::vector<std::wstring> args{ L"oc4core", L"--civ4", played.civ4Root.wstring() };
+		for (const std::string& word : made)
+		{
+			if (word.starts_with("--") && !known.contains(word))
+				throw std::runtime_error("multiplayer: the server asks for " + word);
+			args.push_back(wideOf(word));
+		}
+		std::vector<wchar_t*> argv;
+		for (std::wstring& arg : args)
+			argv.push_back(arg.data());
+		Options o = parseArgs(int(argv.size()), argv.data());
+		played.game = o.game;
+		played.game.multiplayer = true;
+		played.game.humans = played.humans = (std::max)(1, o.humans);
+		played.patience = o.patience;
+		played.vacant = o.vacant;
+		played.names = o.names;
+	}
+
+	// A server's game (Options::relay): waits until the lobby has said who hosts it. This player does (`hosts`): `played` is then
+	// what the game is begun from, its settings or the save the server has. Another does: joined, as soon as their game is there,
+	// or until they are gone and this player is to host after all. False: the player cancelled.
+	bool fromLobby(Options& played, WaitingRoom* room, bool french, bool& hosts, host::Net::Welcome& welcome)
+	{
+		host::Door& door = host::Door::relay(played.relay);
+		host::Net& net = host::Net::get();
+		const auto wait = [&](const std::string& text) {
+			if (room)
+				room->set("join", text);
+			const bool on = !room || room->frame();
+			std::this_thread::sleep_for(std::chrono::milliseconds(16));
+			return on;
+		};
+		for (;;)
+		{
+			while (!door.awaitRole(std::chrono::seconds(0)))
+			{
+				if (const std::string no = door.refused(); !no.empty())
+					throw std::runtime_error("multiplayer: " + no);
+				if (!wait(french ? "Connexion au serveur\u2026" : "Reaching the server\u2026"))
+					return false;
+			}
+			if (door.role().mine())
+			{
+				host::Door::Begin begin = door.takeBegin().value_or(host::Door::Begin{});
+				setGame(played, begin.made);
+				if (!begin.save.empty())
+				{
+					played.load = multiplayerFile(L"from-server");
+					std::ofstream(played.load, std::ios::binary).write(begin.save.data(), std::streamsize(begin.save.size()));
+				}
+				hosts = true;
+				return true;
+			}
+			standBy({});
+			std::atomic<int> stage = 0; // (1 linked, 2 welcomed, -1 not)
+			std::string error;
+			std::thread joining([&] {
+				try
+				{
+					net.join("lobby", door.role().seat, 0);
+					stage = 1;
+					welcome = net.awaitWelcome();
+					stage = 2;
+				}
+				catch (const std::exception& e)
+				{
+					error = e.what();
+					stage = -1;
+				}
+			});
+			bool cancelled = false;
+			while (stage >= 0 && stage < 2 && !cancelled)
+				cancelled = !wait(stage == 1 ? (french ? "Connect\u00e9. La partie arrive\u2026" : "Linked. The game is on its way\u2026")
+											 : (french ? "Un autre joueur pr\u00e9pare la partie\u2026" : "Another player is getting the game ready\u2026"));
+			if (cancelled)
+				net.cancelJoin();
+			joining.join();
+			if (stage == 2 && !cancelled)
+			{
+				hosts = false;
+				played.join = "lobby";
+				return true;
+			}
+			net.stop();
+			if (cancelled)
+				return false;
+			std::printf("  %s\n", error.c_str());
+			if (const std::string no = whyRefused(error, french); !no.empty())
+				throw std::runtime_error("multiplayer: refused\n" + no);
+		}
+	}
+
 
 	// The game font's icons, from the game core's groups: before anything in the window measures a text
 	// with one (BUG's scoreboard does as a game loads, for the widths of its columns).
@@ -4492,6 +4703,23 @@ int wmain(int argc, wchar_t** argv)
 						}
 					}
 				}
+				// A server's game: who hosts it, the lobby says; the first who comes, and they get what to begin it from.
+				bool relayHost = false;
+				if (!played.relay.empty())
+				{
+					if (!menuWindow && played.view)
+						openWindow();
+					std::optional<WaitingRoom> room;
+					if (menuWindow)
+						room.emplace(opt, *menuWindow, utility, gameTitle);
+					if (!fromLobby(played, room ? &*room : nullptr, utility.getCurrentLanguage() == 1, relayHost, joined))
+					{
+						std::printf("  multiplayer: the player left before the game began\n");
+						g_relaunch = std::vector<std::wstring>{ L"--menu" };
+						break;
+					}
+					haveJoined = !relayHost;
+				}
 				// Joining a multiplayer game: the host's save, loaded as any other.
 				if (!played.join.empty())
 				{
@@ -4567,7 +4795,33 @@ int wmain(int argc, wchar_t** argv)
 						server.options = sharedOptions(python);
 					return host::serve(session, utility, server) ? 0 : 1;
 				}
-				if (played.hostPort > 0 && played.load.empty())
+				if (relayHost)
+				{
+					// (the lobby's seats are the first civilizations of the game, and stay so)
+					const int me = host::Door::get()->role().seat;
+					std::vector<int> humans{ me }, others;
+					for (int p = 0; p < played.humans; ++p)
+						if (p != me)
+							humans.push_back(p), others.push_back(p);
+					for (const auto& [seat, name] : played.names)
+						GC.getInitCore().setLeaderName(static_cast<PlayerTypes>(seat), CvWString(wideOf(name).c_str()));
+					GC.getGame().setActivePlayer(static_cast<PlayerTypes>(me));
+					const unsigned mapSeed = GC.getInitCore().getMapRandSeed();
+					host::Net& net = host::Net::get();
+					net.setGame(mapSeed);
+					net.setPatience(played.patience);
+					if (gameCore.parent_path() == modDir.value_or("") / "Assets")
+						net.setOptions(sharedOptions(python));
+					standBy({});
+					net.open(1, false);
+					net.listen(1);
+					net.welcome(others, humans, {});
+					session.setupMultiplayer(humans, me);
+					net.start();
+					played.hostPort = 1;
+					std::printf("  multiplayer: this player hosts the server's game, seat %d of %d\n", me, played.humans);
+				}
+				else if (played.hostPort > 0 && played.load.empty())
 				{
 					const fs::path file = multiplayerFile(L"host-start");
 					session.saveGame(file);
@@ -4742,7 +4996,8 @@ int wmain(int argc, wchar_t** argv)
 				{
 					session.setupMultiplayer(joined.humans, joined.seat);
 					playedBefore().remember(GC.getInitCore().getMapRandSeed(), joined.seat);
-					playedBefore().joined({ played.join, joined.seat, joined.key, modFolder });
+					if (played.relay.empty())
+						playedBefore().joined({ played.join, joined.seat, joined.key, modFolder });
 					host::Net::get().setGame(GC.getInitCore().getMapRandSeed());
 					host::Net::get().start();
 				}
@@ -4871,6 +5126,18 @@ int wmain(int argc, wchar_t** argv)
 		// (another game, or the main menu: the program again, for it)
 		if (g_relaunch)
 		{
+			// (a server's game goes on through its lobby, which says again who hosts)
+			if (!opt.relay.empty() && g_relaunch->front() != L"--menu")
+				g_relaunch = std::vector<std::wstring>{ L"--play", L"--relay", fs::path(opt.relay).wstring() };
+#ifdef __EMSCRIPTEN__
+			else if (!opt.relay.empty()) // (left: the server's page with its games)
+			{
+				host::Door::get()->quit();
+				std::this_thread::sleep_for(std::chrono::milliseconds(100));
+				EM_ASM({ location.href = new URL('/', UTF8ToString($0).replace(/^ws/, 'http')).href; }, opt.relay.c_str());
+				return 0;
+			}
+#endif
 			std::vector<std::wstring> args = opt.kept;
 			args.insert(args.end(), g_relaunch->begin(), g_relaunch->end());
 			startAgain(opt.startDir, thisProgram(), args);

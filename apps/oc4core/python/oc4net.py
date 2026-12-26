@@ -123,6 +123,18 @@ def _content():
 		if me in seats[6:]:
 			return title, lines + [_own(u'You have answered.', u'Tu as r\xe9pondu.')], []
 		return title, lines, [('moveyes', _own(u'Yes', u'Oui')), ('moveno', _own(u'No', u'Non'))]
+	if kind == 'newhost': # the host is gone, a server's lobby asks who goes on: (seconds left, this player's word or -1, then seat and votes of each)
+		seconds, mine = seats[:2]
+		me = _cpe.CyGlobalContext().getGame().getActivePlayer()
+		who = [tuple(seats[i:i + 2]) for i in range(2, len(seats) - 1, 2)]
+		lines = [_own(u'The host is gone. Who hosts the game from now on?', u"L'h\xf4te est parti. Qui h\xe9berge la partie maintenant ?"),
+			_own(u'In %d seconds the server chooses by itself.', u'Dans %d secondes, le serveur choisit tout seul.') % seconds]
+		buttons = []
+		for seat, votes in who:
+			label = seat == me and _own(u'I host the game', u"J'h\xe9berge la partie") or _own(u'%s hosts the game', u'%s h\xe9berge la partie') % _names([seat])
+			label += u' (%d)' % votes
+			buttons.append(('newhost:%d' % seat, seat == mine and _own(u'Your vote: ', u'Ton vote : ') + label or label))
+		return _own(u'One moment', u'Un instant'), lines, buttons
 	if kind == 'moved': # the hosting has come here, the others are on their way
 		return _own(u'One moment', u'Un instant'), [_own(u'You host the game now.', u"C'est toi qui h\xe9berges la partie maintenant."),
 			_own(u'Linking the other players...', u'Connexion des autres joueurs...')], []

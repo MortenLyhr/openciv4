@@ -132,6 +132,19 @@ except Exception, e:
 		std::fflush(stdout);
 	}
 
+	std::string gameStatus(const std::vector<int>& seats, bool paused, const std::function<const char*(int)>& state)
+	{
+		CvGameAI& game = GC.getGame();
+		std::string say = std::format("{{\"turn\":{},\"paused\":{},\"over\":{},\"seats\":[", game.getGameTurn(), paused, game.getGameState() == GAMESTATE_OVER);
+		for (size_t i = 0; i < seats.size(); ++i)
+		{
+			const int p = seats[i];
+			say += std::format("{}{{\"seat\":{},\"score\":{},\"civ\":{},\"leader\":{},\"state\":\"{}\"}}", i ? "," : "", p, player(p).isAlive() ? game.getPlayerScore(static_cast<PlayerTypes>(p)) : 0, quoted(gameText(player(p).getCivilizationShortDescription(0))),
+				quoted(gameText(GC.getLeaderHeadInfo(player(p).getLeaderType()).getDescription())), state(p));
+		}
+		return say + "]}";
+	}
+
 	bool serve(GameSession& session, Utility& utility, const ServerSettings& settings)
 	{
 		using Time = LostPlayers::Time;
@@ -324,15 +337,7 @@ except Exception, e:
 				keep(settings.save, session.stateBytes());
 			}
 
-			std::string say = std::format("{{\"turn\":{},\"paused\":{},\"over\":{},\"seats\":[", game.getGameTurn(), pausedBy >= 0, game.getGameState() == GAMESTATE_OVER);
-			for (size_t i = 0; i < seats.size(); ++i)
-			{
-				const int p = seats[i];
-				const char* state = retired.contains(p) ? "ai" : lost.has(p) ? "free" : "here";
-				say += std::format("{}{{\"seat\":{},\"score\":{},\"civ\":{},\"leader\":{},\"state\":\"{}\"}}", i ? "," : "", p, player(p).isAlive() ? game.getPlayerScore(static_cast<PlayerTypes>(p)) : 0, quoted(gameText(player(p).getCivilizationShortDescription(0))),
-					quoted(gameText(GC.getLeaderHeadInfo(player(p).getLeaderType()).getDescription())), state);
-			}
-			say += "]}";
+			const std::string say = gameStatus(seats, pausedBy >= 0, [&](int p) { return retired.contains(p) ? "ai" : lost.has(p) ? "free" : "here"; });
 			if (say != told || now - toldAt > std::chrono::seconds(10)) // (again and again: who started this program sees that it goes on)
 			{
 				told = say;

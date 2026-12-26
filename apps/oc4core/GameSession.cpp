@@ -130,10 +130,10 @@ namespace oc4::host
 	{
 		CvInitCore& ic = GC.getInitCore();
 		ic.init(GAMEMODE_NORMAL); // game options to their XML defaults
-		ic.setType(GAME_SP_NEW);
+		ic.setType(s.multiplayer ? GAME_MP_NEW : GAME_SP_NEW);
 		// The "loaded" init core describes the game being played too: a new one (AND2 asks it
 		// whether the game is new before it offers to recalculate an old save's modifiers).
-		GC.getLoadedInitCore().setType(GAME_SP_NEW);
+		GC.getLoadedInitCore().setType(ic.getType());
 
 		// Python's own random module from the game's seed: mods' scripts draw from it (CoM's
 		// natural wonders), seeded by the clock it would make each game of a seed another.
@@ -1150,6 +1150,11 @@ namespace oc4::host
 	std::vector<std::byte> GameSession::stateBytes()
 	{
 		return makeSave().bytes();
+	}
+
+	std::vector<std::byte> GameSession::saveBytes()
+	{
+		return gameToSave().bytes();
 	}
 
 	void GameSession::saveGame(const std::filesystem::path& path)

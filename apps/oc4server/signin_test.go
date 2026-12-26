@@ -126,7 +126,7 @@ func setUp(t *testing.T) (*server, *standIn, func() browser) {
 	plain := &mod{Lists: lists{Maps: []string{"Terra"}, Sizes: named, Speeds: named, Difficulties: named}}
 	o := newStandIn()
 	players.options = options{Creates: "all", Made: 2, Running: 1}
-	s := newServer(openGames(data, engine{}, "", time.Hour, 1, kept, all.Games, players.limits), &rules{has: true}, players, t.TempDir(), "")
+	s := newServer(openGames(data, "", 2, kept, all.Games, players.limits), &rules{has: true}, players, t.TempDir(), "")
 	s.steamAt, s.discordAt = o.URL+"/openid/login", o.URL
 	s.tries = newLimiter(1000, time.Second)
 	s.games.setMods([]*mod{plain})

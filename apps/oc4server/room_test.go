@@ -1,0 +1,368 @@
+package main
+
+import (
+	"bytes"
+	"encoding/binary"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// (what a player's page would hear: orders as text, pieces as "kind channel data")
+func (o *outbox) heard() []string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	all := []string{}
+	for _, b := range o.waiting {
+		if text := string(b[9:]); b[0] == kindOrder {
+			all = append(all, text)
+		} else {
+			all = append(all, fmt.Sprintf("%d %d %s", b[0], binary.LittleEndian.Uint32(b[1:]), text))
+		}
+	}
+	o.waiting, o.size = nil, 0
+	return all
+}
+
+type table struct {
+	*testing.T
+	*room
+	ended   map[*guest]bool
+	save    []byte
+	turn    int
+	dropped []int
+}
+
+func sitDown(t *testing.T, seats int) *table {
+	r := newRoom(&game{ID: "A", Seats: make([]seat, seats)})
+	x := &table{T: t, room: r, ended: map[*guest]bool{}}
+	r.made = func() (string, []byte) { return "--map\nTerra", x.save }
+	r.keep = func(turn int, b []byte) error { x.save, x.turn = b, turn; return nil }
+	r.drop = func(turn int) { x.dropped = append(x.dropped, turn) }
+	return x
+}
+
+func (x *table) comes(seat int, stands string) *guest {
+	x.Helper()
+	g := &guest{seat: seat, name: fmt.Sprint("p", seat), out: newOutbox()}
+	g.end = func() { x.ended[g] = true }
+	if !x.join(g) {
+		x.Fatal("not let in")
+	}
+	x.says(g, "stand "+stands)
+	return g
+}
+
+func (x *table) says(g *guest, line string) {
+	x.Helper()
+	if !x.hear(g, kindOrder, 0, []byte(line)) {
+		x.Fatal(line, "is not taken")
+	}
+}
+
+func (x *table) hears(g *guest, want ...string) {
+	x.Helper()
+	if got := g.out.heard(); !slices.Equal(got, want) {
+		x.Fatalf("seat %d heard %q, not %q", g.seat, got, want)
+	}
+}
+
+func (x *table) later(d time.Duration) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	x.look(time.Now().Add(d))
+}
+
+func message(kind byte, text string) []byte {
+	b := binary.LittleEndian.AppendUint32(nil, uint32(1+len(text)))
+	return append(append(b, kind), text...)
+}
+
+// (three play, seat 0 hosts)
+func playing(t *testing.T) (*table, *guest, *guest, *guest) {
+	x := sitDown(t, 3)
+	a, b, c := x.comes(0, "none"), x.comes(1, "none"), x.comes(2, "none")
+	x.says(a, "stand hosting 1")
+	x.says(b, "stand playing")
+	x.says(c, "stand playing")
+	for _, g := range []*guest{a, b, c} {
+		g.out.heard()
+	}
+	return x, a, b, c
+}
+
+func TestHosting(t *testing.T) {
+	x := sitDown(t, 3)
+	b := x.comes(1, "none") // (the first who comes hosts, and begins a new game)
+	x.hears(b, "begin 0\n--map\nTerra", "role 1 1 1")
+	a := x.comes(0, "none")
+	x.hears(a, "role 0 1 1")
+	x.says(a, "reach") // (waits: the game is not up)
+	x.hears(b)
+	x.says(b, "stand hosting 1")
+	x.hears(b, "3 1 0 p0")
+	x.hears(a, "3 1 ")
+	// what they say to each other
+	x.hear(a, kindData, 1, message(1, "hello"))
+	x.hears(b, "4 1 "+string(message(1, "hello")))
+	x.hear(b, kindData, 1, []byte("anything"))
+	x.hears(a, "4 1 anything")
+	// saves, and how the game stands: only the host's
+	x.says(b, "save 7 5")
+	x.hear(b, kindData, 0, []byte("abc"))
+	x.hear(b, kindData, 0, []byte("de"))
+	x.says(a, "save 7 3")
+	x.hear(a, kindData, 0, []byte("bad"))
+	x.says(b, `status {"turn":7}`)
+	x.says(a, `status {"turn":9}`)
+	if string(x.save) != "abcde" || x.turn != 7 || x.game.status.Turn != 7 {
+		t.Fatal(string(x.save), x.game.status)
+	}
+	// a player who says what is not the game's
+	if x.hear(a, kindData, 1, []byte("GET / HTTP/1.1")) || x.hear(a, kindOrder, 0, []byte("begin 0")) || x.hear(a, kindOpened, 1, nil) || x.hear(a, kindOrder, 0, fmt.Appendf(nil, "save 1 %d", turnMost+1)) {
+		t.Fatal("taken")
+	}
+	// the page of a player opened again
+	before := a
+	a = x.comes(0, "none")
+	if !x.ended[before] {
+		t.Fatal("two links for a seat")
+	}
+	x.hears(b, "5 1 ")
+	x.hears(a, "role 0 1 1")
+	x.leave(before) // (its link ends only now: nothing happens to the new one)
+	if x.here[0] != a {
+		t.Fatal("gone with the one before")
+	}
+	// everybody leaves; who comes first goes on from the save
+	x.leave(b)
+	x.leave(a)
+	x.later(time.Hour)
+	c := x.comes(2, "none")
+	x.later(time.Hour)
+	x.hears(c, "role 2 1 1", "begin 5\n--map\nTerra", "4 0 abcde", "role 2 2 2")
+}
+
+func TestHostBlinks(t *testing.T) {
+	x, a, b, _ := playing(t)
+	x.says(b, "reach")
+	a.out.heard()
+	x.leave(a)
+	x.later(0)
+	x.hears(b, "3 1 ", "5 1 ")
+	x.says(b, "reach")
+	a = x.comes(0, "hosting 1")
+	x.hears(a, "role 0 0 1", "3 1 1 p1")
+	x.hears(b, "3 2 ")
+	// (the page loaded again: its game is gone, the others go on at once)
+	x.leave(a)
+	a = x.comes(0, "none")
+	if x.votes == nil || x.host != -1 {
+		t.Fatal("no vote")
+	}
+}
+
+func TestHostLost(t *testing.T) {
+	x, a, b, c := playing(t)
+	x.leave(a)
+	x.later(6 * time.Second)
+	if got := b.out.heard(); len(got) != 1 || !strings.HasPrefix(got[0], "vote ") || !strings.HasSuffix(got[0], " 1:0 2:0 mine:-1") {
+		t.Fatal(got)
+	}
+	// the one before comes back meanwhile: a player, no host
+	a = x.comes(0, "hosting 1")
+	if a.stands != "playing" || x.host != -1 {
+		t.Fatal(a.stands, x.host)
+	}
+	c.out.heard()
+	x.says(b, "vote 2")
+	x.says(c, "vote 2")
+	if x.host != 2 || x.hosting != 2 || x.votes != nil {
+		t.Fatal(x.host, x.hosting)
+	}
+	if got := c.out.heard(); got[len(got)-1] != "role 2 2 2" {
+		t.Fatal(got) // (it has the game: nothing to begin from)
+	}
+	x.says(b, "reach")
+	x.says(c, "stand hosting 1") // (not its number)
+	if x.up {
+		t.Fatal("an old host is taken")
+	}
+	x.says(c, "stand hosting 2")
+	if got := b.out.heard(); got[len(got)-1] != "3 1 " {
+		t.Fatal(got)
+	}
+}
+
+func TestNobodyVotes(t *testing.T) {
+	x, a, b, c := playing(t)
+	b.ping, c.ping = 80*time.Millisecond, 20*time.Millisecond
+	x.leave(a)
+	x.later(6 * time.Second)
+	x.later(30 * time.Second)
+	if x.host != -1 {
+		t.Fatal("too soon")
+	}
+	x.later(70 * time.Second)
+	if x.host != 2 {
+		t.Fatal("not the best line:", x.host)
+	}
+	// it does not get the game up
+	x.later(hostLoad + 2*time.Minute)
+	if x.host != 1 {
+		t.Fatal("still waited for:", x.host)
+	}
+	// only one is left: no vote
+	x, a, b, c = playing(t)
+	x.leave(a)
+	x.leave(c)
+	x.later(6 * time.Second)
+	if x.host != 1 {
+		t.Fatal(x.host)
+	}
+	_ = b
+}
+
+func TestGiven(t *testing.T) {
+	x, a, b, c := playing(t)
+	x.says(b, "give 2") // (only the host may)
+	if x.host != 0 {
+		t.Fatal("given by a player")
+	}
+	x.says(b, "reach")
+	a.out.heard()
+	b.out.heard()
+	x.hear(a, kindData, 1, []byte("go to 2"))
+	x.says(a, "give 2")
+	x.hears(b, "4 1 go to 2", "5 1 ", "role 1 2 2")
+	x.hears(c, "role 2 2 2")
+	x.vacant(2)
+	if !x.ended[c] || x.votes == nil {
+		t.Fatal("still there")
+	}
+}
+
+func TestSlow(t *testing.T) {
+	o := newOutbox()
+	for range waitsMost/pieceMost + 1 {
+		o.put(kindData, 1, make([]byte, pieceMost))
+	}
+	if !o.ended || o.take() != nil {
+		t.Fatal("no end")
+	}
+	o = newOutbox()
+	o.put(kindOrder, 0, []byte("end"))
+	o.last()
+	o.put(kindOrder, 0, []byte("more"))
+	if b := o.take(); !bytes.HasSuffix(b, []byte("end")) || o.take() != nil {
+		t.Fatal(b)
+	}
+}
+
+func TestGamesAtOnce(t *testing.T) {
+	s, _, _ := setUp(t)
+	a := s.games
+	a.most, a.limits = 2, func(string) (int, int) { return 0, 1 }
+	add := func(id, maker string) *game {
+		g := &game{ID: id, Maker: maker, Seats: make([]seat, 2)}
+		a.all = append(a.all, g)
+		return g
+	}
+	open := func(g *game) string {
+		r, err := a.open(g)
+		if err != nil {
+			return err.Error()
+		}
+		out := newOutbox()
+		r.join(&guest{seat: 0, out: out, end: func() {}})
+		return ""
+	}
+	mine, other := add("A", "me"), add("B", "me")
+	if open(mine) != "" || open(mine) != "" || !strings.Contains(open(other), "Another game") {
+		t.Fatal("limits")
+	}
+	if open(add("C", "x")) != "" || !strings.Contains(open(add("D", "y")), "2 games") {
+		t.Fatal("limits")
+	}
+	r := mine.playing()
+	r.leave(r.here[0])
+	if err := open(other); err != "" {
+		t.Fatal(err)
+	}
+	if err := a.keepSave(other, 3, []byte("save")); err != nil {
+		t.Fatal(err)
+	}
+	other.Seats[1] = seat{Owner: "x", Name: "Bo B"}
+	if settings, save := a.beginning(other); string(save) != "save" || !strings.Contains(settings, "--seat-name\n1=Bo B\n--vacant\n0") {
+		t.Fatal(settings, save)
+	}
+	os.RemoveAll(a.folder(other))
+	if settings, save := a.beginning(other); save != nil || !strings.Contains(settings, "\n--slot\n1=human::") {
+		t.Fatal(settings)
+	}
+	a.remove(other)
+	if other.playing() != nil {
+		t.Fatal("still played")
+	}
+}
+
+func TestChecks(t *testing.T) {
+	x, a, b, c := playing(t)
+	x.says(a, "check 4 100 aa")
+	x.says(b, "check 4 100 aa")
+	x.says(b, "check 5 150 cc")
+	x.says(a, "check 5 151 dd") // (another moment)
+	x.says(c, "check 4 100 bb") // (a player's is another: the host's save is good)
+	if len(x.dropped) != 0 {
+		t.Fatal(x.dropped)
+	}
+	x.says(a, "check 6 200 aa")
+	x.says(b, "check 6 200 bb") // (one against one: nobody knows)
+	if len(x.dropped) != 0 {
+		t.Fatal(x.dropped)
+	}
+	x.says(c, "check 6 200 bb")
+	if !slices.Equal(x.dropped, []int{6}) {
+		t.Fatal(x.dropped)
+	}
+	if x.hear(a, kindOrder, 0, []byte("check 6 200")) || x.hear(a, kindOrder, 0, []byte("check x 200 aa")) {
+		t.Fatal("taken")
+	}
+}
+
+func TestLeaves(t *testing.T) {
+	x, a, b, _ := playing(t)
+	x.says(a, "leave")
+	if !x.ended[a] || x.votes == nil { // (nobody waits for a host who has said so)
+		t.Fatal("waited for")
+	}
+	x.says(b, "leave")
+	if x.host != 2 {
+		t.Fatal(x.host)
+	}
+}
+
+func TestTurnsKept(t *testing.T) {
+	s, _, _ := setUp(t)
+	a, g := s.games, &game{ID: "ABCDEFGHIJ", Seats: make([]seat, 2)}
+	now := func() string { b, _ := os.ReadFile(a.saved(g)); return string(b) }
+	for turn := 90; turn <= 105; turn++ {
+		if err := a.keepSave(g, turn, fmt.Append(nil, turn)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if all := a.turnSaves(g); len(all) != turnsKept || all[0] != 96 || now() != "105" {
+		t.Fatal(all, now())
+	}
+	a.dropSave(g, 105)
+	if now() != "104" {
+		t.Fatal(now())
+	}
+	a.keepSave(g, 100, []byte("anew"))
+	if all := a.turnSaves(g); all[len(all)-1] != 100 || now() != "anew" {
+		t.Fatal(all, now())
+	}
+}

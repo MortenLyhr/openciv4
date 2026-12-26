@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -27,8 +26,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-
-	"github.com/coder/websocket"
 )
 
 //go:embed page
@@ -60,8 +57,7 @@ func main() {
 	civ4 := flag.String("civ4", "", "the folder of Civilization IV: Beyond the Sword (empty: its rules are sent with the browser, at the setup)")
 	web := flag.String("web", "", "the folder of the browser version (openciv4.html)")
 	modFolder := flag.String("mods", "", "a folder with mods: those packed for the browser version can be played")
-	idle := flag.Duration("idle", 10*time.Minute, "a game nobody is in is saved and put away after so long")
-	most := flag.Int("most", 8, "games that may run at once")
+	most := flag.Int("most", 50, "games that may be played at once")
 	address := flag.String("address", "", "the server's address as players have it, https://... (empty: this computer only)")
 	newAdmin := flag.Bool("new-admin", false, "only print a new setup link: who signs in with it is an administrator (the server may be running)")
 	cloudflare := flag.Bool("behind-cloudflare", false, "players come through Cloudflare alone (its tunnel): it is believed when it says where one comes from")
@@ -115,7 +111,7 @@ func main() {
 	}
 	runs := engine{*game, *node}
 	rules.load = func() ([]*mod, error) { return readMods(*data, runs, rules.folder, *modFolder, *web) }
-	games := openGames(*data, runs, rules.folder, *idle, *most, kept, all.Games, players.limits)
+	games := openGames(*data, rules.folder, *most, kept, all.Games, players.limits)
 	if rules.has = hasRules(rules.folder); rules.has {
 		mods, err := rules.load()
 		if err != nil {
@@ -365,8 +361,6 @@ func (s *server) handler() http.Handler {
 			fail(w, http.StatusForbidden, "Take a seat first.")
 		} else if err := s.games.begin(g, false); err != nil {
 			fail(w, http.StatusConflict, err.Error())
-		} else if err := s.games.wake(r.Context(), g); err != nil {
-			fail(w, http.StatusServiceUnavailable, err.Error())
 		} else {
 			answer(w, true)
 		}
@@ -418,7 +412,7 @@ func (s *server) overview(me *account) map[string]any {
 			}
 		}
 		g.mu.Lock()
-		if g.run != nil {
+		if g.room != nil && g.room.count() > 0 {
 			running++
 		}
 		g.mu.Unlock()
@@ -433,119 +427,6 @@ func (s *server) overview(me *account) map[string]any {
 			"creates": u.Creates, "mostMade": u.MostMade, "mostRunning": u.MostRunning, "since": u.Since, "seen": u.Seen, "made": made[u.ID], "seated": seated[u.ID], "me": u.ID == me.ID})
 	}
 	return map[string]any{"accounts": all, "games": total, "running": running, "most": s.games.most, "disk": disk, "options": s.accounts.options, "backups": s.backups.list()}
-}
-
-// Said to the game before the player's own words: which seat this is, and who has it (Net.cpp, kSeat).
-func seated(number int, name string) []byte {
-	b := binary.LittleEndian.AppendUint32(nil, uint32(1+4+4+len(name)))
-	b = append(b, 21)
-	b = binary.LittleEndian.AppendUint32(b, uint32(number))
-	b = binary.LittleEndian.AppendUint32(b, uint32(len(name)))
-	return append(b, name...)
-}
-
-// (one link a seat: the page opened once more takes over from the one before)
-func (g *game) linked(number int, end context.CancelFunc) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if before := g.links[number]; before != nil {
-		before()
-	}
-	if g.links == nil {
-		g.links = map[int]context.CancelFunc{}
-	}
-	g.links[number] = end
-}
-
-// A player's link: a browser's WebSocket on one side, the game's own port on the other.
-func (s *server) play(w http.ResponseWriter, r *http.Request, u *account) {
-	g := s.games.get(r.PathValue("id"))
-	if g == nil || !s.games.entered(g, u) {
-		fail(w, http.StatusForbidden, "Enter the game in the lobby first.")
-		return
-	}
-	if !s.plays.take(u.ID) {
-		fail(w, http.StatusTooManyRequests, "Too many links. Wait a minute.")
-		return
-	}
-	number, who := s.games.place(g, u.ID)
-	if number < 0 || s.games.begin(g, false) != nil {
-		fail(w, http.StatusForbidden, "Take a seat in the lobby first.")
-		return
-	}
-	if err := s.games.wake(r.Context(), g); err != nil {
-		fail(w, http.StatusServiceUnavailable, err.Error())
-		return
-	}
-	link, err := g.connect()
-	if err != nil {
-		fail(w, http.StatusServiceUnavailable, "The game does not answer.")
-		return
-	}
-	defer link.Close()
-	socket, err := websocket.Accept(w, r, nil) // (from this server's own pages only)
-	if err != nil {
-		return
-	}
-	defer socket.CloseNow()
-	socket.SetReadLimit(4 << 20)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if _, err := link.Write(seated(number, who.Name)); err != nil {
-		return
-	}
-	g.linked(number, cancel)
-	if now, _ := s.games.place(g, u.ID); now != number || s.accounts.blocked(u.ID) { // (while the game was starting)
-		return
-	}
-	go func() {
-		for beat := time.NewTicker(30 * time.Second); ; { // (a browser that is gone without a word)
-			select {
-			case <-ctx.Done(): // (ended by the lobby, too)
-				beat.Stop()
-				link.Close()
-				return
-			case <-beat.C:
-				late, done := context.WithTimeout(ctx, 30*time.Second)
-				err := socket.Ping(late)
-				done()
-				if err != nil {
-					cancel()
-				}
-			}
-		}
-	}()
-	go func() {
-		defer cancel()
-		b := make([]byte, 64<<10)
-		for {
-			n, err := link.Read(b)
-			if n > 0 {
-				late, done := context.WithTimeout(ctx, 30*time.Second)
-				werr := socket.Write(late, websocket.MessageBinary, b[:n])
-				done()
-				if werr != nil {
-					return
-				}
-			}
-			if err != nil {
-				return
-			}
-		}
-	}()
-	for said := (cutter{}); ; {
-		_, b, err := socket.Read(ctx)
-		if err != nil {
-			return
-		}
-		if !said.pass(b) {
-			log.Printf("game %s: %s sent something that is not the game's: the link is ended", g.ID, who.Name)
-			return
-		}
-		if _, err := link.Write(b); err != nil {
-			return
-		}
-	}
 }
 
 var inline = regexp.MustCompile(`(?s)<script>(.*?)</script>`)

@@ -5,8 +5,11 @@
 //   [kind][channel, 4 bytes][length, 4 bytes][data]
 // A server's game (Server.h) in WebAssembly has its lobby (apps/oc4server) at the other end.
 // Whom the door lets in or reaches, the game asks for at the starter (Starter.h), not here.
+// Or the door is a server's lobby (relay): one link to it for as long as the game is played, made again whenever it breaks.
+// The lobby says which player hosts, and gives the others a channel to them; where the host is they need not know.
 
 #include "Starter.h"
+#include "WebLink.h"
 
 #include <algorithm>
 #include <atomic>
@@ -17,6 +20,7 @@
 #include <deque>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <utility>
@@ -32,6 +36,8 @@ namespace oc4::host
 		// The door this game has, if any.
 		static Door* get()
 		{
+			if (s_relay)
+				return s_relay;
 			static Door* const door = [] () -> Door* {
 				HandedFile in, out;
 				if (!handedOver("OC4_DOOR", in, out))
@@ -43,6 +49,93 @@ namespace oc4::host
 				return d;
 			}();
 			return door;
+		}
+
+		// The lobby of a server, from now on (a page's one game: once).
+		static Door& relay(const std::string& address)
+		{
+			if (!s_relay)
+			{
+				s_relay = new Door;
+				s_relay->m_address = address;
+				std::thread([d = s_relay] { d->stayLinked(); }).detach();
+			}
+			return *s_relay;
+		}
+		bool relayed() const { return !m_address.empty(); }
+
+		// What the lobby has said of the game. Each time another player is to host, `hosting` counts up: what comes from an
+		// earlier host counts for nothing. `begin`: for the first host, what to make the game of, or its save.
+		struct Role
+		{
+			int seat = -1, host = -1; // (host -1: nobody yet)
+			uint32_t hosting = 0;
+			bool mine() const { return seat >= 0 && host == seat; }
+		};
+		struct Begin
+		{
+			std::vector<std::string> made; // (a new game: its settings, as the command line's)
+			std::vector<char> save;
+		};
+		Role role()
+		{
+			std::lock_guard lock(m_mutex);
+			return m_role;
+		}
+		uint32_t link() const { return m_link; } // (0: none now; another number each time it is made)
+		// Waits until it is known who hosts (false: the lobby cannot be reached, or lets this player in no more).
+		bool awaitRole(std::chrono::seconds most)
+		{
+			std::unique_lock lock(m_mutex);
+			return m_changed.wait_for(lock, most, [&] { return m_role.host >= 0 && (m_role.host != m_role.seat || (m_begin && m_begin->save.size() == m_saveSize)) || !m_refused.empty(); }) && m_refused.empty();
+		}
+		std::string refused()
+		{
+			std::lock_guard lock(m_mutex);
+			return m_refused;
+		}
+		std::optional<Begin> takeBegin()
+		{
+			std::lock_guard lock(m_mutex);
+			return std::exchange(m_begin, std::nullopt);
+		}
+		std::optional<std::string> takeOrder()
+		{
+			std::lock_guard lock(m_mutex);
+			if (m_orders.empty())
+				return std::nullopt;
+			std::string line = std::move(m_orders.front());
+			m_orders.pop_front();
+			return line;
+		}
+		bool tell(const std::string& line) { return line.size() <= kMost && put(Order, 0, line.data(), line.size()); }
+		// How this program stands to the game, said again whenever the link is made anew: "none", "playing", "hosting <count>".
+		void stand(std::string how)
+		{
+			{
+				std::lock_guard lock(m_mutex);
+				if (m_stand == how)
+					return;
+				m_stand = how;
+			}
+			tell("stand " + how);
+		}
+		// No more: this player plays on alone, or leaves.
+		void quit()
+		{
+			tell("leave");
+			m_over = true;
+			weblink::shut(m_link);
+		}
+		// The save as a turn begins.
+		void giveSave(int turn, const std::byte* data, size_t size)
+		{
+			std::lock_guard whole(m_saving);
+			if (!tell("save " + std::to_string(turn) + ' ' + std::to_string(size)))
+				return;
+			for (size_t at = 0; at < size; at += kMost)
+				if (!put(Data, 0, reinterpret_cast<const char*>(data) + at, (std::min)(kMost, size - at)))
+					return;
 		}
 
 		// (the most that may wait unread on a channel: the host's game for a player who joins, orders for the host)
@@ -207,14 +300,18 @@ namespace oc4::host
 			if (size > 0)
 				std::memcpy(&all[9], data, size);
 			std::lock_guard lock(m_writing);
+			if (relayed())
+				return m_link != 0 && weblink::send(m_link, all.data(), all.size());
 			return m_out.write(all.data(), all.size());
 		}
 
-		void read()
+		void read(uint32_t link = 0)
 		{
 			char head[9];
 			std::vector<char> data;
-			while (whole(head, 9))
+			// (the lobby says something every ten seconds: a link that says nothing is dead)
+			const auto next = [&](char* into, size_t many) { return link ? weblink::receive(link, into, many, 40000) : whole(into, many); };
+			while (next(head, 9))
 			{
 				uint32_t channel = 0, size = 0;
 				std::memcpy(&channel, head + 1, 4);
@@ -222,9 +319,14 @@ namespace oc4::host
 				if (size > kMost)
 					break;
 				data.resize(size);
-				if (size > 0 && !whole(data.data(), size))
+				if (size > 0 && !next(data.data(), size))
 					break;
 				std::lock_guard lock(m_mutex);
+				if (link && fromLobby(head[0], channel, data))
+				{
+					m_changed.notify_all();
+					continue;
+				}
 				if (head[0] == Opened)
 				{
 					// (one who came, with its address, or one the game had reached)
@@ -252,10 +354,88 @@ namespace oc4::host
 				m_changed.notify_all();
 			}
 			std::lock_guard lock(m_mutex);
-			m_gone = true;
+			if (link) // (made again: only the channels are gone)
+				for (auto& [number, c] : m_channels)
+					c.ended = true;
+			else
+				m_gone = true;
 			m_changed.notify_all();
 		}
 
+		// The lobby's own words (m_mutex held).
+		bool fromLobby(char kind, uint32_t channel, const std::vector<char>& data)
+		{
+			if (kind == Data && channel == 0)
+			{
+				if (m_begin && m_begin->save.size() + data.size() <= m_saveSize)
+					m_begin->save.insert(m_begin->save.end(), data.begin(), data.end());
+			}
+			else if (kind != Order)
+				return false;
+			else
+			{
+				const std::string line(data.begin(), data.end());
+				if (line.starts_with("role "))
+				{
+					Role now;
+					if (std::sscanf(line.c_str(), "role %d %d %u", &now.seat, &now.host, &now.hosting) == 3)
+						m_role = now;
+				}
+				else if (line.starts_with("begin ")) // (the size of the save that follows, 0 a new game; then the settings, a line each)
+				{
+					m_begin.emplace();
+					m_saveSize = (std::min)(size_t(std::strtoul(line.c_str() + 6, nullptr, 10)), kSaveMost);
+					for (size_t at = line.find('\n'); at < line.size();)
+					{
+						const size_t end = (std::min)(line.find('\n', at + 1), line.size());
+						m_begin->made.push_back(line.substr(at + 1, end - at - 1));
+						at = end;
+					}
+				}
+				else if (line.starts_with("refused "))
+					m_refused = line.substr(8);
+				else if (line == "beat") // (said back: a page the browser has put to sleep keeps its link, but does not answer)
+					put(Order, 0, "beat", 4);
+				else
+					m_orders.push_back(line);
+			}
+			return true;
+		}
+
+		void stayLinked()
+		{
+			while (!m_over)
+			{
+				if (const uint32_t link = weblink::connect(m_address, 10000, m_over))
+				{
+					std::string how;
+					{
+						std::lock_guard lock(m_mutex);
+						how = m_stand;
+					}
+					{
+						std::lock_guard lock(m_writing);
+						m_link = link;
+					}
+					tell("stand " + how);
+					read(link);
+					std::lock_guard lock(m_writing);
+					m_link = 0;
+					weblink::shut(link);
+				}
+				std::this_thread::sleep_for(std::chrono::seconds(1));
+			}
+		}
+
+		inline static Door* s_relay = nullptr;
+		static constexpr size_t kSaveMost = 32u << 20;
+		std::string m_address, m_stand = "none", m_refused;
+		std::atomic<uint32_t> m_link = 0;
+		std::atomic<bool> m_over = false;
+		std::mutex m_saving;
+		Role m_role;
+		std::optional<Begin> m_begin;
+		size_t m_saveSize = 0;
 		HandedFile m_in, m_out;
 		std::atomic<size_t> m_most = 4u << 20;
 		std::mutex m_mutex, m_writing;

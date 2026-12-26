@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 )
@@ -70,50 +69,6 @@ func TestWhoMakesGames(t *testing.T) {
 	}
 	kept.close()
 }
-
-// (one game a player runs at once: another of theirs makes room when nobody is in it)
-func TestRoom(t *testing.T) {
-	s, _, _ := setUp(t)
-	a := s.games
-	a.most, a.limits = 2, func(string) (int, int) { return 0, 1 }
-	run := func() *running {
-		r := &running{ended: make(chan struct{})}
-		return r
-	}
-	add := func(id, maker string, here bool) *game {
-		g := &game{ID: id, Maker: maker, run: run(), status: &status{}}
-		if here {
-			g.used = time.Now()
-		}
-		r := g.run
-		r.input = closer(func() { g.mu.Lock(); g.run = nil; g.mu.Unlock(); close(r.ended) })
-		a.all = append(a.all, g)
-		return g
-	}
-	fresh := func(maker string) error {
-		g := &game{ID: "NEW" + maker, Maker: maker}
-		a.all = append(a.all, g)
-		_, err := a.startIn(g)
-		return err
-	}
-	mine := add("A", "me", true)
-	if err := fresh("me"); err == nil || !strings.Contains(err.Error(), "Another game") {
-		t.Fatal(err)
-	}
-	mine.used = time.Time{}
-	if err := fresh("me"); err == nil || !strings.Contains(err.Error(), "could not be started") || mine.run != nil {
-		t.Fatal(err) // (there was room: only the program is not there)
-	}
-	add("B", "x", true)
-	add("C", "y", true)
-	if err := fresh("z"); err == nil || !strings.Contains(err.Error(), "2 games") {
-		t.Fatal(err)
-	}
-}
-
-type closer func()
-
-func (c closer) Close() error { c(); return nil }
 
 func TestTakenOver(t *testing.T) {
 	data := t.TempDir()
@@ -263,95 +218,9 @@ func TestLimits(t *testing.T) {
 	b.wants("/api/setup", `{"Key":"x"}`, 429)
 }
 
-func TestDoor(t *testing.T) {
-	toGame, fromLobby := io.Pipe()
-	toLobby, fromGame := io.Pipe()
-	d := openDoor(fromLobby, toLobby, func() {})
-	piece := func(kind byte, channel uint32, data string) []byte {
-		b := binary.LittleEndian.AppendUint32([]byte{kind}, channel)
-		return append(binary.LittleEndian.AppendUint32(b, uint32(len(data))), data...)
-	}
-	next := func() (byte, uint32, string) {
-		head := make([]byte, 9)
-		io.ReadFull(toGame, head)
-		data := make([]byte, binary.LittleEndian.Uint32(head[5:]))
-		io.ReadFull(toGame, data)
-		return head[0], binary.LittleEndian.Uint32(head[1:]), string(data)
-	}
-	link := make(chan io.ReadWriteCloser)
-	go func() { l, _ := d.connect(); link <- l }()
-	kind, id, _ := next()
-	l := <-link
-	if kind != doorOpened || id != 1 {
-		t.Fatal(kind, id)
-	}
-	go l.Write([]byte("hello"))
-	if kind, id, text := next(); kind != doorData || id != 1 || text != "hello" {
-		t.Fatal(kind, id, text)
-	}
-	go func() {
-		fromGame.Write(piece(doorData, 9, "for nobody"))
-		fromGame.Write(piece(doorData, 1, "back"))
-		fromGame.Write(piece(doorClosed, 1, ""))
-	}()
-	if b, err := io.ReadAll(l); err != nil || string(b) != "back" {
-		t.Fatal(string(b), err)
-	}
-	// a game that talks rubbish loses its link, no more
-	go func() { l, _ := d.connect(); link <- l }()
-	next()
-	l = <-link
-	go fromGame.Write(bytes.Repeat([]byte{255}, 100))
-	if _, err := l.Read(make([]byte, 1)); err != io.EOF {
-		t.Fatal(err)
-	}
-	if _, err := d.connect(); err == nil {
-		t.Fatal("the link is still there")
-	}
-	fromGame.Close()
-	<-d.over
-}
-
 // (as the review of 2026-12-26 found them)
 func TestGameTakenOver(t *testing.T) {
-	// it no longer listens: it is ended, and nobody waits for it
 	s, _, _ := setUp(t)
-	_, never := io.Pipe()
-	stuck := make(chan struct{})
-	killed := sync.OnceFunc(func() { close(stuck); never.Close() })
-	d := openDoor(never, strings.NewReader(""), killed)
-	g := &game{ID: "A", Seats: []seat{{Owner: "x", Name: "x"}}, run: &running{order: d.order}}
-	s.games.all = append(s.games.all, g)
-	go s.games.stand(g, 0)
-	time.Sleep(50 * time.Millisecond)
-	listed := make(chan bool)
-	go func() { s.games.list(nil, ""); listed <- true }()
-	select {
-	case <-listed:
-	case <-time.After(time.Second):
-		t.Fatal("the lobby waits for a game")
-	}
-	select {
-	case <-stuck:
-	case <-time.After(doorSlow + 2*time.Second):
-		t.Fatal("not ended")
-	}
-	// many pieces of nothing, or of next to nothing
-	p := &guest{}
-	p.changed.L = &p.mu
-	for range 1000 {
-		p.take(nil)
-	}
-	if len(p.waiting) != 0 {
-		t.Fatal("empty pieces are kept")
-	}
-	for range doorWaits/doorPiece + 1 {
-		p.take([]byte{1})
-	}
-	if !p.ended || len(p.waiting) != 0 {
-		t.Fatal("no end to small pieces")
-	}
-	// its folder
 	s.games.all = []*game{{ID: "ABCDEFGHIJ", Seats: []seat{{}}}, {ID: "BBCDEFGHIJ", Seats: []seat{{}}}, {ID: "CBCDEFGHIJ", Seats: []seat{{}}}}
 	at := func(i int) string { return s.games.saved(s.games.all[i]) }
 	os.MkdirAll(at(0), 0o700)
@@ -369,12 +238,6 @@ func TestGameTakenOver(t *testing.T) {
 	defer z.Close()
 	if len(z.File) != 2 || z.File[1].Name != "games/CBCDEFGHIJ/game.CivBeyondSwordSave" {
 		t.Fatal(z.File)
-	}
-	for i := range 3 {
-		tidy(filepath.Dir(at(i)))
-	}
-	if left, _ := filepath.Glob(filepath.Join(s.games.data, "games", "*", "*")); len(left) != 1 || left[0] != at(2) {
-		t.Fatal(left)
 	}
 }
 

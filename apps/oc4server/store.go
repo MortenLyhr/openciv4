@@ -223,7 +223,7 @@ func (s *store) read() (contents, error) {
 			return err
 		}),
 		s.rows("SELECT id, maker, settings, started, seed, salt, hash, made FROM games ORDER BY made, id", func(scan func(...any) error) error {
-			g := &game{used: time.Now()}
+			g := &game{}
 			var about string
 			var made int64
 			err := scan(&g.ID, &g.Maker, &about, &g.Started, &g.Seed, &g.Salt, &g.Hash, &made)
@@ -284,7 +284,7 @@ func openData(data string) (*store, contents, error) {
 		all.Discord, all.Accounts = before.DiscordID, before.All
 		old("games.json", &all.Games)
 		for _, g := range all.Games {
-			g.Made, g.used = time.Now(), time.Now()
+			g.Made = time.Now()
 			for _, u := range all.Accounts {
 				if u.ID == g.Maker { // (who made games may go on doing so)
 					u.Creates = "yes"
