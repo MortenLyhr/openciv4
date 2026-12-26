@@ -71,13 +71,13 @@ namespace oc4::host
 	{
 		enum class Kind
 		{
-			NewGame, Load, Join, Mod, Lobby, Exit
+			NewGame, Load, Join, Mod, Relay, Exit
 		};
 		Kind kind = Kind::Exit;
 		NewGameSettings game;
 		std::filesystem::path save;
 		int host = 0;     // a multiplayer game hosted for this many humans (port 2056), 0 none
-		std::string join; // ... or the one at this address joined
+		std::string join; // ... or the one at this address joined (Relay: a server's game, "ws://... key")
 		bool tailscale = false; // ... hosted for friends on Tailscale
 		int turnTimer = -1; // ... the turns' time limit (of CIV4TurnTimerInfo.xml; -1 none)
 		int awayMinutes = 5, awayVotes = 50; // ... how long it awaits a player who drops out, the votes that end it (percent)

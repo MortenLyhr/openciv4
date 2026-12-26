@@ -87,6 +87,8 @@ def show(title, maps, folders, message='', page='', mods=()):
 	_state['up'] = True
 	if _state['page'] in ('mods', 'install'):
 		_askMods()
+	if _servers():
+		_lobby().opened(_state['message'])
 	_draw()
 
 
@@ -106,8 +108,10 @@ def takeChoice():
 	A new game's settings may also hold 'players' (a count), 'options' ({'GAMEOPTION_...': on}),
 	'victories' (['VICTORY_...'], those on), 'mapOptions' ({option: value}), 'slots'
 	({slot: {'status': 'human'|'ai'|'closed', 'civ', 'leader', 'team'}}) and 'advancedStartPoints';
-	left out, the usual."""
+	left out, the usual. ('relay', 'ws://... key') is a server's game (oc4lobby)."""
 	_hearStarter()
+	if _servers():
+		_lobby().look()
 	c = _state['choice']
 	_state['choice'] = None
 	return c
@@ -174,7 +178,20 @@ def _permission(answer):
 	_askMods()
 
 
+def _lobby():
+	import oc4lobby
+	return oc4lobby
+
+
+def _servers():
+	"""Whether the multiplayer page is up as the servers' (the browser version's, oc4lobby)."""
+	return _state['page'] == 'multi' and _lobby().there()
+
+
 def escape():
+	if _servers() and _lobby().back():
+		_draw()
+		return True
 	if _state['page'] == 'wait':
 		# (the waiting room's way out is its Cancel)
 		_state['choice'] = ('exit',)
@@ -194,9 +211,9 @@ def _draw():
 	screen = _screen()
 	table = screen._s.get('MenuModList')
 	scrolled = table is not None and table.offset or 0
-	if _state['page'] == 'custom':
+	if _state['page'] in ('custom', 'multi'):
 		offsets = _state.setdefault('customOffsets', {})
-		for name in ('CGRoster', 'CGSettingsPanel', 'CGOptionsPanel', 'CGVictoriesPanel'):
+		for name in ('CGRoster', 'CGSettingsPanel', 'CGOptionsPanel', 'CGVictoriesPanel', 'LBServers', 'LBGames', 'LBSeats', 'LBSettings'):
 			widget = screen._s.get(name)
 			if widget is not None:
 				offsets[name] = widget.offset
@@ -214,6 +231,9 @@ def _draw():
 	if _state['page'] == 'custom':
 		_setupPanel(screen, 'CGBackdrop', '__setupBackdrop', 0, 0, W, H)
 		_customPage(screen, W, H)
+		return
+	if _servers():
+		_lobby().draw(screen, W, H)
 		return
 	screen.addOwnPanel('MenuTitleBar', u'', u'', True, False, 0, 0, W, 56, _cpe.PanelStyles.PANEL_STYLE_TOPBAR)
 	screen.setLabel('MenuTitle', 'Background', u'<font=4b>' + _state['title'] + u'</font>', 1 << 2, W / 2, 14, 0,
@@ -1404,7 +1424,7 @@ def _victories():
 
 def _keepCustom():
 	"""The custom page's widgets into _state['custom']."""
-	if _state['page'] != 'custom' or _state.get('custom') is None:
+	if not (_state['page'] == 'custom' or _servers() and _lobby().making()) or _state.get('custom') is None:
 		return
 	screen = _screen()
 	c = _state['custom']
@@ -1505,15 +1525,8 @@ def _customProblem(c, open):
 	return u''
 
 
-def _customLaunch():
-	_keepCustom()
-	c = _custom()
-	open = [(p, s) for p, s in enumerate(c['slots']) if s['status'] != 'closed']
-	problem = _customProblem(c, open)
-	if problem:
-		_state['message'] = problem
-		_draw()
-		return
+def _customSettings(c):
+	"""What the page has but for the players."""
 	settings = {'map': c['map'].encode('utf-8')}
 	mapOptions, climate, sea = _mapOptions(c['map'])
 	for key, label, count, get, default in _worldRows():
@@ -1534,6 +1547,19 @@ def _customLaunch():
 	settings['victories'] = [str(v) for v in c['victories']]
 	if 'GAMEOPTION_ADVANCED_START' in c['options']:
 		settings['advancedStartPoints'] = c.get('startPoints', 600)
+	return settings
+
+
+def _customLaunch():
+	_keepCustom()
+	c = _custom()
+	open = [(p, s) for p, s in enumerate(c['slots']) if s['status'] != 'closed']
+	problem = _customProblem(c, open)
+	if problem:
+		_state['message'] = problem
+		_draw()
+		return
+	settings = _customSettings(c)
 	# (the open slots one after another, as the map scripts count their players; the teams
 	# numbered in the order they first come)
 	teams = {}
@@ -1594,6 +1620,8 @@ def _launch():
 def handleInput(args):
 	"""A click (the host's arguments of CvScreensInterface.handleInput)."""
 	notify, data, function = args[0], args[1], args[5]
+	if _servers():
+		return _lobby().handleInput(args)
 	if _state['page'] == 'custom' and function.startswith('CG'):
 		# (a pull down chosen, NOTIFY_LISTBOX_ITEM_SELECTED; a check box or its text clicked)
 		if notify == 11 or (notify == 0 and function in ('CGVictory', 'CGOption', 'CGVictoryLabel', 'CGOptionLabel')):
@@ -1633,10 +1661,9 @@ def handleInput(args):
 			_state['choice'] = ('join', address.encode('utf-8'))
 		return 1
 	elif function == 'MenuMulti':
-		if os.environ.get('OC4_LOBBY'): # (in a browser: the page with the servers and their games, tools/wasm/mods.js)
-			_state['choice'] = ('lobby',)
-			return 1
 		_state['page'] = 'multi'
+		if _servers():
+			_lobby().opened()
 	elif function in ('MenuMods', 'MenuTabLoad', 'MenuTabInstall'):
 		_state['page'] = function == 'MenuTabInstall' and 'install' or 'mods'
 		_state['message'] = u''

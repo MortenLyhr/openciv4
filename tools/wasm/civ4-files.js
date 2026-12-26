@@ -205,9 +205,3 @@ Module['startAgain'] = async args => {
 		await new Promise(resolve => setTimeout(resolve, 10));
 	location.href = Module['oc4Address'](args);
 };
-// The page with the servers and their games (apps/oc4server/page), beside the game's own.
-Module['oc4ToLobby'] = async () => {
-	for (let i = 0; i < 1000 && civ4Stores().some(m => m.idbPersistState); ++i)
-		await new Promise(resolve => setTimeout(resolve, 10));
-	location.href = new URL((Module['oc4Page'] ? '../' : './') + 'multiplayer.html', location.href);
-};

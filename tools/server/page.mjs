@@ -7,7 +7,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statS
 import { basename, dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { versions } from './versions.mjs';
-const [, , bin, out, ...servers] = process.argv, here = dirname(fileURLToPath(import.meta.url)), own = join(here, '../../apps/oc4server/page');
+const [, , bin, out, ...servers] = process.argv, here = dirname(fileURLToPath(import.meta.url));
 if (!servers.length || servers.some(s => new URL(s).origin !== s))
 	throw new Error('node page.mjs <bin> <out> https://server.example.com ...');
 if (existsSync(out) && !existsSync(join(out, 'servers.json')))
@@ -25,13 +25,13 @@ for (const mod of packs.mods) {
 }
 if (packs.art)
 	cpSync(join(bin, 'packs', packs.art), join(out, 'packs', packs.art));
-packs.lobby = true; // (multiplayer.html is there: the menu's Multiplayer leads to it)
+packs.lobby = true; // (servers.json is there: the menu's Multiplayer has the servers and their games)
 writeFileSync(join(out, 'packs/packs.json'), JSON.stringify(packs));
 execFileSync('node', [join(here, 'art.mjs'), join(out, 'packs')]);
-// The page itself is the game, its lobby lies beside it.
+// The page is the game; signing in to a server ends in a window of its own.
 cpSync(join(out, 'openciv4.html'), join(out, 'index.html'));
-for (const [from, as] of [[join(here, 'lobby.html'), 'multiplayer.html'], [join(here, 'lobby.js'), 'lobby.js'], [join(own, 'lobby.css'), 'lobby.css'], [join(own, 'steam.png'), 'steam.png']])
-	cpSync(from, join(out, as));
+for (const name of ['signed-in.html', 'signed-in.js'])
+	cpSync(join(here, name), join(out, name));
 versions(out);
 writeFileSync(join(out, 'servers.json'), JSON.stringify(servers));
 const known = new Set(['openciv4.html', 'mod/openciv4.html'].flatMap(n => [...readFileSync(join(out, n), 'utf8').matchAll(/<script>(.*?)<\/script>/gs)].map(m => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`)));

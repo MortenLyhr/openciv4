@@ -30,7 +30,7 @@ const oc4Mods = {
 
 	// What to play: a mod's name, '' for the game alone.
 	async ask() {
-		const noMovies = await Module['oc4MoviesMissing'](), folder = Module['oc4Folder'], shared = await folder.line();
+		const noMovies = await Module['oc4MoviesMissing'](), folder = Module['oc4Folder'], shared = await folder.line(), invited = await Module['oc4Invited']();
 		return new Promise(resolve => {
 			const panel = document.createElement('div');
 			panel.id = 'choose';
@@ -39,21 +39,22 @@ const oc4Mods = {
 	#choose button { padding: 12px; border: 1px solid #54627f; border-radius: 6px; background: #1c2a4a; color: #eee; font: 16px sans-serif; cursor: pointer; }
 	#choose button:hover, #choose button:focus { background: #2a3d6b; border-color: #c9a545; outline: 0; }
 	#choose p button { padding: 3px 10px; font-size: 14px; }
+	#choose a { color: inherit; }
 	#choose p { margin: 6px 0 0; color: #99a; line-height: 1.4; }
 </style>`;
 			const last = localStorage.getItem('oc4Played') ?? '';
+			if (invited) { // (a game's link: into its room, with its mod when that is known)
+				const button = document.createElement('button');
+				button.textContent = invited.name ? `Join “${invited.name}”` : 'Join the multiplayer game';
+				button.id = 'join';
+				button.onclick = async () => { await folder.allow(); panel.remove(); resolve(invited.mod ?? (this.packs.mods.some(m => m.name === last) ? last : '')); };
+				panel.append(button);
+			}
 			for (const { name, label } of [{ name: '', label: 'Civilization IV: Beyond the Sword' }, ...this.packs.mods]) {
 				const button = document.createElement('button');
 				button.textContent = label;
 				button.dataset.mod = name;
 				button.onclick = async () => { await folder.allow(); panel.remove(); resolve(name); };
-				panel.append(button);
-			}
-			if (Module['oc4Lobby']) {
-				const button = document.createElement('button');
-				button.textContent = 'Multiplayer';
-				button.id = 'multiplayer';
-				button.onclick = () => Module['oc4ToLobby']();
 				panel.append(button);
 			}
 			if (this.packs.art) {
@@ -77,8 +78,12 @@ const oc4Mods = {
 				panel.append(line);
 			}
 			panel.append(shared);
+			const credits = document.createElement('p');
+			credits.innerHTML = `<small>OpenCiv4 is free and has nothing to do with Firaxis or Take-Two. You need your own copy of Civilization IV: Beyond the Sword; its files stay on your computer.
+				In this page: <a href="https://ffmpeg.org" target="_blank" rel="noopener">FFmpeg</a> 8.0 (LGPL 2.1 or later), the mods BUG and BULL by their authors, Blue Marble by Kai Fiebach, after pictures of NASA's Blue Marble.</small>`;
+			panel.append(credits);
 			document.getElementById('start').prepend(panel);
-			([...panel.querySelectorAll('button')].find(b => b.dataset.mod === last) ?? panel.querySelector('button')).focus();
+			([...panel.querySelectorAll('button')].find(b => b.id === 'join' || b.dataset.mod === last) ?? panel.querySelector('button')).focus();
 		});
 	},
 
@@ -107,12 +112,12 @@ Module['oc4Mods'] = async args => {
 	const packs = oc4Mods.packs = await answer.json();
 	Module['oc4Lobby'] = !!packs.lobby;
 	if (packs.lobby)
-		ENV.OC4_LOBBY = '1'; // (oc4menu.py)
+		ENV.OC4_LOBBY = '1'; // (oc4menu.py: its multiplayer page is the servers', servers.js)
 	if (!args.length) {
 		Module.setStatus('');
 		const name = await oc4Mods.ask();
 		localStorage.setItem('oc4Played', name);
-		args.push('--civ4', '/civ4', '--python-home', '/python', '--menu', ...(name ? ['--mod', '/mods/' + name] : []));
+		args.push('--civ4', '/civ4', '--python-home', '/python', '--menu', ...(sessionStorage.getItem('oc4-invite') ? ['--menu-page', 'multi'] : []), ...(name ? ['--mod', '/mods/' + name] : []));
 	}
 	// Never a mod on the other page's game core (an address typed or kept by hand too): the game would differ.
 	const played = args.includes('--mod') ? args[args.indexOf('--mod') + 1].replace(/^\/mods\//, '') : '';

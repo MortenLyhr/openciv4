@@ -52,6 +52,16 @@
 #include <filesystem>
 #include <utility>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten/em_js.h>
+EM_JS_DEPS(oc4_servers_words, "free,$UTF8ToString,$stringToNewUTF8");
+// (words to the servers' part of the page, empty: none; what there is now, if it has changed since it was last asked: to be freed)
+EM_JS(char*, oc4_servers, (const char* words), {
+	const now = Module['oc4Servers']?.(UTF8ToString(words)) ?? '';
+	return now && stringToNewUTF8(now);
+});
+#endif
+
 namespace
 {
 	// The user's short time pattern (the clock on the main interface): the system's, else 24 hours.
@@ -437,6 +447,15 @@ namespace oc4::host
 			}
 			return path;
 		});
+#ifdef __EMSCRIPTEN__
+		// (the servers and their games, which the page speaks to: tools/wasm/servers.js, python/oc4lobby.py)
+		host.def("servers", [](const std::string& words) {
+			char* now = oc4_servers(words.c_str());
+			const py::bytes said(now ? now : "");
+			std::free(now);
+			return said;
+		});
+#endif
 		// (a text on the clipboard, for the player to paste elsewhere: a multiplayer game's address)
 		host.def("copy_text", [](const std::string& text) { render::MapWindow::copyText(text); });
 		// (locked in: a mod may write in this folder, if the player says so)
@@ -1384,8 +1403,11 @@ if _walls:
 				choice.kind = MenuChoice::Kind::Join;
 				choice.join = t[1].cast<std::string>();
 			}
-			else if (kind == "lobby")
-				choice.kind = MenuChoice::Kind::Lobby;
+			else if (kind == "relay")
+			{
+				choice.kind = MenuChoice::Kind::Relay;
+				choice.join = t[1].cast<std::string>();
+			}
 			else if (kind == "new")
 			{
 				choice.kind = MenuChoice::Kind::NewGame;

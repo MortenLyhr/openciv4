@@ -23,6 +23,7 @@
 #include "oc4menu_py.h"    // kOc4MenuPy: python/oc4menu.py
 #include "oc4turnlog_py.h" // kOc4TurnLogPy: python/oc4turnlog.py
 #include "oc4options_py.h" // kOc4OptionsPy: python/oc4options.py
+#include "oc4lobby_py.h"   // kOc4LobbyPy: python/oc4lobby.py
 #include "oc4net_py.h"     // kOc4NetPy: python/oc4net.py
 #include "oc4grant_py.h"   // kOc4GrantPy: python/oc4grant.py
 #include "oc4safe_py.h"    // kOc4SafePy: python/oc4safe.py
@@ -143,13 +144,13 @@ namespace oc4::host
 		});
 
 		// The Python half: module oc4engine adds its classes to CvPythonExtensions, oc4screens
-		// the screens (CyGInterfaceScreen, CyInterface) over them, oc4menu the main menu, oc4turnlog the turn log,
+		// the screens (CyGInterfaceScreen, CyInterface) over them, oc4menu the main menu, oc4lobby its servers, oc4turnlog the turn log,
 		// oc4options the options screen's tab control and the player's profile (CyGTabCtrl, CyUserProfile),
 		// oc4flyout the plot's menu (Shift and a left click on the map), oc4debug the debug mode's windows,
 		// oc4watch the window of who watches the AI play.
 		// First oc4safe: saved Python data read without running what it says.
 		registerScreenFunctions(utility);
-		for (const auto& [source, name] : { std::pair{ kOc4SafePy, "oc4safe" }, std::pair{ kOc4GrantPy, "oc4grant" }, std::pair{ kOc4EnginePy, "oc4engine" }, std::pair{ kOc4ScreensPy, "oc4screens" }, std::pair{ kOc4MenuPy, "oc4menu" }, std::pair{ kOc4TurnLogPy, "oc4turnlog" },
+		for (const auto& [source, name] : { std::pair{ kOc4SafePy, "oc4safe" }, std::pair{ kOc4GrantPy, "oc4grant" }, std::pair{ kOc4EnginePy, "oc4engine" }, std::pair{ kOc4ScreensPy, "oc4screens" }, std::pair{ kOc4MenuPy, "oc4menu" }, std::pair{ kOc4LobbyPy, "oc4lobby" }, std::pair{ kOc4TurnLogPy, "oc4turnlog" },
 				 std::pair{ kOc4OptionsPy, "oc4options" }, std::pair{ kOc4NetPy, "oc4net" }, std::pair{ kOc4WbPy, "oc4wb" }, std::pair{ kOc4FlyoutPy, "oc4flyout" }, std::pair{ kOc4DebugPy, "oc4debug" },
 				 std::pair{ kOc4WatchPy, "oc4watch" } })
 		{

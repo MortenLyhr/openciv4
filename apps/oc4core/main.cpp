@@ -154,6 +154,7 @@ namespace
 	// What the program runs as next (a new multiplayer game, hosted from its save): these
 	// options with the install's and the mod's of this run.
 	std::optional<std::vector<std::wstring>> g_relaunch;
+	std::string g_relay; // the server's game being played (Options::relay), chosen in the menu too
 	// What comes after a game the player leaves (the game menu's main menu or load, a quick
 	// load): the main menu (on that page) or that save, in the same window, as the original.
 	struct NextGame
@@ -511,6 +512,12 @@ namespace
 				o.game.gameSpeed = "GAMESPEED_" + next().string();
 			else if (a == L"--size")
 				o.game.worldSize = "WORLDSIZE_" + next().string();
+			else if (a == L"--climate")
+				o.game.climate = next().string();
+			else if (a == L"--sea")
+				o.game.seaLevel = next().string();
+			else if (a == L"--era")
+				o.game.era = next().string();
 			else if (a == L"--players")
 				o.game.players = std::stoi(next().wstring());
 			else if (a == L"--option")
@@ -4073,7 +4080,8 @@ namespace
 	// What a server's lobby gives a game to begin from: options as the command line's, only those of the game itself.
 	void setGame(Options& played, const std::vector<std::string>& made)
 	{
-		static const std::set<std::string> known{ "--map", "--size", "--speed", "--difficulty", "--players", "--seed", "--slot", "--humans", "--away", "--turn-timer", "--vacant", "--seat-name" };
+		static const std::set<std::string> known{ "--map", "--size", "--speed", "--difficulty", "--players", "--seed", "--slot", "--humans", "--away", "--turn-timer", "--vacant", "--seat-name",
+			"--climate", "--sea", "--era", "--option", "--victories", "--map-option", "--advanced-start-points" };
 		std::vector<std::wstring> args{ L"oc4core", L"--civ4", played.civ4Root.wstring() };
 		for (const std::string& word : made)
 		{
@@ -4628,10 +4636,12 @@ int wmain(int argc, wchar_t** argv)
 							return 0;
 						}
 #ifdef __EMSCRIPTEN__
-						if (choice->kind == host::MenuChoice::Kind::Lobby)
+						if (choice->kind == host::MenuChoice::Kind::Relay)
 						{
-							EM_ASM({ Module['oc4ToLobby'](); });
-							return 0;
+							played.relay = choice->join;
+							played.view = played.play = true;
+							played.turns = 0;
+							break;
 						}
 #endif
 						played.view = played.play = true;
@@ -4732,17 +4742,32 @@ int wmain(int argc, wchar_t** argv)
 				}
 				// A server's game: who hosts it, the lobby says; the first who comes, and they get what to begin it from.
 				bool relayHost = false;
-				if (!played.relay.empty())
+				if (g_relay = played.relay; !played.relay.empty())
 				{
 					if (!menuWindow && played.view)
 						openWindow();
 					std::optional<WaitingRoom> room;
 					if (menuWindow)
 						room.emplace(opt, *menuWindow, utility, gameTitle);
-					if (!fromLobby(played, room ? &*room : nullptr, utility.getCurrentLanguage() == 1, relayHost, joined))
+					std::string why;
+					bool on = false;
+					try
 					{
-						std::printf("  multiplayer: the player left before the game began\n");
-						g_relaunch = std::vector<std::wstring>{ L"--menu" };
+						on = fromLobby(played, room ? &*room : nullptr, utility.getCurrentLanguage() == 1, relayHost, joined);
+					}
+					catch (const std::exception& e)
+					{
+						if (!played.view)
+							throw;
+						why = e.what();
+					}
+					if (!on)
+					{
+						std::printf("  multiplayer: %s\n", why.empty() ? "the player left before the game began" : why.c_str());
+#ifdef __EMSCRIPTEN__
+						EM_ASM({ sessionStorage.setItem('oc4-trouble', UTF8ToString($0)); }, why.c_str()); // (servers.js says it)
+#endif
+						g_relaunch = std::vector<std::wstring>{ L"--menu", L"--menu-page", L"multi" };
 						break;
 					}
 					haveJoined = !relayHost;
@@ -5095,7 +5120,7 @@ int wmain(int argc, wchar_t** argv)
 					break;
 				const NextGame next = *std::exchange(g_next, std::nullopt);
 				// (a multiplayer game's connections are the program's: it starts again for the next)
-				if (played.hostPort > 0 || !played.join.empty())
+				if (played.hostPort > 0 || !played.join.empty() || !played.relay.empty())
 				{
 					g_relaunch = next.menu ? std::vector<std::wstring>{ L"--menu" } : std::vector<std::wstring>{ L"--play", L"--load", next.load.wstring() };
 					if (next.menu && !next.menuPage.empty())
@@ -5167,17 +5192,18 @@ int wmain(int argc, wchar_t** argv)
 		if (g_relaunch)
 		{
 			// (a server's game goes on through its lobby, which says again who hosts)
-			if (!opt.relay.empty() && g_relaunch->front() != L"--menu")
-				g_relaunch = std::vector<std::wstring>{ L"--play", L"--relay", fs::path(opt.relay.substr(0, opt.relay.find(' '))).wstring() }; // (the page adds a player's key again)
-#ifdef __EMSCRIPTEN__
-			else if (!opt.relay.empty()) // (left: the lobby this page came from)
+			if (!g_relay.empty())
 			{
-				host::Door::get()->quit();
-				std::this_thread::sleep_for(std::chrono::milliseconds(100));
-				EM_ASM({ Module['oc4ToLobby'](); });
-				return 0;
+				if (std::ranges::any_of(*g_relaunch, [](const std::wstring& a) { return a == L"--host" || a == L"--menu-join"; }))
+					g_relaunch = std::vector<std::wstring>{ L"--play", L"--relay", fs::path(g_relay.substr(0, g_relay.find(' '))).wstring() }; // (the page adds a player's key again)
+				else if (host::Door* door = host::Door::get()) // (left: for a save, or the menu, at the server's games)
+				{
+					door->quit();
+					std::this_thread::sleep_for(std::chrono::milliseconds(100));
+					if (g_relaunch->front() == L"--menu" && g_relaunch->size() == 1)
+						g_relaunch->insert(g_relaunch->end(), { L"--menu-page", L"multi" });
+				}
 			}
-#endif
 			std::vector<std::wstring> args = opt.kept;
 			args.insert(args.end(), g_relaunch->begin(), g_relaunch->end());
 			startAgain(opt.startDir, thisProgram(), args);

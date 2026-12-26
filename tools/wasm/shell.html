@@ -22,9 +22,13 @@
 <canvas id="canvas" tabindex="-1"></canvas>
 <div id="start"><div id="status"><span>Loading…</span><div id="track"><div id="bar" class="busy"></div></div></div></div>
 <script>
-// (a page for many servers begins with the game: links to a server's game, and those who come back from signing in, go to its lobby)
-if (/[?&]game=/.test(location.search) || /[#&]server=/.test(location.hash))
-	location.replace('multiplayer.html' + location.search + location.hash);
+// Back from signing in to a server: that is a window beside the game. A link to a server's game: the game's multiplayer page finds it.
+if (/[#&]server=/.test(location.hash))
+	location.replace('signed-in.html' + location.hash);
+if (/[?&]game=/.test(location.search)) {
+	sessionStorage.setItem('oc4-invite', JSON.stringify(Object.fromEntries(new URLSearchParams(location.search))));
+	history.replaceState(null, '', location.pathname);
+}
 document.getElementById('canvas').addEventListener('contextmenu', e => e.preventDefault());
 // The program's arguments: ?arg=--civ4&arg=/civ4 ... (each one its own arg).
 const start = document.getElementById('start'), status = document.getElementById('status'), bar = document.getElementById('bar');
@@ -62,7 +66,7 @@ function argumentsHere() {
 	const given = new URLSearchParams(location.search), kept = given.has('go');
 	const args = kept ? JSON.parse(sessionStorage.getItem('oc4-go ' + given.get('go')) ?? '[]') : given.getAll('arg');
 	const here = kept || ['localhost', '127.0.0.1'].includes(location.hostname);
-	const fit = { '--civ4': '/civ4', '--python-home': '/python', '--play': 0, '--server-lists': 0, '--mod': /^\/mods\/[^/]+$/, '--relay': /^wss?:/ };
+	const fit = { '--civ4': '/civ4', '--python-home': '/python', '--play': 0, '--mod': /^\/mods\/[^/]+$/, '--relay': /^wss?:/ };
 	for (let i = 0; i < args.length; ++i) {
 		const want = fit[args[i]];
 		if (args[i] === '--relay') {
@@ -91,11 +95,7 @@ function refused(why) {
 var Module = {
 	canvas: document.getElementById('canvas'),
 	arguments: argumentsHere(),
-	print: text => {
-		console.log(text);
-		if (parent !== window && text.startsWith('server-lists ')) // (asked by a server's lobby, in a frame of its own page)
-			parent.postMessage(text, location.origin);
-	},
+	print: text => console.log(text),
 	printErr: text => {
 		console.error(text);
 		if (/^oc4core: /.test(text)) // (what stopped the program: without this the page only stays black)

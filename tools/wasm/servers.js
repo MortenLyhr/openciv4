@@ -1,0 +1,269 @@
+// In the browser: the servers, for the game's own screens (apps/oc4core/python/oc4lobby.py). Everything a player sees is drawn in the
+// game; this speaks to the servers' API (apps/oc4server/main.go) and to nobody else. Signing in is Steam's or Discord's own page, in a
+// window of its own beside the game (signed-in.html takes what it brings back).
+//
+// The screens send orders, {n, do, ...}, and get all there is to show, {...}, each time it has changed.
+const oc4Servers = {
+	first: null,  // servers.json
+	at: '',
+	about: null,  // api/v1/me
+	games: null,
+	state: 'none', // none, asking, trouble, out (not signed in), in
+	why: '',
+	done: null,   // {n, ok, what}: how the last order ended
+	play: '',     // a game to go into now: its link and the key
+	told: '',
+	heard: -1e9,  // when the screens last asked
+	orders: Promise.resolve(),
+	ready: {},    // the ways to sign in, made before they are chosen: a window opens only right at a click
+
+	keyAt: at => 'oc4-key ' + at,
+	host: at => new URL(at).host,
+	key() { return localStorage.getItem(this.keyAt(this.at)); },
+	added: () => JSON.parse(localStorage.getItem('oc4-servers') ?? '[]'),
+	all() { return [...new Set([...this.first ?? [], ...this.added()])]; },
+	// A game's link was followed (shell.html).
+	invite() {
+		const { server, game } = JSON.parse(sessionStorage.getItem('oc4-invite') ?? '{}'), at = server ? this.address(server) : this.first?.[0];
+		return at && game ? { at, game } : null;
+	},
+
+	// As an address is kept, or '' if it is none.
+	address(text) {
+		try {
+			const url = new URL(text.includes('://') ? text : 'https://' + text);
+			return url.protocol === 'https:' || url.protocol === 'http:' && url.hostname === 'localhost' ? url.origin : '';
+		} catch {
+			return '';
+		}
+	},
+
+	async ask(path, body) {
+		const at = this.at, key = this.key(), headers = key ? { Authorization: 'Bearer ' + key } : {};
+		if (body !== undefined)
+			headers['Content-Type'] = 'application/json';
+		const answer = await fetch(`${at}/${path}`, body === undefined ? { headers } : { method: 'POST', headers, body: JSON.stringify(body) })
+			.catch(() => { throw new Error(`${this.host(at)} cannot be reached, or does not let players in from this page.`); });
+		const what = await answer.json().catch(() => ({}));
+		if (at !== this.at)
+			throw new Error('You went to another server.');
+		if (!answer.ok)
+			throw new Error(what.error ?? (answer.status === 404 ? `${this.host(at)} is no server of this version of OpenCiv4.` : 'The server did not answer.'));
+		return what;
+	},
+
+	async go(at) {
+		this.at = at;
+		this.about = this.games = null;
+		this.state = at ? 'asking' : 'none';
+		this.why = '';
+		if (!at)
+			return;
+		try {
+			const about = await this.ask('api/v1/me').catch(async e => {
+				const { versions } = await this.ask('api').catch(() => ({})); // (another version than this page's)
+				throw versions && !versions.includes(1) ? new Error('This server is newer than this page. Load the page again.') : e;
+			});
+			this.about = about;
+			this.state = about.me ? 'in' : 'out';
+			if (about.me) {
+				localStorage.setItem('oc4-server', at);
+				await this.look();
+			} else
+				await this.prepare();
+		} catch (e) {
+			if (this.at === at) {
+				this.state = 'trouble';
+				this.why = e.message;
+			}
+		}
+	},
+	async look() {
+		const invite = this.invite(), games = (await this.ask('api/v1/games')).games;
+		if (invite?.game && invite.at === this.at && !games.some(g => g.id === invite.game)) // (not in the list: only for who has the link)
+			games.push(...(await this.ask('api/v1/games?game=' + encodeURIComponent(invite.game))).games.filter(g => g.id === invite.game));
+		this.games = games.map(g => ({ ...g, playable: !!this.modOf(g) }));
+	},
+
+	// The mods are the page's own: a server has none, it only knows what a game is played with (the same files, or the game would differ).
+	mods() { return [{ name: '', label: 'Beyond the Sword', sum: '', page: '' }, ...oc4Mods.packs?.mods ?? []]; },
+	modOf({ settings: s }) { return this.mods().find(m => m.name === s.Mod && (m.sum ?? '') === s.ModSum); },
+	loaded() {
+		const args = Module['arguments'], i = args.indexOf('--mod');
+		return i < 0 ? '' : args[i + 1].replace(/^\/mods\//, '');
+	},
+
+	async prepare(add) { // (back comes a code, which is worth nothing without the verifier kept here)
+		const base64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/[+/=]/g, c => ({ '+': '-', '/': '_', '=': '' })[c]);
+		const at = this.at, verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
+		const challenge = base64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${verifier} ${at}`)));
+		this.ready = { at, verifier, query: new URLSearchParams({ page: location.origin, challenge, ...(add && { add: 1 }) }) };
+	},
+	signIn(service) { // (at once, or the browser takes the window for an advertisement)
+		if (this.ready.at !== this.at)
+			throw new Error('One moment, then try again.');
+		localStorage.setItem('oc4-journey', JSON.stringify({ at: this.at, verifier: this.ready.verifier }));
+		const size = [Math.min(980, screen.availWidth), Math.min(820, screen.availHeight)];
+		if (!open(`${this.at}/api/v1/signin/${service}?${this.ready.query}`, 'oc4-signin', `popup,width=${size[0]},height=${size[1]},left=${(screen.availWidth - size[0]) / 2},top=${(screen.availHeight - size[1]) / 2}`))
+			throw new Error('Your browser stopped the sign-in window. Allow windows for this page, by its address, and try again.');
+	},
+
+	// What the screens can order. What it returns, or why it did not go, comes back with its number.
+	ways: {
+		open() { // (the screens are up)
+			const invite = this.invite(), last = localStorage.getItem('oc4-server');
+			if (invite?.at && this.all().includes(invite.at))
+				return this.go(invite.at);
+			if (!this.at && last && this.all().includes(last) && localStorage.getItem(this.keyAt(last)))
+				return this.go(last);
+		},
+		server({ at }) { return this.go(at); },
+		again() { return this.go(this.at); },
+		async add({ text }) {
+			const at = this.address(text.trim());
+			if (!at)
+				throw new Error('A server\'s address is like games.example.com');
+			localStorage.setItem('oc4-servers', JSON.stringify([...new Set([...this.added(), at])]));
+			await this.go(at);
+		},
+		async forget() {
+			const at = this.at;
+			await this.ask('api/v1/signout', {}).catch(() => {});
+			localStorage.removeItem(this.keyAt(at));
+			localStorage.setItem('oc4-servers', JSON.stringify(this.added().filter(s => s !== at)));
+			if (localStorage.getItem('oc4-server') === at)
+				localStorage.removeItem('oc4-server');
+			await this.go('');
+		},
+		uninvite() { sessionStorage.removeItem('oc4-invite'); },
+		prepare({ add }) { return this.prepare(add); },
+		async signout() {
+			await this.ask('api/v1/signout', {}).catch(() => {});
+			localStorage.removeItem(this.keyAt(this.at));
+			await this.go(this.at);
+		},
+		async deleteaccount() {
+			await this.ask('api/v1/forget', {});
+			localStorage.removeItem(this.keyAt(this.at));
+			await this.go(this.at);
+		},
+		async name({ name }) { await this.ask('api/v1/name', { Name: name }); await this.go(this.at); },
+		async askleave() { await this.ask('api/v1/ask', {}); await this.go(this.at); },
+		leaders({ id }) { return this.ask(`api/v1/games/${id}/leaders`); },
+		async make({ game }) {
+			const mod = this.mods().find(m => m.name === this.loaded());
+			const id = await this.ask('api/v1/games', { ...game, Mod: mod.name, ModSum: mod.sum ?? '', ModLabel: mod.label, ModCore: !!mod.page });
+			await this.look();
+			return id;
+		},
+		async sit({ id, seat }) { await this.ask(`api/v1/games/${id}/sit`, seat); this.about.me.name = seat.Name; await this.look(); },
+		async stand({ id, seat }) { await this.ask(`api/v1/games/${id}/stand`, { Seat: seat }); await this.look(); },
+		async start({ id }) { await this.ask(`api/v1/games/${id}/start`, {}); await this.look(); },
+		async end({ id }) { await this.ask(`api/v1/games/${id}/end`, {}); await this.look(); },
+		async referee({ id }) {
+			const link = await this.ask(`api/v1/games/${id}/referee`, {});
+			if (!/^https?:\/\/[a-z0-9.:-]+\/#referee=[A-Z0-9]+\.[A-Z0-9]+$/i.test(link)) // (it goes into a command line)
+				throw new Error('The server\'s answer is no referee\'s link.');
+			const mod = this.games.find(g => g.id === id)?.settings.Mod;
+			await navigator.clipboard.writeText(`node referee.mjs '${link}' --civ4 '…'${mod ? ' --mods \'…\'' : ''}`);
+		},
+		async play({ id }) {
+			const game = this.games.find(g => g.id === id), mod = game && this.modOf(game);
+			if (!mod)
+				throw new Error('This page has another version of the game\'s mod, so you cannot play it here.');
+			await this.ask(`api/v1/games/${id}/enter`, {});
+			sessionStorage.removeItem('oc4-invite');
+			const link = `${this.at.replace(/^http/, 'ws')}/api/v1/play/${id}`;
+			if (mod.name === this.loaded())
+				this.play = `${link} ${this.key()}`;
+			else // (the page that has that mod)
+				await Module['startAgain'](['--civ4', '/civ4', '--python-home', '/python', '--play', '--relay', link, ...(mod.name ? ['--mod', '/mods/' + mod.name] : [])]);
+		},
+	},
+	// (only right at the click)
+	atOnce: {
+		signin({ service }) { this.signIn(service); },
+		web() { open(this.at + '/', '_blank', 'noopener'); },
+		link({ id }) {
+			const text = new URL('?' + new URLSearchParams({ ...(this.at !== this.first?.[0] && { server: this.at }), game: id }), new URL(oc4Mods.root, location.href)).href;
+			return navigator.clipboard.writeText(text);
+		},
+	},
+
+	order(what) {
+		const end = (ok, result) => { this.done = { n: what.n, ok, what: result ?? null }; };
+		if (what.do in this.atOnce) {
+			try {
+				Promise.resolve(this.atOnce[what.do].call(this, what)).then(r => end(true, r), e => end(false, e.message));
+			} catch (e) {
+				end(false, e.message);
+			}
+		} else
+			this.orders = this.orders.then(() => this.start()).then(() => this.ways[what.do].call(this, what)).then(r => end(true, r), e => end(false, e.message));
+	},
+
+	start() {
+		return this.started ??= (async () => {
+			this.first = await fetch(oc4Mods.root + 'servers.json').then(a => a.json()).catch(() => []);
+			new BroadcastChannel('oc4-signed-in').onmessage = ({ data }) => { // (signed-in.html)
+				if (data.at === this.at)
+					data.problem ? this.done = { n: 'signin', ok: false, what: data.problem } : this.orders = this.orders.then(() => this.go(this.at));
+			};
+			let looks = 0;
+			setInterval(() => {
+				if (document.hidden || performance.now() - this.heard > 2000 || this.state !== 'in')
+					return;
+				this.orders = this.orders.then(async () => {
+					await this.look();
+					if (++looks % 5 === 0 && this.about?.me.creates !== 'yes') // (an administrator may have said yes)
+						this.about = await this.ask('api/v1/me');
+				}).catch(e => { if (/sign in/i.test(e.message)) return this.go(this.at); });
+			}, 3000);
+		})();
+	},
+
+	now() {
+		const invite = this.invite(), trouble = sessionStorage.getItem('oc4-trouble');
+		return JSON.stringify({
+			servers: this.all().map(at => ({ at, host: this.host(at), added: !this.first?.includes(at), key: !!localStorage.getItem(this.keyAt(at)) })),
+			at: this.at, host: this.at && this.host(this.at), state: this.first ? this.state : 'asking', why: this.why,
+			ready: this.about?.ready ?? false, discord: this.about?.discord ?? false, me: this.about?.me ?? null, games: this.games ?? [],
+			mod: this.mods().find(m => m.name === this.loaded())?.label ?? this.loaded(),
+			invite: invite && { ...invite, host: this.host(invite.at), known: this.all().includes(invite.at) }, trouble, done: this.done, play: this.play,
+		});
+	},
+};
+Module['oc4Servers'] = words => {
+	oc4Servers.heard = performance.now();
+	if (words) {
+		const what = JSON.parse(words);
+		if (what.do === 'open')
+			oc4Servers.told = '';
+		if (what.do === 'heard') // (what went wrong in a game has been read)
+			sessionStorage.removeItem('oc4-trouble');
+		else
+			oc4Servers.order(what);
+	}
+	const now = oc4Servers.now();
+	if (now === oc4Servers.told)
+		return '';
+	oc4Servers.told = now;
+	oc4Servers.play = '';
+	return now;
+};
+// The mod of the game a link leads to, if the player may see it already: the page then begins with that one (mods.js).
+Module['oc4Invited'] = async () => {
+	const s = oc4Servers;
+	if (!sessionStorage.getItem('oc4-invite'))
+		return null;
+	await s.start();
+	const invite = s.invite();
+	if (!invite)
+		return null;
+	const key = localStorage.getItem(s.keyAt(invite.at));
+	if (!key)
+		return {};
+	const all = await fetch(`${invite.at}/api/v1/games?game=${encodeURIComponent(invite.game)}`, { headers: { Authorization: 'Bearer ' + key }, signal: AbortSignal.timeout(4000) }).then(a => a.json()).catch(() => ({}));
+	const game = all.games?.find(g => g.id === invite.game);
+	return { name: game?.settings.Name, mod: game && s.modOf(game)?.name };
+};
