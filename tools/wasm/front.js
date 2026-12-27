@@ -5,6 +5,8 @@ const oc4Front = {
 		engine: 'https://github.com/bssth/openciv4', core: 'https://github.com/bssth/openciv4-dll', people: 'https://github.com/bssth/openciv4/graphs/contributors',
 		thread: 'https://forums.civfanatics.com/threads/openciv4-clean-room-x64-engine-reimplementation.705223/', coffee: 'https://ko-fi.com/V7V51ZQ1RH',
 		mine: 'https://github.com/MortenLyhr/openciv4', bull64: 'https://github.com/MortenLyhr/BULL-x64', marble: 'https://github.com/MortenLyhr/blue-marble-civ4',
+		steam: 'https://store.steampowered.com/sub/4323', gog: 'https://www.gog.com/en/game/sid_meiers_civilization_iv_the_complete_edition', // (both: the Complete Edition)
+		innoextract: 'https://constexpr.org/innoextract/',
 		bug: 'https://sourceforge.net/projects/civ4bug/', bull: 'https://sourceforge.net/projects/civ4bull/',
 		sdl: 'https://www.libsdl.org', python: 'https://www.python.org', pybind: 'https://github.com/pybind/pybind11', freetype: 'https://freetype.org', zlib: 'https://zlib.net',
 		drlibs: 'https://github.com/mackron/dr_libs', emscripten: 'https://emscripten.org', ffmpeg: 'https://ffmpeg.org',
@@ -30,7 +32,25 @@ const oc4Front = {
 				lines[(lines.indexOf(document.activeElement) + step + lines.length) % lines.length].focus();
 			}
 		});
+		for (const tab of document.querySelectorAll('#kinds button'))
+			tab.onclick = () => this.kind(tab.dataset.kind);
+		this.kind(/Mac/.test(navigator.platform) ? 'mac' : 'steam');
+		for (const button of document.querySelectorAll('.path button'))
+			button.onclick = async () => {
+				await navigator.clipboard.writeText(button.previousElementSibling.textContent);
+				button.textContent = oc4Words.say('Copied');
+				setTimeout(() => { button.textContent = oc4Words.say('Copy'); }, 1500);
+			};
+		this.$('#files').addEventListener('change', () => this.open()); // (chosen from the guide: the menu shows how it goes)
 		this.speak();
+	},
+
+	// The guide to the game's folder: for Steam's copy, GOG's, or on a Mac.
+	kind(name) {
+		for (const tab of document.querySelectorAll('#kinds button'))
+			tab.setAttribute('aria-selected', tab.dataset.kind === name);
+		for (const part of document.querySelectorAll('#guide section'))
+			part.hidden = part.dataset.kind !== name;
 	},
 
 	// (a word with the arrows beside it: they are elements, so that the word can be read and set alone)
@@ -67,11 +87,11 @@ const oc4Front = {
 		this.last = name;
 		if (!name)
 			return document.querySelector(before ? `button[data-page=${before}]` : '#play').focus();
-		page.className = `glass ${name === 'credits' ? '' : 'short'} ${name === 'language' ? 'lines' : ''}`;
+		page.className = `glass ${name === 'credits' || name === 'guide' ? '' : 'short'} ${name === 'language' ? 'lines' : ''}`;
 		for (const inner of page.querySelectorAll(':scope > div'))
 			inner.hidden = inner.id !== name;
 		page.querySelector('h2').textContent = document.querySelector(`button[data-page=${name}] span`).textContent;
-		page.querySelector('div:not([hidden])').scrollTop = 0;
+		page.querySelector(':scope > div:not([hidden])').scrollTop = 0;
 		(page.querySelector('div:not([hidden]) .now') ?? this.$('#back')).focus();
 	},
 

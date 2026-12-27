@@ -199,7 +199,7 @@ const oc4Page = {
 		said.textContent = oc4Words.say(cannot || why || '');
 		said.hidden = !said.textContent;
 		text.textContent = oc4Words.say(state === 'ready' ? 'Ready: its files are in this browser, and are sent nowhere.' : state ? 'Ready, but without the movies. Choose the folder again to add them (0.4 GB more).' :
-			'Choose the folder Civilization IV is installed in, with Assets, Warlords and Beyond the Sword in it. Its files are copied into this browser once (about 3 GB), and are sent nowhere.');
+			'Choose the folder the game is installed in. Its files are copied into this browser once (about 3 GB), and are sent nowhere.');
 		this.$('#game').hidden = !cannot && state === 'ready';
 		this.$('#game label').hidden = !!cannot || state === 'ready';
 		this.$('#game label span').textContent = oc4Words.say(state ? 'Choose it again…' : 'Choose the game\'s folder…');

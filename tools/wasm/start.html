@@ -30,8 +30,9 @@
 	.glass { box-sizing: border-box; position: absolute; left: 50%; transform: translateX(-50%); padding: 13px 0; border: 1px solid #2b3358; border-radius: 12px;
 		background: linear-gradient(#3f5597d9, #36457ecc 45%, #4a4a5ec4); box-shadow: inset 0 1px 0 #a9b9e855, inset 0 0 18px #1a224488, 0 2px 8px #0005; }
 	#menu { width: min(434px, calc(100% - 24px)); top: min(45.7%, calc(100% - var(--bar) - 12px - var(--high, 290px))); }
+	#menu:has(#game:not([hidden])) { width: min(640px, calc(100% - 24px)); }
 	#first { box-sizing: border-box; padding: 2px 26px 10px; text-align: center; }
-	#first p { margin: 6px 0 12px; }
+	#first p { margin: 4px 0 8px; }
 	.line { position: relative; display: block; box-sizing: border-box; width: 100%; min-height: var(--line); padding: 4px 90px; border: 0; background: none; color: inherit; font: inherit; font-size: 22px; line-height: 1.15;
 		text-align: center; text-transform: uppercase; text-shadow: 1px 1px 2px #000; cursor: inherit; }
 	.line:hover:enabled, .line:focus-visible, .line.now { color: var(--hot); }
@@ -55,6 +56,25 @@
 	#page p { margin: 4px 0; }
 	#page .thanks { font-size: 19px; }
 	#folder button { margin-left: 4px; }
+	#first .stone { margin: 0 2px 6px; }
+	#kinds { display: flex; gap: 6px; margin-bottom: 12px; }
+	#kinds button { flex: 1; padding: 7px; border: 1px solid #8ca8f266; border-radius: 6px; background: #36457e; color: inherit; font: inherit; font-size: 19px; cursor: inherit; }
+	#kinds button:hover, #kinds button:focus-visible { color: var(--hot); outline: none; border-color: var(--hot); }
+	#kinds button[aria-selected=true] { background: #5b7ad6; border-color: #c9d6ff; }
+	#guide ol { margin: 0; padding-left: 1.5em; }
+	#guide li { margin: 4px 0; }
+	.path { display: flex; align-items: center; gap: 10px; margin: 8px 0; padding: 6px 6px 6px 12px; border: 1px solid #0b1026; border-radius: 6px; background: #131a36; }
+	.path code { flex: 1; font: 14px/1.4 ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; white-space: pre-wrap; user-select: all; }
+	.path .stone { padding: 4px 14px; white-space: nowrap; }
+	/* the picture of the folders: a window of files, the one to choose lit */
+	.folders { margin: 10px 0; padding: 10px 14px; border: 1px solid #4a3d31; border-radius: 6px; background: linear-gradient(#f6efe0, #e6dac2); color: #2e2118; text-shadow: none; }
+	.folders ul { margin: 0; padding-left: 26px; }
+	#guide .folders li { list-style: none; margin: 0; padding-left: 27px; line-height: 25px; background: 0 4px / 21px 17px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 21 17'%3E%3Cpath d='M1 3a2 2 0 0 1 2-2h5l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z' fill='%23dba94a' stroke='%238a6420'/%3E%3Cpath d='M1.5 6h18' stroke='%23f5dfa6'/%3E%3C/svg%3E"); }
+	#guide .folders li.this { background-color: #ffe579; background-position: 5px 4px; padding-left: 32px; border-radius: 5px; box-shadow: 0 0 0 2px #c98a1b; }
+	.folders .this b { float: right; margin-right: 10px; color: #7a3d00; font-weight: normal; }
+	.folders .this b::before { content: "◂ "; }
+	.folders .this > ul { display: flex; flex-wrap: wrap; gap: 0 18px; padding: 0 0 3px; }
+	#guide .go { margin: 14px 0 2px; text-align: center; }
 	button.stone, label.stone, #folder button { display: inline-block; box-sizing: border-box; padding: 8px 22px; border: 1px solid #4a3d31; border-radius: 6px; background: linear-gradient(#e6d8c4, #bfa98e 55%, #a89074); box-shadow: inset 0 1px 0 #fff9, 0 1px 3px #0008;
 		color: #2e2118; text-shadow: 0 1px 0 #fff6; font: inherit; cursor: inherit; }
 	button.stone:hover, label.stone:hover, #folder button:hover, label.stone:focus-within, #folder button:focus-visible { background: linear-gradient(#fbf0dc, #dcc6a6 55%, #c4ab89); outline: none; box-shadow: inset 0 1px 0 #fff, 0 0 0 2px var(--hot); }
@@ -118,9 +138,11 @@
 		<section id="game">
 			<div id="first">
 				<p data-say>Beyond the Sword in your browser, alone or with friends. You need your own copy of the game.</p>
+				<p id="stores" data-say>No copy yet? The Complete Edition is at [Steam](steam) and at [GOG](gog).</p>
 				<p class="text"></p>
 				<div id="copying" hidden><div id="track"><div id="bar"></div></div></div>
-				<label class="stone"><span></span><input type="file" webkitdirectory hidden></label>
+				<label class="stone"><span></span><input id="files" type="file" webkitdirectory hidden></label>
+				<button class="stone" data-page="guide"><span data-say>Which folder?</span></button>
 			</div>
 		</section>
 		<button id="join" class="line" hidden>Join the game</button>
@@ -133,6 +155,39 @@
 		<h2></h2>
 		<div id="saves" hidden><section id="folder"><p class="line-of"></p></section></div>
 		<div id="language" hidden></div>
+		<div id="guide" hidden>
+			<div id="kinds" role="tablist"><button role="tab" data-kind="steam">Steam</button><button role="tab" data-kind="gog">GOG</button><button role="tab" data-kind="mac">Mac</button></div>
+			<section data-kind="steam">
+				<ol>
+					<li data-say>Get [the Complete Edition at Steam](steam), and install “Beyond the Sword” from your library: the whole game is in its folder.</li>
+					<li data-say>To find the folder, right-click “Beyond the Sword” in your library, then Manage, then Browse local files.</li>
+					<li data-say>Choose that folder here. It is usually this one, and you can paste it into the window that opens:</li>
+				</ol>
+				<div class="path"><code>C:\Program Files (x86)\Steam\steamapps\common\Sid Meier's Civilization IV Beyond the Sword</code><button class="stone" data-say>Copy</button></div>
+				<ul class="folders"><li>steamapps<ul><li>common<ul><li class="this">Sid Meier's Civilization IV Beyond the Sword<b data-say>this one</b><ul><li>Assets</li><li>Beyond the Sword</li><li>Mods</li><li>Warlords</li></ul></li></ul></li></ul></li></ul>
+			</section>
+			<section data-kind="gog">
+				<ol>
+					<li data-say>Get [the Complete Edition at GOG](gog), and install it.</li>
+					<li data-say>Choose the folder “Civ4” here. It is inside “Civilization IV Complete”, usually at this place, and you can paste it into the window that opens:</li>
+				</ol>
+				<div class="path"><code>C:\GOG Games\Civilization IV Complete\Civ4</code><button class="stone" data-say>Copy</button></div>
+				<ul class="folders"><li>GOG Games<ul><li>Civilization IV Complete<ul><li class="this">Civ4<b data-say>this one</b><ul><li>Assets</li><li>Beyond the Sword</li><li>Mods</li><li>Warlords</li></ul></li><li>Civ4Colonization</li></ul></li></ul></li></ul>
+			</section>
+			<section data-kind="mac">
+				<ol>
+					<li data-say>A Mac needs the files of the Windows version. Steam on a Mac lists the game, but downloaded none of them when we tried.</li>
+					<li data-say>Copy the game's folder over from a Windows computer. Or get [the Complete Edition at GOG](gog), download its offline installer for Windows, and unpack it in Terminal with [innoextract](innoextract):</li>
+				</ol>
+				<div class="path"><code>brew install innoextract unar
+innoextract --gog --exclude-temp --output-dir ~/Games/"Civilization IV Complete" setup_*.exe</code><button class="stone" data-say>Copy</button></div>
+				<ol start="3"><li data-say>Choose the folder “Civ4” here. In the window that opens, Cmd+Shift+G lets you paste a path.</li></ol>
+				<ul class="folders"><li>Games<ul><li>Civilization IV Complete<ul><li>game<ul><li class="this">Civ4<b data-say>this one</b><ul><li>Assets</li><li>Beyond the Sword</li><li>Mods</li><li>Warlords</li></ul></li></ul></li></ul></li></ul></li></ul>
+			</section>
+			<p data-say>Any other copy works too: the right folder has Assets, Warlords and Beyond the Sword in it.</p>
+			<p data-say>Your browser may ask whether to upload the files to this site. Say yes: they are only copied into this browser, and none leaves your computer.</p>
+			<p class="go"><label class="stone" for="files" data-say>Choose the game's folder…</label></p>
+		</div>
 		<div id="credits" hidden>
 			<h3 data-say>The engine: bssth</h3>
 			<p class="thanks" data-say>bssth started OpenCiv4 and gave Civilization IV a new life. They wrote a new engine for it from the ground up, without looking inside the original program:
@@ -149,6 +204,7 @@
 			<h3 data-say>Also inside</h3>
 			<p data-say>[SDL](sdl) · [Python 2.7](python) · [pybind11](pybind) · [FreeType](freetype) · [zlib](zlib) · [dr_libs](drlibs) · [Emscripten](emscripten) · [FFmpeg 8.0 (LGPL 2.1+)](ffmpeg)</p>
 			<h3 data-say>The game</h3>
+			<p data-say>You can get the Complete Edition at [Steam](steam) and at [GOG](gog).</p>
 			<p data-say>Sid Meier’s Civilization IV is by Firaxis Games. OpenCiv4 has nothing to do with Firaxis or Take-Two. None of the game’s files are on this page: the picture, the letters and everything
 				you play come from your own copy.</p>
 		</div>
