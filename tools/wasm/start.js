@@ -102,8 +102,14 @@ const oc4Page = {
 
 	starting() { return this.$('#swap').classList.contains('up'); },
 
-	// The program is at that step (its bytes so far, for one that is fetched): those before are done.
+	// The program is at that step (its bytes so far, for one that is fetched): those before are done. After a minute without another, the player is told.
 	step(name, bytes) {
+		clearTimeout(this.slow);
+		if (!this.arguments.includes('--relay')) // (the others may take their time)
+			this.slow = setTimeout(() => {
+				if (this.starting())
+					this.$('#swap p').textContent = oc4Words.say('This takes longer than usual. If nothing happens, load this page again, or try the newest Edge or Chrome.');
+			}, 60000);
 		const at = this.steps.findIndex(s => s.name === name);
 		this.steps.forEach(({ text, line }, i) => {
 			if (at < 0)
@@ -217,9 +223,17 @@ const oc4Page = {
 		}
 	},
 
+	// Asked before the files are copied. (Firefox without a window has WebGPU but no card; no answer in five seconds: the start will say.)
+	async lookForCard() {
+		const card = navigator.gpu?.requestAdapter().then(card => !!card, () => false);
+		this.noCard = await Promise.race([card, new Promise(resolve => setTimeout(resolve, 5000))]) === false;
+	},
+
 	cannot() {
 		if (!navigator.gpu)
 			return 'This browser cannot show the game: it has no WebGPU. The newest Edge or Chrome on a computer can.';
+		if (this.noCard)
+			return 'This browser finds no graphics card that it can show the game with. Try the newest Edge or Chrome, or a newer driver for the graphics card.';
 		if (!WebAssembly.Suspending) // (JSPI, which the program is built with)
 			return 'This browser is too old for the game, or cannot run it. The newest Edge or Chrome can.';
 		return crossOriginIsolated ? '' : 'This browser does not let the page use threads.';
@@ -227,6 +241,7 @@ const oc4Page = {
 
 	// (where: the version and the mod it happened in)
 	async greet(why, where = '') {
+		await (this.looked ??= this.lookForCard());
 		const cannot = this.cannot(), said = this.$('#said'), state = await this.copied(), text = this.$('#game .text');
 		oc4Front.said = [why, where];
 		said.textContent = oc4Words.say(cannot || why || '') + (where && !cannot ? ` (${where})` : '');
@@ -281,7 +296,12 @@ const oc4Page = {
 				for (const [, file] of files.slice(i, i + 100))
 					total += file.size;
 			}
-			await navigator.storage.persist();
+			// (Firefox asks the player, and has no answer while they look elsewhere; without it the files are copied all the same)
+			const asked = navigator.storage.persist().catch(() => false), wait = ms => new Promise(resolve => setTimeout(resolve, ms, 'none'));
+			if (await Promise.race([asked, wait(300)]) === 'none') {
+				tell('Your browser asks whether this page may keep its files. Choose Allow, so that they stay here.', 1);
+				await Promise.race([asked, wait(30000)]);
+			}
 			const worker = new Worker(this.program.folder + 'civ4-files-worker.js'), gigabytes = bytes => (bytes / 1e9).toFixed(2);
 			await new Promise((resolve, reject) => {
 				worker.onerror = e => reject(new Error(e.message));
@@ -342,6 +362,7 @@ const oc4Page = {
 		// Arguments in the address only on one's own computer: a link from elsewhere cannot say any of it.
 		if (asked.has('arg') && ['localhost', '127.0.0.1'].includes(location.hostname))
 			return this.start(asked.getAll('arg'));
+		await (this.looked ??= this.lookForCard());
 		const now = JSON.parse(sessionStorage.getItem('oc4-now') ?? 'null');
 		if (now && performance.getEntriesByType('navigation')[0]?.type === 'reload' && !this.cannot() && await this.copied())
 			return oc4Front.dress(), this.start(now);
