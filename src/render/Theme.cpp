@@ -243,6 +243,7 @@ namespace oc4::render
 				{ "PANEL_STYLE_CITY_COLUMNL", "Panel_City_ColumnL_Style" }, { "PANEL_STYLE_CITY_COLUMNC", "Panel_City_ColumnC_Style" },
 				{ "PANEL_STYLE_CITY_COLUMNR", "Panel_City_ColumnR_Style" }, { "PANEL_STYLE_CITY_TITLE", "Panel_City_Title_Style" },
 				{ "PANEL_STYLE_DAWN", "Panel_Dawn_Style" }, { "PANEL_STYLE_DAWNTOP", "Panel_DawnTop_Style" },
+				{ "__mainStart", "Panel_MainStart_Style" }, // (the opening menu's own, which no enum names)
 				{ "PANEL_STYLE_DAWNBOTTOM", "Panel_DawnBottom_Style" }, { "PANEL_STYLE_MAIN", "Panel_Main_Style" },
 				{ "PANEL_STYLE_MAIN_BLACK25", "Panel_Black25_Style" }, { "PANEL_STYLE_MAIN_BLACK50", "Panel_Black50_Style" },
 				{ "PANEL_STYLE_MAIN_WHITE", "Panel_WhitePanel_Style" }, { "PANEL_STYLE_MAIN_WHITETAB", "Panel_WhiteTab_Style" },
@@ -1179,6 +1180,12 @@ namespace oc4::render
 		if (slot)
 			out.picture = slot.get();
 		return out;
+	}
+
+	Theme::Bitmap Theme::picture(const std::string& path)
+	{
+		const Picture* p = m->picture(path, nullptr, 1);
+		return p ? Bitmap{ p, 0, 0, float(p->width), float(p->height) } : Bitmap{};
 	}
 
 	Theme::Bitmap Theme::glow(const Bitmap& b, Color c)

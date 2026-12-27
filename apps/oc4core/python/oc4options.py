@@ -2034,6 +2034,17 @@ def _call(n, args):
 	_save()
 
 
+def language():
+	return _profile['language']
+
+
+def chooseLanguage(number):
+	"""From the main menu: what the Game tab's list does."""
+	_cpe.CyGame().setCurrentLanguage(int(number))
+	_profile['language'] = max(0, int(number))
+	_save()
+
+
 # ---------------------------------------------------------------- in place
 
 # ---------------------------------------------------------------- the clock and the alarm

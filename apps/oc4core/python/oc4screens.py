@@ -213,6 +213,7 @@ class _Screen(object):
 		self.closeOnEscape = True
 		self.shownAt = 0       # when it was last shown (_shownSeq): the newest is on top
 		self.group = 0         # setScreenGroup: the Civilopedia's 1 (see _closeOthers)
+		self.under = False     # (the opening menu: the Hall of Fame and the Civilopedia open over it)
 		self.passInput = False # (showScreen's bPassInput: the map under it still takes clicks and keys)
 		self.worldOff = False  # (enableWorldSounds(False): the map's sounds off while it is up)
 		self.bgHidden = False  # (hide("Background"): the whole screen hidden, its widgets kept)
@@ -2986,7 +2987,7 @@ def _closeOthers(s):
 	if s.main or s.id == _DIPLO or s.passInput:
 		return
 	for o in list(_screens.values()):
-		if o is s or not o.shown or o.main or o.id == _DIPLO or o.passInput or o.group < s.group:
+		if o is s or not o.shown or o.main or o.under or o.id == _DIPLO or o.passInput or o.group < s.group:
 			continue
 		hide(o.id)
 		try:

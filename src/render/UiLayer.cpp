@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <format>
 #include <cstdlib>
 #include <cstring>
 #include <numbers>
@@ -834,6 +835,25 @@ namespace oc4::render
 				if (it.style.starts_with('@'))
 				{
 					namedSkin();
+					break;
+				}
+				if (it.style == "__menuLine")
+				{
+					// (a line of the opening menu, seen in the original at 1600x900: its word in the middle of the
+					// line, yellow under the mouse, and three arrows at each side running towards it: each lights
+					// up an eighth of a second after the one before and fades in four steps, arrow_ani's pictures)
+					const std::wstring text = widen(it.text);
+					o.richText(text, (x0 + x1) / 2, y0 - 1 + (h - o.richHeight(text, 4096, m_sizes[4], false)) / 2, m_sizes[4], false,
+						hot ? Color{ 1, 229 / 255.0f, 121 / 255.0f } : kText, alpha, Overlay::Align::Center);
+					const int step = int(clock * 8) % 7;
+					for (int k = 0; hot && k < 3; ++k)
+						if (const int level = step - k; level >= 0 && level < 4)
+							for (const char side : { 'l', 'r' })
+								if (const Theme::Bitmap arrow = m_theme.glow(m_theme.picture(std::format("Civ4/arrow_ani_{}_0{}.tga", side, level + 1)), { 140 / 255.0f, 168 / 255.0f, 242 / 255.0f }))
+								{
+									const float ax = side == 'l' ? x0 + 36 + 16 * float(k) : x1 - 52 - 16 * float(k), ay = y0 + (h - 24) / 2;
+									Theme::draw(o, arrow, ax, ay, ax + 16, ay + 24, alpha);
+								}
 					break;
 				}
 				if (it.style == "__setupField" || it.style == "__setupPrimary")
