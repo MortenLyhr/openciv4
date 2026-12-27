@@ -1638,11 +1638,24 @@ if _walls:
 				}
 				const auto [mouseX, mouseY] = window.mousePosition();
 				screens.attr("setMouse")(std::max(mouseX, 0), std::max(mouseY, 0));
+				// (the game's screens the menu opens, the Hall of Fame and the Civilopedia: updated as in a game;
+				// the menu is there again when none is up)
+				m_menuCovered = false;
+				const float dt = m_lastUpdate.time_since_epoch().count() ? std::min(std::chrono::duration<float>(now - m_lastUpdate).count(), 0.25f) : 0.0f;
+				m_lastUpdate = now;
+				for (py::handle id : screens.attr("shownScreens")().cast<py::list>())
+					if (const int screen = id.cast<int>(); screen != m_mainId && screen != kOptionsScreen && screen != kNetScreen)
+					{
+						m_menuCovered = true;
+						py::module_::import("CvScreensInterface").attr("update")(py::make_tuple(screen, dt));
+					}
+				py::module_::import("oc4menu").attr("covered")(m_menuCovered);
 				if (const long long version = screens.attr("version")().cast<long long>(); version != m_version)
 				{
 					m_version = version;
 					rebuild(window);
 				}
+				screenMinimap(window);
 			}
 			catch (py::error_already_set& e)
 			{
@@ -2268,7 +2281,7 @@ if _walls:
 		// its screen, name and part: a script that redraws on it (new widgets, the same name) hears
 		// it once. Only the game's screens (not the host's menu, options, turn log or talks).
 		constexpr int kMoveOn = 4, kMoveOff = 5; // NotifyCode in oc4engine.py
-		const int hovered = m_menu ? -1 : window.uiHovered();
+		const int hovered = m_menu && !m_menuCovered ? -1 : window.uiHovered();
 		std::optional<Item> now;
 		if (hovered >= 0 && size_t(hovered) < m_items.size())
 		{
@@ -2494,7 +2507,7 @@ if _walls:
 					 py::cast(it.widget), py::cast(it.data1), py::cast(it.data2), py::cast(it.option) })
 				args.append(o);
 			// (the host's own screens: the menu's, the turn log's)
-			const char* handler = it.name.starts_with("OC4WB") ? "oc4wb" : it.name.starts_with("OC4Flyout") ? "oc4flyout" : it.screen == kOptionsScreen ? "oc4options" : it.screen == kNetScreen || it.name.starts_with("OC4Net") ? "oc4net" : m_menu ? "oc4menu" :
+			const char* handler = it.name.starts_with("OC4WB") ? "oc4wb" : it.name.starts_with("OC4Flyout") ? "oc4flyout" : it.screen == kOptionsScreen ? "oc4options" : it.screen == kNetScreen || it.name.starts_with("OC4Net") ? "oc4net" : m_menu && it.screen == m_mainId ? "oc4menu" :
 				it.screen == kTurnLogScreen ? "oc4turnlog" : "CvScreensInterface";
 			py::module_::import(handler).attr("handleInput")(py::tuple(args));
 		}
@@ -2521,7 +2534,7 @@ if _walls:
 
 	void Screens::character(int key, bool down, bool shift, bool ctrl, bool alt)
 	{
-		if (!m_active || m_menu || key < 0)
+		if (!m_active || (m_menu && !m_menuCovered) || key < 0)
 			return;
 		int top = -1;
 		try
@@ -2773,7 +2786,7 @@ if _walls:
 			if (hideFlyout())
 				return true;
 			if (m_menu)
-				return py::module_::import("oc4menu").attr("escape")().cast<bool>();
+				return (m_menuCovered && screens.attr("escapeTop")().cast<bool>()) || py::module_::import("oc4menu").attr("escape")().cast<bool>();
 			// (a talk: its way out, when it has one, even with an advisor opened over it: the
 			// original's Esc answers the talk under it, seen in Wine)
 			if (m_utility.diplomacy().active())

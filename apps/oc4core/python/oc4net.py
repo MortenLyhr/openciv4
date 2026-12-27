@@ -17,7 +17,7 @@ _state = {'kind': '', 'seats': [], 'choice': None, 'dirty': False, 'drawn': None
 def _own(english, french):
 	try:
 		import oc4options
-		return french if oc4options._language() == 1 else english
+		return french if oc4options.language() == 1 else english
 	except Exception:
 		return english
 
