@@ -30,6 +30,7 @@
 #include "oc4grant_py.h"   // kOc4GrantPy: python/oc4grant.py
 #include "oc4safe_py.h"    // kOc4SafePy: python/oc4safe.py
 #include "oc4debug_py.h"   // kOc4DebugPy: python/oc4debug.py
+#include "oc4referee_py.h" // kOc4RefereePy: python/oc4referee.py
 #include "oc4watch_py.h"   // kOc4WatchPy: python/oc4watch.py
 #include "oc4wb_py.h"      // kOc4WbPy: python/oc4wb.py
 #include "oc4wbsave_py.h"  // kOc4WbSavePy: python/oc4wbsave.py
@@ -155,7 +156,7 @@ namespace oc4::host
 		registerScreenFunctions(utility);
 		for (const auto& [source, name] : { std::pair{ kOc4SafePy, "oc4safe" }, std::pair{ kOc4LettersPy, "oc4letters" }, std::pair{ kOc4GrantPy, "oc4grant" }, std::pair{ kOc4EnginePy, "oc4engine" }, std::pair{ kOc4ScreensPy, "oc4screens" }, std::pair{ kOc4WordsPy, "oc4words" }, std::pair{ kOc4MenuPy, "oc4menu" }, std::pair{ kOc4LobbyPy, "oc4lobby" }, std::pair{ kOc4TurnLogPy, "oc4turnlog" },
 				 std::pair{ kOc4OptionsPy, "oc4options" }, std::pair{ kOc4NetPy, "oc4net" }, std::pair{ kOc4WbPy, "oc4wb" }, std::pair{ kOc4WbSavePy, "oc4wbsave" }, std::pair{ kOc4FlyoutPy, "oc4flyout" }, std::pair{ kOc4DebugPy, "oc4debug" },
-				 std::pair{ kOc4WatchPy, "oc4watch" } })
+				 std::pair{ kOc4WatchPy, "oc4watch" }, std::pair{ kOc4RefereePy, "oc4referee" } })
 		{
 			const std::string file = std::string(name) + ".py";
 			PyObject* code = Py_CompileString(reinterpret_cast<const char*>(source), file.c_str(), Py_file_input);

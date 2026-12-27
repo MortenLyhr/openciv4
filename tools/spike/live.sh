@@ -1,15 +1,16 @@
 #!/bin/bash
 # (VACANT=0: seat 0 is the AI's) live.sh <run> <seconds> [players] [serve options]: a referee's host that alone plays the game, and offscreen players who are shown their part
-. tools/spike/env.sh; O=$R/$1; SEC=$2; N=${3:-2}; shift 3; rm -rf $O; mkdir -p $O; [ "$HIDE" = 0 ] || SECRET=--secret; export OC4_SAVE_SHOWN=1 OC4_CHECK_VIEWS=1; PORT=${PORT:-2497}
-START="$*"; [ -z "$START" ] && START="--map Continents --size SMALL --seed 7"
+. tools/spike/env.sh; O=$R/$1; SEC=$2; N=${3:-2}; shift 3; rm -rf $O; mkdir -p $O; [ -n "$FROM" ] && cp "$FROM" $O/game.CivBeyondSwordSave; [ "$HIDE" = 0 ] || SECRET=--secret; export OC4_SPIKE_DIR=$W/tools/spike OC4_SAVE_SHOWN=1 OC4_CHECK_VIEWS=1; PORT=${PORT:-2497}
+START="$*"; [ -n "$FROM" ] && START="--load $FROM"; [ -z "$START" ] && START="--map Continents --size SMALL --seed 7"
 [ -n "$OC4_PLAY_HARD" ] && export OC4_PLAY_NO_ARENA=1 OC4_ARENA_FROM=$W/tools/mp/play.py ARENA=$W/tools/spike/arena.py
-mkfifo $O/in; OC4_MP_CHECK_SCRIPT=$ARENA OC4_DOCUMENTS=$O/server OC $SECRET --serve $PORT $O/game.CivBeyondSwordSave --humans $((N + ${VACANT:+1}+0)) --away 5 50 $START < $O/in > $O/server.log 2>&1 & S=$!
+mkfifo $O/in; [ -n "$ADVICE" ] && export OC4_ADVICE=$O/server.advice; OC4_MP_CHECK_SCRIPT=$ARENA OC4_DOCUMENTS=$O/server OC $SECRET --serve $PORT $O/game.CivBeyondSwordSave --humans $((N + ${VACANT:+1}+0)) --away 5 50 $START < $O/in > $O/server.log 2>&1 & S=$!
 exec 9> $O/in
 until grep -aq 'server: ready' $O/server.log || ! kill -0 $S 2>/dev/null; do sleep .3; done
 [ -n "$VACANT" ] && echo "vacant $VACANT" >&9 # (that seat is the AI's; the players sit after it)
 [ -n "$OC4_PLAY_HARD" ] && KEYS="--keys $(head -c 20000 /dev/zero | tr '\0' .)" # (a key that does nothing: each window is answered with its first button)
 for i in $(seq $N); do
-	OC4_DOCUMENTS=$O/p$i OC4_MP_CHECK_SCRIPT=$W/tools/mp/play.py OC4_PLAY_LOG2=$O/p$i.orders OC4_PLAY_FACTS=$O/p$i.facts OC4_PLAY_SEED=$i OC4_PLAY_BREAK=-1 \
+	[ -n "$ADVICE" ] && export OC4_ADVICE=$O/p$i.advice
+	OC4_DOCUMENTS=$O/p$i OC4_MP_CHECK_SCRIPT=$W/${PLAY:-tools/mp/play.py} OC4_PLAY_LOG2=$O/p$i.orders OC4_PLAY_FACTS=$O/p$i.facts OC4_PLAY_SEED=$i OC4_PLAY_BREAK=-1 \
 	OC --play $KEYS --view-size 1280x800 --view-seconds $SEC --screenshot $O/p$i.png ${SAVES:+--save $O/p$i.CivBeyondSwordSave} ${VACANT:+--seat $((VACANT + i))} --join 127.0.0.1:$PORT > $O/p$i.log 2>&1 & P="$P $!"
 done
 wait $P; exec 9>&-; wait $S; echo "server exit $?"

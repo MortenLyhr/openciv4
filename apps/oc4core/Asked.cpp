@@ -68,8 +68,7 @@ namespace oc4::host
 
 		bool knows(int seat, int p)
 		{
-			return p >= 0 && p < GC.getMAX_CIV_PLAYERS() && playerOf(p).isAlive() &&
-				(playerOf(p).getTeam() == playerOf(seat).getTeam() || CvTeamAI::getTeamNonInl(playerOf(seat).getTeam()).isHasMet(playerOf(p).getTeam()));
+			return p >= 0 && p < GC.getMAX_CIV_PLAYERS() && playerOf(p).isAlive() && (p == seat || playerOf(seat).canContact(PlayerTypes(p)));
 		}
 
 		std::vector<std::byte> helpFor(int seat, wire::In& in)
@@ -230,7 +229,7 @@ namespace oc4::host
 			for (int p = 0; p < GC.getMAX_CIV_PLAYERS(); ++p)
 				if (knows(seat, p) && !playerOf(p).isHuman())
 					for (int q = 0; q < GC.getMAX_CIV_PLAYERS(); ++q)
-						if (q != p && knows(seat, q) && playerOf(p).getTeam() != playerOf(q).getTeam() && CvTeamAI::getTeamNonInl(playerOf(p).getTeam()).isHasMet(playerOf(q).getTeam()))
+						if (q != p && knows(seat, q) && playerOf(p).getTeam() != playerOf(q).getTeam() && playerOf(p).canContact(PlayerTypes(q)))
 							values.insert(values.end(), { p, q, int(static_cast<CvPlayer&>(playerOf(p)).AI_getAttitude(PlayerTypes(q))) });
 			if (std::vector<int>& sent = g_mindsSent[seat]; sent != values)
 				Told::minds(seat, sent = std::move(values));

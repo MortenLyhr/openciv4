@@ -1,6 +1,6 @@
 #pragma once
 
-// Spike (docs/referee-plan.md), throwaway: the game as one player may know it, in the layout of a save. A referee's host makes it for each
+// Hidden games (docs/referee-plan.md): the game as one player may know it, in the layout of a save. A referee's host makes it for each
 // player; the player's program shows it and runs nothing. What is a secret is not taken out of the state: the state is made anew, empty,
 // and only what the player may know is put in, so what nobody thought of stays with the referee.
 
@@ -13,6 +13,9 @@
 namespace oc4::host
 {
 	SaveFile playerView(const SaveFile& whole, int player);
+	bool canReferee(); // (this program can make them: not on Windows yet)
+	bool connected(int player, int other); // by trade (CvPlayer::canTradeNetworkWith)
+	void throwDice(unsigned game, unsigned map); // the game's dice from new seeds
 
 	// One state from another: what is the same is told as a place in the one before.
 	std::vector<std::byte> stateDelta(const std::vector<std::byte>& before, const std::vector<std::byte>& now);

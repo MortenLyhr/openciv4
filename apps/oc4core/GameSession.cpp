@@ -815,8 +815,7 @@ namespace oc4::host
 			if (Net::hides())
 			{
 				std::random_device dice;
-				GC.getGame().getSorenRand().reseed(dice());
-				GC.getGame().getMapRand().reseed(dice());
+				throwDice(dice(), dice());
 			}
 			net.setInFrame(true);
 			const bool healing = Net::isHeal(frame);
@@ -1120,7 +1119,7 @@ namespace oc4::host
 				const auto state = [&]() -> std::vector<int> {
 					const CvUnit* u = ui.getHeadSelectedUnit();
 					const CvSelectionGroup* group = u ? u->getGroup() : nullptr;
-					return group ? std::vector<int>{ int(u->getOwner()), u->getID(), u->getX(), u->getY(), u->getMoves(), int(group->getActivityType()), group->getLengthMissionQueue() } : std::vector<int>();
+					return group ? std::vector<int>{ int(u->getOwner()), u->getID(), u->getX(), u->getY(), int(u->canMove()), int(u->hasMoved()), int(u->isWaiting()), group->getLengthMissionQueue() } : std::vector<int>();
 				};
 				const auto before = state();
 				takeGame(unflat(mine, m_modFolder));
@@ -1129,6 +1128,9 @@ namespace oc4::host
 			}
 			Told::play(told, m_utility.gameInterface(), m_utility.diplomacy());
 			Asked::applyMinds();
+			// (what the advisers ask the leaders the referee answers; and the scripts' own clock, which CvGame::update has: BUG's
+			// reminders at the turn's start go by it)
+			m_python.run("import oc4referee\noc4referee.update()\n");
 			std::printf("  shown %zu views at frame %u, turn %d: %zu bytes came, %.1f ms to unpack, %.1f ms to take, %d ms after the last order\n", changes.size(), frame, GC.getGame().getGameTurn(), size, unpack, ms(at), net.sinceOrder());
 		}
 		setInterfaceTime(true);

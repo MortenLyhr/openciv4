@@ -12,6 +12,7 @@
 
 #include "GameSession.h"
 #include "LostPlayers.h"
+#include "PlayerView.h"
 #include "PythonHost.h"
 #include "Utility.h"
 
@@ -164,6 +165,8 @@ except Exception, e:
 		net.setPatience(settings.patience);
 		net.setOptions(settings.options);
 		net.setServer();
+		if (settings.secret && !canReferee())
+			throw std::runtime_error("a hidden game's referee cannot run on Windows yet");
 		Net::setHides(settings.secret);
 		Door* const lobby = Net::relayed() ? Door::get() : nullptr;
 		if (lobby)

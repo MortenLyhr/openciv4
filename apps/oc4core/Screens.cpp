@@ -948,6 +948,15 @@ namespace oc4::host
 		Diplomacy& diplo = utility.diplomacy();
 		TextManager& texts = utility.text();
 		host.def("diplo_version", [&diplo] { return diplo.version(); });
+		// (a hidden game, oc4referee.py: what could be traded with a leader as {(theirs, type, data): (how many, why not)}, the most
+		// gold of each at once and per turn, whether trade connects the two)
+		host.def("referee_table", [](int who) {
+			const Diplomacy::Table& table = Diplomacy::tableOf(who);
+			py::dict facts;
+			for (const auto& [key, fact] : table.facts)
+				facts[py::make_tuple(std::get<0>(key), std::get<1>(key), std::get<2>(key))] = py::make_tuple(fact.number, fact.denial);
+			return py::make_tuple(facts, py::make_tuple(py::make_tuple(table.most[0][0], table.most[0][1]), py::make_tuple(table.most[1][0], table.most[1][1])), table.connected);
+		});
 		host.def("diplo_who", [&diplo] { return int(diplo.who()); });
 		host.def("diplo_player", [&diplo] { return int(diplo.player()); });
 		host.def("diplo_data", [&diplo] { return diplo.data(); });

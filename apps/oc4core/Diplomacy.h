@@ -127,18 +127,27 @@ namespace oc4::host
 		// program makes of it. There the other's mind is empty, so what it says, has and wants comes from the referee.
 		enum class Ask : uint8_t { Greeting = 1, Table, Offer, Counter };
 		static std::vector<std::byte> answer(int seat, const std::vector<std::byte>& question);
-
-	private:
 		// What only its owner's program knows of an item: how many or how much, why not, a city's name.
 		struct Fact
 		{
 			int number = 0;
-			bool denied = false;
+			int denial = -1; // (NO_DENIAL)
 			std::wstring name;
 		};
-		std::map<std::tuple<bool, int, int>, Fact> m_facts; // (by theirs, type, data)
-		int m_most[2][2]{};                                 // (the most gold: theirs, per turn)
-		bool m_answering = false;
+		using Facts = std::map<std::tuple<bool, int, int>, Fact>; // (by theirs, type, data)
+		struct Table
+		{
+			Facts facts;
+			int most[2][2]{}; // (the most gold: theirs, per turn)
+			bool connected = false; // (by trade)
+		};
+		// ... and what could be traded with this one, for the advisers (kept a moment: they ask for each tech).
+		static const Table& tableOf(int who);
+
+	private:
+		Facts m_facts;
+		int m_most[2][2]{};
+		bool m_answering = false, m_connected = false;
 		void askTable();
 		int greeting() const;
 		void start(CvDiploParameters* params, PlayerTypes player);

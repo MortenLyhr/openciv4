@@ -1,5 +1,5 @@
 # The referee's script (OC4_MP_CHECK_SCRIPT) for a war in a hidden game: gives what tools/mp/play.py's harder game gives in every copy.
-import os
+import os, sys
 from CvPythonExtensions import *
 def _run():
 	_src = open(os.environ["OC4_ARENA_FROM"]).read()
@@ -21,4 +21,6 @@ try:
 	_run()
 except:
 	import traceback
-	print "ERROR " + traceback.format_exc()
+	sys.stderr.write("ERROR " + traceback.format_exc() + "\n")
+if "OC4_ADVICE" in os.environ:
+	execfile(os.environ["OC4_SPIKE_DIR"] + "/advice.py")

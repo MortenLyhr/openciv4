@@ -31,6 +31,12 @@
 #include <stdexcept>
 #include <unordered_map>
 
+// (Making a view reads the game core's players, cities and units one by one, which its library on Windows does not export. A player's
+// program there does without; a referee runs elsewhere.)
+#ifndef _WIN32
+#define OC4_REFEREE 1
+#endif
+
 namespace oc4::host
 {
 	namespace
@@ -147,6 +153,7 @@ namespace oc4::host
 		void putChar(Bytes& out, char v) { out.push_back(std::byte(v)); }
 		void add(Bytes& out, const Bytes& more) { out.insert(out.end(), more.begin(), more.end()); }
 
+#ifdef OC4_REFEREE
 		CvPlayerAI& player(int p) { return CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(p)); }
 		CvTeamAI& team(int t) { return CvTeamAI::getTeamNonInl(static_cast<TeamTypes>(t)); }
 
@@ -214,6 +221,7 @@ namespace oc4::host
 			const SaveFile& m_whole;
 			const int me;
 			const TeamTypes mine;
+			std::set<int> m_met;   // (teams)
 			std::set<int> m_known; // (players this one knows of)
 			struct Network
 			{
@@ -236,12 +244,16 @@ namespace oc4::host
 
 			void lookAround()
 			{
+				const Tape own = taped(team(mine));
+				for (int t = 0; t < MAX_TEAMS; ++t)
+					if (own.get<bool>(37, size_t(t)))
+						m_met.insert(t);
 				for (int p = 0; p < MAX_PLAYERS; ++p)
 				{
 					CvPlayerAI& pl = oc4::host::player(p);
 					if (!pl.isEverAlive())
 						continue;
-					bool known = ours(p) || pl.isBarbarian() || team(mine).isHasMet(pl.getTeam());
+					bool known = ours(p) || pl.isBarbarian() || m_met.contains(int(pl.getTeam()));
 					int it = 0;
 					for (CvUnit* u = pl.firstUnit(&it); u && !known; u = pl.nextUnit(&it))
 						known = sees(*u);
@@ -697,6 +709,21 @@ namespace oc4::host
 					if (knownTeam(other))
 						for (const size_t m : { 37, 38, 39, 40, 41, 42, 43 })
 							t.set<bool>(m, r.get<bool>(m, size_t(other)), size_t(other));
+				if (!m_met.contains(id))
+					return t.data();
+				// The Foreign Advisor shows whether they trade techs and gold, and which techs they have that this player could
+				// research: this much is no secret (CvForeignAdvisor.py, drawRelations' pages of techs and bonuses).
+				for (const size_t m : { 10, 11 })
+					t.set<int>(m, std::min(r.get<int>(m), 1));
+				constexpr size_t kTechs = 56; // (in a team with no projects, as `t`: each has marks of its own in `r`)
+				size_t techs = kTechs;
+				for (int p = 0; p < GC.getNumProjectInfos(); ++p)
+					techs += size_t(r.get<int>(46, size_t(p)));
+				if (t.marks[kTechs].count != uint32_t(GC.getNumTechInfos()) || r.marks[techs].count != uint32_t(GC.getNumTechInfos()))
+					throw std::runtime_error("player view: a team's techs are not where they were looked for");
+				for (int tech = 0; tech < GC.getNumTechInfos(); ++tech)
+					if (r.get<bool>(techs, size_t(tech)) && oc4::host::player(me).canResearch(static_cast<TechTypes>(tech)))
+						t.set<bool>(kTechs, true, size_t(tech));
 				return t.data();
 			}
 
@@ -879,9 +906,27 @@ namespace oc4::host
 				return out;
 			}
 		};
+#endif
 	}
 
+#ifdef OC4_REFEREE
+	bool canReferee() { return true; }
+
 	SaveFile playerView(const SaveFile& whole, int player) { return View(whole, player).make(); }
+
+	bool connected(int a, int b) { return player(a).canTradeNetworkWith(static_cast<PlayerTypes>(b)); }
+
+	void throwDice(unsigned a, unsigned b)
+	{
+		GC.getGame().getSorenRand().reseed(a);
+		GC.getGame().getMapRand().reseed(b);
+	}
+#else
+	bool canReferee() { return false; }
+	SaveFile playerView(const SaveFile&, int) { throw std::runtime_error("a hidden game's referee cannot run on Windows yet"); }
+	bool connected(int, int) { return false; }
+	void throwDice(unsigned, unsigned) {}
+#endif
 
 	std::vector<std::byte> flat(const SaveFile& view)
 	{

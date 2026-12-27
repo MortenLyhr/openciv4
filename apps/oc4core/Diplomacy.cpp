@@ -1,6 +1,7 @@
 #include "Diplomacy.h"
 #include "Asked.h"
 #include "Net.h"
+#include "PlayerView.h"
 #include "Told.h"
 #include "Wire.h"
 
@@ -14,6 +15,9 @@
 #include "CvTeamAI.h"
 
 #include <windows.h>
+
+#include <algorithm>
+#include <chrono>
 
 namespace oc4::host
 {
@@ -117,9 +121,29 @@ namespace oc4::host
 			const int type = in->number(), data = in->number();
 			Fact& fact = m_facts[{ theirs, type, data }];
 			fact.number = in->number();
-			fact.denied = in->number() != 0;
+			fact.denial = in->number();
 			fact.name = Asked::read(in->wide());
 		}
+		m_connected = in->number() != 0;
+	}
+
+	const Diplomacy::Table& Diplomacy::tableOf(int who)
+	{
+		static std::map<int, std::pair<std::chrono::steady_clock::time_point, Table>> kept;
+		auto& [until, table] = kept[who];
+		if (const auto now = std::chrono::steady_clock::now(); now >= until)
+		{
+			Diplomacy d;
+			d.m_answering = true;
+			d.m_player = GC.getGame().getActivePlayer();
+			d.m_who = PlayerTypes(who);
+			d.askTable();
+			table.facts = std::move(d.m_facts);
+			std::copy(&d.m_most[0][0], &d.m_most[0][0] + 4, &table.most[0][0]);
+			table.connected = d.m_connected;
+			until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+		}
+		return table;
 	}
 
 	std::vector<std::byte> Diplomacy::answer(int seat, const std::vector<std::byte>& question)
@@ -169,11 +193,12 @@ namespace oc4::host
 							playerOf(owner).getItemTradeString(other, false, false, t, text, icon);
 							fact.name = Asked::keyed(text.GetCString());
 						}
-						fact.denied = !t.m_bHidden && playerOf(owner).getTradeDenial(other, t) != NO_DENIAL;
+						fact.denial = playerOf(owner).getTradeDenial(other, t);
 					}
 			o << int(facts.size());
 			for (const auto& [key, fact] : facts)
-				o << int(std::get<0>(key)) << std::get<1>(key) << std::get<2>(key) << fact.number << int(fact.denied) << fact.name;
+				o << int(std::get<0>(key)) << std::get<1>(key) << std::get<2>(key) << fact.number << fact.denial << fact.name;
+			o << int(connected(d.m_player, d.m_who));
 		}
 		else if (what == Ask::Offer)
 		{
@@ -536,7 +561,7 @@ namespace oc4::host
 			const bool gold = CvDeal::isGold(data.m_eItemType);
 			const auto it = m_facts.find({ owner == m_who, int(data.m_eItemType), gold ? 0 : data.m_iData });
 			const Fact fact = it != m_facts.end() ? it->second : Fact{};
-			item.denied = !offered && fact.denied;
+			item.denied = !offered && fact.denial != NO_DENIAL;
 			if (gold)
 				text = gDLL->getText(data.m_eItemType == TRADE_GOLD ? "TXT_KEY_TRADE_GOLD_NUM" : "TXT_KEY_TRADE_GOLD_PER_TURN_NUM", offered ? data.m_iData : fact.number);
 			else if (data.m_eItemType == TRADE_RESOURCES)
