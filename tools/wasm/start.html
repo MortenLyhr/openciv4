@@ -116,6 +116,29 @@
 	#swap.ready .track > div { width: 100%; animation: none; }
 	@keyframes busy { to { transform: translateX(233%); } } /* (only a transform keeps moving while the program works) */
 
+	/* the notice of a new version (notice.js): still pictures, so that nothing is drawn anew while the game goes */
+	#notice { position: fixed; z-index: 2; box-sizing: border-box; font-size: 16px; line-height: 1.35; }
+	#notice.band, #notice.card, #notice.ask, #notice .plate, #notice .pill { border: 1px solid #8294cc; background: linear-gradient(#3b5091, #29376a); box-shadow: inset 0 1px 0 #a9b9e855, 0 3px 10px #000a; }
+	#notice b { color: var(--hot); font-size: 18px; font-weight: normal; }
+	#notice p { margin: 2px 0; }
+	#notice ul { margin: 3px 0 5px; padding-left: 20px; }
+	#notice .quiet { color: #d3daec; }
+	#notice .trouble { color: #ffd9c8; }
+	#notice .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 7px; }
+	#notice .stone { padding: 5px 16px; }
+	#notice .plain { padding: 5px 2px; border: 0; background: none; color: inherit; font: inherit; text-shadow: inherit; text-decoration: underline #e8d9b488; text-underline-offset: 3px; cursor: inherit; }
+	#notice .plain:hover, #notice .plain:focus-visible, #notice .pill:hover, #notice .fold:hover, #notice .fold:focus-visible { color: #fff; outline: none; text-decoration-color: currentColor; }
+	#notice .plain:focus-visible { box-shadow: 0 0 0 2px var(--hot); border-radius: 3px; }
+	#notice.band { left: 0; right: 0; top: 0; max-height: 60vh; overflow: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 24px; padding: 9px 24px 10px; border-width: 0 0 1px; }
+	#notice.band .text { flex: 1 1 340px; }
+	#notice.band .row { margin: 0; }
+	#notice.tab, #notice.card, #notice.ask { right: 12px; top: 92px; } /* (under the round buttons and BUG's Field of View; not at the edge, where the map scrolls) */
+	#notice.card, #notice.ask { width: min(330px, calc(100% - 24px)); max-height: calc(100% - 104px); overflow: auto; padding: 9px 14px 12px; border-radius: 9px; }
+	#notice .pill { padding: 3px 12px; border-radius: 14px; color: var(--hot); font: inherit; font-size: 15px; text-shadow: inherit; cursor: inherit; }
+	#notice .fold { float: right; margin: -4px -8px 0 6px; padding: 4px 8px; border: 0; background: none; color: #d3daec; font: 16px/1 sans-serif; cursor: inherit; }
+	#notice.busy { inset: 0; display: flex; align-items: center; justify-content: center; background: #10131cb0; }
+	#notice .plate { padding: 20px 36px; border-radius: 12px; font-size: 20px; }
+
 	@media (max-height: 620px) { #page { top: 12px; } :root { --line: 38px; } }
 	@media (max-width: 640px) { #bar-foot { padding-left: 16px; padding-right: 16px; font-size: 14px; } .line { padding: 4px 76px; } #page > div { padding: 12px 18px; } }
 	@media (prefers-reduced-motion: reduce) { #swap, #swap.up, #scene { transition: none !important; } #theirs .sky, .line i { animation: none !important; } .line:hover:enabled i, .line:focus-visible i { opacity: 1; } }
@@ -219,11 +242,13 @@ innoextract --gog --exclude-temp --output-dir ~/Games/"Civilization IV Complete"
 	<p id="said" role="alert" hidden></p>
 	<div id="bar-foot"><button id="back" hidden data-say>Go back</button><span data-say>OpenCiv4 is the work of [bssth](engine) and everyone who helps. Thank you!</span><button id="version" data-page="news" hidden></button></div>
 </main>
+<div id="notice" role="status" hidden></div>
 <div id="swap" role="status"><div class="glass"><h2></h2><p></p><ol></ol><div class="track"><div></div></div></div></div>
 <script>var Module = {};</script>
 <script src="words.js"></script>
 <script src="saves-folder.js"></script>
 <script src="front.js"></script>
+<script src="notice.js"></script>
 <script src="start.js"></script>
 </body>
 </html>
