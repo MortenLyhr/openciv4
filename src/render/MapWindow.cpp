@@ -3257,9 +3257,9 @@ namespace oc4::render
 			{
 				screenPixelsFor = { s.version, mapVersion };
 				const bool sameMap = W == map.width && H == map.height;
-				screenPixels = s.terrain && sameMap ? view->territoryMinimap(s.territory, s.wholeMap) : std::vector<uint8_t>();
+				screenPixels = s.terrain && sameMap && !s.picture ? view->territoryMinimap(s.territory, s.wholeMap) : std::vector<uint8_t>();
 				screenPixels.resize(size_t(W) * H * 4, 0);
-				if (!s.terrain || !sameMap)
+				if (!s.picture && (!s.terrain || !sameMap))
 					for (size_t i = 3; i < screenPixels.size(); i += 4)
 						screenPixels[i] = 255;
 				for (size_t i = 0; i < s.colors.size() && i < size_t(W) * H; ++i)
@@ -3276,7 +3276,9 @@ namespace oc4::render
 					}
 			}
 			overlay->rect(x0, y0, x1, y1, { 0, 0, 0 }, 1);
-			if (const auto& ground = minimapGround[s.wholeMap].target.color; ground && s.terrain && W == map.width && H == map.height)
+			if (s.picture)
+				overlay->image(2, *s.picture, s.pictureSize, s.pictureSize, s.pictureVersion, x0, y0, x1, y1);
+			else if (const auto& ground = minimapGround[s.wholeMap].target.color; ground && s.terrain && W == map.width && H == map.height)
 				overlay->bitmap(ground.get(), x0, y0, x1, y1, 1);
 			overlay->image(1, screenPixels, uint32_t(W), uint32_t(H), (s.version << 24) ^ mapVersion, x0, y0, x1, y1);
 			// (the flashing plots: each its own square, from nothing to its whole colour and back in

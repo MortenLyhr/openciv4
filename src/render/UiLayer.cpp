@@ -1223,6 +1223,20 @@ namespace oc4::render
 				// (nothing: the theme's GSeparator is transparent with no inner fill,
 				// Civ4Theme_Separator.thm; it only takes its room in the flow)
 				break;
+			case Kind::Graph:
+			{
+				// (its ground, the replay screen's: a model of one dark colour, measured on Windows)
+				o.rect(x0, y0, x1, y1, { 19 / 255.0f, 17 / 255.0f, 13 / 255.0f }, 1);
+				if (it.picture)
+				{
+					const float gx = x0 + (w - float(it.pictureWidth)) / 2, gy = y0 + (h - float(it.pictureHeight)) / 2;
+					o.image(0x6EAF0000ull + i, *it.picture, uint32_t(it.pictureWidth), uint32_t(it.pictureHeight), it.pictureVersion, gx, gy, gx + float(it.pictureWidth), gy + float(it.pictureHeight));
+				}
+				const float size = 15;
+				o.text(it.labelX, x0 + w / 2, y1 - 18, size, { 1, 1, 1 }, 1, false, Overlay::Align::Center, false);
+				o.textUp(it.labelY, x0, y0 + h / 2 + o.width(it.labelY, size) / 2, size, { 1, 1, 1 }, 1);
+				break;
+			}
 			case Kind::Slider:
 			{
 				if (it.style.starts_with("drag"))

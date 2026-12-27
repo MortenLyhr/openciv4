@@ -1820,7 +1820,7 @@ def _place(screen, n, x, y, w, h):
 			y, h = y + 5, max(20, h - 9) # (its track between the label and the box under it, as in Wine)
 		else:
 			x, w = x + 1, w - 1
-		screen.addSlider(name, x, y, w, h, int(n.value), n.minimum, n.maximum, general, -1, -1, k == 'vslider')
+		screen.addSlider(name, x, y, w, h, int(n.value), n.minimum, n.maximum, general, -1, -1, k == 'vslider', own=True)
 		if n.disabled:
 			screen.enable(name, False)
 		screen.setSliderFill(name, 'down' if 'CF_SLIDER_FILL_DOWN' in n.flags else 'up' if 'CF_SLIDER_FILL_UP' in n.flags else '')

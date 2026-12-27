@@ -263,7 +263,7 @@ namespace oc4::render
 			enum class Kind : uint8_t
 			{
 				Panel, Image, ImageButton, Button, CheckBox, Label, Text, Multiline, Bar, Line, Header, Cell, Dropdown, EndTurnText,
-				EndTurnButton, Minimap, Graphic, Separator, Edit, Slider, Flag, Scrollbar, Leaderhead, Model, Movie,
+				EndTurnButton, Minimap, Graphic, Separator, Edit, Slider, Graph, Flag, Scrollbar, Leaderhead, Model, Movie,
 				Row, // a table's or list box's row, under its cells (flags 1: an Alt_ one; state: selected; flags 2: the table's background)
 				Plot
 			};
@@ -288,6 +288,11 @@ namespace oc4::render
 			Color color{};
 			float alpha = 1;
 			float barStart = 0, barPercent = 0; // (a scroll bar's: where its grip starts, how long it is, as parts of it)
+			// A graph's filled layers (BGRA8), in the middle of its box, and its labels, under it and up its left side.
+			std::shared_ptr<const std::vector<uint8_t>> picture;
+			int pictureWidth = 0, pictureHeight = 0;
+			uint64_t pictureVersion = 0;
+			std::wstring labelX, labelY;
 			bool barLast = false; // a stacked bar's last part (its rim goes over them all)
 			// A slider (style "v" or "h", then "down"/"up" for the side the theme's fill is on):
 			// barStart is where its grip is along it (0 top / left .. 1); it follows the mouse
@@ -338,6 +343,11 @@ namespace oc4::render
 				uint32_t color = 0;
 			};
 			std::vector<Flash> flashes;
+			// The land as a picture instead of the map's own (a replay's from the Hall of Fame keeps one):
+			// pictureSize pixels square, BGRA8, north up.
+			std::shared_ptr<const std::vector<uint8_t>> picture;
+			uint32_t pictureSize = 0;
+			uint64_t pictureVersion = 0;
 			uint64_t version = 0; // another one when it changes
 		};
 		void setScreenMinimap(ScreenMinimap minimap);

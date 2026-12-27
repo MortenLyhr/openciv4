@@ -85,6 +85,8 @@ namespace oc4::render
 			MapFont& operator=(const MapFont&) = delete;
 			Overlay& o;
 		};
+		// Text read upwards: (x, y) is where it starts, x its letters' top side.
+		void textUp(std::wstring_view text, float x, float y, float size, Color color, float alpha = 1);
 		// y is the top of the text; returns its width.
 		float text(std::wstring_view text, float x, float y, float size, Color color, float alpha = 1, bool bold = false, Align align = Align::Left,
 			bool shadow = true);

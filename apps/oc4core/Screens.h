@@ -16,6 +16,8 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <map>
+#include <memory>
 #include <optional>
 #include <functional>
 #include <string>
@@ -24,9 +26,18 @@
 
 class CvPlot;
 
+class CyReplayInfo;
+
 namespace oc4::host
 {
 	class Utility;
+
+	// A graph widget's layers drawn (the replay's score), kept until they change.
+	struct GraphPicture
+	{
+		int version = 0, width = 0, height = 0;
+		std::shared_ptr<const std::vector<uint8_t>> pixels;
+	};
 
 	// A plot of the window in the game core's coordinates and back: the same but for a mod's
 	// viewport (AND2's), which only its scripts' CyMap translates (getMapXFromViewportX, ...).
@@ -202,6 +213,12 @@ namespace oc4::host
 			std::string movie; // (a movie's file)
 		};
 		void rebuild(render::MapWindow& window);
+		void screenMinimap(render::MapWindow& window);
+		std::map<std::string, GraphPicture> m_graphs;
+		void replayPicture(CyReplayInfo& replay, render::MapWindow::ScreenMinimap& s);
+		std::shared_ptr<const std::vector<uint8_t>> m_replayPicture; // (the replay's shown last)
+		const void* m_replayShown = nullptr;
+		uint64_t m_replayPictures = 0;
 		void click(const Item& item, bool right, bool shift, bool ctrl, bool alt);
 		void moveOnOff(render::MapWindow& window); // NOTIFY_CURSOR_MOVE_ON/_OFF as the mouse goes onto a widget and off it
 		// The script's handleInput for the item (a NotifyCode, its data).
