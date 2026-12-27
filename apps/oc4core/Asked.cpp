@@ -8,11 +8,13 @@
 
 #include "CvDeal.h"
 #include "CvDiploParameters.h"
+#include "CvDLLPythonIFaceBase.h"
 #include "CvDLLWidgetData.h"
 #include "CvGameAI.h"
 #include "CvGlobals.h"
 #include "CvInitCore.h"
 #include "CvPlayerAI.h"
+#include "CyArgsList.h"
 #include "CvTeamAI.h"
 
 #include <algorithm>
@@ -28,7 +30,7 @@ namespace oc4::host
 	namespace
 	{
 		using Clock = std::chrono::steady_clock;
-		constexpr uint8_t kHelp = 100; // (beside Diplomacy::Ask)
+		constexpr uint8_t kHelp = 100, kScreen = 101; // (beside Diplomacy::Ask)
 
 		TextManager* g_text = nullptr;
 		OrderLimits g_limits;
@@ -141,6 +143,14 @@ namespace oc4::host
 		text.assign(kept.text.c_str());
 	}
 
+	std::string Asked::screen(int what, int which)
+	{
+		wire::Out o(kScreen);
+		o << what << which;
+		const auto words = Net::get().shown() ? Net::get().ask(o.stream.data()) : std::nullopt;
+		return words && !words->empty() ? std::string(reinterpret_cast<const char*>(words->data()) + 1, words->size() - 1) : std::string();
+	}
+
 	void Asked::answer(const OrderLimits& limits)
 	{
 		if (g_text)
@@ -157,6 +167,22 @@ namespace oc4::host
 					wire::In in(q.words);
 					in.byte();
 					words = helpFor(q.seat, in);
+				}
+				else if (uint8_t(q.words[0]) == kScreen)
+				{
+					wire::In in(q.words);
+					in.byte();
+					CyArgsList args;
+					args.add(in.number());
+					args.add(in.number());
+					CvString said;
+					if (gDLL->getPythonIFace()->callFunction("oc4referee", "answer", args.makeFunctionArgs(), &said))
+					{
+						wire::Out o(0);
+						for (const char c : std::string(said.c_str()))
+							o.stream.Write(uint8_t(c));
+						words = std::move(o.stream.data());
+					}
 				}
 				else
 					words = Diplomacy::answer(q.seat, q.words);

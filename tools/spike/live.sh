@@ -10,7 +10,7 @@ until grep -aq 'server: ready' $O/server.log || ! kill -0 $S 2>/dev/null; do sle
 [ -n "$OC4_PLAY_HARD" ] && KEYS="--keys $(head -c 20000 /dev/zero | tr '\0' .)" # (a key that does nothing: each window is answered with its first button)
 for i in $(seq $N); do
 	[ -n "$ADVICE" ] && export OC4_ADVICE=$O/p$i.advice
-	OC4_DOCUMENTS=$O/p$i OC4_MP_CHECK_SCRIPT=$W/${PLAY:-tools/mp/play.py} OC4_PLAY_LOG2=$O/p$i.orders OC4_PLAY_FACTS=$O/p$i.facts OC4_PLAY_SEED=$i OC4_PLAY_BREAK=-1 \
+	OC4_INFO_TRUE= OC4_DOCUMENTS=$O/p$i OC4_MP_CHECK_SCRIPT=$W/${PLAY:-tools/mp/play.py} OC4_PLAY_LOG2=$O/p$i.orders OC4_PLAY_FACTS=$O/p$i.facts OC4_PLAY_SEED=$i OC4_PLAY_BREAK=-1 \
 	OC --play $KEYS --view-size 1280x800 --view-seconds $SEC --screenshot $O/p$i.png ${SAVES:+--save $O/p$i.CivBeyondSwordSave} ${VACANT:+--seat $((VACANT + i))} --join 127.0.0.1:$PORT > $O/p$i.log 2>&1 & P="$P $!"
 done
 wait $P; exec 9>&-; wait $S; echo "server exit $?"

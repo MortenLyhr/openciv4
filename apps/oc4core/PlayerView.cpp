@@ -327,7 +327,6 @@ namespace oc4::host
 				t.set<int>(30, -1);
 				ranks(t, 35, 36, 37, MAX_PLAYERS, [&](int p) { return m_known.contains(p); });
 				ranks(t, 38, 39, 40, MAX_TEAMS, [&](int id) { return knownTeam(id); });
-				t.clear(9); // (the world's people)
 				t.clear(41);
 				t.clear(42);
 				for (int b = 0; b < GC.getNumBuildingClassInfos(); ++b) // (wonders are told to all, how many barracks there are is not)
@@ -713,6 +712,7 @@ namespace oc4::host
 					return t.data();
 				// The Foreign Advisor shows whether they trade techs and gold, and which techs they have that this player could
 				// research: this much is no secret (CvForeignAdvisor.py, drawRelations' pages of techs and bonuses).
+				take(t, r, { 5, 6 }); // (their people and land: the Victory screen has the largest rival's, CvVictoryScreen.py)
 				for (const size_t m : { 10, 11 })
 					t.set<int>(m, std::min(r.get<int>(m), 1));
 				constexpr size_t kTechs = 56; // (in a team with no projects, as `t`: each has marks of its own in `r`)
@@ -840,9 +840,9 @@ namespace oc4::host
 				empty.reset(NO_PLAYER); // (as teamOf's)
 				Tape t = taped(empty);
 				t.set<int>(102, p);
-				t.set<int>(103, int(real.getLeaderType()));
 				if (!m_known.contains(p))
 					return t.data();
+				t.set<int>(103, int(real.getLeaderType())); // (the leader there is: one who has another's mind, with Random Personalities, is no news to them)
 				const Tape r = taped(real);
 				if (r.get<int>(102) != p || r.get<int>(6) != real.getGold() || r.marks[121].count != MAX_TEAMS)
 					throw std::runtime_error("player view: this game core writes a player otherwise");
@@ -876,7 +876,27 @@ namespace oc4::host
 				add(out, listOf(std::move(cities)));
 				add(out, listOf(std::move(units)));
 				add(out, listOf(std::move(groups)));
-				t.append(out, m + 4 * kEmptyList, t.marks.size());
+				// (then the events, three queues, and the histories: the Info screen draws them of everybody met, CvInfoScreen.py)
+				const size_t histories = m + 5 * kEmptyList + 3;
+				t.append(out, m + 4 * kEmptyList, histories);
+				if (!m_met.contains(int(real.getTeam())))
+					t.append(out, histories, t.marks.size());
+				else
+				{
+					int (CvPlayer::*const of[])(int) const = { &CvPlayer::getScoreHistory, &CvPlayer::getEconomyHistory, &CvPlayer::getIndustryHistory, &CvPlayer::getAgricultureHistory,
+						&CvPlayer::getPowerHistory, &CvPlayer::getCultureHistory };
+					for (const auto history : of)
+					{
+						Bytes turns;
+						int count = 0;
+						for (int turn = GC.getGame().getStartTurn(); turn <= GC.getGame().getGameTurn(); ++turn)
+							if (const int v = (real.*history)(turn))
+								put(turns, turn), put(turns, v), ++count;
+						put(out, count);
+						add(out, turns);
+					}
+					t.append(out, histories + std::size(of), t.marks.size());
+				}
 				return out;
 			}
 

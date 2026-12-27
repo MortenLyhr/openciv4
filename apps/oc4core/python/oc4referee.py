@@ -73,7 +73,151 @@ def _canTradeNetworkWith(self, other):
 	at = _between(self, other)
 	return at is not None, at is not None and oc4host.referee_table(at[0])[2]
 
+# ---- the Info screen (F9), which looks at every player there is (CvInfoScreen.py). What it shows of them is worked out by the referee.
+_DEMOGRAPHICS, _CITIES, _WONDERS = range(3)
+_MODES = ('World Wonders', 'National Wonders', 'Projects')
+_yields = _cpe.YieldTypes
+# What the page of demographics compares, those together that make one number there. The others' come each sorted by itself: the page shows
+# the best, the worst, the average and one's own place, and not whose the numbers are.
+_NUMBERS = ((('calculateTotalYield', _yields.YIELD_COMMERCE), ('calculateInflatedCosts',)), (('calculateTotalYield', _yields.YIELD_PRODUCTION),), (('calculateTotalYield', _yields.YIELD_FOOD),),
+	(('getPower',),), (('getTotalLand',),), (('getRealPopulation',),), (('calculateTotalCityHappiness',), ('calculateTotalCityUnhappiness',)),
+	(('calculateTotalCityHealthiness',), ('calculateTotalCityUnhealthiness',)), (('calculateTotalImports', _yields.YIELD_COMMERCE), ('calculateTotalExports', _yields.YIELD_COMMERCE)))
+
+def answer(args):
+	"""The referee's: for the active player (Told::As), as the text of plain Python values."""
+	what, which = args
+	me = _gc.getGame().getActivePlayer()
+	if what == _DEMOGRAPHICS:
+		others = [p for p in range(_gc.getMAX_PLAYERS()) if p != me and _gc.getPlayer(p).isAlive() and not _gc.getPlayer(p).isBarbarian()]
+		numbers = lambda p, group: tuple([int(getattr(_gc.getPlayer(p), one[0])(*one[1:])) for one in group])
+		return repr([(numbers(me, group), sorted([numbers(p, group) for p in others])) for group in _NUMBERS])
+	screen = _infoScreen()
+	if what == _CITIES:
+		screen.iCityValues, screen.pCityPointers, screen.szCityNames, screen.szCityDescs, screen.iCitySizes = [0] * 5, [0] * 5, [''] * 5, [''] * 5, [-1] * 5
+		screen.aaCitiesXY = [[-1, -1] for i in range(5)]
+		screen.calculateTopCities()
+		screen.determineCityData()
+		team, cities = _gc.getGame().getActiveTeam(), []
+		for i in range(screen.iNumCities):
+			city = screen.pCityPointers[i]
+			city = hasattr(city, 'GetCy') and city.GetCy() or city # (PyHelpers.PyCity has not all of it)
+			wonders = [b for b in range(_gc.getNumBuildingInfos()) if _cpe.isWorldWonderClass(_gc.getBuildingInfo(b).getBuildingClassType()) and city.getNumBuilding(b) > 0]
+			cities.append((screen.szCityNames[i], screen.szCityDescs[i], screen.iCitySizes[i], city.isRevealed(team, False) and tuple(screen.aaCitiesXY[i]) or None, wonders))
+		return repr(cities)
+	if what == _WONDERS and 0 <= which < len(_MODES):
+		screen.szWonderDisplayMode, screen.iActivePlayer = _MODES[which], me
+		screen.calculateWondersList()
+		return repr((screen.aaWondersBeingBuilt, screen.aaWondersBuilt, screen.iNumWonders))
+	return ''
+
+def _infoScreen():
+	"""An Info screen that is not shown."""
+	import CvInfoScreen, new
+	of = CvInfoScreen.CvInfoScreen
+	try:
+		return new.instance(of)
+	except TypeError: # (a mod's, of the other kind of class)
+		return of.__new__(of)
+
+def _asked(what, which=0):
+	from ast import literal_eval
+	said = oc4host.referee_screen(what, which)
+	return said and literal_eval(said) or None
+
+class _City(object):
+	"""A city among the five largest that this player's program does not know."""
+	def __init__(self, city):
+		self.city = city
+	def isRevealed(self, *args): return False
+	def getPopulation(self): return self.city[2]
+	def hasBuilding(self, building): return building in self.city[4]
+	isHasBuilding = getNumBuilding = hasBuilding
+
+def _demographics(own, screen):
+	numbers = _asked(_DEMOGRAPHICS)
+	if not numbers:
+		return own(screen)
+	me, count = _gc.getGame().getActivePlayer(), len(numbers[0][1]) + 1
+	places = [me] + [p for p in range(_gc.getMAX_PLAYERS()) if p != me][:count - 1]
+	places = dict([(p, i) for i, p in enumerate(places)])
+	kept = {}
+	def instead(name, function):
+		kept[name] = _class.__dict__[name]
+		setattr(_class, name, function)
+	def number(name, group, at):
+		before = _class.__dict__[name]
+		def value(player, *args):
+			i = places.get(player.getID())
+			if i is None or args and args != wanted:
+				return before(player, *args)
+			return (i and numbers[group][1][i - 1] or numbers[group][0])[at]
+		wanted = _NUMBERS[group][at][1:]
+		return value
+	try:
+		instead('isAlive', lambda player: player.getID() in places)
+		instead('isBarbarian', lambda player: player.getID() not in places)
+		for group in range(len(_NUMBERS)):
+			for at, one in enumerate(_NUMBERS[group]):
+				first = kept.get(one[0])
+				instead(one[0], number(one[0], group, at))
+				if first is not None: # (the same call for another yield)
+					kept[one[0]] = first
+		return own(screen)
+	finally:
+		for name, function in kept.items():
+			setattr(_class, name, function)
+
+def _topCities(own, screen):
+	import CvInfoScreen
+	cities = _asked(_CITIES)
+	if cities is None:
+		return own(screen)
+	theirMap = CvInfoScreen.CyMap
+	class Plot(object):
+		def __init__(self, city): self.city = city
+		def getPlotCity(self): return self.city
+	class Map(object): # (a city out of sight has no place here: -1 - its number)
+		def plot(self, x, y):
+			if x < 0:
+				return Plot(_City(cities[-1 - x]))
+			plot = theirMap().plot(x, y)
+			return plot.isCity() and plot or Plot(_City([c for c in cities if c[3] == (x, y)][0]))
+	def nothing(): pass
+	def fill():
+		screen.iNumCities = len(cities)
+		for i in range(5):
+			city = i < len(cities) and cities[i] or ('', '', -1, None, [])
+			screen.szCityNames[i], screen.szCityDescs[i], screen.iCitySizes[i] = city[:3]
+			screen.aaCitiesXY[i] = city[3] and list(city[3]) or [-1 - i, -1]
+			screen.pCityPointers[i] = i < len(cities) and _City(city) or 0
+	try:
+		CvInfoScreen.CyMap = Map
+		screen.calculateTopCities, screen.determineCityData = nothing, fill
+		return own(screen)
+	finally:
+		CvInfoScreen.CyMap = theirMap
+		del screen.calculateTopCities, screen.determineCityData
+
+def _wonders(own, screen):
+	said = screen.szWonderDisplayMode in _MODES and _asked(_WONDERS, _MODES.index(screen.szWonderDisplayMode))
+	if not said:
+		return own(screen)
+	screen.pActivePlayer = _gc.getPlayer(_gc.getGame().getActivePlayer())
+	screen.aaWondersBeingBuilt, screen.aaWondersBuilt, screen.iNumWonders = said
+
+_shown = []
+def _wrapScreens():
+	import CvInfoScreen
+	for name, function in (('drawTextChart', _demographics), ('drawTopCities', _topCities), ('calculateWondersList', _wonders)):
+		if name in CvInfoScreen.CvInfoScreen.__dict__:
+			def wrap(own, function):
+				return lambda screen: function(own, screen)
+			setattr(CvInfoScreen.CvInfoScreen, name, wrap(CvInfoScreen.CvInfoScreen.__dict__[name], function))
+	_shown.append(True)
+
 def update():
 	"""The scripts' event at each update of the game, which this program does not run (CvGame::update, CvDllPythonEvents::postEvent)."""
 	import CvEventInterface
+	if not _shown:
+		_wrapScreens()
 	CvEventInterface.onEvent(('gameUpdate', ((_gc.getGame().getTurnSlice(),),), False, False, False, False, False, False))

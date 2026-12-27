@@ -40,6 +40,8 @@ namespace oc4::host
 		static std::optional<wire::In> answered(wire::Out& question);
 		// A widget's help (CvDLLWidgetData::parseHelp), the referee's where it is about another leader.
 		static void help(CvWStringBuffer& text, CvWidgetDataStruct& widget);
+		// What a screen shows of all the players there are, as oc4referee.py's answer() makes it there (empty: no answer).
+		static std::string screen(int what, int which);
 		// What the leaders think of each other, set in the game that has just been taken.
 		static void setMinds(std::vector<int> values);
 		static void applyMinds();

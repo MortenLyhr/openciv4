@@ -957,6 +957,8 @@ namespace oc4::host
 				facts[py::make_tuple(std::get<0>(key), std::get<1>(key), std::get<2>(key))] = py::make_tuple(fact.number, fact.denial);
 			return py::make_tuple(facts, py::make_tuple(py::make_tuple(table.most[0][0], table.most[0][1]), py::make_tuple(table.most[1][0], table.most[1][1])), table.connected);
 		});
+		// (... and what a screen shows of all the players there are, worked out there: oc4referee.py's answer)
+		host.def("referee_screen", &Asked::screen);
 		host.def("diplo_who", [&diplo] { return int(diplo.who()); });
 		host.def("diplo_player", [&diplo] { return int(diplo.player()); });
 		host.def("diplo_data", [&diplo] { return diplo.data(); });
