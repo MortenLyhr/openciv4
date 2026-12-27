@@ -6,6 +6,7 @@ import { createHash } from 'crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'fs';
 import { basename, dirname, join } from 'path';
 import { fileURLToPath } from 'url';
+import { differences, marksOf, releases, sumOf } from './releases.mjs';
 import { versions } from './versions.mjs';
 const [, , bin, out, ...servers] = process.argv, here = dirname(fileURLToPath(import.meta.url));
 if (!servers.length || servers.some(s => new URL(s).origin !== s))
@@ -27,7 +28,7 @@ if (existsSync(join(out, 'mod/openciv4.data'))) {
 const packs = JSON.parse(readFileSync(join(bin, 'packs/packs.json')));
 for (const mod of packs.mods) {
 	cpSync(join(bin, 'packs', mod.pack), join(out, 'packs', mod.pack));
-	mod.sum = createHash('sha256').update(readFileSync(join(bin, 'packs', mod.pack))).digest('hex').slice(0, 20);
+	mod.sum = sumOf(join(bin, 'packs', mod.pack));
 }
 if (packs.art)
 	cpSync(join(bin, 'packs', packs.art), join(out, 'packs', packs.art));
@@ -39,6 +40,11 @@ for (const name of ['signed-in.html', 'signed-in.js'])
 	cpSync(join(here, name), join(out, name));
 versions(out);
 writeFileSync(join(out, 'servers.json'), JSON.stringify(servers));
+// The version it is, and what each one brought (start.js, front.js). A build with other rules or mods than the newest release's is none yet: "0.9.0+".
+const list = releases(), marks = marksOf(bin), other = list[0] ? differences(list[0], marks) : ['release'], version = list[0] ? list[0].version + (other.length ? '+' : '') : '';
+writeFileSync(join(out, 'versions.json'), JSON.stringify({ version, ...marks, releases: list.map(({ version, date, new: news }) => ({ version, date, new: news })) }));
+// (without it Cloudflare Pages answers with the first page for a file that is not there, and says all is well)
+writeFileSync(join(out, '404.html'), '<!doctype html><title>Not found</title><p>There is nothing here. <a href="/">OpenCiv4</a></p>\n');
 const known = new Set(['index.html', 'openciv4.html', 'mod/openciv4.html'].flatMap(n => [...readFileSync(join(out, n), 'utf8').matchAll(/<script>(.*?)<\/script>/gs)].map(m => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`)));
 // (it may speak to any server the player adds)
 const policy = `default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval' ${[...known].join(' ')}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; `
@@ -56,4 +62,4 @@ writeFileSync(join(out, '_headers'), `/*
 `); // (a type Cloudflare sends packed small)
 const files = readdirSync(out, { recursive: true }).map(n => join(out, n)).filter(f => statSync(f).isFile());
 const big = files.filter(f => statSync(f).size > 25 * 2 ** 20).map(f => basename(f));
-console.log(`${out}: ${files.length} files, ${(files.reduce((n, f) => n + statSync(f).size, 0) / 1e6).toFixed(1)} MB${big.length ? `; too big for Cloudflare Pages: ${big}` : ''}`);
+console.log(`${out}: ${files.length} files, ${(files.reduce((n, f) => n + statSync(f).size, 0) / 1e6).toFixed(1)} MB${big.length ? `; too big for Cloudflare Pages: ${big}` : ''}; version ${version || 'none'}${other.length && list[0] ? ` (not released: another ${other.join(', ')})` : ''}`);
