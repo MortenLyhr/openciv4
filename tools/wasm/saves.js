@@ -68,7 +68,7 @@ if (typeof document !== 'undefined') { // (the threads' workers run this file to
 		show(added.length ? `Added: ${added.join(', ')}. Load Game in the game's menu has it.` : `Only saved games (${ENDING}) can be added.`);
 	};
 
-	panel.querySelector('button').onclick = () => {
+	panel.querySelector(':scope > button').onclick = () => {
 		if (panel.classList.toggle('open'))
 			show(HELP);
 		Module.canvas.focus(); // (the keys stay the game's)
@@ -82,5 +82,9 @@ if (typeof document !== 'undefined') { // (the threads' workers run this file to
 			add([...e.dataTransfer.files]);
 	}, true);
 	// (once the storage is read and the game runs)
-	Module['onRuntimeInitialized'] = (before => () => { before?.(); document.body.append(panel); })(Module['onRuntimeInitialized']);
+	Module['onRuntimeInitialized'] = (before => () => {
+		before?.();
+		document.body.append(panel);
+		Module['oc4Folder'].line().then(line => text.after(line));
+	})(Module['onRuntimeInitialized']);
 }

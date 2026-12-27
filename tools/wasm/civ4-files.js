@@ -142,9 +142,10 @@ Module['preRun'] = [].concat(Module['preRun'] || [], () => {
 			FS.mount(IDBFS, { autoPersist: true }, '/documents');
 			ENV.OC4_DOCUMENTS = '/documents';
 			ENV.OC4_FONTS = '/civ4/Assets/res/Fonts'; // Sylfaen, the one font at hand
-			FS.syncfs(true, e => {
+			FS.syncfs(true, async e => {
 				if (e)
 					console.error('saved games:', e);
+				await Module['oc4Folder'].start();
 				removeRunDependency('civ4');
 			});
 		}
