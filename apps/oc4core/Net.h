@@ -187,8 +187,8 @@ namespace oc4::host
 		static bool hides();
 		static void setHides(bool on);
 		bool shown() const { return hides() && !m_host; } // (this one is a player of such a game)
-		bool sendView(int seat, uint32_t number, const Bytes& change); // (false: this player is not in the game now)
-		std::vector<Bytes> takeViews();
+		bool sendView(int seat, uint32_t number, const Bytes& change, const Bytes& told); // (false: this player is not in the game now)
+		std::vector<std::pair<Bytes, Bytes>> takeViews(); // (each the changes and what is told, Told.h; packed, or empty)
 		int sinceOrder(); // milliseconds since the first order given after the last call (-1: none)
 		void setReportFolder(std::filesystem::path folder) { m_reportFolder = std::move(folder); }
 		// How a piece is called, and where in the game core something was written (set once, before start()).

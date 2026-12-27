@@ -1,4 +1,5 @@
 #include "Diplomacy.h"
+#include "Told.h"
 
 #include "CvDeal.h"
 #include "CvDiploParameters.h"
@@ -64,7 +65,9 @@ namespace oc4::host
 	{
 		// (shown at the next frame when nothing else is up; a talk waits in the player's queue, as
 		// the original keeps it, saved with the game)
-		if (params && p != NO_PLAYER)
+		if (params && p != NO_PLAYER && Told::referee() && Told::talk(p, *params))
+			delete params;
+		else if (params && p != NO_PLAYER)
 			playerOf(p).addDiplomacy(params);
 	}
 

@@ -11,6 +11,7 @@
 #include "OrderCheck.h"
 #include "PythonHost.h"
 #include "Text.h"
+#include "Told.h"
 #include "Watch.h"
 #include "Xml.h"
 #include "generated/IFaceStubs.h"
@@ -397,7 +398,11 @@ namespace oc4::host
 		void openSlot(PlayerTypes) override {}
 		// Length of a turn slice; the DLL scales mission animations with it.
 		int getMillisecsPerTurn() override { return 1000; }
-		float getSecsPerTurn() override { return 1.0f; }
+		float getSecsPerTurn() override
+		{
+			Told::fightBegins();
+			return 1.0f;
+		}
 		int getTurnsPerMinute() override { return 60000 / getMillisecsPerTurn(); } // turn slices; CvGame divides by it
 		void reportStatistics() override {} // online stat reporting
 		CvWString getMapScriptName() override { return CvWString(std::string(m_python.getMapScriptModule())); }

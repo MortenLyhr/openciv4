@@ -8,6 +8,7 @@
 #include "PythonHost.h"
 #include "SaveFile.h"
 #include "StateStream.h"
+#include "Told.h"
 #include "Utility.h"
 
 #include "CvGameCoreDLL.h"
@@ -828,7 +829,11 @@ namespace oc4::host
 					}
 				for (const auto& command : frame.commands)
 					if (command.empty() || command[0] != Net::kHealOrder)
+					{
+						const Told::As as(OrderCheck::seatOf(command));
 						m_utility.runCommand(command);
+						m_utility.pumpMessages();
+					}
 				m_utility.pumpMessages();
 				// (as CvGame::updateTurnTimer, when the time is up: every turn under way ends)
 				if (m_clock.frame(GC.getGame().getGameTurn(), [] { return GC.getGame().getMaxTurnLen(); }))
@@ -1002,7 +1007,10 @@ namespace oc4::host
 					net.sendState(frame, all);
 				else // (whoever is back gets all it may know: a change of nothing, which fits whatever it has)
 					for (const int seat : back)
+					{
 						m_views[seat].clear();
+						Told::enters(seat, false);
+					}
 			}
 			else
 			{
@@ -1040,6 +1048,7 @@ namespace oc4::host
 	{
 		const SaveFile view = playerView(makeSave(), seat);
 		m_views[seat] = flat(view);
+		Told::enters(seat, true);
 		return view.bytes();
 	}
 
@@ -1047,6 +1056,7 @@ namespace oc4::host
 	{
 		using Clock = std::chrono::steady_clock;
 		const auto now = Clock::now();
+		Told::gather();
 		if (!ordered && now < m_viewNext)
 			return;
 		const auto ms = [](Clock::time_point from) { return std::chrono::duration<double, std::milli>(Clock::now() - from).count(); };
@@ -1057,12 +1067,16 @@ namespace oc4::host
 				const auto at = Clock::now();
 				std::vector<std::byte> view = flat(playerView(whole, seat));
 				const double viewMs = ms(at);
-				if (view == before->second)
+				std::vector<std::byte> told = Told::take(seat);
+				if (view == before->second && told.empty())
 					continue;
-				const auto change = packed(stateDelta(before->second, view));
+				const auto change = view == before->second ? std::vector<std::byte>() : packed(stateDelta(before->second, view));
 				const double all = ms(at);
-				if (!Net::get().sendView(seat, ++m_viewNumber, change))
+				if (!Net::get().sendView(seat, ++m_viewNumber, change, told.empty() ? told : packed(told)))
+				{
+					Told::untake(seat, std::move(told));
 					continue;
+				}
 				before->second = std::move(view);
 				std::printf("  view %u to seat %d, turn %d: %zu bytes, change %zu, %.1f ms (%.1f making it)\n", m_viewNumber, seat, GC.getGame().getGameTurn(), before->second.size(), change.size(), all, viewMs);
 			}
@@ -1080,11 +1094,33 @@ namespace oc4::host
 			auto at = Clock::now();
 			std::vector<std::byte>& mine = m_views[-1];
 			size_t size = 0;
-			for (const auto& change : changes)
-				mine = applyDelta(mine, unpacked(change)), size += change.size();
+			std::vector<std::byte> told;
+			bool changed = false;
+			for (const auto& [change, words] : changes)
+			{
+				size += change.size() + words.size();
+				if (!change.empty())
+					mine = applyDelta(mine, unpacked(change)), changed = true;
+				if (const auto more = words.empty() ? words : unpacked(words); !more.empty())
+					told.insert(told.end(), more.begin(), more.end());
+			}
 			const double unpack = ms(at);
 			at = Clock::now();
-			takeGame(unflat(mine, m_modFolder));
+			if (changed)
+			{
+				// (the game core moves on to the next unit as an order is done; here it is seen by what became of the selected one)
+				Interface& ui = m_utility.gameInterface();
+				const auto state = [&]() -> std::vector<int> {
+					const CvUnit* u = ui.getHeadSelectedUnit();
+					const CvSelectionGroup* group = u ? u->getGroup() : nullptr;
+					return group ? std::vector<int>{ int(u->getOwner()), u->getID(), u->getX(), u->getY(), u->getMoves(), int(group->getActivityType()), group->getLengthMissionQueue() } : std::vector<int>();
+				};
+				const auto before = state();
+				takeGame(unflat(mine, m_modFolder));
+				if (const auto now = state(); !before.empty() && now != before && ui.getCycleSelectionCounter() == 0)
+					ui.setCycleSelectionCounter(1);
+			}
+			Told::play(told, m_utility.gameInterface(), m_utility.diplomacy());
 			std::printf("  shown %zu views at frame %u, turn %d: %zu bytes came, %.1f ms to unpack, %.1f ms to take, %d ms after the last order\n", changes.size(), frame, GC.getGame().getGameTurn(), size, unpack, ms(at), net.sinceOrder());
 		}
 		setInterfaceTime(true);

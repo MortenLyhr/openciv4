@@ -1,4 +1,5 @@
 #include "Interface.h"
+#include "Told.h"
 
 #include "CvGameCoreDLL.h"
 #include "CvCity.h"
@@ -131,6 +132,11 @@ namespace oc4::host
 
 	void Interface::setDiploQueue(CvDiploParameters* pDiploParams, PlayerTypes ePlayer)
 	{
+		if (pDiploParams && Told::referee() && (ePlayer == NO_PLAYER || Told::talk(ePlayer, *pDiploParams)))
+		{
+			delete pDiploParams;
+			return;
+		}
 		// (the active player's own contact: at once; another's waits in the player's queue)
 		if (pDiploParams && ePlayer != NO_PLAYER && diplomacyAsked && ePlayer == GC.getGame().getActivePlayer())
 			diplomacyAsked(pDiploParams, ePlayer);
@@ -215,6 +221,8 @@ namespace oc4::host
 
 	void Interface::playGeneralSound(LPCTSTR pszSound, NiPoint3 vPos)
 	{
+		if (Told::referee())
+			return Told::sound(pszSound, -1, 0, vPos.x, vPos.y, vPos.z);
 		std::optional<Sounds::Place> place;
 		if (sounds && pszSound && *pszSound && soundPlace(vPos, place))
 			sounds->play(pszSound, place);
@@ -222,6 +230,8 @@ namespace oc4::host
 
 	void Interface::playGeneralSound(int iSoundId, int iSoundType, NiPoint3 vPos)
 	{
+		if (Told::referee())
+			return Told::sound(nullptr, iSoundId, iSoundType, vPos.x, vPos.y, vPos.z);
 		std::optional<Sounds::Place> place;
 		if (sounds && soundPlace(vPos, place))
 			sounds->play(iSoundType == AUDIOTAG_3DSCRIPT ? AudioScripts::Script3D : AudioScripts::Script2D, iSoundId, place);
@@ -243,6 +253,8 @@ namespace oc4::host
 				pszIcon, eFlashColor, iFlashX, iFlashY, bShowOffScreenArrows, bShowOnScreenArrows));
 			dirtyTurnLog(ePlayer);
 		}
+		if (Told::referee())
+			return Told::message(ePlayer, CvTalkingHeadMessage(GC.getGame().getGameTurn(), iLength, szString.c_str(), pszSound, eType, pszIcon, eFlashColor, iFlashX, iFlashY, bShowOffScreenArrows, bShowOnScreenArrows), bForce);
 		if (ePlayer != GC.getGame().getActivePlayer())
 			return;
 		// (a length under 0, the game core's for a message the player sees elsewhere: in the log
@@ -258,6 +270,8 @@ namespace oc4::host
 
 	void Interface::addCombatMessage(PlayerTypes ePlayer, CvWString szString)
 	{
+		if (Told::referee())
+			Told::message(ePlayer, CvTalkingHeadMessage(GC.getGame().getGameTurn(), GC.getEVENT_MESSAGE_TIME(), szString.c_str(), nullptr, MESSAGE_TYPE_COMBAT_MESSAGE), false);
 		if (ePlayer >= 0 && ePlayer < GC.getMAX_PLAYERS())
 			CvPlayerAI::getPlayerNonInl(ePlayer).addMessage(CvTalkingHeadMessage(GC.getGame().getGameTurn(), GC.getEVENT_MESSAGE_TIME(), szString.c_str(),
 				nullptr, MESSAGE_TYPE_COMBAT_MESSAGE));
@@ -302,6 +316,8 @@ namespace oc4::host
 
 	void Interface::addQuestMessage(PlayerTypes ePlayer, CvWString szString, int /*iQuestId*/)
 	{
+		if (Told::referee())
+			Told::message(ePlayer, CvTalkingHeadMessage(GC.getGame().getGameTurn(), GC.getEVENT_MESSAGE_TIME(), szString.c_str(), nullptr, MESSAGE_TYPE_QUEST), false);
 		if (ePlayer >= 0 && ePlayer < GC.getMAX_PLAYERS())
 			CvPlayerAI::getPlayerNonInl(ePlayer).addMessage(CvTalkingHeadMessage(GC.getGame().getGameTurn(), GC.getEVENT_MESSAGE_TIME(), szString.c_str(),
 				nullptr, MESSAGE_TYPE_QUEST));
@@ -669,6 +685,7 @@ namespace oc4::host
 	{
 		std::mutex g_movementMutex;
 		std::unordered_map<uint64_t, Entities::Movement> g_movements;
+		std::set<uint64_t> g_walked; // (on a referee: whose have changed since Entities::takeSeen)
 
 		uint64_t movementKey(const IDInfo& unit)
 		{
@@ -705,7 +722,11 @@ namespace oc4::host
 		if (m.unit.eOwner < 0)
 			m.unit = unit->getIDInfo();
 		if (m.plots.empty() || m.plots.back() != at)
+		{
 			m.plots.push_back(at);
+			if (Told::referee())
+				g_walked.insert(movementKey(unit->getIDInfo()));
+		}
 		// (only the last few: a unit no snapshot shows, in a stack or out of sight, keeps no more)
 		if (m.plots.size() > 32)
 			m.plots.erase(m.plots.begin(), m.plots.end() - 32);
@@ -948,8 +969,78 @@ namespace oc4::host
 		return g_actions;
 	}
 
+	Entities::Seen Entities::takeSeen()
+	{
+		Seen seen;
+		{
+			std::lock_guard lock(g_movementMutex);
+			for (const uint64_t key : std::exchange(g_walked, {}))
+				if (const auto it = g_movements.find(key); it != g_movements.end())
+				{
+					seen.walks.push_back(it->second);
+					it->second.plots.erase(it->second.plots.begin(), it->second.plots.end() - 1); // (where the next walk starts)
+					it->second.seconds = 0;
+				}
+		}
+		{
+			std::lock_guard lock(g_battleMutex);
+			seen.battles = std::exchange(g_battles, {});
+		}
+		{
+			std::lock_guard lock(g_actionMutex);
+			seen.actions = std::exchange(g_actions, {});
+		}
+		std::lock_guard lock(g_foundingMutex);
+		seen.foundings = std::exchange(g_foundings, {});
+		return seen;
+	}
+
+	void Entities::show(Seen seen)
+	{
+		const auto now = std::chrono::steady_clock::now();
+		{
+			std::lock_guard lock(g_movementMutex);
+			for (Movement& w : seen.walks)
+			{
+				Movement& m = g_movements[movementKey(w.unit)];
+				m.unit = w.unit;
+				m.seconds = w.seconds;
+				for (const auto& plot : w.plots)
+					if (m.plots.empty() || m.plots.back() != plot)
+						m.plots.push_back(plot);
+			}
+		}
+		{
+			std::lock_guard lock(g_battleMutex);
+			for (Battle& b : seen.battles)
+			{
+				b.start = g_lastSlice = now;
+				b.serial = ++g_battleSerial;
+				g_battles.push_back(std::move(b));
+			}
+		}
+		{
+			std::lock_guard lock(g_actionMutex);
+			for (Action& a : seen.actions)
+			{
+				a.start = now;
+				g_actions.push_back(std::move(a));
+			}
+		}
+		std::lock_guard lock(g_foundingMutex);
+		for (Founding& f : seen.foundings)
+		{
+			f.at = now;
+			g_foundings.push_back(std::move(f));
+		}
+	}
+
 	void Entities::AddMission(const CvMissionDefinition* pDefinition)
 	{
+		struct Over
+		{
+			~Over() { Told::over(); }
+		} over;
 		if (!pDefinition)
 			return;
 		if (pDefinition->getMissionType() == MISSION_SURRENDER)
@@ -1345,8 +1436,13 @@ namespace oc4::host
 		const PlayerTypes player = ePlayer == NO_PLAYER ? GC.getGame().getActivePlayer() : ePlayer;
 		if (std::getenv("OC4_PLAY_LOG"))
 			std::printf("  popup %d queued for player %d\n", int(pInfo->getButtonPopupType()), int(player));
+		if (Told::referee() && (player == NO_PLAYER || Told::popup(player, *pInfo, bFront)))
+		{
+			delete pInfo;
+			return;
+		}
 		// The player's list is what a save keeps of the popups not yet shown.
-		if (!bImmediate)
+		if (!bImmediate || Told::referee())
 		{
 			CvPlayerAI::getPlayerNonInl(player).addPopup(pInfo, bFront);
 			return;

@@ -2580,11 +2580,13 @@ namespace oc4::host
 		g_hides = on;
 	}
 
-	bool Net::sendView(int seat, uint32_t number, const Bytes& change)
+	bool Net::sendView(int seat, uint32_t number, const Bytes& change, const Bytes& told)
 	{
 		Bytes b;
 		put32(b, number);
+		put32(b, uint32_t(change.size()));
 		b.insert(b.end(), change.begin(), change.end());
+		b.insert(b.end(), told.begin(), told.end());
 		for (Link* link : links())
 			if (link->alive && link->seat == seat && link->at == Link::At::Playing)
 			{
@@ -2595,12 +2597,17 @@ namespace oc4::host
 		return false;
 	}
 
-	std::vector<Net::Bytes> Net::takeViews()
+	std::vector<std::pair<Net::Bytes, Net::Bytes>> Net::takeViews()
 	{
 		std::lock_guard lock(m_mutex);
-		std::vector<Bytes> out;
-		for (auto& [number, change] : m_states)
-			out.push_back(std::move(change));
+		std::vector<std::pair<Bytes, Bytes>> out;
+		for (const auto& [number, both] : m_states)
+		{
+			Cursor c{ both };
+			Bytes change = c.bytes(c.u32());
+			if (c.ok)
+				out.push_back({ std::move(change), Bytes(both.begin() + ptrdiff_t(c.at), both.end()) });
+		}
 		m_states.clear();
 		return out;
 	}

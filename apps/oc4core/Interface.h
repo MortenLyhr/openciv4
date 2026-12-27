@@ -637,6 +637,16 @@ namespace oc4::host
 			std::chrono::steady_clock::time_point start;
 		};
 		static std::vector<Action> actions();
+		// A hidden game (Told.h): all of these since the last time, on the referee, and a player's program shown theirs.
+		struct Seen
+		{
+			std::vector<Movement> walks;
+			std::vector<Battle> battles;
+			std::vector<Action> actions;
+			std::vector<Founding> foundings;
+		};
+		static Seen takeSeen();
+		static void show(Seen seen);
 		// While one is on the game is updated once a battle slice, as its animation goes:
 		// true while it is not yet time for the next update (false: go, counted).
 		static bool battleWait();
