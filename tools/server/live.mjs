@@ -27,6 +27,8 @@ for (const program of programs) {
 	for (const part of ['', 'mod/'])
 		for (const name of ['openciv4.html', 'openciv4.js', 'openciv4.wasm', 'civ4-files-worker.js', 'page.js'])
 			await get(program.folder + part + name, name === 'page.js' || part && name === 'civ4-files-worker.js');
+	for (const name of program.folder ? ['version.js', 'start.js', 'front.js', 'notice.js', 'words.js', 'saves-folder.js'] : [])
+		await get(program.folder + name, true); // (0.9.2 and before had one of each, beside all versions)
 	await get(program.data);
 	for (const pack of [...program.packs.mods.map(m => m.pack), program.packs.art].filter(Boolean))
 		for (const piece of pack.parts)
