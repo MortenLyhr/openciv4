@@ -34,13 +34,12 @@ try {
 	let r; const referee = async () => { const o = fs.openSync(OUT + '/referee.log', 'a'); r = spawn('node', [W + '/tools/server/referee.mjs', link, '--civ4', process.env.CIV, '--game', W + '/build/wasm/bin'], { stdio: ['ignore', o, o] }); kids.push(r); };
 	let link;
 	for (const p of P) { await api(p, `games/${id}/enter`, {}); }
-	const judging = () => c.top(`(()=>{const s=document.querySelector('#swap');return {on:s.classList.contains('referee'),text:s.innerText}})()`).catch(() => ({ text: '' }));
 	if (HIDDEN) { // (as the lobby's button does it, and the page starts itself with that)
 		check('who plays is no referee', /You play in this game/.test(JSON.stringify(await api(a, `games/${id}/referee/sit`, { Name: 'Anna' }))));
 		await api(c, 'name', { Name: 'Rita' }); await c.play(); await sleep(2); await c.line('multiplayer'); await c.until(`JSON.parse(oc4Servers.now()).state==='in'`, 12); await sleep(2); await c.shot('games');
 		await c.mouse(1180, 165); await sleep(1.5); await c.shot('room'); await c.mouse(730, 132); await sleep(1.5); await c.shot('sit'); await c.mouse(820, 468); // (Open, Be the Referee, and its yes: where oc4lobby.py puts them at 1280x720)
 		check('the third takes the place', await wait(async () => (await api(c, 'games')).games?.find(g => g.id === id)?.referee?.mine, 10)); await sleep(1.5); await c.shot('seated'); await c.mouse(1176, 677); // (Host Game)
-		check('the referee hosts', await wait(() => hosts() === 1, 60)); check('its page says so', await wait(async () => (await judging()).on, 20), (await judging()).text.replace(/\n+/g, ' | ')); await c.shot('referee');
+		check('the referee hosts', await wait(() => hosts() === 1, 60)); check('its page shows the game', await wait(async () => /you are the referee/.test(await title(c)) && !(await c.top(`document.querySelector('#swap').classList.contains('up')`)), 90), await title(c)); await sleep(3); await c.shot('referee');
 	}
 	await a.top(`void oc4Page.start(${JSON.stringify(['--play', '--relay', `ws://localhost:8733/api/v1/play/${id}`])})`); await sleep(1); await b.top(`void oc4Page.start(${JSON.stringify(['--play', '--relay', `ws://localhost:8733/api/v1/play/${id}`])})`);
 	if (HIDDEN) { await c.send('Target.createTarget', { url: 'about:blank' }).catch(e => say('no other tab', e.message)); await sleep(1); say('the referee\'s page is behind another:', await c.top('document.hidden')); }
@@ -50,14 +49,15 @@ try {
 	if (HIDDEN) {
 		check('they are shown their part', P.every(p => /shown \d+ views|player view/.test(p.text)), P.map(p => p.text.match(/shown \d+ views[^\n]*/g)?.at(-1)).join(' | '));
 		check('nobody has the game itself', !P.some(p => /this player hosts/.test(p.text)));
-		say('the referee sees', (await judging()).text.replace(/\n+/g, ' | '));
+		await c.front(); await sleep(3); check('the referee sees the turn', Math.abs(await turn(c) - await turn(a)) <= 1, await title(c)); await c.shot('watches');
+		const v = await turn(a); for (let i = 0; i < 4; i++) { await c.turn().catch(() => {}); await c.mouse(300, 300); await sleep(.5); } check('and ends no turn', await turn(a) === v); await c.shot('tried');
 		const kept = await c.top(`(()=>{const p=oc4Page;return p.ended('').then(()=>document.querySelector('#swap').className)})()`); check('hosting is stopped', !/referee/.test(kept)); await sleep(8); for (const p of P) await p.shot('waits'); const u = await turn(a); await play(P, 4); check('it waits without the referee', await turn(a) === u && !/seat [01] hosts/.test(log('server.log')));
 		link = await api(c, `games/${id}/referee`, {}); await referee(); check('its program goes on', await wait(() => hosts() === 2, 30)); await sleep(3); await play(P, 14); check('turns go on after it', await turn(a) > u + 1, `${u} ${await turn(a)} ${await turn(b)}`); for (const p of P) await p.shot('after');
 		const save = fs.readFileSync(`${OUT}/data/games/${id}/game.CivBeyondSwordSave`); check('the save is locked', save.subarray(0, 8).toString() === 'OC4LOCK1');
 	} else check('a player hosts', /seat [01] hosts/.test(log('server.log')));
 	P = all; for (const p of P) check('nothing thrown', !/EXC(?!.*AudioContext)|Traceback|ERROR/.test(p.text), (p.text.match(/(EXC|Traceback|ERROR)[^]{0,300}/g) ?? []).slice(0, 2).join(' '));
 	if (HIDDEN) { // (and back to a page: the program hears why, and ends by itself)
-		await c.top(`void oc4Page.start(${JSON.stringify(['--referee', `ws://localhost:8733/api/v1/play/${id}`])})`); check('a page takes over from the program', await wait(() => hosts() === 3 && r.exitCode === 0, 60), String(r.exitCode)); await sleep(3);
+		await c.top(`void oc4Page.start(${JSON.stringify(['--play', '--referee', `ws://localhost:8733/api/v1/play/${id}`])})`); check('a page takes over from the program', await wait(() => hosts() === 3 && r.exitCode === 0, 60), String(r.exitCode)); await sleep(3);
 		const v = await turn(a); await play([a, b], 10); check('turns go on there', await turn(a) > v, `${v} ${await turn(a)}`); await c.shot('again');
 	}
 } catch (e) { say('ERR', e.stack); ++bad; for (const p of P) await p?.shot('error').catch(() => {}); }

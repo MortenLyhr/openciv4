@@ -39,5 +39,10 @@ namespace oc4::host
 	// Plays the game started or loaded in the session until the standard input ends. As a referee (Door::relay) until the lobby ends
 	// the game, or has another host it. What the program returns: 0 ended, 1 the game broke off, 3 another hosts now.
 	void rest(int milliseconds); // (as a thread sleeps; a page goes on meanwhile)
-	int serve(GameSession& session, Utility& utility, const ServerSettings& settings);
+	// With `watch` the program is a window too: it is called once the game is ready, and calls `step` again and again until that says
+	// Over or the window is closed.
+	enum class Hosting { Over, Idle, On };
+	using HostingStep = std::function<Hosting()>;
+	int serve(GameSession& session, Utility& utility, const ServerSettings& settings, const std::function<void(const HostingStep& step)>& watch = {});
+	bool unseen(); // (a page behind others, which gets no frames to draw)
 }

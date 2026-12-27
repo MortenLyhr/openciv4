@@ -35,6 +35,7 @@ EM_ASYNC_JS(void, oc4_rest_page, (int milliseconds), {
 	await new Promise(go => { clock.onmessage = go; clock.postMessage(milliseconds); });
 });
 EM_JS_DEPS(oc4_referee_words, "$UTF8ToString");
+EM_JS(int, oc4_unseen, (), { return document.hidden; });
 EM_JS(void, oc4_referee_page, (const char* status), { Module['oc4Refereeing']?.(UTF8ToString(status)); });
 #endif
 
@@ -167,7 +168,16 @@ except Exception, e:
 		std::this_thread::sleep_for(std::chrono::milliseconds(milliseconds));
 	}
 
-	int serve(GameSession& session, Utility& utility, const ServerSettings& settings)
+	bool unseen()
+	{
+#ifdef __EMSCRIPTEN__
+		if (emscripten_is_main_runtime_thread())
+			return oc4_unseen();
+#endif
+		return false;
+	}
+
+	int serve(GameSession& session, Utility& utility, const ServerSettings& settings, const std::function<void(const HostingStep& step)>& watch)
 	{
 		using Time = LostPlayers::Time;
 		using Clock = Time::clock;
@@ -277,14 +287,13 @@ except Exception, e:
 		bool gone = false; // (another hosts)
 		Time rested = Clock::now();
 
-		while (g_end == End::No && !session.broken())
-		{
-			if (lobby && !lobby->refused().empty())
-				break;
+		const HostingStep step = [&] {
+			if (g_end != End::No || session.broken() || (lobby && !lobby->refused().empty()))
+				return Hosting::Over;
 			if (lobby && !lobby->role().mine())
 			{
 				gone = true;
-				break;
+				return Hosting::Over;
 			}
 			const Time now = Clock::now();
 			const auto came = net.pollReturning();
@@ -401,13 +410,22 @@ except Exception, e:
 					oc4_referee_page(say.c_str());
 #endif
 			}
+			utility.hosted.paused = pausedBy >= 0;
+			utility.hosted.seats.clear();
+			for (const int seat : seats)
+				utility.hosted.seats.push_back({ seat, retired.contains(seat) ? 2 : lost.has(seat) ? 1 : 0 });
 			net.letGo();
-			if (waiting == 0 || Clock::now() - rested > std::chrono::milliseconds(50)) // (a page has other things to do too)
-			{
-				rest(waiting == 0 ? 3 : 0);
-				rested = Clock::now();
-			}
-		}
+			return waiting == 0 ? Hosting::Idle : Hosting::On;
+		};
+		if (watch)
+			watch(step);
+		else
+			for (Hosting went; (went = step()) != Hosting::Over;)
+				if (went == Hosting::Idle || Clock::now() - rested > std::chrono::milliseconds(50)) // (a page has other things to do too)
+				{
+					rest(went == Hosting::Idle ? 3 : 0);
+					rested = Clock::now();
+				}
 		const bool broken = session.broken();
 		if (!lobby)
 			keepNow();

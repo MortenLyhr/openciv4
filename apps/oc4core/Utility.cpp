@@ -135,9 +135,59 @@ namespace oc4::host
 		m_watch.pause(true);     // (a look round first: Resume or One Turn begins it)
 	}
 
+	void Utility::beginRefereeing(PlayerTypes as)
+	{
+		CvInitCore& ic = GC.getInitCore();
+		const SlotClaim claim = ic.getSlotClaim(as);
+		m_refereeing = true;
+		m_seat = as;
+		m_watch.start(0);
+		Told::look(true);
+		Entities::setApart(Net::hides());
+		m_interface.watched = as;
+		ic.setActivePlayer(as);
+		ic.setSlotClaim(as, claim);
+		m_interface.makeInterfaceDirty();
+	}
+
+	void Utility::endRefereeing()
+	{
+		setWholeMap(false);
+		m_watch.stop();
+		Told::look(false);
+		Entities::setApart(false);
+		m_interface.watched = NO_PLAYER;
+		GC.getInitCore().setActivePlayer(NO_PLAYER);
+		m_refereeing = false;
+	}
+
+	Utility::Hosts::Hosts(Utility& utility)
+		: m_utility(utility), m_watch(utility.m_watch), m_aside(utility.m_interface.aside()), m_viewed(GC.getInitCore().getActivePlayer()), m_wholeMap(utility.m_wholeMap)
+	{
+		utility.m_interface.watched = m_viewed;
+		utility.m_watch.stop();
+		utility.m_wholeMap = false;
+		Told::look(false);
+		GC.getGame().updateDebugModeCache(); // (the map stays as it is drawn; only what the game core answers is a game's again)
+		GC.getInitCore().setActivePlayer(NO_PLAYER);
+	}
+
+	Utility::Hosts::~Hosts()
+	{
+		CvInitCore& ic = GC.getInitCore();
+		const SlotClaim claim = ic.getSlotClaim(m_viewed);
+		ic.setActivePlayer(m_viewed);
+		ic.setSlotClaim(m_viewed, claim);
+		Told::look(true);
+		m_utility.m_watch = m_watch;
+		m_utility.m_wholeMap = m_wholeMap;
+		GC.getGame().updateDebugModeCache();
+		m_utility.m_interface.takeBack(m_aside);
+	}
+
 	void Utility::stopWatching()
 	{
-		if (!m_watch.on())
+		if (!m_watch.on() || m_refereeing) // (a referee takes over nobody)
 			return;
 		watchLiving();
 		setWholeMap(false);
@@ -691,6 +741,8 @@ namespace oc4::host
 
 	void Utility::sendPlayerOption(PlayerOptionTypes eOption, bool bValue)
 	{
+		if (Told::looking())
+			return;
 		setProfilePlayerOption(eOption, bValue); // (the player's choice, kept in the profile: oc4options saves it)
 		const PlayerTypes active = GC.getInitCore().getActivePlayer();
 		if (active == NO_PLAYER)

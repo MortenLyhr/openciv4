@@ -24,6 +24,10 @@ namespace oc4::host
 	{
 	public:
 		static bool referee(); // (this program is one, of a hidden game)
+		// A referee who watches (Utility::Hosts): between two steps of the game the program is only a screen of it. Nothing done there
+		// goes to a player or into the game.
+		static bool looking();
+		static void look(bool on);
 
 		// A player is in the game: what they have not seen yet goes to them, what waited in the save too. `fresh`: their program
 		// has nothing yet, so all of their log goes.

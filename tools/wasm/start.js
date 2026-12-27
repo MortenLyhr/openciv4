@@ -148,10 +148,14 @@ const oc4Page = {
 		frame.focus();
 	},
 
-	// The program only hosts a game (Module.oc4Refereeing): there is nothing to see of it but how it goes.
-	refereeing({ turn, paused, over, seats }, frame) {
+	// The program hosts a game (Module.oc4Refereeing). Where it cannot show it, there is nothing to see of it but how it goes.
+	refereeing({ turn, paused, over, seats }, frame, watched) {
 		if (frame !== this.frame?.contentWindow)
 			return;
+		if (watched) {
+			onbeforeunload = e => e.preventDefault(); // (all the others would wait)
+			return;
+		}
 		const swap = this.$('#swap'), say = text => oc4Words.say(text), stop = swap.querySelector('button');
 		if (!this.referees) {
 			this.referees = true;
@@ -178,9 +182,9 @@ const oc4Page = {
 	async clear() {
 		const frame = this.frame;
 		this.frame = null;
+		onbeforeunload = null;
 		if (this.referees) {
 			this.referees = false;
-			onbeforeunload = null;
 			this.$('#swap button').hidden = true;
 			this.$('#swap').classList.remove('referee');
 		}

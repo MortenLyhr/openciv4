@@ -427,6 +427,8 @@ namespace oc4::host
 		});
 		host.def("net_host", [] { return Net::get().active() && Net::get().isHost(); }); // (oc4net)
 		host.def("turnlog_chat", [&ui](int target, py::object text) {
+			if (Told::looking())
+				return;
 			if (Net& net = Net::get(); net.active()) // (by way of the host, to all: shown when it comes back)
 				net.say({ int(GC.getGame().getActivePlayer()), target, text.attr("encode")("utf-8").cast<std::string>() });
 			else
@@ -904,6 +906,17 @@ namespace oc4::host
 			const Watch& w = utility.watch();
 			return py::make_tuple(w.on(), w.paused(), w.turnsLeft(), utility.wholeMap(), int(utility.seat()), int(GC.getGame().getActivePlayer()), w.fast());
 		});
+		// A referee who watches (Utility::beginRefereeing): None, or whether the game is paused and each seat's state; the window asked for; to host no more.
+		host.def("referee_state", [&utility]() -> py::object {
+			if (!utility.refereeing())
+				return py::none();
+			py::list seats;
+			for (const auto& [seat, state] : utility.hosted.seats)
+				seats.append(py::make_tuple(seat, state));
+			return py::make_tuple(utility.hosted.paused, seats);
+		});
+		host.def("referee_menu", [&ui] { return ui.refereeMenu.exchange(false); });
+		host.def("referee_stop", [&ui] { ui.refereeStops = true; });
 		host.def("watch_moving", [&utility] { return utility.GetAutorun(); }); // (the AI's moves run right now)
 		host.def("watch_problem", [&utility]() -> py::object {
 			const char* why = "";
@@ -925,7 +938,7 @@ namespace oc4::host
 			const auto at = utility.assets().locate(file);
 			return media::available() && at && !at->file.empty();
 		});
-		host.def("cheat_level", [&utility] { return utility.getChtLvl(); });
+		host.def("cheat_level", [&utility] { return utility.refereeing() ? 0 : utility.getChtLvl(); });
 		// the scripts' messages (CyInterface.addMessage; addImmediateMessage: the active player's,
 		// only shown)
 		host.def("ui_add_combat_message", [&ui](int player, py::object text) {

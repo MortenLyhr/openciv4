@@ -1302,6 +1302,8 @@ namespace oc4::host
 		return makeSave().bytes();
 	}
 
+	std::vector<std::byte> GameSession::stateToCompare() { return flat(makeSave()); }
+
 	void GameSession::writeView(int player, const std::filesystem::path& path)
 	{
 		using Clock = std::chrono::steady_clock;

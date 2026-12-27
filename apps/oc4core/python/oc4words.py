@@ -2,6 +2,17 @@
 ## English where they are used: oc4menu's _own). Those missing here are shown in English.
 
 _WORDS = {
+	u'You are the referee': (u'Du bist der Schiedsrichter', u'Sei l\'arbitro', u'Eres el \xe1rbitro'),
+	u'The game is paused.': (u'Das Spiel ist angehalten.', u'La partita \xe8 in pausa.', u'La partida est\xe1 en pausa.'),
+	u'Nobody is here. The game waits.': (u'Niemand ist da. Das Spiel wartet.', u'Non c\'\xe8 nessuno. La partita aspetta.', u'No hay nadie. La partida espera.'),
+	u'The game waits for %s.': (u'Das Spiel wartet auf %s.', u'La partita aspetta %s.', u'La partida espera a %s.'),
+	u'The game goes on.': (u'Das Spiel l\xe4uft.', u'La partita va avanti.', u'La partida sigue.'),
+	u'You watch. Nothing you do here changes the game.': (u'Du siehst zu. Nichts, was du hier tust, \xe4ndert das Spiel.', u'Tu guardi. Niente di ci\xf2 che fai qui cambia la partita.', u'T\xfa miras. Nada de lo que hagas aqu\xed cambia la partida.'),
+	u'Show the whole map': (u'Die ganze Karte zeigen', u'Mostra tutta la mappa', u'Mostrar todo el mapa'),
+	u'See the game as': (u'Das Spiel sehen als', u'Vedi la partita come', u'Ver la partida como'),
+	u'Stop hosting': (u'Nicht mehr hosten', u'Smetti di ospitare', u'Dejar de alojar'),
+	u'The others wait then. Stop hosting?': (u'Die anderen warten dann. Aufh\xf6ren?', u'Gli altri aspetteranno. Smettere?', u'Los dem\xe1s esperar\xe1n. \xbfDejarlo?'),
+	u'Whole map, other civilizations, stop hosting': (u'Ganze Karte, andere Zivilisationen, nicht mehr hosten', u'Tutta la mappa, altre civilt\xe0, smettere di ospitare', u'Todo el mapa, otras civilizaciones, dejar de alojar'),
 	u'Return to the game': (u'Zur\xfcck ins Spiel', u'Torna alla partita', u'Volver a la partida'),
 	u'OpenCiv4 %s is out: load it': (u'OpenCiv4 %s ist da: laden', u'\xc8 uscito OpenCiv4 %s: caricalo', u'Ha salido OpenCiv4 %s: cargarlo'),
 	u'no limit': (u'kein Limit', u'nessun limite', u'sin l\xedmite'),

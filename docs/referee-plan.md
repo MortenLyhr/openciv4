@@ -11,7 +11,7 @@ Plan and spike, 2026-12-27. The spike was the branch `spike/referee`. The user s
 | 3 What the player must be told | Built: messages, popups, talks, fights, walks, sounds of own orders, next unit, attitudes, trade, Foreign Advisor, Info and Victory screens. Gaps below |
 | 4 The filter | Tested with an ally in the team, a vassal, a third of the map shared, and a city spied out: nothing secret got out, and the spied-out city opens. An unmet leader's personality is out. Other game cores are not tested |
 | 5 Speed on huge maps | Begun: who gave an order gets their update at once, the others one at a time. Before, every order made one for everybody. Not begun: building only what changed |
-| 6 Browser and lobby | Built: the server passes a player's questions on, and keeps the save and its key. RESULT |
+| 6 Browser and lobby | Built: the server passes a player's questions on, and keeps the save and its key. The referee watches. Not yet tried in real browsers |
 | 7 Referees people can run | In the browser, by sign-in (the user's choice for now). `tools/server/referee.Dockerfile` is written, not built or tried. The pool waits |
 | 8 Tests | `tools/spike`: see "Trying it again" |
 
@@ -22,10 +22,17 @@ Plan and spike, 2026-12-27. The spike was the branch `spike/referee`. The user s
 **The referee signs in, and a browser is enough.** In the lobby a game with a referee has a "Referee" row above the seats. Somebody signed in takes the place and hosts the game from their page.
 
 * Nobody can play and be the referee. Whoever has been given a hidden game as its referee can't take a seat in it afterwards.
-* The page shows no map, only the turn and who is there. It needs the game's files in that browser, as every page does. It has to stay open. If it closes, the game waits.
+* The page needs the game's files in that browser, as every page does. It has to stay open. If it closes, the game waits.
 * The place can be left, or freed by the game's maker. The next referee goes on from the start of the turn. A second page or program of the same referee takes over, and the first is told and stops.
 * The program for a computer without a browser (`referee.mjs`, Docker) stays. In a hidden game only the referee gets its link.
 * A person can still cheat with a second account, or look at the game's data in the referee's page. Choose somebody you trust.
+
+**The referee watches, and controls nothing** (the user's wish, 2026-12-27). The referee's page shows the game as "AI plays" does. They look at it as any civilization, with that civilization's messages, or at the whole map. The referee can't end a turn, give an order, pause, change the speed, save or answer a leader. A small window behind the eye button has the choice of view and "Stop hosting", which asks twice.
+
+* How it works: the page hosts a step, then shows a picture. While it hosts, no civilization is chosen, as without a picture. While it shows, nothing gets through to the game. The two never happen at once.
+* What was tried: `poke.py` calls the game's controls and orders from a script while the referee watches, and the host compares the whole game before and after each look (`OC4_CHECK_LOOK`). This found two faults, both mended: the "Retire" control could close the view, and would have ended the game with one player left; and a line on the referee's screen went into the watched civilization's log.
+* One number may still be filled in by looking: a leader's mind about close borders. The game works it out when first asked and keeps it (`CvPlayerAI::AI_getCloseBordersAttitude`). The check leaves that out.
+* A browser without WebGPU shows only the turn and who is there, and hosts all the same. So does a page in a hidden tab.
 
 **Known gaps**
 
@@ -94,6 +101,7 @@ It is on when `OC4_REFEREE_HIDES=1` is set in every program of the game. Without
 
 * **Units move by the host's word.** Median time from order to shown: 65 ms on a small map, 105 to 166 ms on the huge one. All programs were on one computer, so a real network adds its own delay.
 * **Nothing hidden gets out, as far as tested.** `tools/spike/secrets.sh` changes one kind of secret in the host's game and compares what the player is given, byte by byte. There are 16 kinds: dice, gold, research, plans, attitudes, espionage, damage, terrain, hills, roads, forts, culture, moved units, hidden resources, grown cities, new cities. Three players at turn 100: 47 of 48 checks were the same.
+  Run again at the end of the day, for two players: some more differ, and each is something the player may know. They are the city player 1 has spied out (its food and production), and the people of the world and of rivals they have met, which the Victory screen and the scores show.
   The other one: a hidden railway joined two of the player's own trade networks. The player sees that in their cities in the original too. Three counter-tests change something the player does see, and the result changed every time.
 * **WorldBuilder and saves.** At turn 22, WorldBuilder on the host's game shows both continents. On the player's copy it shows the known land and made-up land. The player's save held 0 cities, units, resources, roads or rivers on land they had not seen. The host's save held 4 cities and 18 units there.
 * **Every view loads again**, 16 out of 16 (turns 7, 100 and 320), in OpenCiv4.
@@ -188,7 +196,7 @@ Tests to add: a page and a referee of the last release against the new server, i
 
 ## Trying it again
 
-Everything is in `tools/spike` on the branch: `live.sh` (a live hidden game), `secrets.sh` (the leak test), `audit.py` (what a save holds), `places.py` (where two states differ), `referee-alone.mjs` (the real server and referee; `SECRET=1` for a hidden game), `lobby.sh` (the same with two browsers on the Windows PC), `advice.sh` and `info.py` (the advisers and screens against the truth), `exports.sh` (what the referee needs that Windows doesn't export). Runs land in `testgames/server-runs/referee-spike`.
+Everything is in `tools/spike` on the branch: `live.sh` (a live hidden game), `secrets.sh` (the leak test), `audit.py` (what a save holds), `places.py` (where two states differ), `referee-alone.mjs` (the real server and referee; `SECRET=1` for a hidden game), `lobby.sh` (the same with two browsers on the Windows PC), `advice.sh` and `info.py` (the advisers and screens against the truth), `poke.py` and `changed.py` (a referee who tries to change the game, with `LOOK=1 LOOKSCRIPT=` for `live.sh`), `exports.sh` (what the referee needs that Windows doesn't export). Runs land in `testgames/server-runs/referee-spike`.
 
 ## Sources
 

@@ -326,6 +326,8 @@ namespace oc4::host
 		// above 0. None in a game with others, whatever is chosen.
 		int getChtLvl() override
 		{
+			if (Told::looking()) // (a referee who watches, also a game of many)
+				return m_wholeMap ? 1 : 0;
 			// (the whole map shown to who watches is the game core's debug mode, which wants a level above 0)
 			const int level = m_wholeMap ? std::max(m_chtLvl, 1) : m_chtLvl;
 			return level > 0 && GC.getGamePointer() && !GC.getGame().isGameMultiPlayer() ? level : 0;
@@ -379,6 +381,33 @@ namespace oc4::host
 		// The whole map, with everything on it, for who watches; gone when they take over.
 		void setWholeMap(bool on);
 		bool wholeMap() const { return m_wholeMap; }
+		// A referee whose program shows the game (Server.h): they look at it as who watches the AI play does, as any civilization or at the
+		// whole map, and that is all: every order from this screen is held, and none of the game is paused, hurried or saved here.
+		void beginRefereeing(PlayerTypes as);
+		void endRefereeing();
+		bool refereeing() const { return m_refereeing; }
+		// Around a step of the hosting: the game has nobody at the screen then, as in a referee's program without one.
+		class Hosts
+		{
+		public:
+			explicit Hosts(Utility& utility);
+			~Hosts();
+			Hosts(const Hosts&) = delete;
+			Hosts& operator=(const Hosts&) = delete;
+
+		private:
+			Utility& m_utility;
+			Watch m_watch;
+			Interface::Aside m_aside;
+			PlayerTypes m_viewed = NO_PLAYER;
+			bool m_wholeMap = false;
+		};
+		// How the hosting stands, for the referee's window: each seat 0 there, 1 awaited, 2 the AI's.
+		struct Hosted
+		{
+			bool paused = false;
+			std::vector<std::pair<int, int>> seats;
+		} hosted;
 		void setUpdating(bool updating) { m_updating = updating; }
 		// The slot the player's own again, and they the active player, while it lives, for a save: it is then the save of any
 		// other game, in which the player plays.
@@ -692,10 +721,11 @@ namespace oc4::host
 		Watch m_watch;
 		PlayerTypes m_seat = NO_PLAYER; // (the player's, while the AI plays it)
 		bool m_wholeMap = false, m_debugForWatch = false;
+		bool m_refereeing = false;
 		bool m_wonBefore = false; // (the game went on after its end already when the watching began)
 		std::atomic<bool> m_updating = false; // (a game update runs, GameSession::update)
 		// What the player orders while the AI plays for them goes nowhere.
-		bool ordersHeld() const { return m_watch.on() && !m_updating; }
+		bool ordersHeld() const { return (m_watch.on() && !m_updating) || Told::looking(); }
 		std::string m_md5; // (md5String's answer, until the next)
 		bool m_gameActive = false, m_gameInitializing = false;
 		bool m_shift = false, m_ctrl = false, m_alt = false;

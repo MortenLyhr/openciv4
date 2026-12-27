@@ -77,7 +77,14 @@ namespace oc4::host
 		}
 	}
 
-	bool Told::referee() { return Net::hides() && Net::get().isHost(); }
+	namespace
+	{
+		bool g_looking = false;
+	}
+
+	bool Told::referee() { return Net::hides() && !g_looking && Net::get().isHost(); }
+	bool Told::looking() { return g_looking; }
+	void Told::look(bool on) { g_looking = on; }
 
 	void Told::enters(int seat, bool fresh)
 	{
@@ -187,6 +194,8 @@ namespace oc4::host
 		const auto seen = Entities::takeSeen();
 		if (seen.walks.empty() && seen.battles.empty() && seen.actions.empty() && seen.foundings.empty())
 			return;
+		if (Entities::apart()) // (and for the referee who watches: MapCapture draws of them what is in view)
+			Entities::show(seen);
 		for (const auto& [seat, list] : g_told)
 		{
 			const TeamTypes team = playerOf(seat).getTeam();

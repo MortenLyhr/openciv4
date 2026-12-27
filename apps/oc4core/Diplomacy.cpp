@@ -234,7 +234,7 @@ namespace oc4::host
 	{
 		// (shown at the next frame when nothing else is up; a talk waits in the player's queue, as
 		// the original keeps it, saved with the game)
-		if (params && p != NO_PLAYER && Told::referee() && Told::talk(p, *params))
+		if (Told::looking() || (params && p != NO_PLAYER && Told::referee() && Told::talk(p, *params)))
 			delete params;
 		else if (params && p != NO_PLAYER)
 			playerOf(p).addDiplomacy(params);
@@ -249,7 +249,7 @@ namespace oc4::host
 	bool Diplomacy::waiting() const
 	{
 		const PlayerTypes p = GC.getGame().getActivePlayer();
-		return p != NO_PLAYER && !playerOf(p).getDiplomacy().empty();
+		return p != NO_PLAYER && !Told::looking() && !playerOf(p).getDiplomacy().empty();
 	}
 
 	bool Diplomacy::next(bool busy)
@@ -261,7 +261,7 @@ namespace oc4::host
 			start(params, p);
 			return true;
 		}
-		if (active() || busy)
+		if (active() || busy || Told::looking()) // (the talks that wait are the player's)
 			return false;
 		// (a leader's talk waits for the player's turn: one an AI starts in its own turn, after the
 		// player ended theirs, comes up when the player's next turn begins, as Wine shows it)

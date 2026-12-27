@@ -85,8 +85,8 @@ var Module = {
 	// How far the program has come, for the page around it (start.js).
 	oc4Step: (name, bytes) => parent.oc4Page.step(name, bytes),
 	oc4Shown: () => parent.oc4Page.shown(window),
-	// A referee's program, which shows nothing itself: how the game stands (apps/oc4core/Server.cpp).
-	oc4Refereeing: status => parent.oc4Page.refereeing(JSON.parse(status), window),
+	// A referee's program: how the game stands (apps/oc4core/Server.cpp), and whether it shows the game itself (--play).
+	oc4Refereeing: status => parent.oc4Page.refereeing(JSON.parse(status), window, !Module.oc4Blind),
 	onAbort: why => Module.oc4Ended(`The game stopped: ${why}`),
 	// Without `part` (0 to 1) the bar only shows that work goes on.
 	setStatus: (text, part) => {
@@ -96,8 +96,6 @@ var Module = {
 		bar.style.transform = part === undefined ? '' : `scaleX(${part})`;
 	},
 	preRun: [() => {
-		if (Module.arguments.includes('--referee')) // (draws nothing)
-			return;
 		// SDL's WebGPU driver takes the device made here: asking for one is asynchronous, main() is not.
 		addRunDependency('webgpu');
 		(async () => {
@@ -121,7 +119,16 @@ var Module = {
 			});
 			Module.preinitializedWebGPUDevice = device;
 			removeRunDependency('webgpu');
-		})().catch(e => { console.error(e); Module.oc4Ended(`The game cannot be shown: ${e.message}.`); });
+		})().catch(e => {
+			console.error(e);
+			const i = Module.arguments.indexOf('--play');
+			if (Module.arguments.includes('--referee') && i >= 0) { // (it cannot be watched here, but hosted)
+				Module.arguments.splice(i, 1);
+				Module.oc4Blind = true;
+				return removeRunDependency('webgpu');
+			}
+			Module.oc4Ended(`The game cannot be shown: ${e.message}.`);
+		});
 	}],
 };
 </script>

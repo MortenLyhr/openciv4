@@ -176,8 +176,8 @@ const oc4Servers = {
 			await this.ask(`api/v1/games/${id}/enter`, {});
 			sessionStorage.removeItem('oc4-invite');
 			const link = `${this.at.replace(/^http/, 'ws')}/api/v1/play/${id}`;
-			if (game.referee?.mine) // (a program that only hosts: Module.oc4Refereeing shows how it goes)
-				await Module['startAgain'](['--referee', link, ...(mod.name ? ['--mod', '/mods/' + mod.name] : [])]);
+			if (game.referee?.mine) // (it hosts the game, and shows it)
+				await Module['startAgain'](['--play', '--referee', link, ...(mod.name ? ['--mod', '/mods/' + mod.name] : [])]);
 			else if (mod.name === this.loaded())
 				this.play = `${link} ${this.key()}`;
 			else // (the program with that mod)

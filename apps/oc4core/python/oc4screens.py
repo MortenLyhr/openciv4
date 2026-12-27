@@ -3325,7 +3325,7 @@ class CyInterface(object):
 	def shouldDisplayEndTurn(self): return oc4host.ui_end_turn_message()
 	# (the original hides the button while the other civilizations move)
 	# (watching the AI it stays, and plays one turn: oc4watch)
-	def shouldDisplayEndTurnButton(self): return oc4host.ui_turn_active() or oc4host.watch_state()[0]
+	def shouldDisplayEndTurnButton(self): return oc4host.ui_turn_active() or (oc4host.watch_state()[0] and oc4host.referee_state() is None)
 	def shouldDisplayWaitingOthers(self): return not oc4host.ui_turn_active() and not oc4host.watch_state()[0] # (watching the AI: nobody waits)
 	def shouldDisplayWaitingYou(self): return netWaitsForMe[0]
 	def shouldDisplayReturn(self): return False
