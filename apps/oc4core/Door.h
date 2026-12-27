@@ -51,7 +51,7 @@ namespace oc4::host
 				{
 					uint32_t length = 0;
 					std::memcpy(&length, m_head, 4);
-					static constexpr uint8_t says[] = { 1, 3, 5, 6, 10, 12, 14, 15, 18, 19 };
+					static constexpr uint8_t says[] = { 1, 3, 5, 6, 10, 12, 14, 15, 18, 19, 22 };
 					if (length == 0 || length > (64u << 10) || std::ranges::find(says, uint8_t(m_head[4])) == std::end(says))
 						return false;
 					m_left = length - 1;
@@ -167,9 +167,24 @@ namespace oc4::host
 			m_over = true;
 			weblink::shut(m_link);
 		}
-		// The save as a turn begins.
-		void giveSave(int turn, const std::byte* data, size_t size)
+		// The game's own number at the server (its lobby's address: .../play/<it>/referee).
+		std::string gameName() const
 		{
+			const size_t at = m_address.find("/play/"), from = at == m_address.npos ? m_address.size() : at + 6;
+			return m_address.substr(from, m_address.find_first_of("/ ?", from) - from);
+		}
+		// The save as a turn begins. `locked`: only the referee can open it.
+		void giveSave(int turn, const std::byte* data, size_t size, bool locked = false)
+		{
+			std::vector<char> own;
+			if (locked)
+			{
+				own.assign(reinterpret_cast<const char*>(data), reinterpret_cast<const char*>(data) + size);
+				if (!weblink::lockSave(own, gameName()))
+					return; // (never as it is)
+				data = reinterpret_cast<const std::byte*>(own.data());
+				size = own.size();
+			}
 			std::lock_guard whole(m_saving);
 			if (!tell("save " + std::to_string(turn) + ' ' + std::to_string(size)))
 				return;

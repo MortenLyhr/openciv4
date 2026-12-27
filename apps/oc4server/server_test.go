@@ -284,13 +284,14 @@ func TestWhatPlayersSay(t *testing.T) {
 		return append(binary.LittleEndian.AppendUint32(nil, uint32(size)), append([]byte{kind}, make([]byte, max(0, size-1))...)...)
 	}
 	good := append(message(1, 40), message(5, 1)...)
+	good = append(good, message(22, 9)...) // (a player's question in a hidden game)
 	for cut := range good {
 		c := cutter{}
 		if !c.pass(good[:cut]) || !c.pass(good[cut:]) {
 			t.Fatal("cut at", cut)
 		}
 	}
-	for _, bad := range [][]byte{message(21, 20), message(2, 5), message(1, 0), message(1, 65<<10), []byte("GET / HTTP/1.1\r\n")} {
+	for _, bad := range [][]byte{message(21, 20), message(23, 9), message(2, 5), message(1, 0), message(1, 65<<10), []byte("GET / HTTP/1.1\r\n")} {
 		if c := (cutter{}); c.pass(bad) {
 			t.Fatal(bad[:5])
 		}
@@ -307,7 +308,7 @@ func TestWhatPlayersSay(t *testing.T) {
 			most = n
 		}
 	}
-	if len(kinds) > 0 && most != 21 || slices.Contains(playerSays, 21) {
+	if len(kinds) > 0 && most != 23 || slices.Contains(playerSays, 21) {
 		t.Fatal("Net.cpp has other kinds of messages now:", most)
 	}
 }

@@ -246,7 +246,7 @@ except Exception, e:
 			if (session.broken())
 				return;
 			const auto save = session.saveBytes();
-			lobby->giveSave(savedTurn, save.data(), save.size());
+			lobby->giveSave(savedTurn, save.data(), save.size(), settings.secret);
 		};
 		if (lobby)
 		{

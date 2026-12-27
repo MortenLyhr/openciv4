@@ -149,9 +149,10 @@ using namespace oc4;
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
+#include <emscripten/threading.h>
 // The page says what is being done (tools/wasm/start.js); it can draw only when the program waits a moment.
 EM_JS_DEPS(oc4_step_words, "$UTF8ToString");
-EM_ASYNC_JS(void, oc4_step, (const char* name), {
+EM_ASYNC_JS(void, oc4_step_page, (const char* name), {
 	if (!Module['oc4Step'])
 		return;
 	Module['oc4Step'](UTF8ToString(name));
@@ -160,6 +161,11 @@ EM_ASYNC_JS(void, oc4_step, (const char* name), {
 		requestAnimationFrame(() => { clearTimeout(late); setTimeout(go); });
 	});
 });
+static void oc4_step(const char* name)
+{
+	if (emscripten_is_main_runtime_thread()) // (the program for Node, a referee's, runs in another thread, has no page and cannot wait for one)
+		oc4_step_page(name);
+}
 #else
 static void oc4_step(const char*) {}
 #endif
@@ -4827,7 +4833,16 @@ int wmain(int argc, wchar_t** argv)
 							throw std::runtime_error("referee: " + no);
 						std::this_thread::sleep_for(std::chrono::milliseconds(100));
 					}
-					beginFrom(played, door.takeBegin().value_or(host::Door::Begin{}));
+					host::Door::Begin begin = door.takeBegin().value_or(host::Door::Begin{});
+					if (std::ranges::find(begin.made, "--secret") != begin.made.end())
+					{
+						std::vector<char> tried; // (the key is there and works, before a game begins that could not be kept)
+						if (!host::weblink::lockSave(tried, door.gameName()))
+							throw std::runtime_error("referee: a hidden game needs the key its saves are locked with (referee.mjs has it)");
+						if (!begin.save.empty() && !host::weblink::openSave(begin.save, door.gameName()))
+							throw std::runtime_error("referee: this game was locked by another referee. Its key (referee.key there) has to be on this computer too");
+					}
+					beginFrom(played, begin);
 				}
 				// Joining a multiplayer game: the host's save, loaded as any other.
 				if (!played.join.empty())
