@@ -38,6 +38,7 @@ Module['oc4Mods'] = async args => {
 	if (localStorage.getItem('oc4Language'))
 		ENV.OC4_LANGUAGE = localStorage.getItem('oc4Language'); // (oc4options.py)
 	// The game lists the folders with Assets in them; only the one played gets its files.
+	FS.mkdirTree('/mods'); // (looked up below, also on a page without mods)
 	for (const { name } of packs.mods)
 		FS.mkdirTree(`/mods/${name}/Assets`);
 	// Files name each other in any case, as on Windows: one not there as written is found without its case.

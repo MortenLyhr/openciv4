@@ -9,7 +9,9 @@
 			"BUG + BULL": "6af8b02744b52b6135f8"
 		},
 		"new": [
-			"The first version with a number. You see it here and in the corner of the main menu."
+			"The first version with a number. You see it here and in the corner of the main menu.",
+			"The main menu stands in the middle of the screen, and its title is whole.",
+			"Watching the AI play: round Play and Pause buttons beside the End Turn button, which plays one turn."
 		]
 	}
 ]
