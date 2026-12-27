@@ -16,6 +16,9 @@ namespace oc4::host
 	// turn their UTF-8 texts into that code page and the window draws them as Latin-1.
 	std::filesystem::path loadGameCore(const std::optional<std::filesystem::path>& modAssets);
 
+	// Whether the game core lets the engine call CvGameTextMgr::setCityBarHelp: Chronicles of Mankind's does not export it.
+	bool hasCityBarHelp();
+
 	// GetModuleFileName answers with the original install's layout: the executable in the
 	// Beyond the Sword folder, the game core in the Assets folder of its mod (or of the
 	// game). BUG-based DLLs find the mod's files from their own location (AND2 loads its
