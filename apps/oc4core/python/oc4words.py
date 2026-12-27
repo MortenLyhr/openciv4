@@ -24,6 +24,7 @@ _WORDS = {
 	u'This link leads to the server %s, which you have not used before. Only go there if you know who sent it.': (u'Dieser Link f\xfchrt zum Server %s, den du noch nie benutzt hast. Geh nur hin, wenn du wei\xdft, wer ihn geschickt hat.', u'Questo link porta al server %s, che non hai mai usato. Vacci solo se sai chi l\'ha mandato.', u'Este enlace lleva al servidor %s, que nunca has usado. Entra solo si sabes qui\xe9n lo ha enviado.'),
 	u'Go there': (u'Hingehen', u'Vai', u'Ir'),
 	u'One moment\u2026': (u'Einen Moment\u2026', u'Un momento\u2026', u'Un momento\u2026'),
+	u'Signed in as %s': (u'Angemeldet als %s', u'Connesso come %s', u'Conectado como %s'),
 	u'Signed in': (u'Angemeldet', u'Connesso', u'Conectado'),
 	u'My Account': (u'Mein Konto', u'Il mio account', u'Mi cuenta'),
 	u'Servers': (u'Server', u'Server', u'Servidores'),
