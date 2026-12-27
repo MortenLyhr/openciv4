@@ -3,6 +3,8 @@
 // allowed, full screen, the leave to use the saves folder, and the mods' files once fetched. The frame's side is civ4-files.js and mods.js.
 const oc4Page = {
 	packs: null,        // packs/packs.json
+	versions: null,     // versions.json: this page's version, what each one brought, and the programs that are kept (tools/server/page.mjs)
+	newer: '',          // the version on the site, once it is another than this page's
 	arguments: [],      // the program's, for the frame to take
 	frame: null,
 	addOns: [],         // those the program is started with
@@ -18,7 +20,31 @@ const oc4Page = {
 	},
 
 	async list() {
-		return this.packs ??= await fetch('packs/packs.json', { cache: 'no-cache' }).then(a => a.ok ? a.json() : null).catch(() => null) ?? { mods: [], art: null };
+		await this.about();
+		return this.packs ??= this.program.packs ?? await fetch('packs/packs.json', { cache: 'no-cache' }).then(a => a.ok ? a.json() : null).catch(() => null) ?? { mods: [], art: null };
+	},
+
+	get version() { return this.versions?.version ?? ''; },
+	onSite: () => fetch('versions.json', { cache: 'no-cache' }).then(a => a.ok ? a.json() : null).catch(() => null),
+	async about() { return this.versions ??= await this.onSite() ?? {}; },
+	// Where this version's program is, and its files. It stays there when a new version comes: a page still open goes on with its own.
+	get program() { return this.versions?.programs?.[0] ?? { folder: '', data: 'openciv4.data' }; },
+
+	// Is there a new version by now? The main menu says so (Updates.cpp); the first page, where nothing is lost, is loaded again by itself.
+	async look() {
+		await this.about();
+		const now = (await this.onSite())?.version;
+		if (now)
+			this.newer = now === this.version ? '' : now;
+		if (this.newer && !this.main.hidden && !this.frame && this.$('#copying').hidden && this.$('#said').hidden && sessionStorage.getItem('oc4-renewed') !== this.newer) {
+			sessionStorage.setItem('oc4-renewed', this.newer); // (once: the new page may take a moment to be everywhere)
+			location.reload();
+		}
+	},
+	// The menu's button: this page anew, and on with the same menu.
+	async renew(stored) {
+		await stored;
+		location.reload();
 	},
 
 	// The mod loaded in the menu (Load a Mod, main.cpp): the menu's and its new games', until another is. A saved game or a server's game takes its own.
@@ -62,6 +88,9 @@ const oc4Page = {
 		args = args.map(String);
 		this.addOns = this.addOnsFor(args, mod, asked);
 		this.$('#said').textContent = '';
+		if (args.includes('--menu'))
+			this.look();
+		console.log(`OpenCiv4 ${this.version || 'without a version'}, rules ${this.versions.rules ?? 'not known'}, ${mod ? `${mod.label} ${mod.sum ?? ''}` : 'no mod'}`);
 		const last = this.arguments; // (a list of this page's own: one of the frame's would keep all of that program in memory)
 		this.arguments = args;
 		// (this page loaded again: on with the same, but a new game does not begin once more)
@@ -72,7 +101,7 @@ const oc4Page = {
 		this.main.hidden = true;
 		const frame = this.frame = document.createElement('iframe');
 		frame.allow = 'autoplay; fullscreen; clipboard-write; clipboard-read; gamepad; cross-origin-isolated';
-		frame.src = `${mod?.page ?? ''}openciv4.html`; // (a mod is played on the page that has its game core)
+		frame.src = `${this.program.folder}${mod?.page ?? ''}openciv4.html`; // (a mod is played on the page that has its game core)
 		frame.onload = () => frame.contentWindow.focus();
 		document.body.append(frame);
 	},
@@ -124,11 +153,11 @@ const oc4Page = {
 			next.href = file;
 			document.head.append(next);
 		};
-		link(`${mod?.page ?? ''}openciv4.wasm`);
+		link(`${this.program.folder}${mod?.page ?? ''}openciv4.wasm`);
 		if (mod)
 			this.pack(mod.pack).catch(() => {});
 		else
-			link('openciv4.data');
+			link(this.program.data);
 	},
 
 	// It shows its first pictures: say so, and make way.
@@ -162,7 +191,9 @@ const oc4Page = {
 		await this.clear();
 		document.title = 'OpenCiv4';
 		this.$('#swap').className = '';
-		await this.greet(why);
+		await this.greet(why, why && this.version && ['OpenCiv4 ' + this.version, this.packs.mods.find(m => m.name === this.modOf(this.arguments))?.label].filter(Boolean).join(', '));
+		if (!why)
+			this.look();
 	},
 
 	// A pack's bytes. (It is one file, or the pieces of one packed small: tools/server/packs.mjs)
@@ -188,8 +219,9 @@ const oc4Page = {
 						await kept.put('packs/' + name, new Response(whole)).catch(() => {}); // (no room: fetched again another time)
 					return whole;
 				}));
-				const wanted = [...[...this.packs.mods, ...this.packs.addOns ?? []].map(m => m.pack), this.packs.art].flatMap(p => p?.parts ?? []);
-				for (const old of await kept?.keys() ?? [])
+				// (those of no version on the site are thrown away; another tab may be of another version than this one)
+				const programs = kept && (await this.onSite())?.programs, wanted = programs?.flatMap(({ packs }) => [...[...packs.mods, ...packs.addOns ?? []].map(m => m.pack), packs.art].flatMap(p => p?.parts ?? []));
+				for (const old of wanted ? await kept.keys() : [])
 					if (!wanted.includes(old.url.split('/').pop()))
 						await kept.delete(old);
 				return pack.parts ? new Response(new Blob(files).stream().pipeThrough(new DecompressionStream('gzip'))).blob() : files[0];
@@ -220,10 +252,11 @@ const oc4Page = {
 		return crossOriginIsolated ? '' : 'This browser does not let the page use threads.';
 	},
 
-	async greet(why) {
+	// (where: the version and the mod it happened in)
+	async greet(why, where = '') {
 		const cannot = this.cannot(), said = this.$('#said'), state = await this.copied(), text = this.$('#game .text');
-		oc4Front.said = why;
-		said.textContent = oc4Words.say(cannot || why || '');
+		oc4Front.said = [why, where];
+		said.textContent = oc4Words.say(cannot || why || '') + (where && !cannot ? ` (${where})` : '');
 		said.hidden = !said.textContent;
 		text.textContent = oc4Words.say(state === 'ready' ? 'Ready: its files are in this browser, and are sent nowhere.' : state ? 'Ready, but without the movies. Choose the folder again to add them (0.4 GB more).' :
 			'Choose the folder the game is installed in. Its files are copied into this browser once (about 3 GB), and are sent nowhere.');
@@ -276,7 +309,7 @@ const oc4Page = {
 					total += file.size;
 			}
 			await navigator.storage.persist();
-			const worker = new Worker('civ4-files-worker.js'), gigabytes = bytes => (bytes / 1e9).toFixed(2);
+			const worker = new Worker(this.program.folder + 'civ4-files-worker.js'), gigabytes = bytes => (bytes / 1e9).toFixed(2);
 			await new Promise((resolve, reject) => {
 				worker.onerror = e => reject(new Error(e.message));
 				worker.onmessage = ({ data }) => {
@@ -298,6 +331,7 @@ const oc4Page = {
 
 	async begin() {
 		oc4Front.begin();
+		this.about().then(() => oc4Front.news());
 		// Back from signing in to a server: that is a window beside the game. A link to a server's game: the game's multiplayer page finds it.
 		if (/[#&]server=/.test(location.hash))
 			return location.replace('signed-in.html' + location.hash);
@@ -330,6 +364,8 @@ const oc4Page = {
 			line.dataset.say = 'They stay in this browser: it cannot share a folder of yours with the page (Edge and Chrome can). Load Game in the main menu can download them (its button Files), and a server you sign in to keeps them too.';
 			oc4Words.fill(line.parentElement, {});
 		}
+		setInterval(() => { if (!document.hidden) this.look(); }, 5 * 60 * 1000);
+		document.addEventListener('visibilitychange', () => { if (!document.hidden) this.look(); });
 		// Arguments in the address only on one's own computer: a link from elsewhere cannot say any of it.
 		if (asked.has('arg') && ['localhost', '127.0.0.1'].includes(location.hostname))
 			return this.start(asked.getAll('arg'));

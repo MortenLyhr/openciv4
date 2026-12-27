@@ -3,7 +3,7 @@
 // UserSettings is kept in the browser's storage. Without packs/packs.json there is only the game.
 Module['oc4Page'] ??= ''; // (which page this is: "mod/" the one with a mod's game core linked in)
 const oc4Mods = {
-	root: Module['oc4Page'] ? '../' : './',
+	get root() { return new URL('.', parent.location.href).href; }, // (this program may be an older version's, in a folder of its own; the threads' workers, which run this file too, have no page around them)
 	packs: null, // packs.json
 
 	async loadInto(folder, pack, step) {
@@ -46,11 +46,13 @@ Module['oc4Mods'] = async args => {
 		ENV.OC4_MODS = packs.mods.map(m => `${m.name}\t${m.label}`).join('\n');
 	if (args.includes('--mod'))
 		ENV.OC4_MOD = args[args.indexOf('--mod') + 1].replace(/^\/mods\//, '');
+	ENV.OC4_RELEASE = parent.oc4Page.version; // (the menu's corner)
 	if (packs.art)
 		ENV.OC4_ART = '1';
 	if (localStorage.getItem('oc4Language'))
 		ENV.OC4_LANGUAGE = localStorage.getItem('oc4Language'); // (oc4options.py)
 	// The game lists the folders with Assets in them; only the one played gets its files.
+	FS.mkdirTree('/mods'); // (looked up below, also on a page without mods)
 	for (const { name } of packs.mods)
 		FS.mkdirTree(`/mods/${name}/Assets`);
 	// Files name each other in any case, as on Windows: one not there as written is found without its case.

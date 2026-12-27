@@ -378,7 +378,11 @@ def _mainPage(screen, W, H):
 	lines.append(('MenuLanguage', _t('TXT_KEY_OPTIONS_SCREEN_LANGUAGE', u'Language')))
 	_state['host'] = 0
 	below = _lines(screen, W, H, lines, 'MenuExit', _t('TXT_KEY_MAIN_MENU_EXIT_GAME', u'Exit Game'))
-	_updateNotice(screen, W, below)
+	try:
+		_updateNotice(screen, W, H, below)
+	except Exception: # (the menu is there without it)
+		import traceback
+		traceback.print_exc()
 
 
 def _titleFoot(W, H):
@@ -458,7 +462,12 @@ def _updated(answer):
 	_state['updating'] = answer != u'no' and answer.split(u' ', 1)[-1] or u''
 
 
-def _updateNotice(screen, W, below):
+def _inBrowser():
+	import oc4host
+	return hasattr(oc4host, 'load_page_again')
+
+
+def _updateNotice(screen, W, H, below):
 	"""Under the main page's panel, once the host has found a newer release: a line saying so and
 	a button that installs it and starts the game again (OpenCiv4's own: the original has none)."""
 	version = _updateAvailable()
@@ -467,6 +476,11 @@ def _updateNotice(screen, W, below):
 		return
 	# (all players of a shared game need the same version: none is installed while one is played, and in the middle
 	# of one that will go on later only if the player insists)
+	if _inBrowser(): # (the page loaded again, and then this menu: a line in the bar, for the lines above leave no room)
+		text = _own(u'OpenCiv4 %s is out: load it', u'OpenCiv4 %s est sorti : le charger') % version
+		screen.setText('MenuUpdate', 'Background', u'<font=3><color=255,229,121>' + text + u'</color></font>', 1 << 2, W / 2, H - 34, 0,
+			_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+		return
 	shared = _sharedGame()
 	if shared:
 		lines = shared == 'playing' and (_own(u'OpenCiv4 %s is available.', u'OpenCiv4 %s est disponible.') % version,
@@ -2021,6 +2035,9 @@ def handleInput(args):
 	elif function == 'MenuExit':
 		_state['choice'] = ('exit',)
 		return 1
+	elif function == 'MenuUpdate' and _inBrowser():
+		import oc4host
+		oc4host.load_page_again()
 	elif function == 'MenuUpdate':
 		_state['updating'] = u'Asking, then downloading...'
 		_ask(_updated, u'updatenow')

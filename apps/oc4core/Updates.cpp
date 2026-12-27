@@ -10,6 +10,13 @@
 #include <string_view>
 #include <thread>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten/em_js.h>
+EM_JS_DEPS(oc4_newer_words, "free,$stringToNewUTF8");
+// The version on the site, when the page is an older one (tools/wasm/start.js).
+EM_JS(char*, oc4_newer, (), { return parent.oc4Page?.newer ? stringToNewUTF8(parent.oc4Page.newer) : 0; });
+#endif
+
 #ifdef OC4_HAVE_VELOPACK
 #include "Velopack.hpp"
 #include <memory>
@@ -135,6 +142,14 @@ namespace oc4::host
 
 	std::string updateAvailable()
 	{
+#ifdef __EMSCRIPTEN__
+		if (char* newer = oc4_newer())
+		{
+			const std::string version = newer;
+			std::free(newer);
+			return version;
+		}
+#endif
 		std::lock_guard lock(g_updateMutex);
 		return g_updateVersion;
 	}
@@ -142,7 +157,12 @@ namespace oc4::host
 	const std::string& installedVersion()
 	{
 		static const std::string version = []() -> std::string {
-			if (Starter::get())
+#ifdef __EMSCRIPTEN__
+			const bool told = true; // (by the page, tools/wasm/mods.js)
+#else
+			const bool told = Starter::get() != nullptr;
+#endif
+			if (told)
 			{
 				const char* given = std::getenv("OC4_RELEASE");
 				return given ? given : "";

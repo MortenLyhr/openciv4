@@ -6,6 +6,7 @@ _WORDS = {
 	u'Small additions to %s, by its players. Tick as many as you like.': (u'Kleine Zus\xe4tze f\xfcr %s, von seinen Spielern. W\xe4hle so viele, wie du willst.', u'Piccole aggiunte a %s, dei suoi giocatori. Scegline quante ne vuoi.', u'Peque\xf1os a\xf1adidos a %s, de sus jugadores. Marca los que quieras.'),
 	u'For games you play alone. They stay ticked until you change it.': (u'F\xfcr Spiele allein. Die Auswahl bleibt, bis du sie \xe4nderst.', u'Per le partite da soli. Restano scelte finch\xe9 non cambi.', u'Para partidas en solitario. Siguen marcados hasta que lo cambies.'),
 	u'Return to the game': (u'Zur\xfcck ins Spiel', u'Torna alla partita', u'Volver a la partida'),
+	u'OpenCiv4 %s is out: load it': (u'OpenCiv4 %s ist da: laden', u'\xc8 uscito OpenCiv4 %s: caricalo', u'Ha salido OpenCiv4 %s: cargarlo'),
 	u'no limit': (u'kein Limit', u'nessun limite', u'sin l\xedmite'),
 	u'Human players': (u'Menschliche Spieler', u'Giocatori umani', u'Jugadores humanos'),
 	u'Join': (u'Beitreten', u'Entra', u'Unirse'),
