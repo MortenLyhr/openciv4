@@ -16,6 +16,7 @@ func TestSecretGame(t *testing.T) {
 	host.signsIn("steam", "/")
 	o.steam = "76561190000000002"
 	anna.signsIn("steam", "/")
+	host.says("/api/v1/me", `"secret":true`) // (the lobby offers it only then)
 	made := strings.Replace(aGame, `"Name":"a"`, `"Name":"a","Secret":true`, 1)
 	made = strings.Replace(made, `"Lists":{`, `"Lists":{"civs":[{"type":"CIV","name":"Rome","leaders":[{"type":"LEAD","name":"Caesar"}]}],`, 1)
 	var id string

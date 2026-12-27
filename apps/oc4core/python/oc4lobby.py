@@ -600,6 +600,8 @@ def _makePage(screen, W, H):
 	ticks = (('hidden', _own(u'Not in the list, only by its link', u'Hors de la liste, seulement par son lien')), ('through', _own(u'Play only through the server', u'Passer seulement par le serveur')),
 		('referee', _own(u'Only a referee may host', u'Seul un arbitre peut h\xe9berger')),
 		('secret', _own(u'Hidden game: nobody can look at the whole map', u'Partie cach\xe9e : personne ne peut voir toute la carte')))
+	if not _L['now']['me'].get('secret'): # (a server from before hidden games would make an ordinary one of it, and say nothing)
+		ticks = ticks[:-1]
 	for i, (key, label) in enumerate(ticks):
 		cx, cy = x + 13 + (i % 3) * (w - 26) / 3, top + 86 + i / 3 * 26
 		screen.addCheckBoxGFC('LBtick' + key, '', '', cx, cy, 17, 17, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, _cpe.ButtonStyles.BUTTON_STYLE_LABEL)
@@ -647,7 +649,7 @@ def _keep():
 		for key in ('seats', 'civs', 'timer', 'wait'):
 			make[key] = picked('LB' + key)
 		for key in ('hidden', 'through', 'referee', 'secret'):
-			make[key] = bool(screen.getCheckBoxState('LBtick' + key))
+			make[key] = screen._s.get('LBtick' + key) is not None and bool(screen.getCheckBoxState('LBtick' + key))
 		make['referee'] = make['referee'] or make['secret'] # (only a referee can keep it hidden)
 		oc4menu._keepCustom()
 

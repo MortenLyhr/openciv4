@@ -194,7 +194,7 @@ func (s *server) handler() http.Handler {
 			out["page"] = s.pages[0]
 		}
 		if u := s.accounts.of(r); u != nil {
-			me := map[string]any{"name": u.Name, "admin": u.Admin, "steam": u.Steam != "", "discord": u.Discord != "", "creates": s.accounts.creates(u), "runs": u.Runs}
+			me := map[string]any{"name": u.Name, "admin": u.Admin, "steam": u.Steam != "", "discord": u.Discord != "", "creates": s.accounts.creates(u), "runs": u.Runs, "secret": true} // (secret: hidden games can be made here)
 			if u.Admin {
 				me["asking"] = s.accounts.asking()
 			}
