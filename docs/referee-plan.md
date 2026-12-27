@@ -9,8 +9,8 @@ Plan and spike, 2026-12-27. The spike was the branch `spike/referee`. The user s
 | 1 Rules for a hidden game | Built. The lobby's "Host Game" has a fourth tick; `--secret` for `--serve` and `--referee`. Players can't host, take over or save |
 | 2 Better dice | Built. The referee makes the seed, and mixes fresh randomness into the dice all the time |
 | 3 What the player must be told | Built: messages, popups, talks, fights, walks, sounds of own orders, next unit, attitudes, trade, Foreign Advisor, Info and Victory screens. Gaps below |
-| 4 The filter | An unmet leader's personality is out. Spies, shared maps, allies in a team and other game cores are not tested |
-| 5 Speed on huge maps | Not begun |
+| 4 The filter | Tested with an ally in the team, a vassal, a third of the map shared, and a city spied out: nothing secret got out, and the spied-out city opens. An unmet leader's personality is out. Other game cores are not tested |
+| 5 Speed on huge maps | Begun: who gave an order gets their update at once, the others one at a time. Before, every order made one for everybody. Not begun: building only what changed |
 | 6 Browser and lobby | Built: the server passes a player's questions on, and keeps the save locked. Results below |
 | 7 Referees people can run | `tools/server/referee.Dockerfile` is written, not built or tried. No pool |
 | 8 Tests | `tools/spike`: see "Trying it again" |
