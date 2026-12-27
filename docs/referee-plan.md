@@ -42,6 +42,7 @@ Plan and spike, 2026-12-27. The spike was the branch `spike/referee`. The user s
 * The Victory screen doesn't know a rival's spaceship parts, or the culture of cities the player never saw. "Rivals left" counts only those met.
 * The page of demographics gets every player's numbers, each column sorted by itself and without names. A changed program could read more than best, worst and average from it.
 * The referee doesn't run on Windows as a native program: the game core's library there exports too little. Players there are fine. In Docker or Node it runs anywhere.
+* While the server itself is away (an update), the referee doesn't hold the players' five minutes. For the seconds an update takes that is harmless. The branch `feat/server-releases` has what is needed (`Door::lobby()`, `LostPlayers::fresh()`), but only for a host who plays.
 * A changed program can still send talk orders the referee doesn't check (`DiploEvent`).
 
 ## What works today, without the spike
