@@ -24,6 +24,7 @@ type standIn struct {
 	valid                bool             // Steam knows the answer as its own
 	cancel               bool
 	challenge            string
+	asked                []string // (who the server says it is, each time it asks Discord)
 }
 
 func newStandIn() *standIn {
@@ -51,6 +52,7 @@ func newStandIn() *standIn {
 		http.Redirect(w, r, r.FormValue("redirect_uri")+"?"+q.Encode(), http.StatusFound)
 	})
 	mux.HandleFunc("POST /api/oauth2/token", func(w http.ResponseWriter, r *http.Request) {
+		o.asked = append(o.asked, r.UserAgent())
 		sum := sha256.Sum256([]byte(r.FormValue("code_verifier")))
 		if r.FormValue("code") != "c0de" || base64.RawURLEncoding.EncodeToString(sum[:]) != o.challenge {
 			w.WriteHeader(http.StatusBadRequest)
@@ -60,6 +62,7 @@ func newStandIn() *standIn {
 		io.WriteString(w, `{"access_token":"t0ken","token_type":"Bearer"}`)
 	})
 	mux.HandleFunc("GET /api/users/@me", func(w http.ResponseWriter, r *http.Request) {
+		o.asked = append(o.asked, r.UserAgent())
 		if r.Header.Get("Authorization") != "Bearer t0ken" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
@@ -362,6 +365,104 @@ func TestGames(t *testing.T) {
 	}
 	if left, _ := filepath.Glob(filepath.Join(s.games.data, "*.part")); len(left) != 0 {
 		t.Fatal(left)
+	}
+}
+
+// What Discord is asked for, and Discord alone, from another site's page: somebody new, a no there, Steam added, an account that is another's.
+func TestDiscord(t *testing.T) {
+	s, o, open := setUp(t)
+	const page = "https://games.example"
+	s.accounts.options.Creates = "approved"
+	host := open()
+	host.setsUp(s)
+	host.signsIn("steam", "/")
+	verifier := strings.Repeat("v", 43)
+	sum := sha256.Sum256([]byte(verifier + " " + s.address))
+	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
+	var asked url.Values
+	b := open()
+	b.CheckRedirect = func(r *http.Request, _ []*http.Request) error {
+		if r.URL.Path == "/oauth2/authorize" {
+			asked = r.URL.Query()
+		}
+		if strings.HasPrefix(r.URL.String(), page) {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}
+	comes := func(service, add string) url.Values { // what the page gets
+		t.Helper()
+		a, err := b.Get(b.at + "/api/v1/signin/" + service + "?" + url.Values{"page": {page}, "challenge": {challenge}}.Encode() + add)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.Body.Close()
+		to, _ := url.Parse(a.Header.Get("Location"))
+		q, _ := url.ParseQuery(to.Fragment)
+		return q
+	}
+	asks := func(method, path, key, body string) (int, string) {
+		t.Helper()
+		r, _ := http.NewRequest(method, b.at+path, strings.NewReader(body))
+		r.Header.Set("Origin", page)
+		if key != "" {
+			r.Header.Set("Authorization", "Bearer "+key)
+		}
+		a, err := b.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer a.Body.Close()
+		text, _ := io.ReadAll(a.Body)
+		return a.StatusCode, string(text)
+	}
+	key := func(q url.Values, before string) (key string, code int) {
+		t.Helper()
+		code, text := asks("POST", "/api/v1/key", before, `{"Code":"`+q.Get("code")+`","Verifier":"`+verifier+`"}`)
+		json.Unmarshal([]byte(text), &key)
+		return key, code
+	}
+	me := func(key string, want ...string) {
+		t.Helper()
+		_, text := asks("GET", "/api/v1/me", key, "")
+		for _, w := range want {
+			if !strings.Contains(text, w) {
+				t.Fatal(text, "without", w)
+			}
+		}
+	}
+	me("", `"discord":false`)
+	host.post("/api/v1/discord", `{"ID":" 123456789012345678 "}`)
+	me("", `"discord":true`)
+	o.cancel = true
+	if q := comes("discord", ""); q.Get("problem") != "cancelled" || q.Has("code") || len(s.accounts.all) != 1 {
+		t.Fatal(q)
+	}
+	o.cancel = false
+	mine, _ := key(comes("discord", ""), "")
+	for name, want := range map[string]string{"response_type": "code", "client_id": "123456789012345678", "scope": "identify", "redirect_uri": s.address + "/signin/discord/back", "code_challenge_method": "S256"} {
+		if asked.Get(name) != want {
+			t.Errorf("%s: %q, not %q", name, asked.Get(name), want)
+		}
+	}
+	if len(o.asked) != 2 || o.asked[0] != o.asked[1] || !strings.HasPrefix(o.asked[0], "DiscordBot (https://") {
+		t.Error("the server says it is", o.asked)
+	}
+	me(mine, `"discord":true`, `"steam":false`, `"name":"Dora"`, `"creates":"ask"`)
+	asks("POST", "/api/v1/ask", mine, "{}")
+	me(mine, `"creates":"asked"`)
+	host.post("/api/v1/admin/accounts/"+s.accounts.all[1].ID, `{"Creates":"yes"}`)
+	me(mine, `"creates":"yes"`)
+	o.steam = "76561190000000002"
+	mine, _ = key(comes("steam", "&add=1"), mine)
+	me(mine, `"discord":true`, `"steam":true`, `"creates":"yes"`)
+	if again, _ := key(comes("steam", ""), ""); len(s.accounts.all) != 2 {
+		t.Fatal("another account", again)
+	}
+	o.steam = "76561190000000003"
+	third, _ := key(comes("steam", ""), "")
+	if _, code := key(comes("discord", "&add=1"), third); code == 200 || s.accounts.all[2].Discord != "" {
+		t.Fatal("another's Discord is taken", code)
 	}
 }
 

@@ -254,7 +254,7 @@ func fetch(ctx context.Context, method, at string, form url.Values, token string
 	if err != nil {
 		return nil, err
 	}
-	r.Header.Set("User-Agent", "oc4server")
+	r.Header.Set("User-Agent", "DiscordBot (https://github.com/bssth/openciv4, 1) oc4server") // (the form docs.discord.com/developers/reference asks for; others may be blocked)
 	r.Header.Set("Accept", "application/json, text/plain")
 	if form != nil {
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
