@@ -354,7 +354,7 @@ def _roomPage(screen, W, H):
 		_row(screen, 'LBSeats', 'LBSeats', i, inside, seat['mine'])
 		at = i < len(live) and live[i] or None
 		here = g['running'] and at is not None and at['state'] == 'here'
-		plays = at and u'%s, %s' % (at['leader'], at['civ']) or seat['plays'] or (not g['started'] and seat['taken'] and _t('TXT_KEY_MAIN_MENU_RANDOM', u'Random')) or u''
+		plays = at and at['leader'] and u'%s, %s' % (at['leader'], at['civ']) or seat['plays'] or (not g['started'] and seat['taken'] and _t('TXT_KEY_MAIN_MENU_RANDOM', u'Random')) or u''
 		if not seat['taken']:
 			state = g['started'] and _t('TXT_KEY_PITBOSS_COMPUTER', u'Computer') or u''
 		elif not g['started']:
@@ -384,7 +384,9 @@ def _roomPage(screen, W, H):
 			rows.append((_t('TXT_KEY_PITBOSS_' + tag, fallback).rstrip(u': '), _typeName(kind, s[key])))
 	rows.append((_t('TXT_KEY_MP_OPTION_TURN_TIMER', u'Turn Timer'), dict(oc4menu._timers()).get(s['Timer'], u'')))
 	rows.append((_own(u'Who drops out', u'Joueur absent'), s['Wait'] and _own(u'awaited %d min', u'attendu %d min') % s['Wait'] or _own(u'awaited', u'attendu')))
-	if s.get('Referee'):
+	if s.get('Secret'):
+		rows.append((_own(u'Hidden game', u'Partie cach\xe9e'), _own(u'a referee keeps it', u'un arbitre la garde')))
+	elif s.get('Referee'):
 		rows.append((_t('TXT_KEY_MAIN_MENU_HOST', u'Host'), _own(u'a referee only', u'un arbitre seulement')))
 	for name, on in sorted((s.get('Options') or {}).items()):
 		if on:
@@ -570,7 +572,7 @@ def _accountPage(screen, W, H):
 # ---------------------------------------------------------------- hosting a game: the custom game page, with the seats for people instead of the players' list
 
 _WAITS = (2, 5, 15, 60, 0)
-_MAKE = {'name': u'', 'password': u'', 'seats': 2, 'civs': 0, 'timer': -1, 'wait': 5, 'hidden': False, 'through': False, 'referee': False}
+_MAKE = {'name': u'', 'password': u'', 'seats': 2, 'civs': 0, 'timer': -1, 'wait': 5, 'hidden': False, 'through': False, 'referee': False, 'secret': False}
 
 
 def _makePage(screen, W, H):
@@ -579,7 +581,7 @@ def _makePage(screen, W, H):
 	items = oc4menu._state['customItems'] = {}
 	x, w, top, bottom = _frame(screen, W, H, _t('TXT_KEY_HOST_GAME', u'Host Game'), u' - '.join([s for s in (now['host'], oc4menu._loadedModName()) if s]))
 	gap = 12
-	_setupPanel(screen, 'LBMakeFrame', '__setupPanel', x, top, w, 116)
+	_setupPanel(screen, 'LBMakeFrame', '__setupPanel', x, top, w, 142)
 	cell = (w - 26 - 3 * gap) / 4
 	people = [(u'%d' % n, n) for n in range(1, 19)]
 	handicaps = [(gc.getHandicapInfo(i).getDescription(), gc.getHandicapInfo(i).getType()) for i in range(gc.getNumHandicapInfos())]
@@ -596,16 +598,17 @@ def _makePage(screen, W, H):
 		else:
 			_choice(screen, name, cx + lw, cy, cell - lw, choices, name == 'CGhandicap' and c['handicap'] or make[name[2:]])
 	ticks = (('hidden', _own(u'Not in the list, only by its link', u'Hors de la liste, seulement par son lien')), ('through', _own(u'Play only through the server', u'Passer seulement par le serveur')),
-		('referee', _own(u'Only a referee may host', u'Seul un arbitre peut h\xe9berger')))
+		('referee', _own(u'Only a referee may host', u'Seul un arbitre peut h\xe9berger')),
+		('secret', _own(u'Hidden game: nobody can look at the whole map', u'Partie cach\xe9e : personne ne peut voir toute la carte')))
 	for i, (key, label) in enumerate(ticks):
-		cx, cy = x + 13 + i * (w - 26) / 3, top + 86
+		cx, cy = x + 13 + (i % 3) * (w - 26) / 3, top + 86 + i / 3 * 26
 		screen.addCheckBoxGFC('LBtick' + key, '', '', cx, cy, 17, 17, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, _cpe.ButtonStyles.BUTTON_STYLE_LABEL)
 		screen.setStyle('LBtick' + key, '__setupCheck')
 		screen.setState('LBtick' + key, make[key])
 		_label(screen, 'LBtickLabel%d' % i, label, cx + 25, cy + 1)
 
 	random = _t('TXT_KEY_MAIN_MENU_RANDOM', u'Random')
-	btop = top + 116 + gap
+	btop = top + 142 + gap
 	bh, bw = bottom - btop, w - 2 * gap
 	settingsW, optionsW = bw * 32 / 100, bw * 45 / 100
 	victoriesW = bw - settingsW - optionsW
@@ -643,8 +646,9 @@ def _keep():
 		make['name'], make['password'] = typed('LBname'), typed('LBpassword')
 		for key in ('seats', 'civs', 'timer', 'wait'):
 			make[key] = picked('LB' + key)
-		for key in ('hidden', 'through', 'referee'):
+		for key in ('hidden', 'through', 'referee', 'secret'):
 			make[key] = bool(screen.getCheckBoxState('LBtick' + key))
+		make['referee'] = make['referee'] or make['secret'] # (only a referee can keep it hidden)
 		oc4menu._keepCustom()
 
 
@@ -688,7 +692,7 @@ def _make():
 		_say(problem)
 		return
 	game = {'Mod': oc4menu._loadedMod().rstrip(u'\\').split(u'\\')[-1], 'Name': make['name'].strip(), 'Password': make['password'], 'Seats': make['seats'], 'Civs': make['civs'], 'Timer': make['timer'], 'Wait': make['wait'],
-		'Hidden': make['hidden'], 'Through': make['through'], 'Referee': make['referee'], 'Lists': _lists()}
+		'Hidden': make['hidden'], 'Through': make['through'], 'Referee': make['referee'], 'Secret': make['secret'], 'Lists': _lists()}
 	s = oc4menu._customSettings(c)
 	game.update({'Map': c['map'], 'Size': s['size'], 'Speed': s['speed'], 'Difficulty': s['handicap'], 'Climate': s.get('climate', ''), 'Sea': s.get('sea', ''), 'Era': s.get('era', ''), 'Options': s['options'], 'Victories': s['victories'] or ['NONE'],
 		'MapOptions': dict([('%d' % k, v) for k, v in s['mapOptions'].items()]), 'StartPoints': s.get('advancedStartPoints', 0)})

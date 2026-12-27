@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,6 +29,7 @@ type settings struct {
 	Hidden                                            bool   // (not in the list: only for who has the link)
 	Through                                           bool   // (all goes through the server: the players do not learn each other's address)
 	Referee                                           bool   // (nobody but the referee may host)
+	Secret                                            bool   // (a hidden game: the referee, which it always has, shows each player only what they may know)
 	ModSum, ModLabel                                  string // (of the mod's files on the page it was made on: who joins needs the same ones; what it is called there)
 	ModCore                                           bool   // (it has a game core of its own)
 	// The rest of a custom game: what is not said stays as the game has it.
@@ -96,6 +98,21 @@ type status struct {
 		Leader string `json:"leader"`
 		State  string `json:"state"`
 	} `json:"seats"`
+}
+
+// What a player is told of it: in a hidden game no more than that the others are there.
+func (s *status) to(secret bool, mine int) *status {
+	if s == nil || !secret {
+		return s
+	}
+	told := *s
+	told.Seats = slices.Clone(s.Seats)
+	for i := range told.Seats {
+		if o := &told.Seats[i]; o.Seat != mine {
+			o.Score, o.Civ, o.Leader = 0, "", ""
+		}
+	}
+	return &told
 }
 
 type games struct {
@@ -237,9 +254,10 @@ func (a *games) create(in settings, from lists, maker *account) (*game, error) {
 	case in.Timer < -1 || in.Timer >= len(from.Timers) || in.Wait < 0 || in.Wait > 24*60:
 		return nil, errors.New("Choose the times from the lists.")
 	}
-	var seed [2]byte
+	in.Referee = in.Referee || in.Secret
+	var seed [4]byte
 	rand.Read(seed[:])
-	g := &game{ID: random()[:10], Maker: maker.ID, Seats: make([]seat, in.Seats), Seed: 1 + int(seed[0])<<8 | int(seed[1]), Made: time.Now(), Lists: from}
+	g := &game{ID: random()[:10], Maker: maker.ID, Seats: make([]seat, in.Seats), Seed: int(binary.LittleEndian.Uint32(seed[:])>>1) + 1, Made: time.Now(), Lists: from}
 	password := in.Password
 	in.Password = ""
 	g.Settings = in
@@ -478,11 +496,14 @@ func (a *games) list(u *account, asked string) []map[string]any {
 		}
 		seats := []map[string]any{}
 		for i, s := range g.Seats {
+			if g.Settings.Secret && i != mine { // (who plays what is for the game to show)
+				s.Civ, s.Leader = "", ""
+			}
 			seats = append(seats, map[string]any{"name": s.Name, "civ": s.Civ, "leader": s.Leader, "taken": s.Owner != "", "mine": i == mine, "plays": g.Lists.called(s.Leader, s.Civ)})
 		}
 		g.mu.Lock()
 		out = append(out, map[string]any{"id": g.ID, "settings": g.Settings, "started": g.Started, "seats": seats, "runs": g.runs(u),
-			"made": u.ID == g.Maker, "locked": g.Hash != nil && !in, "size": called(g.Lists.Sizes, g.Settings.Size), "speed": called(g.Lists.Speeds, g.Settings.Speed), "difficulty": called(g.Lists.Difficulties, g.Settings.Difficulty), "running": g.room != nil && g.room.count() > 0, "status": g.status})
+			"made": u.ID == g.Maker, "locked": g.Hash != nil && !in, "size": called(g.Lists.Sizes, g.Settings.Size), "speed": called(g.Lists.Speeds, g.Settings.Speed), "difficulty": called(g.Lists.Difficulties, g.Settings.Difficulty), "running": g.room != nil && g.room.count() > 0, "status": g.status.to(g.Settings.Secret, mine)})
 		g.mu.Unlock()
 	}
 	return out

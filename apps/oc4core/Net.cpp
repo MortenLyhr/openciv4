@@ -457,6 +457,7 @@ namespace oc4::host
 	namespace
 	{
 		// (what a hello of this protocol has after the seat; changed when the messages change)
+		std::atomic<bool> g_hides = false; // (Net::hides)
 		constexpr uint32_t kProtocol = 0x4F433409;
 		constexpr auto kHelloTime = std::chrono::seconds(5);
 		constexpr uint32_t kHelloMax = 2048;
@@ -772,6 +773,7 @@ namespace oc4::host
 			put32(b, uint32_t(patience.timer));
 			put32(b, serial);
 			put32(b, epoch);
+			put32(b, Net::hides());
 			return b;
 		}
 	}
@@ -2052,6 +2054,8 @@ namespace oc4::host
 				w.epoch = c.u32();
 				if (!c.ok)
 					break;
+				if (!m_active)
+					setHides(c.at < payload.size() && c.u32() != 0);
 				std::lock_guard lock(m_mutex);
 				// (the link made again, but the host is in another game by now, started again from a
 				// save, say: this one is over, that one is joined anew)
@@ -2568,8 +2572,12 @@ namespace oc4::host
 
 	bool Net::hides()
 	{
-		static const bool on = std::getenv("OC4_REFEREE_HIDES") != nullptr;
-		return on;
+		return g_hides;
+	}
+
+	void Net::setHides(bool on)
+	{
+		g_hides = on;
 	}
 
 	bool Net::sendView(int seat, uint32_t number, const Bytes& change)

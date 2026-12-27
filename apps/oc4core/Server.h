@@ -23,6 +23,7 @@ namespace oc4::host
 	{
 		int port = 0, humans = 2;
 		bool onlyHere = true;           // (nobody from outside this computer: apps/oc4server is the way in)
+		bool secret = false;            // (a hidden game: Net::hides)
 		Net::Patience patience;
 		std::map<std::string, bool> options; // (Net::setOptions)
 		std::vector<int> vacant;        // (seats nobody has: the AI's until somebody takes one)

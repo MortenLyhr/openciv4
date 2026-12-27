@@ -182,9 +182,11 @@ namespace oc4::host
 		Bytes takeState(uint32_t frame);
 		void healed(uint32_t frame);
 		void checkPiece(uint32_t frame, StatePiece piece, bool strict);
-		// Spike (docs/referee-plan.md), OC4_REFEREE_HIDES=1 in every program of the game: only the host plays it. The players get frames
-		// without orders, and what each may know (PlayerView.h) as changes, one after the other.
+		// A hidden game (docs/referee-plan.md): only the referee, its host, plays it. The players get frames without orders, and what
+		// each may know (PlayerView.h) as changes, one after the other. The host's to say (ServerSettings::secret), in its welcome.
 		static bool hides();
+		static void setHides(bool on);
+		bool shown() const { return hides() && !m_host; } // (this one is a player of such a game)
 		bool sendView(int seat, uint32_t number, const Bytes& change); // (false: this player is not in the game now)
 		std::vector<Bytes> takeViews();
 		int sinceOrder(); // milliseconds since the first order given after the last call (-1: none)

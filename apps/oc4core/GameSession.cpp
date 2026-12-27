@@ -39,6 +39,7 @@
 #include <cstdio>
 #include <map>
 #include <memory>
+#include <random>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -805,6 +806,14 @@ namespace oc4::host
 			if (Net::hides() && !net.isHost())
 				return showViews(frame.number);
 			setInterfaceTime(false);
+			// A hidden game's dice: new ones from the system for each frame. The game's own have 32 bits, which could be worked out from
+			// what a player sees of them, or from a save that got out.
+			if (Net::hides())
+			{
+				std::random_device dice;
+				GC.getGame().getSorenRand().reseed(dice());
+				GC.getGame().getMapRand().reseed(dice());
+			}
 			net.setInFrame(true);
 			const bool healing = Net::isHeal(frame);
 			const std::vector<int> back = Net::seatsBack(frame);
@@ -964,6 +973,8 @@ namespace oc4::host
 
 	void GameSession::seedScripts()
 	{
+		if (Net::hides()) // (nobody has to stay in step with the referee)
+			return void(m_python.run(std::format("import random\nrandom.seed({})\n", std::random_device{}())));
 		m_python.run(std::format("import random\nrandom.seed({})\n", GC.getInitCore().getSyncRandSeed() ^ unsigned(GC.getGame().getGameTurn())));
 	}
 
@@ -1254,6 +1265,8 @@ namespace oc4::host
 
 	void GameSession::saveGame(const std::filesystem::path& path)
 	{
+		if (Net::get().active() && Net::get().shown() && !std::getenv("OC4_SAVE_SHOWN")) // (the tests look into what a player has)
+			throw std::runtime_error("the referee keeps this game");
 		gameToSave().write(path);
 	}
 

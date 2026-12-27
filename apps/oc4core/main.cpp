@@ -232,6 +232,7 @@ namespace
 		std::string relay; // a server's lobby (Door::relay): it says whether this player hosts the game, and links the players
 		std::map<int, std::string> names; // ... the players' names, by their seat
 		std::string referee; // a server's lobby and the key there (Server.h)
+		bool secret = false; // a hidden game: the players are shown only what they may know (Net::hides)
 		bool serve = false; // a server's game: hostPort for `humans` players and none here (Server.h)
 		fs::path serveSave;  // ... kept in this file, turn by turn
 		bool freePort = false; // hosting: the next free port when this one is taken (another game hosted here)
@@ -577,6 +578,8 @@ namespace
 				o.serve = true;
 				o.referee = next().string() + ' ' + (key ? key : "");
 			}
+			else if (a == L"--secret") // (with --serve or --referee: the players are shown only what they may know)
+				o.secret = true;
 			else if (a == L"--free-port")
 				o.freePort = true;
 			else if (a == L"--no-heal")
@@ -1483,6 +1486,8 @@ namespace
 		// (multiplayer: every player's own, every turn, in the same frame of all games; only written to the disk beside it)
 		std::future<void> sharedWritten;
 		const auto shared = [&] {
+			if (host::Net::get().shown()) // (the referee keeps that game)
+				return;
 			const auto begin = Clock::now();
 			try
 			{
@@ -1628,7 +1633,7 @@ namespace
 			return seats;
 		};
 		ui.menuExtra = [&]() -> std::wstring {
-			if (hostLost || host::Net::get().away() || host::Net::get().moving() || couldHost().empty())
+			if (hostLost || host::Net::get().shown() || host::Net::get().away() || host::Net::get().moving() || couldHost().empty())
 				return {};
 			return utility.getCurrentLanguage() == 1 ? L"Changer d'h\u00e9bergeur..." : L"Let another player host...";
 		};
@@ -1655,6 +1660,9 @@ namespace
 			catch (const std::exception& e)
 			{
 				std::printf("  saving failed: %s\n", e.what());
+				if (host::Net::get().shown())
+					ui.addMessage(game.getActivePlayer(), true, 10, CvWString(utility.getCurrentLanguage() == 1 ? L"L'arbitre garde cette partie\u00a0: elle ne se sauvegarde pas ici." : L"The referee keeps this game. It cannot be saved here."),
+						nullptr, MESSAGE_TYPE_DISPLAY_ONLY, nullptr, NO_COLOR, -1, -1, false, false);
 			}
 		};
 		utility.session.save = [&](SaveGameTypes) {
@@ -2228,7 +2236,7 @@ namespace
 						{
 							hostLost = true;
 							net.stop();
-							screens.showNetDialog("hostlost");
+							screens.showNetDialog(net.shown() ? "waitref" : "hostlost");
 						}
 						else if (!awayShown && Clock::now() - *awaySince > std::chrono::seconds(3))
 						{
@@ -2321,7 +2329,7 @@ namespace
 							screens.closeNetDialog();
 						else if (choice == "pause" && net.active())
 							net.requestPause(pausedBy < 0);
-						else if (choice == "alone")
+						else if (choice == "alone" && !net.shown()) // (what a player is shown is no whole game)
 						{
 							if (lobby)
 								lobby->quit();
@@ -2342,9 +2350,9 @@ namespace
 							screens.closeNetDialog();
 							hostLost = false;
 						}
-						else if (choice == "quit" || choice == "menu")
+						else if (choice == "quit" || choice == "menu" || choice == "alone")
 						{
-							if (choice == "quit")
+							if (choice == "quit" && !net.shown())
 								multiSave(L"Multiplayer.CivBeyondSwordSave");
 							g_relaunch = std::vector<std::wstring>{ L"--menu", L"--menu-page", L"multi" };
 							leave = true;
@@ -4105,7 +4113,7 @@ namespace
 	// What a server's lobby gives a game to begin from: options as the command line's, only those of the game itself.
 	void setGame(Options& played, const std::vector<std::string>& made)
 	{
-		static const std::set<std::string> known{ "--map", "--size", "--speed", "--difficulty", "--players", "--seed", "--slot", "--humans", "--away", "--turn-timer", "--vacant", "--seat-name",
+		static const std::set<std::string> known{ "--map", "--size", "--speed", "--difficulty", "--players", "--seed", "--slot", "--humans", "--away", "--turn-timer", "--vacant", "--seat-name", "--secret",
 			"--climate", "--sea", "--era", "--option", "--victories", "--map-option", "--advanced-start-points" };
 		std::vector<std::wstring> args{ L"oc4core", L"--civ4", played.civ4Root.wstring() };
 		for (const std::string& word : made)
@@ -4124,6 +4132,9 @@ namespace
 		played.patience = o.patience;
 		played.vacant = o.vacant;
 		played.names = o.names;
+		played.secret = o.secret;
+		if (o.secret) // (the referee's own: whoever knows the seed and the settings can make the same map)
+			played.game.seed = std::random_device{}() | 1;
 	}
 
 	void beginFrom(Options& played, const host::Door::Begin& begin)
@@ -4162,6 +4173,8 @@ namespace
 			if (door.role().mine())
 			{
 				beginFrom(played, door.takeBegin().value_or(host::Door::Begin{}));
+				if (played.secret)
+					throw std::runtime_error("multiplayer: only a referee hosts this game");
 				hosts = true;
 				return true;
 			}
@@ -4894,7 +4907,7 @@ int wmain(int argc, wchar_t** argv)
 				// them their seats and the file, and the frames begin.
 				if (played.serve)
 				{
-					host::ServerSettings server{ .port = played.hostPort, .humans = played.humans, .patience = played.patience, .vacant = played.vacant, .save = played.serveSave };
+					host::ServerSettings server{ .port = played.hostPort, .humans = played.humans, .secret = played.secret, .patience = played.patience, .vacant = played.vacant, .save = played.serveSave };
 					if (gameCore.parent_path() == modDir.value_or("") / "Assets")
 						server.options = sharedOptions(python);
 					for (const auto& [seat, name] : played.names)

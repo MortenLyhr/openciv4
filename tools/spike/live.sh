@@ -1,8 +1,8 @@
 #!/bin/bash
 # (VACANT=0: seat 0 is the AI's) live.sh <run> <seconds> [players] [serve options]: a referee's host that alone plays the game, and offscreen players who are shown their part
-. tools/spike/env.sh; O=$R/$1; SEC=$2; N=${3:-2}; shift 3; rm -rf $O; mkdir -p $O; [ "$HIDE" = 0 ] || export OC4_REFEREE_HIDES=1; PORT=${PORT:-2497}
+. tools/spike/env.sh; O=$R/$1; SEC=$2; N=${3:-2}; shift 3; rm -rf $O; mkdir -p $O; [ "$HIDE" = 0 ] || SECRET=--secret; export OC4_SAVE_SHOWN=1; PORT=${PORT:-2497}
 START="$*"; [ -z "$START" ] && START="--map Continents --size SMALL --seed 7"
-mkfifo $O/in; OC4_DOCUMENTS=$O/server OC --serve $PORT $O/game.CivBeyondSwordSave --humans $((N + ${VACANT:+1}+0)) --away 5 50 $START < $O/in > $O/server.log 2>&1 & S=$!
+mkfifo $O/in; OC4_DOCUMENTS=$O/server OC $SECRET --serve $PORT $O/game.CivBeyondSwordSave --humans $((N + ${VACANT:+1}+0)) --away 5 50 $START < $O/in > $O/server.log 2>&1 & S=$!
 exec 9> $O/in
 until grep -aq 'server: ready' $O/server.log || ! kill -0 $S 2>/dev/null; do sleep .3; done
 [ -n "$VACANT" ] && echo "vacant $VACANT" >&9 # (that seat is the AI's; the players sit after it)

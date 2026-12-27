@@ -160,10 +160,11 @@ except Exception, e:
 					seats.push_back(p);
 		std::ranges::sort(seats);
 
-		net.setGame(GC.getInitCore().getMapRandSeed());
+		net.setGame(settings.secret ? 0 : GC.getInitCore().getMapRandSeed()); // (it is told to the players, and the map can be made again from it)
 		net.setPatience(settings.patience);
 		net.setOptions(settings.options);
 		net.setServer();
+		Net::setHides(settings.secret);
 		Door* const lobby = Net::relayed() ? Door::get() : nullptr;
 		if (lobby)
 			net.open(1, false);

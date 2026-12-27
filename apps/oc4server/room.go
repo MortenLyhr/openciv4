@@ -830,6 +830,9 @@ func (a *games) beginning(g *game) (string, []byte) {
 	defer a.mu.Unlock()
 	of := g.Settings
 	lines := []string{"--humans", strconv.Itoa(len(g.Seats)), "--away", strconv.Itoa(of.Wait), "50", "--turn-timer", strconv.Itoa(of.Timer)}
+	if of.Secret { // (a referee older than hidden games does not know the word and ends, and so does a page that would host)
+		lines = append(lines, "--secret")
+	}
 	vacant := []string{}
 	for i, s := range g.Seats {
 		if s.Owner == "" {
