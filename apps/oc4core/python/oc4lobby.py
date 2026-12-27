@@ -604,12 +604,11 @@ def _accountPage(screen, W, H):
 		u"sauvegardes, et des copies des parties que tu sauvegardes en jouant seul. Jamais ton mot de passe ni ton e-mail. Il voit ton adresse internet pendant que tu l'utilises et "
 		u"n'en garde pas de liste. Dans une partie \xe0 plusieurs, les navigateurs des autres joueurs peuvent la voir aussi, sauf si la partie passe seulement par le serveur. Ses copies "
 		u"quotidiennes disparaissent apr\xe8s une semaine."), x + 20, y + 100, w - 40, 170)
-	bx = x + 20
-	for name, text, shown in (('LBAddSteam', _own(u'Add Steam', u'Ajouter Steam'), not me['steam']), ('LBAddDiscord', _own(u'Add Discord', u'Ajouter Discord'), now['discord'] and not me['discord']),
-			('LBWeb', _own(u'Administration', u'Administration'), me['runs']), ('LBRemoveAccount', _own(u'Delete My Account', u'Supprimer mon compte'), not me['runs'])):
+	# (each has its place: when Discord is added, Delete My Account is not suddenly where the pointer is)
+	for place, name, text, shown in ((0, 'LBAddSteam', _own(u'Add Steam', u'Ajouter Steam'), not me['steam']), (0, 'LBAddDiscord', _own(u'Add Discord', u'Ajouter Discord'), now['discord'] and not me['discord']),
+			(1, 'LBWeb', _own(u'Administration', u'Administration'), me['runs']), (1, 'LBRemoveAccount', _own(u'Delete My Account', u'Supprimer mon compte'), not me['runs'])):
 		if shown:
-			_flat(screen, name, text, bx, y + 290, 200)
-			bx += 210
+			_flat(screen, name, text, x + 20 + 210 * place, y + 290, 200)
 	_flat(screen, 'LBCancel', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), x + 20, y + 386, 130)
 	if now['privacy']:
 		_flat(screen, 'LBPrivacy', _own(u'Privacy', u'Confidentialit\xe9'), x + 165, y + 386, 200)
