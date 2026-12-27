@@ -52,7 +52,7 @@ const oc4Words = {
 		['Play', 'Jouer', 'Spielen', 'Gioca', 'Jugar'],
 		['Join the game', 'Rejoindre la partie', 'Dem Spiel beitreten', 'Entra nella partita', 'Unirse a la partida'],
 		['Main menu', 'Menu principal', 'Hauptmenü', 'Menu principale', 'Menú principal'],
-		['Saved games', 'Parties sauvegardées', 'Spielstände', 'Partite salvate', 'Partidas guardadas'],
+		['Saved games', 'Sauvegardes', 'Spielstände', 'Partite salvate', 'Partidas guardadas'],
 		['Language', 'Langue', 'Sprache', 'Lingua', 'Idioma'],
 		['Credits', 'Crédits', 'Mitwirkende', 'Riconoscimenti', 'Créditos'],
 		['Go back', 'Retour', 'Zurück', 'Indietro', 'Volver'],
