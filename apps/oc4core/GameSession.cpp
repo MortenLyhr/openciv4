@@ -1,4 +1,5 @@
 #include "GameSession.h"
+#include "PlayerView.h"
 
 #include "Net.h"
 #include "core/FileUtil.h"
@@ -801,6 +802,8 @@ namespace oc4::host
 			Net::Frame frame;
 			if (m_broken || !net.takeFrame(frame))
 				return;
+			if (Net::hides() && !net.isHost())
+				return showViews(frame.number);
 			setInterfaceTime(false);
 			net.setInFrame(true);
 			const bool healing = Net::isHeal(frame);
@@ -831,6 +834,8 @@ namespace oc4::host
 			if (m_broken)
 				return;
 			setInterfaceTime(true);
+			if (Net::hides())
+				sendViews(!frame.commands.empty());
 			// (the map, the largest piece, once a turn, and once a minute should a turn last; the others in turn)
 			if (frame.number % Net::kPieceEvery == 0)
 			{
@@ -982,7 +987,11 @@ namespace oc4::host
 				state = makeSave().bytes();
 				std::vector<std::byte> all = m_clock.bytes(); // (no save has the turn's time left)
 				all.insert(all.end(), state.begin(), state.end());
-				net.sendState(frame, all);
+				if (!Net::hides())
+					net.sendState(frame, all);
+				else // (whoever is back gets all it may know: a change of nothing, which fits whatever it has)
+					for (const int seat : back)
+						m_views[seat].clear();
 			}
 			else
 			{
@@ -1016,9 +1025,71 @@ namespace oc4::host
 		std::fflush(stdout);
 	}
 
-	void GameSession::takeGame(const std::vector<std::byte>& state)
+	std::vector<std::byte> GameSession::viewFor(int seat)
 	{
-		const SaveFile save = SaveFile::parse(state);
+		const SaveFile view = playerView(makeSave(), seat);
+		m_views[seat] = flat(view);
+		return view.bytes();
+	}
+
+	void GameSession::sendViews(bool ordered)
+	{
+		using Clock = std::chrono::steady_clock;
+		const auto now = Clock::now();
+		if (!ordered && now < m_viewNext)
+			return;
+		const auto ms = [](Clock::time_point from) { return std::chrono::duration<double, std::milli>(Clock::now() - from).count(); };
+		const SaveFile whole = makeSave();
+		for (const int seat : Net::get().present())
+			if (const auto before = m_views.find(seat); before != m_views.end())
+			{
+				const auto at = Clock::now();
+				std::vector<std::byte> view = flat(playerView(whole, seat));
+				const double viewMs = ms(at);
+				if (view == before->second)
+					continue;
+				const auto change = packed(stateDelta(before->second, view));
+				const double all = ms(at);
+				if (!Net::get().sendView(seat, ++m_viewNumber, change))
+					continue;
+				before->second = std::move(view);
+				std::printf("  view %u to seat %d, turn %d: %zu bytes, change %zu, %.1f ms (%.1f making it)\n", m_viewNumber, seat, GC.getGame().getGameTurn(), before->second.size(), change.size(), all, viewMs);
+			}
+		m_viewCost = ms(now);
+		m_viewNext = Clock::now() + std::chrono::milliseconds(int(100 + 4 * m_viewCost));
+	}
+
+	void GameSession::showViews(uint32_t frame)
+	{
+		using Clock = std::chrono::steady_clock;
+		const auto ms = [](Clock::time_point from) { return std::chrono::duration<double, std::milli>(Clock::now() - from).count(); };
+		Net& net = Net::get();
+		if (const auto changes = net.takeViews(); !changes.empty())
+		{
+			auto at = Clock::now();
+			std::vector<std::byte>& mine = m_views[-1];
+			size_t size = 0;
+			for (const auto& change : changes)
+				mine = applyDelta(mine, unpacked(change)), size += change.size();
+			const double unpack = ms(at);
+			at = Clock::now();
+			takeGame(unflat(mine, m_modFolder));
+			std::printf("  shown %zu views at frame %u, turn %d: %zu bytes came, %.1f ms to unpack, %.1f ms to take, %d ms after the last order\n", changes.size(), frame, GC.getGame().getGameTurn(), size, unpack, ms(at), net.sinceOrder());
+		}
+		setInterfaceTime(true);
+		net.executed(frame, 0);
+		if (static const char* script = std::getenv("OC4_MP_CHECK_SCRIPT"); script && frame % Net::kChecksumEvery == 0)
+		{
+			_putenv_s("OC4_MP_FRAME", std::to_string(frame).c_str());
+			const auto bytes = readWholeFile(script);
+			m_python.run(std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
+		}
+	}
+
+	void GameSession::takeGame(const std::vector<std::byte>& state) { takeGame(SaveFile::parse(state)); }
+
+	void GameSession::takeGame(const SaveFile& save)
+	{
 		const PlayerTypes me = GC.getGame().getActivePlayer();
 		// (each player's windows, messages and talks that wait: this game's own)
 		struct Own
@@ -1152,6 +1223,30 @@ namespace oc4::host
 		return makeSave().bytes();
 	}
 
+	void GameSession::writeView(int player, const std::filesystem::path& path)
+	{
+		using Clock = std::chrono::steady_clock;
+		const auto ms = [](Clock::time_point from) { return std::chrono::duration<double, std::milli>(Clock::now() - from).count(); };
+		auto at = Clock::now();
+		const SaveFile whole = makeSave();
+		const double wholeMs = ms(at);
+		SaveFile view;
+		double best = 1e9;
+		for (int i = 0; i < 5; ++i)
+		{
+			at = Clock::now();
+			view = playerView(whole, player);
+			best = (std::min)(best, ms(at));
+		}
+		at = Clock::now();
+		const auto small = packed(flat(view));
+		const double packMs = ms(at);
+		const std::string mark = md5Hex(flat(view).data(), flat(view).size());
+		std::printf("  view of player %d at turn %d: whole %zu bytes (%zu packed) in %.1f ms; view %zu bytes (%zu packed) in %.1f ms, packing %.1f ms; mark %s\n", player, GC.getGame().getGameTurn(),
+			flat(whole).size(), packed(flat(whole)).size(), wholeMs, flat(view).size(), small.size(), best, packMs, mark.c_str());
+		view.write(path);
+	}
+
 	std::vector<std::byte> GameSession::saveBytes()
 	{
 		return gameToSave().bytes();
@@ -1235,6 +1330,8 @@ namespace oc4::host
 	{
 		const SaveFile save = SaveFile::read(path);
 		checkMod(path, save, m_modFolder);
+		if (fromHost && Net::hides())
+			m_views[-1] = flat(save);
 
 		m_utility.setGameInitializing(true);
 		m_utility.engine().resetFogOfWar(); // (the fog of war's stack of the game before, its debug mode's, gone)
@@ -1306,6 +1403,19 @@ namespace oc4::host
 		for (int p = 0; p < maxPlayers(); ++p)
 			player(p).read(&data);
 		CvEventReporter::getInstance().readStatistics(&data);
+		if (std::getenv("OC4_SPIKE_PLACES") && (data.overrun() || data.GetSizeLeft() != 0))
+		{
+			// (where the reading went astray, against the places the view wrote: tools/spike/places.py)
+			MemoryStream again(save.gameData);
+			const auto at = [&](const std::string& what) { std::printf("  read %s at %zu\n", what.c_str(), save.gameData.size() - size_t(again.GetSizeLeft())); };
+			GC.getGame().read(&again), at("map");
+			GC.getMap().read(&again), at("team 0");
+			for (int t = 0; t < maxTeams(); ++t)
+				team(t).read(&again);
+			for (int p = 0; p < maxPlayers(); ++p)
+				at("player " + std::to_string(p)), player(p).read(&again);
+			at("statistics");
+		}
 		if (data.overrun() || data.GetSizeLeft() != 0)
 			throw std::runtime_error(name + ": game data does not match this game core (wrong mod or DLL?)");
 	}

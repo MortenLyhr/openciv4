@@ -182,6 +182,12 @@ namespace oc4::host
 		Bytes takeState(uint32_t frame);
 		void healed(uint32_t frame);
 		void checkPiece(uint32_t frame, StatePiece piece, bool strict);
+		// Spike (docs/referee-plan.md), OC4_REFEREE_HIDES=1 in every program of the game: only the host plays it. The players get frames
+		// without orders, and what each may know (PlayerView.h) as changes, one after the other.
+		static bool hides();
+		bool sendView(int seat, uint32_t number, const Bytes& change); // (false: this player is not in the game now)
+		std::vector<Bytes> takeViews();
+		int sinceOrder(); // milliseconds since the first order given after the last call (-1: none)
 		void setReportFolder(std::filesystem::path folder) { m_reportFolder = std::move(folder); }
 		// How a piece is called, and where in the game core something was written (set once, before start()).
 		void setPieceWords(std::function<std::string(uint32_t)> name, std::function<std::string(const void*)> place)
@@ -423,6 +429,7 @@ namespace oc4::host
 		int m_movedFrom = -1;
 		uint32_t m_ownFramed = 0;                // the host's: its own last order in a frame
 		uint32_t m_lastFrame = ~0u;              // the last that came or was made
+		std::atomic<uint32_t> m_orderAt = 0;     // (spike: sinceOrder)
 		bool m_stateFirst = false;               // a player's: nothing is run before the host's state has come
 		uint32_t m_serial = 0;                   // a player's: its orders counted, and the last ones kept for a link made again
 		std::deque<std::pair<uint32_t, Bytes>> m_sent;

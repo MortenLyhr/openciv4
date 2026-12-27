@@ -10,6 +10,7 @@
 #include <chrono>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -65,6 +66,7 @@ namespace oc4::host
 		SaveFile gameToSave();
 		// The game as a save has it, for a player who comes into it (nothing is saved here: no OnPreSave).
 		std::vector<std::byte> stateBytes();
+		void writeView(int player, const std::filesystem::path& path); // (spike: PlayerView.h, with what it took)
 		std::vector<std::byte> saveBytes(); // (a whole save, with the scripts' data: what saveGame writes)
 		// A multiplayer game, after every player loaded the same save: the human seats (the rest
 		// AI players), simultaneous turns, this game's own seat.
@@ -84,6 +86,7 @@ namespace oc4::host
 			std::lock_guard lock(m_healedMutex);
 			return m_healed;
 		}
+		std::vector<std::byte> viewFor(int seat); // (Net::hides: the game for a player who comes into it)
 		// Healing failed half way: this game can only be begun again, the host's from this save (a
 		// player's is empty: it joins again).
 		bool broken() const { return m_broken; }
@@ -127,6 +130,9 @@ namespace oc4::host
 		void readGame(const SaveFile& save, const std::string& name);
 		void heal(uint32_t frame, const std::vector<int>& back);
 		void takeGame(const std::vector<std::byte>& state);
+		void takeGame(const SaveFile& save);
+		void showViews(uint32_t frame);  // (a player, Net::hides)
+		void sendViews(bool ordered); // (the host)
 		void seedScripts();
 
 		Utility& m_utility;
@@ -136,6 +142,10 @@ namespace oc4::host
 		// The engine's section of the save this game was loaded from (its signs and Great Wall lines,
 		// see SaveFile.h), written back as it was by saveGame; empty for a new game (33 zeros).
 		std::vector<std::byte> m_engineData;
+		std::map<int, std::vector<std::byte>> m_views; // (Net::hides: what each player was shown last; a player's own)
+		uint32_t m_viewNumber = 0;
+		double m_viewCost = 0;
+		std::chrono::steady_clock::time_point m_viewNext{};
 		bool m_modGameCore = false;
 		int m_mapCheckedTurn = -1;
 		TurnClock m_clock;

@@ -2471,8 +2471,9 @@ namespace oc4::host
 			}
 			Bytes b;
 			put32(b, f.number);
-			put32(b, uint32_t(f.commands.size()));
-			for (size_t i = 0; i < f.commands.size(); ++i)
+			const size_t told = hides() ? 0 : f.commands.size(); // (others' orders would tell what they do)
+			put32(b, uint32_t(told));
+			for (size_t i = 0; i < told; ++i)
 			{
 				put32(b, uint32_t(f.commands[i].size()));
 				b.insert(b.end(), f.commands[i].begin(), f.commands[i].end());
@@ -2504,8 +2505,16 @@ namespace oc4::host
 		m_frames.push_back(std::move(frame));
 	}
 
+	int Net::sinceOrder()
+	{
+		const uint32_t at = m_orderAt.exchange(0);
+		return at ? int(nowMs() - at) : -1;
+	}
+
 	void Net::submit(Bytes command)
 	{
+		if (uint32_t none = 0; !m_host)
+			m_orderAt.compare_exchange_strong(none, nowMs() | 1);
 		if (m_host)
 		{
 			// (numbered and kept as a player's, for this one may be a player's again: follow)
@@ -2555,6 +2564,37 @@ namespace oc4::host
 		put32(b, frame);
 		b.insert(b.end(), state.begin(), state.end());
 		broadcast(kState, b);
+	}
+
+	bool Net::hides()
+	{
+		static const bool on = std::getenv("OC4_REFEREE_HIDES") != nullptr;
+		return on;
+	}
+
+	bool Net::sendView(int seat, uint32_t number, const Bytes& change)
+	{
+		Bytes b;
+		put32(b, number);
+		b.insert(b.end(), change.begin(), change.end());
+		for (Link* link : links())
+			if (link->alive && link->seat == seat && link->at == Link::At::Playing)
+			{
+				if (link->send(kState, b))
+					return true;
+				lose(*link);
+			}
+		return false;
+	}
+
+	std::vector<Net::Bytes> Net::takeViews()
+	{
+		std::lock_guard lock(m_mutex);
+		std::vector<Bytes> out;
+		for (auto& [number, change] : m_states)
+			out.push_back(std::move(change));
+		m_states.clear();
+		return out;
 	}
 
 	Net::Bytes Net::takeState(uint32_t frame)
@@ -2776,7 +2816,7 @@ namespace oc4::host
 
 	void Net::executed(uint32_t frame, int checksum)
 	{
-		const bool has = frame % kChecksumEvery == 0;
+		const bool has = frame % kChecksumEvery == 0 && (m_host || !hides()); // (a player who is shown a part has nothing to compare)
 		{
 			std::lock_guard lock(m_mutex);
 			m_executed = frame + 1;

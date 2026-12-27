@@ -1756,6 +1756,9 @@ namespace
 		while (!leave && window.pump() && (opt.viewSeconds <= 0 || std::chrono::duration<double>(Clock::now() - start).count() < opt.viewSeconds))
 		{
 			++frames;
+			// (spike, docs/referee-plan.md: what the WorldBuilder shows, though a game of many players refuses it)
+			if (static bool open = std::getenv("OC4_SPIKE_WB") != nullptr; open && std::chrono::duration<double>(Clock::now() - start).count() > 5)
+				gDLL->getInterfaceIFace()->setWorldBuilder(true), open = false;
 			if (shotEvery > 0 && std::chrono::duration<double>(Clock::now() - start).count() >= shotEvery * (shots + 1))
 			{
 				fs::path shot = opt.screenshot;
@@ -4875,6 +4878,13 @@ int wmain(int argc, wchar_t** argv)
 					}
 					const auto bytes = readWholeFile(played.execFirst);
 					python.run(std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
+				}
+				if (const char* spike = std::getenv("OC4_SPIKE_VIEW")) // (docs/referee-plan.md: <player>:<file>, the game as this player may know it)
+				{
+					const std::string what = spike;
+					const size_t colon = what.find(':');
+					session.writeView(std::stoi(what.substr(0, colon)), what.substr(colon + 1));
+					return 0;
 				}
 				// Hosting a multiplayer game: a new one is saved and started again from its save (all
 				// the players then begin from the same file); a loaded one waits for the others, gives

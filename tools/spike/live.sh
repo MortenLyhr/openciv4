@@ -1,0 +1,24 @@
+#!/bin/bash
+# (VACANT=0: seat 0 is the AI's) live.sh <run> <seconds> [players] [serve options]: a referee's host that alone plays the game, and offscreen players who are shown their part
+. tools/spike/env.sh; O=$R/$1; SEC=$2; N=${3:-2}; shift 3; rm -rf $O; mkdir -p $O; [ "$HIDE" = 0 ] || export OC4_REFEREE_HIDES=1; PORT=${PORT:-2497}
+START="$*"; [ -z "$START" ] && START="--map Continents --size SMALL --seed 7"
+mkfifo $O/in; OC4_DOCUMENTS=$O/server OC --serve $PORT $O/game.CivBeyondSwordSave --humans $((N + ${VACANT:+1}+0)) --away 5 50 $START < $O/in > $O/server.log 2>&1 & S=$!
+exec 9> $O/in
+until grep -aq 'server: ready' $O/server.log || ! kill -0 $S 2>/dev/null; do sleep .3; done
+[ -n "$VACANT" ] && echo "vacant $VACANT" >&9 # (that seat is the AI's; the players sit after it)
+for i in $(seq $N); do
+	OC4_DOCUMENTS=$O/p$i OC4_MP_CHECK_SCRIPT=$W/tools/mp/play.py OC4_PLAY_LOG2=$O/p$i.orders OC4_PLAY_FACTS=$O/p$i.facts OC4_PLAY_SEED=$i OC4_PLAY_BREAK=-1 \
+	OC --play --view-size 1280x800 --view-seconds $SEC --screenshot $O/p$i.png ${SAVES:+--save $O/p$i.CivBeyondSwordSave} ${VACANT:+--seat $((VACANT + i))} --join 127.0.0.1:$PORT > $O/p$i.log 2>&1 & P="$P $!"
+done
+wait $P; exec 9>&-; wait $S; echo "server exit $?"
+for f in $O/server.log $O/p*.log; do echo "== $f"; grep -aE 'rror|Traceback|broke|refused|healed|apart|not the same|crash|does not match|player view:|has left|linked|seat [0-9]* left' $f | sort | uniq -c | sort -rn | head -5; done
+grep -a server-status $O/server.log | tail -1 | cut -c1-300; ls -la $O | awk '{print $5,$9}' | grep -v '^64'
+python3 - $O <<'P'
+import re,sys,glob
+o=sys.argv[1]; med=lambda v:(sorted(v)[len(v)//2],max(v)) if v else None
+t=open(o+'/server.log',errors='replace').read(); v=re.findall(r'view (\d+) to seat (\d+), turn (\d+): (\d+) bytes, change (\d+), ([\d.]+) ms \(([\d.]+)',t)
+print('host: views',len(v),'change bytes median/max',med([int(x[4]) for x in v]),'sum',sum(int(x[4]) for x in v),'ms median/max',med([float(x[5]) for x in v]))
+for f in sorted(glob.glob(o+'/p*.log')):
+	s=re.findall(r'shown (\d+) views at frame \d+, turn (\d+): (\d+) bytes came, ([\d.]+) ms to unpack, ([\d.]+) ms to take',open(f,errors='replace').read())
+	print(f[-6:],'shown',len(s),'last turn',s[-1][1] if s else None,'unpack ms',med([float(x[3]) for x in s]),'take ms',med([float(x[4]) for x in s]))
+P

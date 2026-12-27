@@ -273,7 +273,7 @@ except Exception, e:
 				for (int p = 0; p < GC.getMAX_CIV_PLAYERS(); ++p)
 					if (p == came->seat || GC.getInitCore().getSlotStatus(static_cast<PlayerTypes>(p)) == SS_TAKEN)
 						humans.push_back(p);
-				net.welcomeBack(came->seat, humans, session.stateBytes());
+				net.welcomeBack(came->seat, humans, Net::hides() ? session.viewFor(came->seat) : session.stateBytes());
 			}
 			if (const std::vector<int> ready = net.takeReady(); !ready.empty())
 			{
