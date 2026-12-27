@@ -442,7 +442,9 @@ namespace oc4::render
 				}
 			const XMMATRIX view = XMMatrixLookToRH(XMVectorSet(eye.x, eye.y, eye.z, 1), XMVectorSet(forward.x, forward.y, forward.z, 0), XMVectorSet(up.x, up.y, up.z, 0));
 			const float aspect = float(width) / float(height), top = m_fillWidth ? std::min(m_frustumTop, m_frustumRight / aspect) : m_frustumTop;
-			const XMMATRIX proj = XMMatrixPerspectiveFovRH(2 * std::atan(top), aspect, m_frustumNear, m_frustumFar);
+			// (never more off above than at 16:9, where the menu's title just fits: the rest is cut off below)
+			const float above = m_fillWidth ? std::max(top, std::min(m_frustumTop, m_frustumRight * 9 / 16)) : top, z = m_frustumNear;
+			const XMMATRIX proj = XMMatrixPerspectiveOffCenterRH(-top * aspect * z, top * aspect * z, (above - 2 * top) * z, above * z, z, m_frustumFar);
 			XMFLOAT4X4 m;
 			XMStoreFloat4x4(&m, view * proj);
 			ViewLight light;
