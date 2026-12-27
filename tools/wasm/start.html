@@ -42,15 +42,17 @@
 	#first p { margin: 4px 0 8px; }
 	.line { position: relative; display: block; box-sizing: border-box; width: 100%; min-height: var(--line); padding: 4px 90px; border: 0; background: none; color: inherit; font: inherit; font-size: 22px; line-height: 1.15;
 		text-align: center; text-transform: uppercase; text-shadow: 1px 1px 2px #000; cursor: inherit; }
-	.line:hover:enabled, .line:focus-visible, .line.now { color: var(--hot); }
-	.line:focus-visible, button.stone:focus-visible, a:focus-visible, #back:focus-visible { outline: none; }
-	a:focus-visible, #back:focus-visible { text-decoration: underline; color: var(--hot); }
+	/* only what has the focus looks selected, and the mouse takes the focus along (front.js): so there is one at a time, as in the original's menus */
+	.line:focus { color: var(--hot); }
+	main :is(button, a, label.stone):focus { outline: none; }
+	/* (the chosen one of a list: a tick, for the light is the selected one's) */
+	.line.now span::before { content: "✓"; position: absolute; margin-left: -1.25em; color: var(--arrow); }
 	.line:disabled { opacity: .4; }
 	/* three arrows at each side run towards the word, one after another */
 	.line i { position: absolute; top: 50%; width: 9px; height: 9px; margin-top: -5px; border: solid var(--arrow); border-width: 3px 3px 0 0; opacity: 0; }
 	.line i:nth-of-type(-n+3) { left: calc(24px + 16px * var(--n)); transform: rotate(45deg); }
 	.line i:nth-of-type(n+4) { right: calc(24px + 16px * var(--n)); transform: rotate(-135deg); }
-	.line:hover:enabled i, .line:focus-visible i { animation: run .875s steps(7) infinite calc(var(--n) * .125s); }
+	.line:focus i { animation: run .875s steps(7) infinite calc(var(--n) * .125s); }
 	@keyframes run { 0% { opacity: .25; } 45% { opacity: 1; } 60%, 100% { opacity: 0; } }
 
 	#page { width: min(760px, calc(100% - 24px)); --top: 26vh; bottom: calc(var(--bar) + 22px); padding: 0; display: flex; flex-direction: column; }
@@ -66,7 +68,7 @@
 	#first .stone { margin: 0 2px 6px; }
 	#kinds { display: flex; gap: 6px; margin-bottom: 12px; }
 	#kinds button { flex: 1; padding: 7px; border: 1px solid #8ca8f266; border-radius: 6px; background: #36457e; color: inherit; font: inherit; font-size: 19px; cursor: inherit; }
-	#kinds button:hover, #kinds button:focus-visible { color: var(--hot); outline: none; border-color: var(--hot); }
+	#kinds button:focus { color: var(--hot); border-color: var(--hot); }
 	#kinds button[aria-selected=true] { background: #5b7ad6; border-color: #c9d6ff; }
 	#guide ol { margin: 0; padding-left: 1.5em; }
 	#guide li { margin: 4px 0; }
@@ -84,15 +86,15 @@
 	#guide .go { margin: 14px 0 2px; text-align: center; }
 	button.stone, label.stone, #folder button { display: inline-block; box-sizing: border-box; padding: 8px 22px; border: 1px solid #4a3d31; border-radius: 6px; background: linear-gradient(#e6d8c4, #bfa98e 55%, #a89074); box-shadow: inset 0 1px 0 #fff9, 0 1px 3px #0008;
 		color: #2e2118; text-shadow: 0 1px 0 #fff6; font: inherit; cursor: inherit; }
-	button.stone:hover, label.stone:hover, #folder button:hover, label.stone:focus-within, #folder button:focus-visible { background: linear-gradient(#fbf0dc, #dcc6a6 55%, #c4ab89); outline: none; box-shadow: inset 0 1px 0 #fff, 0 0 0 2px var(--hot); }
+	button.stone:focus, label.stone:focus, #folder button:focus, #notice:not(:focus-within) .stone:hover { background: linear-gradient(#fbf0dc, #dcc6a6 55%, #c4ab89); box-shadow: inset 0 1px 0 #fff, 0 0 0 2px var(--hot); }
 	a { color: var(--hot); text-decoration-color: #ffe57988; text-underline-offset: 3px; cursor: inherit; }
-	a:hover { color: #fff; }
+	a:focus { color: #fff; text-decoration-color: currentcolor; }
 
 	#bar-foot { position: absolute; left: 0; right: 0; bottom: 0; min-height: var(--bar); box-sizing: border-box; display: flex; align-items: center; gap: 24px; padding: 6px 24px 6px 51px; border-top: 1px solid #e8d9b4;
 		background: linear-gradient(#2d3654, #4c5e92 60%, #6377ad); box-shadow: 0 -2px 6px #0006; }
 	#bar-foot > span { flex: 1; text-align: right; }
 	#back { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 22px; text-transform: uppercase; white-space: nowrap; cursor: inherit; }
-	#back:hover, #version:hover { color: var(--hot); }
+	#back:focus, #version:focus { color: var(--hot); }
 	#version { padding: 0; border: 0; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: inherit; text-decoration: underline #e8d9b488; text-underline-offset: 3px; }
 	#news ul { margin: 4px 0 14px; padding-left: 22px; }
 
@@ -129,8 +131,10 @@
 	#notice .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 7px; }
 	#notice .stone { padding: 5px 16px; }
 	#notice .plain { padding: 5px 2px; border: 0; background: none; color: inherit; font: inherit; text-shadow: inherit; text-decoration: underline #e8d9b488; text-underline-offset: 3px; cursor: inherit; }
-	#notice .plain:hover, #notice .plain:focus-visible, #notice .pill:hover, #notice .fold:hover, #notice .fold:focus-visible { color: #fff; outline: none; text-decoration-color: currentColor; }
-	#notice .plain:focus-visible { box-shadow: 0 0 0 2px var(--hot); border-radius: 3px; }
+	/* (one at a time: the one under the mouse, or, while the notice has the keys, the one with the focus, which the mouse takes along: front.js) */
+	#notice button:focus { outline: none; }
+	#notice:not(:focus-within) :is(.plain, .pill, .fold):hover, #notice :is(.plain, .pill, .fold):focus { color: #fff; text-decoration-color: currentColor; }
+	#notice .plain:focus { box-shadow: 0 0 0 2px var(--hot); border-radius: 3px; }
 	#notice.band { left: 0; right: 0; top: 0; max-height: 60vh; overflow: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 24px; padding: 9px 24px 10px; border-width: 0 0 1px; }
 	#notice.band .text { flex: 1 1 340px; }
 	#notice.band .row { margin: 0; }
@@ -143,7 +147,7 @@
 
 	@media (max-height: 620px) { #page { --top: 12px; } :root { --line: 38px; } }
 	@media (max-width: 640px) { #bar-foot { padding-left: 16px; padding-right: 16px; font-size: 14px; } .line { padding: 4px 76px; } #page > div { padding: 12px 18px; } }
-	@media (prefers-reduced-motion: reduce) { #swap, #swap.up, #scene { transition: none !important; } #theirs .sky, .line i { animation: none !important; } .line:hover:enabled i, .line:focus-visible i { opacity: 1; } }
+	@media (prefers-reduced-motion: reduce) { #swap, #swap.up, #scene { transition: none !important; } #theirs .sky, .line i { animation: none !important; } .line:focus i { opacity: 1; } }
 </style>
 </head>
 <body>
@@ -172,7 +176,7 @@
 				<p id="stores" data-say>No copy yet? The Complete Edition is at [Steam](steam) and at [GOG](gog).</p>
 				<p class="text"></p>
 				<div id="copying" hidden><div id="track"><div id="bar"></div></div></div>
-				<label class="stone"><span></span><input id="files" type="file" webkitdirectory hidden></label>
+				<label class="stone" tabindex="0" role="button"><span></span><input id="files" type="file" webkitdirectory hidden></label>
 				<button class="stone" data-page="guide"><span data-say>Which folder?</span></button>
 			</div>
 		</section>
@@ -217,7 +221,7 @@ innoextract --gog --exclude-temp --output-dir ~/Games/"Civilization IV Complete"
 			</section>
 			<p data-say>Any other copy works too: the right folder has Assets, Warlords and Beyond the Sword in it.</p>
 			<p data-say>Your browser may ask whether to upload the files to this site. Say yes: they are only copied into this browser, and none leaves your computer.</p>
-			<p class="go"><label class="stone" for="files" data-say>Choose the game's folder…</label></p>
+			<p class="go"><label class="stone" for="files" tabindex="0" role="button" data-say>Choose the game's folder…</label></p>
 		</div>
 		<div id="news" hidden></div>
 		<div id="credits" hidden>

@@ -29,9 +29,15 @@ const oc4Front = {
 			const step = { ArrowDown: 1, ArrowUp: -1 }[e.key], lines = [...document.querySelectorAll('button.line')].filter(l => l.offsetParent && !l.disabled);
 			if (step && lines.length) {
 				e.preventDefault();
-				lines[(lines.indexOf(document.activeElement) + step + lines.length) % lines.length].focus();
+				const at = lines.indexOf(document.activeElement);
+				lines[at < 0 ? (step > 0 ? 0 : lines.length - 1) : (at + step + lines.length) % lines.length].focus();
+			}
+			if ((e.key === 'Enter' || e.key === ' ') && document.activeElement.matches('label')) {
+				e.preventDefault();
+				document.activeElement.click();
 			}
 		});
+		this.select();
 		for (const tab of document.querySelectorAll('#kinds button'))
 			tab.onclick = () => this.kind(tab.dataset.kind);
 		this.kind(/Mac/.test(navigator.platform) ? 'mac' : 'steam');
@@ -43,6 +49,25 @@ const oc4Front = {
 			};
 		this.$('#files').addEventListener('change', () => this.open()); // (chosen from the guide: the menu shows how it goes)
 		this.speak();
+	},
+
+	// One selection for the mouse and the keys, the focus, as the original's menus have it: what the mouse comes to is selected, and stays so when
+	// the mouse leaves; the keys go on from there, and a mouse that lies still takes nothing back.
+	select() {
+		let place = '', last = null;
+		document.addEventListener('pointermove', e => {
+			const now = `${e.screenX},${e.screenY}`, still = now === place; // (browsers send a move without one when the page under the mouse changes)
+			place = now;
+			const thing = e.pointerType !== 'touch' && !still && e.target.closest?.('main :is(button:enabled, a, label.stone), #notice:focus-within button'); // (the notice over a game: only when it has the keys)
+			if (thing && thing !== document.activeElement)
+				thing.focus({ preventScroll: true });
+		});
+		document.addEventListener('focusin', e => { last = e.target; });
+		// (a click beside everything takes the focus away in every browser, and Safari's on a button too)
+		document.addEventListener('click', () => {
+			if (!oc4Page.main.hidden && document.activeElement === document.body)
+				last?.focus({ preventScroll: true });
+		});
 	},
 
 	// The guide to the game's folder: for Steam's copy, GOG's, or on a Mac.
@@ -74,6 +99,7 @@ const oc4Front = {
 			line.className = i === oc4Words.now ? 'line now' : 'line';
 			line.textContent = name;
 			line.lang = oc4Words.codes[i];
+			line.ariaCurrent = i === oc4Words.now;
 			this.arrows(line);
 			line.onclick = () => { oc4Words.choose(i); this.speak(); oc4Page.greet(...this.said ?? []); Module['oc4Folder'].show(); this.open(); };
 			return line;
@@ -101,6 +127,8 @@ const oc4Front = {
 		page.hidden = this.$('#back').hidden = !name;
 		this.$('#menu').hidden = !!name;
 		this.last = name;
+		if (!name && !before && this.$('#menu').contains(document.activeElement))
+			return; // (greeted again, after another language: what is selected stays)
 		if (!name)
 			return document.querySelector(before ? `button[data-page=${before}]` : '#play').focus();
 		page.className = `glass ${['credits', 'guide', 'news'].includes(name) ? '' : 'short'} ${name === 'language' ? 'lines' : ''}`;
@@ -108,7 +136,7 @@ const oc4Front = {
 			inner.hidden = inner.id !== name;
 		page.querySelector('h2').textContent = name === 'news' ? oc4Words.say('What is new') : document.querySelector(`button[data-page=${name}] span`).textContent;
 		page.querySelector(':scope > div:not([hidden])').scrollTop = 0;
-		(page.querySelector('div:not([hidden]) .now') ?? this.$('#back')).focus();
+		(page.querySelector(':scope > div:not([hidden]) .now') ?? this.$('#back')).focus();
 	},
 
 	// ---------------------------------------------------------------- the game's own
