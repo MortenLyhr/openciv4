@@ -1296,9 +1296,53 @@ static void WEBGPU_CopyBufferToBuffer(SDL_GPUCommandBuffer *commandBuffer, const
     wgpuCommandEncoderCopyBufferToBuffer(cmd->encoder, ((WebGPUBuffer *)source->buffer)->buffer, source->offset, ((WebGPUBuffer *)destination->buffer)->buffer, destination->offset, size);
 }
 
+static void WEBGPU_Blit(SDL_GPUCommandBuffer *commandBuffer, const SDL_GPUBlitInfo *info);
+
+// Each size is drawn from the one before into a texture of its own and copied to its place: WebGPU does not let a pass
+// sample the texture it draws into.
 static void WEBGPU_GenerateMipmaps(SDL_GPUCommandBuffer *commandBuffer, SDL_GPUTexture *texture)
 {
-    SDL_SetError("WebGPU: mipmap generation is not supported");
+    SDL_GPUDevice *device = ((WebGPUCommandBuffer *)commandBuffer)->renderer->sdl_device;
+    const SDL_GPUTextureCreateInfo info = ((WebGPUTexture *)texture)->common.info;
+    const Uint32 layers = info.type == SDL_GPU_TEXTURETYPE_3D ? 1 : info.layer_count_or_depth;
+    for (Uint32 level = 1; level < info.num_levels; level += 1) {
+        SDL_GPUTextureCreateInfo ci;
+        SDL_zero(ci);
+        ci.type = SDL_GPU_TEXTURETYPE_2D;
+        ci.format = info.format;
+        ci.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+        ci.width = SDL_max(info.width >> level, 1);
+        ci.height = SDL_max(info.height >> level, 1);
+        ci.layer_count_or_depth = ci.num_levels = 1;
+        SDL_GPUTexture *half = SDL_CreateGPUTexture(device, &ci);
+        if (!half) {
+            return;
+        }
+        for (Uint32 layer = 0; layer < layers; layer += 1) {
+            SDL_GPUBlitInfo blit;
+            SDL_zero(blit);
+            blit.source.texture = texture;
+            blit.source.mip_level = level - 1;
+            blit.source.layer_or_depth_plane = layer;
+            blit.source.w = SDL_max(info.width >> (level - 1), 1);
+            blit.source.h = SDL_max(info.height >> (level - 1), 1);
+            blit.destination.texture = half;
+            blit.destination.w = ci.width;
+            blit.destination.h = ci.height;
+            blit.load_op = SDL_GPU_LOADOP_DONT_CARE;
+            blit.filter = SDL_GPU_FILTER_LINEAR;
+            WEBGPU_Blit(commandBuffer, &blit);
+
+            WGPUTexelCopyTextureInfo from = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT, to = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+            from.texture = ((WebGPUTexture *)half)->texture;
+            to.texture = ((WebGPUTexture *)texture)->texture;
+            to.mipLevel = level;
+            to.origin.z = layer;
+            const WGPUExtent3D extent = { ci.width, ci.height, 1 };
+            wgpuCommandEncoderCopyTextureToTexture(((WebGPUCommandBuffer *)commandBuffer)->encoder, &from, &to, &extent);
+        }
+        SDL_ReleaseGPUTexture(device, half);
+    }
 }
 
 static void AddReadback(WebGPUTransferBuffer *tb, Readback rb)
