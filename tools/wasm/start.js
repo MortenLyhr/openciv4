@@ -340,7 +340,7 @@ const oc4Page = {
 
 	async begin() {
 		oc4Front.begin();
-		this.about().then(() => oc4Front.news());
+		Promise.all([this.list(), this.about()]).then(() => oc4Front.news());
 		// Back from signing in to a server: that is a window beside the game. A link to a server's game: the game's multiplayer page finds it.
 		if (/[#&]server=/.test(location.hash))
 			return location.replace('signed-in.html' + location.hash);

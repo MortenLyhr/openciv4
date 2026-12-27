@@ -1,0 +1,229 @@
+<!doctype html>
+<!-- What a page and its server know about a player (page.mjs puts in whose they are). It says what the code does: change it with accounts.go, saves.go,
+     backup.go, limits.go and servers.js, in all five languages. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{SITE}: Privacy</title>
+<style>
+	html { background: #1b2549; color: #f4f1ea; font: 18px/1.55 Sylfaen, Georgia, "Times New Roman", serif; }
+	body { max-width: 40em; margin: 0 auto; padding: 20px 20px 60px; }
+	nav { display: flex; flex-wrap: wrap; gap: 6px 18px; padding-bottom: 12px; border-bottom: 1px solid #a9b9e844; }
+	a { color: #ffe579; text-underline-offset: 3px; }
+	nav a:first-child { margin-right: auto; }
+	a[aria-current] { color: inherit; text-decoration: none; }
+	h1 { margin: 26px 0 0; font-size: 32px; font-weight: normal; }
+	h2 { margin: 28px 0 4px; font-size: 21px; font-weight: normal; color: #ffe579; }
+	p { margin: 6px 0; }
+	ul { margin: 6px 0; padding-left: 22px; }
+	li { margin: 4px 0; }
+	article + article { margin-top: 60px; }
+	time { color: #c3cbe0; }
+</style>
+</head>
+<body>
+<nav><a href="/">{SITE}</a><a href="#en" lang="en">English</a><a href="#fr" lang="fr">Français</a><a href="#de" lang="de">Deutsch</a><a href="#it" lang="it">Italiano</a><a href="#es" lang="es">Español</a></nav>
+<article id="en" lang="en">
+	<h1>Privacy</h1>
+	<p>What {SITE} knows about you, why, and how to have it deleted. <time datetime="{DATE}">{DATE}</time></p>
+	<h2>In short</h2>
+	<ul>
+		<li>You can play alone without signing in. Then we learn nothing about you: the game’s files and your saves stay in your browser.</li>
+		<li>To play with others you sign in with Steam or Discord. We keep little, sell nothing, and show no advertising. We do not follow what you do.</li>
+		<li>You can delete your account at any time, in the game.</li>
+	</ul>
+	<h2>Who is responsible</h2>
+	<p>{OWNER}. Write to {CONTACT}. This page is about {SITE} and its server {SERVER}. Other servers you add in the game are run by others.</p>
+	<h2>What stays in your browser</h2>
+	<p>The game’s files you chose, your saves, your settings and the mods. While you are signed in, also a key that keeps you signed in for 60 days. If you sign in on the server’s own page ({SERVER}), the key is a cookie there. Signing out removes the key. While you sign in, the server sets a cookie that lasts 15 minutes at most. Your browser can delete all of this under its settings for this site.</p>
+	<h2>What the server keeps when you sign in</h2>
+	<ul>
+		<li>Your player number at Steam or Discord, and your name at Discord.</li>
+		<li>Your name in games, when you came and when you were last here, and whether you may host games or are blocked.</li>
+		<li>Your seats in games, and the last ten turns of each multiplayer game.</li>
+		<li>The saves of games you play alone, so that you have them on another computer: at most 100. You can turn this off under Saves in the game.</li>
+		<li>Never your password or your e-mail address. Steam and Discord do not give them to us, and we do not ask for them.</li>
+	</ul>
+	<h2>Your internet address</h2>
+	<p>The server sees it while you use it, as every server does. It uses it only to stop abuse, and keeps no list. In a multiplayer game the other players’ browsers may see it too, because they may connect directly. Whoever makes a game can choose that it goes only through the server.</p>
+	<h2>Why we may</h2>
+	<p>We keep these things to give you what you sign in for: your account, your games and your saves. We use your internet address and block players because we have to protect the server and the other players (GDPR, Article 6(1)(b) and (f)).</p>
+	<h2>Who else sees something</h2>
+	<ul>
+		<li>Steam or Discord, when you sign in with them: they learn that you use {SITE}.</li>
+		<li>Cloudflare delivers this page, carries the traffic to the server, and helps players’ browsers find each other. It sees your internet address, and may handle data outside the EU.</li>
+		<li>Hetzner, in Germany, runs the computer the server is on.</li>
+		<li>Other players see your name in games and your seat. Every player of a game has its saves in their browser. Those who run the server see your name, your account at Steam or your name at Discord, and when you were last here.</li>
+	</ul>
+	<h2>How long</h2>
+	<p>Until you delete your account. The server makes a copy of itself each day and keeps seven, so what you delete is gone from the copies after about a week. Multiplayer games stay until somebody deletes them. Their saves, here and with the other players, may still hold the name you played under.</p>
+	<h2>Your rights</h2>
+	<ul>
+		<li>To delete: in the game, Multiplayer, My Account, Delete My Account. Your seats, your name and the saves kept for you are gone at once.</li>
+		<li>You may ask what we have about you, have it corrected, get a copy, or object. Write to the address above. You may also complain to the data protection authority in your country.</li>
+	</ul>
+</article>
+<article id="fr" lang="fr">
+	<h1>Confidentialité</h1>
+	<p>Ce qu’{SITE} sait de toi, pourquoi, et comment le faire supprimer. <time datetime="{DATE}">{DATE}</time></p>
+	<h2>En bref</h2>
+	<ul>
+		<li>Tu peux jouer seul sans te connecter. Nous n’apprenons alors rien de toi : les fichiers du jeu et tes sauvegardes restent dans ton navigateur.</li>
+		<li>Pour jouer à plusieurs, tu te connectes avec Steam ou Discord. Nous gardons peu de choses, ne vendons rien et n’affichons aucune publicité. Nous ne suivons pas ce que tu fais.</li>
+		<li>Tu peux supprimer ton compte à tout moment, dans le jeu.</li>
+	</ul>
+	<h2>Qui est responsable</h2>
+	<p>{OWNER}. Écris à {CONTACT}. Cette page concerne {SITE} et son serveur {SERVER}. Les autres serveurs que tu ajoutes dans le jeu sont gérés par d’autres.</p>
+	<h2>Ce qui reste dans ton navigateur</h2>
+	<p>Les fichiers du jeu que tu as choisis, tes sauvegardes, tes réglages et les mods. Tant que tu es connecté, aussi une clé qui te garde connecté pendant 60 jours. Si tu te connectes sur la page du serveur lui-même ({SERVER}), la clé y est un cookie. Se déconnecter la supprime. Pendant la connexion, le serveur pose un cookie qui dure 15 minutes au plus. Ton navigateur peut tout effacer dans ses réglages pour ce site.</p>
+	<h2>Ce que le serveur garde quand tu te connectes</h2>
+	<ul>
+		<li>Ton numéro de joueur sur Steam ou Discord, et ton nom sur Discord.</li>
+		<li>Ton nom dans les parties, la date de ton arrivée et de ta dernière visite, et si tu peux héberger des parties ou si tu es bloqué.</li>
+		<li>Tes places dans les parties, et les dix derniers tours de chaque partie à plusieurs.</li>
+		<li>Les sauvegardes des parties que tu joues seul, pour les avoir sur un autre ordinateur : 100 au plus. Tu peux désactiver cela sous les sauvegardes, dans le jeu.</li>
+		<li>Jamais ton mot de passe ni ton adresse e-mail. Steam et Discord ne nous les donnent pas, et nous ne les demandons pas.</li>
+	</ul>
+	<h2>Ton adresse internet</h2>
+	<p>Le serveur la voit pendant que tu l’utilises, comme tout serveur. Il ne s’en sert que contre les abus et n’en garde pas de liste. Dans une partie à plusieurs, les navigateurs des autres joueurs peuvent la voir aussi, car ils peuvent se relier directement. Qui crée une partie peut choisir qu’elle passe seulement par le serveur.</p>
+	<h2>Pourquoi nous en avons le droit</h2>
+	<p>Nous gardons ces données pour te donner ce pour quoi tu te connectes : ton compte, tes parties et tes sauvegardes. Nous utilisons ton adresse internet et bloquons des joueurs parce que nous devons protéger le serveur et les autres joueurs (RGPD, article 6, paragraphe 1, points b et f).</p>
+	<h2>Qui d’autre voit quelque chose</h2>
+	<ul>
+		<li>Steam ou Discord, quand tu te connectes avec eux : ils apprennent que tu utilises {SITE}.</li>
+		<li>Cloudflare fournit cette page, transporte les échanges avec le serveur et aide les navigateurs des joueurs à se trouver. Il voit ton adresse internet et peut traiter des données hors de l’UE.</li>
+		<li>Hetzner, en Allemagne, fait tourner l’ordinateur du serveur.</li>
+		<li>Les autres joueurs voient ton nom dans les parties et ta place. Chaque joueur d’une partie en a les sauvegardes dans son navigateur. Ceux qui gèrent le serveur voient ton nom, ton compte Steam ou ton nom sur Discord, et ta dernière visite.</li>
+	</ul>
+	<h2>Combien de temps</h2>
+	<p>Jusqu’à ce que tu supprimes ton compte. Le serveur fait chaque jour une copie de lui-même et en garde sept : ce que tu supprimes disparaît donc des copies après une semaine environ. Les parties à plusieurs restent jusqu’à ce que quelqu’un les supprime. Leurs sauvegardes, ici et chez les autres joueurs, peuvent encore contenir le nom sous lequel tu as joué.</p>
+	<h2>Tes droits</h2>
+	<ul>
+		<li>Pour supprimer : dans le jeu, Multijoueur, Mon compte, Supprimer mon compte. Tes places, ton nom et les sauvegardes gardées pour toi disparaissent aussitôt.</li>
+		<li>Tu peux demander ce que nous avons sur toi, le faire corriger, en recevoir une copie ou t’y opposer. Écris à l’adresse ci-dessus. Tu peux aussi porter plainte auprès de l’autorité de protection des données de ton pays.</li>
+	</ul>
+</article>
+<article id="de" lang="de">
+	<h1>Datenschutz</h1>
+	<p>Was {SITE} über dich weiß, warum, und wie du es löschen lässt. <time datetime="{DATE}">{DATE}</time></p>
+	<h2>Kurz gesagt</h2>
+	<ul>
+		<li>Allein spielen kannst du ohne Anmeldung. Dann erfahren wir nichts über dich: Die Dateien des Spiels und deine Spielstände bleiben in deinem Browser.</li>
+		<li>Um mit anderen zu spielen, meldest du dich mit Steam oder Discord an. Wir speichern wenig, verkaufen nichts und zeigen keine Werbung. Wir verfolgen nicht, was du tust.</li>
+		<li>Dein Konto kannst du jederzeit im Spiel löschen.</li>
+	</ul>
+	<h2>Wer verantwortlich ist</h2>
+	<p>{OWNER}. Schreib an {CONTACT}. Diese Seite gilt für {SITE} und den Server {SERVER}. Andere Server, die du im Spiel hinzufügst, werden von anderen betrieben.</p>
+	<h2>Was in deinem Browser bleibt</h2>
+	<p>Die Dateien des Spiels, die du gewählt hast, deine Spielstände, deine Einstellungen und die Mods. Solange du angemeldet bist, auch ein Schlüssel, mit dem du 60 Tage angemeldet bleibst. Wenn du dich auf der eigenen Seite des Servers ({SERVER}) anmeldest, ist der Schlüssel dort ein Cookie. Beim Abmelden wird er entfernt. Während der Anmeldung setzt der Server ein Cookie, das höchstens 15 Minuten gilt. Dein Browser kann all das in seinen Einstellungen für diese Seite löschen.</p>
+	<h2>Was der Server speichert, wenn du dich anmeldest</h2>
+	<ul>
+		<li>Deine Spielernummer bei Steam oder Discord und deinen Namen bei Discord.</li>
+		<li>Deinen Namen im Spiel, wann du gekommen bist und wann du zuletzt hier warst, und ob du Spiele eröffnen darfst oder gesperrt bist.</li>
+		<li>Deine Plätze in Spielen und die letzten zehn Runden jedes Mehrspielerspiels.</li>
+		<li>Die Spielstände der Spiele, die du allein spielst, damit du sie auch an einem anderen Computer hast: höchstens 100. Das kannst du im Spiel bei den Spielständen abschalten.</li>
+		<li>Nie dein Passwort oder deine E-Mail-Adresse. Steam und Discord geben sie uns nicht, und wir fragen nicht danach.</li>
+	</ul>
+	<h2>Deine Internetadresse</h2>
+	<p>Der Server sieht sie, solange du ihn benutzt, wie jeder Server. Er nutzt sie nur gegen Missbrauch und führt keine Liste. In einem Mehrspielerspiel können auch die Browser der anderen sie sehen, weil sie sich direkt verbinden können. Wer ein Spiel eröffnet, kann wählen, dass es nur über den Server läuft.</p>
+	<h2>Warum wir das dürfen</h2>
+	<p>Wir speichern diese Dinge, um dir zu geben, wofür du dich anmeldest: dein Konto, deine Spiele und deine Spielstände. Deine Internetadresse nutzen wir, und Spieler sperren wir, weil wir den Server und die anderen Spieler schützen müssen (DSGVO, Artikel 6 Absatz 1 Buchstaben b und f).</p>
+	<h2>Wer sonst etwas sieht</h2>
+	<ul>
+		<li>Steam oder Discord, wenn du dich damit anmeldest: Sie erfahren, dass du {SITE} benutzt.</li>
+		<li>Cloudflare liefert diese Seite, leitet die Daten zum Server und hilft den Browsern der Spieler, einander zu finden. Es sieht deine Internetadresse und kann Daten außerhalb der EU verarbeiten.</li>
+		<li>Hetzner in Deutschland betreibt den Computer, auf dem der Server läuft.</li>
+		<li>Andere Spieler sehen deinen Namen im Spiel und deinen Platz. Jeder Spieler eines Spiels hat dessen Spielstände in seinem Browser. Wer den Server betreibt, sieht deinen Namen, dein Konto bei Steam oder deinen Namen bei Discord und wann du zuletzt hier warst.</li>
+	</ul>
+	<h2>Wie lange</h2>
+	<p>Bis du dein Konto löschst. Der Server macht jeden Tag eine Kopie von sich und behält sieben. Was du löschst, ist also nach etwa einer Woche auch aus den Kopien verschwunden. Mehrspielerspiele bleiben, bis jemand sie löscht. Ihre Spielstände, hier und bei den anderen Spielern, können noch den Namen enthalten, unter dem du gespielt hast.</p>
+	<h2>Deine Rechte</h2>
+	<ul>
+		<li>Löschen: im Spiel unter Mehrspieler, Mein Konto, Mein Konto löschen. Deine Plätze, dein Name und die für dich aufbewahrten Spielstände sind sofort weg.</li>
+		<li>Du kannst fragen, was wir über dich haben, es berichtigen lassen, eine Kopie bekommen oder widersprechen. Schreib an die Adresse oben. Du kannst dich auch bei der Datenschutzbehörde deines Landes beschweren.</li>
+	</ul>
+</article>
+<article id="it" lang="it">
+	<h1>Privacy</h1>
+	<p>Che cosa sa di te {SITE}, perché, e come farlo cancellare. <time datetime="{DATE}">{DATE}</time></p>
+	<h2>In breve</h2>
+	<ul>
+		<li>Puoi giocare da solo senza accedere. In quel caso non sappiamo nulla di te: i file del gioco e le tue partite salvate restano nel tuo browser.</li>
+		<li>Per giocare con altri accedi con Steam o Discord. Conserviamo poco, non vendiamo nulla e non mostriamo pubblicità. Non seguiamo quello che fai.</li>
+		<li>Puoi eliminare il tuo account in qualsiasi momento, nel gioco.</li>
+	</ul>
+	<h2>Chi è responsabile</h2>
+	<p>{OWNER}. Scrivi a {CONTACT}. Questa pagina riguarda {SITE} e il suo server {SERVER}. Gli altri server che aggiungi nel gioco sono gestiti da altri.</p>
+	<h2>Che cosa resta nel tuo browser</h2>
+	<p>I file del gioco che hai scelto, le tue partite salvate, le tue impostazioni e le mod. Finché sei connesso, anche una chiave che ti tiene connesso per 60 giorni. Se accedi sulla pagina del server stesso ({SERVER}), lì la chiave è un cookie. Quando ti disconnetti viene tolta. Durante l’accesso il server imposta un cookie che dura al massimo 15 minuti. Il tuo browser può cancellare tutto questo nelle impostazioni per questo sito.</p>
+	<h2>Che cosa conserva il server quando accedi</h2>
+	<ul>
+		<li>Il tuo numero di giocatore su Steam o Discord e il tuo nome su Discord.</li>
+		<li>Il tuo nome nelle partite, quando sei arrivato e quando sei stato qui l’ultima volta, e se puoi ospitare partite o sei bloccato.</li>
+		<li>I tuoi posti nelle partite e gli ultimi dieci turni di ogni partita multigiocatore.</li>
+		<li>I salvataggi delle partite che giochi da solo, per averli su un altro computer: al massimo 100. Puoi disattivarlo nel gioco, tra i salvataggi.</li>
+		<li>Mai la tua password o il tuo indirizzo e-mail. Steam e Discord non ce li danno, e noi non li chiediamo.</li>
+	</ul>
+	<h2>Il tuo indirizzo internet</h2>
+	<p>Il server lo vede mentre lo usi, come ogni server. Lo usa solo contro gli abusi e non ne tiene un elenco. In una partita multigiocatore possono vederlo anche i browser degli altri giocatori, perché possono collegarsi direttamente. Chi crea una partita può scegliere che passi solo dal server.</p>
+	<h2>Perché possiamo farlo</h2>
+	<p>Conserviamo questi dati per darti ciò per cui accedi: il tuo account, le tue partite e i tuoi salvataggi. Usiamo il tuo indirizzo internet e blocchiamo giocatori perché dobbiamo proteggere il server e gli altri giocatori (GDPR, articolo 6, paragrafo 1, lettere b e f).</p>
+	<h2>Chi altro vede qualcosa</h2>
+	<ul>
+		<li>Steam o Discord, quando accedi con loro: vengono a sapere che usi {SITE}.</li>
+		<li>Cloudflare fornisce questa pagina, trasporta i dati verso il server e aiuta i browser dei giocatori a trovarsi. Vede il tuo indirizzo internet e può trattare dati fuori dall’UE.</li>
+		<li>Hetzner, in Germania, gestisce il computer su cui gira il server.</li>
+		<li>Gli altri giocatori vedono il tuo nome nelle partite e il tuo posto. Ogni giocatore di una partita ne ha i salvataggi nel suo browser. Chi gestisce il server vede il tuo nome, il tuo account Steam o il tuo nome su Discord, e quando sei stato qui l’ultima volta.</li>
+	</ul>
+	<h2>Per quanto tempo</h2>
+	<p>Finché non elimini il tuo account. Il server fa ogni giorno una copia di sé e ne tiene sette: ciò che elimini sparisce quindi dalle copie dopo circa una settimana. Le partite multigiocatore restano finché qualcuno non le elimina. I loro salvataggi, qui e presso gli altri giocatori, possono ancora contenere il nome con cui hai giocato.</p>
+	<h2>I tuoi diritti</h2>
+	<ul>
+		<li>Per eliminare: nel gioco, Multigiocatore, Il mio account, Elimina il mio account. I tuoi posti, il tuo nome e i salvataggi conservati per te spariscono subito.</li>
+		<li>Puoi chiedere che cosa abbiamo su di te, farlo correggere, averne una copia od opporti. Scrivi all’indirizzo qui sopra. Puoi anche presentare un reclamo all’autorità per la protezione dei dati del tuo paese.</li>
+	</ul>
+</article>
+<article id="es" lang="es">
+	<h1>Privacidad</h1>
+	<p>Qué sabe {SITE} de ti, por qué, y cómo hacer que se borre. <time datetime="{DATE}">{DATE}</time></p>
+	<h2>En pocas palabras</h2>
+	<ul>
+		<li>Puedes jugar a solas sin iniciar sesión. Entonces no sabemos nada de ti: los archivos del juego y tus partidas guardadas se quedan en tu navegador.</li>
+		<li>Para jugar con otros entras con Steam o Discord. Guardamos poco, no vendemos nada y no mostramos publicidad. No seguimos lo que haces.</li>
+		<li>Puedes borrar tu cuenta en cualquier momento, en el juego.</li>
+	</ul>
+	<h2>Quién es responsable</h2>
+	<p>{OWNER}. Escribe a {CONTACT}. Esta página trata de {SITE} y su servidor {SERVER}. Los otros servidores que añadas en el juego los llevan otras personas.</p>
+	<h2>Qué se queda en tu navegador</h2>
+	<p>Los archivos del juego que elegiste, tus partidas guardadas, tus ajustes y los mods. Mientras tienes la sesión iniciada, también una clave que la mantiene 60 días. Si entras en la página del propio servidor ({SERVER}), allí la clave es una cookie. Al cerrar la sesión se quita. Mientras entras, el servidor pone una cookie que dura 15 minutos como mucho. Tu navegador puede borrar todo esto en sus ajustes para este sitio.</p>
+	<h2>Qué guarda el servidor cuando entras</h2>
+	<ul>
+		<li>Tu número de jugador en Steam o Discord, y tu nombre en Discord.</li>
+		<li>Tu nombre en las partidas, cuándo llegaste y cuándo estuviste aquí por última vez, y si puedes crear partidas o estás bloqueado.</li>
+		<li>Tus puestos en las partidas, y los últimos diez turnos de cada partida multijugador.</li>
+		<li>Las partidas guardadas de cuando juegas a solas, para tenerlas en otro ordenador: 100 como mucho. Puedes desactivarlo en el juego, en las partidas guardadas.</li>
+		<li>Nunca tu contraseña ni tu correo electrónico. Steam y Discord no nos los dan, y no los pedimos.</li>
+	</ul>
+	<h2>Tu dirección de internet</h2>
+	<p>El servidor la ve mientras lo usas, como cualquier servidor. Solo la usa contra los abusos y no guarda ninguna lista. En una partida multijugador también pueden verla los navegadores de los demás, porque pueden conectarse directamente. Quien crea una partida puede elegir que pase solo por el servidor.</p>
+	<h2>Por qué podemos hacerlo</h2>
+	<p>Guardamos esto para darte aquello para lo que entras: tu cuenta, tus partidas y tus partidas guardadas. Usamos tu dirección de internet y bloqueamos a jugadores porque tenemos que proteger el servidor y a los demás jugadores (RGPD, artículo 6, apartado 1, letras b y f).</p>
+	<h2>Quién más ve algo</h2>
+	<ul>
+		<li>Steam o Discord, cuando entras con ellos: saben que usas {SITE}.</li>
+		<li>Cloudflare entrega esta página, lleva los datos al servidor y ayuda a los navegadores de los jugadores a encontrarse. Ve tu dirección de internet y puede tratar datos fuera de la UE.</li>
+		<li>Hetzner, en Alemania, lleva el ordenador en el que está el servidor.</li>
+		<li>Los demás jugadores ven tu nombre en las partidas y tu puesto. Cada jugador de una partida tiene sus partidas guardadas en su navegador. Quienes llevan el servidor ven tu nombre, tu cuenta de Steam o tu nombre en Discord, y cuándo estuviste aquí por última vez.</li>
+	</ul>
+	<h2>Cuánto tiempo</h2>
+	<p>Hasta que borres tu cuenta. El servidor hace cada día una copia de sí mismo y guarda siete, así que lo que borras desaparece de las copias al cabo de una semana más o menos. Las partidas multijugador se quedan hasta que alguien las borra. Sus partidas guardadas, aquí y en los navegadores de los demás, pueden contener aún el nombre con el que jugaste.</p>
+	<h2>Tus derechos</h2>
+	<ul>
+		<li>Para borrar: en el juego, Multijugador, Mi cuenta, Borrar mi cuenta. Tus puestos, tu nombre y las partidas guardadas para ti desaparecen al momento.</li>
+		<li>Puedes preguntar qué tenemos sobre ti, corregirlo, recibir una copia u oponerte. Escribe a la dirección de arriba. También puedes reclamar ante la autoridad de protección de datos de tu país.</li>
+	</ul>
+</article>
+<script src="privacy.js"></script>
+</body>
+</html>
