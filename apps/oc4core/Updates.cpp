@@ -142,7 +142,12 @@ namespace oc4::host
 	const std::string& installedVersion()
 	{
 		static const std::string version = []() -> std::string {
-			if (Starter::get())
+#ifdef __EMSCRIPTEN__
+			const bool told = true; // (by the page, tools/wasm/mods.js)
+#else
+			const bool told = Starter::get() != nullptr;
+#endif
+			if (told)
 			{
 				const char* given = std::getenv("OC4_RELEASE");
 				return given ? given : "";

@@ -317,7 +317,7 @@ file(GLOB OC4_RULES_SOURCES CONFIGURE_DEPENDS gamecore/CvGameCoreDLL/*.cpp gamec
 add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/generated/RulesMark.h"
 	COMMAND ${CMAKE_COMMAND} "-DROOT=${PROJECT_SOURCE_DIR}" "-DOUT=${CMAKE_BINARY_DIR}/generated/RulesMark.h" -P "${PROJECT_SOURCE_DIR}/tools/rules-mark.cmake"
 	DEPENDS tools/rules-mark.cmake ${OC4_RULES_SOURCES} apps/oc4core/FAStar.cpp apps/oc4core/GameSession.cpp apps/oc4core/Net.cpp
-		apps/oc4core/LostPlayers.h apps/oc4core/OrderCheck.h apps/oc4core/PlayedBefore.h apps/oc4core/SaveFile.cpp apps/oc4core/TurnWorker.cpp apps/oc4core/Utility.cpp
+		apps/oc4core/LostPlayers.h apps/oc4core/OrderCheck.h apps/oc4core/PlayedBefore.h apps/oc4core/SaveFile.cpp apps/oc4core/StatePiece.cpp apps/oc4core/TurnWorker.cpp apps/oc4core/Utility.cpp
 	COMMENT "Marking the rules" VERBATIM)
 add_executable(oc4core
 	"${CMAKE_BINARY_DIR}/generated/RulesMark.h"

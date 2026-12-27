@@ -32,6 +32,7 @@ Module['oc4Mods'] = async args => {
 		ENV.OC4_MODS = packs.mods.map(m => `${m.name}\t${m.label}`).join('\n');
 	if (args.includes('--mod'))
 		ENV.OC4_MOD = args[args.indexOf('--mod') + 1].replace(/^\/mods\//, '');
+	ENV.OC4_RELEASE = parent.oc4Page.version; // (the menu's corner)
 	if (packs.art)
 		ENV.OC4_ART = '1';
 	if (localStorage.getItem('oc4Language'))

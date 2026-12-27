@@ -90,7 +90,9 @@
 		background: linear-gradient(#2d3654, #4c5e92 60%, #6377ad); box-shadow: 0 -2px 6px #0006; }
 	#bar-foot > span { flex: 1; text-align: right; }
 	#back { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 22px; text-transform: uppercase; white-space: nowrap; cursor: inherit; }
-	#back:hover { color: var(--hot); }
+	#back:hover, #version:hover { color: var(--hot); }
+	#version { padding: 0; border: 0; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: inherit; text-decoration: underline #e8d9b488; text-underline-offset: 3px; }
+	#news ul { margin: 4px 0 14px; padding-left: 22px; }
 
 	#said { box-sizing: border-box; position: absolute; left: 50%; bottom: calc(var(--bar) + 12px); transform: translateX(-50%); width: max-content; max-width: min(760px, calc(100% - 24px)); margin: 0; padding: 10px 20px; z-index: 1;
 		border: 1px solid #ffac8b; border-radius: 8px; background: #3a1c18f2; color: #ffd9c8; text-align: center; }
@@ -192,6 +194,7 @@ innoextract --gog --exclude-temp --output-dir ~/Games/"Civilization IV Complete"
 			<p data-say>Your browser may ask whether to upload the files to this site. Say yes: they are only copied into this browser, and none leaves your computer.</p>
 			<p class="go"><label class="stone" for="files" data-say>Choose the game's folder…</label></p>
 		</div>
+		<div id="news" hidden></div>
 		<div id="credits" hidden>
 			<h3 data-say>The engine: bssth</h3>
 			<p class="thanks" data-say>bssth started OpenCiv4 and gave Civilization IV a new life. They wrote a new engine for it from the ground up, without looking inside the original program:
@@ -214,7 +217,7 @@ innoextract --gog --exclude-temp --output-dir ~/Games/"Civilization IV Complete"
 		</div>
 	</div>
 	<p id="said" role="alert" hidden></p>
-	<div id="bar-foot"><button id="back" hidden data-say>Go back</button><span data-say>OpenCiv4 is the work of [bssth](engine) and everyone who helps. Thank you!</span></div>
+	<div id="bar-foot"><button id="back" hidden data-say>Go back</button><span data-say>OpenCiv4 is the work of [bssth](engine) and everyone who helps. Thank you!</span><button id="version" data-page="news" hidden></button></div>
 </main>
 <div id="swap" role="status"><div class="glass"><h2></h2><p></p><ol></ol><div class="track"><div></div></div></div></div>
 <script>var Module = {};</script>

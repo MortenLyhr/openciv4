@@ -67,6 +67,7 @@ const oc4Front = {
 	speak() {
 		oc4Words.find();
 		oc4Words.fill(document, this.LINKS);
+		this.news();
 		const list = this.$('#language');
 		list.replaceChildren(...oc4Words.names.map((name, i) => {
 			const line = document.createElement('button');
@@ -74,12 +75,26 @@ const oc4Front = {
 			line.textContent = name;
 			line.lang = oc4Words.codes[i];
 			this.arrows(line);
-			line.onclick = () => { oc4Words.choose(i); this.speak(); oc4Page.greet(this.said); Module['oc4Folder'].show(); this.open(); };
+			line.onclick = () => { oc4Words.choose(i); this.speak(); oc4Page.greet(...this.said ?? []); Module['oc4Folder'].show(); this.open(); };
 			return line;
 		}));
 	},
 
-	// One of the pages beside the menu ('saves', 'language', 'credits'), or the menu.
+	// The version in the bar, and the page about what each one brought.
+	news() {
+		const { version, releases = [] } = oc4Page.versions ?? {}, button = this.$('#version');
+		button.hidden = !version;
+		button.textContent = version ?? '';
+		button.title = oc4Words.say('What is new');
+		this.$('#news').replaceChildren(...releases.flatMap(({ version, date, new: lines }) => {
+			const title = document.createElement('h3'), list = document.createElement('ul');
+			title.textContent = `${version}, ${new Date(date + 'T12:00').toLocaleDateString(oc4Words.codes[oc4Words.now], { dateStyle: 'long' })}`;
+			list.append(...lines.map(text => { const line = document.createElement('li'); line.textContent = oc4Words.say(text); return line; }));
+			return [title, list];
+		}));
+	},
+
+	// One of the pages beside the menu ('saves', 'language', 'credits', 'news'), or the menu.
 	open(name) {
 		const page = this.$('#page'), before = this.last;
 		page.hidden = this.$('#back').hidden = !name;
@@ -87,10 +102,10 @@ const oc4Front = {
 		this.last = name;
 		if (!name)
 			return document.querySelector(before ? `button[data-page=${before}]` : '#play').focus();
-		page.className = `glass ${name === 'credits' || name === 'guide' ? '' : 'short'} ${name === 'language' ? 'lines' : ''}`;
+		page.className = `glass ${['credits', 'guide', 'news'].includes(name) ? '' : 'short'} ${name === 'language' ? 'lines' : ''}`;
 		for (const inner of page.querySelectorAll(':scope > div'))
 			inner.hidden = inner.id !== name;
-		page.querySelector('h2').textContent = document.querySelector(`button[data-page=${name}] span`).textContent;
+		page.querySelector('h2').textContent = name === 'news' ? oc4Words.say('What is new') : document.querySelector(`button[data-page=${name}] span`).textContent;
 		page.querySelector(':scope > div:not([hidden])').scrollTop = 0;
 		(page.querySelector('div:not([hidden]) .now') ?? this.$('#back')).focus();
 	},
