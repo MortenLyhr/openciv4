@@ -737,10 +737,25 @@ namespace oc4::host
 				const Tape r = taped(real);
 				if (r.get<int>(1) != real.getID() || r.get<int>(97) != int(real.getOwner()) || r.marks[150].count != uint32_t(GC.getNumBuildingInfos()))
 					throw std::runtime_error("player view: this game core writes a city otherwise");
+				if (real.getEspionageVisibility(mine)) // (spied out: this player may open it as their own; not what its AI is about to do)
+				{
+					Tape all, plain;
+					real.CvCity::write(&all);
+					empty.CvCity::write(&plain);
+					const size_t end = all.marks.size();
+					if (!std::equal(all.data().begin(), all.data().end(), r.data().begin()) || !std::equal(plain.data().begin(), plain.data().end(), t.data().begin()))
+						throw std::runtime_error("player view: this game core writes a city otherwise");
+					Tape open = r;
+					for (const size_t m : { 124, 125 }) // (who else knows of it)
+						for (int id = 0; id < MAX_TEAMS; ++id)
+							open.set<bool>(m, id == int(mine), size_t(id));
+					Bytes out;
+					open.append(out, 0, end);
+					t.append(out, plain.marks.size(), t.marks.size());
+					return out;
+				}
 				take(t, r, { 0, 1, 2, 3, 6, 7, 8, 20, 70, 81, 83, 97, 98, 99, 100, 153, 154 });
 				t.set<bool>(124, true, size_t(mine));
-				if (real.getEspionageVisibility(mine))
-					t.set<bool>(125, true, size_t(mine));
 				if (real.plot()->isVisible(mine, false))
 					take(t, r, { 89, 120 });
 				for (int b = 0; b < GC.getNumBuildingInfos(); ++b) // (wonders are seen from outside, and their making is told to all)

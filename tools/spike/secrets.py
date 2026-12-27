@@ -4,6 +4,19 @@ import os, sys
 from CvPythonExtensions import *
 gc = CyGlobalContext(); game = gc.getGame(); map = CyMap(); me = int(os.environ.get("ME", "0")); mine = gc.getPlayer(me).getTeam()
 kind = os.environ.get("SECRET", "none"); done = 0
+# (CASE=...: first what lets a player know more than their own units do)
+case = os.environ.get("CASE", ""); first = 0
+rivals = [gc.getPlayer(p) for p in range(gc.getMAX_CIV_PLAYERS()) if gc.getPlayer(p).isAlive() and gc.getPlayer(p).getTeam() != mine and gc.getPlayer(p).getNumCities() > 0]
+if case == "ally": gc.getTeam(mine).meet(rivals[0].getTeam(), False); gc.getTeam(mine).addTeam(rivals[0].getTeam()); first = rivals[0].getID()
+elif case == "vassal": gc.getTeam(mine).meet(rivals[0].getTeam(), False); gc.getTeam(rivals[0].getTeam()).assignVassal(mine, False); first = rivals[0].getID()
+elif case == "maps":
+	for i in range(0, map.numPlots(), 3): map.plotByIndex(i).setRevealed(mine, True, False, -1); first += 1
+elif case == "spy":
+	for r in rivals[:2]:
+		gc.getTeam(mine).meet(r.getTeam(), False); gc.getTeam(mine).changeEspionagePointsAgainstTeam(r.getTeam(), 100000)
+		(c, it) = r.firstCity(False)
+		while c: first += c.getEspionageVisibility(mine); (c, it) = r.nextCity(it, False)
+if case: os.write(1, "CASE %s %s\n" % (case, first))
 others = [gc.getPlayer(p) for p in range(gc.getMAX_PLAYERS()) if gc.getPlayer(p).isAlive() and gc.getPlayer(p).getTeam() != mine]
 plots = [map.plotByIndex(i) for i in range(map.numPlots())]
 dark = [p for p in plots if not p.isRevealed(mine, False)]
