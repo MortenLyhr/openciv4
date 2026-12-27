@@ -69,6 +69,14 @@ namespace oc4::host
 					*l.until += paused;
 		}
 
+		// All of them count as gone from now (the server they come through was away: a link that is made again in a
+		// moment needs no window).
+		void fresh(Time now)
+		{
+			for (auto& [seat, l] : m_lost)
+				l.since = now;
+		}
+
 		// A vote to let the AI play a lost player now.
 		void vote(int from, int seat)
 		{

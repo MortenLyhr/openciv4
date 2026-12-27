@@ -128,6 +128,8 @@ namespace oc4::host
 		void showNetDialog(const std::string& kind, const std::vector<int>& seats = {});
 		void closeNetDialog();
 		std::string takeNetChoice();
+		// openciv4's own words for a line in the game about the server (oc4net.py's words), in the game's language, as UTF-8.
+		std::string netWords(const std::string& which);
 		// A multiplayer game's players, in the interface's corner (oc4net.py's players), four times a second: of each the
 		// seat, the milliseconds to them and back (-1 not known), whether they host, whether their computer is waited
 		// for, whether their turn goes on; who has paused the game (-1 nobody); the seconds left of the turn (-1 no limit).

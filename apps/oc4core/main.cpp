@@ -1712,6 +1712,11 @@ namespace
 		Clock::time_point toldAt{};
 		std::map<int, std::string> cameNames;
 		host::Door* const lobby = opt.relay.empty() ? nullptr : host::Door::get();
+		// (the server itself away, for an update of it or for a broken way there: what the player is told, and since when)
+		bool serverAway = false, serverUpdate = false, serverBack = false, saveOwed = false;
+		std::vector<int> serverShown;
+		host::LostPlayers::Time serverHeld{};
+		Clock::time_point serverBackAt{};
 		if (lobby)
 			session.setBeforeState([&] {
 				for (const auto& [seat, name] : std::exchange(cameNames, {}))
@@ -1741,7 +1746,7 @@ namespace
 		const auto giveSave = [&] {
 			const auto from = Clock::now();
 			const auto save = session.saveBytes();
-			lobby->giveSave(savedTurn, save.data(), save.size());
+			saveOwed = !lobby->giveSave(savedTurn, save.data(), save.size()); // (the server away: it gets the save when it is back)
 			std::printf("  save for the server: turn %d, %zu bytes, %.0f ms\n", savedTurn, save.size(), std::chrono::duration<double, std::milli>(Clock::now() - from).count());
 		};
 		if (lobby && host::Net::get().isHost())
@@ -1846,6 +1851,47 @@ namespace
 					}
 					hostKnown = seat;
 				}
+				// The server itself is away: an update of it, which it said before, or the way there is broken. Every link of the
+				// game goes through it, so the game stands still for all, and nobody can do anything about it but wait: the players
+				// are told that, and what becomes of their game. Nobody counts as lost meanwhile. The link is made again by itself
+				// (Door::stayLinked), and the game goes on as it was. One who plays alone is not held up: a line says it.
+				serverBack = false;
+				if (lobby && net.active() && !leave)
+				{
+					const host::Door::Lobby at = lobby->lobby();
+					const std::vector<int> humans = humansNow();
+					const bool alone = net.isHost() && std::ranges::none_of(humans, [&](int seat) { return seat != int(game.getActivePlayer()) && !retired.contains(seat); });
+					if (at.away && (at.update || at.seconds >= 2)) // (a link that blinks needs no window)
+					{
+						if (!serverAway)
+						{
+							serverAway = true;
+							serverUpdate = at.update;
+							std::printf("  multiplayer: the server %s\n", at.update ? "is being updated" : "does not answer");
+							if (alone)
+								tell(CvWString(wideOf(screens.netWords(at.update ? "update-alone" : "away-alone")).c_str()));
+						}
+						// (what is shown: an update, for a minute; then, and without the server's word, that it does not answer)
+						const std::vector<int> shown{ int(at.update && at.seconds < 60), at.seconds, int(at.offline), int(net.isHost()), int(at.update) };
+						if (!alone && shown != serverShown && !hostLost)
+						{
+							serverShown = shown;
+							screens.showNetDialog("server", shown);
+						}
+					}
+					else if (!at.away && serverAway)
+					{
+						serverAway = false;
+						serverBack = true;
+						serverBackAt = Clock::now();
+						std::printf("  multiplayer: the server is back\n");
+						if (!std::exchange(serverShown, {}).empty() && !hostLost)
+							screens.closeNetDialog();
+						tell(CvWString(wideOf(screens.netWords(serverUpdate ? "updated" : "back")).c_str()));
+						awaySince.reset(); // (a player's link to the host is made again in a moment: no window for that)
+						awayShown = false;
+					}
+				}
 				if (lobby && net.active() && net.change() == host::Net::Change::None)
 				{
 					const host::Door::Role role = lobby->role();
@@ -1881,7 +1927,7 @@ namespace
 						}
 					if (hosting && !session.broken())
 					{
-						if (game.getGameTurn() != savedTurn)
+						if (game.getGameTurn() != savedTurn || (saveOwed && !lobby->lobby().away))
 						{
 							savedTurn = game.getGameTurn();
 							giveSave();
@@ -2018,7 +2064,9 @@ namespace
 				const auto healed = session.healed();
 				if (healed.back.size() != backShown)
 				{
-					tellOf("TXT_KEY_CONN_UPDATE_JOINED", { healed.back.begin() + ptrdiff_t(backShown), healed.back.end() });
+					// (the server was away, and all are linked again: nobody had left, so nobody is said to have joined)
+					if (Clock::now() - serverBackAt > std::chrono::seconds(20))
+						tellOf("TXT_KEY_CONN_UPDATE_JOINED", { healed.back.begin() + ptrdiff_t(backShown), healed.back.end() });
 					backShown = healed.back.size();
 				}
 				if (healed.times != healsShown)
@@ -2101,7 +2149,7 @@ namespace
 					for (const auto& [from, seat] : net.takeVotes())
 						lost.vote(from, seat);
 					const std::string choice = screens.takeNetChoice();
-					if (choice.starts_with("vote:"))
+					if (choice.starts_with("vote:") && !serverAway)
 						lost.vote(me, std::atoi(choice.c_str() + 5));
 					std::vector<int> present = net.present();
 					present.push_back(me);
@@ -2113,8 +2161,15 @@ namespace
 						}
 					if (pausedBy >= 0 && pausedSince != host::LostPlayers::Time{})
 						lost.hold(now - pausedSince);
+					// (the server away: every player's link broke at once, and none of them can come back before it is there
+					// again. Their time does not run, and they count as gone from the moment it is back.)
+					if (serverAway && serverHeld != host::LostPlayers::Time{} && pausedBy < 0)
+						lost.hold(now - serverHeld);
+					serverHeld = serverAway ? now : host::LostPlayers::Time{};
+					if (serverBack)
+						lost.fresh(now);
 					pausedSince = pausedBy >= 0 ? now : host::LostPlayers::Time{};
-					const bool timed = (!net.gathering() || lost.enough(present)) && pausedBy < 0;
+					const bool timed = (!net.gathering() || lost.enough(present)) && pausedBy < 0 && !serverAway;
 					if (const std::vector<int> due = lost.takeDue(now, present, timed); !due.empty() && !leave)
 					{
 						multiSave(L"Multiplayer.CivBeyondSwordSave");
@@ -2193,7 +2248,7 @@ namespace
 						gatherShown = false;
 						screens.closeNetDialog();
 					}
-					if ((shown != board || came) && !leave)
+					if ((shown != board || came) && !leave && !serverAway)
 					{
 						board = shown;
 						net.notify(host::Net::Notice::Waiting, board);
@@ -2227,7 +2282,7 @@ namespace
 							net.stop();
 							screens.showNetDialog("hostlost");
 						}
-						else if (!awayShown && Clock::now() - *awaySince > std::chrono::seconds(3))
+						else if (!awayShown && !serverAway && Clock::now() - *awaySince > std::chrono::seconds(3))
 						{
 							awayShown = true;
 							screens.showNetDialog("away");
@@ -4153,7 +4208,11 @@ namespace
 			{
 				if (const std::string no = door.refused(); !no.empty())
 					throw std::runtime_error("multiplayer: " + no);
-				if (!wait(french ? "Connexion au serveur\u2026" : "Reaching the server\u2026"))
+				// (a server that is away for a moment, being updated as a rule: the link is tried every second, and the player is told to wait)
+				const bool slow = door.lobby().seconds >= 4;
+				if (!wait(slow ? (french ? "Le serveur ne r\u00e9pond pas encore (il est peut-\u00eatre mis \u00e0 jour). Nouvel essai chaque seconde\u2026"
+										 : "The server does not answer yet (it may be being updated). Trying again every second\u2026")
+							   : (french ? "Connexion au serveur\u2026" : "Reaching the server\u2026")))
 					return false;
 			}
 			if (door.role().mine())

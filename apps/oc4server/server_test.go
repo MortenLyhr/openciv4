@@ -338,7 +338,7 @@ func TestLists(t *testing.T) {
 func TestVersions(t *testing.T) {
 	_, _, open := setUp(t)
 	b := open()
-	if _, text := b.get("/api"); strings.TrimSpace(text) != `{"versions":[1]}` {
+	if _, text := b.get("/api"); strings.TrimSpace(text) != `{"server":"dev","versions":[1]}` {
 		t.Fatal(text)
 	}
 	if _, text := b.get("/api/me"); !strings.Contains(text, "404") {
@@ -365,5 +365,41 @@ func TestStoreBefore(t *testing.T) { // (a server's file of the time before a ga
 	defer again.close()
 	if all, err := again.read(); err != nil || len(all.Games) != 1 || all.Games[0].Settings.Map != "Terra" || len(all.Games[0].Lists.Civs) != 0 {
 		t.Fatal(all, err)
+	}
+}
+
+// An update that was no good: the list of accounts and games, copied aside before it, is put back, also when the newer server has
+// already given the file a form that the server before does not read.
+func TestDataPutBack(t *testing.T) {
+	data := t.TempDir()
+	if err := keepData(data, false); err != nil { // (a server that has never run: nothing to keep, and no error)
+		t.Fatal(err)
+	}
+	st, _, err := openData(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.close()
+	if err := keepData(data, false); err != nil {
+		t.Fatal(err)
+	}
+	st, _, _ = openData(data)
+	if _, err := st.db.Exec("CREATE TABLE newer (x); PRAGMA user_version = 99"); err != nil {
+		t.Fatal(err)
+	}
+	st.close()
+	if _, _, err := openData(data); err == nil {
+		t.Fatal("a newer file was opened")
+	}
+	if err := keepData(data, true); err != nil {
+		t.Fatal(err)
+	}
+	st, _, err = openData(data)
+	if err != nil {
+		t.Fatal("the file that was put back does not open: ", err)
+	}
+	st.close()
+	if err := keepData(t.TempDir(), true); err == nil {
+		t.Fatal("put back with no copy")
 	}
 }

@@ -1388,6 +1388,19 @@ if _walls:
 		}
 	}
 
+	std::string Screens::netWords(const std::string& which)
+	{
+		try
+		{
+			return py::module_::import("oc4net").attr("words")(which).cast<std::string>();
+		}
+		catch (py::error_already_set& e)
+		{
+			printPythonError(e);
+			return {};
+		}
+	}
+
 	std::optional<MenuChoice> Screens::takeMenuChoice()
 	{
 		if (!m_menu)

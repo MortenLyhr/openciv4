@@ -106,6 +106,8 @@ type games struct {
 	limits func(account string) (made, running int)
 
 	disk     atomic.Int64 // what the data folder takes, looked at now and then
+	leaving  atomic.Bool  // (the server stops: no new links)
+	handed   handovers    // what the server before this one wrote down as it stopped
 	diskMost int64
 
 	saving   sync.Mutex // (players' own saved games: one at a time)
@@ -189,6 +191,9 @@ func (a *games) open(g *game) (*room, error) {
 		g.room.made = func() (string, []byte) { return a.beginning(g) }
 		g.room.keep = func(turn int, save []byte) error { return a.keepSave(g, turn, save) }
 		g.room.drop = func(turn int) { a.dropSave(g, turn) }
+		if was, is := a.handed.take(g.ID); is { // (once: a room made later than this begins as any other)
+			g.room.host, g.room.hosting, g.room.resumed = was.Host, was.Hosting, true
+		}
 	}
 	return g.room, nil
 }
