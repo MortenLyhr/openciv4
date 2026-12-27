@@ -100,7 +100,7 @@ def openAccount():
 
 
 def _account(now):
-	_L['page'], _L['name'] = 'account', now['me']['name'] or u''
+	_L['page'], _L['name'], _L['shown'] = 'account', now['me']['name'] or u'', now['me']
 	_order('prepare', add=True)
 
 
@@ -122,6 +122,9 @@ def look():
 		_host().servers(json.dumps({'do': 'heard'}))
 	done = now['done']
 	if done and done['n'] == 'signin':
+		if _L['page'] == 'account' and done != (was or now)['done']:
+			_keep()
+			redraw = True
 		_say(_u(done['what']))
 	elif done and done['n'] == _L['busy']:
 		then, _L['busy'], _L['then'] = _L['then'], 0, None
@@ -137,6 +140,15 @@ def look():
 		_L['account'], redraw = False, True
 		if now['state'] == 'in': # (else the page says how it is)
 			_account(now)
+	if _L['page'] == 'account' and now['state'] == 'in' and now['me'] != _L['shown']: # (come back from the window with Steam or Discord added)
+		_keep()
+		if _L['name'] == (_L['shown']['name'] or u''): # (who had none has the one from Discord now)
+			_L['name'] = now['me']['name'] or u''
+		for way, text in (('steam', _own(u'Steam is added. Both now lead to this account.', u'Steam est ajout\xe9. Les deux m\xe8nent maintenant \xe0 ce compte.')),
+				('discord', _own(u'Discord is added. Both now lead to this account.', u'Discord est ajout\xe9. Les deux m\xe8nent maintenant \xe0 ce compte.'))):
+			if now['me'][way] and not _L['shown'][way]:
+				_say(text, True)
+		_L['shown'], redraw = now['me'], True
 	_invited(now)
 	if _L['page'] in ('room', 'account', 'make', 'sit') and now['state'] not in ('in', 'asking'):
 		_L['page'], redraw = 'games', True

@@ -25,6 +25,8 @@ _WORDS = {
 	u'Go there': (u'Hingehen', u'Vai', u'Ir'),
 	u'One moment\u2026': (u'Einen Moment\u2026', u'Un momento\u2026', u'Un momento\u2026'),
 	u'Privacy': (u'Datenschutz', u'Privacy', u'Privacidad'),
+	u'Steam is added. Both now lead to this account.': (u'Steam ist hinzugef\xfcgt. Beide f\xfchren jetzt zu diesem Konto.', u'Steam \xe8 stato aggiunto. Ora entrambi portano a questo account.', u'Steam se ha a\xf1adido. Ahora ambos llevan a esta cuenta.'),
+	u'Discord is added. Both now lead to this account.': (u'Discord ist hinzugef\xfcgt. Beide f\xfchren jetzt zu diesem Konto.', u'Discord \xe8 stato aggiunto. Ora entrambi portano a questo account.', u'Discord se ha a\xf1adido. Ahora ambos llevan a esta cuenta.'),
 	u'Signed in as %s': (u'Angemeldet als %s', u'Connesso come %s', u'Conectado como %s'),
 	u'Signed in': (u'Angemeldet', u'Connesso', u'Conectado'),
 	u'My Account': (u'Mein Konto', u'Il mio account', u'Mi cuenta'),
