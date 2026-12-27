@@ -17,6 +17,20 @@ const oc4Mods = {
 		}
 	},
 
+	// An add-on over a mod with BUG: its files, and its lines in BUG's init.xml, where its own instructions put them.
+	async addOn(folder, { name, load, tab, pack }) {
+		await this.loadInto(folder, pack, 'mod');
+		const file = `${folder}/Assets/Config/init.xml`;
+		let text = Array.from(FS.readFile(file), byte => String.fromCharCode(byte)).join(''); // (not UTF-8: its bytes stay as they are)
+		for (const [line, before] of [[`<load mod="${load}"/>`, '<!-- Options Screen -->'], ...(tab ? [[`<tab module="${tab}"/>`, '<tab module="BugSystemOptionsTab"/>']] : [])]) {
+			const at = text.indexOf(before);
+			if (at < 0)
+				throw new Error(`no place for ${name}`);
+			text = `${text.slice(0, at)}${line}\r\n\t${text.slice(at)}`;
+		}
+		FS.writeFile(file, Uint8Array.from(text, letter => letter.charCodeAt(0)));
+	},
+
 	// Others' pictures over the game's own, once the player has turned some on (the menu's Blue Marble page).
 	art() { return !!this.packs?.art && localStorage.getItem('oc4Art') === '1'; },
 };
@@ -58,6 +72,9 @@ Module['oc4Mods'] = async args => {
 	} else if (args.includes('--art'))
 		args.splice(args.indexOf('--art'), 2);
 	await Promise.all(loads);
+	const { addOns } = parent.oc4Page;
+	for (const addOn of mod ? addOns : [])
+		await oc4Mods.addOn('/mods/' + mod.name, addOn);
 	const settings = mod && `/mods/${mod.name}/UserSettings`, packed = settings + '.packed';
 	if (!mod || !FS.analyzePath(packed).exists)
 		return;
@@ -75,7 +92,27 @@ Module['oc4Mods'] = async args => {
 				FS.writeFile(b, FS.readFile(a));
 		}
 	};
-	Module['oc4StorageRead'] = () => fill(packed, settings);
+	Module['oc4StorageRead'] = () => {
+		fill(packed, settings);
+		for (const { settings: own, level } of addOns)
+			if (own) // (what was chosen in the menu)
+				FS.writeFile(`${settings}/${own[0]}`, `[${own[1]}]\r\n` + Object.entries(own[2]).map(([key, value]) => `${key} = ${value.replace('%s', level)}\r\n`).join(''));
+	};
+};
+
+// The menu's page of add-ons (oc4menu.py): which are ticked, once words say so; what it answers: { list: those the loaded mod takes, on }.
+Module['oc4AddOns'] = words => {
+	if (words)
+		localStorage.setItem('oc4AddOns', words);
+	const { packs, ticked } = parent.oc4Page, at = Module['arguments'].indexOf('--mod');
+	const mod = at >= 0 && packs.mods.find(m => Module['arguments'][at + 1] === '/mods/' + m.name);
+	return JSON.stringify({ list: mod?.addOns ? (packs.addOns ?? []).map(({ name, by, about, levels, level }) => ({ name, by, about, levels, level })) : [], on: ticked() });
+};
+// Whether this program has other add-ons than one started for that ('--menu', '--load') would (main.cpp).
+Module['oc4OtherAddOns'] = what => {
+	const { packs, addOns } = parent.oc4Page, at = Module['arguments'].indexOf('--mod');
+	const mod = at >= 0 && packs.mods.find(m => Module['arguments'][at + 1] === '/mods/' + m.name), names = list => list.map(a => a.name).join();
+	return names(parent.oc4Page.addOnsFor([what], mod, {})) !== names(addOns);
 };
 
 // The menu's Blue Marble page (oc4menu.py): "get" fetches the pack and starts the menu again with it, "on" and "off" say whether the next

@@ -29,6 +29,8 @@ for (const mod of packs.mods) {
 	cpSync(join(bin, 'packs', mod.pack), join(out, 'packs', mod.pack));
 	mod.sum = createHash('sha256').update(readFileSync(join(bin, 'packs', mod.pack))).digest('hex').slice(0, 20);
 }
+for (const addOn of packs.addOns ?? [])
+	cpSync(join(bin, 'packs', addOn.pack), join(out, 'packs', addOn.pack));
 if (packs.art)
 	cpSync(join(bin, 'packs', packs.art), join(out, 'packs', packs.art));
 packs.lobby = true; // (servers.json is there: the menu's Multiplayer has the servers and their games)

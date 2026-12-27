@@ -1,4 +1,4 @@
-// node packs.mjs <packs folder>: the mods' packs and the art pack there packed small and cut into pieces no host of static pages finds too big
+// node packs.mjs <packs folder>: the mods' and add-ons' packs and the art pack there packed small and cut into pieces no host of static pages finds too big
 // (Cloudflare Pages takes 25 MB a file, and sends packs as they are); packs.json then lists the pieces, named after what is in them.
 // tools/wasm/start.js puts them together again and keeps them in the browser.
 import { createHash } from 'crypto';
@@ -18,6 +18,7 @@ const small = (pack, name) => {
 	return { parts, size: packed.length };
 };
 packs.mods.forEach((mod, i) => { mod.pack = small(mod.pack, `mod${i}`); });
+(packs.addOns ?? []).forEach((addOn, i) => { addOn.pack = small(addOn.pack, `addon${i}`); });
 if (packs.art)
 	packs.art = small(packs.art, 'art');
 writeFileSync(list, JSON.stringify(packs));

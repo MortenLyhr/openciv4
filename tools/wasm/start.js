@@ -5,6 +5,7 @@ const oc4Page = {
 	packs: null,        // packs/packs.json
 	arguments: [],      // the program's, for the frame to take
 	frame: null,
+	addOns: [],         // those the program is started with
 	fetched: new Map(), // the packs' files
 	main: document.querySelector('main'),
 	$: selector => document.querySelector(selector),
@@ -23,9 +24,33 @@ const oc4Page = {
 	// The mod loaded in the menu (Load a Mod, main.cpp): the menu's and its new games', until another is. A saved game or a server's game takes its own.
 	chosen() { return this.packs.mods.find(m => m.name === localStorage.getItem('oc4Mod')); },
 
+	// BUG's add-ons (packs.json), several at once: { name: its level, '' for one without }, as they were ticked last (mods.js: the menu's page of
+	// them). A new game says which it is played with, --add-on <name>=<level>. A saved game gets those that only show something, as they are ticked
+	// now: what the others did as it began is in it. The menu has none, nor a game with others.
+	ticked() {
+		try {
+			return JSON.parse(localStorage.getItem('oc4AddOns')) ?? {};
+		} catch {
+			return {};
+		}
+	},
+	addOnsFor(args, mod, asked) {
+		if (!mod?.addOns || ['--menu', '--menu-join', '--relay', '--host', '--join'].some(a => args.includes(a)))
+			return [];
+		const ticked = this.ticked();
+		return (this.packs.addOns ?? []).filter(a => args.includes('--load') ? a.kind === 'look' && a.name in ticked : a.name in asked)
+			.map(a => ({ ...a, level: a.levels?.some(([level]) => level === asked[a.name]) ? asked[a.name] : a.level }));
+	},
+
 	// (stored: a promise, once the program before has put its saves away)
 	async start(args, stored) {
 		await this.list();
+		args = [...args];
+		const asked = {};
+		for (let at; (at = args.indexOf('--add-on')) >= 0;) { // (the page's own: the program does not know them)
+			const [, addOn] = args.splice(at, 2), cut = addOn.lastIndexOf('=');
+			asked[addOn.slice(0, cut)] = addOn.slice(cut + 1);
+		}
 		if (args.includes('--menu') && !this.modOf(args) && this.chosen())
 			args = [...args, '--mod', '/mods/' + this.chosen().name];
 		const mod = this.packs.mods.find(m => m.name === this.modOf(args));
@@ -35,10 +60,12 @@ const oc4Page = {
 			if (!args.includes(name))
 				args.push(name, value);
 		args = args.map(String);
+		this.addOns = this.addOnsFor(args, mod, asked);
 		this.$('#said').textContent = '';
 		const last = this.arguments; // (a list of this page's own: one of the frame's would keep all of that program in memory)
 		this.arguments = args;
-		sessionStorage.setItem('oc4-now', JSON.stringify(args)); // (this page loaded again: on with the same)
+		// (this page loaded again: on with the same, but a new game does not begin once more)
+		sessionStorage.setItem('oc4-now', JSON.stringify(['--menu', '--load', '--relay', '--menu-join'].some(a => args.includes(a)) ? args : ['--menu']));
 		await Promise.all([this.tell(args, mod, last), stored]);
 		await this.clear();
 		this.step('mod');
@@ -62,7 +89,7 @@ const oc4Page = {
 		note.textContent = oc4Words.say(menu ? last.includes('--menu') && other && before ? `New games are played ${withMod(mod)} from now on. Load a Mod in the main menu changes it.` : '' :
 			mod !== kept ? `This game is played ${withMod(mod)}. Your main menu stays ${withMod(kept)}.` : '');
 		this.steps = [before && ['leave', menu ? last.includes('--menu') ? 'Closing the menu' : 'Leaving the game' : last.includes('--menu') ? 'Closing the menu' : 'Leaving the game before'],
-			mod && ['mod', `Loading ${mod.label}`], this.packs.art && localStorage.getItem('oc4Art') === '1' && ['art', 'Loading Blue Marble'], ['rules', 'Reading the game\'s rules'],
+			mod && ['mod', `Loading ${[mod, ...this.addOns].map(m => m.label ?? m.name).join(', ')}`], this.packs.art && localStorage.getItem('oc4Art') === '1' && ['art', 'Loading Blue Marble'], ['rules', 'Reading the game\'s rules'],
 			!menu && ['world', args.includes('--relay') ? 'Meeting the other players' : args.includes('--load') ? 'Opening the saved game' : 'Making the world']].filter(Boolean)
 			.map(([name, text]) => { const line = document.createElement('li'); line.textContent = oc4Words.say(text); return { name, text, line }; });
 		swap.querySelector('ol').replaceChildren(...this.steps.map(s => s.line));
@@ -161,7 +188,7 @@ const oc4Page = {
 						await kept.put('packs/' + name, new Response(whole)).catch(() => {}); // (no room: fetched again another time)
 					return whole;
 				}));
-				const wanted = [...this.packs.mods.map(m => m.pack), this.packs.art].flatMap(p => p?.parts ?? []);
+				const wanted = [...[...this.packs.mods, ...this.packs.addOns ?? []].map(m => m.pack), this.packs.art].flatMap(p => p?.parts ?? []);
 				for (const old of await kept?.keys() ?? [])
 					if (!wanted.includes(old.url.split('/').pop()))
 						await kept.delete(old);
