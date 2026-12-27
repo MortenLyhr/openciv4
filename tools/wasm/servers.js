@@ -165,7 +165,7 @@ const oc4Servers = {
 		leaders({ id }) { return this.ask(`api/v1/games/${id}/leaders`); },
 		async make({ game }) {
 			const mod = this.mods().find(m => m.name === game.Mod);
-			const id = await this.ask('api/v1/games', { ...game, Mod: mod.name, ModSum: mod.sum ?? '', ModLabel: mod.label, ModCore: !!mod.page, Rules: parent.oc4Page.owns?.rules ?? '', Version: parent.oc4Page.own });
+			const id = await this.ask('api/v1/games', { ...game, Mod: mod.name, ModSum: mod.sum ?? '', ModLabel: mod.label, ModCore: !!mod.page, Rules: parent.oc4Page.versions?.rules ?? '', Version: parent.oc4Page.own });
 			await this.look();
 			return id;
 		},
