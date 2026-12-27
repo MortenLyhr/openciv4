@@ -26,6 +26,18 @@
 #include <set>
 #include <thread>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten/emscripten.h>
+#include <emscripten/threading.h>
+// A page behind others gets its timers once a second, later once a minute, and the game of all its players would crawl. A worker's go on.
+EM_ASYNC_JS(void, oc4_rest_page, (int milliseconds), {
+	const clock = Module['oc4Clock'] ??= new Worker(URL.createObjectURL(new Blob(['onmessage = ({ data }) => setTimeout(() => postMessage(0), data)'], { type: 'text/javascript' })));
+	await new Promise(go => { clock.onmessage = go; clock.postMessage(milliseconds); });
+});
+EM_JS_DEPS(oc4_referee_words, "$UTF8ToString");
+EM_JS(void, oc4_referee_page, (const char* status), { Module['oc4Refereeing']?.(UTF8ToString(status)); });
+#endif
+
 namespace oc4::host
 {
 	namespace
@@ -146,6 +158,15 @@ except Exception, e:
 		return say + "]}";
 	}
 
+	void rest(int milliseconds)
+	{
+#ifdef __EMSCRIPTEN__
+		if (emscripten_is_main_runtime_thread()) // (in a page, which would stand still; under Node the program has a thread of its own)
+			return oc4_rest_page(milliseconds);
+#endif
+		std::this_thread::sleep_for(std::chrono::milliseconds(milliseconds));
+	}
+
 	int serve(GameSession& session, Utility& utility, const ServerSettings& settings)
 	{
 		using Time = LostPlayers::Time;
@@ -246,7 +267,7 @@ except Exception, e:
 			if (session.broken())
 				return;
 			const auto save = session.saveBytes();
-			lobby->giveSave(savedTurn, save.data(), save.size(), settings.secret);
+			lobby->giveSave(savedTurn, save.data(), save.size());
 		};
 		if (lobby)
 		{
@@ -254,9 +275,12 @@ except Exception, e:
 			keepNow();
 		}
 		bool gone = false; // (another hosts)
+		Time rested = Clock::now();
 
 		while (g_end == End::No && !session.broken())
 		{
+			if (lobby && !lobby->refused().empty())
+				break;
 			if (lobby && !lobby->role().mine())
 			{
 				gone = true;
@@ -372,10 +396,17 @@ except Exception, e:
 					lobby->tell("status " + say);
 				std::printf("server-status %s\n", say.c_str());
 				std::fflush(stdout);
+#ifdef __EMSCRIPTEN__
+				if (emscripten_is_main_runtime_thread())
+					oc4_referee_page(say.c_str());
+#endif
 			}
 			net.letGo();
-			if (waiting == 0)
-				std::this_thread::sleep_for(std::chrono::milliseconds(3));
+			if (waiting == 0 || Clock::now() - rested > std::chrono::milliseconds(50)) // (a page has other things to do too)
+			{
+				rest(waiting == 0 ? 3 : 0);
+				rested = Clock::now();
+			}
 		}
 		const bool broken = session.broken();
 		if (!lobby)

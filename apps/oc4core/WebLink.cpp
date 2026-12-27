@@ -124,32 +124,6 @@ EM_JS(int, oc4_node_write, (int file, const char* data, int size), {
 extern "C" int oc4_handed_read(int file, char* data, int size) { return oc4_node_read(file, data, size); }
 extern "C" int oc4_handed_write(int file, const char* data, int size) { return oc4_node_write(file, data, size); }
 
-EM_JS_DEPS(oc4_lock, "$UTF8ToString");
-// (in the program for Node only; what it makes goes to `out`, which has 36 bytes more than `size`: how many, -1 none)
-EM_JS(int, oc4_lock_save, (int locks, const char* game, const char* data, int size, char* out), {
-	if (typeof process === 'undefined' || !/^[0-9a-f]{64}$/.test(process.env.OC4_REFEREE_LOCK ?? ''))
-		return -1;
-	const crypto = require('crypto'), key = Buffer.from(process.env.OC4_REFEREE_LOCK, 'hex'), head = Buffer.from('OC4LOCK1');
-	const given = Buffer.from(HEAPU8.slice(data, data + size)), of = Buffer.from(UTF8ToString(game));
-	try {
-		let made;
-		if (locks) {
-			const once = crypto.randomBytes(12), cipher = crypto.createCipheriv('aes-256-gcm', key, once).setAAD(of);
-			const body = Buffer.concat([cipher.update(given), cipher.final()]);
-			made = Buffer.concat([head, once, cipher.getAuthTag(), body]);
-		} else {
-			if (size < 36 || !given.subarray(0, 8).equals(head))
-				return -1;
-			const cipher = crypto.createDecipheriv('aes-256-gcm', key, given.subarray(8, 20), { authTagLength: 16 }).setAAD(of).setAuthTag(given.subarray(20, 36));
-			made = Buffer.concat([cipher.update(given.subarray(36)), cipher.final()]);
-		}
-		HEAPU8.set(made, out);
-		return made.length;
-	} catch (e) {
-		return -1;
-	}
-});
-
 // (all of these on the links' own thread)
 EM_JS_DEPS(oc4_weblink, "malloc,free,$UTF8ToString");
 EM_JS(void, oc4_weblink_open, (uint32_t id, const char* address), {
@@ -392,19 +366,6 @@ namespace oc4::host::weblink
 	{
 		MAIN_THREAD_ASYNC_EM_ASM({ oc4_direct_end($0); }, id);
 	}
-
-	static bool lock(bool locks, std::vector<char>& save, const std::string& game)
-	{
-		std::vector<char> out(save.size() + 36);
-		const int size = oc4_lock_save(int(locks), game.c_str(), save.data(), int(save.size()), out.data());
-		if (size < 0)
-			return false;
-		out.resize(size_t(size));
-		save = std::move(out);
-		return true;
-	}
-	bool lockSave(std::vector<char>& save, const std::string& game) { return lock(true, save, game); }
-	bool openSave(std::vector<char>& save, const std::string& game) { return lock(false, save, game); }
 }
 #endif
 #ifndef __EMSCRIPTEN__
@@ -423,7 +384,5 @@ namespace oc4::host::weblink
 	void directSignal(uint32_t, const std::string&) {}
 	void directSend(uint32_t, const char*, size_t) {}
 	void directShut(uint32_t) {}
-	bool lockSave(std::vector<char>&, const std::string&) { return false; }
-	bool openSave(std::vector<char>&, const std::string&) { return false; }
 }
 #endif

@@ -83,7 +83,7 @@ const oc4Page = {
 
 	async tell(args, mod, last) {
 		const menu = args.includes('--menu'), swap = this.$('#swap'), before = !!this.frame, [title, note] = [swap.querySelector('h2'), swap.querySelector('p')];
-		const what = args.includes('--relay') ? 'Joining the game' : args.includes('--load') ? 'Loading your saved game' : 'Starting your game';
+		const what = args.includes('--referee') ? 'Getting the game to host it' : args.includes('--relay') ? 'Joining the game' : args.includes('--load') ? 'Loading your saved game' : 'Starting your game';
 		this.menu = menu;
 		const other = this.modOf(args) !== this.modOf(last), kept = this.chosen(), withMod = m => m ? `with ${m.label}` : 'without a mod';
 		title.textContent = oc4Words.say(!menu ? what + (mod ? ' ' + withMod(mod) : '') : args.includes('art') ? 'Turning on Blue Marble' : !before ? 'Starting OpenCiv4' :
@@ -100,7 +100,7 @@ const oc4Page = {
 		await new Promise(resolve => setTimeout(resolve, before ? 300 : 0)); // (the old picture fades out first)
 	},
 
-	starting() { return this.$('#swap').classList.contains('up'); },
+	starting() { return this.$('#swap').classList.contains('up') && !this.referees; },
 
 	// The program is at that step (its bytes so far, for one that is fetched): those before are done.
 	step(name, bytes) {
@@ -148,10 +148,42 @@ const oc4Page = {
 		frame.focus();
 	},
 
+	// The program only hosts a game (Module.oc4Refereeing): there is nothing to see of it but how it goes.
+	refereeing({ turn, paused, over, seats }, frame) {
+		if (frame !== this.frame?.contentWindow)
+			return;
+		const swap = this.$('#swap'), say = text => oc4Words.say(text), stop = swap.querySelector('button');
+		if (!this.referees) {
+			this.referees = true;
+			swap.classList.add('referee');
+			swap.querySelector('h2').textContent = say('You are the referee');
+			stop.hidden = false;
+			stop.textContent = say('Stop hosting');
+			stop.onclick = () => this.ended('');
+			onbeforeunload = e => e.preventDefault(); // (all the others would wait)
+		}
+		swap.querySelector('p').textContent = say(over ? 'The game is over.' : seats.every(s => s.state !== 'here') ? 'Nobody is here. The game waits.' : paused ? 'The game is paused.' :
+			'The game goes on while this page is open, also behind other windows.');
+		const names = { here: 'in the game', free: 'away', ai: 'the computer plays' };
+		swap.querySelector('ol').replaceChildren(...[[say(`Turn ${turn}`)], ...seats.map(s => [`${s.leader}, ${s.civ}: ${say(names[s.state])}`, s.state === 'here'])].map(([text, here]) => {
+			const line = document.createElement('li');
+			line.textContent = text;
+			line.className = here ? 'done' : '';
+			return line;
+		}));
+		frame.document.title = `${say('Referee')}, ${say(`Turn ${turn}`)}`;
+	},
+
 	// The program before is gone, with its threads and memory, before the next one asks for its own.
 	async clear() {
 		const frame = this.frame;
 		this.frame = null;
+		if (this.referees) {
+			this.referees = false;
+			onbeforeunload = null;
+			this.$('#swap button').hidden = true;
+			this.$('#swap').classList.remove('referee');
+		}
 		if (!frame)
 			return;
 		await new Promise(resolve => { frame.onload = resolve; frame.src = 'about:blank'; setTimeout(resolve, 2000); });

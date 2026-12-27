@@ -578,11 +578,13 @@ namespace
 			}
 			else if (a == L"--relay") // (a server's lobby, ws://...)
 				o.relay = next().string();
-			else if (a == L"--referee") // (a server's lobby, ws://..., the key in OC4_REFEREE_KEY: hosts a game there without a seat)
+			else if (a == L"--referee") // (a server's lobby, ws://..., the key in OC4_REFEREE_KEY or, a page's, after it: hosts a game there without a seat)
 			{
 				const char* key = std::getenv("OC4_REFEREE_KEY");
 				o.serve = true;
-				o.referee = next().string() + ' ' + (key ? key : "");
+				o.referee = next().string();
+				if (o.referee.find(' ') == o.referee.npos)
+					o.referee += std::string(" ") + (key ? key : "");
 			}
 			else if (a == L"--secret") // (with --serve or --referee: the players are shown only what they may know)
 				o.secret = true;
@@ -4827,21 +4829,13 @@ int wmain(int argc, wchar_t** argv)
 				if (!played.referee.empty())
 				{
 					host::Door& door = host::Door::relay(played.referee);
-					while (!door.awaitRole(std::chrono::seconds(1)) || !door.role().mine())
+					while (!door.awaitRole(std::chrono::seconds(0)) || !door.role().mine())
 					{
 						if (const std::string no = door.refused(); !no.empty())
 							throw std::runtime_error("referee: " + no);
-						std::this_thread::sleep_for(std::chrono::milliseconds(100));
+						host::rest(100);
 					}
 					host::Door::Begin begin = door.takeBegin().value_or(host::Door::Begin{});
-					if (std::ranges::find(begin.made, "--secret") != begin.made.end())
-					{
-						std::vector<char> tried; // (the key is there and works, before a game begins that could not be kept)
-						if (!host::weblink::lockSave(tried, door.gameName()))
-							throw std::runtime_error("referee: a hidden game needs the key its saves are locked with (referee.mjs has it)");
-						if (!begin.save.empty() && !host::weblink::openSave(begin.save, door.gameName()))
-							throw std::runtime_error("referee: this game was locked by another referee. Its key (referee.key there) has to be on this computer too");
-					}
 					beginFrom(played, begin);
 				}
 				// Joining a multiplayer game: the host's save, loaded as any other.
@@ -4927,7 +4921,12 @@ int wmain(int argc, wchar_t** argv)
 						server.options = sharedOptions(python);
 					for (const auto& [seat, name] : played.names)
 						GC.getInitCore().setLeaderName(static_cast<PlayerTypes>(seat), CvWString(wideOf(name).c_str()));
-					return host::serve(session, utility, server);
+					const int ended = host::serve(session, utility, server);
+#ifdef __EMSCRIPTEN__
+					const std::string why = played.referee.empty() ? "" : host::Door::get()->refused();
+					EM_ASM({ Module['oc4Ended']?.(UTF8ToString($0)); }, why.empty() ? "This game is not hosted here any more." : why.c_str());
+#endif
+					return ended;
 				}
 				if (relayHost)
 				{

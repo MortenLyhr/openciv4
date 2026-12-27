@@ -11,13 +11,21 @@ Plan and spike, 2026-12-27. The spike was the branch `spike/referee`. The user s
 | 3 What the player must be told | Built: messages, popups, talks, fights, walks, sounds of own orders, next unit, attitudes, trade, Foreign Advisor, Info and Victory screens. Gaps below |
 | 4 The filter | Tested with an ally in the team, a vassal, a third of the map shared, and a city spied out: nothing secret got out, and the spied-out city opens. An unmet leader's personality is out. Other game cores are not tested |
 | 5 Speed on huge maps | Begun: who gave an order gets their update at once, the others one at a time. Before, every order made one for everybody. Not begun: building only what changed |
-| 6 Browser and lobby | Built: the server passes a player's questions on, and keeps the save locked. Results below |
-| 7 Referees people can run | `tools/server/referee.Dockerfile` is written, not built or tried. No pool |
+| 6 Browser and lobby | Built: the server passes a player's questions on, and keeps the save and its key. RESULT |
+| 7 Referees people can run | In the browser, by sign-in (the user's choice for now). `tools/server/referee.Dockerfile` is written, not built or tried. The pool waits |
 | 8 Tests | `tools/spike`: see "Trying it again" |
 
 **How a player learns what their copy can't know.** The referee sends it (`Told`), or the player's program asks (`Asked`): what a leader would trade, the help texts about them, and the pages that compare everybody. The referee answers with the game's own code and scripts, as that player.
 
-**The lock on the server's save.** AES-256-GCM, with a key made on the referee's computer (`~/.openciv4/referee.key`, or `--key`). The server's owner and the game's maker can't read the save. Another referee can go on only with a copy of that file. If it is lost, the game is lost. The save inside is the original's, unchanged.
+**The server keeps the save and its key.** The user asked for this on 2026-12-27: with a key only on the referee's computer, the game was lost with that computer. The server now makes a key for each hidden game, keeps it in its database, and locks each save as it writes it (AES-256-GCM). Any referee of the game gets the save opened and goes on. The save inside is the original's, unchanged. Steam and Discord only say who somebody is; they give nothing a key could be made from. So the server has to hold it, and the server's owner could open a save on purpose. The lock keeps them, and anybody with the files, from seeing it by accident. A copy of the server holds the keys too.
+
+**The referee signs in, and a browser is enough.** In the lobby a game with a referee has a "Referee" row above the seats. Somebody signed in takes the place and hosts the game from their page.
+
+* Nobody can play and be the referee. Whoever has been given a hidden game as its referee can't take a seat in it afterwards.
+* The page shows no map, only the turn and who is there. It needs the game's files in that browser, as every page does. It has to stay open. If it closes, the game waits.
+* The place can be left, or freed by the game's maker. The next referee goes on from the start of the turn. A second page or program of the same referee takes over, and the first is told and stops.
+* The program for a computer without a browser (`referee.mjs`, Docker) stays. In a hidden game only the referee gets its link.
+* A person can still cheat with a second account, or look at the game's data in the referee's page. Choose somebody you trust.
 
 **Known gaps**
 
@@ -128,7 +136,7 @@ Recommended: the first.
 3. **What the player must be told** (large; most of the work). Messages, popups, combat and movement pictures, sounds, choosing the next unit, attitudes and their reasons, trade offers, the advisers. Today these come from playing the turn, which the player's program no longer does.
 4. **The filter, complete** (medium). Seen by spies, by shared maps and by allies in the same team; numbers of units and cities; other game cores.
 5. **Speed on huge maps** (medium). Build only what changed. With 12 players the spike needs about 0.4 seconds for one round of updates there.
-6. **Browser and lobby** (medium). The same in the web version. The save on the server locked with a key only the referees of that game have.
+6. **Browser and lobby** (medium). The same in the web version. The save on the server locked. (The key is the server's now, see above.)
 7. **Referees people can run** (medium). A Docker image with only the engine, an owner's folder with the rules, and a pool: referees sign in, and the lobby gives them games. A referee that stops hands its games to another one through the server's save.
 8. **Tests** (goes along with all). The secrets test for every kind of data, on many saves, on every change.
 
@@ -147,9 +155,10 @@ The user's rule (2026-12-27): the server stays backwards compatible where it can
 | Making a hidden game | The server says that it knows them (`"secret"` in `/api/v1/me`); without that word the page doesn't offer it | A newer page at an older server makes ordinary games only |
 | Hosting a hidden game | What the server gives the referee to begin from says `--secret` | An older referee doesn't know that word and ends. Ordinary games as before |
 | Seed | In a hidden game the referee makes it, and the server never knows it | Ordinary games keep the field they have |
-| Saves of a hidden game | Players are refused them; what the referee sends is locked | Saves of ordinary games as before |
+| Saves of a hidden game | Players are refused them; the server locks what the referee sends | Saves of ordinary games as before |
+| A referee who signs in | New: `games/{id}/referee/sit` and `/stand`, and `"referee"` in the list of games | Doesn't show the row. Plays as before |
 | A pool of referees | New addresses under `/api/v1/` | Doesn't ask for them |
-| Database | New columns with defaults | Not seen by pages |
+| Database | A new table, with the version number as it was, so an older server can still open the file | Not seen by pages |
 
 Two programs of different versions never play together anyway: they compare a mark made of the game's rules and the engine's own sources. So the new messages shut nobody out.
 
@@ -159,7 +168,7 @@ Tests to add: a page and a referee of the last release against the new server, i
 
 ## What stays leaky
 
-* Whoever runs the referee sees everything. The server's owner can't read the save, but what each player is shown passes through the server, so a changed server could read all of that.
+* Whoever runs the referee sees everything. The server's owner could too, on purpose: the server holds the save's key, and what each player is shown passes through it.
 * Unit and city numbers count up, so a seen unit tells roughly how many have been made.
 * How long the host takes and how much it sends tell a little about how much is going on.
 * Where the made-up land begins can be guessed, because it looks too even. What is really there can't.

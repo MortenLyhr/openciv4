@@ -76,7 +76,11 @@ type game struct {
 	Maker      string   // the account that made it: may start it, free seats, end it
 	In         []string // the accounts that gave the password
 	Salt, Hash []byte   // the password's (none: open to all)
-	Referee    string   // its key, hashed (empty: none has been given)
+	Referee    string   // the key of its referee's program, hashed (empty: none has been given)
+	Judge      string   // the account that is its referee (none: nobody, or whoever has that key)
+	JudgeName  string
+	Knew       []string // (of a hidden game: who has been its referee, and so seen all of it. They get no seat)
+	Lock       []byte   // (of a hidden game: the key its saves are locked with here)
 	Seed       int
 	Made       time.Time
 	Lists      lists // (what it can be made with, as its maker's own game says)
@@ -261,6 +265,10 @@ func (a *games) create(in settings, from lists, maker *account) (*game, error) {
 	password := in.Password
 	in.Password = ""
 	g.Settings = in
+	if in.Secret {
+		g.Lock = make([]byte, 32)
+		rand.Read(g.Lock)
+	}
 	most, _ := a.limits(maker.ID)
 	room := func() error { // (a.mu held)
 		if len(a.all) >= 200 {
@@ -313,6 +321,12 @@ func (a *games) sit(g *game, player string, number int, name, civ, leader string
 		return errors.New("There is no such seat.")
 	}
 	mine := g.seatOf(player)
+	if g.Judge != "" && same(g.Judge, player) {
+		return errors.New("You are this game's referee. Leave that place first.")
+	}
+	if slices.Contains(g.Knew, player) {
+		return errors.New("You have been this game's referee and seen all of it, so you cannot play in it.")
+	}
 	if g.Seats[number].Owner != "" && number != mine {
 		return errors.New("Somebody else has just taken this seat.")
 	}
@@ -417,7 +431,11 @@ func (a *games) cut(player string) {
 	at := map[*room]int{}
 	a.mu.Lock()
 	for _, g := range a.all {
-		if number := g.seatOf(player); number >= 0 {
+		number := g.seatOf(player)
+		if g.Judge != "" && same(g.Judge, player) {
+			number = refereeSeat
+		}
+		if number >= 0 {
 			if r := g.playing(); r != nil {
 				at[r] = number
 			}
@@ -426,7 +444,9 @@ func (a *games) cut(player string) {
 	a.mu.Unlock()
 	for r, number := range at {
 		r.mu.Lock()
-		if o := r.here[number]; o != nil {
+		if o := r.here[number]; o != nil && number == refereeSeat {
+			r.refuse(o, "You are not this game's referee any more.")
+		} else if o != nil {
 			o.end()
 		}
 		r.mu.Unlock()
@@ -501,8 +521,15 @@ func (a *games) list(u *account, asked string) []map[string]any {
 			}
 			seats = append(seats, map[string]any{"name": s.Name, "civ": s.Civ, "leader": s.Leader, "taken": s.Owner != "", "mine": i == mine, "plays": g.Lists.called(s.Leader, s.Civ)})
 		}
+		var judge any // (none: anybody hosts this game)
+		if g.Settings.Referee {
+			judge = map[string]any{"name": g.JudgeName, "taken": g.Judge != "", "mine": g.Judge != "" && same(g.Judge, u.ID), "knew": slices.Contains(g.Knew, u.ID)}
+		}
 		g.mu.Lock()
-		out = append(out, map[string]any{"id": g.ID, "settings": g.Settings, "started": g.Started, "seats": seats, "runs": g.runs(u),
+		if about, is := judge.(map[string]any); is {
+			about["here"] = g.room != nil && g.room.refereed()
+		}
+		out = append(out, map[string]any{"referee": judge, "id": g.ID, "settings": g.Settings, "started": g.Started, "seats": seats, "runs": g.runs(u),
 			"made": u.ID == g.Maker, "locked": g.Hash != nil && !in, "size": called(g.Lists.Sizes, g.Settings.Size), "speed": called(g.Lists.Speeds, g.Settings.Speed), "difficulty": called(g.Lists.Difficulties, g.Settings.Difficulty), "running": g.room != nil && g.room.count() > 0, "status": g.status.to(g.Settings.Secret, mine)})
 		g.mu.Unlock()
 	}

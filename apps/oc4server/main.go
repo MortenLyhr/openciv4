@@ -367,7 +367,6 @@ func (s *server) handler() http.Handler {
 		s.games.remove(g)
 		answer(w, true)
 	}))
-	mux.HandleFunc("POST /api/v1/games/{id}/referee", maker(func(w http.ResponseWriter, g *game) { answer(w, s.address+"/#referee="+g.ID+"."+s.games.newReferee(g)) }))
 	mux.HandleFunc("POST /api/v1/games/{id}/start", maker(func(w http.ResponseWriter, g *game) {
 		if err := s.games.begin(g, true); err != nil {
 			fail(w, http.StatusConflict, "Somebody has to take a seat first.")
@@ -400,6 +399,7 @@ func (s *server) handler() http.Handler {
 			do(w, r, u, g, in)
 		})
 	}
+	s.refereeWays(mux, player)
 	mux.HandleFunc("POST /api/v1/games/{id}/sit", player(func(w http.ResponseWriter, r *http.Request, u *account, g *game, in request) {
 		if err := s.games.sit(g, u.ID, in.Seat, in.Name, in.Civ, in.Leader); err != nil {
 			fail(w, http.StatusConflict, err.Error())
@@ -417,7 +417,7 @@ func (s *server) handler() http.Handler {
 		answer(w, true)
 	}))
 	mux.HandleFunc("POST /api/v1/games/{id}/enter", player(func(w http.ResponseWriter, r *http.Request, u *account, g *game, in request) {
-		if mine, _ := s.games.place(g, u.ID); mine < 0 {
+		if mine, _ := s.games.place(g, u.ID); mine < 0 && !same(s.games.judge(g), u.ID) {
 			fail(w, http.StatusForbidden, "Take a seat first.")
 		} else if err := s.games.begin(g, false); err != nil {
 			fail(w, http.StatusConflict, err.Error())
@@ -572,10 +572,14 @@ func (s *server) forget(id string) error {
 		if number, _ := s.games.place(g, id); number >= 0 {
 			s.games.stand(g, number)
 		}
+		if same(s.games.judge(g), id) {
+			s.games.unjudged(g)
+		}
 		s.games.mu.Lock()
 		theirs := g.Maker == id
 		empty := !slices.ContainsFunc(g.Seats, func(p seat) bool { return p.Owner != "" })
 		g.In = slices.DeleteFunc(g.In, func(who string) bool { return who == id })
+		g.Knew = slices.DeleteFunc(g.Knew, func(who string) bool { return who == id })
 		if theirs {
 			g.Maker = ""
 		}

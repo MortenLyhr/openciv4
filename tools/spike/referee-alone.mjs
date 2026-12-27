@@ -33,16 +33,20 @@ try {
 	say('a game with "only a referee may host"', /^[A-Z0-9]{10}$/.test(id), JSON.stringify(id));
 	say('start with nobody seated is refused', /take a seat first/.test(JSON.stringify(await api(`games/${id}/start`, {}))));
 	await api(`games/${id}/sit`, { Seat: 0, Name: 'Anna', Civ: '', Leader: '' }); console.log('start:', JSON.stringify(await api(`games/${id}/start`, {})));
+	if (SECRET) { // (who made it plays, and so gets no link: somebody else is the referee)
+		say('a player gets no link', /Only this game/.test(JSON.stringify(await api(`games/${id}/referee`, {}))));
+		for (const c in jar) delete jar[c];
+		jar.standin = '2'; r = await go(S + '/api/v1/signin/steam'); for (let i = 0; i < 5 && r.headers.get('location'); i++) r = await go(new URL(r.headers.get('location'), r.url || S).href);
+		say('somebody else is the referee', await api(`games/${id}/referee/sit`, { Name: 'Rita' }) === true);
+	}
 	const link = await api(`games/${id}/referee`, {}); say('the lobby gives the referee\'s link', /#referee=/.test(link));
-	const referee = (n, more = ['--key', OUT + '/own.key']) => run('node', [W + '/tools/server/referee.mjs', link.replace(/^https?:\/\/[^/]+/, 'http://127.0.0.1:8753'), '--civ4', CIV4, '--game', W + '/build/wasm/bin', ...more], `referee${n}.log`);
+	const referee = n => run('node', [W + '/tools/server/referee.mjs', link.replace(/^https?:\/\/[^/]+/, 'http://127.0.0.1:8753'), '--civ4', CIV4, '--game', W + '/build/wasm/bin'], `referee${n}.log`);
 	const save = `${OUT}/data/games/${id}/game.CivBeyondSwordSave`, hosts = () => (fs.readFileSync(OUT + '/server.log', 'utf8').match(/seat 99 hosts/g) ?? []).length;
 	const t0 = Date.now(); let k = referee(1);
 	say('the referee hosts the new game', await until(() => hosts() === 1 && fs.existsSync(save), 40), `${((Date.now() - t0) / 1000).toFixed(1)} s, save ${fs.existsSync(save) && fs.statSync(save).size} bytes`);
 	await sleep(2); console.log('how it stands:', JSON.stringify((await api('games')).games?.[0]).slice(0, 700));
-	if (SECRET) { // (the server's save says nothing, and another referee's key does not open it)
+	if (SECRET) { // (the file on the server says nothing)
 		const kept = fs.readFileSync(save); say('the save is locked', kept.subarray(0, 8).toString() === 'OC4LOCK1' && !kept.includes(Buffer.from('BeyondSword')));
-		k.kill(); await sleep(2); fs.writeFileSync(OUT + '/other.key', '0'.repeat(64)); k = referee(3, ['--key', OUT + '/other.key']);
-		say('another key is refused', await until(() => /locked by another referee/.test(fs.readFileSync(OUT + '/referee3.log', 'utf8')), 20)); say('the save is as it was', fs.readFileSync(save).equals(kept));
 	}
 	k.kill(); await sleep(3); k = referee(2);
 	say('stopped, it hosts again', await until(() => hosts() >= 2 && /ready on port/.test(fs.readFileSync(OUT + '/referee2.log', 'utf8')), 40));

@@ -33,7 +33,8 @@ type room struct {
 	keep func(turn int, save []byte) error
 	drop func(turn int) // (that turn's save is not to be gone on from)
 
-	people atomic.Int32 // the players here (read without r.mu, which is the first of the three to be taken: then games.mu, then game.mu)
+	referee atomic.Bool  // (is there one)
+	people  atomic.Int32 // the players here (read without r.mu, which is the first of the three to be taken: then games.mu, then game.mu)
 
 	mu      sync.Mutex
 	here    map[int]*guest // by their seat
@@ -76,6 +77,7 @@ type guest struct {
 	got      int
 	turn     int
 	keeps    bool
+	refused  bool
 
 	reaches, often *limiter
 	queued         atomic.Int64 // what of theirs waits for others
@@ -114,14 +116,26 @@ func (r *room) join(g *guest) bool {
 		return false
 	}
 	if before := r.here[g.seat]; before != nil { // (the page opened once more takes over from the one before)
-		r.gone(before)
-		before.end()
+		if g.seat == refereeSeat { // (two of those would take it from each other for ever: each links again by itself)
+			r.refuse(before, "Another page or program has gone on as this game's referee.")
+		} else {
+			r.gone(before)
+			before.end()
+		}
 	}
 	g.channels, g.heard = map[uint32]*pair{}, time.Now()
 	g.reaches, g.often = newLimiter(5, time.Second), newLimiter(2000, 10*time.Millisecond)
 	r.here[g.seat] = g
 	r.counted()
 	return true
+}
+
+// They are told why, and do not come again by themselves.
+func (r *room) refuse(g *guest, why string) { // (r.mu held)
+	r.gone(g)
+	g.refused = true
+	g.order("refused " + why)
+	g.out.last()
 }
 
 func (r *room) leave(g *guest) {
@@ -330,7 +344,7 @@ func (r *room) hear(g *guest, kind byte, channel uint32, data []byte) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.here[g.seat] != g {
-		return false
+		return g.refused // (what they still say is not listened to, until they have heard why)
 	}
 	g.heard = time.Now()
 	hosts := g.seat == r.host && r.up
@@ -568,12 +582,15 @@ func (r *room) close(forGood bool) {
 
 func (r *room) count() int { return int(r.people.Load()) }
 
+func (r *room) refereed() bool { return r.referee.Load() }
+
 func (r *room) counted() { // (r.mu held)
 	n := len(r.here)
 	if r.here[refereeSeat] != nil { // (alone it only waits)
 		n--
 	}
 	r.people.Store(int32(n))
+	r.referee.Store(r.here[refereeSeat] != nil)
 }
 
 // What waits to be sent to a player: nobody waits for a slow one, and one who is too slow is let go.
@@ -763,6 +780,10 @@ func (s *server) play(w http.ResponseWriter, r *http.Request, u *account) {
 		fail(w, http.StatusTooManyRequests, "Too many links. Wait a minute.")
 		return
 	}
+	if judge := s.games.judge(g); judge != "" && same(judge, u.ID) {
+		s.playReferee(w, r, u, g)
+		return
+	}
 	number, who := s.games.place(g, u.ID)
 	if number < 0 || s.games.begin(g, false) != nil {
 		fail(w, http.StatusForbidden, "Take a seat in the lobby first.")
@@ -814,13 +835,7 @@ func (a *games) newReferee(g *game) string {
 	g.Referee = hashOf(key)
 	a.keep(g)
 	a.mu.Unlock()
-	if r := g.playing(); r != nil {
-		r.mu.Lock()
-		if o := r.here[refereeSeat]; o != nil {
-			o.end()
-		}
-		r.mu.Unlock()
-	}
+	g.dismiss()
 	return key
 }
 
@@ -849,7 +864,7 @@ func (a *games) beginning(g *game) (string, []byte) {
 			if len(vacant) > 0 {
 				lines = append(lines, "--vacant", strings.Join(vacant, ","))
 			}
-			return strings.Join(lines, "\n"), save
+			return strings.Join(lines, "\n"), a.unlocked(g, save)
 		}
 	}
 	if len(vacant) > 0 {
@@ -910,6 +925,10 @@ func (a *games) turnSave(g *game, turn int) string {
 func (a *games) keepSave(g *game, turn int, save []byte) error {
 	if a.disk.Load() > a.diskMost {
 		return errors.New("the server's games take all the disk they may")
+	}
+	save, err := g.locked(save)
+	if err != nil {
+		return err
 	}
 	if err := os.MkdirAll(a.turns(g), 0o700); err != nil {
 		return err

@@ -158,6 +158,8 @@ const oc4Servers = {
 		},
 		async sit({ id, seat }) { await this.ask(`api/v1/games/${id}/sit`, seat); this.about.me.name = seat.Name; await this.look(); },
 		async stand({ id, seat }) { await this.ask(`api/v1/games/${id}/stand`, { Seat: seat }); await this.look(); },
+		async judge({ id, name, password }) { await this.ask(`api/v1/games/${id}/referee/sit`, { Name: name, Password: password }); this.about.me.name = name; await this.look(); },
+		async unjudge({ id }) { await this.ask(`api/v1/games/${id}/referee/stand`, {}); await this.look(); },
 		async start({ id }) { await this.ask(`api/v1/games/${id}/start`, {}); await this.look(); },
 		async end({ id }) { await this.ask(`api/v1/games/${id}/end`, {}); await this.look(); },
 		async referee({ id }) {
@@ -174,7 +176,9 @@ const oc4Servers = {
 			await this.ask(`api/v1/games/${id}/enter`, {});
 			sessionStorage.removeItem('oc4-invite');
 			const link = `${this.at.replace(/^http/, 'ws')}/api/v1/play/${id}`;
-			if (mod.name === this.loaded())
+			if (game.referee?.mine) // (a program that only hosts: Module.oc4Refereeing shows how it goes)
+				await Module['startAgain'](['--referee', link, ...(mod.name ? ['--mod', '/mods/' + mod.name] : [])]);
+			else if (mod.name === this.loaded())
 				this.play = `${link} ${this.key()}`;
 			else // (the program with that mod)
 				await Module['startAgain'](['--play', '--relay', link, ...(mod.name ? ['--mod', '/mods/' + mod.name] : [])]);

@@ -38,5 +38,6 @@ namespace oc4::host
 
 	// Plays the game started or loaded in the session until the standard input ends. As a referee (Door::relay) until the lobby ends
 	// the game, or has another host it. What the program returns: 0 ended, 1 the game broke off, 3 another hosts now.
+	void rest(int milliseconds); // (as a thread sleeps; a page goes on meanwhile)
 	int serve(GameSession& session, Utility& utility, const ServerSettings& settings);
 }

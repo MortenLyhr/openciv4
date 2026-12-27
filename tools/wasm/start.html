@@ -107,6 +107,9 @@
 	#swap li { padding: 2px 0 2px 28px; color: var(--quiet); position: relative; }
 	#swap li.now { color: var(--hot); }
 	#swap li.now::before { content: "▸"; position: absolute; left: 6px; color: var(--arrow); }
+	#swap.referee .track { display: none; }
+	#swap button { display: block; margin: 4px auto 0; }
+	#swap button[hidden] { display: none; }
 	#swap li.done { color: var(--text); }
 	#swap li.done::before { content: "✓"; position: absolute; left: 4px; }
 	#track, .track { height: 8px; margin: 10px 0 4px; border: 1px solid #0b1026; border-radius: 4px; background: #131a36; overflow: hidden; }
@@ -219,7 +222,7 @@ innoextract --gog --exclude-temp --output-dir ~/Games/"Civilization IV Complete"
 	<p id="said" role="alert" hidden></p>
 	<div id="bar-foot"><button id="back" hidden data-say>Go back</button><span data-say>OpenCiv4 is the work of [bssth](engine) and everyone who helps. Thank you!</span><button id="version" data-page="news" hidden></button></div>
 </main>
-<div id="swap" role="status"><div class="glass"><h2></h2><p></p><ol></ol><div class="track"><div></div></div></div></div>
+<div id="swap" role="status"><div class="glass"><h2></h2><p></p><ol></ol><div class="track"><div></div></div><button class="stone" hidden></button></div></div>
 <script>var Module = {};</script>
 <script src="words.js"></script>
 <script src="saves-folder.js"></script>
