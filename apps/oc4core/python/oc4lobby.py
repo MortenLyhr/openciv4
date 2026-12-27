@@ -22,6 +22,8 @@ _L = {
 	'game': '',      # the room's game
 	'started': None, # whether that one had started when it was looked at last
 	'sit': {}, 'make': None, 'confirm': None,
+	'who': None, 'asked': 0, # who is signed in, for the main menu, and the frames since that was asked
+	'account': False, # the account is to be shown once its server has answered
 }
 _GOLD = u'<color=229,207,161>%s</color>'
 _GREY = u'<color=188,200,230>%s</color>'
@@ -68,8 +70,38 @@ def _fit(text, width):
 
 
 def opened(trouble=u''):
-	_L.update({'page': 'games', 'now': None, 'busy': 0, 'then': None, 'said': trouble, 'good': False, 'confirm': None})
+	_L.update({'page': 'games', 'now': None, 'busy': 0, 'then': None, 'said': trouble, 'good': False, 'confirm': None, 'account': False, 'asked': 0})
 	_host().servers(json.dumps({'do': 'open', 'n': 0}))
+
+
+def signedIn():
+	"""Who is signed in at the server used last: {'name', 'at'}, or None."""
+	return _L['who'] if there() else None
+
+
+def signedInChanged():
+	"""Each frame while the main menu is up: whether that is somebody else now (looked at about once a second)."""
+	if not there():
+		return False
+	_L['asked'] -= 1
+	if _L['asked'] > 0:
+		return False
+	_L['asked'] = 30
+	was, _L['who'] = _L['who'], json.loads(_host().servers(json.dumps({'do': 'who'})) or 'null')
+	return was != _L['who']
+
+
+def openAccount():
+	"""From the main menu: the account of who is signed in there."""
+	at = _L['who']['at']
+	opened()
+	_L['account'] = True
+	_order('server', at=at)
+
+
+def _account(now):
+	_L['page'], _L['name'], _L['shown'] = 'account', now['me']['name'] or u'', now['me']
+	_order('prepare', add=True)
 
 
 def look():
@@ -83,13 +115,16 @@ def look():
 	if was and was['state'] != 'in' and now['state'] == 'in':
 		_L['said'] = u'' # (signed in: the line about the window is done with)
 	redraw = first or _L['page'] in ('games', 'room')
-	if first and now['state'] == 'none' and len(now['servers']) == 1 and not now['invite']:
+	if first and now['state'] == 'none' and not _L['account'] and len(now['servers']) == 1 and not now['invite']:
 		_order('server', at=now['servers'][0]['at']) # (there is nothing to choose)
 	if now['trouble']:
 		_say(_u(now['trouble']).replace(u'multiplayer: ', u'').split(u'\n')[-1])
 		_host().servers(json.dumps({'do': 'heard'}))
 	done = now['done']
 	if done and done['n'] == 'signin':
+		if _L['page'] == 'account' and done != (was or now)['done']:
+			_keep()
+			redraw = True
 		_say(_u(done['what']))
 	elif done and done['n'] == _L['busy']:
 		then, _L['busy'], _L['then'] = _L['then'], 0, None
@@ -101,6 +136,19 @@ def look():
 		redraw = True
 	if now['play']:
 		oc4menu._state['choice'] = ('relay', now['play'].encode('utf-8'))
+	if _L['account'] and not _L['busy']:
+		_L['account'], redraw = False, True
+		if now['state'] == 'in': # (else the page says how it is)
+			_account(now)
+	if _L['page'] == 'account' and now['state'] == 'in' and now['me'] != _L['shown']: # (come back from the window with Steam or Discord added)
+		_keep()
+		if _L['name'] == (_L['shown']['name'] or u''): # (who had none has the one from Discord now)
+			_L['name'] = now['me']['name'] or u''
+		for way, text in (('steam', _own(u'Steam is added. Both now lead to this account.', u'Steam est ajout\xe9. Les deux m\xe8nent maintenant \xe0 ce compte.')),
+				('discord', _own(u'Discord is added. Both now lead to this account.', u'Discord est ajout\xe9. Les deux m\xe8nent maintenant \xe0 ce compte.'))):
+			if now['me'][way] and not _L['shown'][way]:
+				_say(text, True)
+		_L['shown'], redraw = now['me'], True
 	_invited(now)
 	if _L['page'] in ('room', 'account', 'make', 'sit') and now['state'] not in ('in', 'asking'):
 		_L['page'], redraw = 'games', True
@@ -556,13 +604,14 @@ def _accountPage(screen, W, H):
 		u"sauvegardes, et des copies des parties que tu sauvegardes en jouant seul. Jamais ton mot de passe ni ton e-mail. Il voit ton adresse internet pendant que tu l'utilises et "
 		u"n'en garde pas de liste. Dans une partie \xe0 plusieurs, les navigateurs des autres joueurs peuvent la voir aussi, sauf si la partie passe seulement par le serveur. Ses copies "
 		u"quotidiennes disparaissent apr\xe8s une semaine."), x + 20, y + 100, w - 40, 170)
-	bx = x + 20
-	for name, text, shown in (('LBAddSteam', _own(u'Add Steam', u'Ajouter Steam'), not me['steam']), ('LBAddDiscord', _own(u'Add Discord', u'Ajouter Discord'), now['discord'] and not me['discord']),
-			('LBWeb', _own(u'Administration', u'Administration'), me['runs']), ('LBRemoveAccount', _own(u'Delete My Account', u'Supprimer mon compte'), not me['runs'])):
+	# (each has its place: when Discord is added, Delete My Account is not suddenly where the pointer is)
+	for place, name, text, shown in ((0, 'LBAddSteam', _own(u'Add Steam', u'Ajouter Steam'), not me['steam']), (0, 'LBAddDiscord', _own(u'Add Discord', u'Ajouter Discord'), now['discord'] and not me['discord']),
+			(1, 'LBWeb', _own(u'Administration', u'Administration'), me['runs']), (1, 'LBRemoveAccount', _own(u'Delete My Account', u'Supprimer mon compte'), not me['runs'])):
 		if shown:
-			_flat(screen, name, text, bx, y + 290, 200)
-			bx += 210
+			_flat(screen, name, text, x + 20 + 210 * place, y + 290, 200)
 	_flat(screen, 'LBCancel', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), x + 20, y + 386, 130)
+	if now['privacy']:
+		_flat(screen, 'LBPrivacy', _own(u'Privacy', u'Confidentialit\xe9'), x + 165, y + 386, 200)
 	_flat(screen, 'LBSignOut', _own(u'Sign Out', u'Se d\xe9connecter'), x + w - 220, y + 386, 200)
 	_tell(screen, x + 20, w - 40, y + 350)
 
@@ -813,12 +862,13 @@ def handleInput(args):
 	elif function == 'LBAskLeave':
 		_order('askleave')
 	elif function == 'LBAccount':
-		_L['page'], _L['name'] = 'account', now['me']['name'] or u''
-		_order('prepare', add=True)
+		_account(now)
 	elif function == 'LBRename':
 		_order('name', lambda what: _say(_t('TXT_KEY_PITBOSS_SAVED', u'Saved!'), True), name=u' '.join(_L['name'].split()))
 	elif function == 'LBSignOut':
 		_order('signout')
+	elif function == 'LBPrivacy':
+		_order('privacy')
 	elif function == 'LBWeb':
 		_order('web')
 	elif function == 'LBRemoveAccount':

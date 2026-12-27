@@ -7,18 +7,12 @@
 <style>
 	html, body { margin: 0; height: 100%; background: #000; color: #ccc; font: 14px sans-serif; overflow: hidden; }
 	#canvas { display: block; width: 100%; height: 100%; }
-	#start { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; pointer-events: none; }
-	#status { width: min(24em, 90%); text-align: center; }
-	#track { height: 6px; margin-top: 12px; border-radius: 3px; background: #333; overflow: hidden; }
-	#bar { height: 100%; background: #c9a545; transform-origin: left; }
-	/* Only a transform keeps moving while the main thread is busy. */
-	#bar.busy { width: 30%; animation: busy 1.4s ease-in-out infinite alternate; }
-	@keyframes busy { to { transform: translateX(233%); } }
+	#status { display: none; }
 </style>
 </head>
 <body>
 <canvas id="canvas" tabindex="-1"></canvas>
-<div id="start"><div id="status"><span>Loading…</span><div id="track"><div id="bar" class="busy"></div></div></div></div>
+<div id="status">Loading…</div>
 <script>
 // The game's frame in the page (start.html, which says what is to be played); opened by itself, it goes there.
 const here = parent.oc4Page?.frame?.contentWindow === window;
@@ -38,7 +32,7 @@ if (!here) {
 	document.exitFullscreen = async () => page.fullscreenElement && page.exitFullscreen();
 	Object.defineProperty(document, 'fullscreenElement', { get: () => page.fullscreenElement && canvas });
 }
-const start = document.getElementById('start'), status = document.getElementById('status'), bar = document.getElementById('bar');
+const status = document.getElementById('status');
 // A page in the background has its timers slowed down, after five minutes to one a minute, and a player whose page is behind another
 // may host the others. A worker's timers keep their time: those of a hidden page run there.
 {
@@ -86,12 +80,10 @@ var Module = {
 	oc4Step: (name, bytes) => parent.oc4Page.step(name, bytes),
 	oc4Shown: () => parent.oc4Page.shown(window),
 	onAbort: why => Module.oc4Ended(`The game stopped: ${why}`),
-	// Without `part` (0 to 1) the bar only shows that work goes on.
-	setStatus: (text, part) => {
+	// Never seen: the page's panel (start.html's #swap) tells how far it is, and its glass would let a second line through. `hidden` says it runs.
+	setStatus: text => {
 		status.hidden = !text;
-		status.firstChild.textContent = text;
-		bar.className = part === undefined ? 'busy' : '';
-		bar.style.transform = part === undefined ? '' : `scaleX(${part})`;
+		status.textContent = text;
 	},
 	preRun: [() => {
 		// SDL's WebGPU driver takes the device made here: asking for one is asynchronous, main() is not.
