@@ -13,6 +13,7 @@ run('node', [OUT + '/standin.mjs'], 'standin.log');
 run(W + '/build/server-test/oc4server', ['--data', OUT + '/data', '--listen', '127.0.0.1:8753', '--steam-at', I + '/openid/login', '--discord-at', I], 'server.log');
 try {
 	await until(async () => (await fetch(S + '/api/v1/me')).ok, 20);
+	await until(async () => !!(await fetch(I + '/as/1', { redirect: 'manual' })), 20);
 	const jar = {}; // (a browser's cookies)
 	const go = async (url, o = {}) => {
 		const r = await fetch(url, { redirect: 'manual', ...o, headers: { ...o.headers, Origin: S, Cookie: Object.entries(jar).map(c => c.join('=')).join('; ') } });
