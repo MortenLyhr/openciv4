@@ -74,7 +74,7 @@ def _canTradeNetworkWith(self, other):
 	return at is not None, at is not None and oc4host.referee_table(at[0])[2]
 
 # ---- the Info screen (F9), which looks at every player there is (CvInfoScreen.py). What it shows of them is worked out by the referee.
-_DEMOGRAPHICS, _CITIES, _WONDERS = range(3)
+_DEMOGRAPHICS, _CITIES, _WONDERS, _WONDERS_BUG = range(4)
 _MODES = ('World Wonders', 'National Wonders', 'Projects')
 _yields = _cpe.YieldTypes
 # What the page of demographics compares, those together that make one number there. The others' come each sorted by itself: the page shows
@@ -108,12 +108,30 @@ def answer(args):
 		screen.szWonderDisplayMode, screen.iActivePlayer = _MODES[which], me
 		screen.calculateWondersList()
 		return repr((screen.aaWondersBeingBuilt, screen.aaWondersBuilt, screen.iNumWonders))
+	if what == _WONDERS_BUG and 0 <= which < len(_MODES) and hasattr(screen, 'calculateWondersList_BUG'):
+		# (BUG's own list, with the cities in it: of those this player has never seen, only that there is one)
+		screen.szWonderDisplayMode, screen.iActivePlayer, screen.pActivePlayer = _MODES[which], me, _gc.getPlayer(me)
+		screen.iActiveTeam = team = screen.pActivePlayer.getTeam()
+		screen.pActiveTeam, screen.iInvestigateCityMission = _gc.getTeam(team), -1
+		if not _gc.getGame().isOption(_cpe.GameOptionTypes.GAMEOPTION_NO_ESPIONAGE):
+			for m in range(_gc.getNumEspionageMissionInfos()):
+				if _gc.getEspionageMissionInfo(m).isInvestigateCity():
+					screen.iInvestigateCityMission = m
+		screen.calculateWondersList_BUG()
+		def plain(x):
+			x = hasattr(x, 'GetCy') and x.GetCy() or x
+			if hasattr(x, 'isRevealed'):
+				return x.isRevealed(team, False) and ('city', x.getOwner(), x.getID()) or ('city', -1, -1)
+			return x
+		return repr(([map(plain, row) for row in screen.aaWondersBeingBuilt_BUG], [map(plain, row) for row in screen.aaWondersBuilt_BUG], screen.iNumWonders))
 	return ''
 
 def _infoScreen():
 	"""An Info screen that is not shown."""
-	import CvInfoScreen, new
+	import CvInfoScreen, CvScreensInterface, copy, new
 	of = CvInfoScreen.CvInfoScreen
+	if isinstance(getattr(CvScreensInterface, 'infoScreen', None), of):
+		return copy.copy(CvScreensInterface.infoScreen)
 	try:
 		return new.instance(of)
 	except TypeError: # (a mod's, of the other kind of class)
@@ -205,10 +223,22 @@ def _wonders(own, screen):
 	screen.pActivePlayer = _gc.getPlayer(_gc.getGame().getActivePlayer())
 	screen.aaWondersBeingBuilt, screen.aaWondersBuilt, screen.iNumWonders = said
 
+def _wondersBUG(own, screen):
+	said = screen.szWonderDisplayMode in _MODES and _asked(_WONDERS_BUG, _MODES.index(screen.szWonderDisplayMode))
+	if not said:
+		return own(screen)
+	from PyHelpers import PyCity # (the kind that list has)
+	def city(x):
+		if type(x) == tuple and x[:1] == ('city',):
+			return x[1] >= 0 and PyCity(x[1], x[2]) or None
+		return x
+	screen.aaWondersBeingBuilt_BUG, screen.aaWondersBuilt_BUG = [[map(city, row) for row in rows] for rows in said[:2]]
+	screen.iNumWonders = said[2]
+
 _shown = []
 def _wrapScreens():
 	import CvInfoScreen
-	for name, function in (('drawTextChart', _demographics), ('drawTopCities', _topCities), ('calculateWondersList', _wonders)):
+	for name, function in (('drawTextChart', _demographics), ('drawTopCities', _topCities), ('calculateWondersList', _wonders), ('calculateWondersList_BUG', _wondersBUG)):
 		if name in CvInfoScreen.CvInfoScreen.__dict__:
 			def wrap(own, function):
 				return lambda screen: function(own, screen)

@@ -307,6 +307,9 @@ namespace oc4::host
 					{
 						ic.resetPlayer(id);                                              // (as a place no civilization has)
 						ic.setLeaderName(id, CvWString(std::format(L"Player {}", p + 1))); // (asked for when a link breaks: their leader is a secret)
+						// (scripts ask what a civilization is called without looking whether there is one: BUG at each load, of player 0)
+						const CvWString unknown(L"TXT_KEY_UNKNOWN");
+						ic.setCivDescription(id, unknown), ic.setCivShortDesc(id, unknown), ic.setCivAdjective(id, unknown);
 					}
 				}
 				ic.setSlotStatus(static_cast<PlayerTypes>(me), SS_TAKEN);
@@ -424,10 +427,13 @@ namespace oc4::host
 			template <class Known>
 			static void ranks(Tape& t, size_t order, size_t rank, size_t score, int count, const Known& known)
 			{
-				std::vector<int> now;
+				std::vector<int> all, now; // (each once: before the first turn's scores the table has player 0 in every place)
+				for (int i = 0; i < 2 * count; ++i)
+					if (const int who = i < count ? t.get<int>(order, size_t(i)) : i - count; who >= 0 && who < count && !std::ranges::count(all, who))
+						all.push_back(who);
 				for (const bool first : { true, false })
-					for (int i = 0; i < count; ++i)
-						if (const int who = t.get<int>(order, size_t(i)); known(who) == first)
+					for (const int who : all)
+						if (known(who) == first)
 							now.push_back(who);
 				std::stable_sort(std::ranges::find_if_not(now, known), now.end());
 				for (int i = 0; i < count; ++i)

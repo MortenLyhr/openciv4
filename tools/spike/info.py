@@ -18,6 +18,12 @@ def _run():
 	st["n"] = n = st.get("n", 0) + 1
 	me = CyGame().getActivePlayer()
 	if os.environ.get("OC4_INFO_TRUE"):
+		if n == 3 and os.environ.get("OC4_INFO_BUILD"): # (a new game: each has a city with a wonder, and the first two have met)
+			gc = CyGlobalContext(); w = [b for b in range(gc.getNumBuildingInfos()) if isWorldWonderClass(gc.getBuildingInfo(b).getBuildingClassType()) and gc.getBuildingInfo(b).getProductionCost() > 0]
+			for p in range(gc.getMAX_CIV_PLAYERS()):
+				if gc.getPlayer(p).isAlive():
+					u = gc.getPlayer(p).firstUnit(False)[0]; c = gc.getPlayer(p).initCity(u.getX(), u.getY()); c.setPopulation(3 + p); c.setNumRealBuilding(w[p], 1)
+			gc.getTeam(gc.getPlayer(0).getTeam()).meet(gc.getPlayer(1).getTeam(), False)
 		if n % 40 == 1:
 			for p in range(2):
 				if CyGlobalContext().getPlayer(p).isAlive():
@@ -26,14 +32,16 @@ def _run():
 	if n == 12:
 		f = open(os.environ["OC4_PLAY_LOG2"], "w")
 		f.write("\n".join(_numbers(me)) + "\n")
-		for what in ((0, 0), (1, 0), (2, 0), (2, 1), (2, 2)):
+		for what in ((0, 0), (1, 0), (2, 0), (2, 1), (2, 2), (3, 0), (3, 1)):
 			f.write(repr(what) + " " + repr(oc4referee._asked(*what)) + "\n")
 		f.close()
 	if n == 13:
 		import CvScreensInterface
 		tab = int(os.environ.get("OC4_INFO", 1))
 		if tab == 9: CvScreensInterface.showVictoryScreen()
-		else: CvScreensInterface.showInfoScreen([tab, 0])
+		else:
+			if hasattr(CvScreensInterface.infoScreen, 'iActiveTab'): CvScreensInterface.infoScreen.iActiveTab = tab # (BUG opens the page that was open last)
+			CvScreensInterface.showInfoScreen([tab, 0])
 try:
 	_run()
 except:
