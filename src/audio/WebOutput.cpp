@@ -6,41 +6,17 @@
 EM_JS_DEPS(oc4_web_output, "$autoResumeAudioContext");
 
 // clang-format off
+// (the audio context is the page's around the program, and stays when another program comes: tools/wasm/start.js)
 EM_JS(bool, oc4_web_output_open, (void* state, const float* ring, int frames), {
-	if (typeof AudioContext === 'undefined')
+	if (typeof AudioContext === 'undefined' || !parent.oc4Page?.sound)
 		return false;
-	const context = Module['audioContext'] = new AudioContext({ sampleRate: 48000 });
-	const processor = () => registerProcessor('oc4', class extends AudioWorkletProcessor {
-		constructor({ processorOptions: { memory, state, ring, frames } }) {
-			super();
-			this.state = new Int32Array(memory, state, 3);
-			this.ring = new Float32Array(memory, ring, frames * 2);
-			Atomics.store(this.state, 2, 1);
-		}
-		process(inputs, [[left, right]]) {
-			const read = Atomics.load(this.state, 1);
-			const count = Math.min(left.length, (Atomics.load(this.state, 0) - read) | 0);
-			for (let i = 0; i < count; ++i) {
-				const at = (read + i) * 2 & this.ring.length - 1;
-				left[i] = this.ring[at];
-				right[i] = this.ring[at + 1];
-			}
-			Atomics.add(this.state, 1, count);
-			Atomics.notify(this.state, 1);
-			return true;
-		}
-	});
-	const url = URL.createObjectURL(new Blob(['(' + processor + ')()'], { type: 'text/javascript' }));
-	context.audioWorklet.addModule(url).then(() => {
-		const processorOptions = { memory: wasmMemory.buffer, state, ring, frames };
-		new AudioWorkletNode(context, 'oc4', { numberOfInputs: 0, outputChannelCount: [2], processorOptions }).connect(context.destination);
-	}).catch(e => console.error('no sound:', e)).finally(() => URL.revokeObjectURL(url));
-	autoResumeAudioContext(context);
+	Module['audioContext'] = parent.oc4Page.sound.open({ memory: wasmMemory.buffer, state, ring, frames });
+	autoResumeAudioContext(Module['audioContext']);
 	return true;
 })
 
 EM_JS(void, oc4_web_output_close, (), {
-	Module['audioContext'].close();
+	parent.oc4Page.sound.close();
 })
 // clang-format on
 

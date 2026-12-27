@@ -160,6 +160,7 @@ const oc4Page = {
 		this.frame = null;
 		if (!frame)
 			return;
+		this.sound.close();
 		await new Promise(resolve => { frame.onload = resolve; frame.src = 'about:blank'; setTimeout(resolve, 2000); });
 		frame.remove();
 	},
@@ -209,6 +210,64 @@ const oc4Page = {
 			load.catch(() => this.fetched.delete(key));
 		}
 		return this.fetched.get(key);
+	},
+
+	// ---------------------------------------------------------------- the sound
+
+	// The audio context of the program that runs (WebOutput.cpp). Safari never lets go of one with a worklet, and with it would keep all of the
+	// program's memory (0.6 GB for each game played): there one context stays, for all programs.
+	sound: {
+		stays: /^Apple/.test(navigator.vendor),
+		context: null,
+		node: null, // a promise
+
+		// `ring`: where a program's thread mixes to, in its memory; its `state` is [frames written, frames read, the worklet has started].
+		open(ring) {
+			this.context ??= new AudioContext({ sampleRate: 48000 });
+			this.node ??= this.start(this.context);
+			this.node.then(node => node.port.postMessage(ring)).catch(e => { console.error('no sound:', e); this.node = null; });
+			return this.context;
+		},
+
+		close() {
+			this.node?.then(node => node.port.postMessage(null)).catch(() => {});
+			if (this.stays || !this.context)
+				return;
+			this.context.close().catch(() => {});
+			this.context = this.node = null;
+		},
+
+		async start(context) {
+			const processor = () => registerProcessor('oc4', class extends AudioWorkletProcessor {
+				constructor() {
+					super();
+					this.port.onmessage = ({ data }) => {
+						this.state = data && new Int32Array(data.memory, data.state, 3);
+						this.ring = data && new Float32Array(data.memory, data.ring, data.frames * 2);
+					};
+				}
+				process(inputs, [[left, right]]) {
+					if (!this.state)
+						return true;
+					Atomics.store(this.state, 2, 1);
+					const read = Atomics.load(this.state, 1);
+					const count = Math.min(left.length, (Atomics.load(this.state, 0) - read) | 0);
+					for (let i = 0; i < count; ++i) {
+						const at = (read + i) * 2 & this.ring.length - 1;
+						left[i] = this.ring[at];
+						right[i] = this.ring[at + 1];
+					}
+					Atomics.add(this.state, 1, count);
+					Atomics.notify(this.state, 1);
+					return true;
+				}
+			});
+			const url = URL.createObjectURL(new Blob([`(${processor})()`], { type: 'text/javascript' }));
+			await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
+			const node = new AudioWorkletNode(context, 'oc4', { numberOfInputs: 0, outputChannelCount: [2] });
+			node.connect(context.destination);
+			return node;
+		},
 	},
 
 	// ---------------------------------------------------------------- the greeting
@@ -343,6 +402,7 @@ const oc4Page = {
 		input.onchange = () => this.copy([...input.files]).finally(() => { input.value = ''; });
 		this.$('#play').onclick = () => this.go(false);
 		this.$('#join').onclick = () => this.go(true);
+		addEventListener('pagehide', ({ persisted }) => persisted || this.sound.close());
 		// (the page is what is full screen, so that it stays so from one program to the next: shell.html)
 		document.onfullscreenchange = () => this.frame?.contentDocument?.getElementById('canvas')?.dispatchEvent(new Event('fullscreenchange', { bubbles: true }));
 		setInterval(() => {

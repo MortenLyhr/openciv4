@@ -1,8 +1,21 @@
 // Civ4's files in the origin private file system: civ4.pack holds them one after another, civ4.json their [path, size].
 const PIECE = 8 << 20;
 
+// Safari's handles have no read-only mode: one locks the file for every other program and tab. The program before this one may still be on its
+// way out (serve), so it is tried again for some seconds.
 async function openPack(root, options) {
-	return (await root.getFileHandle('civ4.pack', options)).createSyncAccessHandle({ mode: options?.create ? 'readwrite' : 'read-only' });
+	const file = await root.getFileHandle('civ4.pack', options);
+	for (const start = Date.now(); ;) {
+		try {
+			return await file.createSyncAccessHandle({ mode: options?.create ? 'readwrite' : 'read-only' });
+		} catch (e) {
+			if (!['NoModificationAllowedError', 'InvalidStateError'].includes(e.name)) // (Safari's name for it is the second)
+				throw e;
+			if (Date.now() - start > 5000)
+				throw new Error('the game is open in another tab or window of this browser');
+			await new Promise(resolve => setTimeout(resolve, 50));
+		}
+	}
 }
 
 async function readIndex(root) {
@@ -49,12 +62,13 @@ async function importFiles(root, files, total) {
 	index.close();
 }
 
-// Answers the page's reads for good: control is [state (1 asked, 2 answered), length], then the offset.
+// Answers the page's reads for good: control is [state (1 asked, 2 answered), length], then the offset. It waits a short while at a time, as
+// Safari does not end a worker in the middle of a wait: the program would be gone, and its worker keep the files locked.
 function serve(pack, shared) {
 	const control = new Int32Array(shared, 0, 2), offset = new Float64Array(shared, 8, 1);
 	for (;;) {
-		Atomics.wait(control, 0, 0);
-		Atomics.wait(control, 0, 2);
+		Atomics.wait(control, 0, 0, 100);
+		Atomics.wait(control, 0, 2, 100);
 		if (Atomics.load(control, 0) !== 1)
 			continue;
 		control[1] = pack.read(new Uint8Array(shared, 16, control[1]), { at: offset[0] });
