@@ -30,6 +30,9 @@ type settings struct {
 	Referee                                           bool   // (nobody but the referee may host)
 	ModSum, ModLabel                                  string // (of the mod's files on the page it was made on: who joins needs the same ones; what it is called there)
 	ModCore                                           bool   // (it has a game core of its own)
+	// The rules' mark of the program it was made with (tools/rules-mark.cmake), and that version's number: a page starts the version that fits.
+	// The mark decides, the number is for people. Both empty: made before games knew them, or on a page that does not say.
+	Rules, Version string
 	// The rest of a custom game: what is not said stays as the game has it.
 	Climate, Sea, Era string
 	Options           map[string]bool // GAMEOPTION_..., on or off
@@ -224,6 +227,8 @@ func (a *games) create(in settings, from lists, maker *account) (*game, error) {
 		return nil, errors.New("A password has up to 100 letters.")
 	case !in.modFits():
 		return nil, errors.New("This mod cannot be used here.")
+	case !modSum.MatchString(in.Rules) || !version.MatchString(in.Version):
+		return nil, errors.New("This version of the game cannot be used here.")
 	case in.Seats < 1 || in.Seats > 18:
 		return nil, errors.New("A game has 1 to 18 players.")
 	case in.Civs < max(2, in.Seats) || in.Civs > 18:

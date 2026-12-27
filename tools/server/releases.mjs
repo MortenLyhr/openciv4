@@ -1,5 +1,5 @@
 // The page's releases, the newest first: releases.json. What a game needs alike on every computer has marks: the rules (tools/rules-mark.cmake)
-// and each mod's files. With the same marks two versions can play one game, so the last part of the number goes up; with others the middle one.
+// and each mod's files. "art" is Blue Marble's sum, "server" (by hand, if it needs one) the oldest server the version works with. With the same marks two versions can play one game, so the last part of the number goes up; with others the middle one.
 //   node releases.mjs <browser version's bin>             what the next version would be, and why
 //   node releases.mjs <browser version's bin> <version>   writes it down, with today's date; its lines in "new" are written by hand
 import { createHash } from 'crypto';
@@ -12,8 +12,8 @@ export const sumOf = file => createHash('sha256').update(readFileSync(file)).dig
 
 export function marksOf(bin) {
 	const rules = /OC4_RULES_MARK "(\w+)"/.exec(readFileSync(join(bin, '../generated/RulesMark.h'), 'utf8'))[1];
-	const { mods } = JSON.parse(readFileSync(join(bin, 'packs/packs.json')));
-	return { rules, mods: Object.fromEntries(mods.map(m => [m.name, sumOf(join(bin, 'packs', m.pack))])) };
+	const { mods, art } = JSON.parse(readFileSync(join(bin, 'packs/packs.json')));
+	return { rules, mods: Object.fromEntries(mods.map(m => [m.name, sumOf(join(bin, 'packs', m.pack))])), ...(art && { art: sumOf(join(bin, 'packs', art)) }) };
 }
 
 // What differs, in words; nothing: a game can go from one to the other.

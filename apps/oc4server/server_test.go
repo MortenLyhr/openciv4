@@ -346,6 +346,29 @@ func TestVersions(t *testing.T) {
 	}
 }
 
+// A game says which version of the program it was made with; one of a page that does not say, or made before, has none.
+func TestGameVersion(t *testing.T) {
+	s, _, open := setUp(t)
+	host := open()
+	host.setsUp(s)
+	host.signsIn("steam", "/")
+	with := func(more string) string { return strings.Replace(aGame, `"Name":"a"`, `"Name":"a",`+more, 1) }
+	host.wants("/api/v1/games", with(`"Rules":"203f74d93e9740b6","Version":"0.9.1"`), 200)
+	host.says("/api/v1/games", `"Rules":"203f74d93e9740b6","Version":"0.9.1"`)
+	host.wants("/api/v1/games", aGame, 200)
+	host.says("/api/v1/games", `"Rules":"","Version":""`)
+	host.wants("/api/v1/games", with(`"Rules":"203f","Version":"0.10.0+","Later":1`), 200) // (a build between two versions; what a later page may say)
+	for _, bad := range []string{`"Rules":"203F"`, `"Rules":"x\n--save"`, `"Version":"0.9.1\n--save"`, `"Version":"new"`, `"Version":"<b>"`, `"Version":"1.2.3.4.5"`} {
+		host.wants("/api/v1/games", with(bad), 400)
+	}
+	// as after a restart
+	kept, all, err := openData(s.accounts.data)
+	if err != nil || len(all.Games) != 3 || !slices.ContainsFunc(all.Games, func(g *game) bool { return g.Settings.Version == "0.9.1" && g.Settings.Rules == "203f74d93e9740b6" }) {
+		t.Fatal(err, all)
+	}
+	kept.close()
+}
+
 func TestStoreBefore(t *testing.T) { // (a server's file of the time before a game kept its lists)
 	s, _, _ := setUp(t)
 	g := &game{ID: "ABCDEFGHIJ", Settings: settings{Map: "Terra"}, Seats: make([]seat, 2), Lists: plain}

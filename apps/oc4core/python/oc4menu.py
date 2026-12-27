@@ -249,6 +249,9 @@ def escape():
 # ---------------------------------------------------------------- pages
 
 def _draw():
+	if _inBrowser(): # (the page's notice of a new version is over the first page only)
+		import oc4host
+		oc4host.menu_page(_state['page'] == 'main')
 	screen = _screen()
 	table = screen._s.get('MenuModList')
 	scrolled = table is not None and table.offset or 0
@@ -490,8 +493,8 @@ def _updateNotice(screen, W, H, below):
 		return
 	# (all players of a shared game need the same version: none is installed while one is played, and in the middle
 	# of one that will go on later only if the player insists)
-	if _inBrowser(): # (the page loaded again, and then this menu: a line in the bar, for the lines above leave no room)
-		text = _own(u'OpenCiv4 %s is out: load it', u'OpenCiv4 %s est sorti : le charger') % version
+	if _inBrowser(): # (put aside with "Later": a line in the bar, which opens the page's notice again)
+		text = _own(u'OpenCiv4 %s is out', u'OpenCiv4 %s est sorti') % version
 		screen.setText('MenuUpdate', 'Background', u'<font=3><color=255,229,121>' + text + u'</color></font>', 1 << 2, W / 2, H - 34, 0,
 			_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 		return
