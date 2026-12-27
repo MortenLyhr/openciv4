@@ -712,7 +712,8 @@ namespace oc4::host
 					return t.data();
 				// The Foreign Advisor shows whether they trade techs and gold, and which techs they have that this player could
 				// research: this much is no secret (CvForeignAdvisor.py, drawRelations' pages of techs and bonuses).
-				take(t, r, { 5, 6 }); // (their people and land: the Victory screen has the largest rival's, CvVictoryScreen.py)
+				if (!real.isBarbarian())
+					take(t, r, { 5, 6 }); // (their people and land: the Victory screen has the largest rival's, CvVictoryScreen.py)
 				for (const size_t m : { 10, 11 })
 					t.set<int>(m, std::min(r.get<int>(m), 1));
 				constexpr size_t kTechs = 56; // (in a team with no projects, as `t`: each has marks of its own in `r`)
@@ -879,7 +880,7 @@ namespace oc4::host
 				// (then the events, three queues, and the histories: the Info screen draws them of everybody met, CvInfoScreen.py)
 				const size_t histories = m + 5 * kEmptyList + 3;
 				t.append(out, m + 4 * kEmptyList, histories);
-				if (!m_met.contains(int(real.getTeam())))
+				if (!m_met.contains(int(real.getTeam())) || real.isBarbarian())
 					t.append(out, histories, t.marks.size());
 				else
 				{
