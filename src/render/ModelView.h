@@ -48,7 +48,8 @@ namespace oc4::render
 		// over the panel with their alpha counted twice (the fringe). Measured against Wine.
 		void frameAsFlag() { m_flag = true; }
 		// Its camera's frustum as wide as the picture, which cuts off above and below when it is
-		// wider than 4:3: the opening menu's scene (seen in the original, 1600x900).
+		// wider than 4:3: the opening menu's scene (seen in the original, 1600x900). Wider than
+		// 16:9 only below, so that its title stays whole (ours).
 		void fillWidth() { m_fillWidth = true; }
 		void update(float dt);
 		// Draws it into its picture, width x height; the picture for the overlay (null if none).

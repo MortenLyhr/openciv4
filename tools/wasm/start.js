@@ -3,6 +3,7 @@
 // allowed, full screen, the leave to use the saves folder, and the mods' files once fetched. The frame's side is civ4-files.js and mods.js.
 const oc4Page = {
 	packs: null,        // packs/packs.json
+	versions: null,     // versions.json: this page's version, and what each one brought
 	arguments: [],      // the program's, for the frame to take
 	frame: null,
 	fetched: new Map(), // the packs' files
@@ -20,12 +21,15 @@ const oc4Page = {
 		return this.packs ??= await fetch('packs/packs.json', { cache: 'no-cache' }).then(a => a.ok ? a.json() : null).catch(() => null) ?? { mods: [], art: null };
 	},
 
+	get version() { return this.versions?.version ?? ''; },
+	async about() { return this.versions ??= await fetch('versions.json', { cache: 'no-cache' }).then(a => a.ok ? a.json() : null).catch(() => null) ?? {}; },
+
 	// The mod loaded in the menu (Load a Mod, main.cpp): the menu's and its new games', until another is. A saved game or a server's game takes its own.
 	chosen() { return this.packs.mods.find(m => m.name === localStorage.getItem('oc4Mod')); },
 
 	// (stored: a promise, once the program before has put its saves away)
 	async start(args, stored) {
-		await this.list();
+		await Promise.all([this.list(), this.about()]);
 		if (args.includes('--menu') && !this.modOf(args) && this.chosen())
 			args = [...args, '--mod', '/mods/' + this.chosen().name];
 		const mod = this.packs.mods.find(m => m.name === this.modOf(args));
@@ -36,6 +40,7 @@ const oc4Page = {
 				args.push(name, value);
 		args = args.map(String);
 		this.$('#said').textContent = '';
+		console.log(`OpenCiv4 ${this.version || 'without a version'}, rules ${this.versions.rules ?? 'not known'}, ${mod ? `${mod.label} ${mod.sum ?? ''}` : 'no mod'}`);
 		const last = this.arguments; // (a list of this page's own: one of the frame's would keep all of that program in memory)
 		this.arguments = args;
 		sessionStorage.setItem('oc4-now', JSON.stringify(args)); // (this page loaded again: on with the same)
@@ -135,7 +140,7 @@ const oc4Page = {
 		await this.clear();
 		document.title = 'OpenCiv4';
 		this.$('#swap').className = '';
-		await this.greet(why);
+		await this.greet(why, why && this.version && ['OpenCiv4 ' + this.version, this.packs.mods.find(m => m.name === this.modOf(this.arguments))?.label].filter(Boolean).join(', '));
 	},
 
 	// A pack's bytes. (It is one file, or the pieces of one packed small: tools/server/packs.mjs)
@@ -193,10 +198,11 @@ const oc4Page = {
 		return crossOriginIsolated ? '' : 'This browser does not let the page use threads.';
 	},
 
-	async greet(why) {
+	// (where: the version and the mod it happened in)
+	async greet(why, where = '') {
 		const cannot = this.cannot(), said = this.$('#said'), state = await this.copied(), text = this.$('#game .text');
-		oc4Front.said = why;
-		said.textContent = oc4Words.say(cannot || why || '');
+		oc4Front.said = [why, where];
+		said.textContent = oc4Words.say(cannot || why || '') + (where && !cannot ? ` (${where})` : '');
 		said.hidden = !said.textContent;
 		text.textContent = oc4Words.say(state === 'ready' ? 'Ready: its files are in this browser, and are sent nowhere.' : state ? 'Ready, but without the movies. Choose the folder again to add them (0.4 GB more).' :
 			'Choose the folder the game is installed in. Its files are copied into this browser once (about 3 GB), and are sent nowhere.');
@@ -271,6 +277,7 @@ const oc4Page = {
 
 	async begin() {
 		oc4Front.begin();
+		this.about().then(() => oc4Front.news());
 		// Back from signing in to a server: that is a window beside the game. A link to a server's game: the game's multiplayer page finds it.
 		if (/[#&]server=/.test(location.hash))
 			return location.replace('signed-in.html' + location.hash);

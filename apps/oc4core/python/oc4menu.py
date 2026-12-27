@@ -376,14 +376,31 @@ def _mainPage(screen, W, H):
 	_updateNotice(screen, W, below)
 
 
+def _titleFoot(W, H):
+	"""Where the title of the menu's scene ends: 0.2252 of the picture's width below its top (seen in the original at 1600x900), the
+	picture 4:3 over the whole window and cut as ModelView's fillWidth cuts it. Without a scene, our own title bar."""
+	if not _scene():
+		return 56
+	wide = max(W, H * 4 / 3.0)
+	return int(0.2252 * wide - min((0.75 * wide - H) / 2, 0.09375 * wide))
+
+
 def _lines(screen, W, H, lines, way, out):
 	"""The panel with these lines ((name, text)), and the way out in the bar; where the panel ends."""
-	w, h = 432, 45 * len(lines) + 23
-	x, y = (W - w) / 2, min(H * 412 / 900, H - BAR - h - 12)
+	# (as wide and as high as the original's where there is room; its place is ours, asked for by a player: the window's
+	# middle, lower where it would cover the title. The original has it at 412 of 900, but five lines at most)
+	head, foot = _titleFoot(W, H) + 10, H - BAR - 12
+	step = min(45, max((foot - head - 23) // len(lines), 0))
+	if step < 32:
+		# (no room for them between the title and the bar: over the title, and closer still in the lowest windows)
+		head = 12
+		step = min(45, max((foot - head - 23) // len(lines), 20))
+	w, h = min(432, W - 24), step * len(lines) + 23
+	x, y = (W - w) / 2, max(min(max((H - h) / 2, head), foot - h), 5)
 	screen.addOwnPanel('MenuMainPanel', u'', u'', True, False, x - 5, y - 4, w + 10, h + 9, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 	screen._s.get('MenuMainPanel').pstyle = '__mainStart'
 	for i, (name, text) in enumerate(lines):
-		_line(screen, name, text, x, y + 13 + 45 * i, w, 45)
+		_line(screen, name, text, x, y + 13 + step * i, w, step)
 	screen.setText(way, 'Background', u'<font=4>' + out.upper() + u'</font>', 1 << 0, 51, H - 36, 0, _cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 	return y + h
 

@@ -1368,9 +1368,12 @@ namespace oc4::render
 				// EndTurnDot_DarkRed and back with the end of turn message's beat.
 				const float cx = w > 0 ? (x0 + x1) / 2 : map ? map->x0 - 22 : sw - 240, cy = h > 0 ? (y0 + y1) / 2 : map ? map->y0 + 18 : sh - 140;
 				const float r = w > 0 ? std::min(w, h) / 2 - 1 : 15;
+				// (the buttons beside it while the AI plays for who watches, oc4watch: the same ring and glass, the
+				// glass in the interface's blue, light for the one in force, a sign on it)
+				const bool play = it.text == "Play", pause = it.text == "Pause", view = it.text == "View", watch = play || pause || view;
 				const bool green = it.text == "Green";
-				Color colour = m_theme.colour("SF_CtrlTheme_Civ4_Control_Color_EndTurnDot_Green", { 0, 0.75f, 0 });
-				if (!green)
+				Color colour = watch ? it.state ? Color{ 0.32f, 0.52f, 0.86f } : Color{ 0.13f, 0.2f, 0.36f } : m_theme.colour("SF_CtrlTheme_Civ4_Control_Color_EndTurnDot_Green", { 0, 0.75f, 0 });
+				if (!green && !watch)
 				{
 					const Color red = m_theme.colour("SF_CtrlTheme_Civ4_Control_Color_EndTurnDot_Red", { 0.75f, 0, 0 });
 					const Color dark = m_theme.colour("SF_CtrlTheme_Civ4_Control_Color_EndTurnDot_DarkRed", { 0.39f, 0, 0 });
@@ -1391,6 +1394,30 @@ namespace oc4::render
 					o.circle(cx, cy, r + 2, { 0.05f, 0.05f, 0.05f }, 0.9f);
 					o.circle(cx, cy, r, colour, 1);
 					o.ellipse(cx, cy, r, r, hot ? kHot : kEdge, 1, hot ? 2.0f : 1.2f);
+				}
+				if (watch)
+				{
+					const Color sign = hot || it.state ? Color{ 1, 1, 1 } : Color{ 0.86f, 0.84f, 0.76f };
+					const float u = r / 15; // (drawn for a button 32 across)
+					if (play)
+						o.polygon({ { cx - 3.5f * u, cy - 6 * u }, { cx + 6.5f * u, cy }, { cx - 3.5f * u, cy + 6 * u } }, sign, it.alpha);
+					else if (pause)
+					{
+						o.rect(cx - 5 * u, cy - 5.5f * u, cx - 1.5f * u, cy + 5.5f * u, sign, it.alpha);
+						o.rect(cx + 1.5f * u, cy - 5.5f * u, cx + 5 * u, cy + 5.5f * u, sign, it.alpha);
+					}
+					else
+					{
+						// (an eye: how the game is seen)
+						std::vector<std::array<float, 2>> lid;
+						for (int k = 0; k <= 24; ++k)
+						{
+							const float t = float(k) / 12 - 1, x = k <= 12 ? 2 * t + 1 : 1 - 2 * t; // (-1 .. 1 along the upper lid, back along the lower)
+							lid.push_back({ cx + 8 * u * x, cy + (k <= 12 ? -5.0f : 5.0f) * u * (1 - x * x) });
+						}
+						o.polyline(lid, sign, it.alpha, 1.6f * u);
+						o.circle(cx, cy, 2.6f * u, sign, it.alpha);
+					}
 				}
 				break;
 			}

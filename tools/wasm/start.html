@@ -8,7 +8,10 @@
 <style>
 	/* The look is the original's opening menu (oc4menu.py's _mainPage): the lines on clear blue glass, the bar at the foot. Until the player's own
 	   files are here the picture behind is one of ours, drawn below; then it is the game's (front.js). */
-	:root { --text: #f4f1ea; --hot: #ffe579; --arrow: #8ca8f2; --quiet: #c3cbe0; --line: 45px; --bar: 53px; }
+	:root { --text: #f4f1ea; --hot: #ffe579; --arrow: #8ca8f2; --quiet: #c3cbe0; --line: 45px; --bar: 53px; --head: max(23.3vh, 120px); }
+	/* (the game's picture, 4:3 over the whole window: what is cut off above, and where its title ends, as oc4menu.py's _titleFoot) */
+	body { --wide: max(100vw, 133.34vh); --cut: min((.75 * var(--wide) - 100vh) / 2, .09375 * var(--wide)); }
+	body:has(#theirs:not([hidden])) { --head: calc(.2252 * var(--wide) - var(--cut)); }
 	html, body { margin: 0; height: 100%; background: #10131c; color: var(--text); font: 17px/1.45 Civ4, Sylfaen, Georgia, "Times New Roman", serif; text-shadow: 1px 1px 1px #000a; }
 	[hidden] { display: none !important; }
 	iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
@@ -17,19 +20,21 @@
 	body:has(main:not([hidden])) #scene, body:has(#swap.up) #scene { opacity: 1; visibility: visible; transition: opacity .25s; }
 	#ours, #ours svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 	#ours { background: linear-gradient(#5e6b89 0 22%, #8b8ba0 40%, #d3a98c 62%, #f3cf95 78%, #f8dfae); }
-	#title { position: absolute; left: 0; right: 0; top: 0; height: 23.3%; min-height: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+	#title { position: absolute; left: 0; right: 0; top: 0; height: var(--head); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
 		color: #6b3d1c; text-shadow: none; background: linear-gradient(100deg, #e9d3ab, #f1dfbd 35%, #e2c598 70%, #ecd6b0); box-shadow: 0 2px 10px #0006; }
 	#title::before { content: ""; position: absolute; inset: 14px 20px 22px; border: 1px solid #a8784a88; outline: 1px solid #a8784a55; outline-offset: -5px; }
 	#title b { font-family: Baskerville, "Palatino Linotype", "Book Antiqua", Palatino, serif; font-size: min(9vw, 11vh, 84px); font-weight: normal; line-height: 1; letter-spacing: .16em; margin-right: -.16em; }
 	#theirs { position: absolute; inset: 0; overflow: hidden; }
 	#theirs .sky { position: absolute; left: 0; top: 0; height: 100%; width: 200%; background-size: 50% 100%; animation: drift 240s linear infinite; }
-	#theirs .duomo { position: absolute; left: 50%; top: 50%; width: max(100vw, 133.34vh); aspect-ratio: 4 / 3; transform: translate(-50%, -50%); }
+	#theirs .duomo { position: absolute; left: 50%; top: calc(-1 * var(--cut)); width: var(--wide); aspect-ratio: 4 / 3; transform: translateX(-50%); }
 	@keyframes drift { to { transform: translateX(-50%); } }
 
 	main { position: fixed; inset: 0; }
 	.glass { box-sizing: border-box; position: absolute; left: 50%; transform: translateX(-50%); padding: 13px 0; border: 1px solid #2b3358; border-radius: 12px;
 		background: linear-gradient(#3f5597d9, #36457ecc 45%, #4a4a5ec4); box-shadow: inset 0 1px 0 #a9b9e855, inset 0 0 18px #1a224488, 0 2px 8px #0005; }
-	#menu { width: min(434px, calc(100% - 24px)); top: min(45.7%, calc(100% - var(--bar) - 12px - var(--high, 290px))); }
+	#menu { width: min(434px, calc(100% - 24px)); max-height: calc(100% - var(--foot) - 20px); overflow: auto; scrollbar-color: #8ca8f2 #0000;
+		--foot: calc(var(--bar) + 12px + var(--lift, 0px)); /* the window's middle, lower where it would cover the title: as oc4menu.py's _lines */
+		top: max(8px, min(max(50% - var(--high, 290px) / 2, var(--head) + 10px), 100% - var(--foot) - var(--high, 290px))); }
 	#menu:has(#game:not([hidden])) { width: min(640px, calc(100% - 24px)); }
 	#first { box-sizing: border-box; padding: 2px 26px 10px; text-align: center; }
 	#first p { margin: 4px 0 8px; }
@@ -85,16 +90,17 @@
 		background: linear-gradient(#2d3654, #4c5e92 60%, #6377ad); box-shadow: 0 -2px 6px #0006; }
 	#bar-foot > span { flex: 1; text-align: right; }
 	#back { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 22px; text-transform: uppercase; white-space: nowrap; cursor: inherit; }
-	#back:hover { color: var(--hot); }
+	#back:hover, #version:hover { color: var(--hot); }
+	#version { padding: 0; border: 0; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: inherit; text-decoration: underline #e8d9b488; text-underline-offset: 3px; }
+	#news ul { margin: 4px 0 14px; padding-left: 22px; }
 
 	#said { box-sizing: border-box; position: absolute; left: 50%; bottom: calc(var(--bar) + 12px); transform: translateX(-50%); width: max-content; max-width: min(760px, calc(100% - 24px)); margin: 0; padding: 10px 20px; z-index: 1;
 		border: 1px solid #ffac8b; border-radius: 8px; background: #3a1c18f2; color: #ffd9c8; text-align: center; }
 	body:has(#said:not([hidden])) #menu { --lift: 70px; }
-	#menu { margin-top: calc(-1 * var(--lift, 0px)); }
 
 	#swap { position: fixed; inset: 0; z-index: 1; opacity: 0; visibility: hidden; transition: opacity .35s, visibility 0s .35s; }
 	#swap.up { opacity: 1; visibility: visible; transition: opacity .25s; }
-	#swap > div { width: min(560px, calc(100% - 24px)); top: 45.7%; padding: 16px 30px 18px; }
+	#swap > div { width: min(560px, calc(100% - 24px)); top: 50%; transform: translate(-50%, -50%); padding: 16px 30px 18px; }
 	#swap h2 { margin: 0; font-size: 24px; font-weight: normal; line-height: 1.25; text-align: center; }
 	#swap p { margin: 4px 0 0; text-align: center; color: var(--quiet); }
 	#swap ol { list-style: none; margin: 12px auto; padding: 0; width: fit-content; min-width: 50%; }
@@ -188,6 +194,7 @@ innoextract --gog --exclude-temp --output-dir ~/Games/"Civilization IV Complete"
 			<p data-say>Your browser may ask whether to upload the files to this site. Say yes: they are only copied into this browser, and none leaves your computer.</p>
 			<p class="go"><label class="stone" for="files" data-say>Choose the game's folder…</label></p>
 		</div>
+		<div id="news" hidden></div>
 		<div id="credits" hidden>
 			<h3 data-say>The engine: bssth</h3>
 			<p class="thanks" data-say>bssth started OpenCiv4 and gave Civilization IV a new life. They wrote a new engine for it from the ground up, without looking inside the original program:
@@ -210,7 +217,7 @@ innoextract --gog --exclude-temp --output-dir ~/Games/"Civilization IV Complete"
 		</div>
 	</div>
 	<p id="said" role="alert" hidden></p>
-	<div id="bar-foot"><button id="back" hidden data-say>Go back</button><span data-say>OpenCiv4 is the work of [bssth](engine) and everyone who helps. Thank you!</span></div>
+	<div id="bar-foot"><button id="back" hidden data-say>Go back</button><span data-say>OpenCiv4 is the work of [bssth](engine) and everyone who helps. Thank you!</span><button id="version" data-page="news" hidden></button></div>
 </main>
 <div id="swap" role="status"><div class="glass"><h2></h2><p></p><ol></ol><div class="track"><div></div></div></div></div>
 <script>var Module = {};</script>

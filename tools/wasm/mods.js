@@ -32,11 +32,13 @@ Module['oc4Mods'] = async args => {
 		ENV.OC4_MODS = packs.mods.map(m => `${m.name}\t${m.label}`).join('\n');
 	if (args.includes('--mod'))
 		ENV.OC4_MOD = args[args.indexOf('--mod') + 1].replace(/^\/mods\//, '');
+	ENV.OC4_RELEASE = parent.oc4Page.version; // (the menu's corner)
 	if (packs.art)
 		ENV.OC4_ART = '1';
 	if (localStorage.getItem('oc4Language'))
 		ENV.OC4_LANGUAGE = localStorage.getItem('oc4Language'); // (oc4options.py)
 	// The game lists the folders with Assets in them; only the one played gets its files.
+	FS.mkdirTree('/mods'); // (looked up below, also on a page without mods)
 	for (const { name } of packs.mods)
 		FS.mkdirTree(`/mods/${name}/Assets`);
 	// Files name each other in any case, as on Windows: one not there as written is found without its case.
