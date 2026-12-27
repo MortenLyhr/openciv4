@@ -149,6 +149,8 @@ def takeChoice():
 		_draw() # (a save more)
 	if _servers():
 		_lobby().look()
+	elif _state['page'] == 'main' and _lobby().signedInChanged():
+		_draw()
 	c = _state['choice']
 	_state['choice'] = None
 	return c
@@ -381,6 +383,23 @@ def _mainPage(screen, W, H):
 	except Exception: # (the menu is there without it)
 		import traceback
 		traceback.print_exc()
+	_signedIn(screen, W, H)
+
+
+def _signedIn(screen, W, H):
+	"""In the bar: who is signed in to a server (their saves are kept there too), and the way to their account, where one signs out."""
+	who = _lobby().signedIn()
+	if not who or _inBrowser() and _state.get('update'): # (a newer version's line stands there: _updateNotice)
+		return
+	name = _lobby()._plain(who['name'])
+	text = name and _own(u'Signed in as %s', u'Connect\xe9 en tant que %s') % name or _own(u'Signed in', u'Connect\xe9')
+	# (in the middle, between the way out and the version; no room in the narrowest windows)
+	left = 51 + oc4screens._textWidth(_t('TXT_KEY_MAIN_MENU_EXIT_GAME', u'Exit Game').upper(), _cpe.FontTypes.TITLE_FONT) + 16
+	right = W - 12 - oc4screens._textWidth(_versionText(), _cpe.FontTypes.SMALL_FONT) - 16
+	room = 2 * min(W / 2 - left, right - W / 2)
+	if room < 120:
+		return
+	screen.setText('MenuWho', 'Background', u'<font=2>' + _lobby()._fit(text, room) + u'</font>', 1 << 2, W / 2, H - 34, 0, _cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 
 
 def _titleFoot(W, H):
@@ -1934,6 +1953,9 @@ def handleInput(args):
 		_state['page'] = 'multi'
 		if _servers():
 			_lobby().opened()
+	elif function == 'MenuWho':
+		_state['page'] = 'multi'
+		_lobby().openAccount()
 	elif function in ('MenuMods', 'MenuTabLoad', 'MenuTabInstall'):
 		_state['page'] = function == 'MenuTabInstall' and 'install' or 'mods'
 		_state['message'] = u''

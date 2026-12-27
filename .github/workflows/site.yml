@@ -93,6 +93,9 @@ jobs:
 
       - name: Page
         id: page
+        env: # (whose page it is, for its privacy page: two variables of the repository; without them it has none)
+          OWNER: ${{ vars.PRIVACY_OWNER }}
+          CONTACT: ${{ vars.PRIVACY_CONTACT }}
         run: |
           node tools/server/versions-test.mjs
           node tools/server/live.mjs https://openciv4.org before build/web/bin
@@ -113,7 +116,7 @@ jobs:
           name: page
           path: page
           include-hidden-files: true
-          retention-days: 90
+          retention-days: 7
 
   online:
     needs: [unit-tests, server, page]

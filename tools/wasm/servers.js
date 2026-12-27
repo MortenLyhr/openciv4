@@ -15,6 +15,7 @@ const oc4Servers = {
 	told: '',
 	heard: -1e9,  // when the screens last asked
 	orders: Promise.resolve(),
+	known: {},    // who the key of the server used last belongs to: {key, me, asked} (who)
 	ready: {},    // the ways to sign in, made before they are chosen: a window opens only right at a click
 
 	keyAt: at => 'oc4-key ' + at,
@@ -65,12 +66,12 @@ const oc4Servers = {
 				throw versions && !versions.includes(1) ? new Error('This server is newer than this page. Load the page again.') : e;
 			});
 			this.about = about;
-			this.state = about.me ? 'in' : 'out';
 			if (about.me) {
 				localStorage.setItem('oc4-server', at);
-				await this.look();
+				await this.look(); // (first: who is 'in' has the list of games, or the game of an invite seemed to be gone)
 			} else
 				await this.prepare();
+			this.state = about.me ? 'in' : 'out';
 		} catch (e) {
 			if (this.at === at) {
 				this.state = 'trouble';
@@ -198,6 +199,7 @@ const oc4Servers = {
 	atOnce: {
 		signin({ service }) { this.signIn(service); },
 		web() { open(this.at + '/', '_blank', 'noopener'); },
+		privacy() { open(new URL(oc4Mods.root + 'privacy', location.href), '_blank', 'noopener'); },
 		link({ id }) {
 			const text = new URL('?' + new URLSearchParams({ ...(this.at !== this.first?.[0] && { server: this.at }), game: id }), new URL(oc4Mods.root, location.href)).href;
 			return navigator.clipboard.writeText(text);
@@ -236,6 +238,21 @@ const oc4Servers = {
 		})();
 	},
 
+	// Who is signed in at the server used last, for the main menu, where nothing else is asked: once, and again in half a minute when it did
+	// not answer. null: nobody, or not known yet.
+	who() {
+		const at = localStorage.getItem('oc4-server'), key = at && localStorage.getItem(this.keyAt(at));
+		if (!key)
+			return null;
+		if (this.state === 'in' && this.at === at)
+			this.known = { key, me: this.about.me };
+		else if (this.known.key !== key || this.known.asked && performance.now() - this.known.asked > 30000) {
+			const known = this.known = { key, me: null };
+			fetch(at + '/api/v1/me', { headers: { Authorization: 'Bearer ' + key } }).then(a => a.json()).then(({ me }) => { known.me = me; }, () => { known.asked = performance.now(); });
+		}
+		return this.known.me ? { name: this.known.me.name, at } : null;
+	},
+
 	now() {
 		const invite = this.invite(), trouble = sessionStorage.getItem('oc4-trouble');
 		return JSON.stringify({
@@ -243,10 +260,13 @@ const oc4Servers = {
 			at: this.at, host: this.at && this.host(this.at), state: this.first ? this.state : 'asking', why: this.why,
 			version: parent.oc4Page.own, ready: this.about?.ready ?? false, discord: this.about?.discord ?? false, me: this.about?.me ?? null, games: this.games ?? [],
 			invite: invite && { ...invite, host: this.host(invite.at), known: this.all().includes(invite.at) }, trouble, done: this.done, play: this.play,
+			privacy: !!oc4Mods.packs?.privacy && this.at === this.first?.[0], // (the page's own is about its first server)
 		});
 	},
 };
 Module['oc4Servers'] = words => {
+	if (words && JSON.parse(words).do === 'who')
+		return JSON.stringify(oc4Servers.who());
 	oc4Servers.heard = performance.now();
 	if (words) {
 		const what = JSON.parse(words);
