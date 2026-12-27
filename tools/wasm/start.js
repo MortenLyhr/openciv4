@@ -16,9 +16,18 @@ const oc4Page = {
 		return at < 0 ? '' : args[at + 1].replace(/^\/mods\//, '');
 	},
 
+	async list() {
+		return this.packs ??= await fetch('packs/packs.json', { cache: 'no-cache' }).then(a => a.ok ? a.json() : null).catch(() => null) ?? { mods: [], art: null };
+	},
+
+	// The mod loaded in the menu (Load a Mod, main.cpp): the menu's and its new games', until another is. A saved game or a server's game takes its own.
+	chosen() { return this.packs.mods.find(m => m.name === localStorage.getItem('oc4Mod')); },
+
 	// (stored: a promise, once the program before has put its saves away)
 	async start(args, stored) {
-		this.packs ??= await fetch('packs/packs.json', { cache: 'no-cache' }).then(a => a.ok ? a.json() : null).catch(() => null) ?? { mods: [], art: null };
+		await this.list();
+		if (args.includes('--menu') && !this.modOf(args) && this.chosen())
+			args = [...args, '--mod', '/mods/' + this.chosen().name];
 		const mod = this.packs.mods.find(m => m.name === this.modOf(args));
 		if (!mod && this.modOf(args))
 			return this.ended(`This page does not have the mod “${this.modOf(args)}”.`);
@@ -27,8 +36,6 @@ const oc4Page = {
 				args.push(name, value);
 		args = args.map(String);
 		this.$('#said').textContent = '';
-		if (!args.includes('--menu'))
-			localStorage.setItem('oc4Mod', this.modOf(args));
 		const last = this.arguments; // (a list of this page's own: one of the frame's would keep all of that program in memory)
 		this.arguments = args;
 		sessionStorage.setItem('oc4-now', JSON.stringify(args)); // (this page loaded again: on with the same)
@@ -49,8 +56,11 @@ const oc4Page = {
 		const menu = args.includes('--menu'), swap = this.$('#swap'), before = !!this.frame, [title, note] = [swap.querySelector('h2'), swap.querySelector('p')];
 		const what = args.includes('--relay') ? 'Joining the game' : args.includes('--load') ? 'Loading your saved game' : 'Starting your game';
 		this.menu = menu;
-		title.textContent = menu ? args.includes('art') ? 'Turning on Blue Marble' : before ? 'Back to the main menu' : 'Starting OpenCiv4' : what + (mod ? ` with ${mod.label}` : '');
-		note.textContent = menu || !mod ? '' : `${mod.label} is loaded for this game only. When you leave it you are back in the main menu, where you can choose another mod.`;
+		const other = this.modOf(args) !== this.modOf(last), kept = this.chosen(), withMod = m => m ? `with ${m.label}` : 'without a mod';
+		title.textContent = !menu ? what + (mod ? ' ' + withMod(mod) : '') : args.includes('art') ? 'Turning on Blue Marble' : !before ? 'Starting OpenCiv4' :
+			last.includes('--menu') && other ? mod ? `Loading ${mod.label}` : 'Going on without a mod' : 'Back to the main menu';
+		note.textContent = menu ? last.includes('--menu') && other && before ? `New games are played ${withMod(mod)} from now on. Load a Mod in the main menu changes it.` : '' :
+			mod !== kept ? `This game is played ${withMod(mod)}. Your main menu stays ${withMod(kept)}.` : '';
 		this.steps = [before && ['leave', menu ? last.includes('--menu') ? 'Closing the menu' : 'Leaving the game' : last.includes('--menu') ? 'Closing the menu' : 'Leaving the game before'],
 			mod && ['mod', `Loading ${mod.label}`], this.packs.art && localStorage.getItem('oc4Art') === '1' && ['art', 'Loading Blue Marble'], ['rules', 'Reading the game\'s rules'],
 			!menu && ['world', args.includes('--relay') ? 'Meeting the other players' : args.includes('--load') ? 'Opening the saved game' : 'Making the world']].filter(Boolean)
@@ -75,8 +85,10 @@ const oc4Page = {
 		});
 	},
 
-	// What will be wanted next, fetched while nobody waits for it: the program while the greeting is read, in the menu the mod played last.
-	ahead(mod) {
+	// What will be wanted next, fetched while the greeting is read.
+	async ahead() {
+		await this.list();
+		const mod = this.chosen();
 		const link = file => {
 			if (document.head.querySelector(`link[href="${file}"]`))
 				return;
@@ -105,9 +117,6 @@ const oc4Page = {
 		}
 		swap.classList.remove('up');
 		frame.focus();
-		const next = this.menu && this.packs.mods.find(m => m.name === localStorage.getItem('oc4Mod'));
-		if (next)
-			this.ahead(next);
 	},
 
 	// The program before is gone, with its threads and memory, before the next one asks for its own.

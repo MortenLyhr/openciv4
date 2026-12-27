@@ -164,44 +164,5 @@ namespace oc4::host
 				set.team = number(parts[3], "--slot team");
 			return { slot, set };
 		}
-
-		// The settings as the command line that gives them again, for another program to start the game.
-		inline std::vector<std::string> arguments(const NewGameSettings& s)
-		{
-			std::vector<std::string> out;
-			const auto add = [&](const char* name, const std::string& value, std::string_view without = {}) {
-				if (!value.empty())
-					out.insert(out.end(), { name, value.starts_with(without) ? value.substr(without.size()) : value });
-			};
-			add("--map", s.mapScript);
-			add("--size", s.worldSize, "WORLDSIZE_");
-			add("--climate", s.climate);
-			add("--sea", s.seaLevel);
-			add("--era", s.era);
-			add("--speed", s.gameSpeed, "GAMESPEED_");
-			add("--difficulty", s.handicap, "HANDICAP_");
-			add("--civ", s.civilization);
-			add("--leader", s.leader);
-			if (s.players > 0)
-				add("--players", std::to_string(s.players));
-			add("--seed", std::to_string(s.seed));
-			for (const auto& [name, on] : s.options)
-				add("--option", name + (on ? "=1" : "=0"));
-			std::string victories;
-			for (const std::string& v : s.victories)
-				victories += (victories.empty() ? "" : ",") + v;
-			add("--victories", victories);
-			for (const auto& [option, value] : s.mapOptions)
-				add("--map-option", std::to_string(option) + '=' + std::to_string(value));
-			for (const auto& [slot, set] : s.slots)
-			{
-				const std::string who = set.status == SlotSetting::Status::Human ? "human" : set.status == SlotSetting::Status::AI ? "ai" : "closed";
-				add("--slot", std::to_string(slot) + '=' + who +
-					(set.status == SlotSetting::Status::Closed ? std::string() : ':' + set.civilization + ':' + set.leader + ':' + (set.team < 0 ? std::string() : std::to_string(set.team))));
-			}
-			if (s.advancedStartPoints >= 0)
-				add("--advanced-start-points", std::to_string(s.advancedStartPoints));
-			return out;
-		}
 	}
 }

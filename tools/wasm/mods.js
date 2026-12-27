@@ -1,5 +1,5 @@
-// In the browser: the mods packed beside the page (tools/wasm/pack_mods.py), and an art pack. The menu is the game's own, without a mod; each game
-// is started with the mod chosen for it. A mod's files are fetched when it is played, to /mods/<name>; what it writes into its
+// In the browser: the mods packed beside the page (tools/wasm/pack_mods.py), and an art pack. The menu's Load a Mod chooses one
+// (start.js keeps which); a saved game or a server's game is started with its own. A mod's files are fetched when it is played, to /mods/<name>; what it writes into its
 // UserSettings is kept in the browser's storage. Without packs/packs.json there is only the game.
 Module['oc4Page'] ??= ''; // (which page this is: "mod/" the one with a mod's game core linked in)
 const oc4Mods = {
@@ -30,6 +30,8 @@ Module['oc4Mods'] = async args => {
 	// (for oc4menu.py: a line for each, its name and label)
 	if (packs.mods.length)
 		ENV.OC4_MODS = packs.mods.map(m => `${m.name}\t${m.label}`).join('\n');
+	if (args.includes('--mod'))
+		ENV.OC4_MOD = args[args.indexOf('--mod') + 1].replace(/^\/mods\//, '');
 	if (packs.art)
 		ENV.OC4_ART = '1';
 	// The game lists the folders with Assets in them; only the one played gets its files.

@@ -1479,11 +1479,6 @@ if _walls:
 							set.team = v["team"].cast<int>();
 						choice.game.slots[slot.cast<int>()] = std::move(set);
 					}
-				if (d.contains("mod"))
-				{
-					choice.mod = d["mod"].cast<std::string>();
-					choice.withMod = true;
-				}
 				if (d.contains("host"))
 					choice.host = d["host"].cast<int>();
 			}

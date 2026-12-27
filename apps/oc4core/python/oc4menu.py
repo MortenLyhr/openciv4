@@ -366,10 +366,9 @@ def _mainPage(screen, W, H):
 	lines.append(('MenuMulti', _t('TXT_KEY_MAIN_MENU_MULTIPLAYER', u'Multiplayer')))
 	lines.append(('MenuFame', _t('TXT_KEY_MAIN_MENU_HALL_OF_FAME', u'View Hall of Fame')))
 	lines.append(('MenuPedia', _t('TXT_KEY_MAIN_MENU_CIVILOPEDIA', u'Civilopedia')))
+	lines.append(('MenuMods', _t('TXT_KEY_MAIN_MENU_LOAD_MOD', u'Load a Mod')))
 	if _artPack():
 		lines.append(('MenuArt', u'Blue Marble'))
-	elif not _mods():
-		lines.append(('MenuMods', _t('TXT_KEY_MAIN_MENU_LOAD_MOD', u'Load a Mod')))
 	lines.append(('MenuLanguage', _t('TXT_KEY_OPTIONS_SCREEN_LANGUAGE', u'Language')))
 	_state['host'] = 0
 	below = _lines(screen, W, H, lines, 'MenuExit', _t('TXT_KEY_MAIN_MENU_EXIT_GAME', u'Exit Game'))
@@ -402,6 +401,16 @@ def _languagePage(screen, W, H):
 		now.text = u'<color=255,229,121>' + now.text + u'</color>'
 
 
+def _pageModsPage(screen, W, H):
+	"""Load a Mod in the browser: the page's own mods, a click loads one. The menu is that mod's then and new games are played with it, until
+	another is loaded, in the next visits too."""
+	_lines(screen, W, H, [('MenuPageMod%d' % i, name) for i, (name, folder) in enumerate(_mods())], 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'))
+	for i, (name, folder) in enumerate(_mods()):
+		if folder == _loadedMod():
+			now = screen._s.get('MenuPageMod%d' % i)
+			now.text = u'<color=255,229,121>' + now.text + u'</color>'
+
+
 def _updateAvailable():
 	"""A newer release of an installed OpenCiv4, as the host found it in the background ('' none)."""
 	try:
@@ -418,9 +427,7 @@ def _versionText():
 		version = _u(oc4host.installed_version())
 	except Exception:
 		version = u''
-	if version:
-		return u'OpenCiv4 ' + version
-	return u'OpenCiv4'
+	return u' '.join([u'OpenCiv4'] + [s for s in (version, _loadedModName()) if s])
 
 
 def _updated(answer):
@@ -563,6 +570,9 @@ def _modsPage(screen, W, H):
 	and the others played here; the program starts again in the one chosen, for that run. Started by the
 	starter, the page also shows what each may do: taken away here, given by the starter alone, which
 	asks in a window of its own."""
+	if _mods():
+		_pageModsPage(screen, W, H)
+		return
 	if not _hasStarter():
 		_modsPageAlone(screen, W, H)
 		return
@@ -952,7 +962,7 @@ def _define(name, infoType, fallback):
 
 def _newPage(screen, W, H):
 	gc = _gc()
-	w, h = 700, _mods() and 610 or 560
+	w, h = 700, 560
 	x, y = (W - w) / 2, (H - h) / 2
 	screen.addOwnPanel('MenuNewPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 	screen.setLabel('MenuNewHeader', 'Background', u'<font=3b>' + _t('TXT_KEY_MAIN_MENU_PLAY_NOW', u'Play Now!') + u'</font>',
@@ -977,8 +987,6 @@ def _newPage(screen, W, H):
 		('MenuHandicap', _t('TXT_KEY_MAIN_MENU_SELECT_DIFFICULTY', u'Difficulty'),
 			_infos(gc.getNumHandicapInfos(), gc.getHandicapInfo, _define('STANDARD_HANDICAP', 'HANDICAP_NOBLE', 0))),
 	]
-	if _mods():
-		rows.insert(0, ('MenuMod', _own(u'Mod', u'Mod'), [(n, i, m == _custom()['mod']) for i, (n, m) in enumerate(_mods())]))
 	picked = _state['picked']
 	ry = y + 60
 	for name, label, items in rows:
@@ -991,8 +999,6 @@ def _newPage(screen, W, H):
 		ry += 50
 	if _state['message']:
 		_label(screen, 'MenuNewMessage', u'<color=255,96,96>' + _state['message'] + u'</color>', W / 2, y + h - 100, 2, 1 << 2)
-	elif _mods() and _modNote(_custom()['mod']):
-		_label(screen, 'MenuModNote', _modNote(_custom()['mod']), W / 2, y + h - 92, 2, 1 << 2)
 	_button(screen, 'MenuLaunch', _t('TXT_KEY_MAIN_MENU_LAUNCH', u'Launch!'), x + w - 230, y + h - 64, 200)
 	_button(screen, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), x + 30, y + h - 64, 200)
 
@@ -1266,17 +1272,21 @@ def _openSlots(c, n):
 
 
 def _mods():
-	"""(label, folder as saves have it) of the mods a new game can be played with, the game without one first; none
-	where a mod is loaded for the whole program instead (Load a Mod), as in every version but the browser's."""
+	"""(label, folder as saves have it) of the browser page's own mods, the game without one first; none in every other version."""
 	import os
 	lines = [_u(l).split(u'\t') for l in os.environ.get('OC4_MODS', '').split('\n') if l]
 	return lines and [(_own(u'None', u'Aucun'), u'')] + [(l[1], u'Mods\\%s\\' % l[0]) for l in lines]
 
 
-def _modNote(folder):
-	"""What Launch will do first, with a mod chosen; '' without one."""
-	name = dict([(m, n) for n, m in _mods()]).get(folder)
-	return folder and name and _own(u'Launch loads %s first, for this game only. It takes a few seconds.', u"Au lancement, %s est charg\xe9 d'abord, pour cette partie seulement. Cela prend quelques secondes.") % name or u''
+def _loadedMod():
+	"""The one of them that is loaded ('' none)."""
+	import os
+	name = _u(os.environ.get('OC4_MOD', ''))
+	return name and u'Mods\\%s\\' % name
+
+
+def _loadedModName():
+	return _loadedMod() and dict([(m, n) for n, m in _mods()]).get(_loadedMod(), u'') or u''
 
 
 def _customDefaults():
@@ -1296,10 +1306,6 @@ def _customDefaults():
 		c[key] = default
 	_openSlots(c, _defaultPlayers(c['size']))
 	saved = _readCustomFile()
-	if _mods():
-		c['mod'] = saved and saved.get('mod') or u''
-		if c['mod'] not in [m for n, m in _mods()]:
-			c['mod'] = u''
 	if saved:
 		# (what the last game was set up with, as far as this game's XML has it)
 		if saved.get('map', u'').lower() in names:
@@ -1524,8 +1530,6 @@ def _setupSettings(screen, width, c, items, random):
 	panel = 'CGSettingsPanel'
 	mapOptions, climate, sea = _mapOptions(c['map'])
 	rows = [('map', _t('TXT_KEY_PITBOSS_MAP', u'Map').rstrip(u': '), [(m, m) for m in _state['maps']], c['map'])]
-	if _mods():
-		rows.insert(0, ('mod', _own(u'Mod', u'Mod'), _mods(), c['mod']))
 	short = {'size': ('SIZE', u'Size'), 'climate': ('CLIMATE', u'Climate'), 'sea': ('SEALEVEL', u'Sea Level'),
 		'era': ('ERA', u'Era'), 'speed': ('SPEED', u'Speed')}
 	for key, label, count, get, default in _worldRows():
@@ -1619,8 +1623,6 @@ def _customPage(screen, W, H):
 	screen.setStyle('MenuCustomLaunch', '__setupPrimary')
 	if _state['message']:
 		_label(screen, 'CGMessage', u'<color=255,172,139>%s</color>' % _state['message'], W / 2, fy + 14, 2, 1 << 2)
-	elif _modNote(c.get('mod')) and 'GAMEOPTION_ADVANCED_START' not in c['options']:
-		_label(screen, 'CGModNote', u'<color=193,201,210>%s</color>' % _modNote(c['mod']), W / 2, fy + 14, 2, 1 << 2)
 	elif 'GAMEOPTION_ADVANCED_START' in c['options']:
 		_label(screen, 'CGStartPointsLabel', u'Advanced Start Base Points', W / 2 - 16, fy + 14, 2, 1 << 1)
 		screen.addEditBoxGFC('CGStartPoints', W / 2, fy + 10, 76, 26, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, _cpe.FontTypes.GAME_FONT)
@@ -1656,9 +1658,6 @@ def _keepCustom():
 	v = picked('CGMap')
 	if v is not None:
 		c['map'] = v
-	v = picked('CGmod')
-	if v is not None:
-		c['mod'] = v
 	for key, label, count, get, default in _worldRows():
 		v = picked('CG' + key)
 		if v is not None:
@@ -1787,8 +1786,6 @@ def _customLaunch():
 		if s['leader']:
 			slot['leader'] = str(s['leader'])
 		slots[k] = slot
-	if _mods():
-		settings['mod'] = c['mod'].encode('utf-8')
 	settings['slots'] = slots
 	settings['players'] = len(open)
 	settings['seed'] = int(time.time() * 1000) & 0x7fffffff
@@ -1805,8 +1802,6 @@ def _keepPicks():
 	screen = _screen()
 	for name in _DROPDOWNS:
 		_state['picked'][name] = screen.getSelectedPullDownID(name)
-	if _mods():
-		_custom()['mod'] = _mods()[max(0, screen.getSelectedPullDownID('MenuMod'))][1]
 
 
 def _data(name):
@@ -1832,10 +1827,6 @@ def _launch():
 		i = _data(name)
 		if i >= 0:
 			settings[key] = get(i).getType()
-	if _mods():
-		c = _custom()
-		settings['mod'] = c['mod'].encode('utf-8')
-		_writeCustomFile(c) # (the next game's too, unless another is chosen)
 	settings['seed'] = int(time.time() * 1000) & 0x7fffffff
 	settings['host'] = _state.get('host', 0)
 	_state['choice'] = ('new', settings)
@@ -1857,10 +1848,6 @@ def handleInput(args):
 		if 0 <= data < len(_modRows()) and data != _state['modRow']:
 			_state['modRow'] = data
 			_draw()
-		return 1
-	if notify == 11 and function == 'MenuMod':
-		_keepPicks()
-		_draw() # (what is told of it above the buttons)
 		return 1
 	if notify != 0: # (NOTIFY_CLICKED; a pull down's or a table's choice needs nothing now)
 		return 0
@@ -1912,7 +1899,15 @@ def handleInput(args):
 	elif function in ('MenuMods', 'MenuTabLoad', 'MenuTabInstall'):
 		_state['page'] = function == 'MenuTabInstall' and 'install' or 'mods'
 		_state['message'] = u''
-		_askMods()
+		if not _mods():
+			_askMods()
+	elif function == 'MenuPageMod': # (its number apart)
+		folder = _mods()[args[3]][1]
+		if folder == _loadedMod():
+			_state['page'] = 'main'
+		else:
+			_state['choice'] = ('mod', folder.encode('utf-8'))
+			return 1
 	elif function == 'MenuInstallGo':
 		for i, m in enumerate(_state['installable']):
 			if screen.isRowSelected('MenuInstallList', i):

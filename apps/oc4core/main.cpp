@@ -4724,19 +4724,6 @@ int wmain(int argc, wchar_t** argv)
 							try
 							{
 								session.checkNewGame(played.game);
-								// (with another mod: that mod's program begins it)
-								if (choice->withMod && _stricmp(choice->mod.c_str(), modFolder.c_str()) != 0)
-								{
-									KnownMod wanted{ {}, {}, thisProgram() };
-									for (const KnownMod& m : availableMods(btsDir))
-										if (_stricmp(m.folder.c_str(), choice->mod.c_str()) == 0)
-											wanted = m;
-									std::vector<std::wstring> then{ L"--play" };
-									for (const std::string& a : host::setup::arguments(played.game))
-										then.push_back(fs::path(a).wstring());
-									if (startAgain(opt, wanted, then))
-										return 0;
-								}
 								break;
 							}
 							catch (const std::exception& e)
@@ -4753,6 +4740,10 @@ int wmain(int argc, wchar_t** argv)
 							for (const KnownMod& m : availableMods(btsDir))
 								if (m.folder == choice->mod)
 									wanted = m;
+#ifdef __EMSCRIPTEN__
+							// (start.js: the menu's from now on, however it is come back to)
+							EM_ASM({ localStorage.setItem('oc4Mod', UTF8ToString($0)); }, wanted.mod.filename().string().c_str());
+#endif
 							if (startAgain(opt, wanted, { L"--menu" }))
 								return 0;
 							message = "The mod was not loaded: you did not allow it.";
@@ -5165,8 +5156,8 @@ int wmain(int argc, wchar_t** argv)
 					break;
 				}
 #ifdef __EMSCRIPTEN__
-				// (the menu is the game's own, in which the mod of the next game is chosen)
-				if (next.menu && modDir)
+				// (after another mod's save: the menu with the mod the player loaded there, start.js)
+				if (next.menu && EM_ASM_INT({ return (parent.oc4Page.chosen()?.name ?? '') !== UTF8ToString($0); }, modDir ? modDir->filename().string().c_str() : ""))
 				{
 					g_relaunch = std::vector<std::wstring>{ L"--menu" };
 					if (!next.menuPage.empty())
