@@ -105,7 +105,29 @@ Recommended: the first.
 7. **Referees people can run** (medium). A Docker image with only the engine, an owner's folder with the rules, and a pool: referees sign in, and the lobby gives them games. A referee that stops hands its games to another one through the server's save.
 8. **Tests** (goes along with all). The secrets test for every kind of data, on many saves, on every change.
 
-A first version worth playing is steps 1 to 3.
+A first version worth playing is steps 1 to 3. To release it, the browser and lobby part of step 6 has to come with it.
+
+## The server and pages of earlier versions
+
+The user's rule (2026-12-27): the server stays backwards compatible where it can, and addresses carry their version. This is from reading the server's and the programs' code; it has not been built or tested.
+
+**No unavoidable break found.** All of it can be added under `/api/v1/`, so `/api/v2/` is not needed.
+
+| Need | How it is added | Page or program of an earlier version |
+|---|---|---|
+| A hidden game | A new setting when a game is made, off if it is not sent | Makes ordinary games as before |
+| Coming into a hidden game | The page says that it can show one; without that word the server refuses, with a sentence saying a newer page is needed | Can't join a hidden game. Joins all others as before |
+| Hosting a hidden game | The referee's program says that it can hide; without that word the server refuses it | An older referee hosts ordinary games as before. It must never get a hidden one: it would send everybody the whole game |
+| Seed | In a hidden game the referee makes it, and the server never knows it | Ordinary games keep the field they have |
+| Saves of a hidden game | Players are refused them; what the referee sends is locked | Saves of ordinary games as before |
+| A pool of referees | New addresses under `/api/v1/` | Doesn't ask for them |
+| Database | New columns with defaults | Not seen by pages |
+
+One trap: the programs only talk to each other when their protocol number (`kProtocol` in `Net.cpp`) is the same. Raising it for hidden games would shut pages of different versions out of each other's ordinary games. So the number stays, and only hidden games use the new messages.
+
+Tests to add: a page and a referee of the last release against the new server, in an ordinary game, with and without a referee; and both refused by a hidden game. If a break turns up after all, the user hears of it before it is built.
+
+**Release:** the feature goes out with its own version number and its lines on the "What is new" page in five languages (`tools/wasm/words.js`). Steps 1 to 3 can only go out together with the browser and lobby part of step 6 and with the refusals above. The master session keeps the order of uploads.
 
 ## What stays leaky
 
