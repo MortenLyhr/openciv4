@@ -23,6 +23,7 @@ Plan and spike, 2026-12-27. The spike was the branch `spike/referee`. The user s
 
 * An AI's pillaging and bombarding is not shown as it happens, only its result. Sounds come only for the player's own orders.
 * Help texts about leaders, and the founding dates on the page of the largest cities, are in the referee's language.
+* Mods: BUG was run in a hidden game for a few turns (its Info screen too). BULL and other mods with their own game core were not tested.
 * The Victory screen doesn't know a rival's spaceship parts, or the culture of cities the player never saw. "Rivals left" counts only those met.
 * The page of demographics gets every player's numbers, each column sorted by itself and without names. A changed program could read more than best, worst and average from it.
 * The referee doesn't run on Windows as a native program: the game core's library there exports too little. Players there are fine. In Docker or Node it runs anywhere.
