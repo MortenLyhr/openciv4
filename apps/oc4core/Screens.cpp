@@ -63,8 +63,10 @@ EM_JS(char*, oc4_servers, (const char* words), {
 	const now = Module['oc4Servers']?.(UTF8ToString(words)) ?? '';
 	return now && stringToNewUTF8(now);
 });
-// (the same for the art pack: tools/wasm/mods.js)
+// (the page loaded again, for a new version of it: tools/wasm/civ4-files.js)
+EM_JS(void, oc4_renew, (), { Module['oc4Renew']?.(); });
 EM_JS(int, oc4_files, (int open), { return Module['oc4Files']?.(!!open) ?? 0; });
+// (the same as the servers' for the art pack: tools/wasm/mods.js)
 EM_JS(char*, oc4_art, (const char* word), {
 	const now = Module['oc4Art']?.(UTF8ToString(word)) ?? '';
 	return now && stringToNewUTF8(now);
@@ -473,6 +475,8 @@ namespace oc4::host
 		});
 		// (the saves as files, out of the browser and into it: tools/wasm/saves.js; how many came in)
 		host.def("save_files", [](bool open) { return oc4_files(open); });
+		// (a new version of the page: loaded, and the menu again)
+		host.def("load_page_again", [] { oc4_renew(); });
 #endif
 		// (a text on the clipboard, for the player to paste elsewhere: a multiplayer game's address)
 		host.def("copy_text", [](const std::string& text) { render::MapWindow::copyText(text); });

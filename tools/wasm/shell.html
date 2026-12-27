@@ -24,7 +24,7 @@
 const here = parent.oc4Page?.frame?.contentWindow === window;
 if (!here) {
 	stop();
-	location.replace((/\/mod\/[^/]*$/.test(location.pathname) ? '../' : './') + location.search + location.hash);
+	location.replace(location.pathname.replace(/(v\/[^/]+\/)?(mod\/)?[^/]*$/, '') + location.search + location.hash);
 }
 {
 	const canvas = document.getElementById('canvas'), page = parent.document;
@@ -74,8 +74,8 @@ addEventListener('unhandledrejection', ({ reason }) => {
 var Module = {
 	canvas: document.getElementById('canvas'),
 	arguments: argumentsHere(),
-	// (Python's files are the same for both programs: the mods' page, in mod/, takes the other's)
-	locateFile: (path, folder) => (path === 'openciv4.data' && /\/mod\/[^/]*$/.test(location.pathname) ? '../' : folder) + path,
+	// (Python's files are the same for both programs, and mostly from one version to the next: the page knows where they are)
+	locateFile: (path, folder) => path === 'openciv4.data' && here ? new URL(parent.oc4Page.program.data, parent.location.href).href : folder + path,
 	print: text => console.log(text),
 	printErr: text => {
 		console.error(text);
