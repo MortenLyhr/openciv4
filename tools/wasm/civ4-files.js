@@ -136,6 +136,13 @@ Module['startAgain'] = async args => {
 	civ4Left = true;
 	parent.oc4Page.start(args, civ4Stored());
 };
+// (a new version of the page, by the menu's button)
+Module['oc4Renew'] = () => {
+	if (civ4Left)
+		return;
+	civ4Left = true;
+	parent.oc4Page.renew(civ4Stored());
+};
 Module['oc4Ended'] = async why => {
 	if (civ4Left)
 		return;

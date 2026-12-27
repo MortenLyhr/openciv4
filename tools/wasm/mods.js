@@ -3,7 +3,7 @@
 // UserSettings is kept in the browser's storage. Without packs/packs.json there is only the game.
 Module['oc4Page'] ??= ''; // (which page this is: "mod/" the one with a mod's game core linked in)
 const oc4Mods = {
-	root: Module['oc4Page'] ? '../' : './',
+	get root() { return new URL('.', parent.location.href).href; }, // (this program may be an older version's, in a folder of its own; the threads' workers, which run this file too, have no page around them)
 	packs: null, // packs.json
 
 	async loadInto(folder, pack, step) {
