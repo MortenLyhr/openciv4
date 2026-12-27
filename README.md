@@ -31,11 +31,8 @@ or 11, 64-bit, with a Direct3D 12 graphics card.
 **In the browser** (experimental): [bssth.github.io/openciv4](https://bssth.github.io/openciv4/),
 in a recent Chrome or Edge on a computer. The page asks for the folder the game is installed in and
 copies what it needs of it (about 2 GB) into the browser's storage, once; nothing is sent anywhere. Saved games
-stay in the browser too: clearing the site's data removes them. No movies, mods or multiplayer there yet.
-
-Packages for Windows, macOS and Linux that update themselves (`oc4core --update`) are made by
-`.github/workflows/release.yml` with [Velopack](https://velopack.io): see
-[tools/package/README.md](tools/package/README.md).
+stay in the browser too: clearing the site's data removes them. Movies, mods (BUG, BULL) and multiplayer are there when the page is built
+with them: `tools/wasm/build-ffmpeg.sh`, `tools/wasm/pack_mods.py`, and [apps/oc4server](apps/oc4server/README.md).
 
 **Every game is locked in.** A game in a window is started by `oc4start` (`apps/oc4start`), beside the
 engine: the game reads its own files and Beyond the Sword's, writes its saves and settings, and has no

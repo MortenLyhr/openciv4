@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds FFmpeg's libraries for the browser version, from its unpacked source: static, LGPL, and only what the game's movies
-# need (the options of tools/package/build-ffmpeg-macos.sh). Emscripten's emcc must be on the path.
+# need. Emscripten's emcc must be on the path.
 #
 #   tools/wasm/build-ffmpeg.sh <ffmpeg source> <prefix>      (then -DOC4_FFMPEG_DIR=<prefix>)
 set -eu
