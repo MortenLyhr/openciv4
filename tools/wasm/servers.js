@@ -82,12 +82,12 @@ const oc4Servers = {
 				throw versions && !versions.includes(1) ? new Error('This server is newer than this page. Load the page again.') : e;
 			});
 			this.about = about;
-			this.state = about.me ? 'in' : 'out';
 			if (about.me) {
 				localStorage.setItem('oc4-server', at);
-				await this.look();
+				await this.look(); // (first: who is 'in' has the list of games, or the game of an invite seemed to be gone)
 			} else
 				await this.prepare();
+			this.state = about.me ? 'in' : 'out';
 		} catch (e) {
 			if (this.at === at) {
 				this.state = 'trouble';
