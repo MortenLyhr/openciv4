@@ -1,5 +1,19 @@
 [
 	{
+		"version": "0.9.1",
+		"date": "2026-12-27",
+		"rules": "203f74d93e9740b6",
+		"mods": {
+			"BUG Mod": "38048ccc513217521eaf",
+			"BULL": "245692c24bfc771156bf",
+			"BUG + BULL": "6af8b02744b52b6135f8"
+		},
+		"new": [
+			"A page you left open keeps working when a new version comes, with its own files.",
+			"The main menu tells you when a new version is out. Click the line to load it."
+		]
+	},
+	{
 		"version": "0.9.0",
 		"date": "2026-12-27",
 		"rules": "203f74d93e9740b6",
