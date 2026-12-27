@@ -2108,6 +2108,9 @@ namespace
 				// in a city's screen the next one's arrows)
 				if (utility.watch().on() && key.key == 'X' && key.ctrl && key.shift && !key.alt)
 					screens.watchKey();
+				// (Enter is the end turn button's then too: one turn, not under a screen or a menu)
+				else if (utility.watch().on() && key.key == render::key::Return && !key.ctrl && !key.alt && !ui.isCityScreenUp() && !ui.isDiploOrPopupWaiting() && !screens.holdsInput())
+					utility.watch().step();
 				else if (utility.watch().on() ? key.key == render::key::Escape || (ui.isCityScreenUp() && (key.key == render::key::Return || key.key == render::key::Left ||
 						 key.key == render::key::Right)) : player.isTurnActive() || utility.diplomacy().active())
 					press(key);

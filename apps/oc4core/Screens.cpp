@@ -821,7 +821,6 @@ namespace oc4::host
 		host.def("watch_stop", [&utility] { utility.stopWatching(); });
 		host.def("watch_pause", [&utility](bool on) { utility.watch().pause(on); });
 		host.def("watch_fast", [&utility](bool on) { utility.watch().setFast(on); });
-		host.def("watch_step", [&utility] { utility.watch().step(); });
 		host.def("watch_whole_map", [&utility](bool on) { utility.setWholeMap(on); });
 		host.def("watch_as", [&utility, &ui](int player) {
 			if (!utility.viewAs(static_cast<PlayerTypes>(player)))
@@ -2167,6 +2166,13 @@ if _walls:
 			// advisor's leaders)
 			if (it.checkbox && !right)
 				screens.attr("toggle")(it.screen, it.name);
+			// (the end turn button while the AI plays for who watches: one turn, then paused)
+			if (it.widget == WIDGET_END_TURN && m_utility.watch().on())
+			{
+				if (!right)
+					m_utility.watch().step();
+				return;
+			}
 			// The widget's own action in the DLL, as the original's widgets have it.
 			if (it.widget >= 0 && it.widget != WIDGET_GENERAL)
 			{
@@ -2208,7 +2214,7 @@ if _walls:
 					 py::cast(it.widget), py::cast(it.data1), py::cast(it.data2), py::cast(it.option) })
 				args.append(o);
 			// (the host's own screens: the menu's, the turn log's)
-			const char* handler = it.name.starts_with("OC4WB") ? "oc4wb" : it.name.starts_with("OC4Flyout") ? "oc4flyout" : it.screen == kOptionsScreen ? "oc4options" : m_menu ? "oc4menu" :
+			const char* handler = it.name.starts_with("OC4WB") ? "oc4wb" : it.name.starts_with("OC4Flyout") ? "oc4flyout" : it.name.starts_with("OC4Watch") ? "oc4watch" : it.screen == kOptionsScreen ? "oc4options" : m_menu ? "oc4menu" :
 				it.screen == kTurnLogScreen ? "oc4turnlog" : "CvScreensInterface";
 			py::module_::import(handler).attr("handleInput")(py::tuple(args));
 		}
