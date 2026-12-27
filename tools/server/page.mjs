@@ -14,7 +14,7 @@ if (existsSync(out) && !existsSync(join(out, 'servers.json')))
 	throw new Error(`${out} is there and is not such a page`);
 rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, 'packs'), { recursive: true });
-const page = /^(index\.html|start\.js|saves-folder\.js|openciv4\.(html|js|wasm|data)|civ4-files-worker\.js|isolation\.js)$/;
+const page = /^(index\.html|(start|front|words)\.js|saves-folder\.js|openciv4\.(html|js|wasm|data)|civ4-files-worker\.js|isolation\.js)$/;
 for (const folder of ['', 'mod'])
 	for (const name of readdirSync(join(bin, folder)).filter(n => page.test(n)))
 		cpSync(join(bin, folder, name), join(out, folder, name));

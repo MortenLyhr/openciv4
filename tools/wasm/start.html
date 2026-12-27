@@ -3,71 +3,164 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="OpenCiv4, bssth's open-source engine for Civilization IV: Beyond the Sword, in the browser. You need your own copy of the game.">
 <title>OpenCiv4</title>
 <style>
-	html, body { margin: 0; height: 100%; background: #090f18; color: #c8ced6; font: 16px/1.5 Georgia, "Times New Roman", serif; }
-	iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
-	main { box-sizing: border-box; min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 24px 16px; }
+	/* The look is the original's opening menu (oc4menu.py's _mainPage): the lines on clear blue glass, the bar at the foot. Until the player's own
+	   files are here the picture behind is one of ours, drawn below; then it is the game's (front.js). */
+	:root { --text: #f4f1ea; --hot: #ffe579; --arrow: #8ca8f2; --quiet: #c3cbe0; --line: 45px; --bar: 53px; }
+	html, body { margin: 0; height: 100%; background: #10131c; color: var(--text); font: 17px/1.45 Civ4, Sylfaen, Georgia, "Times New Roman", serif; text-shadow: 1px 1px 1px #000a; }
 	[hidden] { display: none !important; }
-	#card { width: min(42em, 100%); }
-	h1 { margin: 0; color: #fff; font-size: 34px; line-height: 1.2; }
-	section { margin-top: 14px; padding: 14px 18px; background: #141d2b; border: 1px solid #3a4656; border-radius: 4px; }
-	h2 { margin: 0 0 2px; color: #e5cfa1; font-size: 17px; }
-	p { margin: 6px 0; }
-	button, label.button { display: inline-block; padding: 8px 18px; border: 1px solid #54627f; border-radius: 3px; background: #1c2b3b; color: #fff; font: inherit; cursor: pointer; }
-	button:hover, label.button:hover { background: #2b3d54; }
-	button:focus-visible, label.button:focus-within, a:focus-visible { outline: 2px solid #ffe69a; outline-offset: 2px; }
-	button.go { padding: 12px 44px; background: #d5b171; border-color: #d5b171; color: #101820; font-size: 20px; }
-	button.go:hover { background: #ffe69a; }
-	button:disabled { opacity: .45; cursor: default; }
-	.ready { color: #a9d6a0; }
-	.trouble { color: #ffac8b; }
-	#actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 18px; }
-	#swap { position: fixed; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center; background: #090f18; opacity: 0; visibility: hidden; transition: opacity .35s, visibility 0s .35s; }
+	iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
+
+	#scene { position: fixed; inset: 0; overflow: hidden; opacity: 0; visibility: hidden; transition: opacity .35s, visibility 0s .35s; background: #6d7894; }
+	body:has(main:not([hidden])) #scene, body:has(#swap.up) #scene { opacity: 1; visibility: visible; transition: opacity .25s; }
+	#ours, #ours svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+	#ours { background: linear-gradient(#5e6b89 0 22%, #8b8ba0 40%, #d3a98c 62%, #f3cf95 78%, #f8dfae); }
+	#title { position: absolute; left: 0; right: 0; top: 0; height: 23.3%; min-height: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+		color: #6b3d1c; text-shadow: none; background: linear-gradient(100deg, #e9d3ab, #f1dfbd 35%, #e2c598 70%, #ecd6b0); box-shadow: 0 2px 10px #0006; }
+	#title::before { content: ""; position: absolute; inset: 14px 20px 22px; border: 1px solid #a8784a88; outline: 1px solid #a8784a55; outline-offset: -5px; }
+	#title b { font-family: Baskerville, "Palatino Linotype", "Book Antiqua", Palatino, serif; font-size: min(9vw, 11vh, 84px); font-weight: normal; line-height: 1; letter-spacing: .16em; margin-right: -.16em; }
+	#theirs { position: absolute; inset: 0; overflow: hidden; }
+	#theirs .sky { position: absolute; left: 0; top: 0; height: 100%; width: 200%; background-size: 50% 100%; animation: drift 240s linear infinite; }
+	#theirs .duomo { position: absolute; left: 50%; top: 50%; width: max(100vw, 133.34vh); aspect-ratio: 4 / 3; transform: translate(-50%, -50%); }
+	@keyframes drift { to { transform: translateX(-50%); } }
+
+	main { position: fixed; inset: 0; }
+	.glass { box-sizing: border-box; position: absolute; left: 50%; transform: translateX(-50%); padding: 13px 0; border: 1px solid #2b3358; border-radius: 12px;
+		background: linear-gradient(#3f5597d9, #36457ecc 45%, #4a4a5ec4); box-shadow: inset 0 1px 0 #a9b9e855, inset 0 0 18px #1a224488, 0 2px 8px #0005; }
+	#menu { width: min(434px, calc(100% - 24px)); top: min(45.7%, calc(100% - var(--bar) - 12px - var(--high, 290px))); }
+	#first { box-sizing: border-box; padding: 2px 26px 10px; text-align: center; }
+	#first p { margin: 6px 0 12px; }
+	.line { position: relative; display: block; box-sizing: border-box; width: 100%; min-height: var(--line); padding: 4px 90px; border: 0; background: none; color: inherit; font: inherit; font-size: 22px; line-height: 1.15;
+		text-align: center; text-transform: uppercase; text-shadow: 1px 1px 2px #000; cursor: inherit; }
+	.line:hover:enabled, .line:focus-visible, .line.now { color: var(--hot); }
+	.line:focus-visible, button.stone:focus-visible, a:focus-visible, #back:focus-visible { outline: none; }
+	a:focus-visible, #back:focus-visible { text-decoration: underline; color: var(--hot); }
+	.line:disabled { opacity: .4; }
+	/* three arrows at each side run towards the word, one after another */
+	.line i { position: absolute; top: 50%; width: 9px; height: 9px; margin-top: -5px; border: solid var(--arrow); border-width: 3px 3px 0 0; opacity: 0; }
+	.line i:nth-of-type(-n+3) { left: calc(24px + 16px * var(--n)); transform: rotate(45deg); }
+	.line i:nth-of-type(n+4) { right: calc(24px + 16px * var(--n)); transform: rotate(-135deg); }
+	.line:hover:enabled i, .line:focus-visible i { animation: run .875s steps(7) infinite calc(var(--n) * .125s); }
+	@keyframes run { 0% { opacity: .25; } 45% { opacity: 1; } 60%, 100% { opacity: 0; } }
+
+	#page { width: min(760px, calc(100% - 24px)); top: 26%; bottom: calc(var(--bar) + 22px); padding: 0; display: flex; flex-direction: column; }
+	#page.short { bottom: auto; }
+	#page > h2 { margin: 0; padding: 12px 24px 9px; border-bottom: 1px solid #a9b9e844; text-align: center; font-size: 22px; font-weight: normal; line-height: 1.15; text-transform: uppercase; }
+	#page > div { overflow: auto; padding: 14px 28px 18px; scrollbar-color: #8ca8f2 #0000; background: #1b254899; border-radius: 0 0 12px 12px; }
+	#page.lines > div { padding: 10px 0; }
+	#page h3 { margin: 18px 0 2px; color: var(--hot); font-size: 18px; font-weight: normal; }
+	#page h3:first-child { margin-top: 0; }
+	#page p { margin: 4px 0; }
+	#page .thanks { font-size: 19px; }
+	#folder button { margin-left: 4px; }
+	button.stone, label.stone, #folder button { display: inline-block; box-sizing: border-box; padding: 8px 22px; border: 1px solid #4a3d31; border-radius: 6px; background: linear-gradient(#e6d8c4, #bfa98e 55%, #a89074); box-shadow: inset 0 1px 0 #fff9, 0 1px 3px #0008;
+		color: #2e2118; text-shadow: 0 1px 0 #fff6; font: inherit; cursor: inherit; }
+	button.stone:hover, label.stone:hover, #folder button:hover, label.stone:focus-within, #folder button:focus-visible { background: linear-gradient(#fbf0dc, #dcc6a6 55%, #c4ab89); outline: none; box-shadow: inset 0 1px 0 #fff, 0 0 0 2px var(--hot); }
+	a { color: var(--hot); text-decoration-color: #ffe57988; text-underline-offset: 3px; cursor: inherit; }
+	a:hover { color: #fff; }
+
+	#bar-foot { position: absolute; left: 0; right: 0; bottom: 0; min-height: var(--bar); box-sizing: border-box; display: flex; align-items: center; gap: 24px; padding: 6px 24px 6px 51px; border-top: 1px solid #e8d9b4;
+		background: linear-gradient(#2d3654, #4c5e92 60%, #6377ad); box-shadow: 0 -2px 6px #0006; }
+	#bar-foot > span { flex: 1; text-align: right; }
+	#back { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 22px; text-transform: uppercase; white-space: nowrap; cursor: inherit; }
+	#back:hover { color: var(--hot); }
+
+	#said { box-sizing: border-box; position: absolute; left: 50%; bottom: calc(var(--bar) + 12px); transform: translateX(-50%); width: max-content; max-width: min(760px, calc(100% - 24px)); margin: 0; padding: 10px 20px; z-index: 1;
+		border: 1px solid #ffac8b; border-radius: 8px; background: #3a1c18f2; color: #ffd9c8; text-align: center; }
+	body:has(#said:not([hidden])) #menu { --lift: 70px; }
+	#menu { margin-top: calc(-1 * var(--lift, 0px)); }
+
+	#swap { position: fixed; inset: 0; z-index: 1; opacity: 0; visibility: hidden; transition: opacity .35s, visibility 0s .35s; }
 	#swap.up { opacity: 1; visibility: visible; transition: opacity .25s; }
-	#swap > div { width: min(36em, calc(100% - 32px)); }
-	#swap h2 { color: #fff; font-size: 26px; line-height: 1.25; }
-	#swap ol { list-style: none; margin: 18px 0; padding: 0; }
-	#swap li { padding: 3px 0 3px 28px; color: #93a0b0; position: relative; }
-	#swap li.now { color: #fff; }
-	#swap li.now::before { content: "▸"; position: absolute; left: 6px; color: #d5b171; }
-	#swap li.done { color: #a9d6a0; }
+	#swap > div { width: min(560px, calc(100% - 24px)); top: 45.7%; padding: 16px 30px 18px; }
+	#swap h2 { margin: 0; font-size: 24px; font-weight: normal; line-height: 1.25; text-align: center; }
+	#swap p { margin: 4px 0 0; text-align: center; color: var(--quiet); }
+	#swap ol { list-style: none; margin: 12px auto; padding: 0; width: fit-content; min-width: 50%; }
+	#swap li { padding: 2px 0 2px 28px; color: var(--quiet); position: relative; }
+	#swap li.now { color: var(--hot); }
+	#swap li.now::before { content: "▸"; position: absolute; left: 6px; color: var(--arrow); }
+	#swap li.done { color: var(--text); }
 	#swap li.done::before { content: "✓"; position: absolute; left: 4px; }
-	#swap .track > div { width: 30%; height: 100%; background: #d5b171; animation: busy 1.4s ease-in-out infinite alternate; }
+	#track, .track { height: 8px; margin: 10px 0 4px; border: 1px solid #0b1026; border-radius: 4px; background: #131a36; overflow: hidden; }
+	#bar, .track > div { height: 100%; background: linear-gradient(#a9c0ff, #5b7ad6); }
+	#bar { transform-origin: left; transform: scaleX(0); }
+	#swap .track > div { width: 30%; animation: busy 1.4s ease-in-out infinite alternate; }
 	#swap.ready .track > div { width: 100%; animation: none; }
 	@keyframes busy { to { transform: translateX(233%); } } /* (only a transform keeps moving while the program works) */
-	@media (prefers-reduced-motion: reduce) { #swap, #swap.up { transition: none; } }
-	#track, .track { height: 6px; margin: 10px 0 4px; border-radius: 3px; background: #2a3648; overflow: hidden; }
-	#bar { height: 100%; background: #d5b171; transform-origin: left; transform: scaleX(0); }
-	small { display: block; margin-top: 18px; color: #93a0b0; font-size: 13px; }
-	a { color: inherit; }
+
+	@media (max-height: 620px) { #page { top: 12px; } :root { --line: 38px; } }
+	@media (max-width: 640px) { #bar-foot { padding-left: 16px; padding-right: 16px; font-size: 14px; } .line { padding: 4px 76px; } #page > div { padding: 12px 18px; } }
+	@media (prefers-reduced-motion: reduce) { #swap, #swap.up, #scene { transition: none !important; } #theirs .sky, .line i { animation: none !important; } .line:hover:enabled i, .line:focus-visible i { opacity: 1; } }
 </style>
 </head>
 <body>
-<main hidden>
-	<div id="card">
-		<h1>OpenCiv4</h1>
-		<p>Civilization IV: Beyond the Sword in your browser, alone or with friends. OpenCiv4 is a free, open-source program that plays the original game's files.
-			<b>You need your own copy of the game.</b></p>
-		<p id="said" class="trouble" role="alert" hidden></p>
-		<section id="game">
-			<h2>Your game</h2>
-			<p class="text"></p>
-			<div id="copying" hidden><div id="track"><div id="bar"></div></div></div>
-			<label class="button">Choose the game's folder… <input type="file" webkitdirectory hidden></label>
-		</section>
-		<section id="folder">
-			<h2>Your saved games (optional)</h2>
-			<div class="line"></div>
-		</section>
-		<div id="actions"><button id="join" class="go" hidden>Join the game</button><button id="play" class="go">Play</button></div>
-		<small>OpenCiv4 has nothing to do with Firaxis or Take-Two. In this page: <a href="https://ffmpeg.org" target="_blank" rel="noopener">FFmpeg</a> 8.0 (LGPL 2.1 or later)
-			and the mods BUG and BULL by their authors. Blue Marble, which you can turn on in the game, is by Kai Fiebach, after pictures of NASA's Blue Marble.</small>
+<div id="scene" aria-hidden="true">
+	<div id="ours">
+		<svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice">
+			<path fill="#a98a86" d="M0 640 180 560 330 610 520 520 700 600 900 545 1090 610 1290 530 1460 590 1600 550V900H0Z"/>
+			<path fill="#7d6670" d="M0 720Q220 640 430 700T860 690T1260 700T1600 660V900H0Z"/>
+			<g fill="#54475a"><path d="M92 720v-34h42v-36h42v-36h42v-36h42v-30h92v30h42v36h42v36h42v36h42v34Z"/><path d="M284 548v-26h44v26Z"/></g>
+			<path fill="#6d5a68" d="M284 720 296 548h20l12 172Z"/>
+			<g fill="#54475a"><path d="M1130 640 1290 590 1450 640v14H1130ZM1140 716h300v16H1140Z"/><path d="M1150 654h20v62h-20ZM1196 654h20v62h-20ZM1242 654h20v62h-20ZM1288 654h20v62h-20ZM1334 654h20v62h-20ZM1380 654h20v62h-20Z"/></g>
+			<path fill="#54475a" d="M1496 726 1504 560 1512 544 1520 560 1528 726Z"/>
+			<path fill="#3c3546" d="M0 770Q260 700 560 752T1060 742T1600 716V900H0Z"/>
+			<path fill="#262331" d="M0 836Q380 780 800 822T1600 800V900H0Z"/>
+			<g fill="none" stroke="#3a3446" stroke-width="3" stroke-linecap="round"><path d="M1240 250q10-12 20 0q10-12 20 0M1300 290q8-10 16 0q8-10 16 0M1190 300q7-9 14 0q7-9 14 0"/></g>
+		</svg>
+		<div id="title"><b>OPENCIV4</b></div>
 	</div>
+	<div id="theirs" hidden><div class="sky"></div><canvas class="duomo" width="1024" height="1024"></canvas></div>
+</div>
+<main hidden>
+	<div id="menu" class="glass">
+		<section id="game">
+			<div id="first">
+				<p data-say>Beyond the Sword in your browser, alone or with friends. You need your own copy of the game.</p>
+				<p class="text"></p>
+				<div id="copying" hidden><div id="track"><div id="bar"></div></div></div>
+				<label class="stone"><span></span><input type="file" webkitdirectory hidden></label>
+			</div>
+		</section>
+		<button id="join" class="line" hidden>Join the game</button>
+		<button id="play" class="line">Play</button>
+		<button class="line" data-page="saves" data-say>Saved games</button>
+		<button class="line" data-page="language" data-say>Language</button>
+		<button class="line" data-page="credits" data-say>Credits</button>
+	</div>
+	<div id="page" class="glass" hidden>
+		<h2></h2>
+		<div id="saves" hidden><section id="folder"><p class="line-of"></p></section></div>
+		<div id="language" hidden></div>
+		<div id="credits" hidden>
+			<h3 data-say>The engine: bssth</h3>
+			<p class="thanks" data-say>bssth started OpenCiv4 and gave Civilization IV a new life. They wrote a new engine for it from the ground up, without looking inside the original program:
+				the map, the leaders, the interface and the sound of a game many of us have loved for twenty years. They also made its first browser version, and share all of it as open source.
+				Without that work this page would not exist. Thank you, bssth!</p>
+			<p data-say>[OpenCiv4 on GitHub](engine) · [Its game core](core) · [The thread at CivFanatics](thread) · [Buy bssth a coffee](coffee)</p>
+			<h3 data-say>Everyone who helps</h3>
+			<p data-say>[The people who have written OpenCiv4 with bssth](people), and the players who try it and say what they find.</p>
+			<h3 data-say>The mods in it</h3>
+			<p data-say>[BUG](bug) and [BULL](bull), by EmperorFool and the BUG team. BULL runs here in [its 64-bit version](bull64).</p>
+			<p data-say>[Blue Marble](marble), by Kai Fiebach (ColdFever), after NASA’s pictures of the Earth.</p>
+			<h3 data-say>This page</h3>
+			<p data-say>It runs [MortenLyhr’s copy of OpenCiv4](mine), where the multiplayer servers and the newest changes are; they are offered back to bssth.</p>
+			<h3 data-say>Also inside</h3>
+			<p data-say>[SDL](sdl) · [Python 2.7](python) · [pybind11](pybind) · [FreeType](freetype) · [zlib](zlib) · [dr_libs](drlibs) · [Emscripten](emscripten) · [FFmpeg 8.0 (LGPL 2.1+)](ffmpeg)</p>
+			<h3 data-say>The game</h3>
+			<p data-say>Sid Meier’s Civilization IV is by Firaxis Games. OpenCiv4 has nothing to do with Firaxis or Take-Two. None of the game’s files are on this page: the picture, the letters and everything
+				you play come from your own copy.</p>
+		</div>
+	</div>
+	<p id="said" role="alert" hidden></p>
+	<div id="bar-foot"><button id="back" hidden data-say>Go back</button><span data-say>OpenCiv4 is the work of [bssth](engine) and everyone who helps. Thank you!</span></div>
 </main>
-<div id="swap" role="status"><div><h2></h2><p></p><ol></ol><div class="track"><div></div></div></div></div>
+<div id="swap" role="status"><div class="glass"><h2></h2><p></p><ol></ol><div class="track"><div></div></div></div></div>
 <script>var Module = {};</script>
+<script src="words.js"></script>
 <script src="saves-folder.js"></script>
+<script src="front.js"></script>
 <script src="start.js"></script>
 </body>
 </html>

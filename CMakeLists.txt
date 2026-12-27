@@ -369,7 +369,7 @@ if(WIN32)
 	target_sources(oc4core PRIVATE "${CMAKE_BINARY_DIR}/label.rc")
 endif()
 # The scripts in python/ are compiled into the engine as byte arrays.
-foreach(_py IN ITEMS oc4letters:kOc4LettersPy oc4engine:kOc4EnginePy oc4screens:kOc4ScreensPy oc4menu:kOc4MenuPy oc4turnlog:kOc4TurnLogPy oc4options:kOc4OptionsPy oc4net:kOc4NetPy oc4lobby:kOc4LobbyPy oc4safe:kOc4SafePy oc4grant:kOc4GrantPy oc4wb:kOc4WbPy oc4wbsave:kOc4WbSavePy oc4flyout:kOc4FlyoutPy oc4debug:kOc4DebugPy oc4watch:kOc4WatchPy oc4winreg:kOc4WinregPy)
+foreach(_py IN ITEMS oc4letters:kOc4LettersPy oc4engine:kOc4EnginePy oc4screens:kOc4ScreensPy oc4words:kOc4WordsPy oc4menu:kOc4MenuPy oc4turnlog:kOc4TurnLogPy oc4options:kOc4OptionsPy oc4net:kOc4NetPy oc4lobby:kOc4LobbyPy oc4safe:kOc4SafePy oc4grant:kOc4GrantPy oc4wb:kOc4WbPy oc4wbsave:kOc4WbSavePy oc4flyout:kOc4FlyoutPy oc4debug:kOc4DebugPy oc4watch:kOc4WatchPy oc4winreg:kOc4WinregPy)
 	string(REPLACE ":" ";" _py "${_py}")
 	list(GET _py 0 _py_name)
 	list(GET _py 1 _py_symbol)
@@ -446,7 +446,7 @@ if(EMSCRIPTEN)
 	# The page itself, a greeting with the player's folders and the game in a frame of it: index.html.
 	add_custom_target(openciv4_page ALL
 		COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/wasm/start.html" "$<TARGET_FILE_DIR:openciv4>/index.html"
-		COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/wasm/start.js" "${PROJECT_SOURCE_DIR}/tools/wasm/saves-folder.js" "$<TARGET_FILE_DIR:openciv4>")
+		COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/wasm/start.js" "${PROJECT_SOURCE_DIR}/tools/wasm/front.js" "${PROJECT_SOURCE_DIR}/tools/wasm/words.js" "${PROJECT_SOURCE_DIR}/tools/wasm/saves-folder.js" "$<TARGET_FILE_DIR:openciv4>")
 	add_dependencies(openciv4 openciv4_page)
 	add_custom_command(TARGET openciv4 POST_BUILD
 		COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files-worker.js" "${PROJECT_SOURCE_DIR}/tools/wasm/isolation.js" "$<TARGET_FILE_DIR:openciv4>")

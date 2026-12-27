@@ -34,6 +34,9 @@
 
 #include <windows.h>
 #include <shlobj.h>
+#ifdef __EMSCRIPTEN__
+#include <emscripten/em_asm.h>
+#endif
 
 namespace oc4::host
 {
@@ -552,6 +555,10 @@ namespace oc4::host
 	// its infos keep. Before the texts are first read (the profile's, at the start) it is only kept.
 	void Utility::setCurrentLanguage(int iNewLanguage)
 	{
+#ifdef __EMSCRIPTEN__
+		// (the page around the game speaks it too, start.js)
+		MAIN_THREAD_EM_ASM({ if (typeof localStorage !== 'undefined') localStorage.setItem('oc4Language', $0); }, iNewLanguage);
+#endif
 		if (iNewLanguage == m_language)
 			return;
 		m_language = iNewLanguage;

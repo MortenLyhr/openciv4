@@ -2270,6 +2270,8 @@ oc4screens.beforeDisplay.append(relayout)
 if isinstance(getattr(oc4screens, 'editTyped', None), list): # (a test's stand-in may not have it)
 	oc4screens.editTyped.append(_editTyped)
 _load()
+if os.environ.get('OC4_LANGUAGE', '').isdigit():
+	_profile['language'] = int(os.environ['OC4_LANGUAGE']) # (chosen on the browser version's page, or kept there from here: start.js)
 try:
 	oc4host.set_language(_profile['language']) # (before the game core reads its texts)
 except Exception:

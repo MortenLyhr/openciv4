@@ -240,7 +240,7 @@ const oc4Folder = {
 			}
 			this.show();
 			if (message)
-				text.textContent = message;
+				text.textContent = typeof oc4Words === 'undefined' ? message : oc4Words.say(message);
 		};
 		const started = typeof FS !== 'undefined' && FS.analyzePath('/documents').exists; // (else the start page, start.js)
 		line.append(text, button);
@@ -251,10 +251,11 @@ const oc4Folder = {
 	},
 
 	show() {
+		const say = text => typeof oc4Words === 'undefined' ? text : oc4Words.say(text); // (the start page's, words.js)
 		for (const { text, button } of this.lines) {
-			text.textContent = this.trouble ? `Your saves folder: ${this.trouble} ` : this.open ? 'Saved games are shared with your folder. ' :
-				this.folder ? 'Your saves folder needs your yes again. ' : `Share saved games with the normal game: choose its folder "My Games${/Mac/.test(navigator.platform) ? ' (OpenCiv4)' : ''}" in your Documents. `;
-			button.textContent = this.folder && !this.open ? 'Allow' : this.folder ? 'Another saves folder…' : 'Choose the saves folder…';
+			text.textContent = say(this.trouble ? `Your saves folder: ${this.trouble} ` : this.open ? 'Saved games are shared with your folder. ' :
+				this.folder ? 'Your saves folder needs your yes again. ' : `Share saved games with the normal game: choose its folder "My Games${/Mac/.test(navigator.platform) ? ' (OpenCiv4)' : ''}" in your Documents. `);
+			button.textContent = say(this.folder && !this.open ? 'Allow' : this.folder ? 'Another saves folder…' : 'Choose the saves folder…');
 		}
 	},
 };

@@ -48,10 +48,11 @@ def _t(key, fallback):
 
 
 def _own(english, french):
-	"""openciv4's own words, which the game's texts do not have: in French when the game is."""
+	"""openciv4's own words, which the game's texts do not have, in the game's language (oc4words has the others)."""
 	try:
 		import oc4options
-		return french if oc4options.language() == 1 else english
+		import oc4words
+		return oc4words.own(english, french, oc4options.language())
 	except Exception:
 		return english
 
@@ -1487,7 +1488,7 @@ def _setupRoster(screen, x, y, w, h, c, shown, items, random):
 
 	_setupPanel(screen, 'CGRosterHeader', '__setupBand', x + 1, y + 1, w - 2, 33)
 	titles = (_t('TXT_KEY_MAIN_MENU_PLAYER', u'Player'), _t('TXT_KEY_PITBOSS_TEAM', u'Team'),
-		u'Civilization', _t('TXT_KEY_PITBOSS_LEADER', u'Leader'), _t('TXT_KEY_PITBOSS_DIFFICULTY', u'Difficulty'))
+		_own(u'Civilization', u'Civilisation'), _t('TXT_KEY_PITBOSS_LEADER', u'Leader'), _t('TXT_KEY_PITBOSS_DIFFICULTY', u'Difficulty'))
 	for i, (title, col) in enumerate(zip(titles, columns)):
 		_label(screen, 'CGColumn%d' % i, u'<color=229,207,161>%s</color>' % title, x + 20 + col, y + 10, '2b')
 	panel = 'CGRoster'
@@ -1523,7 +1524,7 @@ def _setupRoster(screen, x, y, w, h, c, shown, items, random):
 			handicaps = [(gc.getHandicapInfo(i).getDescription(), gc.getHandicapInfo(i).getType()) for i in range(gc.getNumHandicapInfos())]
 			_setupField(screen, panel, 'CGhandicap', columns[4], ry + 4, widths[4], handicaps, c['handicap'], items)
 		else:
-			_setupLabel(screen, panel, 'CGDifficulty%d' % p, u'<color=175,187,201>%s</color>' % handicap, columns[4] + 8, ry + 8)
+			_setupLabel(screen, panel, 'CGDifficulty%d' % p, u'<color=188,200,230>%s</color>' % handicap, columns[4] + 8, ry + 8)
 
 
 def _setupSettings(screen, width, c, items, random):
@@ -1586,7 +1587,7 @@ def _customPage(screen, W, H):
 	x, y = (W - w) / 2, 20
 	_setupPanel(screen, 'CGHeader', '__setupPanel', x, y, w, 48)
 	_label(screen, 'CGTitle', _t('TXT_KEY_MAIN_MENU_CUSTOM_GAME', u'Custom Game'), x + 15, y + 10, '4b')
-	_label(screen, 'CGGame', u'<color=193,201,210>%s</color>' % _state['title'], x + w - 15, y + 15, 2, 1 << 1)
+	_label(screen, 'CGGame', u'<color=203,212,236>%s</color>' % _state['title'], x + w - 15, y + 15, 2, 1 << 1)
 
 	if c['slots'][0]['status'] == 'ai':
 		_label(screen, 'CGWatching', u'<color=229,207,161>Every player is an AI: you watch the game</color>', x + w / 2, y + 15, 2, 1 << 2)

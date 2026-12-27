@@ -70,8 +70,8 @@ namespace oc4::render
 			}
 			return ends.empty() ? std::wstring() : markup.substr(0, ends[0]) + std::wstring(dots);
 		}
-		constexpr Color kSetupPanel{ 0.075f, 0.115f, 0.17f }, kSetupField{ 0.11f, 0.17f, 0.235f },
-			kSetupHover{ 0.17f, 0.24f, 0.32f }, kSetupBorder{ 0.36f, 0.43f, 0.49f }, kSetupGold{ 0.83f, 0.70f, 0.46f };
+		constexpr Color kSetupPanel{ 0.145f, 0.19f, 0.345f }, kSetupField{ 0.215f, 0.28f, 0.475f },
+			kSetupHover{ 0.30f, 0.385f, 0.62f }, kSetupBorder{ 0.50f, 0.59f, 0.82f }, kSetupGold{ 0.93f, 0.81f, 0.50f };
 
 		// The built-in panel styles that draw nothing (PANEL_STYLE_EMPTY, PANEL_STYLE_EXTERNAL).
 		bool emptyPanel(const std::string& style)
@@ -758,9 +758,10 @@ namespace oc4::render
 					const bool backdrop = it.style == "__setupBackdrop";
 					const bool frame = it.style == "__setupPanel";
 					const bool human = it.style == "__setupHuman";
-					const Color colour = backdrop ? Color{ 0.035f, 0.06f, 0.095f } : human ? kSetupHover :
-						it.style == "__setupBand" ? kSetupField : it.style == "__setupStripe" ? Color{ 0.09f, 0.14f, 0.20f } : kSetupPanel;
-					o.rect(x0, y0, x1, y1, colour, backdrop ? 0.93f : 1.0f, frame ? 4 : 0);
+					const Color colour = backdrop ? Color{ 0.05f, 0.07f, 0.15f } : human ? kSetupHover :
+						it.style == "__setupBand" ? kSetupField : it.style == "__setupStripe" ? Color{ 0.17f, 0.225f, 0.395f } : kSetupPanel;
+					// (the menu's picture shows through, as behind the opening menu's lines)
+					o.rect(x0, y0, x1, y1, colour, backdrop ? 0.30f : frame ? 0.88f : it.style == "__setupStripe" || it.style == "__setupBand" ? 0.75f : 1.0f, frame ? 4 : 0);
 					if (frame)
 						o.frame(x0, y0, x1, y1, kSetupBorder, 0.85f, 4, 1);
 					if (human)

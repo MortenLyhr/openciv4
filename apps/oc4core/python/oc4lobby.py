@@ -24,7 +24,7 @@ _L = {
 	'sit': {}, 'make': None, 'confirm': None,
 }
 _GOLD = u'<color=229,207,161>%s</color>'
-_GREY = u'<color=175,187,201>%s</color>'
+_GREY = u'<color=188,200,230>%s</color>'
 
 
 def _host():
@@ -83,6 +83,8 @@ def look():
 	if was and was['state'] != 'in' and now['state'] == 'in':
 		_L['said'] = u'' # (signed in: the line about the window is done with)
 	redraw = first or _L['page'] in ('games', 'room')
+	if first and now['state'] == 'none' and len(now['servers']) == 1 and not now['invite']:
+		_order('server', at=now['servers'][0]['at']) # (there is nothing to choose)
 	if now['trouble']:
 		_say(_u(now['trouble']).replace(u'multiplayer: ', u'').split(u'\n')[-1])
 		_host().servers(json.dumps({'do': 'heard'}))
@@ -113,6 +115,8 @@ def look():
 			if game['started'] and _L['started'] is False and _mine(game) >= 0 and not _L['busy'] and not oc4menu._state['choice']:
 				_play()
 			_L['started'] = game['started']
+			if _L.pop('first', False):
+				_openSit(0)
 	if redraw:
 		oc4menu._draw()
 
@@ -181,7 +185,7 @@ def _frame(screen, W, H, title, right):
 	x, y = (W - w) / 2, 20
 	_setupPanel(screen, 'LBHeader', '__setupPanel', x, y, w, 48)
 	_label(screen, 'LBTitle', _fit(title, w * 2 / 5), x + 15, y + 10, '4b')
-	_label(screen, 'LBRight', u'<color=193,201,210>%s</color>' % right, x + w - 15, y + 15, 2, 1 << 1)
+	_label(screen, 'LBRight', u'<color=203,212,236>%s</color>' % right, x + w - 15, y + 15, 2, 1 << 1)
 	fy = H - 66
 	_setupPanel(screen, 'LBActions', '__setupPanel', x, fy, w, 46)
 	_flat(screen, 'LBBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), x + 7, fy + 6, 116, 34)
@@ -200,7 +204,7 @@ def _tell(screen, x, w, y, text=u''):
 	if _L['busy'] and not _L['said']:
 		text = _own(u'One moment\u2026', u'Un instant\u2026')
 	said = _L['said'] or text
-	colour = _L['said'] and not _L['good'] and u'255,172,139' or u'193,201,210'
+	colour = _L['said'] and not _L['good'] and u'255,172,139' or u'203,212,236'
 	_label(screen, 'LBSaid', u'<color=%s>%s</color>' % (colour, _fit(_plain(said), w)), x + w / 2, y, 2, 1 << 2)
 
 
@@ -261,7 +265,7 @@ def _gamesPage(screen, W, H):
 	else:
 		_gamesTable(screen, gx, top + 34, gw, bottom - top - 34)
 		if not now['games']:
-			lines([_own(u'No games yet.', u'Aucune partie pour le moment.')])
+			lines([_own(u'No games yet. Host one, and send your friends its invite link.', u"Aucune partie pour le moment. H\xe9berges-en une et envoie l'invitation \xe0 tes amis.")])
 		if me['creates'] == 'yes':
 			_flat(screen, 'LBHost', _t('TXT_KEY_HOST_GAME', u'Host Game'), x + w - 189, fy, 182, 34, True)
 		elif me['creates'] == 'ask':
@@ -415,7 +419,7 @@ def _roomPage(screen, W, H):
 	elif not g['started'] and mine >= 0 and not free:
 		launch = _t('TXT_KEY_MAIN_MENU_LAUNCH', u'Launch!')
 	elif not g['started']:
-		note = _own(u'Waiting for players\u2026', u'En attente de joueurs\u2026')
+		note = _own(u'Waiting for players\u2026 Copy Invite Link is for your friends.', u"En attente de joueurs\u2026 L'invitation est pour tes amis.")
 		if host and free < len(g['seats']):
 			launch = _t('TXT_KEY_MAIN_MENU_LAUNCH', u'Launch!')
 	if launch:
@@ -476,7 +480,7 @@ def _sitPage(screen, W, H):
 	if game['locked']:
 		rows.append(('password', _t('TXT_KEY_MAIN_MENU_PASSWORD', u'Password')))
 	if not game['started']:
-		rows += [('civ', u'Civilization'), ('leader', _t('TXT_KEY_PITBOSS_LEADER', u'Leader'))]
+		rows += [('civ', _own(u'Civilization', u'Civilisation')), ('leader', _t('TXT_KEY_PITBOSS_LEADER', u'Leader'))]
 	h = 160 + 40 * len(rows)
 	x, y, w = _dialog(screen, W, H, _plain(game['settings']['Name']), h)
 	random = _t('TXT_KEY_MAIN_MENU_RANDOM', u'Random')
@@ -675,8 +679,8 @@ def _make():
 		make['civs'] = max(2, make['seats'])
 	problem = u''
 	if not make['name'].strip():
-		problem = _own(u'Give the game a name.', u'Donne un nom \xe0 la partie.')
-	elif 'GAMEOPTION_ALWAYS_WAR' in c['options'] and 'GAMEOPTION_ALWAYS_PEACE' in c['options']:
+		make['name'] = _own(u'New game', u'Nouvelle partie')
+	if 'GAMEOPTION_ALWAYS_WAR' in c['options'] and 'GAMEOPTION_ALWAYS_PEACE' in c['options']:
 		problem = u'Always War and Always Peace cannot both be on.'
 	elif make['civs'] > len(oc4menu._civs(False)):
 		problem = u'There are not enough civilizations for that many random ones.'
@@ -695,6 +699,8 @@ def _make():
 		_enterRoom(id)
 		if _L['now']['me']['name']: # (who hosts it sits in it, as in the original)
 			_order('sit', id=id, seat={'Seat': 0, 'Name': _L['now']['me']['name'], 'Civ': '', 'Leader': ''})
+		elif not make['referee']:
+			_L['first'] = True # (somebody new here: asked for a name, once the room is known)
 	_order('make', made, game=game)
 
 

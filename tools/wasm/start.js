@@ -57,14 +57,14 @@ const oc4Page = {
 		const what = args.includes('--relay') ? 'Joining the game' : args.includes('--load') ? 'Loading your saved game' : 'Starting your game';
 		this.menu = menu;
 		const other = this.modOf(args) !== this.modOf(last), kept = this.chosen(), withMod = m => m ? `with ${m.label}` : 'without a mod';
-		title.textContent = !menu ? what + (mod ? ' ' + withMod(mod) : '') : args.includes('art') ? 'Turning on Blue Marble' : !before ? 'Starting OpenCiv4' :
-			last.includes('--menu') && other ? mod ? `Loading ${mod.label}` : 'Going on without a mod' : 'Back to the main menu';
-		note.textContent = menu ? last.includes('--menu') && other && before ? `New games are played ${withMod(mod)} from now on. Load a Mod in the main menu changes it.` : '' :
-			mod !== kept ? `This game is played ${withMod(mod)}. Your main menu stays ${withMod(kept)}.` : '';
+		title.textContent = oc4Words.say(!menu ? what + (mod ? ' ' + withMod(mod) : '') : args.includes('art') ? 'Turning on Blue Marble' : !before ? 'Starting OpenCiv4' :
+			last.includes('--menu') && other ? mod ? `Loading ${mod.label}` : 'Going on without a mod' : 'Back to the main menu');
+		note.textContent = oc4Words.say(menu ? last.includes('--menu') && other && before ? `New games are played ${withMod(mod)} from now on. Load a Mod in the main menu changes it.` : '' :
+			mod !== kept ? `This game is played ${withMod(mod)}. Your main menu stays ${withMod(kept)}.` : '');
 		this.steps = [before && ['leave', menu ? last.includes('--menu') ? 'Closing the menu' : 'Leaving the game' : last.includes('--menu') ? 'Closing the menu' : 'Leaving the game before'],
 			mod && ['mod', `Loading ${mod.label}`], this.packs.art && localStorage.getItem('oc4Art') === '1' && ['art', 'Loading Blue Marble'], ['rules', 'Reading the game\'s rules'],
 			!menu && ['world', args.includes('--relay') ? 'Meeting the other players' : args.includes('--load') ? 'Opening the saved game' : 'Making the world']].filter(Boolean)
-			.map(([name, text]) => { const line = document.createElement('li'); line.textContent = text; return { name, text, line }; });
+			.map(([name, text]) => { const line = document.createElement('li'); line.textContent = oc4Words.say(text); return { name, text, line }; });
 		swap.querySelector('ol').replaceChildren(...this.steps.map(s => s.line));
 		swap.className = 'up';
 		this.step('leave');
@@ -81,7 +81,7 @@ const oc4Page = {
 				return;
 			line.className = i < at ? 'done' : i === at ? 'now' : '';
 			if (i === at)
-				line.textContent = bytes ? `${text}: ${(bytes / 1e6).toFixed(0)} MB` : text;
+				line.textContent = oc4Words.say(bytes ? `${text}: ${(bytes / 1e6).toFixed(0)} MB` : text);
 		});
 	},
 
@@ -112,7 +112,7 @@ const oc4Page = {
 		this.steps.forEach(({ line }) => { line.className = 'done'; });
 		swap.classList.add('ready');
 		if (!this.menu) {
-			swap.querySelector('h2').textContent = 'Ready';
+			swap.querySelector('h2').textContent = oc4Words.say('Ready');
 			await new Promise(resolve => setTimeout(resolve, 600));
 		}
 		swap.classList.remove('up');
@@ -195,23 +195,28 @@ const oc4Page = {
 
 	async greet(why) {
 		const cannot = this.cannot(), said = this.$('#said'), state = await this.copied(), text = this.$('#game .text');
-		said.textContent = cannot || why || '';
+		oc4Front.said = why;
+		said.textContent = oc4Words.say(cannot || why || '');
 		said.hidden = !said.textContent;
-		text.textContent = state === 'ready' ? 'Ready: its files are in this browser, and are sent nowhere.' : state ? 'Ready, but without the movies. Choose the folder again to add them (0.4 GB more).' :
-			'Choose the folder Civilization IV is installed in, with Assets, Warlords and Beyond the Sword in it. Its files are copied into this browser once (about 3 GB), and are sent nowhere.';
-		text.classList.toggle('ready', !!state);
+		text.textContent = oc4Words.say(state === 'ready' ? 'Ready: its files are in this browser, and are sent nowhere.' : state ? 'Ready, but without the movies. Choose the folder again to add them (0.4 GB more).' :
+			'Choose the folder Civilization IV is installed in, with Assets, Warlords and Beyond the Sword in it. Its files are copied into this browser once (about 3 GB), and are sent nowhere.');
+		this.$('#game').hidden = !cannot && state === 'ready';
 		this.$('#game label').hidden = !!cannot || state === 'ready';
-		this.$('#game label').firstChild.textContent = state ? 'Choose it again… ' : 'Choose the game\'s folder… ';
+		this.$('#game label span').textContent = oc4Words.say(state ? 'Choose it again…' : 'Choose the game\'s folder…');
 		const invited = !!sessionStorage.getItem('oc4-invite');
 		this.$('#join').hidden = !invited;
-		this.$('#play').textContent = invited ? 'Main menu' : 'Play';
-		this.$('#play').classList.toggle('go', !invited);
+		this.$('#join span').textContent = oc4Words.say('Join the game');
+		this.$('#play span').textContent = oc4Words.say(invited ? 'Main menu' : 'Play');
 		for (const button of [this.$('#join'), this.$('#play')])
 			button.disabled = !!cannot || !state;
+		if (state)
+			await oc4Front.dress();
 		this.main.hidden = false;
+		oc4Front.open();
 		if (!cannot)
 			this.ahead();
-		(invited ? this.$('#join') : this.$('#play')).focus();
+		if (invited)
+			this.$('#join').focus();
 	},
 
 	async go(multi) {
@@ -225,13 +230,12 @@ const oc4Page = {
 	wanted: path => /^((Warlords|Beyond the Sword)\/)?(Assets|PublicMaps|Resource)\//i.test(path) && !/\/Movies\/Intros\//i.test(path),
 
 	async copy(all) {
-		const text = this.$('#game .text'), tell = (words, part) => { text.textContent = words; this.$('#bar').style.transform = `scaleX(${part ?? 0})`; };
+		const text = this.$('#game .text'), tell = (words, part) => { text.textContent = oc4Words.say(words); this.$('#bar').style.transform = `scaleX(${part ?? 0})`; };
 		// (the game's folder, or one above it)
 		const game = all.map(f => /^(.*?\/)Warlords\/Assets\//i.exec(f.webkitRelativePath)?.[1]).find(Boolean) ?? '';
 		const files = all.filter(f => f.webkitRelativePath.startsWith(game)).map(f => [f.webkitRelativePath.slice(game.length), f]).filter(([path]) => this.wanted(path));
 		if (!['Assets/', 'Warlords/Assets/', 'Beyond the Sword/Assets/'].every(folder => files.some(([path]) => path.startsWith(folder))))
 			return this.greet(`You chose “${all[0]?.webkitRelativePath.split('/')[0] ?? ''}” with ${all.length} files. That is not it: Assets, Warlords/Assets and Beyond the Sword/Assets are not all in it.`);
-		text.classList.remove('ready');
 		this.$('#said').hidden = this.$('#game label').hidden = this.$('#play').disabled = this.$('#join').disabled = true;
 		this.$('#copying').hidden = false;
 		let why = '';
@@ -266,6 +270,7 @@ const oc4Page = {
 	},
 
 	async begin() {
+		oc4Front.begin();
 		// Back from signing in to a server: that is a window beside the game. A link to a server's game: the game's multiplayer page finds it.
 		if (/[#&]server=/.test(location.hash))
 			return location.replace('signed-in.html' + location.hash);
@@ -279,7 +284,7 @@ const oc4Page = {
 		if (!crossOriginIsolated && navigator.serviceWorker && !navigator.serviceWorker.controller) // (a host without the headers: isolation.js adds them once the page is loaded again)
 			return navigator.serviceWorker.register('isolation.js').then(() => navigator.serviceWorker.ready).then(() => location.reload(), e => this.greet(e.message));
 		const input = this.$('#game input');
-		input.onclick = () => { this.$('#game .text').textContent = 'Reading the folder…'; }; // (the browser lists all of it before it hands it over)
+		input.onclick = () => { this.$('#game .text').textContent = oc4Words.say('Reading the folder…'); }; // (the browser lists all of it before it hands it over)
 		input.oncancel = () => this.greet();
 		input.onchange = () => this.copy([...input.files]).finally(() => { input.value = ''; });
 		this.$('#play').onclick = () => this.go(false);
@@ -292,15 +297,18 @@ const oc4Page = {
 				document.title = title;
 		}, 500);
 		if (typeof showDirectoryPicker === 'function')
-			this.$('#folder .line').replaceWith(await Module['oc4Folder'].line());
-		else
-			this.$('#folder .line').textContent = 'They stay in this browser: it cannot share a folder of yours with the page (Edge and Chrome can). Load Game in the main menu can download them (its button Files), and a server you sign in to keeps them too.';
+			this.$('#folder .line-of').replaceWith(await Module['oc4Folder'].line());
+		else {
+			const line = this.$('#folder .line-of');
+			line.dataset.say = 'They stay in this browser: it cannot share a folder of yours with the page (Edge and Chrome can). Load Game in the main menu can download them (its button Files), and a server you sign in to keeps them too.';
+			oc4Words.fill(line.parentElement, {});
+		}
 		// Arguments in the address only on one's own computer: a link from elsewhere cannot say any of it.
 		if (asked.has('arg') && ['localhost', '127.0.0.1'].includes(location.hostname))
 			return this.start(asked.getAll('arg'));
 		const now = JSON.parse(sessionStorage.getItem('oc4-now') ?? 'null');
 		if (now && performance.getEntriesByType('navigation')[0]?.type === 'reload' && !this.cannot() && await this.copied())
-			return this.start(now);
+			return oc4Front.dress(), this.start(now);
 		await this.greet();
 	},
 };
