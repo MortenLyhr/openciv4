@@ -386,7 +386,7 @@ def _mainPage(screen, W, H):
 def _signedIn(screen, W, H):
 	"""In the bar: who is signed in to a server (their saves are kept there too), and the way to their account, where one signs out."""
 	who = _lobby().signedIn()
-	if not who or _inBrowser() and _state['update']: # (a newer version's line stands there: _updateNotice)
+	if not who or _inBrowser() and _state.get('update'): # (a newer version's line stands there: _updateNotice)
 		return
 	name = _lobby()._plain(who['name'])
 	text = name and _own(u'Signed in as %s', u'Connect\xe9 en tant que %s') % name or _own(u'Signed in', u'Connect\xe9')
