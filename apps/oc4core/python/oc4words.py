@@ -3,6 +3,7 @@
 
 _WORDS = {
 	u'Return to the game': (u'Zur\xfcck ins Spiel', u'Torna alla partita', u'Volver a la partida'),
+	u'OpenCiv4 %s is out: load it': (u'OpenCiv4 %s ist da: laden', u'\xc8 uscito OpenCiv4 %s: caricalo', u'Ha salido OpenCiv4 %s: cargarlo'),
 	u'no limit': (u'kein Limit', u'nessun limite', u'sin l\xedmite'),
 	u'Human players': (u'Menschliche Spieler', u'Giocatori umani', u'Jugadores humanos'),
 	u'Join': (u'Beitreten', u'Entra', u'Unirse'),
