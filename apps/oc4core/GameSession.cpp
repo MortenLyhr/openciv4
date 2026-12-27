@@ -851,7 +851,12 @@ namespace oc4::host
 				return;
 			setInterfaceTime(true);
 			if (Net::hides())
-				sendViews(!frame.commands.empty());
+			{
+				std::vector<int> ordered;
+				for (const auto& command : frame.commands)
+					ordered.push_back(OrderCheck::seatOf(command));
+				sendViews(ordered);
+			}
 			// (the map, the largest piece, once a turn, and once a minute should a turn last; the others in turn)
 			if (frame.number % Net::kPieceEvery == 0)
 			{
@@ -1054,17 +1059,32 @@ namespace oc4::host
 		return view.bytes();
 	}
 
-	void GameSession::sendViews(bool ordered)
+	// Who gave an order sees at once what came of it, and everybody a turn that begins. The others follow one at a time, so that many players
+	// on a large map do not hold each other up: each view takes the referee some time.
+	void GameSession::sendViews(const std::vector<int>& ordered)
 	{
 		using Clock = std::chrono::steady_clock;
 		const auto now = Clock::now();
 		Told::gather();
 		Asked::minds();
-		if (!ordered && now < m_viewNext)
+		const bool turnBegins = std::exchange(m_viewTurn, GC.getGame().getGameTurn()) != GC.getGame().getGameTurn();
+		std::vector<int> due;
+		int next = -1;
+		for (const int seat : Net::get().present())
+			if (const auto before = m_views.find(seat); before != m_views.end())
+			{
+				if (turnBegins || before->second.empty() || std::ranges::count(ordered, seat))
+					due.push_back(seat);
+				else if (m_viewDue[seat] <= now && (next < 0 || m_viewDue[seat] < m_viewDue[next]))
+					next = seat;
+			}
+		if (next >= 0)
+			due.push_back(next);
+		if (due.empty())
 			return;
 		const auto ms = [](Clock::time_point from) { return std::chrono::duration<double, std::milli>(Clock::now() - from).count(); };
 		const SaveFile whole = makeSave();
-		for (const int seat : Net::get().present())
+		for (const int seat : due)
 			if (const auto before = m_views.find(seat); before != m_views.end())
 			{
 				const auto at = Clock::now();
@@ -1086,8 +1106,10 @@ namespace oc4::host
 		// (OC4_CHECK_VIEWS=1: making them has left the game as it was)
 		if (static const bool check = std::getenv("OC4_CHECK_VIEWS") != nullptr; check && flat(makeSave()) != flat(whole))
 			std::printf("ERROR: the views changed the referee's own game\n");
-		m_viewCost = ms(now);
-		m_viewNext = Clock::now() + std::chrono::milliseconds(int(100 + 4 * m_viewCost));
+		m_viewCost = ms(now) / double(due.size());
+		const auto again = Clock::now() + std::chrono::milliseconds(int(100 + 4 * m_viewCost * double(m_views.size())));
+		for (const int seat : due)
+			m_viewDue[seat] = again;
 	}
 
 	void GameSession::showViews(uint32_t frame)

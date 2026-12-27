@@ -132,7 +132,7 @@ namespace oc4::host
 		void takeGame(const std::vector<std::byte>& state);
 		void takeGame(const SaveFile& save);
 		void showViews(uint32_t frame);  // (a player, Net::hides)
-		void sendViews(bool ordered); // (the host)
+		void sendViews(const std::vector<int>& ordered); // (the host; whose orders have just run)
 		void seedScripts();
 
 		Utility& m_utility;
@@ -145,7 +145,8 @@ namespace oc4::host
 		std::map<int, std::vector<std::byte>> m_views; // (Net::hides: what each player was shown last; a player's own)
 		uint32_t m_viewNumber = 0;
 		double m_viewCost = 0;
-		std::chrono::steady_clock::time_point m_viewNext{};
+		std::map<int, std::chrono::steady_clock::time_point> m_viewDue; // (by seat)
+		int m_viewTurn = -1;
 		bool m_modGameCore = false;
 		int m_mapCheckedTurn = -1;
 		TurnClock m_clock;

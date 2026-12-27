@@ -1,6 +1,32 @@
 # The referee: only the host knows the whole game
 
-Plan and spike, 2026-12-27. Branch `spike/referee` (local, from `fork/trial/server` at `144b4d05c`).
+Plan and spike, 2026-12-27. The spike was the branch `spike/referee`. The user said the same day to go on with the steps (way A); they are on the branch `feature/hidden-game` (local).
+
+## Where it stands (`feature/hidden-game`)
+
+| Step | State |
+|---|---|
+| 1 Rules for a hidden game | Built. The lobby's "Host Game" has a fourth tick; `--secret` for `--serve` and `--referee`. Players can't host, take over or save |
+| 2 Better dice | Built. The referee makes the seed, and mixes fresh randomness into the dice all the time |
+| 3 What the player must be told | Built: messages, popups, talks, fights, walks, sounds of own orders, next unit, attitudes, trade, Foreign Advisor, Info and Victory screens. Gaps below |
+| 4 The filter | An unmet leader's personality is out. Spies, shared maps, allies in a team and other game cores are not tested |
+| 5 Speed on huge maps | Not begun |
+| 6 Browser and lobby | Built: the server passes a player's questions on, and keeps the save locked. Results below |
+| 7 Referees people can run | `tools/server/referee.Dockerfile` is written, not built or tried. No pool |
+| 8 Tests | `tools/spike`: see "Trying it again" |
+
+**How a player learns what their copy can't know.** The referee sends it (`Told`), or the player's program asks (`Asked`): what a leader would trade, the help texts about them, and the pages that compare everybody. The referee answers with the game's own code and scripts, as that player.
+
+**The lock on the server's save.** AES-256-GCM, with a key made on the referee's computer (`~/.openciv4/referee.key`, or `--key`). The server's owner and the game's maker can't read the save. Another referee can go on only with a copy of that file. If it is lost, the game is lost. The save inside is the original's, unchanged.
+
+**Known gaps**
+
+* An AI's pillaging and bombarding is not shown as it happens, only its result. Sounds come only for the player's own orders.
+* Help texts about leaders, and the founding dates on the page of the largest cities, are in the referee's language.
+* The Victory screen doesn't know a rival's spaceship parts, or the culture of cities the player never saw. "Rivals left" counts only those met.
+* The page of demographics gets every player's numbers, each column sorted by itself and without names. A changed program could read more than best, worst and average from it.
+* The referee doesn't run on Windows as a native program: the game core's library there exports too little. Players there are fine. In Docker or Node it runs anywhere.
+* A changed program can still send talk orders the referee doesn't check (`DiploEvent`).
 
 ## What works today, without the spike
 
@@ -116,14 +142,15 @@ The user's rule (2026-12-27): the server stays backwards compatible where it can
 | Need | How it is added | Page or program of an earlier version |
 |---|---|---|
 | A hidden game | A new setting when a game is made, off if it is not sent | Makes ordinary games as before |
-| Coming into a hidden game | The page says that it can show one; without that word the server refuses, with a sentence saying a newer page is needed | Can't join a hidden game. Joins all others as before |
-| Hosting a hidden game | The referee's program says that it can hide; without that word the server refuses it | An older referee hosts ordinary games as before. It must never get a hidden one: it would send everybody the whole game |
+| Coming into a hidden game | Nothing: a program with other rules or another engine is refused by the host already (`Net::refusal`) | Can't join a hidden game. Joins all others as before |
+| Making a hidden game | The server says that it knows them (`"secret"` in `/api/v1/me`); without that word the page doesn't offer it | A newer page at an older server makes ordinary games only |
+| Hosting a hidden game | What the server gives the referee to begin from says `--secret` | An older referee doesn't know that word and ends. Ordinary games as before |
 | Seed | In a hidden game the referee makes it, and the server never knows it | Ordinary games keep the field they have |
 | Saves of a hidden game | Players are refused them; what the referee sends is locked | Saves of ordinary games as before |
 | A pool of referees | New addresses under `/api/v1/` | Doesn't ask for them |
 | Database | New columns with defaults | Not seen by pages |
 
-One trap: the programs only talk to each other when their protocol number (`kProtocol` in `Net.cpp`) is the same. Raising it for hidden games would shut pages of different versions out of each other's ordinary games. So the number stays, and only hidden games use the new messages.
+Two programs of different versions never play together anyway: they compare a mark made of the game's rules and the engine's own sources. So the new messages shut nobody out.
 
 Tests to add: a page and a referee of the last release against the new server, in an ordinary game, with and without a referee; and both refused by a hidden game. If a break turns up after all, the user hears of it before it is built.
 
@@ -131,7 +158,7 @@ Tests to add: a page and a referee of the last release against the new server, i
 
 ## What stays leaky
 
-* Whoever runs the referee sees everything. So does the server's owner, until the saves are locked.
+* Whoever runs the referee sees everything. The server's owner can't read the save, but what each player is shown passes through the server, so a changed server could read all of that.
 * Unit and city numbers count up, so a seen unit tells roughly how many have been made.
 * How long the host takes and how much it sends tell a little about how much is going on.
 * Where the made-up land begins can be guessed, because it looks too even. What is really there can't.
@@ -141,18 +168,17 @@ Tests to add: a page and a referee of the last release against the new server, i
 ## What is different for players
 
 * Leaders not met are not in the score list and are called "Player 2". Now a multiplayer game lists everybody.
-* Attitudes are wrong until step 3: in the pictures a leader says "Annoyed" where the real game says "Cautious".
 
 ## Open questions
 
-1. Go on with way A, and with steps 1 to 3 first?
+1. (Answered: way A, all the steps.)
 2. Is it right that a referee's owner uses their own copy of the game (way 1 above)?
 3. Should people who haven't met see each other's names in the lobby and the score list?
 4. Should a player who is out of the game, or everybody after the end, be shown the whole map?
 
 ## Trying it again
 
-Everything is in `tools/spike` on the branch: `live.sh` (a live hidden game), `secrets.sh` (the leak test), `audit.py` (what a save holds), `places.py` (where two states differ), `referee-alone.mjs` (the real server and referee). Runs land in `testgames/server-runs/referee-spike`.
+Everything is in `tools/spike` on the branch: `live.sh` (a live hidden game), `secrets.sh` (the leak test), `audit.py` (what a save holds), `places.py` (where two states differ), `referee-alone.mjs` (the real server and referee; `SECRET=1` for a hidden game), `lobby.sh` (the same with two browsers on the Windows PC), `advice.sh` and `info.py` (the advisers and screens against the truth), `exports.sh` (what the referee needs that Windows doesn't export). Runs land in `testgames/server-runs/referee-spike`.
 
 ## Sources
 
