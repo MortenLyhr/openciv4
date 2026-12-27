@@ -1,5 +1,23 @@
 [
 	{
+		"version": "0.9.2",
+		"date": "2026-12-27",
+		"rules": "203f74d93e9740b6",
+		"mods": {
+			"BUG Mod": "38048ccc513217521eaf",
+			"BULL": "245692c24bfc771156bf",
+			"BUG + BULL": "6af8b02744b52b6135f8"
+		},
+		"new": [
+			"Multiplayer: sign in with Discord, as with Steam. One account can have both.",
+			"The main menu says who is signed in. A click on it opens your account, where you sign out.",
+			"My Account shows at once that Steam or Discord was added, or why not.",
+			"While a game or a mod loads, only one text and one bar are shown.",
+			"An invite takes you to the game's room every time, also over a slow connection.",
+			"A page about privacy: what is kept about you, and how to delete it."
+		]
+	},
+	{
 		"version": "0.9.1",
 		"date": "2026-12-27",
 		"rules": "203f74d93e9740b6",

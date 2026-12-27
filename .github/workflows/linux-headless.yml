@@ -1,6 +1,11 @@
 name: Linux headless
 
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches-ignore: [main] # (site.yml calls it there)
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read

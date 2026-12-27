@@ -1,0 +1,151 @@
+name: site
+
+# A push to main builds and tests what openciv4.org runs. When tools/server/releases.json has a new version, that version goes online.
+# The game itself is not here: the tests that play it are run before the push.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency: # (one after another: each takes the versions before it from the site)
+  group: site
+  cancel-in-progress: false
+
+env:
+  EMSDK_VERSION: 6.0.13
+  BULL_COMMIT: b741ca46fdaf # MortenLyhr/BULL-x64, the game core of the BULL mods
+
+jobs:
+  unit-tests:
+    uses: ./.github/workflows/linux-headless.yml
+
+  server:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/oc4server/go.mod
+          cache-dependency-path: apps/oc4server/go.sum
+      - run: go vet ./... && go test ./...
+        working-directory: apps/oc4server
+
+  page:
+    runs-on: ubuntu-24.04
+    env:
+      EM_CACHE: ${{ github.workspace }}/.emcache
+    outputs:
+      release: ${{ steps.page.outputs.release }}
+      version: ${{ steps.page.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: BULL's game core
+        run: |
+          git clone -q --branch x64 https://github.com/MortenLyhr/BULL-x64.git ../bull
+          git -C ../bull checkout -q "$BULL_COMMIT"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Cache third-party packages
+        uses: actions/cache@v4
+        with:
+          path: external
+          key: site-deps-${{ env.EMSDK_VERSION }}-${{ hashFiles('tools/setup_linux.py', 'tools/wasm/build-ffmpeg.sh') }}
+
+      - name: Cache Emscripten
+        id: emsdk
+        uses: actions/cache@v4
+        with:
+          path: |
+            .emsdk
+            .emcache
+          key: emsdk-${{ env.EMSDK_VERSION }}
+
+      - name: Fetch Emscripten
+        if: steps.emsdk.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch "$EMSDK_VERSION" https://github.com/emscripten-core/emsdk .emsdk
+          .emsdk/emsdk install "$EMSDK_VERSION"
+          .emsdk/emsdk activate "$EMSDK_VERSION"
+
+      - name: Fetch and build third-party packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+          python3 tools/setup_linux.py --sources-only
+          source .emsdk/emsdk_env.sh
+          [ -f external/ffmpeg-wasm/LICENSE.txt ] || tools/wasm/build-ffmpeg.sh external/ffmpeg-8.0 external/ffmpeg-wasm
+
+      - name: Build
+        run: |
+          source .emsdk/emsdk_env.sh
+          emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release -DOC4_LTO=OFF \
+            -DOC4_FFMPEG_DIR="$PWD/external/ffmpeg-wasm" -DOC4_CPYTHON27_SOURCE_DIR="$PWD/external/Python-2.7.18" \
+            -DOC4_LINKED_CORE_DIR="$(realpath ../bull)/SDK" -DOC4_LINKED_CORE_DEFINITIONS=_MOD_AIAUTOPLAY
+          cmake --build build/web --target openciv4 openciv4_mod
+
+      - name: Page
+        id: page
+        env: # (whose page it is, for its privacy page: two variables of the repository; without them it has none)
+          OWNER: ${{ vars.PRIVACY_OWNER }}
+          CONTACT: ${{ vars.PRIVACY_CONTACT }}
+        run: |
+          node tools/server/versions-test.mjs
+          node tools/server/live.mjs https://openciv4.org before build/web/bin
+          node tools/server/page.mjs build/web/bin page --before before https://server.openciv4.org
+          now=$(node -p 'JSON.parse(fs.readFileSync("before/versions.json")).version')
+          new=$(node -p 'JSON.parse(fs.readFileSync("tools/server/releases.json"))[0].version')
+          echo "version=$new" >> "$GITHUB_OUTPUT"
+          if [ "$now" = "$new" ]; then
+            echo "The site has $new already: built and tested, not sent." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            node tools/server/page.mjs --check page
+            echo "release=yes" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: steps.page.outputs.release == 'yes'
+        with:
+          name: page
+          path: page
+          include-hidden-files: true
+          retention-days: 7
+
+  online:
+    needs: [unit-tests, server, page]
+    if: needs.page.outputs.release == 'yes'
+    runs-on: ubuntu-24.04
+    environment:
+      name: live # (its secrets are for main only)
+      url: https://openciv4.org
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: page
+          path: page
+      - name: Upload
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4.177.0 pages deploy page --project-name openciv4 --branch main
+      - name: Look at the site
+        env:
+          VERSION: ${{ needs.page.outputs.version }}
+        run: |
+          for i in $(seq 30); do
+            curl -sf "https://openciv4.org/versions.json?at=$i$RANDOM" -o live.json && cmp -s live.json page/versions.json && break
+            sleep 5
+          done
+          cmp live.json page/versions.json
+          for file in "v/$VERSION/openciv4.js" "v/$VERSION/openciv4.wasm" "v/$VERSION/mod/openciv4.wasm" start.js; do
+            curl -sf "https://openciv4.org/$file?at=$RANDOM" | cmp - "page/$file"
+          done
+          test "$(curl -s -o /dev/null -w '%{http_code}' https://openciv4.org/not-there.js)" = 404
+          echo "$VERSION is live." >> "$GITHUB_STEP_SUMMARY"

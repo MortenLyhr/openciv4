@@ -86,6 +86,7 @@ const oc4Front = {
 		button.hidden = !version;
 		button.textContent = version ?? '';
 		button.title = oc4Words.say('What is new');
+		Object.assign(this.$('#privacy'), { hidden: !oc4Page.packs?.privacy, textContent: oc4Words.say('Privacy') });
 		this.$('#news').replaceChildren(...releases.flatMap(({ version, date, new: lines }) => {
 			const title = document.createElement('h3'), list = document.createElement('ul');
 			title.textContent = `${version}, ${new Date(date + 'T12:00').toLocaleDateString(oc4Words.codes[oc4Words.now], { dateStyle: 'long' })}`;
