@@ -1,5 +1,19 @@
 [
 	{
+		"version": "0.9.3",
+		"date": "2026-12-27",
+		"rules": "203f74d93e9740b6",
+		"mods": {
+			"BUG Mod": "38048ccc513217521eaf",
+			"BULL": "245692c24bfc771156bf",
+			"BUG + BULL": "6af8b02744b52b6135f8"
+		},
+		"new": [
+			"The game runs in Firefox on Windows too.",
+			"A start that fails or takes very long now says so, and what to try."
+		]
+	},
+	{
 		"version": "0.9.2",
 		"date": "2026-12-27",
 		"rules": "203f74d93e9740b6",
