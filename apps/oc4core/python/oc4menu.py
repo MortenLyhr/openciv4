@@ -442,7 +442,7 @@ def _languagePage(screen, W, H):
 	_lines(screen, W, H, [('MenuTongue%d' % i, name) for i, name in enumerate(names)], 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'))
 	now = screen._s.get('MenuTongue%d' % oc4options.language())
 	if now is not None:
-		now.text = u'<color=255,229,121>' + now.text + u'</color>'
+		now.state = True # (a tick: the yellow is the selected line's)
 
 
 def _pageModsPage(screen, W, H):
@@ -452,7 +452,7 @@ def _pageModsPage(screen, W, H):
 	for i, (name, folder) in enumerate(_mods()):
 		if folder == _loadedMod():
 			now = screen._s.get('MenuPageMod%d' % i)
-			now.text = u'<color=255,229,121>' + now.text + u'</color>'
+			now.state = True
 
 
 def _updateAvailable():

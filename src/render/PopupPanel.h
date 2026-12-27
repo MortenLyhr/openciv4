@@ -57,7 +57,7 @@ namespace oc4::render
 		void draw(Overlay& overlay, const std::function<std::string(int item)>& help);
 		// The keys have chosen something (Tab started it), or the focus is on a choice with a picture
 		// (the original's arrows move it at once): the arrows are the popup's, not the map's.
-		bool keyboardChoice() const { return m_keyboard || label(m_selected); }
+		bool keyboardChoice() const { return m_keyboard || m_selected >= 0; }
 		// An edit box has the focus: typing goes into it.
 		bool editing() const { return active() && m_focus >= 0; }
 
@@ -69,7 +69,7 @@ namespace oc4::render
 		};
 		void answer(int item);
 		void choose(int item); // as a click on it
-		void moveChoice(int delta);
+		void moveChoice(int delta, bool round = true);
 		// A choice with a picture: the theme's label button (its picture and text, no stone).
 		bool label(int item) const;
 		void spin(size_t item, int sign); // a spin box's arrow: its number a step up or down, kept in its bounds
