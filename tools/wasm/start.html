@@ -31,10 +31,12 @@
 
 	main { position: fixed; inset: 0; }
 	.glass { box-sizing: border-box; position: absolute; left: 50%; transform: translateX(-50%); padding: 13px 0; border: 1px solid #2b3358; border-radius: 12px;
-		background: linear-gradient(#3f5597d9, #36457ecc 45%, #4a4a5ec4); box-shadow: inset 0 1px 0 #a9b9e855, inset 0 0 18px #1a224488, 0 2px 8px #0005; }
+		background: linear-gradient(#3f5597d9, #36457ecc 45%, #4a4a5ec4), linear-gradient(#36457e 0 0) 0 0 / 100% var(--solid, 0px) no-repeat; box-shadow: inset 0 1px 0 #a9b9e855, inset 0 0 18px #1a224488, 0 2px 8px #0005; }
+	/* (no glass over the title, whose letters would show between the lines) */
+	#menu, #page { top: var(--top); --solid: clamp(0px, 999 * (var(--head) - var(--top)), 100%); }
 	#menu { width: min(434px, calc(100% - 24px)); max-height: calc(100% - var(--foot) - 20px); overflow: auto; scrollbar-color: #8ca8f2 #0000;
 		--foot: calc(var(--bar) + 12px + var(--lift, 0px)); /* the window's middle, lower where it would cover the title: as oc4menu.py's _lines */
-		top: max(8px, min(max(50% - var(--high, 290px) / 2, var(--head) + 10px), 100% - var(--foot) - var(--high, 290px))); }
+		--top: max(8px, min(max(50vh - var(--high, 290px) / 2, var(--head) + 10px), 100vh - var(--foot) - var(--high, 290px))); }
 	#menu:has(#game:not([hidden])) { width: min(640px, calc(100% - 24px)); }
 	#first { box-sizing: border-box; padding: 2px 26px 10px; text-align: center; }
 	#first p { margin: 4px 0 8px; }
@@ -51,10 +53,10 @@
 	.line:hover:enabled i, .line:focus-visible i { animation: run .875s steps(7) infinite calc(var(--n) * .125s); }
 	@keyframes run { 0% { opacity: .25; } 45% { opacity: 1; } 60%, 100% { opacity: 0; } }
 
-	#page { width: min(760px, calc(100% - 24px)); top: 26%; bottom: calc(var(--bar) + 22px); padding: 0; display: flex; flex-direction: column; }
+	#page { width: min(760px, calc(100% - 24px)); --top: 26vh; bottom: calc(var(--bar) + 22px); padding: 0; display: flex; flex-direction: column; }
 	#page.short { bottom: auto; }
 	#page > h2 { margin: 0; padding: 12px 24px 9px; border-bottom: 1px solid #a9b9e844; text-align: center; font-size: 22px; font-weight: normal; line-height: 1.15; text-transform: uppercase; }
-	#page > div { overflow: auto; padding: 14px 28px 18px; scrollbar-color: #8ca8f2 #0000; background: #1b254899; border-radius: 0 0 12px 12px; }
+	#page > div { flex: auto; overflow: auto; padding: 14px 28px 18px; scrollbar-color: #8ca8f2 #0000; background: #1b254899; border-radius: 0 0 12px 12px; }
 	#page.lines > div { padding: 10px 0; }
 	#page h3 { margin: 18px 0 2px; color: var(--hot); font-size: 18px; font-weight: normal; }
 	#page h3:first-child { margin-top: 0; }
@@ -116,7 +118,7 @@
 	#swap.ready .track > div { width: 100%; animation: none; }
 	@keyframes busy { to { transform: translateX(233%); } } /* (only a transform keeps moving while the program works) */
 
-	@media (max-height: 620px) { #page { top: 12px; } :root { --line: 38px; } }
+	@media (max-height: 620px) { #page { --top: 12px; } :root { --line: 38px; } }
 	@media (max-width: 640px) { #bar-foot { padding-left: 16px; padding-right: 16px; font-size: 14px; } .line { padding: 4px 76px; } #page > div { padding: 12px 18px; } }
 	@media (prefers-reduced-motion: reduce) { #swap, #swap.up, #scene { transition: none !important; } #theirs .sky, .line i { animation: none !important; } .line:hover:enabled i, .line:focus-visible i { opacity: 1; } }
 </style>
