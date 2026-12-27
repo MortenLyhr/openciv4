@@ -3,7 +3,8 @@
 // allowed, full screen, the leave to use the saves folder, and the mods' files once fetched. The frame's side is civ4-files.js and mods.js.
 const oc4Page = {
 	packs: null,        // packs/packs.json
-	versions: null,     // versions.json: this page's version, what each one brought, and the programs that are kept (tools/server/page.mjs)
+	versions: null,     // this page's version and all that belongs to it: version.js beside this file (tools/server/page.mjs)
+	site: null,         // versions.json as the site last answered: the newest version, what each one brought, and the programs that are kept
 	newer: '',          // the version on the site, once it is another than this page's
 	arguments: [],      // the program's, for the frame to take
 	frame: null,
@@ -24,25 +25,40 @@ const oc4Page = {
 	},
 
 	get version() { return this.versions?.version ?? ''; },
-	onSite: () => fetch('versions.json', { cache: 'no-cache' }).then(a => a.ok ? a.json() : null).catch(() => null),
-	async about() { return this.versions ??= await this.onSite() ?? {}; },
+	// What the site has now; null when it does not say (no connection, a page of somebody else's in between, nothing after ten seconds): the player may well play without it, and hears nothing.
+	onSite: (seconds = 10) => fetch('versions.json', { cache: 'no-cache', signal: AbortSignal.timeout(seconds * 1000) }).then(a => a.ok ? a.json() : null).then(a => /^\d+\.\d+\.\d+/.test(a?.version) ? a : null).catch(() => null),
+	// (a build tried at home has no version)
+	about() { return this.versions ??= typeof oc4Version === 'undefined' ? {} : oc4Version; },
+	above(a, b) {
+		const [x, y] = [a, b].map(v => v.match(/\d+/g).map(Number)), i = x.findIndex((n, k) => n !== y[k]);
+		return i >= 0 && x[i] > y[i];
+	},
 	// Where this version's program is, and its files. It stays there when a new version comes: a page still open goes on with its own.
 	get program() { return this.versions?.programs?.[0] ?? { folder: '', data: 'openciv4.data' }; },
 
-	// Is there a new version by now? The main menu says so (Updates.cpp); the first page, where nothing is lost, is loaded again by itself.
+	// Is there a new version by now? The menu and the game say so (notice.js); the first page, where nothing is lost, is loaded again by itself.
 	async look() {
-		await this.about();
-		const now = (await this.onSite())?.version;
-		if (now)
-			this.newer = now === this.version ? '' : now;
-		if (this.newer && !this.main.hidden && !this.frame && this.$('#copying').hidden && this.$('#said').hidden && sessionStorage.getItem('oc4-renewed') !== this.newer) {
+		const site = this.version && await this.onSite();
+		if (!site)
+			return;
+		this.site = site;
+		this.newer = this.above(site.version, this.version) ? site.version : ''; // (a lower one: the page before was put back)
+		oc4Notice.draw();
+		if (this.newer && !this.main.hidden && !this.frame && this.$('#copying').hidden && this.$('#said').hidden && sessionStorage.getItem('oc4-renewed') !== this.newer && await this.ready(this.newer) === 'yes' && !this.main.hidden && !this.frame) {
 			sessionStorage.setItem('oc4-renewed', this.newer); // (once: the new page may take a moment to be everywhere)
 			location.reload();
 		}
 	},
-	// The menu's button: this page anew, and on with the same menu.
-	async renew(stored) {
-		await stored;
+	// Whether this page, loaded again, would be that version: 'yes', 'no' (not everywhere yet), '' no answer. The first page names its version's folder, and with it all the rest.
+	ready: version => fetch(location.pathname, { cache: 'no-cache', signal: AbortSignal.timeout(5000) }).then(a => a.ok ? a.text() : '').then(text => !text ? '' : text.includes(`"v/${version}/start.js`) ? 'yes' : 'no').catch(() => ''),
+	// Whether a multiplayer game of this version cannot go on in the newest one (releases.mjs, differences).
+	otherRules() {
+		const names = [this.versions, this.site].flatMap(v => Object.keys(v?.mods ?? {}));
+		return !!this.site && (this.site.rules !== this.versions.rules || names.some(n => this.site.mods?.[n] !== this.versions.mods?.[n]));
+	},
+	// This page anew, and on with those arguments (begin).
+	renew(args) {
+		sessionStorage.setItem('oc4-now', JSON.stringify(args));
 		location.reload();
 	},
 
@@ -68,8 +84,10 @@ const oc4Page = {
 		const last = this.arguments; // (a list of this page's own: one of the frame's would keep all of that program in memory)
 		this.arguments = args;
 		sessionStorage.setItem('oc4-now', JSON.stringify(args)); // (this page loaded again: on with the same)
+		oc4Notice.gone();
 		await Promise.all([this.tell(args, mod, last), stored]);
 		await this.clear();
+		oc4Notice.gone(); // (the program before went on for a moment)
 		this.step('mod');
 		this.main.hidden = true;
 		const frame = this.frame = document.createElement('iframe');
@@ -145,6 +163,7 @@ const oc4Page = {
 			await new Promise(resolve => setTimeout(resolve, 600));
 		}
 		swap.classList.remove('up');
+		oc4Notice.draw();
 		frame.focus();
 	},
 
@@ -162,6 +181,7 @@ const oc4Page = {
 	async ended(why) {
 		sessionStorage.removeItem('oc4-now');
 		await this.clear();
+		oc4Notice.gone();
 		document.title = 'OpenCiv4';
 		this.$('#swap').className = '';
 		await this.greet(why, why && this.version && ['OpenCiv4 ' + this.version, this.packs.mods.find(m => m.name === this.modOf(this.arguments))?.label].filter(Boolean).join(', '));
@@ -176,7 +196,7 @@ const oc4Page = {
 			const load = (async () => {
 				let done = 0;
 				const kept = pack.parts && await caches.open('oc4-packs').catch(() => null); // (fetched once: their names change with what is in them)
-				const files = await Promise.all((pack.parts ?? [pack]).map(async name => {
+				const files = await Promise.all((pack.parts ?? [pack]).map(async (name, i) => {
 					const before = await kept?.match('packs/' + name), answer = before ?? await fetch('packs/' + name), pieces = [];
 					if (!answer.ok)
 						throw new Error(`${name}: ${answer.status}`);
@@ -188,6 +208,12 @@ const oc4Page = {
 						progress?.(done += value.length);
 					}
 					const whole = new Blob(pieces);
+					// (a piece that is not this version's own is not played)
+					const sum = pack.sums && [...new Uint8Array(await crypto.subtle.digest('SHA-256', await whole.arrayBuffer()))].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 20);
+					if (sum && sum !== pack.sums[i]) {
+						await kept?.delete('packs/' + name);
+						throw new Error(`${name}: not whole`);
+					}
 					if (kept && !before)
 						await kept.put('packs/' + name, new Response(whole)).catch(() => {}); // (no room: fetched again another time)
 					return whole;
@@ -304,7 +330,8 @@ const oc4Page = {
 
 	async begin() {
 		oc4Front.begin();
-		this.about().then(() => oc4Front.news());
+		this.about();
+		oc4Front.news();
 		// Back from signing in to a server: that is a window beside the game. A link to a server's game: the game's multiplayer page finds it.
 		if (/[#&]server=/.test(location.hash))
 			return location.replace('signed-in.html' + location.hash);
@@ -349,4 +376,5 @@ const oc4Page = {
 	},
 };
 window.oc4Page = oc4Page;
+oc4Page.notice = oc4Notice; // (for the frame)
 oc4Page.begin();

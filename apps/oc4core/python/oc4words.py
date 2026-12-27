@@ -6,6 +6,7 @@ _WORDS = {
 	u'OpenCiv4 %s is out: load it': (u'OpenCiv4 %s ist da: laden', u'\xc8 uscito OpenCiv4 %s: caricalo', u'Ha salido OpenCiv4 %s: cargarlo'),
 	u'Version': (u'Version', u'Versione', u'Versi\xf3n'),
 	u'Played with OpenCiv4 %s, which this page does not have.': (u'Wird mit OpenCiv4 %s gespielt, das diese Seite nicht hat.', u'Si gioca con OpenCiv4 %s, che questa pagina non ha.', u'Se juega con OpenCiv4 %s, que esta p\xe1gina no tiene.'),
+	u'OpenCiv4 %s is out': (u'OpenCiv4 %s ist da', u'\xc8 uscito OpenCiv4 %s', u'Ha salido OpenCiv4 %s'),
 	u'no limit': (u'kein Limit', u'nessun limite', u'sin l\xedmite'),
 	u'Human players': (u'Menschliche Spieler', u'Giocatori umani', u'Jugadores humanos'),
 	u'Join': (u'Beitreten', u'Entra', u'Unirse'),

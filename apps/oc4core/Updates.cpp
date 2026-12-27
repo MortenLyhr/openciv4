@@ -13,8 +13,8 @@
 #ifdef __EMSCRIPTEN__
 #include <emscripten/em_js.h>
 EM_JS_DEPS(oc4_newer_words, "free,$stringToNewUTF8");
-// The version on the site, when the page is an older one (tools/wasm/start.js).
-EM_JS(char*, oc4_newer, (), { return parent.oc4Page?.newer ? stringToNewUTF8(parent.oc4Page.newer) : 0; });
+// The version on the site, when the page is an older one and its own notice was put aside (tools/wasm/notice.js).
+EM_JS(char*, oc4_newer, (), { const now = parent.oc4Page?.notice?.line(); return now ? stringToNewUTF8(now) : 0; });
 #endif
 
 #ifdef OC4_HAVE_VELOPACK
