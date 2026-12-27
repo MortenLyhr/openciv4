@@ -599,6 +599,8 @@ def _accountPage(screen, W, H):
 			_flat(screen, name, text, bx, y + 290, 200)
 			bx += 210
 	_flat(screen, 'LBCancel', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), x + 20, y + 386, 130)
+	if now['privacy']:
+		_flat(screen, 'LBPrivacy', _own(u'Privacy', u'Confidentialit\xe9'), x + 165, y + 386, 200)
 	_flat(screen, 'LBSignOut', _own(u'Sign Out', u'Se d\xe9connecter'), x + w - 220, y + 386, 200)
 	_tell(screen, x + 20, w - 40, y + 350)
 
@@ -854,6 +856,8 @@ def handleInput(args):
 		_order('name', lambda what: _say(_t('TXT_KEY_PITBOSS_SAVED', u'Saved!'), True), name=u' '.join(_L['name'].split()))
 	elif function == 'LBSignOut':
 		_order('signout')
+	elif function == 'LBPrivacy':
+		_order('privacy')
 	elif function == 'LBWeb':
 		_order('web')
 	elif function == 'LBRemoveAccount':

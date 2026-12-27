@@ -185,6 +185,7 @@ const oc4Servers = {
 	atOnce: {
 		signin({ service }) { this.signIn(service); },
 		web() { open(this.at + '/', '_blank', 'noopener'); },
+		privacy() { open(new URL(oc4Mods.root + 'privacy', location.href), '_blank', 'noopener'); },
 		link({ id }) {
 			const text = new URL('?' + new URLSearchParams({ ...(this.at !== this.first?.[0] && { server: this.at }), game: id }), new URL(oc4Mods.root, location.href)).href;
 			return navigator.clipboard.writeText(text);
@@ -245,6 +246,7 @@ const oc4Servers = {
 			at: this.at, host: this.at && this.host(this.at), state: this.first ? this.state : 'asking', why: this.why,
 			ready: this.about?.ready ?? false, discord: this.about?.discord ?? false, me: this.about?.me ?? null, games: this.games ?? [],
 			invite: invite && { ...invite, host: this.host(invite.at), known: this.all().includes(invite.at) }, trouble, done: this.done, play: this.play,
+			privacy: !!oc4Mods.packs?.privacy && this.at === this.first?.[0], // (the page's own is about its first server)
 		});
 	},
 };

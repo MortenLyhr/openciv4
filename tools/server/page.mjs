@@ -8,6 +8,11 @@ import { basename, dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { differences, marksOf, releases, sumOf } from './releases.mjs';
 import { versions } from './versions.mjs';
+const PRIVACY_DATE = '2026-12-27'; // (when privacy.html last changed)
+// Whose page it is, for its privacy page (privacy.html, at /privacy): OWNER='A Name' CONTACT=privacy@example.com. Without them there is none, and no link to it.
+const { OWNER, CONTACT } = process.env;
+if (!OWNER !== !CONTACT || CONTACT && !/^([^\s@<>"]+@[^\s@<>"]+|https:\/\/[^\s<>"]+)$/.test(CONTACT))
+	throw new Error('OWNER and CONTACT (an e-mail address or https://...) go together');
 const [, , bin, out, ...servers] = process.argv, here = dirname(fileURLToPath(import.meta.url));
 if (!servers.length || servers.some(s => new URL(s).origin !== s))
 	throw new Error('node page.mjs <bin> <out> https://server.example.com ...');
@@ -33,11 +38,19 @@ for (const mod of packs.mods) {
 if (packs.art)
 	cpSync(join(bin, 'packs', packs.art), join(out, 'packs', packs.art));
 packs.lobby = true; // (servers.json is there: the menu's Multiplayer has the servers and their games)
+packs.privacy = !!OWNER;
 writeFileSync(join(out, 'packs/packs.json'), JSON.stringify(packs));
 execFileSync('node', [join(here, 'packs.mjs'), join(out, 'packs')]);
 // (signing in to a server ends in a window of its own)
 for (const name of ['signed-in.html', 'signed-in.js'])
 	cpSync(join(here, name), join(out, name));
+if (OWNER) {
+	const plain = text => text.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`), host = new URL(servers[0]).host;
+	const words = { OWNER: plain(OWNER), CONTACT: `<a href="${CONTACT.includes('://') ? '' : 'mailto:'}${plain(CONTACT)}">${plain(CONTACT)}</a>`,
+		SITE: process.env.SITE ?? host.replace(/^server\./, ''), SERVER: host, DATE: PRIVACY_DATE };
+	writeFileSync(join(out, 'privacy.html'), readFileSync(join(here, 'privacy.html'), 'utf8').replace(/\{(OWNER|CONTACT|SITE|SERVER|DATE)\}/g, (all, name) => words[name]));
+	cpSync(join(here, 'privacy.js'), join(out, 'privacy.js'));
+}
 versions(out);
 writeFileSync(join(out, 'servers.json'), JSON.stringify(servers));
 // The version it is, and what each one brought (start.js, front.js). A build with other rules or mods than the newest release's is none yet: "0.9.0+".
