@@ -59,11 +59,16 @@ function argumentsHere() {
 	}
 	return args;
 }
-// A file that does not come (the connection is gone, the page is being put up anew) ends the start, and is said.
+// A file that does not come (the connection is gone, the page is being put up anew) ends the start, and is said; so is an error that ended the
+// program itself: it comes here from main(). (The sound's own refusals, DOMExceptions, end nothing.)
 addEventListener('unhandledrejection', ({ reason }) => {
 	const why = String(reason?.message ?? reason);
-	if (here && parent.oc4Page.starting() && /^\d{3}: |fetch|network|load failed/i.test(why))
+	if (!here || !parent.oc4Page.starting())
+		return;
+	if (/^\d{3}: |fetch|network|load failed/i.test(why))
 		Module.oc4Ended(`Not everything could be loaded (${why}). Is the connection there? Try again.`);
+	else if (!(reason instanceof DOMException))
+		Module.oc4Ended(`The game could not start: ${why.replace(/\.$/, '')}. If it happens again, try the newest Edge or Chrome.`);
 });
 var Module = {
 	canvas: document.getElementById('canvas'),
