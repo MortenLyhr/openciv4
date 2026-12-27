@@ -1,5 +1,6 @@
 ﻿#include "Utility.h"
 
+#include "Asked.h"
 #include "Starter.h"
 
 #include "DataStream.h"
@@ -61,6 +62,7 @@ namespace oc4::host
 		if (!m_logDir.empty())
 			std::filesystem::create_directories(m_logDir);
 		m_text.setTagResolver(resolveTextTag);
+		Asked::setText(m_text);
 		m_interface.diplomacyWaiting = [this] { return m_diplomacy.active() || m_diplomacy.waiting(); };
 		m_interface.diplomacyAsked = [this](CvDiploParameters* params, PlayerTypes p) {
 			if (ordersHeld())
@@ -629,7 +631,10 @@ namespace oc4::host
 			CLinkList<TradeData> ours, theirs;
 			r.trades(ours);
 			r.trades(theirs);
-			if (player >= 0 && player < GC.getMAX_PLAYERS())
+			// (a referee does not take a player's word for it that the other side agreed)
+			if (Told::referee() && !Asked::agreed(player, other, ours, theirs))
+				std::printf("  multiplayer: a deal of player %d with player %d left out: it was not agreed\n", int(player), int(other));
+			else if (player >= 0 && player < GC.getMAX_PLAYERS())
 				GC.getGame().implementDeal(player, other, &ours, &theirs);
 			break;
 		}

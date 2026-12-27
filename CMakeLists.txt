@@ -326,6 +326,7 @@ add_executable(oc4core
 	apps/oc4core/Sounds.cpp
 	apps/oc4core/PlayerView.cpp
 	apps/oc4core/Told.cpp
+	apps/oc4core/Asked.cpp
 	apps/oc4core/StatePiece.cpp
 	apps/oc4core/CrashHandler.cpp
 	apps/oc4core/DataStream.cpp

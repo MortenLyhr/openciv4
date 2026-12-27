@@ -55,6 +55,8 @@ namespace oc4::host
 			kMove = 18,   // either way: another player is to host (MoveWord)
 			kPause = 19,  // a player to the host: the game paused (1), or going on (0)
 			kSeat = 21,   // a server's lobby, before the player's own hello: which seat this player has, and their name
+			kQuestion = 22,   // a player of a hidden game to the referee: a question (its number, the words)
+			kTruth = 23, // ... and the answer (the same)
 			kPings = 20,  // the host to everyone: how long a message takes to each, and who is waited for (Net::Ping)
 		};
 
@@ -2238,6 +2240,24 @@ namespace oc4::host
 				std::lock_guard lock(m_mutex);
 				m_states[frame] = Bytes(payload.begin() + 4, payload.end());
 			}
+			else if (type == kQuestion && m_host)
+			{
+				const uint32_t number = c.u32();
+				std::lock_guard lock(m_mutex);
+				// (a few at a time: a player's program waits for each)
+				if (c.ok && hides() && link.at == Link::At::Playing && payload.size() < 65536 && std::ranges::count(m_questions, link.seat, &Question::seat) < 8)
+					m_questions.push_back({ link.seat, number, Bytes(payload.begin() + 4, payload.end()) });
+			}
+			else if (type == kTruth && !m_host)
+			{
+				const uint32_t number = c.u32();
+				std::lock_guard lock(m_mutex);
+				if (const auto it = m_answers.find(number); c.ok && it != m_answers.end())
+				{
+					it->second = Bytes(payload.begin() + 4, payload.end());
+					m_answered.notify_all();
+				}
+			}
 			else if (type == kReport && m_host)
 			{
 				{
@@ -2610,6 +2630,43 @@ namespace oc4::host
 		}
 		m_states.clear();
 		return out;
+	}
+
+	std::optional<Net::Bytes> Net::ask(const Bytes& question, int milliseconds)
+	{
+		Link* host = links().empty() ? nullptr : links().front();
+		if (m_host || !host || !host->alive)
+			return {};
+		uint32_t number = 0;
+		{
+			std::lock_guard lock(m_mutex);
+			number = ++m_question;
+			m_answers[number] = std::nullopt;
+		}
+		Bytes b;
+		put32(b, number);
+		b.insert(b.end(), question.begin(), question.end());
+		const bool sent = host->send(kQuestion, b);
+		std::unique_lock lock(m_mutex);
+		if (sent)
+			m_answered.wait_for(lock, std::chrono::milliseconds(milliseconds), [&] { return m_answers[number].has_value(); });
+		return std::move(m_answers.extract(number).mapped());
+	}
+
+	std::vector<Net::Question> Net::takeQuestions()
+	{
+		std::lock_guard lock(m_mutex);
+		return std::exchange(m_questions, {});
+	}
+
+	void Net::answer(const Question& question, const Bytes& words)
+	{
+		Bytes b;
+		put32(b, question.number);
+		b.insert(b.end(), words.begin(), words.end());
+		for (Link* link : links())
+			if (link->alive && link->seat == question.seat)
+				link->send(kTruth, b);
 	}
 
 	Net::Bytes Net::takeState(uint32_t frame)

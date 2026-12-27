@@ -1,6 +1,7 @@
 #include "Told.h"
 
-#include "DataStream.h"
+#include "Asked.h"
+#include "Wire.h"
 #include "Diplomacy.h"
 #include "Interface.h"
 #include "Net.h"
@@ -26,80 +27,13 @@ namespace oc4::host
 {
 	namespace
 	{
-		using Bytes = std::vector<std::byte>;
-		enum What : uint8_t { Message = 1, Logged, Popup, Talk, Sound, Walk, Fight, Act, Found };
+		using namespace wire;
+		enum What : uint8_t { Message = 1, Logged, Popup, Talk, Sound, Walk, Fight, Act, Found, Minds };
 		constexpr size_t kMost = 4000; // (of a player who is away: the oldest go)
 
 		std::map<int, std::deque<Bytes>> g_told; // by seat, of those who are or were in the game
 
 		CvPlayerAI& playerOf(int p) { return CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(p)); }
-
-		struct Out
-		{
-			MemoryStream stream;
-			explicit Out(What what) { stream.Write(uint8_t(what)); }
-			Out& operator<<(int v) { return stream.Write(v), *this; }
-			Out& operator<<(float v) { return stream.Write(v), *this; }
-			Out& operator<<(const std::string& s)
-			{
-				*this << int(s.size());
-				for (const char c : s)
-					stream.Write(uint8_t(c));
-				return *this;
-			}
-			Out& operator<<(const std::wstring& s)
-			{
-				*this << int(s.size());
-				for (const wchar_t c : s)
-					*this << int(c);
-				return *this;
-			}
-			Out& operator<<(const IDInfo& unit) { return *this << int(unit.eOwner) << unit.iID; }
-		};
-
-		struct In
-		{
-			MemoryStream stream;
-			explicit In(Bytes b) : stream(std::move(b)) {}
-			uint8_t byte()
-			{
-				uint8_t v = 0;
-				stream.Read(&v);
-				return v;
-			}
-			int number()
-			{
-				int v = 0;
-				stream.Read(&v);
-				return v;
-			}
-			float real()
-			{
-				float v = 0;
-				stream.Read(&v);
-				return v;
-			}
-			size_t count() { return size_t(std::clamp(number(), 0, int(stream.data().size()))); }
-			std::string text()
-			{
-				std::string s(count(), 0);
-				for (char& c : s)
-					c = char(byte());
-				return s;
-			}
-			std::wstring wide()
-			{
-				std::wstring s(count(), 0);
-				for (wchar_t& c : s)
-					c = wchar_t(number());
-				return s;
-			}
-			IDInfo unit()
-			{
-				const int owner = number();
-				return IDInfo(PlayerTypes(owner), number());
-			}
-		};
 
 		void put(int seat, Bytes b)
 		{
@@ -116,7 +50,7 @@ namespace oc4::host
 		Bytes ofMessage(What what, const CvTalkingHeadMessage& m, bool force)
 		{
 			Out o(what);
-			o << m.getTurn() << m.getLength() << std::wstring(m.getDescription()) << std::string(m.getSound().c_str()) << int(m.getMessageType()) << std::string(m.getIcon().c_str())
+			o << m.getTurn() << m.getLength() << Asked::keyed(m.getDescription()) << std::string(m.getSound().c_str()) << int(m.getMessageType()) << std::string(m.getIcon().c_str())
 			  << int(m.getFlashColor()) << m.getX() << m.getY() << int(m.getOffScreenArrows()) << int(m.getOnScreenArrows()) << int(m.getFromPlayer()) << int(m.getTarget()) << int(force);
 			return std::move(o.stream.data());
 		}
@@ -127,7 +61,7 @@ namespace oc4::host
 			for (CvPopupInfo* info : popups)
 			{
 				Out o(Popup);
-				o << 0;
+				o << 0 << std::wstring(info->getText());
 				info->write(o.stream);
 				put(seat, std::move(o.stream.data()));
 				delete info;
@@ -167,7 +101,7 @@ namespace oc4::host
 		if (!here(seat))
 			return false;
 		Out o(Popup);
-		o << int(front);
+		o << int(front) << Asked::keyed(info.getText());
 		info.write(o.stream);
 		put(seat, std::move(o.stream.data()));
 		return true;
@@ -177,10 +111,20 @@ namespace oc4::host
 	{
 		if (!here(seat))
 			return false;
+		Asked::proposed(seat, params);
 		Out o(Talk);
 		params.write(o.stream);
 		put(seat, std::move(o.stream.data()));
 		return true;
+	}
+
+	void Told::minds(int seat, std::vector<int> values)
+	{
+		Out o(Minds);
+		o << int(values.size());
+		for (const int v : values)
+			o << v;
+		put(seat, std::move(o.stream.data()));
 	}
 
 	void Told::sound(const char* script, int id, int type, float x, float y, float z)
@@ -337,7 +281,7 @@ namespace oc4::host
 		if (me == NO_PLAYER)
 			return;
 		Entities::Seen seen;
-		int count[10]{};
+		int count[11]{};
 		for (size_t at = 0; at + 4 <= told.size();)
 		{
 			size_t size = 0;
@@ -348,14 +292,14 @@ namespace oc4::host
 			In in(Bytes(told.begin() + std::ptrdiff_t(at), told.begin() + std::ptrdiff_t(at + size)));
 			at += size;
 			const What what = What(in.byte());
-			++count[std::min(int(what), 9)];
+			++count[std::min(int(what), 10)];
 			switch (what)
 			{
 			case Message:
 			case Logged:
 			{
 				const int turn = in.number(), length = in.number();
-				const std::wstring text = in.wide();
+				const std::wstring text = Asked::read(in.wide());
 				const std::string sound = in.text();
 				const auto type = InterfaceMessageTypes(in.number());
 				const std::string icon = in.text();
@@ -379,8 +323,10 @@ namespace oc4::host
 			case Popup:
 			{
 				const bool front = in.number() != 0;
+				const std::wstring text = Asked::read(in.wide());
 				auto* info = new CvPopupInfo();
 				info->read(in.stream);
+				info->setText(text.c_str());
 				ui.addPopup(info, me, false, front);
 				break;
 			}
@@ -447,6 +393,14 @@ namespace oc4::host
 					if (const CvArtInfoUnit* art = CvArtFileMgr::GetInstance().getUnitArtInfo(in.text().c_str()))
 						f.figures.push_back(art);
 				seen.foundings.push_back(std::move(f));
+				break;
+			}
+			case Minds:
+			{
+				std::vector<int> values;
+				for (size_t n = in.count(); n > 0; --n)
+					values.push_back(in.number());
+				Asked::setMinds(std::move(values));
 				break;
 			}
 			default:

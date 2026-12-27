@@ -19,7 +19,10 @@
 #include "CvGameCoreDLL.h"
 #include "LinkedList.h"
 
+#include <cstddef>
+#include <map>
 #include <string>
+#include <tuple>
 #include <vector>
 
 class CvDiploParameters;
@@ -58,7 +61,7 @@ namespace oc4::host
 		// The next talk waiting for the active player, when nothing is up; true if one began
 		// (its comment and arguments are then the script's to answer: comment(), commentArgs()).
 		bool next(bool busy);
-		bool active() const { return m_params != nullptr; }
+		bool active() const { return m_params != nullptr || m_answering; }
 	private:
 		std::vector<std::pair<CvDiploParameters*, PlayerTypes>> m_asked;
 	public:
@@ -120,7 +123,24 @@ namespace oc4::host
 		// The most gold (per turn) a side can give.
 		int maxGold(bool theirs, bool perTurn) const;
 
+		// A hidden game (Asked.h): the referee's answer to a player who asks about their talk with another, and what the player's
+		// program makes of it. There the other's mind is empty, so what it says, has and wants comes from the referee.
+		enum class Ask : uint8_t { Greeting = 1, Table, Offer, Counter };
+		static std::vector<std::byte> answer(int seat, const std::vector<std::byte>& question);
+
 	private:
+		// What only its owner's program knows of an item: how many or how much, why not, a city's name.
+		struct Fact
+		{
+			int number = 0;
+			bool denied = false;
+			std::wstring name;
+		};
+		std::map<std::tuple<bool, int, int>, Fact> m_facts; // (by theirs, type, data)
+		int m_most[2][2]{};                                 // (the most gold: theirs, per turn)
+		bool m_answering = false;
+		void askTable();
+		int greeting() const;
 		void start(CvDiploParameters* params, PlayerTypes player);
 		// Both inventories again, the offered items marked (as AI_counterPropose reads them).
 		void rebuild();

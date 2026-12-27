@@ -4,6 +4,7 @@
 
 #include "Audio.h"
 #include "AutoSaves.h"
+#include "Asked.h"
 #include "Diplomacy.h"
 #include "FAStar.h"
 #include "GreatWall.h"
@@ -494,6 +495,7 @@ namespace oc4::host
 		void pumpMessages();
 		// Multiplayer (Net): a frame's command run, and a player who left made an AI player.
 		// What the numbers in an order may be (OrderCheck), known once the game's data is read.
+		const OrderLimits& orderLimits() const { return m_orderLimits; }
 		void setOrderLimits(const OrderLimits& limits) { m_orderLimits = limits; }
 		void runCommand(const std::vector<std::byte>& command);
 		void sendMakeAI(PlayerTypes ePlayer);
@@ -501,7 +503,7 @@ namespace oc4::host
 
 		// Diplomacy (the screen: Diplomacy; no multiplayer one)
 		void beginDiplomacy(CvDiploParameters* pDiploParams, PlayerTypes ePlayer) override { m_diplomacy.begin(pDiploParams, ePlayer); }
-		bool isDiplomacy() override { return m_diplomacy.active(); }
+		bool isDiplomacy() override { return m_diplomacy.active() || g_askedInTalk; }
 		int getDiplomacyPlayer() override { return g_diplomacyPlayerOverride >= 0 ? g_diplomacyPlayerOverride : m_diplomacy.who(); }
 
 		// The game menu's and the controls' saving, loading and leaving (CONTROL_SAVE_NORMAL,

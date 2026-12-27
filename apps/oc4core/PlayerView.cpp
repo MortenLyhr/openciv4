@@ -683,9 +683,10 @@ namespace oc4::host
 				if (id == int(mine))
 					return taped(real).data();
 				CvTeamAI empty;
-				empty.reset(static_cast<TeamTypes>(id));
-				empty.AI_reset(false);
+				// (as no team: a team that is reset is wiped out of every other's memory, the game's own teams')
+				empty.reset(NO_TEAM);
 				Tape t = taped(empty);
+				t.set<int>(27, id);
 				if (!knownTeam(id))
 					return t.data();
 				const Tape r = taped(real);
@@ -809,16 +810,16 @@ namespace oc4::host
 				if (ours(p))
 					return own(p, real);
 				CvPlayerAI empty;
-				empty.reset(static_cast<PlayerTypes>(p));
-				empty.AI_reset(false);
+				empty.reset(NO_PLAYER); // (as teamOf's)
 				Tape t = taped(empty);
+				t.set<int>(102, p);
+				t.set<int>(103, int(real.getLeaderType()));
 				if (!m_known.contains(p))
 					return t.data();
 				const Tape r = taped(real);
 				if (r.get<int>(102) != p || r.get<int>(6) != real.getGold() || r.marks[121].count != MAX_TEAMS)
 					throw std::runtime_error("player view: this game core writes a player otherwise");
 				take(t, r, { 0, 9, 12, 76, 93, 94, 95, 97, 99, 100, 102, 104, 105, 106, 123 });
-				t.set<int>(103, int(real.getLeaderType()));
 				if (const CvCity* capital = real.getCapitalCity(); capital && sees(*capital))
 					take(t, r, { 83 });
 				// (each civic, then the yields by specialist and improvement; two queues and the cities' names, empty; and then the lists)

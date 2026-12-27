@@ -8,6 +8,7 @@
 #include "PythonHost.h"
 #include "SaveFile.h"
 #include "StateStream.h"
+#include "Asked.h"
 #include "Told.h"
 #include "Utility.h"
 
@@ -802,6 +803,8 @@ namespace oc4::host
 		if (Net& net = Net::get(); net.active())
 		{
 			Net::Frame frame;
+			if (Told::referee())
+				Asked::answer(m_utility.orderLimits());
 			if (m_broken || !net.takeFrame(frame))
 				return;
 			if (Net::hides() && !net.isHost())
@@ -1057,6 +1060,7 @@ namespace oc4::host
 		using Clock = std::chrono::steady_clock;
 		const auto now = Clock::now();
 		Told::gather();
+		Asked::minds();
 		if (!ordered && now < m_viewNext)
 			return;
 		const auto ms = [](Clock::time_point from) { return std::chrono::duration<double, std::milli>(Clock::now() - from).count(); };
@@ -1080,6 +1084,9 @@ namespace oc4::host
 				before->second = std::move(view);
 				std::printf("  view %u to seat %d, turn %d: %zu bytes, change %zu, %.1f ms (%.1f making it)\n", m_viewNumber, seat, GC.getGame().getGameTurn(), before->second.size(), change.size(), all, viewMs);
 			}
+		// (OC4_CHECK_VIEWS=1: making them has left the game as it was)
+		if (static const bool check = std::getenv("OC4_CHECK_VIEWS") != nullptr; check && flat(makeSave()) != flat(whole))
+			std::printf("ERROR: the views changed the referee's own game\n");
 		m_viewCost = ms(now);
 		m_viewNext = Clock::now() + std::chrono::milliseconds(int(100 + 4 * m_viewCost));
 	}
@@ -1121,6 +1128,7 @@ namespace oc4::host
 					ui.setCycleSelectionCounter(1);
 			}
 			Told::play(told, m_utility.gameInterface(), m_utility.diplomacy());
+			Asked::applyMinds();
 			std::printf("  shown %zu views at frame %u, turn %d: %zu bytes came, %.1f ms to unpack, %.1f ms to take, %d ms after the last order\n", changes.size(), frame, GC.getGame().getGameTurn(), size, unpack, ms(at), net.sinceOrder());
 		}
 		setInterfaceTime(true);

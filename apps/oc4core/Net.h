@@ -22,6 +22,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <condition_variable>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -189,6 +190,16 @@ namespace oc4::host
 		bool shown() const { return hides() && !m_host; } // (this one is a player of such a game)
 		bool sendView(int seat, uint32_t number, const Bytes& change, const Bytes& told); // (false: this player is not in the game now)
 		std::vector<std::pair<Bytes, Bytes>> takeViews(); // (each the changes and what is told, Told.h; packed, or empty)
+		// ... and a player asks the referee what only it can say (Asked.h): the answer, or none in time or without a link.
+		struct Question
+		{
+			int seat = -1;
+			uint32_t number = 0;
+			Bytes words;
+		};
+		std::optional<Bytes> ask(const Bytes& question, int milliseconds = 3000);
+		std::vector<Question> takeQuestions();
+		void answer(const Question& question, const Bytes& words);
 		int sinceOrder(); // milliseconds since the first order given after the last call (-1: none)
 		void setReportFolder(std::filesystem::path folder) { m_reportFolder = std::move(folder); }
 		// How a piece is called, and where in the game core something was written (set once, before start()).
@@ -453,6 +464,10 @@ namespace oc4::host
 		bool m_rehost = false;                   // a player's: told to join again while it waited for the welcome
 
 		mutable std::mutex m_mutex;
+		std::condition_variable m_answered;
+		uint32_t m_question = 0;
+		std::map<uint32_t, std::optional<Bytes>> m_answers; // (those waited for)
+		std::vector<Question> m_questions;
 		std::function<std::string_view(int, const Bytes&)> m_orderCheck;
 		struct Order
 		{

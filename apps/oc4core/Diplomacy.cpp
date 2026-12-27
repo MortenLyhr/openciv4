@@ -1,5 +1,8 @@
 #include "Diplomacy.h"
+#include "Asked.h"
+#include "Net.h"
 #include "Told.h"
+#include "Wire.h"
 
 #include "CvDeal.h"
 #include "CvDiploParameters.h"
@@ -16,7 +19,7 @@ namespace oc4::host
 {
 	namespace
 	{
-		CvPlayerAI& playerOf(PlayerTypes p) { return CvPlayerAI::getPlayerNonInl(p); }
+		CvPlayerAI& playerOf(int p) { return CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(p)); }
 
 		void copy(const CLinkList<TradeData>& from, CLinkList<TradeData>& to)
 		{
@@ -54,6 +57,147 @@ namespace oc4::host
 			MultiByteToWideChar(CP_UTF8, 0, s, -1, w.data(), n);
 			return w;
 		}
+	}
+
+	namespace
+	{
+		void put(wire::Out& o, const CLinkList<TradeData>& list)
+		{
+			o << list.getLength();
+			for (CLLNode<TradeData>* n = list.head(); n; n = list.next(n))
+				o << int(n->m_data.m_eItemType) << n->m_data.m_iData << int(n->m_data.m_bOffering) << int(n->m_data.m_bHidden);
+		}
+
+		void get(wire::In& in, CLinkList<TradeData>& list)
+		{
+			list.clear();
+			for (size_t n = in.count(); n > 0; --n)
+			{
+				TradeData t;
+				t.m_eItemType = TradeableItems(in.number());
+				t.m_iData = in.number();
+				t.m_bOffering = in.number() != 0;
+				t.m_bHidden = in.number() != 0;
+				list.insertAtEnd(t);
+			}
+		}
+
+		// (of one player, for another; the referee's or an ordinary game's own)
+		int greetingOf(PlayerTypes who, PlayerTypes p)
+		{
+			return playerOf(who).AI_isWillingToTalk(p) ? int(playerOf(who).AI_getGreeting(p)) : GC.getInfoTypeForString("AI_DIPLOCOMMENT_REFUSE_TO_TALK");
+		}
+	}
+
+	int Diplomacy::greeting() const
+	{
+		if (!Net::get().shown())
+			return greetingOf(m_who, m_player);
+		wire::Out o = Asked::question(Ask::Greeting, m_who);
+		auto in = Asked::answered(o);
+		return in ? in->number() : GC.getInfoTypeForString("AI_DIPLOCOMMENT_REFUSE_TO_TALK");
+	}
+
+	void Diplomacy::askTable()
+	{
+		m_facts.clear();
+		for (auto& side : m_most)
+			side[0] = side[1] = 0;
+		wire::Out o = Asked::question(Ask::Table, m_who);
+		put(o, m_ourOffer), put(o, m_theirOffer);
+		auto in = Asked::answered(o);
+		if (!in)
+			return;
+		get(*in, m_ourInventory), get(*in, m_theirInventory);
+		for (auto& side : m_most)
+			side[0] = in->number(), side[1] = in->number();
+		for (size_t n = in->count(); n > 0; --n)
+		{
+			const bool theirs = in->number() != 0;
+			const int type = in->number(), data = in->number();
+			Fact& fact = m_facts[{ theirs, type, data }];
+			fact.number = in->number();
+			fact.denied = in->number() != 0;
+			fact.name = Asked::read(in->wide());
+		}
+	}
+
+	std::vector<std::byte> Diplomacy::answer(int seat, const std::vector<std::byte>& question)
+	{
+		wire::In in(question);
+		const Ask what = Ask(in.byte());
+		const int who = in.number();
+		wire::Out o(0);
+		// (whoever this player could talk to in the game)
+		if (who < 0 || who >= GC.getMAX_CIV_PLAYERS() || who == seat || !playerOf(who).isAlive() || playerOf(who).isHuman() || !playerOf(seat).canContact(PlayerTypes(who)))
+			return {};
+		if (what == Ask::Greeting)
+		{
+			o << greetingOf(PlayerTypes(who), PlayerTypes(seat));
+			return std::move(o.stream.data());
+		}
+		Diplomacy d;
+		d.m_answering = true;
+		d.m_player = PlayerTypes(seat);
+		d.m_who = PlayerTypes(who);
+		get(in, d.m_ourOffer), get(in, d.m_theirOffer);
+		if (!Asked::sound(seat, who, d.m_ourOffer, d.m_theirOffer))
+			return {};
+		d.rebuild();
+		if (what == Ask::Table)
+		{
+			put(o, d.m_ourInventory), put(o, d.m_theirInventory);
+			for (const bool theirs : { false, true })
+				o << d.maxGold(theirs, false) << d.maxGold(theirs, true);
+			std::map<std::tuple<bool, int, int>, Fact> facts;
+			for (const bool theirs : { false, true })
+				for (const auto* list : { theirs ? &d.m_theirInventory : &d.m_ourInventory, theirs ? &d.m_theirOffer : &d.m_ourOffer })
+					for (CLLNode<TradeData>* n = list->head(); n; n = list->next(n))
+					{
+						const TradeData& t = n->m_data;
+						const PlayerTypes owner = theirs ? d.m_who : d.m_player, other = theirs ? d.m_player : d.m_who;
+						const bool gold = CvDeal::isGold(t.m_eItemType);
+						Fact& fact = facts[{ theirs, int(t.m_eItemType), gold ? 0 : t.m_iData }];
+						if (gold)
+							fact.number = d.maxGold(theirs, t.m_eItemType == TRADE_GOLD_PER_TURN);
+						else if (t.m_eItemType == TRADE_RESOURCES)
+							fact.number = playerOf(owner).getNumTradeableBonuses(static_cast<BonusTypes>(t.m_iData));
+						else if (t.m_eItemType == TRADE_CITIES)
+						{
+							CvWString text;
+							CvString icon;
+							playerOf(owner).getItemTradeString(other, false, false, t, text, icon);
+							fact.name = Asked::keyed(text.GetCString());
+						}
+						fact.denied = !t.m_bHidden && playerOf(owner).getTradeDenial(other, t) != NO_DENIAL;
+					}
+			o << int(facts.size());
+			for (const auto& [key, fact] : facts)
+				o << int(std::get<0>(key)) << std::get<1>(key) << std::get<2>(key) << fact.number << int(fact.denied) << fact.name;
+		}
+		else if (what == Ask::Offer)
+		{
+			const bool accepted = playerOf(who).AI_considerOffer(PlayerTypes(seat), &d.m_ourOffer, &d.m_theirOffer, 1);
+			if (accepted)
+				Asked::proposed(seat, who, d.m_ourOffer, d.m_theirOffer);
+			o << int(accepted);
+		}
+		else if (what == Ask::Counter)
+		{
+			CLinkList<TradeData> ours, theirs;
+			const bool counter = playerOf(who).AI_counterPropose(PlayerTypes(seat), &d.m_ourOffer, &d.m_theirOffer, &d.m_ourInventory, &d.m_theirInventory, &ours, &theirs);
+			o << int(counter);
+			put(o, ours), put(o, theirs);
+			if (counter)
+			{
+				for (CLLNode<TradeData>* n = ours.head(); n; n = ours.next(n))
+					d.m_ourOffer.insertAtEnd(n->m_data);
+				for (CLLNode<TradeData>* n = theirs.head(); n; n = theirs.next(n))
+					d.m_theirOffer.insertAtEnd(n->m_data);
+				Asked::proposed(seat, who, d.m_ourOffer, d.m_theirOffer);
+			}
+		}
+		return std::move(o.stream.data());
 	}
 
 	Diplomacy::~Diplomacy()
@@ -123,7 +267,7 @@ namespace oc4::host
 		m_comment = params->getDiploComment();
 		// The player's contact: the leader's greeting, or its refusal to talk.
 		if (m_comment == NO_DIPLOCOMMENT)
-			m_comment = playerOf(m_who).AI_isWillingToTalk(p) ? playerOf(m_who).AI_getGreeting(p) : GC.getInfoTypeForString("AI_DIPLOCOMMENT_REFUSE_TO_TALK");
+			m_comment = greeting();
 		// (trading: the player's Ctrl+click, and an AI's proposal, its items on the table)
 		m_trading = m_comment == GC.getInfoTypeForString("AI_DIPLOCOMMENT_TRADING") || m_aiOffer;
 		// (an AI's own offer: both lists closed, "Tradeable Items" alone, until the player
@@ -268,7 +412,16 @@ namespace oc4::host
 			return false;
 		rebuild();
 		// (the leader's view: "theirs" is what the player gives)
-		const bool accepted = playerOf(m_who).AI_considerOffer(m_player, &m_ourOffer, &m_theirOffer, 1);
+		bool accepted = false;
+		if (Net::get().shown())
+		{
+			wire::Out o = Asked::question(Ask::Offer, m_who);
+			put(o, m_ourOffer), put(o, m_theirOffer);
+			auto in = Asked::answered(o);
+			accepted = in && in->number() != 0;
+		}
+		else
+			accepted = playerOf(m_who).AI_considerOffer(m_player, &m_ourOffer, &m_theirOffer, 1);
 		if (accepted)
 			implementDeal();
 		++m_version;
@@ -282,7 +435,16 @@ namespace oc4::host
 		rebuild();
 		CLinkList<TradeData> ourCounter, theirCounter;
 		// (the leader's view: "theirs" is the player's; what it adds to either side)
-		if (!playerOf(m_who).AI_counterPropose(m_player, &m_ourOffer, &m_theirOffer, &m_ourInventory, &m_theirInventory, &ourCounter, &theirCounter))
+		if (Net::get().shown())
+		{
+			wire::Out o = Asked::question(Ask::Counter, m_who);
+			put(o, m_ourOffer), put(o, m_theirOffer);
+			auto in = Asked::answered(o);
+			if (!in || in->number() == 0)
+				return false;
+			get(*in, ourCounter), get(*in, theirCounter);
+		}
+		else if (!playerOf(m_who).AI_counterPropose(m_player, &m_ourOffer, &m_theirOffer, &m_ourInventory, &m_theirInventory, &ourCounter, &theirCounter))
 			return false;
 		for (CLLNode<TradeData>* n = ourCounter.head(); n; n = ourCounter.next(n))
 			m_ourOffer.insertAtEnd(n->m_data);
@@ -349,6 +511,8 @@ namespace oc4::host
 		m_theirInventory.clear();
 		if (!active())
 			return;
+		if (Net::get().shown())
+			return askTable();
 		playerOf(m_player).buildTradeTable(m_who, m_ourInventory);
 		playerOf(m_who).buildTradeTable(m_player, m_theirInventory);
 		playerOf(m_player).updateTradeList(m_who, m_ourInventory, m_ourOffer, m_theirOffer);
@@ -367,6 +531,31 @@ namespace oc4::host
 		const PlayerTypes other = owner == m_player ? m_who : m_player;
 		CvWString text;
 		CvString icon;
+		if (Net::get().shown())
+		{
+			const bool gold = CvDeal::isGold(data.m_eItemType);
+			const auto it = m_facts.find({ owner == m_who, int(data.m_eItemType), gold ? 0 : data.m_iData });
+			const Fact fact = it != m_facts.end() ? it->second : Fact{};
+			item.denied = !offered && fact.denied;
+			if (gold)
+				text = gDLL->getText(data.m_eItemType == TRADE_GOLD ? "TXT_KEY_TRADE_GOLD_NUM" : "TXT_KEY_TRADE_GOLD_PER_TURN_NUM", offered ? data.m_iData : fact.number);
+			else if (data.m_eItemType == TRADE_RESOURCES)
+			{
+				const CvBonusInfo& bonus = GC.getBonusInfo(static_cast<BonusTypes>(data.m_iData));
+				if (offered)
+					text = gDLL->getText("TXT_KEY_TRADE_RESOURCE", bonus.getDescription(), fact.number + (m_current ? 1 : 0));
+				else
+					text.Format(L"%s (%d)", bonus.getDescription(), fact.number);
+				icon = bonus.getButton();
+			}
+			else if (data.m_eItemType == TRADE_CITIES)
+				text = fact.name;
+			else
+				playerOf(offered ? other : owner).getItemTradeString(offered ? owner : other, offered, m_current, data, text, icon);
+			item.text = text.GetCString();
+			item.icon = icon.GetCString();
+			return item;
+		}
 		// (an item on offer is described by who gets it, "offered" to it by its owner; one of a
 		// list by its owner)
 		if (offered)
@@ -491,7 +680,7 @@ namespace oc4::host
 		m_theirDeals.clear();
 		m_trading = m_current = m_aiOffer = false;
 		m_showAll = true;
-		m_comment = playerOf(m_who).AI_isWillingToTalk(m_player) ? playerOf(m_who).AI_getGreeting(m_player) : GC.getInfoTypeForString("AI_DIPLOCOMMENT_REFUSE_TO_TALK");
+		m_comment = greeting();
 		m_aiText.clear();
 		m_userComments.clear();
 		rebuild();
@@ -503,6 +692,8 @@ namespace oc4::host
 	{
 		if (!active())
 			return 0;
+		if (Net::get().shown())
+			return m_most[theirs][perTurn];
 		const PlayerTypes owner = theirs ? m_who : m_player, other = theirs ? m_player : m_who;
 		return perTurn ? playerOf(owner).AI_maxGoldPerTurnTrade(other) : playerOf(owner).AI_maxGoldTrade(other);
 	}

@@ -4,6 +4,7 @@
 #include "TailLink.h"
 #include "Updates.h"
 
+#include "Asked.h"
 #include "GameFont.h"
 #include "Interface.h"
 #include "MapCapture.h"
@@ -362,7 +363,7 @@ namespace oc4::host
 		host.def("widget_help", [](int type, int data1, int data2) {
 			CvWStringBuffer text;
 			CvWidgetDataStruct w{ data1, data2, false, static_cast<WidgetTypes>(type) };
-			CvDLLWidgetData::getInstance().parseHelp(text, w);
+			Asked::help(text, w);
 			return std::wstring(text.getCString());
 		});
 		// A feature variety's button (CIV4ArtDefines_Feature's VarietyButton: the forest's leafy,
@@ -1952,7 +1953,7 @@ if _walls:
 		{
 			CvWStringBuffer text;
 			CvWidgetDataStruct w{ item.data1, item.data2, item.option, static_cast<WidgetTypes>(item.widget) };
-			CvDLLWidgetData::getInstance().parseHelp(text, w);
+			Asked::help(text, w);
 			if (!text.isEmpty())
 			{
 				g_help = text.getCString();

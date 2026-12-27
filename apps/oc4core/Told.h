@@ -33,6 +33,7 @@ namespace oc4::host
 		static void message(int seat, const CvTalkingHeadMessage& message, bool force);
 		static bool popup(int seat, const CvPopupInfo& info, bool front);
 		static bool talk(int seat, const CvDiploParameters& params);
+		static void minds(int seat, std::vector<int> values); // (what each leader the player knows thinks of the others: Asked.h)
 		static void sound(const char* script, int id, int type, float x, float y, float z);
 
 		// Around one player's order the game takes them for the player at the screen: the game core then does all it does for one.
