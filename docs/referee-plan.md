@@ -169,6 +169,8 @@ The user's rule (2026-12-27): the server stays backwards compatible where it can
 | A pool of referees | New addresses under `/api/v1/` | Doesn't ask for them |
 | Database | A new table, with the version number as it was, so an older server can still open the file | Not seen by pages |
 
+**When games keep their version** (step 3 of the versions plan, told by that session; not live yet): `GET /api/v1/games/{id}/referee` then also answers `rules` and `version`, those the game was begun with. A referee has to start that version, in the browser and with `referee.mjs`, or the game refuses it. Both can be empty for older games.
+
 Two programs of different versions never play together anyway: they compare a mark made of the game's rules and the engine's own sources. So the new messages shut nobody out.
 
 Tests to add: a page and a referee of the last release against the new server, in an ordinary game, with and without a referee; and both refused by a hidden game. If a break turns up after all, the user hears of it before it is built.
