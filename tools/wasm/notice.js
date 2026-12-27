@@ -148,7 +148,7 @@ const oc4Notice = {
 	// The lines of the versions since this one, the newest first, in the player's language (page.mjs sends them with the number: this page is older than its words).
 	news() {
 		const { releases = [], says = [] } = oc4Page.site ?? {};
-		return releases.filter(r => oc4Page.above(r.version, oc4Page.version)).flatMap(r => r.new).map(text => says.find(line => line[0] === text)?.[oc4Words.now] ?? oc4Words.say(text));
+		return releases.filter(r => oc4Page.above(r.version, oc4Page.own)).flatMap(r => r.new).map(text => says.find(line => line[0] === text)?.[oc4Words.now] ?? oc4Words.say(text));
 	},
 
 	draw() {
@@ -173,12 +173,12 @@ const oc4Notice = {
 		this.box.replaceChildren(...{
 			'': () => [],
 			busy: () => [make('div', 'plate', this.busy)],
-			band: () => [make('div', 'text', title, make('span', 'quiet', ' ' + say(`You have ${oc4Page.version}.`)), this.all ? list(news) : make('p', '', news[0] ?? '', ' ',
-				news.length > 1 && button(say('What is new'), () => { this.all = true; this.draw(); }, 'plain')), other && make('p', 'quiet', say('Everybody in a multiplayer game needs the same version.')), said),
+			band: () => [make('div', 'text', title, make('span', 'quiet', ' ' + say(`You have ${oc4Page.own}.`)), this.all ? list(news) : make('p', '', news[0] ?? '', ' ',
+				news.length > 1 && button(say('What is new'), () => { this.all = true; this.draw(); }, 'plain')), other && make('p', 'quiet', say('Multiplayer games begun before go on with the version they need.')), said),
 			row(button(say('Update now'), () => this.update(false)), button(say('Later'), () => this.later(), 'plain'))],
 			tab: () => [button(say(`${version} is out`) + ' ▾', () => this.to('card'), 'pill')],
 			card: () => [this.fold(button), title, list(news.slice(0, 2)), where === 'shared' && make('p', 'quiet',
-				say(other ? `This game goes on with ${oc4Page.version}. Do not load the page again before it is over.` : 'This game goes on as it is. Update when you are back in the menu.')), said,
+				say('This game goes on as it is. Update when you are back in the menu.')), said,
 			where === 'shared' ? row(button(say('Remind me in the menu'), () => this.later())) :
 				row(button(say('Update now'), () => this.to('ask')), button(say('Remind me in the menu'), () => this.later(), 'plain'))],
 			ask: () => [make('b', '', say('Save your game first?')), row(button(say('Save and update'), () => this.update(true)), button(say('Update without saving'), () => this.update(false), 'plain'),

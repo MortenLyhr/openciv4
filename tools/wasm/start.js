@@ -2,10 +2,10 @@
 // mod, or the main menu after it, is another program: the frame is taken away and a new one put there, and the page keeps the sound
 // allowed, full screen, the leave to use the saves folder, and the mods' files once fetched. The frame's side is civ4-files.js and mods.js.
 const oc4Page = {
-	packs: null,        // packs/packs.json
 	versions: null,     // this page's version and all that belongs to it: version.js beside this file (tools/server/page.mjs)
 	site: null,         // versions.json as the site last answered: the newest version, what each one brought, and the programs that are kept
 	newer: '',          // the version on the site, once it is another than this page's
+	other: null,        // the program of another version than this page's, while a server's game that needs it is played (of site.programs)
 	arguments: [],      // the program's, for the frame to take
 	frame: null,
 	fetched: new Map(), // the packs' files
@@ -21,10 +21,14 @@ const oc4Page = {
 
 	async list() {
 		await this.about();
-		return this.packs ??= this.program.packs ?? await fetch('packs/packs.json', { cache: 'no-cache' }).then(a => a.ok ? a.json() : null).catch(() => null) ?? { mods: [], art: null };
+		return this.ownPacks ??= this.versions.programs?.[0].packs ?? await fetch('packs/packs.json', { cache: 'no-cache' }).then(a => a.ok ? a.json() : null).catch(() => null) ?? { mods: [], art: null };
 	},
 
-	get version() { return this.versions?.version ?? ''; },
+	get own() { return this.versions?.version ?? ''; }, // this page's version
+	// What the frame asks for, and an older version's frame too: the version that plays, its program's place and its files, its mods and Blue Marble.
+	get version() { return this.other?.version ?? this.own; },
+	get program() { return this.other ?? this.versions?.programs?.[0] ?? { folder: '', data: 'openciv4.data' }; },
+	get packs() { return this.other?.packs ?? this.ownPacks; },
 	// What the site has now; null when it does not say (no connection, a page of somebody else's in between, nothing after ten seconds): the player may well play without it, and hears nothing.
 	onSite: (seconds = 10) => fetch('versions.json', { cache: 'no-cache', signal: AbortSignal.timeout(seconds * 1000) }).then(a => a.ok ? a.json() : null).then(a => /^\d+\.\d+\.\d+/.test(a?.version) ? a : null).catch(() => null),
 	// (a build tried at home has no version)
@@ -33,16 +37,14 @@ const oc4Page = {
 		const [x, y] = [a, b].map(v => v.match(/\d+/g).map(Number)), i = x.findIndex((n, k) => n !== y[k]);
 		return i >= 0 && x[i] > y[i];
 	},
-	// Where this version's program is, and its files. It stays there when a new version comes: a page still open goes on with its own.
-	get program() { return this.versions?.programs?.[0] ?? { folder: '', data: 'openciv4.data' }; },
 
 	// Is there a new version by now? The menu and the game say so (notice.js); the first page, where nothing is lost, is loaded again by itself.
 	async look() {
-		const site = this.version && await this.onSite();
+		const site = this.own && await this.onSite();
 		if (!site)
 			return;
 		this.site = site;
-		this.newer = this.above(site.version, this.version) ? site.version : ''; // (a lower one: the page before was put back)
+		this.newer = this.above(site.version, this.own) ? site.version : ''; // (a lower one: the page before was put back)
 		oc4Notice.draw();
 		if (this.newer && !this.main.hidden && !this.frame && this.$('#copying').hidden && this.$('#said').hidden && sessionStorage.getItem('oc4-renewed') !== this.newer && await this.ready(this.newer) === 'yes' && !this.main.hidden && !this.frame) {
 			sessionStorage.setItem('oc4-renewed', this.newer); // (once: the new page may take a moment to be everywhere)
@@ -63,11 +65,34 @@ const oc4Page = {
 	},
 
 	// The mod loaded in the menu (Load a Mod, main.cpp): the menu's and its new games', until another is. A saved game or a server's game takes its own.
-	chosen() { return this.packs.mods.find(m => m.name === localStorage.getItem('oc4Mod')); },
+	chosen() { return this.ownPacks.mods.find(m => m.name === localStorage.getItem('oc4Mod')); },
+
+	// The version a server's game is played with, --of-version: kept over a reload, also when a new version has come meanwhile, and when that game starts its
+	// program again. Everything else is played with this page's own.
+	async take(args) {
+		const at = args.indexOf('--of-version'), relay = args.includes('--relay'), wanted = at >= 0 ? args.splice(at, 2)[1] : relay ? this.version : '';
+		this.other = null;
+		if (!relay || !wanted || wanted === this.own)
+			return wanted;
+		if (!this.site)
+			await this.look();
+		this.other = this.site?.programs?.find(p => p.version === wanted) ?? null;
+		if (!this.other)
+			throw new Error(this.site ? `This game needs OpenCiv4 ${wanted}, which is not on this site any more.` : 'openciv4.org cannot be reached right now. Try again later.');
+		return wanted;
+	},
 
 	// (stored: a promise, once the program before has put its saves away)
 	async start(args, stored) {
 		await this.list();
+		args = [...args];
+		let version;
+		try {
+			version = await this.take(args);
+		} catch (e) {
+			await stored;
+			return this.ended(e.message);
+		}
 		if (args.includes('--menu') && !this.modOf(args) && this.chosen())
 			args = [...args, '--mod', '/mods/' + this.chosen().name];
 		const mod = this.packs.mods.find(m => m.name === this.modOf(args));
@@ -80,10 +105,10 @@ const oc4Page = {
 		this.$('#said').textContent = '';
 		if (args.includes('--menu'))
 			this.look();
-		console.log(`OpenCiv4 ${this.version || 'without a version'}, rules ${this.versions.rules ?? 'not known'}, ${mod ? `${mod.label} ${mod.sum ?? ''}` : 'no mod'}`);
+		console.log(`OpenCiv4 ${this.version || 'without a version'}, rules ${(this.other ?? this.versions).rules ?? 'not known'}, ${mod ? `${mod.label} ${mod.sum ?? ''}` : 'no mod'}`);
 		const last = this.arguments; // (a list of this page's own: one of the frame's would keep all of that program in memory)
 		this.arguments = args;
-		sessionStorage.setItem('oc4-now', JSON.stringify(args)); // (this page loaded again: on with the same)
+		sessionStorage.setItem('oc4-now', JSON.stringify(version && args.includes('--relay') ? [...args, '--of-version', version] : args)); // (this page loaded again: on with the same)
 		oc4Notice.gone();
 		await Promise.all([this.tell(args, mod, last), stored]);
 		await this.clear();
@@ -106,8 +131,9 @@ const oc4Page = {
 		const other = this.modOf(args) !== this.modOf(last), kept = this.chosen(), withMod = m => m ? `with ${m.label}` : 'without a mod';
 		title.textContent = oc4Words.say(!menu ? what + (mod ? ' ' + withMod(mod) : '') : args.includes('art') ? 'Turning on Blue Marble' : !before ? 'Starting OpenCiv4' :
 			last.includes('--menu') && other ? mod ? `Loading ${mod.label}` : 'Going on without a mod' : 'Back to the main menu');
-		note.textContent = oc4Words.say(menu ? last.includes('--menu') && other && before ? `New games are played ${withMod(mod)} from now on. Load a Mod in the main menu changes it.` : '' :
-			mod !== kept ? `This game is played ${withMod(mod)}. Your main menu stays ${withMod(kept)}.` : '');
+		note.textContent = [menu ? last.includes('--menu') && other && before ? `New games are played ${withMod(mod)} from now on. Load a Mod in the main menu changes it.` : '' :
+			mod?.name !== kept?.name ? `This game is played ${withMod(mod)}. Your main menu stays ${withMod(kept)}.` : '', this.other && `This game needs OpenCiv4 ${this.other.version}. Your main menu stays with ${this.own}.`]
+			.filter(Boolean).map(text => oc4Words.say(text)).join(' ');
 		this.steps = [before && ['leave', menu ? last.includes('--menu') ? 'Closing the menu' : 'Leaving the game' : last.includes('--menu') ? 'Closing the menu' : 'Leaving the game before'],
 			mod && ['mod', `Loading ${mod.label}`], this.packs.art && localStorage.getItem('oc4Art') === '1' && ['art', 'Loading Blue Marble'], ['rules', 'Reading the game\'s rules'],
 			!menu && ['world', args.includes('--relay') ? 'Meeting the other players' : args.includes('--load') ? 'Opening the saved game' : 'Making the world']].filter(Boolean)
@@ -184,7 +210,9 @@ const oc4Page = {
 		oc4Notice.gone();
 		document.title = 'OpenCiv4';
 		this.$('#swap').className = '';
-		await this.greet(why, why && this.version && ['OpenCiv4 ' + this.version, this.packs.mods.find(m => m.name === this.modOf(this.arguments))?.label].filter(Boolean).join(', '));
+		const where = why && this.version && ['OpenCiv4 ' + this.version, this.packs.mods.find(m => m.name === this.modOf(this.arguments))?.label].filter(Boolean).join(', ');
+		this.other = null;
+		await this.greet(why, where);
 		if (!why)
 			this.look();
 	},

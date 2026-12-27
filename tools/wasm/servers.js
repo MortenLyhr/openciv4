@@ -95,9 +95,10 @@ const oc4Servers = {
 		return page.site?.programs ?? page.versions?.programs ?? [{ version: page.version, packs: oc4Mods.packs }];
 	},
 	// The one a game is played with: the newest with its rules and its mod's files. The marks decide, not the number, so a game goes on with 1.0.1 that was
-	// begun with 1.0.0 if both play alike. (A game made before games knew their rules: only its mod can tell, as it always was.)
+	// begun with 1.0.0 if both play alike. (A game made before games knew their rules: those of 0.9.0 and 0.9.1, which all of them were played with.)
 	fits({ settings: s }) {
-		return this.programs().find(p => (!s.Rules || !p.rules || p.rules === s.Rules) && (!s.Mod || p.packs?.mods.some(m => m.name === s.Mod && (m.sum ?? '') === s.ModSum)));
+		const mod = p => !s.Mod || p.packs?.mods.some(m => m.name === s.Mod && (m.sum ?? '') === s.ModSum), of = rules => this.programs().find(p => (!rules || !p.rules || p.rules === rules) && mod(p));
+		return s.Rules ? of(s.Rules) : of('203f74d93e9740b6') ?? of('');
 	},
 	loaded() {
 		const args = Module['arguments'], i = args.indexOf('--mod');
@@ -163,7 +164,7 @@ const oc4Servers = {
 		leaders({ id }) { return this.ask(`api/v1/games/${id}/leaders`); },
 		async make({ game }) {
 			const mod = this.mods().find(m => m.name === game.Mod);
-			const id = await this.ask('api/v1/games', { ...game, Mod: mod.name, ModSum: mod.sum ?? '', ModLabel: mod.label, ModCore: !!mod.page, Rules: parent.oc4Page.versions?.rules ?? '', Version: parent.oc4Page.version });
+			const id = await this.ask('api/v1/games', { ...game, Mod: mod.name, ModSum: mod.sum ?? '', ModLabel: mod.label, ModCore: !!mod.page, Rules: parent.oc4Page.owns?.rules ?? '', Version: parent.oc4Page.own });
 			await this.look();
 			return id;
 		},
@@ -179,7 +180,7 @@ const oc4Servers = {
 			await navigator.clipboard.writeText(`node referee.mjs '${link}' --civ4 '…'${mod ? ' --mods \'…\'' : ''}`);
 		},
 		async play({ id }) {
-			const game = this.games.find(g => g.id === id), fit = game && this.fits(game), mod = game?.settings.Mod, all = this.programs(), own = parent.oc4Page.version;
+			const game = this.games.find(g => g.id === id), fit = game && this.fits(game), mod = game?.settings.Mod, all = this.programs(), own = parent.oc4Page.own;
 			if (!fit)
 				throw new Error('This page does not have the version this game is played with.');
 			if (all.indexOf(fit) < all.findIndex(p => p.version === own)) // (this page is older than the program: they may not know each other)
@@ -240,7 +241,7 @@ const oc4Servers = {
 		return JSON.stringify({
 			servers: this.all().map(at => ({ at, host: this.host(at), added: !this.first?.includes(at), key: !!localStorage.getItem(this.keyAt(at)) })),
 			at: this.at, host: this.at && this.host(this.at), state: this.first ? this.state : 'asking', why: this.why,
-			version: parent.oc4Page.version, ready: this.about?.ready ?? false, discord: this.about?.discord ?? false, me: this.about?.me ?? null, games: this.games ?? [],
+			version: parent.oc4Page.own, ready: this.about?.ready ?? false, discord: this.about?.discord ?? false, me: this.about?.me ?? null, games: this.games ?? [],
 			invite: invite && { ...invite, host: this.host(invite.at), known: this.all().includes(invite.at) }, trouble, done: this.done, play: this.play,
 		});
 	},
