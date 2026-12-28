@@ -1,4 +1,6 @@
 #include "Interface.h"
+#include "Told.h"
+#include "OrderRules.h"
 
 #include "CvGameCoreDLL.h"
 #include "CvCity.h"
@@ -131,6 +133,16 @@ namespace oc4::host
 
 	void Interface::setDiploQueue(CvDiploParameters* pDiploParams, PlayerTypes ePlayer)
 	{
+		if (Told::looking())
+		{
+			delete pDiploParams;
+			return;
+		}
+		if (pDiploParams && Told::referee() && (ePlayer == NO_PLAYER || Told::talk(ePlayer, *pDiploParams)))
+		{
+			delete pDiploParams;
+			return;
+		}
 		// (the active player's own contact: at once; another's waits in the player's queue)
 		if (pDiploParams && ePlayer != NO_PLAYER && diplomacyAsked && ePlayer == GC.getGame().getActivePlayer())
 			diplomacyAsked(pDiploParams, ePlayer);
@@ -215,6 +227,8 @@ namespace oc4::host
 
 	void Interface::playGeneralSound(LPCTSTR pszSound, NiPoint3 vPos)
 	{
+		if (Told::referee())
+			return Told::sound(pszSound, -1, 0, vPos.x, vPos.y, vPos.z);
 		std::optional<Sounds::Place> place;
 		if (sounds && pszSound && *pszSound && soundPlace(vPos, place))
 			sounds->play(pszSound, place);
@@ -222,6 +236,8 @@ namespace oc4::host
 
 	void Interface::playGeneralSound(int iSoundId, int iSoundType, NiPoint3 vPos)
 	{
+		if (Told::referee())
+			return Told::sound(nullptr, iSoundId, iSoundType, vPos.x, vPos.y, vPos.z);
 		std::optional<Sounds::Place> place;
 		if (sounds && soundPlace(vPos, place))
 			sounds->play(iSoundType == AUDIOTAG_3DSCRIPT ? AudioScripts::Script3D : AudioScripts::Script2D, iSoundId, place);
@@ -237,13 +253,15 @@ namespace oc4::host
 	{
 		if (ePlayer < 0 || ePlayer >= GC.getMAX_PLAYERS())
 			return;
-		if (eType != MESSAGE_TYPE_DISPLAY_ONLY)
+		if (eType != MESSAGE_TYPE_DISPLAY_ONLY && !Told::looking()) // (what a referee's own screen says is not the player's)
 		{
 			CvPlayerAI::getPlayerNonInl(ePlayer).addMessage(CvTalkingHeadMessage(GC.getGame().getGameTurn(), iLength, szString.c_str(), pszSound, eType,
 				pszIcon, eFlashColor, iFlashX, iFlashY, bShowOffScreenArrows, bShowOnScreenArrows));
 			dirtyTurnLog(ePlayer);
 		}
-		if (ePlayer != GC.getGame().getActivePlayer())
+		if (Told::referee())
+			Told::message(ePlayer, CvTalkingHeadMessage(GC.getGame().getGameTurn(), iLength, szString.c_str(), pszSound, eType, pszIcon, eFlashColor, iFlashX, iFlashY, bShowOffScreenArrows, bShowOnScreenArrows), bForce);
+		if (ePlayer != (watched != NO_PLAYER ? watched : Told::referee() ? NO_PLAYER : GC.getGame().getActivePlayer()))
 			return;
 		// (a length under 0, the game core's for a message the player sees elsewhere: in the log
 		// only, never on the screen. CvTeam::announceTechToPlayers gives "You have discovered X!"
@@ -258,20 +276,60 @@ namespace oc4::host
 
 	void Interface::addCombatMessage(PlayerTypes ePlayer, CvWString szString)
 	{
+		if (Told::looking())
+			return;
+		if (Told::referee())
+			Told::message(ePlayer, CvTalkingHeadMessage(GC.getGame().getGameTurn(), GC.getEVENT_MESSAGE_TIME(), szString.c_str(), nullptr, MESSAGE_TYPE_COMBAT_MESSAGE), false);
 		if (ePlayer >= 0 && ePlayer < GC.getMAX_PLAYERS())
 			CvPlayerAI::getPlayerNonInl(ePlayer).addMessage(CvTalkingHeadMessage(GC.getGame().getGameTurn(), GC.getEVENT_MESSAGE_TIME(), szString.c_str(),
 				nullptr, MESSAGE_TYPE_COMBAT_MESSAGE));
 		dirtyTurnLog(ePlayer);
 	}
 
-	void Interface::chat(PlayerTypes from, ChatTargetTypes target, const CvWString& text)
+	namespace
 	{
+		// What a player says is words: no colours or links, with which it could look like the game's own.
+		CvWString plain(const CvWString& said)
+		{
+			std::wstring out;
+			const std::wstring all = said.GetCString();
+			for (size_t i = 0; i < all.size(); ++i)
+			{
+				if (all[i] < 32)
+					continue;
+				if (all[i] == L'<')
+				{
+					const size_t name = i + 1 + (i + 1 < all.size() && all[i + 1] == L'/');
+					size_t end = name;
+					while (end < all.size() && ((all[end] | 32) >= L'a' && (all[end] | 32) <= L'z'))
+						++end;
+					std::wstring tag = all.substr(name, end - name);
+					for (wchar_t& c : tag)
+						c |= 32;
+					if (tag == L"color" || tag == L"font" || tag == L"link" || tag == L"img")
+					{
+						const size_t close = all.find(L'>', end);
+						if (close == std::wstring::npos)
+							break;
+						i = close;
+						continue;
+					}
+				}
+				out += all[i];
+			}
+			return CvWString(out.c_str());
+		}
+	}
+
+	void Interface::chat(PlayerTypes from, ChatTargetTypes target, const CvWString& said)
+	{
+		const CvWString text = plain(said);
 		// (seen in Wine, testgames/shots/chatsend: "hi" said to all in a game of one human is in that
 		// player's Chat Log as "Julius Caesar> hi" and on the screen as "[Julius Caesar to all]:  hi",
 		// both in the sender's colour; the recipients by the target: all humans, the sender's team's,
 		// or that player, the sender too, as ChatTargetTypes has them)
-		if (from < 0 || from >= GC.getMAX_PLAYERS() || text.empty())
-			return;
+		if (from < 0 || from >= GC.getMAX_PLAYERS() || text.empty() || target >= GC.getMAX_PLAYERS() || target < CHATTARGET_TEAM)
+			return; // (the target is another game's word: a player, all or the team)
 		const CvPlayerAI& sender = CvPlayerAI::getPlayerNonInl(from);
 		for (int p = 0; p < GC.getMAX_PLAYERS(); ++p)
 		{
@@ -302,6 +360,10 @@ namespace oc4::host
 
 	void Interface::addQuestMessage(PlayerTypes ePlayer, CvWString szString, int /*iQuestId*/)
 	{
+		if (Told::looking())
+			return;
+		if (Told::referee())
+			Told::message(ePlayer, CvTalkingHeadMessage(GC.getGame().getGameTurn(), GC.getEVENT_MESSAGE_TIME(), szString.c_str(), nullptr, MESSAGE_TYPE_QUEST), false);
 		if (ePlayer >= 0 && ePlayer < GC.getMAX_PLAYERS())
 			CvPlayerAI::getPlayerNonInl(ePlayer).addMessage(CvTalkingHeadMessage(GC.getGame().getGameTurn(), GC.getEVENT_MESSAGE_TIME(), szString.c_str(),
 				nullptr, MESSAGE_TYPE_QUEST));
@@ -669,6 +731,9 @@ namespace oc4::host
 	{
 		std::mutex g_movementMutex;
 		std::unordered_map<uint64_t, Entities::Movement> g_movements;
+		std::unordered_map<uint64_t, Entities::Movement> g_movementsShown; // (Entities::setApart)
+		std::atomic<bool> g_apart{ false };
+		std::set<uint64_t> g_walked; // (on a referee: whose have changed since Entities::takeSeen)
 
 		uint64_t movementKey(const IDInfo& unit)
 		{
@@ -687,7 +752,10 @@ namespace oc4::host
 		{
 			std::lock_guard lock(g_movementMutex);
 			if (const auto* unit = reinterpret_cast<const CvUnit*>(pEntity))
+			{
 				g_movements.erase(movementKey(unit->getIDInfo()));
+				g_movementsShown.erase(movementKey(unit->getIDInfo()));
+			}
 		}
 		pEntity = nullptr;
 	}
@@ -705,7 +773,11 @@ namespace oc4::host
 		if (m.unit.eOwner < 0)
 			m.unit = unit->getIDInfo();
 		if (m.plots.empty() || m.plots.back() != at)
+		{
 			m.plots.push_back(at);
+			if (Told::referee())
+				g_walked.insert(movementKey(unit->getIDInfo()));
+		}
 		// (only the last few: a unit no snapshot shows, in a stack or out of sight, keeps no more)
 		if (m.plots.size() > 32)
 			m.plots.erase(m.plots.begin(), m.plots.end() - 32);
@@ -741,8 +813,9 @@ namespace oc4::host
 	std::optional<Entities::Movement> Entities::movement(const IDInfo& unit, int x, int y)
 	{
 		std::lock_guard lock(g_movementMutex);
-		const auto it = g_movements.find(movementKey(unit));
-		if (it == g_movements.end())
+		auto& movements = g_apart ? g_movementsShown : g_movements;
+		const auto it = movements.find(movementKey(unit));
+		if (it == movements.end())
 			return std::nullopt;
 		// The walk up to the plot it is shown on (all of it, but for a plot it came back to).
 		const auto reached = std::ranges::find(it->second.plots.rbegin(), it->second.plots.rend(), std::pair{ x, y });
@@ -762,12 +835,12 @@ namespace oc4::host
 	namespace
 	{
 		std::mutex g_foundingMutex;
-		std::vector<Entities::Founding> g_foundings;
+		std::vector<Entities::Founding> g_foundings, g_foundingsShown;
 	}
 
 	void Interface::setWorldBuilder(bool bTurnOn)
 	{
-		if (bTurnOn == m_worldBuilder)
+		if (bTurnOn == m_worldBuilder || Told::looking())
 			return;
 		// Advanced Start's Begin! button, which the script answers with setWorldBuilder(false): the player is
 		// done, told to the game core as every other purchase is (ADVANCEDSTARTACTION_EXIT, which nothing in
@@ -917,14 +990,15 @@ namespace oc4::host
 	{
 		const auto now = std::chrono::steady_clock::now();
 		std::lock_guard lock(g_foundingMutex);
-		std::erase_if(g_foundings, [&](const Founding& f) { return now - f.at > std::chrono::seconds(6); });
-		return g_foundings;
+		auto& foundings = g_apart ? g_foundingsShown : g_foundings;
+		std::erase_if(foundings, [&](const Founding& f) { return now - f.at > std::chrono::seconds(6); });
+		return foundings;
 	}
 
 	namespace
 	{
 		std::mutex g_battleMutex;
-		std::vector<Entities::Battle> g_battles;
+		std::vector<Entities::Battle> g_battles, g_battlesShown;
 		uint64_t g_battleSerial = 0;
 		std::chrono::steady_clock::time_point g_lastSlice{};
 
@@ -937,19 +1011,95 @@ namespace oc4::host
 	namespace
 	{
 		std::mutex g_actionMutex;
-		std::vector<Entities::Action> g_actions;
+		std::vector<Entities::Action> g_actions, g_actionsShown;
 	}
 
 	std::vector<Entities::Action> Entities::actions()
 	{
 		const auto now = std::chrono::steady_clock::now();
 		std::lock_guard lock(g_actionMutex);
-		std::erase_if(g_actions, [&](const Action& a) { return std::chrono::duration<float>(now - a.start).count() > a.seconds + 1; });
-		return g_actions;
+		auto& actions = g_apart ? g_actionsShown : g_actions;
+		std::erase_if(actions, [&](const Action& a) { return std::chrono::duration<float>(now - a.start).count() > a.seconds + 1; });
+		return actions;
+	}
+
+	void Entities::setApart(bool on) { g_apart = on; }
+	bool Entities::apart() { return g_apart; }
+
+	Entities::Seen Entities::takeSeen()
+	{
+		Seen seen;
+		{
+			std::lock_guard lock(g_movementMutex);
+			for (const uint64_t key : std::exchange(g_walked, {}))
+				if (const auto it = g_movements.find(key); it != g_movements.end())
+				{
+					seen.walks.push_back(it->second);
+					it->second.plots.erase(it->second.plots.begin(), it->second.plots.end() - 1); // (where the next walk starts)
+					it->second.seconds = 0;
+				}
+		}
+		{
+			std::lock_guard lock(g_battleMutex);
+			seen.battles = std::exchange(g_battles, {});
+		}
+		{
+			std::lock_guard lock(g_actionMutex);
+			seen.actions = std::exchange(g_actions, {});
+		}
+		std::lock_guard lock(g_foundingMutex);
+		seen.foundings = std::exchange(g_foundings, {});
+		return seen;
+	}
+
+	void Entities::show(Seen seen)
+	{
+		const auto now = std::chrono::steady_clock::now();
+		{
+			std::lock_guard lock(g_movementMutex);
+			for (Movement& w : seen.walks)
+			{
+				Movement& m = (g_apart ? g_movementsShown : g_movements)[movementKey(w.unit)];
+				m.unit = w.unit;
+				m.seconds = w.seconds;
+				for (const auto& plot : w.plots)
+					if (m.plots.empty() || m.plots.back() != plot)
+						m.plots.push_back(plot);
+				if (m.plots.size() > 32) // (as updateEnemyGlow's)
+					m.plots.erase(m.plots.begin(), m.plots.end() - 32);
+			}
+		}
+		{
+			std::lock_guard lock(g_battleMutex);
+			for (Battle& b : seen.battles)
+			{
+				b.start = g_lastSlice = now;
+				b.serial = ++g_battleSerial;
+				(g_apart ? g_battlesShown : g_battles).push_back(std::move(b));
+			}
+		}
+		{
+			std::lock_guard lock(g_actionMutex);
+			for (Action& a : seen.actions)
+			{
+				a.start = now;
+				(g_apart ? g_actionsShown : g_actions).push_back(std::move(a));
+			}
+		}
+		std::lock_guard lock(g_foundingMutex);
+		for (Founding& f : seen.foundings)
+		{
+			f.at = now;
+			(g_apart ? g_foundingsShown : g_foundings).push_back(std::move(f));
+		}
 	}
 
 	void Entities::AddMission(const CvMissionDefinition* pDefinition)
 	{
+		struct Over
+		{
+			~Over() { Told::over(); }
+		} over;
 		if (!pDefinition)
 			return;
 		if (pDefinition->getMissionType() == MISSION_SURRENDER)
@@ -962,6 +1112,7 @@ namespace oc4::host
 				return;
 			Battle b;
 			b.attacker = attacker->getIDInfo(), b.defender = defender->getIDInfo();
+			b.hides[0] = attacker->getUnitInfo().isHiddenNationality(), b.hides[1] = defender->getUnitInfo().isHiddenNationality();
 			b.attackerX = attacker->getX(), b.attackerY = attacker->getY(), b.defenderX = defender->getX(), b.defenderY = defender->getY();
 			b.surrender = true;
 			b.slices = std::max(1, GC.getMissionInfo(MISSION_SURRENDER).getTime());
@@ -1022,6 +1173,7 @@ namespace oc4::host
 			return;
 		Battle b;
 		b.attacker = attacker->getIDInfo(), b.defender = defender->getIDInfo();
+		b.hides[0] = attacker->getUnitInfo().isHiddenNationality(), b.hides[1] = defender->getUnitInfo().isHiddenNationality();
 		b.attackerX = attacker->getX(), b.attackerY = attacker->getY(), b.defenderX = defender->getX(), b.defenderY = defender->getY();
 		// (CvUnit::collateralCombat damaged others there just now: each told its entity so)
 		if (const CvPlot* at = defender->plot())
@@ -1077,19 +1229,20 @@ namespace oc4::host
 	{
 		const auto now = std::chrono::steady_clock::now();
 		std::lock_guard lock(g_battleMutex);
-		std::erase_if(g_battles, [&](const Battle& b) { return now > battleEnd(b); });
+		auto& battles = g_apart ? g_battlesShown : g_battles;
+		std::erase_if(battles, [&](const Battle& b) { return now > battleEnd(b); });
 		// (a new battle's clock starts when it is first taken for drawing, not where the game core
 		// planned it: the rest of that game update, 0.04 to 0.1 s, would otherwise be gone from
 		// the run-up before its first frame. Seen in Wine, fm-cb02-axe-spear-hold30: the picture
 		// stands still about 0.2 s as the battle begins (4.93 to 5.13 s), then the attackers run
 		// up from where they stood; ours showed them 40% of the way in on the first frame)
-		for (Battle& b : g_battles)
+		for (Battle& b : battles)
 			if (!b.shown)
 			{
 				b.shown = true;
 				b.start = g_lastSlice = now;
 			}
-		return g_battles;
+		return battles;
 	}
 
 	bool Entities::battleWait()
@@ -1336,8 +1489,12 @@ namespace oc4::host
 	{
 		if (!pInfo)
 			return;
+		notePopup(pInfo, int(ePlayer));
 		// (the game goes on by itself, the AI in the player's place: a wonder's movie, a tech's splash would hold it up)
-		if (gDLL->GetAutorun())
+		// (who referees and watches has one window of their own, which the game's menu makes way for)
+		if (Told::looking() && pInfo->getButtonPopupType() == BUTTONPOPUP_MAIN_MENU)
+			refereeMenu = true;
+		if (gDLL->GetAutorun() || Told::looking())
 		{
 			delete pInfo;
 			return;
@@ -1345,8 +1502,13 @@ namespace oc4::host
 		const PlayerTypes player = ePlayer == NO_PLAYER ? GC.getGame().getActivePlayer() : ePlayer;
 		if (std::getenv("OC4_PLAY_LOG"))
 			std::printf("  popup %d queued for player %d\n", int(pInfo->getButtonPopupType()), int(player));
+		if (Told::referee() && (player == NO_PLAYER || Told::popup(player, *pInfo, bFront)))
+		{
+			delete pInfo;
+			return;
+		}
 		// The player's list is what a save keeps of the popups not yet shown.
-		if (!bImmediate)
+		if (!bImmediate || Told::referee())
 		{
 			CvPlayerAI::getPlayerNonInl(player).addPopup(pInfo, bFront);
 			return;
@@ -1369,12 +1531,14 @@ namespace oc4::host
 	bool Interface::isPopupQueued()
 	{
 		const PlayerTypes active = GC.getGame().getActivePlayer();
+		if (Told::looking()) // (they are the players')
+			return false;
 		return !m_queued.empty() || (active != NO_PLAYER && !CvPlayerAI::getPlayerNonInl(active).getPopups().empty());
 	}
 
 	void Interface::queuePopup(Popup popup, bool front)
 	{
-		if (gDLL->GetAutorun()) // (as addPopup's)
+		if (gDLL->GetAutorun() || Told::looking()) // (as addPopup's)
 			return;
 		Queued q{ nullptr, popup.player == NO_PLAYER ? GC.getGame().getActivePlayer() : popup.player, std::make_unique<Popup>(std::move(popup)) };
 		q.ready->player = q.player;
@@ -1400,6 +1564,37 @@ namespace oc4::host
 		m_lastSelectedId = m_lastSelected ? std::optional(m_lastSelected->getIDInfo()) : std::nullopt;
 		m_lastSelected = nullptr;
 		m_gotoPlot = nullptr; // (asked for again as the mouse moves)
+	}
+
+	Interface::Aside Interface::aside()
+	{
+		Aside a{ lookAtX, lookAtY, m_endTurnCounter, m_cycleSelectionCounter, lookAtPointX, lookAtPointY, lookAtJumpDistance, lookAtBattleZoom, releaseCamera, m_endTurnMessage, m_forcePopup,
+			m_hasMovedUnit, m_combatFocus, m_cityScreen, m_interfaceMode, m_show, {} };
+		for (CLLNode<IDInfo>* n = m_cities.head(); n; n = m_cities.next(n))
+			a.cities.push_back(n->m_data);
+		return a;
+	}
+
+	void Interface::takeBack(const Aside& before)
+	{
+		lookAtX = before.lookAtX, lookAtY = before.lookAtY, lookAtPointX = before.lookAtPointX, lookAtPointY = before.lookAtPointY;
+		lookAtJumpDistance = before.lookAtJumpDistance, lookAtBattleZoom = before.lookAtBattleZoom, releaseCamera = before.releaseCamera;
+		m_endTurnCounter = before.endTurnCounter, m_cycleSelectionCounter = before.cycleSelectionCounter, m_endTurnMessage = before.endTurnMessage, m_forcePopup = before.forcePopup;
+		m_hasMovedUnit = before.hasMovedUnit, m_combatFocus = before.combatFocus, m_interfaceMode = before.mode, m_show = before.show;
+		m_focusAttacker.reset();
+		if (m_selection.getLength() > 0) // (who watches selects no units)
+			clearSelectionList();
+		m_citiesShown.clear();
+		m_cities.clear();
+		for (const IDInfo& id : before.cities) // (one taken or razed meanwhile is not looked at any more)
+			if (const CvCity* c = cityOf(id); c && c->getOwner() == id.eOwner)
+				m_cities.insertAtEnd(id);
+		m_cityScreen = before.cityScreen && m_cities.getLength() > 0;
+		if (before.cityScreen && !m_cityScreen)
+		{
+			selectionChanged();
+			m_dirty.set();
+		}
 	}
 
 	void Interface::afterReplaced()
@@ -1613,7 +1808,7 @@ namespace oc4::host
 
 	void Interface::updatePopups(PlayerTypes active)
 	{
-		if (active == NO_PLAYER)
+		if (active == NO_PLAYER || Told::looking())
 			return;
 		CvDLLButtonPopup& popups = CvDLLButtonPopup::getInstance();
 		if (m_popup && !m_popup->info)
@@ -1842,10 +2037,12 @@ namespace oc4::host
 		{
 			std::lock_guard lock(g_movementMutex);
 			g_movements.clear();
+			g_movementsShown.clear();
 		}
 		{
 			std::lock_guard lock(g_foundingMutex);
 			g_foundings.clear();
+			g_foundingsShown.clear();
 		}
 		{
 			std::lock_guard lock(g_damageMutex);
@@ -1858,11 +2055,13 @@ namespace oc4::host
 		{
 			std::lock_guard lock(g_battleMutex);
 			g_battles.clear();
+			g_battlesShown.clear();
 			g_lastSlice = {};
 		}
 		{
 			std::lock_guard lock(g_actionMutex);
 			g_actions.clear();
+			g_actionsShown.clear();
 		}
 	}
 }

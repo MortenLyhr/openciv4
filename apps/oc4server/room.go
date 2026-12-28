@@ -10,6 +10,7 @@ import (
 	"io"
 	"log"
 	"maps"
+	mrand "math/rand/v2"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -33,7 +34,8 @@ type room struct {
 	keep func(turn int, save []byte) error
 	drop func(turn int) // (that turn's save is not to be gone on from)
 
-	people atomic.Int32 // the players here (read without r.mu, which is the first of the three to be taken: then games.mu, then game.mu)
+	referee atomic.Bool  // (is there one)
+	people  atomic.Int32 // the players here (read without r.mu, which is the first of the three to be taken: then games.mu, then game.mu)
 
 	mu      sync.Mutex
 	here    map[int]*guest // by their seat
@@ -41,16 +43,19 @@ type room struct {
 	hosting uint32         // counts the hosts
 	up      bool           // (the host's game is there: the others can be let to it)
 	since   time.Time      // the host chosen, or their link broken
+	lost    time.Time      // when a player's link last broke, without their leaving
 	ended   bool
 	votes   map[int]int               // who should host, by who says so (nil: no vote)
 	until   time.Time                 // the vote's end
 	tried   map[int]bool              // (who was to host and did not get the game up)
 	checks  map[string]map[int]string // what each player's game came to, by "turn frame": all the same, or one has become another
+	resumed bool                      // (this server was started in the middle of the game, and nobody hosts it yet: handover.go)
 }
 
 const (
-	hostAway = 5 * time.Second // a host's link that is made again within so long: nothing has happened
-	hostLoad = 3 * time.Minute // a host has the game up by then
+	hostAway = 5 * time.Second  // a host's link that is made again within so long: nothing has happened
+	hostBack = 20 * time.Second // the same after the server itself was started again: every page has to find it first
+	hostLoad = 3 * time.Minute  // a host has the game up by then
 	voteTime = 60 * time.Second
 	silent   = 25 * time.Second // (a page that does not answer the beat, though its link is there, is not there itself)
 )
@@ -76,6 +81,7 @@ type guest struct {
 	got      int
 	turn     int
 	keeps    bool
+	refused  bool
 
 	reaches, often *limiter
 	queued         atomic.Int64 // what of theirs waits for others
@@ -114,8 +120,12 @@ func (r *room) join(g *guest) bool {
 		return false
 	}
 	if before := r.here[g.seat]; before != nil { // (the page opened once more takes over from the one before)
-		r.gone(before)
-		before.end()
+		if g.seat == refereeSeat { // (two of those would take it from each other for ever: each links again by itself)
+			r.refuse(before, "Another page or program has gone on as this game's referee.")
+		} else {
+			r.gone(before)
+			before.end()
+		}
 	}
 	g.channels, g.heard = map[uint32]*pair{}, time.Now()
 	g.reaches, g.often = newLimiter(5, time.Second), newLimiter(2000, 10*time.Millisecond)
@@ -124,9 +134,20 @@ func (r *room) join(g *guest) bool {
 	return true
 }
 
+// They are told why, and do not come again by themselves.
+func (r *room) refuse(g *guest, why string) { // (r.mu held)
+	r.gone(g)
+	g.refused = true
+	g.order("refused " + why)
+	g.out.last()
+}
+
 func (r *room) leave(g *guest) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.here[g.seat] == g && g.seat != refereeSeat {
+		r.lost = time.Now()
+	}
 	r.gone(g)
 	r.look(time.Now())
 }
@@ -172,9 +193,10 @@ func (r *room) look(now time.Time) {
 		}
 		r.tried[r.host] = true // (it does not get the game up)
 		r.host = -1
-	} else if (r.host >= 0 || r.hosting == 0 && r.goesOn()) && now.Sub(r.since) < hostAway {
+	} else if wait := r.awaits(); (r.host >= 0 || r.hosting == 0 && r.goesOn()) && now.Sub(r.since) < wait {
 		return
 	}
+	r.resumed = false
 	// The host is gone. Who plays on has the game as it is: one of them. Who has only opened the page begins from the save.
 	may := func(stands string, again bool) []*guest {
 		out := []*guest{}
@@ -219,6 +241,14 @@ func (r *room) look(now time.Time) {
 			r.choose(waiting[0], now)
 		}
 	}
+}
+
+// For how long a host that is not here is waited for before another one is looked for.
+func (r *room) awaits() time.Duration {
+	if r.resumed || r.hosting == 0 {
+		return hostBack
+	}
+	return hostAway
 }
 
 func (r *room) may(seat int) bool { return !r.game.Settings.Referee || seat == refereeSeat } // (host this game)
@@ -272,7 +302,7 @@ func (r *room) choose(g *guest, now time.Time) {
 		r.part(p)
 	}
 	r.votes = nil
-	r.host, r.up, r.since = g.seat, false, now
+	r.host, r.up, r.since, r.resumed = g.seat, false, now, false
 	r.hosting++
 	log.Printf("game %s: seat %d hosts (%s)", r.game.ID, g.seat, g.stands)
 	if g.stands == "none" {
@@ -299,6 +329,18 @@ func (r *room) pairs() []*pair {
 	return all
 }
 
+// The number of a link's next channel. They begin at a number of the link's own: a page that links again, also to a server that has
+// been started anew meanwhile, is never given a number that it still knows an earlier channel by (it would end the new one for the old).
+var firstChannel = func() uint32 { return 1<<16 + mrand.Uint32N(1<<29) }
+
+func (g *guest) number() uint32 {
+	if g.next == 0 {
+		g.next = firstChannel()
+	}
+	g.next++
+	return g.next
+}
+
 // The host's game is up: who waits for it is let to it.
 func (r *room) open(now time.Time) {
 	host := r.here[r.host]
@@ -311,9 +353,7 @@ func (r *room) open(now time.Time) {
 			for _, p := range g.channels {
 				r.part(p)
 			}
-			host.next++
-			g.next++
-			p := &pair{host: host, player: g, atHost: host.next, atPlayer: g.next}
+			p := &pair{host: host, player: g, atHost: host.number(), atPlayer: g.number()}
 			host.channels[p.atHost], g.channels[p.atPlayer] = p, p
 			host.out.put(kindOpened, p.atHost, []byte(fmt.Sprintf("%d %s", g.seat, g.name)))
 			g.out.put(kindOpened, p.atPlayer, nil)
@@ -330,7 +370,7 @@ func (r *room) hear(g *guest, kind byte, channel uint32, data []byte) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.here[g.seat] != g {
-		return false
+		return g.refused // (what they still say is not listened to, until they have heard why)
 	}
 	g.heard = time.Now()
 	hosts := g.seat == r.host && r.up
@@ -398,7 +438,7 @@ func (r *room) told(g *guest, line string, hosts bool) bool {
 				}
 			}
 			if g.seat == r.host && uint32(n) == r.hosting {
-				r.up = true
+				r.up, r.resumed = true, false
 				clear(r.tried)
 				r.open(now)
 			} else {
@@ -568,12 +608,15 @@ func (r *room) close(forGood bool) {
 
 func (r *room) count() int { return int(r.people.Load()) }
 
+func (r *room) refereed() bool { return r.referee.Load() }
+
 func (r *room) counted() { // (r.mu held)
 	n := len(r.here)
 	if r.here[refereeSeat] != nil { // (alone it only waits)
 		n--
 	}
 	r.people.Store(int32(n))
+	r.referee.Store(r.here[refereeSeat] != nil)
 }
 
 // What waits to be sent to a player: nobody waits for a slow one, and one who is too slow is let go.
@@ -763,6 +806,10 @@ func (s *server) play(w http.ResponseWriter, r *http.Request, u *account) {
 		fail(w, http.StatusTooManyRequests, "Too many links. Wait a minute.")
 		return
 	}
+	if judge := s.games.judge(g); judge != "" && same(judge, u.ID) {
+		s.playReferee(w, r, u, g)
+		return
+	}
 	number, who := s.games.place(g, u.ID)
 	if number < 0 || s.games.begin(g, false) != nil {
 		fail(w, http.StatusForbidden, "Take a seat in the lobby first.")
@@ -775,7 +822,22 @@ func (s *server) play(w http.ResponseWriter, r *http.Request, u *account) {
 }
 
 func (s *server) sit(w http.ResponseWriter, r *http.Request, g *game, who *guest, still func() bool) {
-	room, err := s.games.open(g)
+	if s.games.leaving.Load() {
+		w.Header().Set("Retry-After", "2")
+		fail(w, http.StatusServiceUnavailable, "The server is being updated. Try again in a moment.")
+		return
+	}
+	edition, _ := strconv.Atoi(r.URL.Query().Get("edition")) // (pages before 0.10.0 do not say it: they know a game as it was made)
+	room, err := s.games.open(g, edition)
+	if err == errUpdated { // (said on the link: a page is not told why there is none, and would try for ever)
+		if socket, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{keyWord}, OriginPatterns: s.pages}); err == nil {
+			late, done := context.WithTimeout(context.Background(), 10*time.Second)
+			defer done()
+			socket.Write(late, websocket.MessageBinary, updated.pieces())
+			socket.Close(websocket.StatusNormalClosure, "")
+		}
+		return
+	}
 	if err != nil {
 		fail(w, http.StatusServiceUnavailable, err.Error())
 		return
@@ -814,13 +876,7 @@ func (a *games) newReferee(g *game) string {
 	g.Referee = hashOf(key)
 	a.keep(g)
 	a.mu.Unlock()
-	if r := g.playing(); r != nil {
-		r.mu.Lock()
-		if o := r.here[refereeSeat]; o != nil {
-			o.end()
-		}
-		r.mu.Unlock()
-	}
+	g.dismiss()
 	return key
 }
 
@@ -830,6 +886,9 @@ func (a *games) beginning(g *game) (string, []byte) {
 	defer a.mu.Unlock()
 	of := g.Settings
 	lines := []string{"--humans", strconv.Itoa(len(g.Seats)), "--away", strconv.Itoa(of.Wait), "50", "--turn-timer", strconv.Itoa(of.Timer)}
+	if of.Secret { // (a referee older than hidden games does not know the word and ends, and so does a page that would host)
+		lines = append(lines, "--secret")
+	}
 	vacant := []string{}
 	for i, s := range g.Seats {
 		if s.Owner == "" {
@@ -846,7 +905,7 @@ func (a *games) beginning(g *game) (string, []byte) {
 			if len(vacant) > 0 {
 				lines = append(lines, "--vacant", strings.Join(vacant, ","))
 			}
-			return strings.Join(lines, "\n"), save
+			return strings.Join(lines, "\n"), a.unlocked(g, save)
 		}
 	}
 	if len(vacant) > 0 {
@@ -907,6 +966,10 @@ func (a *games) turnSave(g *game, turn int) string {
 func (a *games) keepSave(g *game, turn int, save []byte) error {
 	if a.disk.Load() > a.diskMost {
 		return errors.New("the server's games take all the disk they may")
+	}
+	save, err := g.locked(save)
+	if err != nil {
+		return err
 	}
 	if err := os.MkdirAll(a.turns(g), 0o700); err != nil {
 		return err

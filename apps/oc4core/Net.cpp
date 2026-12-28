@@ -1,4 +1,6 @@
 #include "Net.h"
+#include "Times.h"
+#include "SafeWords.h"
 #include "WebLink.h"
 
 #include <winsock2.h>
@@ -55,6 +57,8 @@ namespace oc4::host
 			kMove = 18,   // either way: another player is to host (MoveWord)
 			kPause = 19,  // a player to the host: the game paused (1), or going on (0)
 			kSeat = 21,   // a server's lobby, before the player's own hello: which seat this player has, and their name
+			kQuestion = 22,   // a player of a hidden game to the referee: a question (its number, the words)
+			kTruth = 23, // ... and the answer (the same)
 			kPings = 20,  // the host to everyone: how long a message takes to each, and who is waited for (Net::Ping)
 		};
 
@@ -106,6 +110,9 @@ namespace oc4::host
 
 		// (how many frames the host may run ahead of the slowest player)
 		constexpr uint32_t kMaxLead = 8;
+		// (a hidden game's players have no frames to run, only views to take: nobody's slow line or computer holds the others up so soon)
+		constexpr uint32_t kMaxLeadHidden = 60;
+		constexpr auto kOrderGap = std::chrono::milliseconds(5); // (a hidden game's order gets a frame of its own, this long after the last one)
 		// (the longest message: the host's, with the game; a player's, an order)
 		constexpr uint32_t kGameMax = 256u << 20, kOrderMax = 64u << 10;
 		constexpr auto kFrameTime = std::chrono::milliseconds(33);
@@ -117,6 +124,7 @@ namespace oc4::host
 		constexpr auto kMoveTime = std::chrono::seconds(60);
 		enum : uint32_t { kThere = 0, kGone = 1, kTheAIs = 2 }; // (a seat of the roster)
 		// (a player's last orders, kept in case the link breaks before the host has them)
+		constexpr int kToAll = -2, kToTeam = -3; // (ChatTargetTypes, the SDK's CvEnums.h)
 		constexpr size_t kSentKept = 500, kChatMax = 1000;
 
 		// For how long the host is gone before the next player opens the game; the one after waits as long again.
@@ -457,6 +465,7 @@ namespace oc4::host
 	namespace
 	{
 		// (what a hello of this protocol has after the seat; changed when the messages change)
+		std::atomic<bool> g_hides = false; // (Net::hides)
 		constexpr uint32_t kProtocol = 0x4F433409;
 		constexpr auto kHelloTime = std::chrono::seconds(5);
 		constexpr uint32_t kHelloMax = 2048;
@@ -772,6 +781,7 @@ namespace oc4::host
 			put32(b, uint32_t(patience.timer));
 			put32(b, serial);
 			put32(b, epoch);
+			put32(b, Net::hides());
 			return b;
 		}
 	}
@@ -1493,6 +1503,9 @@ namespace oc4::host
 		const std::string address = word == kTry || word == kGo ? text(c) : std::string();
 		if (!c.ok)
 			return;
+		// (it becomes an argument of the game that starts again: an address and no more)
+		if (!address.empty() && !plainAddress(address))
+			return;
 		if (word == kGo)
 		{
 			const int before = m_hostSeat;
@@ -2052,6 +2065,8 @@ namespace oc4::host
 				w.epoch = c.u32();
 				if (!c.ok)
 					break;
+				if (!m_active)
+					setHides(c.at < payload.size() && c.u32() != 0);
 				std::lock_guard lock(m_mutex);
 				// (the link made again, but the host is in another game by now, started again from a
 				// save, say: this one is over, that one is joined anew)
@@ -2123,6 +2138,7 @@ namespace oc4::host
 				{
 					seat.serial = serial;
 					m_pending.push_back({ std::move(payload), link.seat, serial });
+					m_orderCame.notify_all();
 				}
 			}
 			else if (type == kReady && m_host)
@@ -2213,7 +2229,7 @@ namespace oc4::host
 				const uint64_t low = c.u32(), high = c.u32();
 				if (what == 0)
 					link.acked = frame + 1;
-				else
+				else if (!hides()) // (a player of a hidden game has no checksum to send: one that comes is answered with nothing)
 				{
 					{
 						std::lock_guard lock(m_mutex);
@@ -2231,8 +2247,28 @@ namespace oc4::host
 				const uint32_t frame = c.u32();
 				if (!c.ok)
 					break;
+				if (hides())
+					stamp("came %zu", payload.size());
 				std::lock_guard lock(m_mutex);
 				m_states[frame] = Bytes(payload.begin() + 4, payload.end());
+			}
+			else if (type == kQuestion && m_host)
+			{
+				const uint32_t number = c.u32();
+				std::lock_guard lock(m_mutex);
+				// (a leader's table for each leader at most, and a few more: Diplomacy::tableOf)
+				if (c.ok && hides() && link.at == Link::At::Playing && payload.size() < 65536 && std::ranges::count(m_questions, link.seat, &Question::seat) < 32)
+					m_questions.push_back({ link.seat, number, Bytes(payload.begin() + 4, payload.end()) });
+			}
+			else if (type == kTruth && !m_host)
+			{
+				const uint32_t number = c.u32();
+				std::lock_guard lock(m_mutex);
+				if (const auto it = m_answers.find(number); c.ok && it != m_answers.end())
+				{
+					it->second = Bytes(payload.begin() + 4, payload.end());
+					m_answered.notify_all();
+				}
 			}
 			else if (type == kReport && m_host)
 			{
@@ -2402,11 +2438,26 @@ namespace oc4::host
 
 	void Net::produceLoop()
 	{
-		auto next = std::chrono::steady_clock::now();
+		auto next = std::chrono::steady_clock::now(), last = next;
 		while (m_running && m_host)
 		{
-			next += kFrameTime;
-			std::this_thread::sleep_until(next);
+			// A hidden game's orders do not wait for the next frame: only the host runs them, so they get one between two others, which counts
+			// no time (TurnClock).
+			bool between = false;
+			if (hides())
+			{
+				std::unique_lock lock(m_mutex);
+				const auto free = [&] { return !m_pending.empty() && !m_paused && m_moveStage < 3; };
+				between = m_orderCame.wait_until(lock, next + kFrameTime, free);
+				if (between && m_orderCame.wait_until(lock, std::min(last + kOrderGap, next + kFrameTime), [] { return false; }), between && std::chrono::steady_clock::now() >= next + kFrameTime)
+					between = false;
+			}
+			if (!between)
+			{
+				next += kFrameTime;
+				std::this_thread::sleep_until(next);
+			}
+			last = std::chrono::steady_clock::now();
 			if (std::chrono::steady_clock::now() > next + kFrameTime * 10)
 				next = std::chrono::steady_clock::now(); // (a long stall: no burst after it)
 			Frame f;
@@ -2421,7 +2472,7 @@ namespace oc4::host
 				for (const auto& link : m_links)
 					if (link->alive && link->at == Link::At::Playing)
 						slowest = std::min<uint32_t>(slowest, link->acked);
-				if (m_nextFrame >= slowest + kMaxLead)
+				if (m_nextFrame >= slowest + (hides() ? kMaxLeadHidden : kMaxLead))
 				{
 					if (!m_stalled)
 						m_stalled = std::chrono::steady_clock::now();
@@ -2429,6 +2480,7 @@ namespace oc4::host
 				}
 				m_stalled.reset();
 				f.number = m_nextFrame++;
+				f.between = between;
 				// (the game goes on with the new host: from now on it counts, whoever may come)
 				if (m_gathering.exchange(false))
 				{
@@ -2471,8 +2523,9 @@ namespace oc4::host
 			}
 			Bytes b;
 			put32(b, f.number);
-			put32(b, uint32_t(f.commands.size()));
-			for (size_t i = 0; i < f.commands.size(); ++i)
+			const size_t told = hides() ? 0 : f.commands.size(); // (others' orders would tell what they do)
+			put32(b, uint32_t(told));
+			for (size_t i = 0; i < told; ++i)
 			{
 				put32(b, uint32_t(f.commands[i].size()));
 				b.insert(b.end(), f.commands[i].begin(), f.commands[i].end());
@@ -2504,8 +2557,17 @@ namespace oc4::host
 		m_frames.push_back(std::move(frame));
 	}
 
+	int Net::sinceOrder()
+	{
+		const uint32_t at = m_orderAt.exchange(0);
+		return at ? int(nowMs() - at) : -1;
+	}
+
 	void Net::submit(Bytes command)
 	{
+		if (uint32_t none = 0; !m_host)
+			m_orderAt.compare_exchange_strong(none, nowMs() | 1);
+		stamp("gives kind %d message %d", command.empty() ? -1 : int(command[0]), command.size() >= 9 ? int(command[5]) + 256 * int(command[6]) : -1);
 		if (m_host)
 		{
 			// (numbered and kept as a player's, for this one may be a player's again: follow)
@@ -2557,6 +2619,119 @@ namespace oc4::host
 		broadcast(kState, b);
 	}
 
+	bool Net::hides()
+	{
+		return g_hides;
+	}
+
+	void Net::setHides(bool on)
+	{
+		g_hides = on;
+	}
+
+	bool Net::sendView(int seat, uint32_t number, const Bytes& change, const Bytes& told)
+	{
+		Bytes b;
+		put32(b, number);
+		put32(b, uint32_t(change.size()));
+		b.insert(b.end(), change.begin(), change.end());
+		b.insert(b.end(), told.begin(), told.end());
+		for (Link* link : links())
+			if (link->alive && link->seat == seat && link->at == Link::At::Playing)
+			{
+				if (link->send(kState, b))
+					return true;
+				lose(*link);
+			}
+		return false;
+	}
+
+	std::vector<std::pair<Net::Bytes, Net::Bytes>> Net::takeViews()
+	{
+		std::lock_guard lock(m_mutex);
+		std::vector<std::pair<Bytes, Bytes>> out;
+		for (const auto& [number, both] : m_states)
+		{
+			Cursor c{ both };
+			Bytes change = c.bytes(c.u32());
+			if (c.ok)
+				out.push_back({ std::move(change), Bytes(both.begin() + ptrdiff_t(c.at), both.end()) });
+		}
+		m_states.clear();
+		return out;
+	}
+
+	uint32_t Net::askSoon(const Bytes& question)
+	{
+		Link* host = links().empty() ? nullptr : links().front();
+		if (m_host || !host || !host->alive)
+			return 0;
+		uint32_t number = 0;
+		{
+			std::lock_guard lock(m_mutex);
+			number = ++m_question;
+			m_answers[number] = std::nullopt;
+		}
+		Bytes b;
+		put32(b, number);
+		b.insert(b.end(), question.begin(), question.end());
+		if (host->send(kQuestion, b))
+			return number;
+		forget(number);
+		return 0;
+	}
+
+	bool Net::takeAnswer(uint32_t number, Bytes& words)
+	{
+		std::lock_guard lock(m_mutex);
+		const auto it = m_answers.find(number);
+		if (it == m_answers.end() || !it->second)
+			return false;
+		words = std::move(*it->second);
+		m_answers.erase(it);
+		return true;
+	}
+
+	void Net::forget(uint32_t number)
+	{
+		std::lock_guard lock(m_mutex);
+		m_answers.erase(number);
+	}
+
+	std::optional<Net::Bytes> Net::ask(const Bytes& question, int milliseconds)
+	{
+		const uint32_t number = askSoon(question);
+		if (!number)
+			return {};
+		return waitAnswer(number, milliseconds);
+	}
+
+	std::optional<Net::Bytes> Net::waitAnswer(uint32_t number, int milliseconds)
+	{
+		std::unique_lock lock(m_mutex);
+		const auto it = m_answers.find(number);
+		if (it == m_answers.end())
+			return {};
+		m_answered.wait_for(lock, std::chrono::milliseconds(milliseconds), [&] { return it->second.has_value(); });
+		return std::move(m_answers.extract(it).mapped());
+	}
+
+	std::vector<Net::Question> Net::takeQuestions()
+	{
+		std::lock_guard lock(m_mutex);
+		return std::exchange(m_questions, {});
+	}
+
+	void Net::answer(const Question& question, const Bytes& words)
+	{
+		Bytes b;
+		put32(b, question.number);
+		b.insert(b.end(), words.begin(), words.end());
+		for (Link* link : links())
+			if (link->alive && link->seat == question.seat)
+				link->send(kTruth, b);
+	}
+
 	Net::Bytes Net::takeState(uint32_t frame)
 	{
 		std::lock_guard lock(m_mutex);
@@ -2580,6 +2755,21 @@ namespace oc4::host
 		m_problem.clear();
 		m_apart = false;
 		m_healing = false;
+	}
+
+	int Net::framesBehind(int seat)
+	{
+		std::lock_guard lock(m_mutex);
+		for (const auto& link : m_links)
+			if (link->alive && link->seat == seat && link->at == Link::At::Playing)
+				return int(m_nextFrame) - int(uint32_t(link->acked));
+		return 0;
+	}
+
+	bool Net::viewsWaiting() const
+	{
+		std::lock_guard lock(m_mutex);
+		return !m_host && hides() && !m_states.empty();
 	}
 
 	bool Net::takeFrame(Frame& frame)
@@ -2776,7 +2966,7 @@ namespace oc4::host
 
 	void Net::executed(uint32_t frame, int checksum)
 	{
-		const bool has = frame % kChecksumEvery == 0;
+		const bool has = frame % kChecksumEvery == 0 && (m_host || !hides()); // (a player who is shown a part has nothing to compare)
 		{
 			std::lock_guard lock(m_mutex);
 			m_executed = frame + 1;
@@ -3031,6 +3221,12 @@ namespace oc4::host
 			m_links.front()->send(kVote, b);
 	}
 
+	void Net::setTeams(std::vector<int> bySeat)
+	{
+		std::lock_guard lock(m_mutex);
+		m_teams = std::move(bySeat);
+	}
+
 	void Net::say(Said said)
 	{
 		Bytes b;
@@ -3041,7 +3237,30 @@ namespace oc4::host
 		putText(b, said.text);
 		if (m_host)
 		{
-			broadcast(kChat, b);
+			// (said to one player: to that player's game and the speaker's, no other's. Said to a team
+			// goes to all, and each game shows it to the team: who is of which team is the game's to know.)
+			if (said.target >= 0)
+			{
+				for (Link* link : links())
+					if (link->alive && (link->seat == said.target || link->seat == said.from) && !link->send(kChat, b))
+						lose(*link);
+				if (said.target != m_seat && said.from != m_seat)
+					return;
+			}
+			else if (hides() && said.target != kToAll)
+			{
+				std::vector<int> teams;
+				{
+					std::lock_guard lock(m_mutex);
+					teams = m_teams;
+				}
+				const auto teamOf = [&](int seat) { return seat >= 0 && size_t(seat) < teams.size() ? teams[size_t(seat)] : -1; };
+				for (Link* link : links())
+					if (link->alive && (link->seat == said.from || (said.target == kToTeam && teamOf(link->seat) >= 0 && teamOf(link->seat) == teamOf(said.from))) && !link->send(kChat, b))
+						lose(*link);
+			}
+			else
+				broadcast(kChat, b);
 			std::lock_guard lock(m_mutex);
 			m_said.push_back(std::move(said));
 		}

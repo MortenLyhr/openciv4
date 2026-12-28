@@ -23,10 +23,12 @@ import (
 // them and nobody else gets them. None is written over: another save with the same name is one more, until there are too many. A file is
 // called <time>-<what is in it>-<its name in the player's Saves folder>, so there is no list beside them that could be wrong.
 const (
-	savesKept    = 100       // a player's
-	savesSize    = 100 << 20 // all of a player's
-	ownSaveMost  = 16 << 20  // one
-	savePathMost = 160       // (a file's name has 255 letters at most, and these become 214 there)
+	savesKept    = 100             // a player's
+	savesSize    = 100 << 20       // all of a player's
+	ownSaveMost  = 16 << 20        // one
+	savePathMost = 160             // (a file's name has 255 letters at most, and these become 214 there)
+	ownSaveWait  = 2 * time.Minute // one on its way here: each is held in memory until it is whole
+	ownSavesOnce = 6               // on their way here at once, of all players
 )
 
 var saveID = regexp.MustCompile(`^[0-9]{13}-[0-9a-f]{16}$`)
@@ -147,7 +149,19 @@ func (s *server) saveWays(mux *http.ServeMux) {
 			fail(w, http.StatusTooManyRequests, "Too many saved games at once. Wait a minute.")
 			return
 		}
-		patient(w)
+		// Each is held whole in memory: one of a player's at a time, a few of all, and none that takes long.
+		if !s.saving.enter(u.ID, 1) {
+			fail(w, http.StatusTooManyRequests, "One saved game at a time.")
+			return
+		}
+		defer s.saving.leave(u.ID)
+		if !s.saving.enter("", ownSavesOnce) {
+			w.Header().Set("Retry-After", "5")
+			fail(w, http.StatusServiceUnavailable, "The server is busy. Try again in a moment.")
+			return
+		}
+		defer s.saving.leave("")
+		http.NewResponseController(w).SetReadDeadline(time.Now().Add(ownSaveWait))
 		save, err := io.ReadAll(http.MaxBytesReader(w, r.Body, ownSaveMost))
 		if err != nil {
 			fail(w, http.StatusBadRequest, "The saved game did not arrive.")

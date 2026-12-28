@@ -12,6 +12,7 @@
 
 #include "GameSession.h"
 #include "LostPlayers.h"
+#include "PlayerView.h"
 #include "PythonHost.h"
 #include "Utility.h"
 
@@ -20,10 +21,24 @@
 #include <cstdio>
 #include <format>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <mutex>
 #include <set>
 #include <thread>
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten/emscripten.h>
+#include <emscripten/threading.h>
+// A page behind others gets its timers once a second, later once a minute, and the game of all its players would crawl. A worker's go on.
+EM_ASYNC_JS(void, oc4_rest_page, (int milliseconds), {
+	const clock = Module['oc4Clock'] ??= new Worker(URL.createObjectURL(new Blob(['onmessage = ({ data }) => setTimeout(() => postMessage(0), data)'], { type: 'text/javascript' })));
+	await new Promise(go => { clock.onmessage = go; clock.postMessage(milliseconds); });
+});
+EM_JS_DEPS(oc4_referee_words, "$UTF8ToString");
+EM_JS(int, oc4_unseen, (), { return document.hidden; });
+EM_JS(void, oc4_referee_page, (const char* status), { Module['oc4Refereeing']?.(UTF8ToString(status)); });
+#endif
 
 namespace oc4::host
 {
@@ -145,7 +160,25 @@ except Exception, e:
 		return say + "]}";
 	}
 
-	int serve(GameSession& session, Utility& utility, const ServerSettings& settings)
+	void rest(int milliseconds)
+	{
+#ifdef __EMSCRIPTEN__
+		if (emscripten_is_main_runtime_thread()) // (in a page, which would stand still; under Node the program has a thread of its own)
+			return oc4_rest_page(milliseconds);
+#endif
+		std::this_thread::sleep_for(std::chrono::milliseconds(milliseconds));
+	}
+
+	bool unseen()
+	{
+#ifdef __EMSCRIPTEN__
+		if (emscripten_is_main_runtime_thread())
+			return oc4_unseen();
+#endif
+		return false;
+	}
+
+	int serve(GameSession& session, Utility& utility, const ServerSettings& settings, const std::function<void(const HostingStep& step)>& watch)
 	{
 		using Time = LostPlayers::Time;
 		using Clock = Time::clock;
@@ -160,10 +193,13 @@ except Exception, e:
 					seats.push_back(p);
 		std::ranges::sort(seats);
 
-		net.setGame(GC.getInitCore().getMapRandSeed());
+		net.setGame(settings.secret ? 0 : GC.getInitCore().getMapRandSeed()); // (it is told to the players, and the map can be made again from it)
 		net.setPatience(settings.patience);
 		net.setOptions(settings.options);
 		net.setServer();
+		if (settings.secret && !canReferee())
+			throw std::runtime_error("a hidden game's referee cannot run on Windows yet");
+		Net::setHides(settings.secret);
 		Door* const lobby = Net::relayed() ? Door::get() : nullptr;
 		if (lobby)
 			net.open(1, false);
@@ -236,27 +272,56 @@ except Exception, e:
 		});
 		std::printf("server: ready on port %d, %zu seats\n", settings.port, seats.size());
 		std::fflush(stdout);
-		const auto keepNow = [&] {
-			if (!lobby)
-				return keep(settings.save, session.broken() ? session.brokenState() : session.stateBytes());
-			if (session.broken())
+		bool saveOwed = false, serverAway = false;
+		// The game as it is now, packed beside it: on a huge map that takes a quarter of a second, in which players' orders would wait.
+		std::future<std::vector<std::byte>> packing;
+		int packingTurn = 0;
+		const auto packedNow = [&](bool wait) {
+			if (!packing.valid() || (!wait && packing.wait_for(std::chrono::seconds(0)) != std::future_status::ready))
 				return;
-			const auto save = session.saveBytes();
-			lobby->giveSave(savedTurn, save.data(), save.size());
+			const std::vector<std::byte> save = packing.get();
+			if (!lobby)
+				keep(settings.save, save);
+			else
+				saveOwed = !lobby->giveSave(packingTurn, save.data(), save.size()); // (the server away: it gets the save when it is back)
+		};
+		const auto keepNow = [&](bool wait) {
+			packedNow(true); // (the one before first)
+			if (session.broken())
+			{
+				if (!lobby)
+					keep(settings.save, session.brokenState());
+				return;
+			}
+			packingTurn = savedTurn;
+			const auto game = std::make_shared<const SaveFile>(lobby ? session.gameToSave() : session.makeSave());
+			saveOwed = false;
+			try
+			{
+				packing = std::async(std::launch::async, [game] { return game->bytes(); });
+			}
+			catch (const std::system_error&) // (no thread to be had)
+			{
+				packing = std::async(std::launch::deferred, [game] { return game->bytes(); });
+				wait = true;
+			}
+			packedNow(wait);
 		};
 		if (lobby)
 		{
 			lobby->stand("hosting " + std::to_string(lobby->role().hosting));
-			keepNow();
+			keepNow(true);
 		}
 		bool gone = false; // (another hosts)
+		Time rested = Clock::now();
 
-		while (g_end == End::No && !session.broken())
-		{
+		const HostingStep step = [&] {
+			if (g_end != End::No || session.broken() || (lobby && !lobby->refused().empty()))
+				return Hosting::Over;
 			if (lobby && !lobby->role().mine())
 			{
 				gone = true;
-				break;
+				return Hosting::Over;
 			}
 			const Time now = Clock::now();
 			const auto came = net.pollReturning();
@@ -273,7 +338,7 @@ except Exception, e:
 				for (int p = 0; p < GC.getMAX_CIV_PLAYERS(); ++p)
 					if (p == came->seat || GC.getInitCore().getSlotStatus(static_cast<PlayerTypes>(p)) == SS_TAKEN)
 						humans.push_back(p);
-				net.welcomeBack(came->seat, humans, session.stateBytes());
+				net.welcomeBack(came->seat, humans, Net::hides() ? session.viewFor(came->seat) : session.stateBytes());
 			}
 			if (const std::vector<int> ready = net.takeReady(); !ready.empty())
 			{
@@ -315,7 +380,11 @@ except Exception, e:
 
 			// (nobody's time runs while the game is paused, or while nobody is there to wait)
 			const std::vector<int> present = net.present();
-			const bool timed = pausedBy < 0 && !present.empty();
+			// (nor while the server is away, which every link goes through: then all are gone at once, and count as gone from when it is back)
+			const bool away = lobby && lobby->lobby().away;
+			if (std::exchange(serverAway, away) && !away)
+				lost.fresh(now);
+			const bool timed = pausedBy < 0 && !present.empty() && !away;
 			if (!timed)
 				lost.hold(now - before);
 			before = now;
@@ -353,11 +422,12 @@ except Exception, e:
 
 			const size_t waiting = net.framesWaiting();
 			session.update();
-			if (game.getGameTurn() != savedTurn && !session.broken())
+			if ((game.getGameTurn() != savedTurn || (saveOwed && !serverAway)) && !session.broken())
 			{
 				savedTurn = game.getGameTurn();
-				keepNow();
+				keepNow(false);
 			}
+			packedNow(false);
 
 			const std::string say = gameStatus(seats, pausedBy >= 0, [&](int p) { return retired.contains(p) ? "ai" : lost.has(p) ? "free" : "here"; });
 			if (say != told || now - toldAt > std::chrono::seconds(10)) // (again and again: who started this program sees that it goes on)
@@ -368,14 +438,32 @@ except Exception, e:
 					lobby->tell("status " + say);
 				std::printf("server-status %s\n", say.c_str());
 				std::fflush(stdout);
+#ifdef __EMSCRIPTEN__
+				if (emscripten_is_main_runtime_thread())
+					oc4_referee_page(say.c_str());
+#endif
 			}
+			utility.hosted.paused = pausedBy >= 0;
+			utility.hosted.seats.clear();
+			for (const int seat : seats)
+				utility.hosted.seats.push_back({ seat, retired.contains(seat) ? 2 : lost.has(seat) ? 1 : 0 });
 			net.letGo();
-			if (waiting == 0)
-				std::this_thread::sleep_for(std::chrono::milliseconds(3));
-		}
+			return waiting == 0 ? Hosting::Idle : Hosting::On;
+		};
+		if (watch)
+			watch(step);
+		else
+			for (Hosting went; (went = step()) != Hosting::Over;)
+				if (went == Hosting::Idle || Clock::now() - rested > std::chrono::milliseconds(50)) // (a page has other things to do too)
+				{
+					rest(went == Hosting::Idle ? 3 : 0);
+					rested = Clock::now();
+				}
 		const bool broken = session.broken();
+		if (!gone)
+			packedNow(true);
 		if (!lobby)
-			keepNow();
+			keepNow(true);
 		if (g_end == End::ForGood)
 		{
 			net.notify(Net::Notice::HostQuit);

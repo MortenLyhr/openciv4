@@ -7,7 +7,7 @@ services:
   server:
     image: ${IMAGE:-openciv4-server}
     command: ["--address", "${ADDRESS:-}", "--pages", "${PAGES:-https://openciv4.org}", "--disk", "${DISK:-5}", "${TUNNEL_TOKEN:+--behind-cloudflare}"]
-    ports: ["127.0.0.1:8710:8710"]
+    ports: ["127.0.0.1:${PORT:-8710}:8710"]
     environment: { GOMEMLIMIT: "400MiB" }
     volumes: ["data:/data"]
     restart: unless-stopped

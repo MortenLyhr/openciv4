@@ -34,7 +34,7 @@ const (
 
 var (
 	backupName = regexp.MustCompile(`^openciv4-server-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}\.zip$`)
-	backupSave = regexp.MustCompile(`^games/([A-Z0-9]{10})/(game\.CivBeyondSwordSave(\.players)?)$`)
+	backupSave = regexp.MustCompile(`^games/([A-Z0-9]{10})/(game\.CivBeyondSwordSave(\.players)?|before-[0-9]{1,6}\.CivBeyondSwordSave)$`)
 	accountID  = regexp.MustCompile(`^[A-Z0-9]{20,40}$`)
 )
 
@@ -106,7 +106,7 @@ func (b *backups) makeOne() (string, error) { // (b.mu held)
 	}
 	err = add("server.db", db)
 	for _, id := range ids {
-		for _, name := range saveFiles {
+		for _, name := range slices.Concat(saveFiles, beforeFiles(filepath.Join(b.data, "games", id))) {
 			file := filepath.Join(b.data, "games", id, name)
 			if isSave(file) {
 				if e := add("games/"+id+"/"+name, file); e != nil { // (one game spoils no copy of the others)
@@ -175,7 +175,7 @@ func (b *backups) restore(file string, me string) error {
 	defer os.RemoveAll(work)
 	seen, total := map[string]bool{}, int64(0)
 	for _, f := range z.File {
-		if f.Name != "server.db" && !backupSave.MatchString(f.Name) || seen[f.Name] || len(seen) > 1000 {
+		if f.Name != "server.db" && !backupSave.MatchString(f.Name) || seen[f.Name] || len(seen) > 2000 {
 			return fmt.Errorf("This is not a copy of a server: %.80q is in it.", f.Name)
 		}
 		seen[f.Name] = true
@@ -283,7 +283,10 @@ func fits(all contents) error {
 	for _, g := range all.Games {
 		s := g.Settings
 		if !gameID.MatchString(g.ID) || len(g.Seats) < 1 || len(g.Seats) > 18 || s.Civs < 2 || s.Civs > 18 || len([]rune(s.Name)) > 60 ||
-			!s.modFits() || strings.ContainsAny(s.Map, `/\`) || strings.HasPrefix(s.Map, "-") || !plain.MatchString(s.Size) || !plain.MatchString(s.Speed) || !plain.MatchString(s.Difficulty) {
+			!s.modFits() || s.Edition < 0 || s.Edition > 999999 || s.Before != nil && !s.Before.asKept() || strings.ContainsAny(s.Map, `/\`) || strings.HasPrefix(s.Map, "-") || !plain.MatchString(s.Size) || !plain.MatchString(s.Speed) || !plain.MatchString(s.Difficulty) {
+			return bad
+		}
+		if g.JudgeName != fitName(g.JudgeName) || s.Secret != (len(g.Lock) == 32) || s.Secret && !s.Referee {
 			return bad
 		}
 		for _, p := range g.Seats {

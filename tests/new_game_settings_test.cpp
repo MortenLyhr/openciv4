@@ -77,6 +77,25 @@ int main()
 	throws([] { parseSlot("3=ai:a:b:1:x"); }, "too many parts");
 	throws([] { parseSlot("3=ai:::x"); }, "a team that is no number");
 
+	{
+		// (as the command line takes them again: main.cpp gives the types their prefix)
+		oc4::host::NewGameSettings s;
+		s.leader = "LEADER_MANSA_MUSA";
+		s.seed = 7;
+		s.options = { { "GAMEOPTION_NO_EVENTS", true }, { "GAMEOPTION_RAGING_BARBARIANS", false } };
+		s.victories = { "VICTORY_TIME", "VICTORY_SPACE_RACE" };
+		s.mapOptions[2] = 1;
+		s.slots[0] = { SlotSetting::Status::Human, "CIVILIZATION_MALI", "LEADER_MANSA_MUSA", 0 };
+		s.slots[1] = { SlotSetting::Status::AI, "", "", -1 };
+		s.slots[2].status = SlotSetting::Status::Closed;
+		const std::vector<std::string> want = { "--map", "Continents", "--size", "SMALL", "--climate", "CLIMATE_TEMPERATE", "--sea", "SEALEVEL_MEDIUM", "--era", "ERA_ANCIENT", "--speed", "NORMAL",
+			"--difficulty", "NOBLE", "--leader", "LEADER_MANSA_MUSA", "--seed", "7", "--option", "GAMEOPTION_NO_EVENTS=1", "--option", "GAMEOPTION_RAGING_BARBARIANS=0", "--victories",
+			"VICTORY_TIME,VICTORY_SPACE_RACE", "--map-option", "2=1", "--slot", "0=human:CIVILIZATION_MALI:LEADER_MANSA_MUSA:0", "--slot", "1=ai:::", "--slot", "2=closed" };
+		check(arguments(s) == want, "the settings as a command line");
+		const auto [slot, set] = parseSlot("1=ai:::");
+		check(slot == 1 && set.civilization.empty() && set.leader.empty() && set.team == -1, "a slot with nothing said");
+	}
+
 	if (failures == 0)
 		std::printf("new_game_settings: all passed\n");
 	return failures == 0 ? 0 : 1;

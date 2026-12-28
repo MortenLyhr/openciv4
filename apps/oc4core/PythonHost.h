@@ -20,6 +20,14 @@ namespace oc4::host
 	class PythonHost : public stubs::PythonIFace
 	{
 	public:
+		// While there is one, what is called is the engine's own module (oc4referee), which is none of the game's scripts: the name comes
+		// from the engine's source, not from a save or a link.
+		struct Own
+		{
+			Own() { s_own = true; }
+			~Own() { s_own = false; }
+		};
+
 		explicit PythonHost(const AssetResolver& assets);
 		~PythonHost();
 
@@ -84,6 +92,8 @@ namespace oc4::host
 
 		const AssetResolver& m_assets;
 		std::unordered_map<std::string, Script> m_modules; // lower-case module name
+		static inline bool s_own = false; // (Own)
+		std::unordered_map<void*, bool> m_mayCall; // (by the interned name: whether it is one of m_modules)
 		std::vector<std::filesystem::path> m_mapScriptDirs;
 		std::unordered_map<std::string, PyObject*, TextHash, std::equal_to<>> m_interned;
 		std::string m_mapScript;

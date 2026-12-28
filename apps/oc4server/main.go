@@ -34,6 +34,9 @@ type request struct {
 	Seat                        int
 }
 
+// What this program is: a release's number and commit, put in when it is built (-ldflags "-X main.version=0.9.2-abc1234").
+var version = "dev"
+
 type server struct {
 	games              *games
 	accounts           *accounts
@@ -45,7 +48,7 @@ type server struct {
 	codes              codes
 
 	often, tries, passwords, plays, saves *limiter
-	asking                                counter
+	asking, saving                        counter // (requests open at once; saved games on their way here)
 }
 
 func main() {
@@ -58,10 +61,17 @@ func main() {
 	newAdmin := flag.Bool("new-admin", false, "only print a new setup link: who signs in with it is an administrator (the server may be running)")
 	cloudflare := flag.Bool("behind-cloudflare", false, "players come through Cloudflare alone (its tunnel): it is believed when it says where one comes from")
 	healthy := flag.Bool("healthy", false, "only ask the server on this computer whether it is well")
+	which := flag.Bool("version", false, "only print which version this is")
+	keep := flag.Bool("keep-data", false, "only copy the list of accounts and games aside, before an update (no server may be running)")
+	putBack := flag.Bool("put-data-back", false, "only put that copy back, after an update that was no good (no server may be running)")
 	steamAt := flag.String("steam-at", "https://steamcommunity.com/openid/login", "(for tests)")
 	discordAt := flag.String("discord-at", "https://discord.com", "(for tests)")
 	disk := flag.Int("disk", 20, "gigabytes its data may take: no saves are kept beyond that")
 	flag.Parse()
+	if *which {
+		fmt.Println(version)
+		return
+	}
 	at := strings.TrimSuffix(*address, "/")
 	if at == "" {
 		_, port, _ := net.SplitHostPort(*listen)
@@ -74,6 +84,12 @@ func main() {
 		a, err := (&http.Client{Timeout: 5 * time.Second}).Get("http://127.0.0.1:" + port + "/api/v1/me")
 		if err != nil || a.StatusCode != http.StatusOK {
 			os.Exit(1)
+		}
+		return
+	}
+	if (*keep || *putBack) && *data != "" {
+		if err := keepData(*data, *putBack); err != nil {
+			log.Fatal(err)
 		}
 		return
 	}
@@ -101,6 +117,7 @@ func main() {
 		log.Fatal(err)
 	}
 	games := openGames(*data, *most, kept, all.Games, players.limits)
+	games.resume()
 	games.diskMost = int64(*disk) << 30
 	games.stun = strings.ReplaceAll(*stun, " ", "")
 	s := newServer(games, players, at)
@@ -123,19 +140,42 @@ func main() {
 		MaxHeaderBytes: 32 << 10}
 	stop, done := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer done()
+	ended := make(chan struct{})
 	go func() {
+		defer close(ended)
 		<-stop.Done()
-		h.Close()
+		s.leave(h)
 	}()
 	fmt.Printf("This server: %s/\n", at)
 	if key := players.currentKey(); key != "" {
 		fmt.Printf("Finish the setup here (whoever signs in with this link runs the server; it works once):\n%s/#setup=%s\n", at, key)
 	}
+	fmt.Printf("Version %s\n", version)
 	if err := h.Serve(keeper); err != http.ErrServerClosed {
 		log.Print(err)
+		done() // (it could not listen: nothing to wait for)
 	}
-	games.starting.Lock() // (none is started any more)
-	games.close()
+	<-ended
+}
+
+// The server stops, to be started again in a moment (an update, as a rule): the pages in a game are told, so that they can say
+// it to their players; a save on its way is taken to its end; who hosts which game is written down for the server that comes
+// (handover.go). The pages link again by themselves.
+func (s *server) leave(h *http.Server) {
+	s.games.leaving.Store(true) // (no new links)
+	s.games.say("update")
+	for until := time.Now().Add(3 * time.Second); s.games.savesComing() && time.Now().Before(until); {
+		time.Sleep(50 * time.Millisecond)
+	}
+	s.games.handOver()
+	late, done := context.WithTimeout(context.Background(), 3*time.Second)
+	defer done()
+	if h.Shutdown(late) != nil { // (what is being answered is answered first)
+		h.Close()
+	}
+	s.games.starting.Lock() // (none is started any more)
+	s.games.close()
+	time.Sleep(400 * time.Millisecond) // (the last words arrive)
 }
 
 func newServer(games *games, players *accounts, address string) *server {
@@ -187,14 +227,16 @@ func (s *server) handler() http.Handler {
 		answer(w, true)
 	})
 	// Pages and programs name the version they speak: another one, beside it, can be made without breaking them.
-	mux.HandleFunc("GET /api", func(w http.ResponseWriter, r *http.Request) { answer(w, map[string]any{"versions": []int{1}}) })
+	mux.HandleFunc("GET /api", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, map[string]any{"versions": []int{1}, "server": version})
+	})
 	mux.HandleFunc("GET /api/v1/me", func(w http.ResponseWriter, r *http.Request) {
 		out := map[string]any{"ready": s.accounts.ready(), "setup": s.mayset(r), "discord": s.accounts.discordID() != ""}
 		if len(s.pages) > 0 {
 			out["page"] = s.pages[0]
 		}
 		if u := s.accounts.of(r); u != nil {
-			me := map[string]any{"name": u.Name, "admin": u.Admin, "steam": u.Steam != "", "discord": u.Discord != "", "creates": s.accounts.creates(u), "runs": u.Runs}
+			me := map[string]any{"name": u.Name, "admin": u.Admin, "steam": u.Steam != "", "discord": u.Discord != "", "creates": s.accounts.creates(u), "runs": u.Runs, "secret": true} // (secret: hidden games can be made here)
 			if u.Admin {
 				me["asking"] = s.accounts.asking()
 			}
@@ -313,7 +355,7 @@ func (s *server) handler() http.Handler {
 		if g := s.games.get(r.PathValue("id")); g == nil || !s.games.referees(g, keyOf(r)) {
 			fail(w, http.StatusForbidden, "This is not the key of the game's referee, or the game has not started.")
 		} else {
-			answer(w, map[string]any{"name": g.Settings.Name, "mod": g.Settings.Mod, "label": g.Settings.ModLabel, "core": g.Settings.ModCore})
+			answer(w, map[string]any{"name": g.Settings.Name, "mod": g.Settings.Mod, "label": g.Settings.ModLabel, "core": g.Settings.ModCore, "rules": g.Settings.Rules, "version": g.Settings.Version, "edition": s.games.edition(g)})
 		}
 	}))
 	s.saveWays(mux)
@@ -367,10 +409,30 @@ func (s *server) handler() http.Handler {
 		s.games.remove(g)
 		answer(w, true)
 	}))
-	mux.HandleFunc("POST /api/v1/games/{id}/referee", maker(func(w http.ResponseWriter, g *game) { answer(w, s.address+"/#referee="+g.ID+"."+s.games.newReferee(g)) }))
 	mux.HandleFunc("POST /api/v1/games/{id}/start", maker(func(w http.ResponseWriter, g *game) {
 		if err := s.games.begin(g, true); err != nil {
 			fail(w, http.StatusConflict, "Somebody has to take a seat first.")
+		} else {
+			answer(w, true)
+		}
+	}))
+	// (another version for the game, while nobody is in it; and back)
+	mux.HandleFunc("POST /api/v1/games/{id}/update", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
+		var to marks
+		if !read(w, r, &to) {
+			return
+		}
+		maker(func(w http.ResponseWriter, g *game) {
+			if err := s.games.update(g, to); err != nil {
+				fail(w, http.StatusConflict, err.Error())
+			} else {
+				answer(w, true)
+			}
+		})(w, r)
+	}))
+	mux.HandleFunc("POST /api/v1/games/{id}/back", maker(func(w http.ResponseWriter, g *game) {
+		if err := s.games.goBack(g); err != nil {
+			fail(w, http.StatusConflict, err.Error())
 		} else {
 			answer(w, true)
 		}
@@ -400,6 +462,7 @@ func (s *server) handler() http.Handler {
 			do(w, r, u, g, in)
 		})
 	}
+	s.refereeWays(mux, player)
 	mux.HandleFunc("POST /api/v1/games/{id}/sit", player(func(w http.ResponseWriter, r *http.Request, u *account, g *game, in request) {
 		if err := s.games.sit(g, u.ID, in.Seat, in.Name, in.Civ, in.Leader); err != nil {
 			fail(w, http.StatusConflict, err.Error())
@@ -417,7 +480,7 @@ func (s *server) handler() http.Handler {
 		answer(w, true)
 	}))
 	mux.HandleFunc("POST /api/v1/games/{id}/enter", player(func(w http.ResponseWriter, r *http.Request, u *account, g *game, in request) {
-		if mine, _ := s.games.place(g, u.ID); mine < 0 {
+		if mine, _ := s.games.place(g, u.ID); mine < 0 && !same(s.games.judge(g), u.ID) {
 			fail(w, http.StatusForbidden, "Take a seat first.")
 		} else if err := s.games.begin(g, false); err != nil {
 			fail(w, http.StatusConflict, err.Error())
@@ -431,7 +494,7 @@ func (s *server) handler() http.Handler {
 	for _, p := range s.pages {
 		across.AddTrustedOrigin(p)
 	}
-	return headers(s.fromPages(s.fewAtOnce(across.Handler(s.limitedWays(mux)))))
+	return s.headers(s.fromPages(s.fewAtOnce(across.Handler(s.limitedWays(mux)))))
 }
 
 func (s *server) limitedWays(next http.Handler) http.Handler {
@@ -500,9 +563,12 @@ func (s *server) overview(me *account) map[string]any {
 // Only this server's own scripts run in its page, they speak to it alone, and no other page puts this one in a frame.
 const policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
-func headers(next http.Handler) http.Handler {
+func (s *server) headers(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
+		if strings.HasPrefix(s.address, "https://") { // (a browser that has been here never asks by plain http again)
+			h.Set("Strict-Transport-Security", "max-age=31536000")
+		}
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Content-Security-Policy", policy)
 		h.Set("X-Content-Type-Options", "nosniff")
@@ -572,10 +638,15 @@ func (s *server) forget(id string) error {
 		if number, _ := s.games.place(g, id); number >= 0 {
 			s.games.stand(g, number)
 		}
+		if same(s.games.judge(g), id) {
+			s.games.unjudged(g)
+		}
 		s.games.mu.Lock()
 		theirs := g.Maker == id
 		empty := !slices.ContainsFunc(g.Seats, func(p seat) bool { return p.Owner != "" })
 		g.In = slices.DeleteFunc(g.In, func(who string) bool { return who == id })
+		g.Knew = slices.DeleteFunc(g.Knew, func(who string) bool { return who == id })
+		g.Played = slices.DeleteFunc(g.Played, func(who string) bool { return who == id })
 		if theirs {
 			g.Maker = ""
 		}

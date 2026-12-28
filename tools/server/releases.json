@@ -1,0 +1,104 @@
+[
+	{
+		"version": "0.10.0",
+		"date": "2026-12-28",
+		"rules": "917bd3f01a0762fa",
+		"mods": {
+			"BUG Mod": "38048ccc513217521eaf",
+			"BULL": "245692c24bfc771156bf",
+			"BUG + BULL": "6af8b02744b52b6135f8"
+		},
+		"art": "32598c5aa8f5df017c81",
+		"new": [
+			"The game runs in Safari on a Mac too, from Safari 27.",
+			"Better Start, an add-on for BUG: better land around your starting place. You choose it for each game you play alone. Load BUG or BUG + BULL, and it is in Play Now and Custom Game.",
+			"Two mods that came with your game can be played alone: Next War and Gods of Old. Choose the game's folder again on the first page to add them, then Load a Mod.",
+			"Whoever made a multiplayer game can update it to the newest version from the games list, while nobody is in it. It goes on where it was.",
+			"The save from before the update is kept, so the game can go back to it.",
+			"When the server is updated or does not answer, the game says so, waits and goes on by itself. Nothing is lost.",
+			"Multiplayer: a game can have a referee, who alone knows the whole map. What the players have not seen is not in their programs, nor in any save they have. Anyone signed in who does not play can be the referee, from their browser, and watch, once whoever made the game accepts them. This is a first version: the referee and whoever runs the server see everything, a team shares all it knows, and small numbers can be guessed at.",
+			"Multiplayer: every game refuses orders that the rules do not allow.",
+			"Leaders remember what you asked, gave or refused in a talk, as in the original game."
+		]
+	},
+	{
+		"version": "0.9.4",
+		"date": "2026-12-28",
+		"rules": "203f74d93e9740b6",
+		"mods": {
+			"BUG Mod": "38048ccc513217521eaf",
+			"BULL": "245692c24bfc771156bf",
+			"BUG + BULL": "6af8b02744b52b6135f8"
+		},
+		"art": "32598c5aa8f5df017c81",
+		"new": [
+			"The menu and the game tell you when a new version is out. A game you play alone can be saved, and goes on in the new version.",
+			"A multiplayer game goes on with the version it was begun with, also when a newer one plays by other rules. That version starts by itself.",
+			"The list of multiplayer games shows which version each is played with.",
+			"The game, the mods and Blue Marble always come from one and the same version.",
+			"In low windows, the title no longer shows through the pages of the first menu.",
+			"The menus show one selected line at a time, whether you use the mouse or the keys."
+		]
+	},
+	{
+		"version": "0.9.3",
+		"date": "2026-12-27",
+		"rules": "203f74d93e9740b6",
+		"mods": {
+			"BUG Mod": "38048ccc513217521eaf",
+			"BULL": "245692c24bfc771156bf",
+			"BUG + BULL": "6af8b02744b52b6135f8"
+		},
+		"new": [
+			"The game runs in Firefox on Windows too.",
+			"A start that fails or takes very long now says so, and what to try."
+		]
+	},
+	{
+		"version": "0.9.2",
+		"date": "2026-12-27",
+		"rules": "203f74d93e9740b6",
+		"mods": {
+			"BUG Mod": "38048ccc513217521eaf",
+			"BULL": "245692c24bfc771156bf",
+			"BUG + BULL": "6af8b02744b52b6135f8"
+		},
+		"new": [
+			"Multiplayer: sign in with Discord, as with Steam. One account can have both.",
+			"The main menu says who is signed in. A click on it opens your account, where you sign out.",
+			"My Account shows at once that Steam or Discord was added, or why not.",
+			"While a game or a mod loads, only one text and one bar are shown.",
+			"An invite takes you to the game's room every time, also over a slow connection.",
+			"A page about privacy: what is kept about you, and how to delete it."
+		]
+	},
+	{
+		"version": "0.9.1",
+		"date": "2026-12-27",
+		"rules": "203f74d93e9740b6",
+		"mods": {
+			"BUG Mod": "38048ccc513217521eaf",
+			"BULL": "245692c24bfc771156bf",
+			"BUG + BULL": "6af8b02744b52b6135f8"
+		},
+		"new": [
+			"A page you left open keeps working when a new version comes, with its own files.",
+			"The main menu tells you when a new version is out. Click the line to load it."
+		]
+	},
+	{
+		"version": "0.9.0",
+		"date": "2026-12-27",
+		"rules": "203f74d93e9740b6",
+		"mods": {
+			"BUG Mod": "38048ccc513217521eaf",
+			"BULL": "245692c24bfc771156bf",
+			"BUG + BULL": "6af8b02744b52b6135f8"
+		},
+		"new": [
+			"The first version with a number. You see it here and in the corner of the main menu.",
+			"The main menu stands in the middle of the screen, and its title is whole.",
+			"Watching the AI play: round Play and Pause buttons beside the End Turn button, which plays one turn."
+		]
+	}
+]

@@ -19,7 +19,10 @@
 #include "CvGameCoreDLL.h"
 #include "LinkedList.h"
 
+#include <cstddef>
+#include <map>
 #include <string>
+#include <tuple>
 #include <vector>
 
 class CvDiploParameters;
@@ -58,7 +61,7 @@ namespace oc4::host
 		// The next talk waiting for the active player, when nothing is up; true if one began
 		// (its comment and arguments are then the script's to answer: comment(), commentArgs()).
 		bool next(bool busy);
-		bool active() const { return m_params != nullptr; }
+		bool active() const { return m_params != nullptr || m_answering; }
 	private:
 		std::vector<std::pair<CvDiploParameters*, PlayerTypes>> m_asked;
 	public:
@@ -120,7 +123,40 @@ namespace oc4::host
 		// The most gold (per turn) a side can give.
 		int maxGold(bool theirs, bool perTurn) const;
 
+		// A hidden game (Asked.h): the referee's answer to a player who asks about their talk with another, and what the player's
+		// program makes of it. There the other's mind is empty, so what it says, has and wants comes from the referee.
+		enum class Ask : uint8_t { Greeting = 1, Table, Offer, Counter };
+		static bool onTheTable(PlayerTypes owner, PlayerTypes other, const TradeData& item); // (the referee's: whether that can be talked about)
+		static std::vector<std::byte> answer(int seat, const std::vector<std::byte>& question);
+		// What only its owner's program knows of an item: how many or how much, why not, a city's name.
+		struct Fact
+		{
+			int number = 0;
+			int denial = -1; // (NO_DENIAL)
+			std::wstring name;
+		};
+		using Facts = std::map<std::tuple<bool, int, int>, Fact>; // (by theirs, type, data)
+		struct Table
+		{
+			Facts facts;
+			int most[2][2]{}; // (the most gold: theirs, per turn)
+			bool connected = false; // (by trade)
+		};
+		// ... and what could be traded with this one, for the advisers (kept a moment: they ask for each tech).
+		static const Table& tableOf(int who);
+		static bool tablesCame();   // (each frame: whether another answer than the last has come)
+		static void forgetTables(); // (another game)
+
 	private:
+		Facts m_facts;
+		int m_most[2][2]{};
+		bool m_answering = false, m_connected = false;
+		void askTable();
+		std::vector<std::byte> tableQuestion() const;
+		void takeTable(const std::vector<std::byte>& words);
+		static void askSoon(int who);
+		static bool tableCame(int who, const std::vector<std::byte>& words);
+		int greeting() const;
 		void start(CvDiploParameters* params, PlayerTypes player);
 		// Both inventories again, the offered items marked (as AI_counterPropose reads them).
 		void rebuild();

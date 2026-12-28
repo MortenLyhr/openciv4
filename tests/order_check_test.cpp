@@ -74,6 +74,8 @@ int main()
 	good("no tech", Order(message, { 3, GAMEMESSAGE_RESEARCH, 3, 0 }).flag(0).add({ -1 }));
 	bad("a tech off the list", Order(message, { 3, GAMEMESSAGE_RESEARCH, 3, 0 }).flag(0).add({ 92 }));
 	bad("a tech before the list", Order(message, { 3, GAMEMESSAGE_RESEARCH, 3, 0 }).flag(0).add({ -2 }));
+	good("a free tech", Order(message, { 3, GAMEMESSAGE_RESEARCH, 3, 1 }).flag(0).add({ 5 }));
+	bad("a free tech that is none", Order(message, { 3, GAMEMESSAGE_RESEARCH, 3, 1 }).flag(0).add({ -1 }));
 	bad("a flag neither yes nor no", Order(message, { 3, GAMEMESSAGE_RESEARCH, 3, 0 }).flag(7).add({ 1 }));
 
 	good("a move", Order(message, { 3, GAMEMESSAGE_PUSH_MISSION, 3, 8192, MISSION_MOVE_TO, 63, 39, 0 }).flag(0));
@@ -102,6 +104,14 @@ int main()
 	good("a deal", Order(Command::Deal, { 3, 5, 1, TRADE_TECHNOLOGIES, 12, 1, 0, 1, TRADE_GOLD, 200, 1, 0 }));
 	bad("a deal of a tech off the list", Order(Command::Deal, { 3, 5, 1, TRADE_TECHNOLOGIES, 92, 1, 0, 0 }));
 	bad("a deal longer than it is", Order(Command::Deal, { 3, 5, 1000000, TRADE_GOLD, 1, 1, 0, 0 }));
+	bad("a deal for less than no gold", Order(Command::Deal, { 3, 5, 1, TRADE_GOLD, -500, 1, 0, 0 }));
+	bad("a deal for less than no gold a turn", Order(Command::Deal, { 3, 5, 0, 1, TRADE_GOLD_PER_TURN, -5, 1, 0 }));
+	{
+		Order many(Command::Deal, { 3, 5, 501 });
+		for (int i = 0; i < 501; ++i)
+			many.add({ TRADE_GOLD, 1, 1, 0 });
+		bad("a deal of more than a talk has", many.add({ 0 }));
+	}
 	bad("a deal with nobody", Order(Command::Deal, { 3, 19, 0, 0 }));
 	good("a talk", Order(Command::DiploEvent, { 3, 5, DIPLOEVENT_JOIN_WAR, 4, -1 }));
 	bad("a war with no team", Order(Command::DiploEvent, { 3, 5, DIPLOEVENT_JOIN_WAR, 19, -1 }));

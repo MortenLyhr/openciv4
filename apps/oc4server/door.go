@@ -34,7 +34,7 @@ func bytesOf(b []byte, most int) func(func([]byte) bool) {
 
 // What a player's program may say to the game (the kinds of Net.cpp), message by message: [length, 4 bytes][kind]. Anything else
 // ends the link before the game sees it. The seat (21) is the lobby's alone to say.
-var playerSays = []byte{1, 3, 5, 6, 10, 12, 14, 15, 18, 19}
+var playerSays = []byte{1, 3, 5, 6, 10, 12, 14, 15, 18, 19, 22}
 
 type cutter struct {
 	head []byte

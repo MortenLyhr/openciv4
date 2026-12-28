@@ -7,24 +7,18 @@
 <style>
 	html, body { margin: 0; height: 100%; background: #000; color: #ccc; font: 14px sans-serif; overflow: hidden; }
 	#canvas { display: block; width: 100%; height: 100%; }
-	#start { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; pointer-events: none; }
-	#status { width: min(24em, 90%); text-align: center; }
-	#track { height: 6px; margin-top: 12px; border-radius: 3px; background: #333; overflow: hidden; }
-	#bar { height: 100%; background: #c9a545; transform-origin: left; }
-	/* Only a transform keeps moving while the main thread is busy. */
-	#bar.busy { width: 30%; animation: busy 1.4s ease-in-out infinite alternate; }
-	@keyframes busy { to { transform: translateX(233%); } }
+	#status { display: none; }
 </style>
 </head>
 <body>
 <canvas id="canvas" tabindex="-1"></canvas>
-<div id="start"><div id="status"><span>Loading…</span><div id="track"><div id="bar" class="busy"></div></div></div></div>
+<div id="status">Loading…</div>
 <script>
 // The game's frame in the page (start.html, which says what is to be played); opened by itself, it goes there.
 const here = parent.oc4Page?.frame?.contentWindow === window;
 if (!here) {
 	stop();
-	location.replace((/\/mod\/[^/]*$/.test(location.pathname) ? '../' : './') + location.search + location.hash);
+	location.replace(location.pathname.replace(/(v\/[^/]+\/)?(mod\/)?[^/]*$/, '') + location.search + location.hash);
 }
 {
 	const canvas = document.getElementById('canvas'), page = parent.document;
@@ -38,7 +32,7 @@ if (!here) {
 	document.exitFullscreen = async () => page.fullscreenElement && page.exitFullscreen();
 	Object.defineProperty(document, 'fullscreenElement', { get: () => page.fullscreenElement && canvas });
 }
-const start = document.getElementById('start'), status = document.getElementById('status'), bar = document.getElementById('bar');
+const status = document.getElementById('status');
 // A page in the background has its timers slowed down, after five minutes to one a minute, and a player whose page is behind another
 // may host the others. A worker's timers keep their time: those of a hidden page run there.
 {
@@ -57,7 +51,7 @@ const start = document.getElementById('start'), status = document.getElementById
 }
 // A player's key goes with a server's game: the lobby keeps it, and neither the address nor the page's list of arguments has it.
 function argumentsHere() {
-	const args = here ? [...parent.oc4Page.arguments] : [], i = args.indexOf('--relay') + 1;
+	const args = here ? [...parent.oc4Page.arguments] : [], i = args.findIndex(a => a === '--relay' || a === '--referee') + 1;
 	if (i) {
 		const key = localStorage.getItem('oc4-key ' + new URL(args[i]).origin.replace(/^ws/, 'http'));
 		if (key)
@@ -65,17 +59,22 @@ function argumentsHere() {
 	}
 	return args;
 }
-// A file that does not come (the connection is gone, the page is being put up anew) ends the start, and is said.
+// A file that does not come (the connection is gone, the page is being put up anew) ends the start, and is said; so is an error that ended the
+// program itself: it comes here from main(). (The sound's own refusals, DOMExceptions, end nothing.)
 addEventListener('unhandledrejection', ({ reason }) => {
 	const why = String(reason?.message ?? reason);
-	if (here && parent.oc4Page.starting() && /^\d{3}: |fetch|network|load failed/i.test(why))
+	if (!here || !parent.oc4Page.starting())
+		return;
+	if (/^\d{3}: |fetch|network|load failed/i.test(why))
 		Module.oc4Ended(`Not everything could be loaded (${why}). Is the connection there? Try again.`);
+	else if (!(reason instanceof DOMException))
+		Module.oc4Ended(`The game could not start: ${why.replace(/\.$/, '')}. If it happens again, try the newest Edge or Chrome.`);
 });
 var Module = {
 	canvas: document.getElementById('canvas'),
 	arguments: argumentsHere(),
-	// (Python's files are the same for both programs: the mods' page, in mod/, takes the other's)
-	locateFile: (path, folder) => (path === 'openciv4.data' && /\/mod\/[^/]*$/.test(location.pathname) ? '../' : folder) + path,
+	// (Python's files are the same for both programs, and mostly from one version to the next: the page knows where they are)
+	locateFile: (path, folder) => path === 'openciv4.data' && here ? new URL(parent.oc4Page.program.data, parent.location.href).href : folder + path,
 	print: text => console.log(text),
 	printErr: text => {
 		console.error(text);
@@ -85,13 +84,13 @@ var Module = {
 	// How far the program has come, for the page around it (start.js).
 	oc4Step: (name, bytes) => parent.oc4Page.step(name, bytes),
 	oc4Shown: () => parent.oc4Page.shown(window),
+	// A referee's program: how the game stands (apps/oc4core/Server.cpp), and whether it shows the game itself (--play).
+	oc4Refereeing: status => parent.oc4Page.refereeing(JSON.parse(status), window, !Module.oc4Blind),
 	onAbort: why => Module.oc4Ended(`The game stopped: ${why}`),
-	// Without `part` (0 to 1) the bar only shows that work goes on.
-	setStatus: (text, part) => {
+	// Never seen: the page's panel (start.html's #swap) tells how far it is, and its glass would let a second line through. `hidden` says it runs.
+	setStatus: text => {
 		status.hidden = !text;
-		status.firstChild.textContent = text;
-		bar.className = part === undefined ? 'busy' : '';
-		bar.style.transform = part === undefined ? '' : `scaleX(${part})`;
+		status.textContent = text;
 	},
 	preRun: [() => {
 		// SDL's WebGPU driver takes the device made here: asking for one is asynchronous, main() is not.
@@ -117,7 +116,16 @@ var Module = {
 			});
 			Module.preinitializedWebGPUDevice = device;
 			removeRunDependency('webgpu');
-		})().catch(e => { console.error(e); Module.oc4Ended(`The game cannot be shown: ${e.message}.`); });
+		})().catch(e => {
+			console.error(e);
+			const i = Module.arguments.indexOf('--play');
+			if (Module.arguments.includes('--referee') && i >= 0) { // (it cannot be watched here, but hosted)
+				Module.arguments.splice(i, 1);
+				Module.oc4Blind = true;
+				return removeRunDependency('webgpu');
+			}
+			Module.oc4Ended(`The game cannot be shown: ${e.message}.`);
+		});
 	}],
 };
 </script>

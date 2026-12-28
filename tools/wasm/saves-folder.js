@@ -6,6 +6,9 @@
 const oc4Folder = {
 	ROOT: '/documents/My Games',
 	PARTS: ['Beyond the Sword/Saves', 'openciv4/Saves'],
+	// The page's own start files of a multiplayer game (main.cpp's multiplayerFolder): what a host
+	// sent lies there as it came. Never to the player's disk, where other programs read saves.
+	OWN: /^openciv4\/Saves\/multi(\/|$)/i,
 	folder: null,
 	open: false,      // the page may read and write it now
 	trouble: '',
@@ -100,6 +103,8 @@ const oc4Folder = {
 				if (name === '.' || name === '..')
 					continue;
 				const inner = `${path}/${name}`, { mode, mtime } = FS.stat(`${this.ROOT}/${inner}`);
+				if (this.OWN.test(inner))
+					continue;
 				if (FS.isDir(mode))
 					walk(inner);
 				else if (/\.CivBeyondSword(WB)?Save$/i.test(name))

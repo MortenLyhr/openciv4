@@ -317,13 +317,16 @@ file(GLOB OC4_RULES_SOURCES CONFIGURE_DEPENDS gamecore/CvGameCoreDLL/*.cpp gamec
 add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/generated/RulesMark.h"
 	COMMAND ${CMAKE_COMMAND} "-DROOT=${PROJECT_SOURCE_DIR}" "-DOUT=${CMAKE_BINARY_DIR}/generated/RulesMark.h" -P "${PROJECT_SOURCE_DIR}/tools/rules-mark.cmake"
 	DEPENDS tools/rules-mark.cmake ${OC4_RULES_SOURCES} apps/oc4core/FAStar.cpp apps/oc4core/GameSession.cpp apps/oc4core/Net.cpp
-		apps/oc4core/LostPlayers.h apps/oc4core/OrderCheck.h apps/oc4core/PlayedBefore.h apps/oc4core/SaveFile.cpp apps/oc4core/TurnWorker.cpp apps/oc4core/Utility.cpp
+		apps/oc4core/LostPlayers.h apps/oc4core/OrderCheck.h apps/oc4core/OrderRules.h apps/oc4core/PlayedBefore.h apps/oc4core/SaveFile.cpp apps/oc4core/StatePiece.cpp apps/oc4core/TurnWorker.cpp apps/oc4core/Utility.cpp
 	COMMENT "Marking the rules" VERBATIM)
 add_executable(oc4core
 	"${CMAKE_BINARY_DIR}/generated/RulesMark.h"
 	apps/oc4core/main.cpp
 	apps/oc4core/Audio.cpp
 	apps/oc4core/Sounds.cpp
+	apps/oc4core/PlayerView.cpp
+	apps/oc4core/Told.cpp
+	apps/oc4core/Asked.cpp
 	apps/oc4core/StatePiece.cpp
 	apps/oc4core/CrashHandler.cpp
 	apps/oc4core/DataStream.cpp
@@ -369,7 +372,7 @@ if(WIN32)
 	target_sources(oc4core PRIVATE "${CMAKE_BINARY_DIR}/label.rc")
 endif()
 # The scripts in python/ are compiled into the engine as byte arrays.
-foreach(_py IN ITEMS oc4letters:kOc4LettersPy oc4engine:kOc4EnginePy oc4screens:kOc4ScreensPy oc4words:kOc4WordsPy oc4menu:kOc4MenuPy oc4turnlog:kOc4TurnLogPy oc4options:kOc4OptionsPy oc4net:kOc4NetPy oc4lobby:kOc4LobbyPy oc4safe:kOc4SafePy oc4grant:kOc4GrantPy oc4wb:kOc4WbPy oc4wbsave:kOc4WbSavePy oc4flyout:kOc4FlyoutPy oc4debug:kOc4DebugPy oc4watch:kOc4WatchPy oc4winreg:kOc4WinregPy)
+foreach(_py IN ITEMS oc4letters:kOc4LettersPy oc4engine:kOc4EnginePy oc4screens:kOc4ScreensPy oc4words:kOc4WordsPy oc4menu:kOc4MenuPy oc4turnlog:kOc4TurnLogPy oc4options:kOc4OptionsPy oc4net:kOc4NetPy oc4lobby:kOc4LobbyPy oc4safe:kOc4SafePy oc4grant:kOc4GrantPy oc4wb:kOc4WbPy oc4wbsave:kOc4WbSavePy oc4flyout:kOc4FlyoutPy oc4debug:kOc4DebugPy oc4watch:kOc4WatchPy oc4winreg:kOc4WinregPy oc4referee:kOc4RefereePy)
 	string(REPLACE ":" ";" _py "${_py}")
 	list(GET _py 0 _py_name)
 	list(GET _py 1 _py_symbol)
@@ -387,7 +390,12 @@ string(REGEX REPLACE "(..)" "0x\\1," _ini_hex "${_ini_hex}")
 file(WRITE "${CMAKE_BINARY_DIR}/generated/mods_ini.h.tmp" "static const unsigned char kOc4ModsIni[] = {${_ini_hex}0x00};\n")
 configure_file("${CMAKE_BINARY_DIR}/generated/mods_ini.h.tmp" "${CMAKE_BINARY_DIR}/generated/mods_ini.h" COPYONLY)
 target_include_directories(oc4core PRIVATE apps/oc4core "${CMAKE_BINARY_DIR}/generated")
-target_link_libraries(oc4core PRIVATE CvGameCoreDLL oc4_core oc4_render oc4_audio oc4_zlib)
+if(APPLE)
+	# Weakly, as /DELAYLOAD on Windows: a mod's own game core may lack functions that are only asked of the standard one (Utility.cpp, the orders' rules).
+	target_link_libraries(oc4core PRIVATE "$<LINK_LIBRARY:WEAK_LIBRARY,CvGameCoreDLL>" oc4_core oc4_render oc4_audio oc4_zlib)
+else()
+	target_link_libraries(oc4core PRIVATE CvGameCoreDLL oc4_core oc4_render oc4_audio oc4_zlib)
+endif()
 if(EMSCRIPTEN)
 	target_include_directories(oc4core PRIVATE "${OC4_CPYTHON27_SOURCE_DIR}/Modules")
 	set(OC4_WASM_NODE_MEMORY 4GB CACHE STRING "The most memory the program for Node may take (a server's games: 1GB)")
@@ -430,12 +438,12 @@ if(EMSCRIPTEN)
 			"--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/side-core.js" ${_cores})
 	endif()
 	# The browser: the same program, the install copied into the browser's storage (tools/wasm/civ4-files.js).
-	add_executable(openciv4 $<TARGET_OBJECTS:oc4core>)
+	add_executable(openciv4 $<TARGET_OBJECTS:oc4core> apps/oc4core/WebWaits.cpp)
 	target_link_libraries(openciv4 PRIVATE CvGameCoreDLL oc4_core oc4_render oc4_audio oc4_zlib oc4_mods oc4_options)
 	set(OC4_WASM_PAGE "${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files.js" "${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files-worker.js"
 		"${PROJECT_SOURCE_DIR}/tools/wasm/isolation.js" "${PROJECT_SOURCE_DIR}/tools/wasm/shell.html" "${PROJECT_SOURCE_DIR}/tools/wasm/saves.js"
 		"${PROJECT_SOURCE_DIR}/tools/wasm/mods.js" "${PROJECT_SOURCE_DIR}/tools/wasm/saves-folder.js" "${PROJECT_SOURCE_DIR}/tools/wasm/saves-server.js" "${PROJECT_SOURCE_DIR}/tools/wasm/servers.js")
-	target_link_options(openciv4 PRIVATE -lidbfs.js "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files.js" "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/saves-server.js" "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/saves.js" "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/servers.js" "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/mods.js" "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/saves-folder.js" "--shell-file=${PROJECT_SOURCE_DIR}/tools/wasm/shell.html"
+	target_link_options(openciv4 PRIVATE -Wl,--wrap=emscripten_futex_wait -lidbfs.js "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files.js" "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/saves-server.js" "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/saves.js" "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/servers.js" "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/mods.js" "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/saves-folder.js" "--shell-file=${PROJECT_SOURCE_DIR}/tools/wasm/shell.html"
 		-sENVIRONMENT=web,worker -sJSPI -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB -sPTHREAD_POOL_SIZE=16 -sFORCE_FILESYSTEM=1
 		"--preload-file=${OC4_CPYTHON27_SOURCE_DIR}/Lib@/python/lib/python2.7"
 		"--preload-file=${PROJECT_SOURCE_DIR}/tools/wasm/python27/lib/_socket.py@/python/lib/python2.7/_socket.py")
@@ -446,7 +454,7 @@ if(EMSCRIPTEN)
 	# The page itself, a greeting with the player's folders and the game in a frame of it: index.html.
 	add_custom_target(openciv4_page ALL
 		COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/wasm/start.html" "$<TARGET_FILE_DIR:openciv4>/index.html"
-		COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/wasm/start.js" "${PROJECT_SOURCE_DIR}/tools/wasm/front.js" "${PROJECT_SOURCE_DIR}/tools/wasm/words.js" "${PROJECT_SOURCE_DIR}/tools/wasm/saves-folder.js" "$<TARGET_FILE_DIR:openciv4>")
+		COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/wasm/start.js" "${PROJECT_SOURCE_DIR}/tools/wasm/front.js" "${PROJECT_SOURCE_DIR}/tools/wasm/notice.js" "${PROJECT_SOURCE_DIR}/tools/wasm/words.js" "${PROJECT_SOURCE_DIR}/tools/wasm/saves-folder.js" "$<TARGET_FILE_DIR:openciv4>")
 	add_dependencies(openciv4 openciv4_page)
 	add_custom_command(TARGET openciv4 POST_BUILD
 		COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files-worker.js" "${PROJECT_SOURCE_DIR}/tools/wasm/isolation.js" "$<TARGET_FILE_DIR:openciv4>")
@@ -454,7 +462,7 @@ if(EMSCRIPTEN)
 	# beside the pages (tools/wasm/pack_mods.py).
 	if(TARGET CvGameCoreDLL_linked)
 		file(WRITE "${CMAKE_BINARY_DIR}/generated/mod-page.js" "Module['oc4Page'] = 'mod/';\n")
-		add_executable(openciv4_mod $<TARGET_OBJECTS:oc4core>)
+		add_executable(openciv4_mod $<TARGET_OBJECTS:oc4core> apps/oc4core/WebWaits.cpp)
 		target_link_libraries(openciv4_mod PRIVATE CvGameCoreDLL_linked oc4_core oc4_render oc4_audio oc4_zlib oc4_mods oc4_options)
 		target_link_options(openciv4_mod PRIVATE "--pre-js=${CMAKE_BINARY_DIR}/generated/mod-page.js" $<TARGET_PROPERTY:openciv4,LINK_OPTIONS>)
 		set_target_properties(openciv4_mod PROPERTIES OUTPUT_NAME openciv4 SUFFIX ".html" RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/mod"
@@ -649,6 +657,20 @@ target_compile_definitions(order_check_test PRIVATE _USRDLL)
 target_include_directories(order_check_test PRIVATE apps/oc4core gamecore/CvGameCoreDLL)
 target_link_libraries(order_check_test PRIVATE oc4_options)
 add_test(NAME order_check COMMAND order_check_test)
+find_program(OC4_NODE node)
+if(OC4_NODE)
+	add_test(NAME saves_folder COMMAND "${OC4_NODE}" "${PROJECT_SOURCE_DIR}/tests/saves_folder_test.mjs")
+endif()
+add_executable(safe_words_test tests/safe_words_test.cpp)
+target_include_directories(safe_words_test PRIVATE apps/oc4core)
+target_link_libraries(safe_words_test PRIVATE oc4_options)
+add_test(NAME safe_words COMMAND safe_words_test)
+set_target_properties(safe_words_test PROPERTIES FOLDER "tests")
+add_executable(order_rules_test tests/order_rules_test.cpp)
+target_include_directories(order_rules_test PRIVATE apps/oc4core)
+target_link_libraries(order_rules_test PRIVATE oc4_options)
+add_test(NAME order_rules COMMAND order_rules_test)
+set_target_properties(order_rules_test PROPERTIES FOLDER "tests")
 
 # Saved Python data, read without running what it says (needs a Python 2.7 program beside the library).
 find_program(OC4_PYTHON27_EXE NAMES python2.7 python PATHS "${OC4_PYTHON27_DIR}" "${OC4_PYTHON27_DIR}/bin" NO_DEFAULT_PATH)

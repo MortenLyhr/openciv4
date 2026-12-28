@@ -4,6 +4,7 @@
 #include "TailLink.h"
 #include "Updates.h"
 
+#include "Asked.h"
 #include "GameFont.h"
 #include "Interface.h"
 #include "MapCapture.h"
@@ -62,10 +63,17 @@ EM_JS(char*, oc4_servers, (const char* words), {
 	const now = Module['oc4Servers']?.(UTF8ToString(words)) ?? '';
 	return now && stringToNewUTF8(now);
 });
-// (the same for the art pack: tools/wasm/mods.js)
+// (the page's notice of a new version: opened again, and where the player is; tools/wasm/notice.js)
+EM_JS(void, oc4_menu_page, (int main), { parent.oc4Page?.notice?.standing('menu', !main); });
+EM_JS(void, oc4_renew, (), { Module['oc4Renew']?.(); });
 EM_JS(int, oc4_files, (int open), { return Module['oc4Files']?.(!!open) ?? 0; });
+// (the same as the servers' for the art pack: tools/wasm/mods.js)
 EM_JS(char*, oc4_art, (const char* word), {
 	const now = Module['oc4Art']?.(UTF8ToString(word)) ?? '';
+	return now && stringToNewUTF8(now);
+});
+EM_JS(char*, oc4_add_ons, (const char* words), {
+	const now = Module['oc4AddOns']?.(UTF8ToString(words)) ?? '';
 	return now && stringToNewUTF8(now);
 });
 #endif
@@ -362,7 +370,7 @@ namespace oc4::host
 		host.def("widget_help", [](int type, int data1, int data2) {
 			CvWStringBuffer text;
 			CvWidgetDataStruct w{ data1, data2, false, static_cast<WidgetTypes>(type) };
-			CvDLLWidgetData::getInstance().parseHelp(text, w);
+			Asked::help(text, w);
 			return std::wstring(text.getCString());
 		});
 		// A feature variety's button (CIV4ArtDefines_Feature's VarietyButton: the forest's leafy,
@@ -424,6 +432,8 @@ namespace oc4::host
 		});
 		host.def("net_host", [] { return Net::get().active() && Net::get().isHost(); }); // (oc4net)
 		host.def("turnlog_chat", [&ui](int target, py::object text) {
+			if (Told::looking())
+				return;
 			if (Net& net = Net::get(); net.active()) // (by way of the host, to all: shown when it comes back)
 				net.say({ int(GC.getGame().getActivePlayer()), target, text.attr("encode")("utf-8").cast<std::string>() });
 			else
@@ -470,8 +480,18 @@ namespace oc4::host
 			std::free(now);
 			return said;
 		});
+		// (BUG's add-ons for the next new game: tools/wasm/mods.js, python/oc4menu.py)
+		host.def("add_ons", [](const std::string& words) {
+			char* now = oc4_add_ons(words.c_str());
+			const py::bytes said(now ? now : "");
+			std::free(now);
+			return said;
+		});
 		// (the saves as files, out of the browser and into it: tools/wasm/saves.js; how many came in)
 		host.def("save_files", [](bool open) { return oc4_files(open); });
+		// (a new version of the page: its notice, over the menu's first page only)
+		host.def("load_page_again", [] { oc4_renew(); });
+		host.def("menu_page", [](bool main) { oc4_menu_page(main); });
 #endif
 		// (a text on the clipboard, for the player to paste elsewhere: a multiplayer game's address)
 		host.def("copy_text", [](const std::string& text) { render::MapWindow::copyText(text); });
@@ -899,6 +919,17 @@ namespace oc4::host
 			const Watch& w = utility.watch();
 			return py::make_tuple(w.on(), w.paused(), w.turnsLeft(), utility.wholeMap(), int(utility.seat()), int(GC.getGame().getActivePlayer()), w.fast());
 		});
+		// A referee who watches (Utility::beginRefereeing): None, or whether the game is paused and each seat's state; the window asked for; to host no more.
+		host.def("referee_state", [&utility]() -> py::object {
+			if (!utility.refereeing())
+				return py::none();
+			py::list seats;
+			for (const auto& [seat, state] : utility.hosted.seats)
+				seats.append(py::make_tuple(seat, state));
+			return py::make_tuple(utility.hosted.paused, seats);
+		});
+		host.def("referee_menu", [&ui] { return ui.refereeMenu.exchange(false); });
+		host.def("referee_stop", [&ui] { ui.refereeStops = true; });
 		host.def("watch_moving", [&utility] { return utility.GetAutorun(); }); // (the AI's moves run right now)
 		host.def("watch_problem", [&utility]() -> py::object {
 			const char* why = "";
@@ -908,7 +939,6 @@ namespace oc4::host
 		host.def("watch_stop", [&utility] { utility.stopWatching(); });
 		host.def("watch_pause", [&utility](bool on) { utility.watch().pause(on); });
 		host.def("watch_fast", [&utility](bool on) { utility.watch().setFast(on); });
-		host.def("watch_step", [&utility] { utility.watch().step(); });
 		host.def("watch_whole_map", [&utility](bool on) { utility.setWholeMap(on); });
 		host.def("watch_as", [&utility, &ui](int player) {
 			if (!utility.viewAs(static_cast<PlayerTypes>(player)))
@@ -921,7 +951,7 @@ namespace oc4::host
 			const auto at = utility.assets().locate(file);
 			return media::available() && at && !at->file.empty();
 		});
-		host.def("cheat_level", [&utility] { return utility.getChtLvl(); });
+		host.def("cheat_level", [&utility] { return utility.refereeing() ? 0 : utility.getChtLvl(); });
 		// the scripts' messages (CyInterface.addMessage; addImmediateMessage: the active player's,
 		// only shown)
 		host.def("ui_add_combat_message", [&ui](int player, py::object text) {
@@ -948,6 +978,17 @@ namespace oc4::host
 		Diplomacy& diplo = utility.diplomacy();
 		TextManager& texts = utility.text();
 		host.def("diplo_version", [&diplo] { return diplo.version(); });
+		// (a hidden game, oc4referee.py: what could be traded with a leader as {(theirs, type, data): (how many, why not)}, the most
+		// gold of each at once and per turn, whether trade connects the two)
+		host.def("referee_table", [](int who) {
+			const Diplomacy::Table& table = Diplomacy::tableOf(who);
+			py::dict facts;
+			for (const auto& [key, fact] : table.facts)
+				facts[py::make_tuple(std::get<0>(key), std::get<1>(key), std::get<2>(key))] = py::make_tuple(fact.number, fact.denial);
+			return py::make_tuple(facts, py::make_tuple(py::make_tuple(table.most[0][0], table.most[0][1]), py::make_tuple(table.most[1][0], table.most[1][1])), table.connected);
+		});
+		// (... and what a screen shows of all the players there are, worked out there: oc4referee.py's answer)
+		host.def("referee_screen", &Asked::screen);
 		host.def("diplo_who", [&diplo] { return int(diplo.who()); });
 		host.def("diplo_player", [&diplo] { return int(diplo.player()); });
 		host.def("diplo_data", [&diplo] { return diplo.data(); });
@@ -1385,6 +1426,19 @@ if _walls:
 		}
 	}
 
+	std::string Screens::netWords(const std::string& which)
+	{
+		try
+		{
+			return py::module_::import("oc4net").attr("words")(which).cast<std::string>();
+		}
+		catch (py::error_already_set& e)
+		{
+			printPythonError(e);
+			return {};
+		}
+	}
+
 	std::optional<MenuChoice> Screens::takeMenuChoice()
 	{
 		if (!m_menu)
@@ -1479,6 +1533,9 @@ if _walls:
 							set.team = v["team"].cast<int>();
 						choice.game.slots[slot.cast<int>()] = std::move(set);
 					}
+				if (d.contains("addOns"))
+					for (const py::handle a : d["addOns"])
+						choice.addOns.push_back(a.cast<std::string>());
 				if (d.contains("host"))
 					choice.host = d["host"].cast<int>();
 			}
@@ -1953,7 +2010,7 @@ if _walls:
 		{
 			CvWStringBuffer text;
 			CvWidgetDataStruct w{ item.data1, item.data2, item.option, static_cast<WidgetTypes>(item.widget) };
-			CvDLLWidgetData::getInstance().parseHelp(text, w);
+			Asked::help(text, w);
 			if (!text.isEmpty())
 			{
 				g_help = text.getCString();
@@ -2461,6 +2518,13 @@ if _walls:
 			// advisor's leaders)
 			if (it.checkbox && !right)
 				screens.attr("toggle")(it.screen, it.name);
+			// (the end turn button while the AI plays for who watches: one turn, then paused)
+			if (it.widget == WIDGET_END_TURN && m_utility.watch().on())
+			{
+				if (!right)
+					m_utility.watch().step();
+				return;
+			}
 			// The widget's own action in the DLL, as the original's widgets have it.
 			if (it.widget >= 0 && it.widget != WIDGET_GENERAL)
 			{
@@ -2502,7 +2566,7 @@ if _walls:
 					 py::cast(it.widget), py::cast(it.data1), py::cast(it.data2), py::cast(it.option) })
 				args.append(o);
 			// (the host's own screens: the menu's, the turn log's)
-			const char* handler = it.name.starts_with("OC4WB") ? "oc4wb" : it.name.starts_with("OC4Flyout") ? "oc4flyout" : it.screen == kOptionsScreen ? "oc4options" : it.screen == kNetScreen || it.name.starts_with("OC4Net") ? "oc4net" : m_menu && it.screen == m_mainId ? "oc4menu" :
+			const char* handler = it.name.starts_with("OC4WB") ? "oc4wb" : it.name.starts_with("OC4Flyout") ? "oc4flyout" : it.name.starts_with("OC4Watch") ? "oc4watch" : it.screen == kOptionsScreen ? "oc4options" : it.screen == kNetScreen || it.name.starts_with("OC4Net") ? "oc4net" : m_menu && it.screen == m_mainId ? "oc4menu" :
 				it.screen == kTurnLogScreen ? "oc4turnlog" : "CvScreensInterface";
 			py::module_::import(handler).attr("handleInput")(py::tuple(args));
 		}

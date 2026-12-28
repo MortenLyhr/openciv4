@@ -156,6 +156,12 @@ func (c *counter) enter(who string, most int) bool {
 	return true
 }
 
+func (c *counter) at(who string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now[who]
+}
+
 func (c *counter) leave(who string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

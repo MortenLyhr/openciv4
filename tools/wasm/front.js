@@ -4,7 +4,7 @@ const oc4Front = {
 	LINKS: {
 		engine: 'https://github.com/bssth/openciv4', core: 'https://github.com/bssth/openciv4-dll', people: 'https://github.com/bssth/openciv4/graphs/contributors',
 		thread: 'https://forums.civfanatics.com/threads/openciv4-clean-room-x64-engine-reimplementation.705223/', coffee: 'https://ko-fi.com/V7V51ZQ1RH',
-		mine: 'https://github.com/MortenLyhr/openciv4', bull64: 'https://github.com/MortenLyhr/BULL-x64', marble: 'https://github.com/MortenLyhr/blue-marble-civ4',
+		mine: 'https://github.com/MortenLyhr/openciv4', bull64: 'https://github.com/MortenLyhr/BULL-x64', marble: 'https://github.com/MortenLyhr/blue-marble-civ4', betterstart: 'https://github.com/MortenLyhr/BetterStart',
 		steam: 'https://store.steampowered.com/sub/4323', gog: 'https://www.gog.com/en/game/sid_meiers_civilization_iv_the_complete_edition', // (both: the Complete Edition)
 		innoextract: 'https://constexpr.org/innoextract/',
 		bug: 'https://sourceforge.net/projects/civ4bug/', bull: 'https://sourceforge.net/projects/civ4bull/',
@@ -29,9 +29,15 @@ const oc4Front = {
 			const step = { ArrowDown: 1, ArrowUp: -1 }[e.key], lines = [...document.querySelectorAll('button.line')].filter(l => l.offsetParent && !l.disabled);
 			if (step && lines.length) {
 				e.preventDefault();
-				lines[(lines.indexOf(document.activeElement) + step + lines.length) % lines.length].focus();
+				const at = lines.indexOf(document.activeElement);
+				lines[at < 0 ? (step > 0 ? 0 : lines.length - 1) : (at + step + lines.length) % lines.length].focus();
+			}
+			if ((e.key === 'Enter' || e.key === ' ') && document.activeElement.matches('label')) {
+				e.preventDefault();
+				document.activeElement.click();
 			}
 		});
+		this.select();
 		for (const tab of document.querySelectorAll('#kinds button'))
 			tab.onclick = () => this.kind(tab.dataset.kind);
 		this.kind(/Mac/.test(navigator.platform) ? 'mac' : 'steam');
@@ -43,6 +49,25 @@ const oc4Front = {
 			};
 		this.$('#files').addEventListener('change', () => this.open()); // (chosen from the guide: the menu shows how it goes)
 		this.speak();
+	},
+
+	// One selection for the mouse and the keys, the focus, as the original's menus have it: what the mouse comes to is selected, and stays so when
+	// the mouse leaves; the keys go on from there, and a mouse that lies still takes nothing back.
+	select() {
+		let place = '', last = null;
+		document.addEventListener('pointermove', e => {
+			const now = `${e.screenX},${e.screenY}`, still = now === place; // (browsers send a move without one when the page under the mouse changes)
+			place = now;
+			const thing = e.pointerType !== 'touch' && !still && e.target.closest?.('main :is(button:enabled, a, label.stone), #notice:focus-within button'); // (the notice over a game: only when it has the keys)
+			if (thing && thing !== document.activeElement)
+				thing.focus({ preventScroll: true });
+		});
+		document.addEventListener('focusin', e => { last = e.target; });
+		// (a click beside everything takes the focus away in every browser, and Safari's on a button too)
+		document.addEventListener('click', () => {
+			if (!oc4Page.main.hidden && document.activeElement === document.body)
+				last?.focus({ preventScroll: true });
+		});
 	},
 
 	// The guide to the game's folder: for Steam's copy, GOG's, or on a Mac.
@@ -67,32 +92,51 @@ const oc4Front = {
 	speak() {
 		oc4Words.find();
 		oc4Words.fill(document, this.LINKS);
+		this.news();
 		const list = this.$('#language');
 		list.replaceChildren(...oc4Words.names.map((name, i) => {
 			const line = document.createElement('button');
 			line.className = i === oc4Words.now ? 'line now' : 'line';
 			line.textContent = name;
 			line.lang = oc4Words.codes[i];
+			line.ariaCurrent = i === oc4Words.now;
 			this.arrows(line);
-			line.onclick = () => { oc4Words.choose(i); this.speak(); oc4Page.greet(this.said); Module['oc4Folder'].show(); this.open(); };
+			line.onclick = () => { oc4Words.choose(i); this.speak(); oc4Page.greet(...this.said ?? []); Module['oc4Folder'].show(); this.open(); };
 			return line;
 		}));
 	},
 
-	// One of the pages beside the menu ('saves', 'language', 'credits'), or the menu.
+	// The version in the bar, and the page about what each one brought.
+	news() {
+		const { version, releases = [] } = oc4Page.versions ?? {}, button = this.$('#version');
+		button.hidden = !version;
+		button.textContent = version ?? '';
+		button.title = oc4Words.say('What is new');
+		Object.assign(this.$('#privacy'), { hidden: !oc4Page.packs?.privacy, textContent: oc4Words.say('Privacy') });
+		this.$('#news').replaceChildren(...releases.flatMap(({ version, date, new: lines }) => {
+			const title = document.createElement('h3'), list = document.createElement('ul');
+			title.textContent = `${version}, ${new Date(date + 'T12:00').toLocaleDateString(oc4Words.codes[oc4Words.now], { dateStyle: 'long' })}`;
+			list.append(...lines.map(text => { const line = document.createElement('li'); line.textContent = oc4Words.say(text); return line; }));
+			return [title, list];
+		}));
+	},
+
+	// One of the pages beside the menu ('saves', 'language', 'credits', 'news'), or the menu.
 	open(name) {
 		const page = this.$('#page'), before = this.last;
 		page.hidden = this.$('#back').hidden = !name;
 		this.$('#menu').hidden = !!name;
 		this.last = name;
+		if (!name && !before && this.$('#menu').contains(document.activeElement))
+			return; // (greeted again, after another language: what is selected stays)
 		if (!name)
 			return document.querySelector(before ? `button[data-page=${before}]` : '#play').focus();
-		page.className = `glass ${name === 'credits' || name === 'guide' ? '' : 'short'} ${name === 'language' ? 'lines' : ''}`;
+		page.className = `glass ${['credits', 'guide', 'news'].includes(name) ? '' : 'short'} ${name === 'language' ? 'lines' : ''}`;
 		for (const inner of page.querySelectorAll(':scope > div'))
 			inner.hidden = inner.id !== name;
-		page.querySelector('h2').textContent = document.querySelector(`button[data-page=${name}] span`).textContent;
+		page.querySelector('h2').textContent = name === 'news' ? oc4Words.say('What is new') : document.querySelector(`button[data-page=${name}] span`).textContent;
 		page.querySelector(':scope > div:not([hidden])').scrollTop = 0;
-		(page.querySelector('div:not([hidden]) .now') ?? this.$('#back')).focus();
+		(page.querySelector(':scope > div:not([hidden]) .now') ?? this.$('#back')).focus();
 	},
 
 	// ---------------------------------------------------------------- the game's own

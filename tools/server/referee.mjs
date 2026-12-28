@@ -1,6 +1,7 @@
 // The referee of a multiplayer game: hosts it and plays its computer players, with no seat and no window. It reaches out to the server,
 // so nobody has to reach this computer. The link is made in the lobby ("Referee").
 //   node referee.mjs <link> --civ4 <folder of Civilization IV: Beyond the Sword> [--mods <folder with the mods>] [--game <folder of oc4core.js>]
+// The server keeps the game's save, so another computer, or a referee's page in a browser, can go on with it.
 // The game runs as WebAssembly in a Node that may read those folders, write in one of its own, and reach the network; nothing else.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -29,7 +30,7 @@ process.on('exit', () => fs.rmSync(work, { recursive: true, force: true }));
 const mounts = [['/civ4', whole(civ4)], ['/python', path.join(program, 'python')], ...(mod ? [['/mods/' + mod, whole(path.join(mods, mod))]] : [])];
 const node = ['--permission', '--allow-worker', '--allow-net', '--disable-warning=SecurityWarning', ...[program, work, ...mounts.map(m => m[1])].map(f => '--allow-fs-read=' + f), '--allow-fs-write=' + work,
 	path.join(program, about.core ? 'oc4core_mod.js' : 'oc4core.js'),
-	'--civ4', '/civ4', '--python-home', '/python', ...(mod ? ['--mod', '/mods/' + mod] : []), '--referee', `${server.replace(/^http/, 'ws')}/api/v1/play/${id}/referee`];
+	'--civ4', '/civ4', '--python-home', '/python', ...(mod ? ['--mod', '/mods/' + mod] : []), '--referee', `${server.replace(/^http/, 'ws')}/api/v1/play/${id}/referee${about.edition ? '?edition=' + about.edition : ''}`];
 let running, ended = false;
 for (const signal of ['SIGINT', 'SIGTERM'])
 	process.on(signal, () => { ended = true; running?.kill(); });
