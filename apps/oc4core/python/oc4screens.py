@@ -3306,7 +3306,19 @@ class CyInterface(object):
 		team = _cpe.CyGame().getActiveTeam()
 		return len([i for i in range(plot.getNumUnits()) if not plot.getUnit(i).isInvisible(team, False)])
 
-	def getInterfacePlotUnit(self): return None
+	def getInterfacePlotUnit(self, pPlot, iIndex):
+		"""The plot's iIndex-th unit of those the player sees, None after the last (Afterworld's, Charlemagne's and Defense's plot list goes by it)."""
+		if pPlot is None or pPlot.isNone():
+			return None
+		team = _cpe.CyGame().getActiveTeam()
+		for i in range(pPlot.getNumUnits()):
+			u = pPlot.getUnit(i)
+			if not u.isNone() and not u.isInvisible(team, False):
+				if iIndex == 0:
+					return u
+				iIndex -= 1
+		return None
+
 	def getPlotListColumn(self): return oc4host.ui_plot_list_column()
 
 	# The plot list's rows fill from the bottom: the buttons before the first one used (the
