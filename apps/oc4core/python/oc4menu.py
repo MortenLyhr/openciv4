@@ -26,9 +26,10 @@ _state = {
 	'known': None, # what the starter says of the mods there are (_knownMods), None: not yet
 	'installable': [], # (section, label, from, state, the folder it saves in) of those it can install; state 'installed', 'update' or 'ready'
 	'modRow': 0,   # the mods page's row
+	'modLook': 0,  # the browser's Load a Mod: the mod whose details are shown (a number in _mods())
 	'saveFiles': None, # how many saves came in as files, when the load page was drawn (the browser version)
 	'artShown': None, 'artAsk': None, # the Blue Marble page: how the pack stands, the parts that wait for it
-	'before': 'main', # the page the add-ons' one was opened from
+	'before': 'main', # the page More from your game was opened from
 	'updating': u'', # what the notice of a newer release says in its place, once it was chosen
 	'asking': None, # what to do with the starter's answer, while it is awaited
 	'choice': None,
@@ -242,8 +243,8 @@ def escape():
 		return True
 	if _state['page'] == 'art' and _state['artShown']['loading'] is not None:
 		return True # (the menu is there again when the pictures are)
-	if _state['page'] in ('addons', 'more'):
-		_state['page'] = _state['before']
+	if _state['page'] in ('modinfo', 'more'):
+		_state['page'] = _state['page'] == 'modinfo' and 'mods' or _state['before']
 		_draw()
 		return True
 	if _state['page'] == 'wait':
@@ -314,7 +315,7 @@ def _draw():
 	screen.setLabel('MenuVersion', 'Background', u'<font=1>' + _versionText() + u'</font>', 1 << 1, W - 12, H - 32, 0,
 		_cpe.FontTypes.SMALL_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 	{'main': _mainPage, 'new': _newPage, 'load': _loadPage, 'multi': _multiPage, 'mods': _modsPage, 'install': _installPage,
-		'wait': _waitPage, 'art': _artPage, 'addons': _addOnsPage, 'language': _languagePage, 'scenarios': _scenarioPage, 'more': _morePage}[_state['page']](screen, W, H)
+		'wait': _waitPage, 'art': _artPage, 'modinfo': _modInfoPage, 'language': _languagePage, 'scenarios': _scenarioPage, 'more': _morePage}[_state['page']](screen, W, H)
 	table = screen._s.get('MenuModList') or screen._s.get('MenuScenarioList')
 	if table is not None:
 		table.offset = scrolled # (the list stays where it was as another row is chosen)
@@ -434,8 +435,8 @@ def _titleFoot(W, H):
 	return int(0.2252 * wide - min((0.75 * wide - H) / 2, 0.09375 * wide))
 
 
-def _lines(screen, W, H, lines, way, out):
-	"""The panel with these lines ((name, text)), and the way out in the bar; where the panel ends."""
+def _lines(screen, W, H, lines, way, out, left=None):
+	"""The panel with these lines ((name, text)), and the way out in the bar; where the panel ends. Left: its place across, else the window's middle."""
 	# (as wide and as high as the original's where there is room; its place is ours, asked for by a player: the window's
 	# middle, lower where it would cover the title. The original has it at 412 of 900, but five lines at most)
 	head, foot = _titleFoot(W, H) + 10, H - BAR - 12
@@ -445,7 +446,7 @@ def _lines(screen, W, H, lines, way, out):
 		head = 12
 		step = min(45, max((foot - head - 23) // len(lines), 20))
 	w, h = min(432, W - 24), step * len(lines) + 23
-	x, y = (W - w) / 2, max(min(max((H - h) / 2, head), foot - h), 5)
+	x, y = left is None and (W - w) / 2 or left, max(min(max((H - h) / 2, head), foot - h), 5)
 	screen.addOwnPanel('MenuMainPanel', u'', u'', True, False, x - 5, y - 4, w + 10, h + 9, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 	screen._s.get('MenuMainPanel').pstyle = '__mainStart'
 	for i, (name, text) in enumerate(lines):
@@ -469,21 +470,100 @@ def _languagePage(screen, W, H):
 
 
 def _pageModsPage(screen, W, H):
-	"""Load a Mod in the browser: the page's own mods, a click loads one. The menu is that mod's then and new games are played with it, until
-	another is loaded, in the next visits too. BUG's add-ons are chosen here as well: beside the mods, which keep the window's middle, or behind a
-	line of their own where the window is too narrow."""
-	lines, w = [('MenuPageMod%d' % i, name) for i, (name, folder) in enumerate(_mods())], min(440, (W - 432) / 2 - 24)
+	"""Load a Mod in the browser: the page's own mods in the menu's lines, and beside them what the one clicked is, its add-ons for BUG if it
+	takes them, and a button that loads it. The menu is that mod's then and new games are played with it, until another is loaded, in the next
+	visits too. Where the window is too narrow for both, a click on a line opens its details on a page of their own (_modInfoPage)."""
+	mods, wide = _mods(), _modsWide(W)
+	lines = [('MenuPageMod%d' % i, name) for i, (name, folder) in enumerate(mods)]
 	if _more():
 		lines.append(('MenuMore', _own(u'More from your game', u'Encore de ton jeu')))
-	if w < 340 and _addOns():
-		lines.append(('MenuAddOns', _own(u'Add-ons for BUG', u'Modules pour BUG')))
-	_lines(screen, W, H, lines, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'))
-	if w >= 340:
-		_addOnsPanel(screen, (W + 432) / 2 + 12, screen._s.get('MenuMainPanel').y, w)
-	for i, (name, folder) in enumerate(_mods()):
+	lw = min(432, W - 24)
+	dw = wide and min(720, W - lw - 10 - 24 - 48) or 0
+	_lines(screen, W, H, lines, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), wide and (W - lw - 10 - 24 - dw) / 2 + 5 or None)
+	for i, (name, folder) in enumerate(mods):
 		if folder == _loadedMod():
-			now = screen._s.get('MenuPageMod%d' % i)
-			now.state = True
+			screen._s.get('MenuPageMod%d' % i).state = True # (the tick: the loaded one. The yellow line is the one looked at)
+	if wide: # (level with the lines where there is room)
+		panel = screen._s.get('MenuMainPanel')
+		_modDetails(screen, panel.x + panel.w + 24, *_modDetailsPlace(W, H, dw, panel.y)[1:])
+
+
+def _modsWide(W):
+	"""Whether the window has room for the details beside the lines."""
+	return W >= 432 + 10 + 24 + 440 + 48
+
+
+def _modInfoPage(screen, W, H):
+	"""A mod's details on a page of their own, where the window has no room for them beside the lines."""
+	_modDetails(screen, *_modDetailsPlace(W, H, min(720, W - 24)))
+	screen.setText('MenuBack', 'Background', u'<font=4>' + _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back').upper() + u'</font>', 1 << 0, 51, H - 36, 0,
+		_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+
+
+def _modDetailsPlace(W, H, w, y=None):
+	"""(x, y, w, h) of the details (x for the page of their own): from y, else under the title, and higher where they would be less than 400
+	high (the add-ons for BUG and the Load button need that); at most 560 high."""
+	foot = H - BAR - 12
+	if y is None or foot - y < 400:
+		y = max(min(y is None and 9999 or y, foot - 400), _titleFoot(W, H) + 10, 12)
+	return (W - w) / 2, y, w, max(min(foot - y, 560), 380)
+
+
+# What each of the page's mods is, by its label: who made it and a line on it (openciv4's own words; the German, Italian and Spanish are in oc4words).
+_MOD_ABOUT = {
+	u'': (u'', (u'Beyond the Sword as it came, with no mod.', u'Beyond the Sword tel quel, sans mod.')),
+	u'BUG': (u'the BUG team', (u'More on the screen: alerts, turn timers, every civilization\'s score and many small helps. The rules stay the game\'s own, so its saves are like the plain game\'s.',
+		u'Plus d\'informations \xe0 l\'\xe9cran : alertes, chronos de tour, le score de chaque civilisation et beaucoup de petites aides. Les r\xe8gles restent celles du jeu.')),
+	u'BULL': (u'the BUG team', (u'BUG\'s game core: more in the help text of units, buildings and deals. The rules stay the game\'s own.',
+		u'Le c\u0153ur de jeu de BUG : plus de d\xe9tails dans l\'aide des unit\xe9s, des b\xe2timents et des accords. Les r\xe8gles restent celles du jeu.')),
+	u'BUG + BULL': (u'the BUG team', (u'BUG and its game core together: the most help on the screen. The rules stay the game\'s own.',
+		u'BUG et son c\u0153ur de jeu ensemble : le plus d\'aide \xe0 l\'\xe9cran. Les r\xe8gles restent celles du jeu.')),
+	u'AdvCiv': (u'f1rpo', (u'Advanced Civ: a smarter AI and many changes to the rules. Its games are not the plain game\'s.',
+		u'Advanced Civ : une IA plus fine et beaucoup de changements aux r\xe8gles. Ses parties ne sont pas celles du jeu de base.')),
+	u'Next War': (u'Firaxis', (u'Into the future: new technologies, units and wonders after the modern age.',
+		u'Vers le futur : nouvelles technologies, unit\xe9s et merveilles apr\xe8s l\'\xe8re moderne.')),
+	u'Gods of Old': (u'Firaxis', (u'The ancient Middle East, where the gods take part.', u'L\'Orient ancien, o\xf9 les dieux prennent part.')),
+}
+
+
+def _modAbout(name, folder):
+	"""(by, the line on it) of one of the page's mods, by its label; one not known here came with the player's own game."""
+	if not folder:
+		name = u''
+	by, words = _MOD_ABOUT.get(name, (u'', None))
+	if words is None:
+		return u'', _own(u'It came with your game.', u'Il est fourni avec ton jeu.')
+	return by, _own(*words)
+
+
+def _modDetails(screen, x, y, w, h):
+	"""The details of the mod looked at: its name, who made it, what it is, its add-ons for BUG if it takes them, and the button that loads it."""
+	mods = _mods()
+	_state['modLook'] = look = max(0, min(_state['modLook'], len(mods) - 1))
+	name, folder = mods[look]
+	by, about = _modAbout(name, folder)
+	loaded = folder == _loadedMod()
+	screen.addOwnPanel('MenuModInfoPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	screen.setLabel('MenuModInfoName', 'Background', u'<font=4b>' + name + u'</font>', 1 << 2, x + w / 2, y + 16, 0,
+		_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+	at = y + 54
+	if by:
+		_label(screen, 'MenuModInfoBy', u'<color=203,212,236>' + _own(u'by %s', u'par %s') % by + u'</color>', x + w / 2, at, 2, 1 << 2)
+		at += 26
+	screen.addMultilineText('MenuModInfoAbout', u'<font=3>' + about + u'</font>', x + 30, at + 8, w - 60, 64, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 0)
+	at += 76
+	addOns = _addOns()
+	if addOns and name in addOns['mods']:
+		_addOnsBlock(screen, addOns, x + 24, at, w - 48)
+	if loaded:
+		_label(screen, 'MenuModInfoLoaded', u'<color=255,229,121>' + _own(u'This mod is loaded.', u'Ce mod est charg\xe9.') + u'</color>', x + 30, y + h - 48, 3)
+		return
+	now = _loadedModName()
+	_label(screen, 'MenuModInfoLoaded', u'<color=203,212,236>' + (now and _own(u'Loaded now: %s', u'Charg\xe9 : %s') % now or
+		_own(u'No mod is loaded now.', u'Aucun mod n\'est charg\xe9.')) + u'</color>', x + 30, y + h - 46, 2)
+	text = folder and _own(u'Load %s', u'Charger %s') % name or _own(u'Play without a Mod', u'Jouer sans mod')
+	bw = min(max(oc4screens._textWidth(text, int(_cpe.FontTypes.GAME_FONT)) + 60, 200), w / 2)
+	_button(screen, 'MenuModLoad', _shortened(text, bw - 30), x + w - 30 - bw, y + h - 60, bw)
 
 
 def _more():
@@ -1416,34 +1496,26 @@ def _chosenAddOns():
 	return addOns and addOns['here'] and [(u'%s=%s' % (a['name'], _addOnLevel(addOns, a))).encode('utf-8') for a in addOns['list'] if a['name'] in addOns['on']] or []
 
 
-def _addOnsPage(screen, W, H):
-	"""The add-ons on a page of their own, where the window has no room for them beside the mods."""
-	w = min(440, W - 24)
-	_addOnsPanel(screen, (W - w) / 2, max((H - 420) / 2, 12), w)
-	_button(screen, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), W / 2 - 100, H - 48, 200)
-
-
-def _addOnsPanel(screen, x, y, w):
-	"""BUG's add-ons, each with a tick and its level: several at once."""
-	addOns = _addOns()
-	if not addOns:
-		return
-	each = 112
-	screen.addOwnPanel('MenuAddOnsPanel', u'', u'', True, False, x, y, w, 130 + each * len(addOns['list']), _cpe.PanelStyles.PANEL_STYLE_MAIN)
-	screen.setLabel('MenuAddOnsHeader', 'Background', u'<font=3b>' + _own(u'Add-ons for BUG', u'Modules pour BUG') + u'</font>', 1 << 2, x + w / 2, y + 16, 0,
-		_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
-	_label(screen, 'MenuAddOnsAbout', _own(u'Tick as many as you like.', u'Coche tous ceux que tu veux.'), x + w / 2, y + 46, 2, 1 << 2)
+def _addOnsBlock(screen, addOns, x, y, w):
+	"""BUG's add-ons, in the details of a mod that takes them: each with a tick and its level, several at once. They are the same for
+	every mod that takes them (BUG and BUG + BULL), so the note under them names those."""
+	each = 104
+	screen.addOwnPanel('MenuAddOnsPanel', u'', u'', True, False, x, y, w, 78 + each * len(addOns['list']), _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	screen._s.get('MenuAddOnsPanel').pstyle = '__mainStart'
+	_label(screen, 'MenuAddOnsHeader', u'<font=3b>' + _own(u'Add-ons for BUG', u'Modules pour BUG') + u'</font> <color=203,212,236>' +
+		_own(u'Tick as many as you like.', u'Coche tous ceux que tu veux.') + u'</color>', x + 18, y + 10, 2)
 	for i, a in enumerate(addOns['list']):
-		ry, on = y + 80 + each * i, a['name'] in addOns['on']
-		screen.addCheckBoxGFC('MenuAddOn%d' % i, '', '', x + 24, ry, 20, 20, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, _cpe.ButtonStyles.BUTTON_STYLE_LABEL)
+		ry, on = y + 42 + each * i, a['name'] in addOns['on']
+		screen.addCheckBoxGFC('MenuAddOn%d' % i, '', '', x + 18, ry, 20, 20, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, _cpe.ButtonStyles.BUTTON_STYLE_LABEL)
 		screen.setStyle('MenuAddOn%d' % i, '__setupCheck')
 		screen.setState('MenuAddOn%d' % i, on)
-		_label(screen, 'MenuAddOnName%d' % i, u'%s <color=203,212,236>(%s)</color>' % (a['name'], a['by']), x + 54, ry + 1, '2b')
-		screen.addMultilineText('MenuAddOnAbout%d' % i, u'<font=2>' + _inTongue(a['about']) + u'</font>', x + 50, ry + 24, w - 70, 40, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 0)
+		_label(screen, 'MenuAddOnName%d' % i, u'%s <color=203,212,236>(%s)</color>' % (a['name'], a['by']), x + 48, ry + 1, '2b')
+		screen.addMultilineText('MenuAddOnAbout%d' % i, u'<font=2>' + _inTongue(a['about']) + u'</font>', x + 44, ry + 24, w - 64, 40, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 0)
 		if a.get('levels') and on:
-			_pullDown(screen, 'MenuAddOnLevel%d' % i, x + 54, ry + 68, 140, [(_inTongue(name), level) for level, name in a['levels']], _addOnLevel(addOns, a))
-	screen.addMultilineText('MenuAddOnsNote', u'<font=2>' + _own(u'Played with %s, in games you play alone.', u'Avec %s, dans les parties en solo.') % _own(u' or ', u' ou ').join(addOns['mods']) + u'</font>',
-		x + 20, y + 84 + each * len(addOns['list']), w - 40, 40, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 2)
+			# (room for a longer level, such as one that asks when the game starts)
+			_pullDown(screen, 'MenuAddOnLevel%d' % i, x + 48, ry + 62, min(280, w - 70), [(_inTongue(name), level) for level, name in a['levels']], _addOnLevel(addOns, a))
+	_label(screen, 'MenuAddOnsNote', u'<color=203,212,236>' + _own(u'Played with %s, in games you play alone.', u'Avec %s, dans les parties en solo.') % _own(u' or ', u' ou ').join(addOns['mods']) + u'</color>',
+		x + 18, y + 48 + each * len(addOns['list']), 2)
 
 
 def _addOnsInput(notify, function, id):
@@ -2286,7 +2358,7 @@ def handleInput(args):
 			_state['modRow'] = data
 			_draw()
 		return 1
-	if _state['page'] == 'addons' and function != 'MenuBack' or function in ('MenuAddOn', 'MenuAddOnLevel'):
+	if function in ('MenuAddOn', 'MenuAddOnLevel'):
 		return _addOnsInput(notify, function, args[3])
 	if notify != 0: # (NOTIFY_CLICKED; a pull down's or a table's choice needs nothing now)
 		return 0
@@ -2297,11 +2369,6 @@ def handleInput(args):
 		return _artInput(function, args[3])
 	if function == 'MenuNew':
 		_state['page'] = 'new'
-	elif function == 'MenuAddOns':
-		_keepPicks()
-		_keepCustom()
-		_state['message'] = u''
-		_state['before'], _state['page'] = _state['page'], 'addons'
 	elif function == 'MenuMore':
 		_state['before'], _state['page'] = _state['page'], 'more'
 	elif function == 'MenuMoreFolder':
@@ -2362,13 +2429,16 @@ def handleInput(args):
 	elif function in ('MenuMods', 'MenuTabLoad', 'MenuTabInstall'):
 		_state['page'] = function == 'MenuTabInstall' and 'install' or 'mods'
 		_state['message'] = u''
+		_state['modLook'] = ([i for i, (name, folder) in enumerate(_mods() or []) if folder == _loadedMod()] or [0])[0]
 		if not _mods():
 			_askMods()
-	elif function == 'MenuPageMod': # (its number apart)
-		folder = _mods()[args[3]][1]
-		if folder == _loadedMod():
-			_state['page'] = 'main'
-		else:
+	elif function == 'MenuPageMod': # (its number apart: its details are shown, beside or on a page of their own)
+		_state['modLook'] = args[3]
+		if not _modsWide(screen.getXResolution()):
+			_state['page'] = 'modinfo'
+	elif function == 'MenuModLoad':
+		folder = _mods()[_state['modLook']][1]
+		if folder != _loadedMod():
 			_state['choice'] = ('mod', folder.encode('utf-8'))
 			return 1
 	elif function == 'MenuInstallGo':
@@ -2443,7 +2513,7 @@ def handleInput(args):
 		_state['message'] = u''
 		_keepPicks()
 		_keepCustom()
-		_state['page'] = _state['page'] in ('addons', 'more') and _state['before'] or 'main'
+		_state['page'] = _state['page'] == 'modinfo' and 'mods' or _state['page'] == 'more' and _state['before'] or 'main'
 	elif function == 'MenuLaunch':
 		_launch()
 		return 1

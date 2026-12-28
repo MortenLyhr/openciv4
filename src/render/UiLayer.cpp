@@ -252,7 +252,8 @@ namespace oc4::render
 		for (size_t i = 0; i < m_items.size(); ++i)
 		{
 			const Item& it = m_items[i];
-			if (first < 0 && it.style == "__menuLine")
+			// (at first the first line, or the ticked one: the language or the mod that is on now)
+			if (it.style == "__menuLine" && (first < 0 || it.state && !m_items[size_t(first)].state))
 				first = int(i);
 			if (it.interactive && it.kind == m_litItem.kind && it.text == m_litItem.text && it.x0 == m_litItem.x0 && it.y0 == m_litItem.y0)
 				same = int(i);
