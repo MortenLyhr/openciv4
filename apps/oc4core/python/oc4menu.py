@@ -1499,13 +1499,16 @@ def _chosenAddOns():
 def _addOnsBlock(screen, addOns, x, y, w):
 	"""BUG's add-ons, in the details of a mod that takes them: each with a tick and its level, several at once. They are the same for
 	every mod that takes them (BUG and BUG + BULL), so the note under them names those."""
-	each = 104
-	screen.addOwnPanel('MenuAddOnsPanel', u'', u'', True, False, x, y, w, 78 + each * len(addOns['list']), _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	# (a row is 66 high, 104 with room for its level's pull-down: so a tick alone leaves no empty room)
+	tops = [0]
+	for a in addOns['list']:
+		tops.append(tops[-1] + (104 if a.get('levels') else 66))
+	screen.addOwnPanel('MenuAddOnsPanel', u'', u'', True, False, x, y, w, 78 + tops[-1], _cpe.PanelStyles.PANEL_STYLE_MAIN)
 	screen._s.get('MenuAddOnsPanel').pstyle = '__mainStart'
 	_label(screen, 'MenuAddOnsHeader', u'<font=3b>' + _own(u'Add-ons for BUG', u'Modules pour BUG') + u'</font> <color=203,212,236>' +
 		_own(u'Tick as many as you like.', u'Coche tous ceux que tu veux.') + u'</color>', x + 18, y + 10, 2)
 	for i, a in enumerate(addOns['list']):
-		ry, on = y + 42 + each * i, a['name'] in addOns['on']
+		ry, on = y + 42 + tops[i], a['name'] in addOns['on']
 		screen.addCheckBoxGFC('MenuAddOn%d' % i, '', '', x + 18, ry, 20, 20, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, _cpe.ButtonStyles.BUTTON_STYLE_LABEL)
 		screen.setStyle('MenuAddOn%d' % i, '__setupCheck')
 		screen.setState('MenuAddOn%d' % i, on)
@@ -1515,7 +1518,7 @@ def _addOnsBlock(screen, addOns, x, y, w):
 			# (room for a longer level, such as one that asks when the game starts)
 			_pullDown(screen, 'MenuAddOnLevel%d' % i, x + 48, ry + 62, min(280, w - 70), [(_inTongue(name), level) for level, name in a['levels']], _addOnLevel(addOns, a))
 	_label(screen, 'MenuAddOnsNote', u'<color=203,212,236>' + _own(u'Played with %s, in games you play alone.', u'Avec %s, dans les parties en solo.') % _own(u' or ', u' ou ').join(addOns['mods']) + u'</color>',
-		x + 18, y + 48 + each * len(addOns['list']), 2)
+		x + 18, y + 48 + tops[-1], 2)
 
 
 def _addOnsInput(notify, function, id):

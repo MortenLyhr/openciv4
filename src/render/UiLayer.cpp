@@ -264,8 +264,12 @@ namespace oc4::render
 			return;
 		}
 		m_lit = m_hover >= 0 ? m_hover : same >= 0 ? same : first;
-		m_litItem = m_items[size_t(m_lit)];
-		m_pageLit[m_page] = m_litItem;
+		// (only a line is remembered: once the mouse leaves a tick box or a button the last line is lit again)
+		if (m_items[size_t(m_lit)].style == "__menuLine")
+		{
+			m_litItem = m_items[size_t(m_lit)];
+			m_pageLit[m_page] = m_litItem;
+		}
 	}
 
 	bool UiLayer::chooseLitLine()
