@@ -14,6 +14,7 @@
 			"Better Start asks you how much to improve when a game starts.",
 			"The game no longer takes more and more of the computer's memory while the computer players move.",
 			"The game stutters less while the computer players move, most on large maps late in the game.",
+			"BUG's dot map no longer leaves a black ring on the map when you remove a city site or move the mouse over one.",
 			"When the server is full, the game says so."
 		]
 	},
