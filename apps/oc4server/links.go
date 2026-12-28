@@ -18,7 +18,7 @@ import (
 // The server never tells two pages to look for a way, nor passes their words about it, unless both said yes.
 
 const (
-	failsMost  = 2                // so often a link between two seats is tried in vain
+	failsMost  = 1                // a link between two seats that did not come about, or broke, is not tried again (as before 0.11.0); a new host, or the tick set anew, is another matter
 	pingsEvery = 5 * time.Second  // the players' pings to the server are told anew so often, for the statistics
 	askAfter   = 20 * time.Second // the host's game is up for so long before another host is suggested
 	pingWorse  = 30 * time.Millisecond

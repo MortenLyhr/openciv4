@@ -399,17 +399,13 @@ func TestDirect(t *testing.T) {
 	x.hear(a, kindClosed, 1, nil)
 	x.says(b, "indirect 1") // (both pages say it: once)
 	x.says(b, "reach")
-	x.hears(b, "5 1 ", "3 2 ", "direct 2 1 stun:x") // (once more)
+	x.hears(b, "5 1 ", "3 2 ") // (in vain once: through the server from now on, as before 0.11.0)
 	a.out.heard()
 	if x.hear(b, kindOrder, 0, []byte("signal 2 "+strings.Repeat("a", 17<<10))) {
 		t.Fatal("too much")
 	}
-	x.says(b, "indirect 2")
-	x.hear(b, kindClosed, 2, nil)
-	x.says(b, "reach")
-	x.hears(b, "5 2 ", "3 3 ") // (twice in vain: through the server from now on)
-	x.says(b, `signal 3 {"d":1}`)
-	x.hears(a, "5 2 ", "3 3 1 p1") // (and no words of a way that nobody was told to look for)
+	x.says(b, `signal 2 {"d":1}`)
+	x.hears(a) // (and no words of a way that nobody was told to look for)
 }
 
 // Each player's own choice: a way is looked for only between two who both said yes, and nothing about one reaches or leaves a page
