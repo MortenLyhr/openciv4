@@ -88,3 +88,15 @@ Hidden Edge on the Windows PC, the server and the slow line (50 ms each way on e
 Four players in four browsers on the one PC do not give steady figures: the same case gave 430 to 1700 ms with either build (seven pairs of small maps: after was faster in four, slower in three, and the slow runs came with both). So: with two players nothing is slower, and a direct link gains about 8 to 12 ms a round; with four players this rig cannot tell.
 
 Not measured: real networks (two players far apart), Firefox and Safari, a TURN-less player behind a strict NAT (the blocked browser of the tests is Edge allowed no way out).
+
+## Last checks (2026-12-28, evening)
+
+- Statistics window in a running game (two hidden Edge on the Windows PC, run `dl-stats3`): the tick turned off there ends the direct
+  link and tells nothing; turned on, the two link directly again; the turns go on and the games are in sync. The window now stays open
+  when the link is made anew. "Copy": the button says "Copied"; the test could not read a hidden page's clipboard, so that the copied
+  lines hold no address is known from the code only (the lines are the window's own, and those hold none).
+- Lobby pages (the `ingame` walk-through, with the click places moved): make a game, sit, join by link, play: all ok. The Join window is
+  about 60 pixels taller because of the tick, so `tools/mp/server-tests/ingame.mjs` (not ours) clicks beside the name field and the Join
+  button until its places are moved (name y 261, Join y 492).
+- A referee's program left running by a failed test asked every later test server to sign in and used up its 20 tries: the test now
+  stops the program it started.
