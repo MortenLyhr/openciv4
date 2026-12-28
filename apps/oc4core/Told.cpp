@@ -237,7 +237,7 @@ namespace oc4::host
 			// (as this player's program calls it: one that hides whose it is, a privateer, has another name there)
 			const auto called = [&](const IDInfo& id, bool hides = false) {
 				const auto [owner, number] = unitFor(seat, id.eOwner, id.iID, hides);
-				return IDInfo(PlayerTypes(owner), number);
+				return idInfo(owner, number);
 			};
 			for (const Entities::Movement& w : seen.walks)
 			{
@@ -389,8 +389,8 @@ namespace oc4::host
 			}
 			case Walk:
 			{
-				Entities::Movement w;
-				w.unit = in.unit();
+				// (each IDInfo given, not made by its constructor and then set: see wire::idInfo)
+				Entities::Movement w{ in.unit() };
 				w.seconds = in.real();
 				for (size_t n = in.count(); n > 0; --n)
 				{
@@ -402,8 +402,7 @@ namespace oc4::host
 			}
 			case Fight:
 			{
-				Entities::Battle b;
-				b.attacker = in.unit(), b.defender = in.unit();
+				Entities::Battle b{ 0, in.unit(), in.unit() }; // (attacker, defender: a braced list is read in order)
 				for (int* v : { &b.attackerX, &b.attackerY, &b.defenderX, &b.defenderY, &b.firstStrikes[0], &b.firstStrikes[1], &b.slices, &b.held, &b.collateral })
 					*v = in.number();
 				b.surrender = in.number() != 0;
@@ -421,8 +420,7 @@ namespace oc4::host
 			}
 			case Act:
 			{
-				Entities::Action a;
-				a.unit = in.unit();
+				Entities::Action a{ in.unit() };
 				a.mission = in.number(), a.targetX = in.number(), a.targetY = in.number();
 				a.effect = in.text();
 				a.seconds = in.real();

@@ -181,8 +181,17 @@ namespace oc4::host
 		// (CvGame::getVoteSelection: exported by the standard game core since openciv4-dll 4737585, and asked of it only, by
 		// the orders' rules, Utility::ruled, which do not run with a mod's game core: OrderLimits::knownMessages)
 		constexpr char kVoteSelection[] = "?getVoteSelection@CvGame@@QEBAPEAUVoteSelectionData@@H@Z";
+		// (CvPlayer::canResearch with the SDK's two parameters: asked of the standard game core only, by the same order rules.
+		// K-Mod and AdvCiv give it a third parameter, so their cores export it under another name.)
+		constexpr char kCanResearch[] = "?canResearch@CvPlayer@@QEBA_NW4TechTypes@@_N@Z";
 		// What a mod's game core may lack: each is looked for before it is called, or asked of the standard one only.
-		bool mayLack(const char* fn) { return std::strcmp(fn, kCityBarHelp) == 0 || std::strcmp(fn, kVoteSelection) == 0; }
+		bool mayLack(const char* fn)
+		{
+			for (const char* name : { kCityBarHelp, kVoteSelection, kCanResearch })
+				if (std::strcmp(fn, name) == 0)
+					return true;
+			return false;
+		}
 
 		// What the executable imports from the game core that it does not export (a delay-loaded name would fail at its first call).
 		std::string missingExports(HMODULE core)

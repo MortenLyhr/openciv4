@@ -8,6 +8,7 @@
 #include "CvStructs.h"
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <string>
 #include <vector>
@@ -15,6 +16,15 @@
 namespace oc4::host::wire
 {
 	using Bytes = std::vector<std::byte>;
+
+	// A unit's IDInfo, made without IDInfo's constructor. The SDK has that inline, but on Windows MSVC may call the game core's
+	// exported one instead, and a mod's core need not export it (AdvCiv's does not). Its two fields, in their order.
+	inline IDInfo idInfo(int owner, int id)
+	{
+		struct Fields { PlayerTypes eOwner; int iID; };
+		static_assert(sizeof(Fields) == sizeof(IDInfo));
+		return std::bit_cast<IDInfo>(Fields{ PlayerTypes(owner), id });
+	}
 
 	struct Out
 	{
@@ -79,7 +89,7 @@ namespace oc4::host::wire
 		IDInfo unit()
 		{
 			const int owner = number();
-			return IDInfo(PlayerTypes(owner), number());
+			return idInfo(owner, number());
 		}
 	};
 }

@@ -102,7 +102,8 @@ namespace oc4::host
 			if (type == TRADE_CITIES)
 				there = playerOf(owner).getCity(data) != nullptr;
 			else if (type == TRADE_PEACE || type == TRADE_WAR || type == TRADE_EMBARGO)
-				there = !playerOf(owner).isHuman() && CvTeamAI::getTeamNonInl(TeamTypes(data)).isAlive() && data != playerOf(owner).getTeam() && data != playerOf(other).getTeam();
+				// (CvTeam::isAlive through the core's own Python: an exported int in the SDK, an inline bool in AdvCiv's core)
+				there = !playerOf(owner).isHuman() && PythonHost::askCore("core_isTeamAlive", { data }, 0) != 0 && data != playerOf(owner).getTeam() && data != playerOf(other).getTeam();
 			if (there && playerOf(owner).canTradeItem(other, item, false))
 				return true;
 			int at = 0;

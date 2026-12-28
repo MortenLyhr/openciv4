@@ -344,3 +344,6 @@ def core_isVassal(argsList):
 
 def core_getSecretaryGeneral(argsList):
 	return _cpe.CyGlobalContext().getGame().getSecretaryGeneral(argsList[0])
+
+def core_isTeamAlive(argsList):
+	return int(_cpe.CyGlobalContext().getTeam(argsList[0]).isAlive())
