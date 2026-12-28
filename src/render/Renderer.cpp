@@ -715,6 +715,8 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 #endif
 		if (m_window && !SDL_ClaimWindowForGPUDevice(m_device, m_window))
 			fail("SDL_ClaimWindowForGPUDevice");
+		// (Firefox has no such format, 162 on Windows: asking for one ended the program before its first picture)
+		m_wideRgba16 = !SDL_GPUTextureSupportsFormat(m_device, toSdl(TextureFormat::RGBA16), SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_SAMPLER);
 		if (!SDL_GPUTextureSupportsFormat(m_device, m_depthFormat, SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET))
 			m_depthFormat = SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT;
 		createTargets();
@@ -1260,6 +1262,9 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		ci.height = height;
 		ci.layer_count_or_depth = layers;
 		ci.num_levels = mips;
+		const bool wide = format == TextureFormat::RGBA16 && m_wideRgba16;
+		if (wide)
+			ci.format = SDL_GPU_TEXTUREFORMAT_R32G32B32A32_FLOAT;
 		SDL_GPUTexture* texture = SDL_CreateGPUTexture(m_device, &ci);
 		if (!texture)
 			return nullptr;
@@ -1272,8 +1277,8 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		{
 			const uint32_t mip = uint32_t(i % mips);
 			const uint32_t w = std::max(width >> mip, 1u), h = std::max(height >> mip, 1u);
-			if (const Rows rows = rowsOf(ci.format, w, h); subresources[i].size() >= size_t(rows.bytes) * rows.count)
-				upload(texture, uint32_t(i / mips), mip, 0, 0, w, h, ci.format, subresources[i].data());
+			if (const Rows rows = rowsOf(toSdl(format), w, h); subresources[i].size() >= size_t(rows.bytes) * rows.count)
+				updateTexture(*image, uint32_t(i / mips), mip, 0, 0, w, h, subresources[i].data());
 		}
 		return image;
 	}
@@ -1282,6 +1287,15 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 	{
 		if (width == 0 || height == 0)
 			return;
+		if (image.format == TextureFormat::RGBA16 && m_wideRgba16)
+		{
+			// (the shaders read the same numbers: v / 65535 comes back as v in a float)
+			const uint16_t* const from = static_cast<const uint16_t*>(pixels);
+			std::vector<float> wide(size_t(width) * height * 4);
+			std::transform(from, from + wide.size(), wide.begin(), [](uint16_t v) { return float(v) / 65535.0f; });
+			upload(image.texture, layer, mip, x, y, width, height, SDL_GPU_TEXTUREFORMAT_R32G32B32A32_FLOAT, wide.data());
+			return;
+		}
 		upload(image.texture, layer, mip, x, y, width, height, toSdl(image.format), pixels);
 	}
 
