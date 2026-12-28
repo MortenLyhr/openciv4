@@ -4,7 +4,7 @@ const oc4Front = {
 	LINKS: {
 		engine: 'https://github.com/bssth/openciv4', core: 'https://github.com/bssth/openciv4-dll', people: 'https://github.com/bssth/openciv4/graphs/contributors',
 		thread: 'https://forums.civfanatics.com/threads/openciv4-clean-room-x64-engine-reimplementation.705223/', coffee: 'https://ko-fi.com/V7V51ZQ1RH',
-		mine: 'https://github.com/MortenLyhr/openciv4', bull64: 'https://github.com/MortenLyhr/BULL-x64', marble: 'https://github.com/MortenLyhr/blue-marble-civ4', betterstart: 'https://github.com/MortenLyhr/BetterStart', capitulation: 'https://github.com/luka-papez/Civ4BtsCapitulationMeter',
+		mine: 'https://github.com/MortenLyhr/openciv4', bull64: 'https://github.com/MortenLyhr/BULL-x64', marble: 'https://github.com/MortenLyhr/blue-marble-civ4', betterstart: 'https://github.com/MortenLyhr/BetterStart',
 		steam: 'https://store.steampowered.com/sub/4323', gog: 'https://www.gog.com/en/game/sid_meiers_civilization_iv_the_complete_edition', // (both: the Complete Edition)
 		innoextract: 'https://constexpr.org/innoextract/',
 		bug: 'https://sourceforge.net/projects/civ4bug/', bull: 'https://sourceforge.net/projects/civ4bull/',
