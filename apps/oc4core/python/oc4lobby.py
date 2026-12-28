@@ -931,9 +931,9 @@ def handleInput(args):
 		text = _own(u'Update \u201c%s\u201d to OpenCiv4 %s? For everyone in it, the game goes on where it is, with that version. The computer players may decide differently from then on.',
 			u"Mettre \xab %s \xbb \xe0 jour vers OpenCiv4 %s ? Pour tous ses joueurs, la partie continue o\xf9 elle en est, avec cette version. Les joueurs de l'ordinateur pourront d\xe9cider autrement.") % (_plain(s['Name']), to)
 		if game['started']:
-			text += u' ' + _own(u'The save of now is kept, so you can go back.', u'La sauvegarde actuelle est gard\xe9e : tu peux revenir en arri\xe8re.')
+			text += u' ' + _own(u'The current save is kept, so you can go back.', u'La sauvegarde actuelle est gard\xe9e : tu peux revenir en arri\xe8re.')
 		if s.get('Before'):
-			text += u' ' + _own(u'The one kept before is replaced.', u'Celle gard\xe9e avant est remplac\xe9e.')
+			text += u' ' + _own(u'It replaces the one kept last time.', u'Elle remplace celle gard\xe9e la derni\xe8re fois.')
 		_ask(text, _own(u'Update', u'Mettre \xe0 jour'), lambda: _order('update', lambda what: _say(_own(u'Updated.', u'Mise \xe0 jour faite.'), True), id=game['id']))
 	elif function == 'LBRevert':
 		game = _game()

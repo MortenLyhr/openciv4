@@ -79,8 +79,8 @@ _WORDS = {
 		u'\u201e%s\u201c auf OpenCiv4 %s aktualisieren? F\xfcr alle geht das Spiel dort weiter, wo es ist, mit dieser Version. Die Computerspieler entscheiden von da an vielleicht anders.',
 		u'Aggiornare \xab%s\xbb a OpenCiv4 %s? Per tutti la partita continua da dov\'\xe8, con quella versione. Da allora i giocatori del computer potrebbero decidere diversamente.',
 		u'\xbfActualizar \xab%s\xbb a OpenCiv4 %s? Para todos, la partida sigue donde est\xe1, con esa versi\xf3n. Los jugadores del ordenador pueden decidir de otro modo a partir de entonces.'),
-	u'The save of now is kept, so you can go back.': (u'Der jetzige Spielstand wird behalten, du kannst also zur\xfcck.', u'Il salvataggio attuale viene conservato, quindi puoi tornare indietro.', u'La partida guardada de ahora se conserva, as\xed que puedes volver atr\xe1s.'),
-	u'The one kept before is replaced.': (u'Der zuvor behaltene wird ersetzt.', u'Quello conservato prima viene sostituito.', u'La conservada antes se sustituye.'),
+	u'The current save is kept, so you can go back.': (u'Der jetzige Spielstand wird behalten, du kannst also zur\xfcck.', u'Il salvataggio attuale viene conservato, quindi puoi tornare indietro.', u'La partida guardada de ahora se conserva, as\xed que puedes volver atr\xe1s.'),
+	u'It replaces the one kept last time.': (u'Er ersetzt den zuletzt behaltenen.', u'Sostituisce quello conservato l\'ultima volta.', u'Sustituye a la conservada la \xfaltima vez.'),
 	u'Go back to OpenCiv4 %s and to turn %d? What was played since is kept on the server, so you can return to it.': (
 		u'Zur\xfcck zu OpenCiv4 %s und zu Runde %d? Was seitdem gespielt wurde, bleibt auf dem Server, du kannst also dorthin zur\xfcckkehren.',
 		u'Tornare a OpenCiv4 %s e al turno %d? Ci\xf2 che \xe8 stato giocato dopo resta sul server, quindi puoi ritornarci.',
