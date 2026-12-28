@@ -372,7 +372,8 @@ namespace oc4::host
 		// saves it wrote of both, Windows 11, 2026-12-24. Here the ones the game was asked for, by default the same)
 		const int era = next();
 		ic.setEra(static_cast<EraTypes>(era >= 0 ? era : infoTypeOrStandard(s.era, NewGameSettings{}.era, "STANDARD_ERA")));
-		const int speed = next();
+		const int fileSpeed = next(), chosenSpeed = s.scenarioSpeed.empty() ? -1 : GC.getInfoTypeForString(s.scenarioSpeed.c_str());
+		const int speed = chosenSpeed >= 0 ? chosenSpeed : fileSpeed;
 		ic.setGameSpeed(static_cast<GameSpeedTypes>(speed >= 0 ? speed : infoTypeOrStandard(s.gameSpeed, NewGameSettings{}.gameSpeed, "STANDARD_GAMESPEED")));
 		ic.setCalendar(static_cast<CalendarTypes>(next()));
 		for (int o = 0; o < GC.getNumGameOptionInfos(); ++o)

@@ -4822,9 +4822,7 @@ int wmain(int argc, wchar_t** argv)
 						for (const auto& e : fs::directory_iterator(dir, ec))
 							if (e.is_regular_file() && lowerAscii(utf8Path(e.path().extension())) == ".py" && seen.insert(lowerAscii(utf8Path(e.path().stem()))).second)
 								maps.push_back(utf8Path(e.path().stem()));
-							// (scenarios, with their path, by which the menu knows them. Of two with one name, as Earth1000AD, the first:
-							// the loaded mod's, Beyond the Sword's, then the first game's)
-							else if (e.is_regular_file() && GC.getDLLIFace()->isDescFileName(utf8Path(e.path().filename()).c_str()) && seen.insert("scenario " + lowerAscii(utf8Path(e.path().stem()))).second)
+							else if (e.is_regular_file() && GC.getDLLIFace()->isDescFileName(utf8Path(e.path().filename()).c_str())) // (scenarios, with their path, by which the menu knows them)
 								maps.push_back(utf8Path(e.path()));
 					}
 					const std::string& title = gameTitle;
