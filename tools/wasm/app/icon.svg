@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<!-- OpenCiv4's own icon (drawn for the page, nothing of the game's): a globe on the main menu's blue glass, in its gold -->
+<defs>
+<linearGradient id="glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a63ad"/><stop offset=".5" stop-color="#36457e"/><stop offset="1" stop-color="#262f57"/></linearGradient>
+<radialGradient id="sea" cx=".38" cy=".34" r=".75"><stop offset="0" stop-color="#7fa3e6"/><stop offset=".6" stop-color="#3d5ca8"/><stop offset="1" stop-color="#22336a"/></radialGradient>
+<clipPath id="ball"><circle cx="256" cy="256" r="150"/></clipPath>
+</defs>
+<rect width="512" height="512" rx="104" fill="url(#glass)"/>
+<rect x="10" y="10" width="492" height="492" rx="96" fill="none" stroke="#a9b9e8" stroke-opacity=".35" stroke-width="4"/>
+<circle cx="256" cy="256" r="150" fill="url(#sea)"/>
+<g clip-path="url(#ball)" fill="#e3c27a">
+<path d="M150 190c30-40 80-55 110-40s10 45-20 55-40 40-15 60-5 55-40 50-50-50-55-80 0-30 20-45z"/>
+<path d="M290 150c35 0 75 20 90 55s-5 50-30 45-30 20-10 45 10 60-25 70-40-25-35-60 20-45 0-65-25-45 10-90z"/>
+</g>
+<g fill="none" stroke="#ffe579" stroke-width="9" stroke-linecap="round">
+<circle cx="256" cy="256" r="150"/>
+<ellipse cx="256" cy="256" rx="62" ry="150"/>
+<path d="M106 256h300M126 186h260M126 326h260"/>
+</g>
+</svg>
