@@ -276,7 +276,7 @@ func TestGamesAtOnce(t *testing.T) {
 		return g
 	}
 	open := func(g *game) string {
-		r, err := a.open(g)
+		r, err := a.open(g, 0)
 		if err != nil {
 			return err.Error()
 		}
@@ -531,7 +531,7 @@ func TestServerLeaves(t *testing.T) { // (it stops to be started again: the page
 	a.limits = func(string) (int, int) { return 0, 0 }
 	g, idle := &game{ID: "ABCDEFGHIJ", Seats: make([]seat, 2)}, &game{ID: "BBCDEFGHIJ", Seats: make([]seat, 2)}
 	a.all = append(a.all, g, idle)
-	r, err := a.open(g)
+	r, err := a.open(g, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

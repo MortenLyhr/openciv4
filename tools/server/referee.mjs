@@ -29,7 +29,7 @@ process.on('exit', () => fs.rmSync(work, { recursive: true, force: true }));
 const mounts = [['/civ4', whole(civ4)], ['/python', path.join(program, 'python')], ...(mod ? [['/mods/' + mod, whole(path.join(mods, mod))]] : [])];
 const node = ['--permission', '--allow-worker', '--allow-net', '--disable-warning=SecurityWarning', ...[program, work, ...mounts.map(m => m[1])].map(f => '--allow-fs-read=' + f), '--allow-fs-write=' + work,
 	path.join(program, about.core ? 'oc4core_mod.js' : 'oc4core.js'),
-	'--civ4', '/civ4', '--python-home', '/python', ...(mod ? ['--mod', '/mods/' + mod] : []), '--referee', `${server.replace(/^http/, 'ws')}/api/v1/play/${id}/referee`];
+	'--civ4', '/civ4', '--python-home', '/python', ...(mod ? ['--mod', '/mods/' + mod] : []), '--referee', `${server.replace(/^http/, 'ws')}/api/v1/play/${id}/referee${about.edition ? '?edition=' + about.edition : ''}`];
 let running, ended = false;
 for (const signal of ['SIGINT', 'SIGTERM'])
 	process.on(signal, () => { ended = true; running?.kill(); });
