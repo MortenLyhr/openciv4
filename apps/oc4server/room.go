@@ -50,6 +50,12 @@ type room struct {
 	tried   map[int]bool              // (who was to host and did not get the game up)
 	checks  map[string]map[int]string // what each player's game came to, by "turn frame": all the same, or one has become another
 	resumed bool                      // (this server was started in the middle of the game, and nobody hosts it yet: handover.go)
+	// Direct links (links.go): how often one between two seats did not come about or broke, since when the host's game is up, what
+	// the pages were last told, and which hosts the players were asked about once.
+	fails map[[2]int]int // (by the host's seat and the player's)
+	upAt  time.Time
+	said  string
+	asked map[int]bool
 }
 
 const (
@@ -64,15 +70,16 @@ const (
 const refereeSeat = 99
 
 type guest struct {
-	seat     int
-	name     string
-	stands   string // "": not said yet; none, playing, hosting
-	heard    time.Time
-	indirect bool // (a direct link to the host was tried and did not work, or broke)
-	ping     time.Duration
-	wants    bool // (to be linked to the host's game once it is up)
-	out      *outbox
-	end      context.CancelFunc
+	seat   int
+	name   string
+	stands string // "": not said yet; none, playing, hosting
+	heard  time.Time
+	direct string // what their page said of direct links: "1" yes, "0" no, "": nothing (a page before 0.11, or a program)
+	able   string // whether their page found a way out by itself: "": not said; 0 none, 1 its own network only, 2 the internet
+	ping   time.Duration
+	wants  bool // (to be linked to the host's game once it is up)
+	out    *outbox
+	end    context.CancelFunc
 
 	channels map[uint32]*pair // (of the present link to the host: a player has one, the host one for each player)
 	next     uint32
@@ -97,10 +104,12 @@ type pair struct {
 	atHost, atPlayer uint32
 	said             cutter
 	signals          int
+	tried            bool // (the two were told to look for a direct way)
+	direct, failed   bool // (they have one; it did not come about, or broke)
 }
 
 func newRoom(g *game) *room {
-	return &room{game: g, here: map[int]*guest{}, host: -1, since: time.Now(), tried: map[int]bool{}, checks: map[string]map[int]string{}}
+	return &room{game: g, here: map[int]*guest{}, host: -1, since: time.Now(), tried: map[int]bool{}, checks: map[string]map[int]string{}, fails: map[[2]int]int{}, asked: map[int]bool{}}
 }
 
 func (g *guest) order(line string) { g.out.put(kindOrder, 0, []byte(line)) }
@@ -181,6 +190,11 @@ func (r *room) look(now time.Time) {
 	if r.ended || len(r.here) == 0 {
 		return
 	}
+	r.hosts(now)
+	r.links(now)
+}
+
+func (r *room) hosts(now time.Time) {
 	referee := r.here[refereeSeat]
 	if referee != nil && (referee.stands != "none" || r.tried[refereeSeat]) {
 		referee = nil
@@ -357,10 +371,7 @@ func (r *room) open(now time.Time) {
 			host.channels[p.atHost], g.channels[p.atPlayer] = p, p
 			host.out.put(kindOpened, p.atHost, []byte(fmt.Sprintf("%d %s", g.seat, g.name)))
 			g.out.put(kindOpened, p.atPlayer, nil)
-			if !r.game.Settings.Through && !g.indirect && g.seat != refereeSeat && host.seat != refereeSeat { // (a referee is no browser)
-				host.order(fmt.Sprintf("direct %d 0 %s", p.atHost, r.stun))
-				g.order(fmt.Sprintf("direct %d 1 %s", p.atPlayer, r.stun))
-			}
+			r.offer(p)
 		}
 	}
 }
@@ -396,7 +407,8 @@ func (r *room) hear(g *guest, kind byte, channel uint32, data []byte) bool {
 			p.host.out.from(g, kindData, p.atHost, data)
 		}
 	case kindSwitch:
-		if p := g.channels[channel]; p != nil && len(data) == 0 {
+		if p := g.channels[channel]; p != nil && len(data) == 0 && p.tried {
+			p.direct = true
 			if p.host == g {
 				p.player.out.from(g, kindSwitch, p.atPlayer, nil)
 			} else {
@@ -438,6 +450,9 @@ func (r *room) told(g *guest, line string, hosts bool) bool {
 				}
 			}
 			if g.seat == r.host && uint32(n) == r.hosting {
+				if !r.up {
+					r.upAt = now
+				}
 				r.up, r.resumed = true, false
 				clear(r.tried)
 				r.open(now)
@@ -470,7 +485,7 @@ func (r *room) told(g *guest, line string, hosts bool) bool {
 		if err != nil || len(words) > 8<<10 {
 			return false
 		}
-		if p := g.channels[uint32(n)]; p != nil {
+		if p := g.channels[uint32(n)]; p != nil && p.tried { // (only between two who both chose direct links: it has their addresses)
 			if p.signals++; p.signals > 100 {
 				return false
 			}
@@ -481,9 +496,21 @@ func (r *room) told(g *guest, line string, hosts bool) bool {
 			}
 		}
 	case "indirect": // (no direct way between these two)
-		if n, err := strconv.ParseUint(rest, 10, 32); err == nil && g.channels[uint32(n)] != nil {
-			g.channels[uint32(n)].player.indirect = true
+		number, _, _ := strings.Cut(rest, " ")
+		if n, err := strconv.ParseUint(number, 10, 32); err == nil {
+			r.failed(g.channels[uint32(n)])
 		}
+	case "direct": // (the player's choice, changed in the game)
+		if rest != "0" && rest != "1" {
+			return false
+		}
+		r.chose(g, rest)
+		r.links(now)
+	case "able":
+		if rest != "0" && rest != "1" && rest != "2" {
+			return false
+		}
+		g.able = rest
 	case "leave":
 		r.gone(g)
 		g.end()
@@ -827,7 +854,10 @@ func (s *server) sit(w http.ResponseWriter, r *http.Request, g *game, who *guest
 		fail(w, http.StatusServiceUnavailable, "The server is being updated. Try again in a moment.")
 		return
 	}
-	edition, _ := strconv.Atoi(r.URL.Query().Get("edition")) // (pages before 0.10.0 do not say it: they know a game as it was made)
+	edition, _ := strconv.Atoi(r.URL.Query().Get("edition"))                   // (pages before 0.10.0 do not say it: they know a game as it was made)
+	if direct := r.URL.Query().Get("direct"); direct == "0" || direct == "1" { // (pages before 0.11.0 do not say it: links.go)
+		who.direct = direct
+	}
 	room, err := s.games.open(g, edition)
 	if err == errUpdated { // (said on the link: a page is not told why there is none, and would try for ever)
 		if socket, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{keyWord}, OriginPatterns: s.pages}); err == nil {
