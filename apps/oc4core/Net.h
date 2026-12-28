@@ -46,6 +46,7 @@ namespace oc4::host
 			std::vector<std::pair<int, uint32_t>> from; // (of each whose it was, the seat, and that player's number for it)
 			bool between = false;   // (one of a hidden game's for an order alone, between two that count the time)
 			bool stateOnly = false; // (a player back in the game: its first frame brings the host's whole state, with the orders run)
+			bool watchState = false; // (the host's: after it, its state goes to the watchers who begin with it: sendWatchState)
 		};
 
 		// For how long a player whose link broke is awaited, and the votes that end it sooner
@@ -291,8 +292,21 @@ namespace oc4::host
 			int seat = -1;
 			bool needsGame = false;
 			std::string name; // (a server's: what the player is called)
+			bool watcher = false; // (no seat: welcomeWatchers)
 		};
 		std::optional<Came> pollReturning();
+		// Watchers (docs/spectator-plan.md): links without a seat, which see the game and have no say in it. The host's: never
+		// waited for and never among the players; each has its own queue, and one that falls too far behind is let go (it comes
+		// again, and so skips to the game as it is then). A watcher is welcomed with the game now, begins with the host's whole
+		// state after the next frame (sendWatchState, by the game thread), and gets every frame after, with all orders.
+		static constexpr size_t kWatchersMost = 8;
+		void welcomeWatchers(const std::vector<int>& humans, const Bytes& save);
+		void sendWatchState(uint32_t frame, const Bytes& state);
+		size_t watchers() const;
+		// A watcher's own program: it gives no orders, follows no other host, and leaves when its game is not the host's any more.
+		void setWatcher(bool on) { m_watcher = on; }
+		bool watcher() const { return m_watcher; }
+		bool outOfStep() const { return m_outOfStep; }
 		void welcomeBack(int seat, const std::vector<int>& humans, Bytes save);
 		std::vector<int> takeReady();
 		// Into the game again: a frame's order that all games take the host's state, the returned ones' first frame,
@@ -425,10 +439,17 @@ namespace oc4::host
 			std::string from; // (its address, as the network has it)
 			int seat = -1;    // (a server's: the seat its lobby has given it, and the player's name)
 			std::string name;
+			bool watcher = false; // (the lobby said "watch <n> <name>")
 		};
 		std::atomic<bool> m_active = false, m_host = false, m_running = false, m_inFrame = false;
 		uintptr_t m_listener = ~uintptr_t(0);
 		std::vector<std::unique_ptr<Link>> m_links; // the host's: one per other player; a player's: the host
+		struct Watcher;
+		std::vector<std::shared_ptr<Watcher>> m_watchers; // the host's (m_mutex)
+		void feedWatchers(uint8_t type, const Bytes& payload, uint32_t after = 0); // (m_mutex held: those who play, begun before `after`)
+		bool m_watcher = false;
+		std::atomic<bool> m_outOfStep = false;     // a watcher's: its game is not the host's any more
+		std::map<uint32_t, uint32_t> m_hostSums, m_ownSums; // ... the checksums to compare
 		std::vector<Knock> m_knocks;             // the host's: links that have not said who they are yet
 		std::string m_rules, m_mod;
 		std::shared_future<oc4::mods::ModMark> m_modFiles;

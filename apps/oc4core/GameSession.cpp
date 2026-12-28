@@ -887,6 +887,13 @@ namespace oc4::host
 			}
 			if (healing)
 				heal(frame.number, back);
+			if (frame.watchState && net.isHost()) // (watchers who begin with this frame: the host's state after it, as a heal's)
+			{
+				const std::vector<std::byte> state = makeSave().bytes();
+				std::vector<std::byte> all = m_clock.bytes();
+				all.insert(all.end(), state.begin(), state.end());
+				net.sendWatchState(frame.number, all);
+			}
 			net.setInFrame(false);
 			if (m_broken)
 				return;

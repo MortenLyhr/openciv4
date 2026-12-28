@@ -1809,6 +1809,7 @@ namespace
 				if (p != int(game.getActivePlayer()) && !retired.contains(p) && CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(p)).isAlive())
 					lost.lost(p, host::LostPlayers::Time::clock::now());
 			lobby->stand("hosting " + std::to_string(lobby->role().hosting)); // (first: only a host's save is taken)
+			lobby->tell(std::string("watchable ") + (host::Net::hides() ? "0" : "1")); // (this host can show the game to watchers: watch.go)
 			giveSave();
 		}
 		while (!leave && window.pump() && (opt.viewSeconds <= 0 || std::chrono::duration<double>(Clock::now() - start).count() < opt.viewSeconds))
@@ -2255,11 +2256,13 @@ namespace
 							lost.lost(seat, now);
 							healLost = healLost || (healsShown > 0 && Clock::now() - healedAt < std::chrono::seconds(5));
 						}
-					if (came)
+					if (came && !came->watcher)
 						lost.loading(came->seat, now);
-					if (came && !came->name.empty())
+					if (came && !came->watcher && !came->name.empty())
 						cameNames[came->seat] = came->name;
-					if (came && came->needsGame)
+					if (came && came->watcher) // (docs/spectator-plan.md: the game as it is, then a frame of its own; nobody else is healed)
+						net.welcomeWatchers(humansNow(), session.stateBytes());
+					else if (came && came->needsGame)
 					{
 						std::vector<int> humans = humansNow();
 						if (std::ranges::find(humans, came->seat) == humans.end())
@@ -4365,6 +4368,44 @@ namespace
 			std::this_thread::sleep_for(std::chrono::milliseconds(16));
 			return on;
 		};
+		if (door.watching()) // (docs/spectator-plan.md: no seat and no say, linked only directly to whoever hosts)
+		{
+			net.setWatcher(true);
+			std::atomic<int> stage = 0; // (1 linked, 2 welcomed, -1 not)
+			std::string error;
+			std::thread joining([&] {
+				try
+				{
+					net.join("lobby", -1, 0);
+					stage = 1;
+					welcome = net.awaitWelcome();
+					stage = 2;
+				}
+				catch (const std::exception& e)
+				{
+					error = e.what();
+					stage = -1;
+				}
+			});
+			bool cancelled = false;
+			while (stage >= 0 && stage < 2 && !cancelled)
+				cancelled = !wait(stage == 1 ? (french ? "Li\u00e9 directement. La partie arrive\u2026" : "Linked directly. The game is on its way\u2026")
+											 : (french ? "Recherche d'un lien direct avec l'h\u00f4te\u2026" : "Looking for a direct link to the host\u2026"));
+			if (cancelled)
+				net.cancelJoin();
+			joining.join();
+			if (stage == 2 && !cancelled)
+			{
+				hosts = false;
+				played.join = "lobby";
+				return true;
+			}
+			net.stop();
+			if (cancelled)
+				return false;
+			const std::string no = door.refused(); // ("<word> <why>": watch.go)
+			throw std::runtime_error("multiplayer: refused\n" + (no.empty() ? error : no.substr(no.find(' ') + 1)));
+		}
 		for (;;)
 		{
 			while (!door.awaitRole(std::chrono::seconds(0)))
@@ -5424,7 +5465,8 @@ int wmain(int argc, wchar_t** argv)
 				else if (!played.join.empty())
 				{
 					session.setupMultiplayer(joined.humans, joined.seat);
-					playedBefore().remember(GC.getInitCore().getMapRandSeed(), joined.seat);
+					if (!host::Net::get().watcher())
+						playedBefore().remember(GC.getInitCore().getMapRandSeed(), joined.seat);
 					if (played.relay.empty())
 						playedBefore().joined({ played.join, joined.seat, joined.key, modFolder });
 					host::Net::get().setGame(GC.getInitCore().getMapRandSeed());
@@ -5478,7 +5520,34 @@ int wmain(int argc, wchar_t** argv)
 					// (the window stays for the games after this one)
 					if (!menuWindow)
 						openWindow();
-					runMapView(played, assets, session, utility, &*menuWindow);
+					if (host::Net& net = host::Net::get(); net.watcher()) // (docs/spectator-plan.md: shown as the referee's, with the frames run between)
+					{
+						int as = 0;
+						while (as + 1 < GC.getMAX_CIV_PLAYERS() && !CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(as)).isAlive())
+							++as;
+						utility.beginRefereeing(static_cast<PlayerTypes>(as));
+						bool apart = false; // (its game is not the host's any more, or the host is gone: it comes again, and skips to now)
+						const host::HostingStep watching = [&] {
+							if (net.outOfStep() || !net.active() || net.away() || session.broken())
+							{
+								apart = true;
+								return host::Hosting::Over;
+							}
+							const host::Utility::Hosts now(utility);
+							const size_t waiting = net.framesWaiting();
+							session.update();
+							return waiting == 0 ? host::Hosting::Idle : host::Hosting::On;
+						};
+						runMapView(played, assets, session, utility, &*menuWindow, &watching);
+						utility.endRefereeing();
+						if (apart)
+						{
+							std::printf("  multiplayer: watching again (%s)\n", net.outOfStep() ? "not in step with the host" : "the host is gone");
+							g_relaunch = std::vector<std::wstring>{ L"--play", L"--relay", fs::path(played.relay).wstring() };
+						}
+					}
+					else
+						runMapView(played, assets, session, utility, &*menuWindow);
 				}
 				if (!g_next)
 					break;

@@ -310,6 +310,7 @@ except Exception, e:
 		if (lobby)
 		{
 			lobby->stand("hosting " + std::to_string(lobby->role().hosting));
+			lobby->tell(std::string("watchable ") + (Net::hides() ? "0" : "1")); // (this host can show the game to watchers: watch.go)
 			keepNow(true);
 		}
 		bool gone = false; // (another hosts)
@@ -328,11 +329,19 @@ except Exception, e:
 			for (const int seat : net.takeLostSeats())
 				if (!retired.contains(seat))
 					lost.lost(seat, now);
-			if (came)
+			if (came && !came->watcher)
 				lost.loading(came->seat, now);
-			if (came && !came->name.empty())
+			if (came && !came->watcher && !came->name.empty())
 				names[came->seat] = came->name;
-			if (came && came->needsGame)
+			if (came && came->watcher) // (docs/spectator-plan.md: the game as it is, then a frame of its own; nobody else is healed)
+			{
+				std::vector<int> humans;
+				for (int p = 0; p < GC.getMAX_CIV_PLAYERS(); ++p)
+					if (GC.getInitCore().getSlotStatus(static_cast<PlayerTypes>(p)) == SS_TAKEN)
+						humans.push_back(p);
+				net.welcomeWatchers(humans, session.stateBytes());
+			}
+			else if (came && came->needsGame)
 			{
 				std::vector<int> humans;
 				for (int p = 0; p < GC.getMAX_CIV_PLAYERS(); ++p)
