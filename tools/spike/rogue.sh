@@ -10,6 +10,7 @@ for event, name in ((3, 'help'), (5, 'a demand'), (8, 'a faith'), (10, 'a civic'
 orders['peace made alone'] = b'\\1' + i32(seat, CHANGE_WAR, seat, LEADER) + b'\\0'
 orders['a vassal'] = b'\\1' + i32(seat, CHANGE_WAR + 1, seat, LEADER, 1)
 waiting = list(orders.items())""", 1)
+s = s.replace("frames = back", "send(12)  # (the game is loaded)\nframes = back", 1)
 s = s.replace("frames % 10 == 0 and waiting", "frames % 5 == 0 and waiting").replace("if not back and not waiting and goodBack and", "if not back and not waiting and")
 print(s)
 P

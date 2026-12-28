@@ -828,6 +828,7 @@ namespace oc4::host
 			net.setInFrame(true);
 			const bool healing = Net::isHeal(frame);
 			const std::vector<int> back = Net::seatsBack(frame);
+			std::vector<int> ordered; // (a hidden game's, already shown what came of it)
 			// (a player who comes back into the game has another, older one: only the host's state counts there)
 			if (!frame.stateOnly)
 			{
@@ -846,6 +847,22 @@ namespace oc4::host
 						m_utility.pumpMessages();
 					}
 				m_utility.pumpMessages();
+				// (who gave an order sees at once what came of it: the update can take long, with the others' moves in it. Not of a turn's end, of
+				// which there is nothing to see)
+				if (Net::hides() && !healing)
+				{
+					for (const auto& command : frame.commands)
+						if (!(command.size() >= 9 && command[0] == std::byte(Command::Message) && command[5] == std::byte(GAMEMESSAGE_TURN_COMPLETE)))
+							ordered.push_back(OrderCheck::seatOf(command));
+					if (!ordered.empty())
+					{
+						setInterfaceTime(true);
+						sendViews(ordered);
+						setInterfaceTime(false);
+						for (const int seat : ordered) // (and soon again, for what the update makes of it)
+							m_viewDue[seat] = {};
+					}
+				}
 				// (as CvGame::updateTurnTimer, when the time is up: every turn under way ends)
 				if (!frame.between && m_clock.frame(GC.getGame().getGameTurn(), [] { return GC.getGame().getMaxTurnLen(); }))
 					for (int p = 0; p < maxPlayers(); ++p)
@@ -872,10 +889,11 @@ namespace oc4::host
 			setInterfaceTime(true);
 			if (Net::hides())
 			{
-				std::vector<int> ordered;
+				std::vector<int> rest;
 				for (const auto& command : frame.commands)
-					ordered.push_back(OrderCheck::seatOf(command));
-				sendViews(ordered);
+					if (const int seat = OrderCheck::seatOf(command); healing || !std::ranges::count(ordered, seat))
+						rest.push_back(seat);
+				sendViews(rest);
 			}
 			// (the map, the largest piece, once a turn, and once a minute should a turn last; the others in turn)
 			if (frame.number % Net::kPieceEvery == 0 && !Net::hides()) // (a hidden game's players have nothing to compare them with)
