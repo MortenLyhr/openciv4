@@ -34,6 +34,7 @@ namespace oc4::host
 		std::string era = "ERA_ANCIENT";
 		std::string gameSpeed = "GAMESPEED_NORMAL";
 		std::string handicap = "HANDICAP_NOBLE";
+		std::string scenarioHandicap; // the human's in a scenario with players of its own (empty: as its file says)
 		std::string civilization, leader; // the human's (CIVILIZATION_..., LEADER_...); empty: as the others, at random
 		int humans = 1;  // the first slots people play (more than one: a server's game)
 		bool multiplayer = false; // others join it as it begins (a server's lobby): the mods' scripts are told so

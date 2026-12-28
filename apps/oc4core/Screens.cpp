@@ -1494,6 +1494,7 @@ if _walls:
 				text("era", choice.game.era);
 				text("speed", choice.game.gameSpeed);
 				text("handicap", choice.game.handicap);
+				text("scenarioHandicap", choice.game.scenarioHandicap);
 				text("civ", choice.game.civilization);
 				text("leader", choice.game.leader);
 				if (d.contains("seed"))

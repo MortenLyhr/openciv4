@@ -17,7 +17,7 @@ _state = {
 	'page': 'main',
 	'title': u'',
 	'maps': [],    # map script module names
-	'scenarios': [], 'scenarioList': None, 'scenario': 0, # the scenarios' files, what they say of themselves (_readScenario), the one chosen
+	'scenarios': [], 'scenarioList': None, 'scenario': 0, 'side': 0, # the scenarios' files, what they say of themselves (_readScenario), the one chosen and its side
 	'folders': [], # (folder, label): where saves are looked for
 	'saves': [],   # (path, name, label, modified) of the load page, newest first
 	'mods': [],    # (folder, note) of the other mods: in the Mods folders or played here, as saves name them ('Mods\Name\'; '': the game without one); note '32': only a 32-bit game core
@@ -81,7 +81,7 @@ def show(title, maps, folders, message='', page='', mods=()):
 	isScenario = lambda m: m.lower().endswith('.civbeyondswordwbsave')
 	_state['maps'] = sorted([_u(m) for m in maps if not isScenario(m)], key=lambda m: m.lower())
 	_state['scenarios'] = [m for m in maps if isScenario(m)] # (their paths, utf-8; read when the page is first opened: _scenarios)
-	_state['scenarioList'], _state['scenario'] = None, 0
+	_state['scenarioList'], _state['scenario'], _state['side'] = None, 0, 0
 	_state['folders'] = [(_u(f), _u(l)) for f, l in folders]
 	_state['mods'] = [tuple(m.split('\t', 1)) if '\t' in m else (m, '') for m in mods]
 	_state['warned'] = None
@@ -1118,7 +1118,7 @@ def _readScenario(path):
 			continue
 		who = text(p.get('LeaderName', '')) or leader >= 0 and gc.getLeaderHeadInfo(leader).getDescription() or u''
 		land = text(p.get('CivShortDesc', '')) or gc.getCivilizationInfo(civ).getShortDescription(0)
-		sides.append((who and u'%s (%s)' % (who, land) or land, p['CivType'], handicap >= 0 and gc.getHandicapInfo(handicap).getDescription() or u''))
+		sides.append((who and u'%s (%s)' % (who, land) or land, p['CivType'], handicap))
 	return {'path': path, 'name': _u(os.path.splitext(os.path.basename(path))[0]).replace(u'_', u' '), 'about': text(game.get('Description', '')),
 		'sides': sides, 'named': named, 'mod': game.get('ModPath', '')}
 
@@ -1156,15 +1156,21 @@ def _scenarioPage(screen, W, H):
 	screen.addMultilineText('MenuScenarioAbout', u'<font=2>' + s['about'] + u'</font>', rx, y + 60, rw, h - 270, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 0)
 	_label(screen, 'MenuSideLabel', _t('TXT_KEY_MAIN_MENU_CHOOSE_CIVILIZATION', u'Choose your Civilization'), rx, y + h - 196)
 	if s['sides']:
-		_pullDown(screen, 'MenuSide', rx, y + h - 170, rw, [(level and u'%s - %s' % (name, level) or name, i) for i, (name, civ, level) in enumerate(s['sides'])], 0)
+		_pullDown(screen, 'MenuSide', rx, y + h - 170, rw, [(name, i) for i, (name, civ, level) in enumerate(s['sides'])], _state['side'])
+		level = s['sides'][_state['side']][2]
 	else:
 		# (a map without players of its own, as Europe: those of a new game)
 		_pullDown(screen, 'MenuSide', rx, y + h - 170, rw, [(_t('TXT_KEY_MAIN_MENU_RANDOM', u'Random'), -1)] + [(u'%s (%s)' % (n, c), i) for i, (n, c, l, civ) in enumerate(_leaders())], -1)
-		gc = _gc()
-		screen.addDropDownBoxGFC('MenuScenarioLevel', rx, y + h - 124, rw, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, _cpe.FontTypes.GAME_FONT)
-		for text, i, default in _infos(gc.getNumHandicapInfos(), gc.getHandicapInfo, _define('STANDARD_HANDICAP', 'HANDICAP_NOBLE', 0)):
-			screen.addPullDownString('MenuScenarioLevel', text, i, i, default)
+		level = -1
+	gc = _gc()
+	standard = _define('STANDARD_HANDICAP', 'HANDICAP_NOBLE', 0)
+	levels = _infos(gc.getNumHandicapInfos(), gc.getHandicapInfo, standard)
+	_pullDown(screen, 'MenuScenarioLevel', rx, y + h - 124, rw, [(text, i) for text, i, default in levels], level if level >= 0 else standard)
 	_button(screen, 'MenuScenarioGo', _t('TXT_KEY_MAIN_MENU_LAUNCH', u'Launch!'), x + w - 230, y + h - 64, 200)
+
+
+def _levelChosen():
+	return _gc().getHandicapInfo(_data('MenuScenarioLevel')).getType()
 
 
 def _launchScenario():
@@ -1173,11 +1179,12 @@ def _launchScenario():
 	side = _screen().getSelectedPullDownID('MenuSide')
 	if s['sides']:
 		settings['civ'] = s['sides'][max(side, 0)][1]
+		settings['scenarioHandicap'] = _levelChosen()
 	else:
 		if side > 0: # (0: random)
 			n, c, l, civ = _leaders()[side - 1]
 			settings['civ'], settings['leader'] = gc.getCivilizationInfo(civ).getType(), gc.getLeaderHeadInfo(l).getType()
-		settings['handicap'] = gc.getHandicapInfo(_data('MenuScenarioLevel')).getType()
+		settings['handicap'] = _levelChosen()
 	_state['choice'] = ('new', settings)
 
 
@@ -2126,7 +2133,13 @@ def handleInput(args):
 		return 0
 	if notify == 11 and function == 'MenuScenarioList':
 		if 0 <= data < len(_scenarios()) and data != _state['scenario']:
-			_state['scenario'] = data
+			_state['scenario'], _state['side'] = data, 0
+			_draw()
+		return 1
+	if notify == 11 and function == 'MenuSide' and _scenarios()[_state['scenario']]['sides']:
+		side = _screen().getSelectedPullDownID('MenuSide')
+		if side >= 0 and side != _state['side']:
+			_state['side'] = side # (each side has a level of its own in the file)
 			_draw()
 		return 1
 	if notify == 11 and function == 'MenuModList' and _hasStarter() and _state['known'] is not None:

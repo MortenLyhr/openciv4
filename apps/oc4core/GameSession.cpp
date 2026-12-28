@@ -454,7 +454,9 @@ namespace oc4::host
 			ic.setCiv(id, static_cast<CivilizationTypes>(civ));
 			ic.setPlayableCiv(id, p[size_t(i * 9 + 1)].cast<bool>());
 			ic.setLeader(id, static_cast<LeaderHeadTypes>(leader));
-			const int handicap = p[size_t(i * 9 + 3)].cast<int>();
+			// (the player's own is the one chosen on the scenario page, if any; the others keep the file's)
+			const int chosen = i == human && !s.scenarioHandicap.empty() ? GC.getInfoTypeForString(s.scenarioHandicap.c_str()) : -1;
+			const int handicap = chosen >= 0 ? chosen : p[size_t(i * 9 + 3)].cast<int>();
 			ic.setHandicap(id, static_cast<HandicapTypes>(handicap >= 0 ? handicap : GC.getDefineINT("AI_HANDICAP")));
 			// (no team in the file, as in a_RoadChecker: one of its own, as in a new game)
 			const int team = p[size_t(i * 9 + 4)].cast<int>();
