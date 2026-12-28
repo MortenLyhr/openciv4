@@ -276,7 +276,7 @@ func TestGamesAtOnce(t *testing.T) {
 		return g
 	}
 	open := func(g *game) string {
-		r, err := a.open(g)
+		r, err := a.open(g, 0)
 		if err != nil {
 			return err.Error()
 		}

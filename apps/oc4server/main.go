@@ -313,7 +313,7 @@ func (s *server) handler() http.Handler {
 		if g := s.games.get(r.PathValue("id")); g == nil || !s.games.referees(g, keyOf(r)) {
 			fail(w, http.StatusForbidden, "This is not the key of the game's referee, or the game has not started.")
 		} else {
-			answer(w, map[string]any{"name": g.Settings.Name, "mod": g.Settings.Mod, "label": g.Settings.ModLabel, "core": g.Settings.ModCore, "rules": g.Settings.Rules, "version": g.Settings.Version})
+			answer(w, map[string]any{"name": g.Settings.Name, "mod": g.Settings.Mod, "label": g.Settings.ModLabel, "core": g.Settings.ModCore, "rules": g.Settings.Rules, "version": g.Settings.Version, "edition": s.games.edition(g)})
 		}
 	}))
 	s.saveWays(mux)
@@ -371,6 +371,27 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/games/{id}/start", maker(func(w http.ResponseWriter, g *game) {
 		if err := s.games.begin(g, true); err != nil {
 			fail(w, http.StatusConflict, "Somebody has to take a seat first.")
+		} else {
+			answer(w, true)
+		}
+	}))
+	// (another version for the game, while nobody is in it; and back)
+	mux.HandleFunc("POST /api/v1/games/{id}/update", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
+		var to marks
+		if !read(w, r, &to) {
+			return
+		}
+		maker(func(w http.ResponseWriter, g *game) {
+			if err := s.games.update(g, to); err != nil {
+				fail(w, http.StatusConflict, err.Error())
+			} else {
+				answer(w, true)
+			}
+		})(w, r)
+	}))
+	mux.HandleFunc("POST /api/v1/games/{id}/back", maker(func(w http.ResponseWriter, g *game) {
+		if err := s.games.goBack(g); err != nil {
+			fail(w, http.StatusConflict, err.Error())
 		} else {
 			answer(w, true)
 		}

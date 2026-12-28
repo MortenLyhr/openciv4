@@ -10,6 +10,19 @@ const FILE = join(dirname(fileURLToPath(import.meta.url)), 'releases.json');
 export const releases = () => JSON.parse(readFileSync(FILE, 'utf8'));
 export const sumOf = file => createHash('sha256').update(readFileSync(file)).digest('hex').slice(0, 20);
 
+// A mod's units, buildings and so on, in their order (a save has their numbers): with the same sum, a game's save can be read with either pack.
+export function typesOf(pack) {
+	const bytes = readFileSync(pack), size = bytes.readUInt32LE(0), sum = createHash('sha256');
+	let at = 4 + size;
+	const lists = [];
+	for (const [name, length] of JSON.parse(bytes.toString('utf8', 4, at))) {
+		if (/^Assets\/XML\/(?!Art\/|Text\/).*\.xml$/i.test(name))
+			lists.push([name.toLowerCase(), [...bytes.toString('latin1', at, at + length).replace(/<!--.*?-->/gs, '').matchAll(/<Type>\s*(\w+)\s*<\/Type>/g)].map(m => m[1])]);
+		at += length;
+	}
+	return sum.update(JSON.stringify(lists.filter(([, types]) => types.length).sort(([a], [b]) => a < b ? -1 : 1))).digest('hex').slice(0, 20);
+}
+
 export function marksOf(bin) {
 	const rules = /OC4_RULES_MARK "(\w+)"/.exec(readFileSync(join(bin, '../generated/RulesMark.h'), 'utf8'))[1];
 	const { mods, art } = JSON.parse(readFileSync(join(bin, 'packs/packs.json')));

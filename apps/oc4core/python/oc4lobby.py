@@ -314,6 +314,9 @@ def _gamesPage(screen, W, H):
 		_gamesTable(screen, gx, top + 34, gw, bottom - top - 34)
 		if not now['games']:
 			lines([_own(u'No games yet. Host one, and send your friends its invite link.', u"Aucune partie pour le moment. H\xe9berges-en une et envoie l'invitation \xe0 tes amis.")])
+		older = [g for g in now['games'] if g['update'] and g['update']['may'] and g['version']]
+		if older:
+			note = _own(u'OpenCiv4 %s is out. Open your game to update it: %s', u'OpenCiv4 %s est sorti. Ouvre ta partie pour la mettre \xe0 jour : %s') % (older[0]['update']['to'], _plain(older[0]['settings']['Name']))
 		if me['creates'] == 'yes':
 			_flat(screen, 'LBHost', _t('TXT_KEY_HOST_GAME', u'Host Game'), x + w - 189, fy, 182, 34, True)
 		elif me['creates'] == 'ask':
@@ -429,6 +432,9 @@ def _roomPage(screen, W, H):
 		(_t('TXT_KEY_PITBOSS_DIFFICULTY', u'Difficulty').rstrip(u': '), g['difficulty']), (_t('TXT_KEY_STAGING_ROOM_CIVS_TAG', u'Civilizations').rstrip(u': '), u'%d' % s['Civs'])]
 	if g['version']:
 		rows.insert(1, (_own(u'Version', u'Version'), g['version']))
+	if s.get('Before'): # (for the others: who made the game did it)
+		was = s['Before']['Version'] or (g['back'] and g['back']['to']) or u'?'
+		rows.insert(2, (_own(u'Before', u'Avant'), s['Before']['Turn'] >= 0 and _own(u'%s, to turn %d', u"%s, jusqu'au tour %d") % (was, s['Before']['Turn']) or was))
 	for key, tag, fallback, kind in (('Climate', 'CLIMATE', u'Climate', 'getClimateInfo'), ('Sea', 'SEALEVEL', u'Sea Level', 'getSeaLevelInfo'), ('Era', 'ERA', u'Era', 'getEraInfo')):
 		if s.get(key):
 			rows.append((_t('TXT_KEY_PITBOSS_' + tag, fallback).rstrip(u': '), _typeName(kind, s[key])))
@@ -454,6 +460,8 @@ def _roomPage(screen, W, H):
 
 	fy, bx = H - 60, x + 131
 	for name, text, width, shown in (('LBLink', _own(u'Copy Invite Link', u"Copier l'invitation"), 160, host or mine >= 0), ('LBReferee', _own(u'Referee', u'Arbitre'), 90, host),
+			('LBUpdate', _own(u'Update', u'Mettre \xe0 jour'), 110, g['update'] and g['update']['may']),
+			('LBRevert', _own(u'Go Back to %s', u'Revenir \xe0 %s') % (g['back'] and g['back']['to'] or u''), 150, g['back'] and g['back']['may']),
 			('LBDelete', _own(u'Delete', u'Supprimer'), 100, host)):
 		if shown:
 			_flat(screen, name, text, bx, fy, width)
@@ -465,6 +473,9 @@ def _roomPage(screen, W, H):
 	elif not g['playable']:
 		note = _own(u'This page has another version of the game\'s mod: you cannot play it here.', u'Cette page a une autre version du mod de la partie : tu ne peux pas y jouer ici.')
 	elif g['started'] and mine >= 0:
+		if g['update']:
+			note = g['update']['why'] and _own(u"OpenCiv4 %s is out, but its mod cannot read this game.", u'OpenCiv4 %s est sorti, mais son mod ne peut pas lire cette partie.') % g['update']['to'] or (
+				_own(u'OpenCiv4 %s is out.', u'OpenCiv4 %s est sorti.') % g['update']['to'])
 		launch = _own(u'Play', u'Jouer')
 	elif mine < 0 and free:
 		note = _own(u'Choose a seat.', u'Choisis une place.')
@@ -510,9 +521,10 @@ def _end(screen, x, y, w, h, yes, text=None):
 
 def _confirmPage(screen, W, H):
 	c = _L['confirm']
-	x, y, w = _dialog(screen, W, H, _t('TXT_KEY_MAIN_MENU_MULTIPLAYER', u'Multiplayer'), 240)
-	screen.addMultilineText('LBConfirm', c['text'], x + 20, y + 52, w - 40, 90)
-	_end(screen, x, y, w, 240, c['yes'])
+	h = len(c['text']) > 230 and 320 or 240
+	x, y, w = _dialog(screen, W, H, _t('TXT_KEY_MAIN_MENU_MULTIPLAYER', u'Multiplayer'), h)
+	screen.addMultilineText('LBConfirm', c['text'], x + 20, y + 52, w - 40, h - 150)
+	_end(screen, x, y, w, h, c['yes'])
 
 
 def _addPage(screen, W, H):
@@ -903,6 +915,22 @@ def handleInput(args):
 		_ask(_own(u"A referee hosts the game without playing. It is a program on somebody's computer. This copies the line that starts it, once the game has started; a line made before ends.",
 			u"Un arbitre h\xe9berge la partie sans jouer. C'est un programme sur l'ordinateur de quelqu'un. Ceci copie la ligne qui le lance, une fois la partie commenc\xe9e ; une ligne pr\xe9c\xe9dente ne vaut plus."),
 			_own(u'Copy', u'Copier'), lambda: _order('referee', lambda what: _say(_own(u'Copied.', u'Copi\xe9e.'), True), id=_L['game']))
+	elif function == 'LBUpdate':
+		game = _game()
+		s, to = game['settings'], game['update']['to']
+		text = _own(u'Update \u201c%s\u201d to OpenCiv4 %s? For everyone in it, the game goes on where it is, with that version. The computer players may decide differently from then on.',
+			u"Mettre \xab %s \xbb \xe0 jour vers OpenCiv4 %s ? Pour tous ses joueurs, la partie continue o\xf9 elle en est, avec cette version. Les joueurs de l'ordinateur pourront d\xe9cider autrement.") % (_plain(s['Name']), to)
+		if game['started']:
+			text += u' ' + _own(u'The save of now is kept, so you can go back.', u'La sauvegarde actuelle est gard\xe9e : tu peux revenir en arri\xe8re.')
+		if s.get('Before'):
+			text += u' ' + _own(u'The one kept before is replaced.', u'Celle gard\xe9e avant est remplac\xe9e.')
+		_ask(text, _own(u'Update', u'Mettre \xe0 jour'), lambda: _order('update', lambda what: _say(_own(u'Updated.', u'Mise \xe0 jour faite.'), True), id=game['id']))
+	elif function == 'LBRevert':
+		game = _game()
+		to, turn = game['back']['to'], game['back']['turn']
+		text = turn >= 0 and _own(u'Go back to OpenCiv4 %s and to turn %d? What was played since is kept on the server, so you can return to it.', u"Revenir \xe0 OpenCiv4 %s et au tour %d ? Ce qui a \xe9t\xe9 jou\xe9 depuis est gard\xe9 sur le serveur : tu pourras y retourner.") % (to, turn) or (
+			_own(u'Go back to OpenCiv4 %s and to the save of then? What was played since is kept on the server, so you can return to it.', u"Revenir \xe0 OpenCiv4 %s et \xe0 la sauvegarde d'alors ? Ce qui a \xe9t\xe9 jou\xe9 depuis est gard\xe9 sur le serveur : tu pourras y retourner.") % to)
+		_ask(text, _own(u'Go Back', u'Revenir'), lambda: _order('back', lambda what: _say(_own(u'Done.', u"C'est fait."), True), id=game['id']))
 	elif function == 'LBDelete':
 		def deleted(what):
 			_L['page'] = 'games'
