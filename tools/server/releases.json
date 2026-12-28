@@ -1,5 +1,39 @@
 [
 	{
+		"version": "0.10.0",
+		"date": "2026-12-28",
+		"rules": "0efbaab02fac2a09",
+		"mods": {
+			"BUG Mod": "38048ccc513217521eaf",
+			"BULL": "245692c24bfc771156bf",
+			"BUG + BULL": "6af8b02744b52b6135f8"
+		},
+		"art": "32598c5aa8f5df017c81",
+		"new": [
+			"Multiplayer: every game refuses orders that the rules do not allow.",
+			"Leaders remember what you asked, gave or refused in a talk, as in the original game."
+		]
+	},
+	{
+		"version": "0.9.4",
+		"date": "2026-12-28",
+		"rules": "203f74d93e9740b6",
+		"mods": {
+			"BUG Mod": "38048ccc513217521eaf",
+			"BULL": "245692c24bfc771156bf",
+			"BUG + BULL": "6af8b02744b52b6135f8"
+		},
+		"art": "32598c5aa8f5df017c81",
+		"new": [
+			"The menu and the game tell you when a new version is out. A game you play alone can be saved, and goes on in the new version.",
+			"A multiplayer game goes on with the version it was begun with, also when a newer one plays by other rules. That version starts by itself.",
+			"The list of multiplayer games shows which version each is played with.",
+			"The game, the mods and Blue Marble always come from one and the same version.",
+			"In low windows, the title no longer shows through the pages of the first menu.",
+			"The menus show one selected line at a time, whether you use the mouse or the keys."
+		]
+	},
+	{
 		"version": "0.9.3",
 		"date": "2026-12-27",
 		"rules": "203f74d93e9740b6",

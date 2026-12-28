@@ -94,6 +94,12 @@ namespace oc4::host
 				z.avail_out = uInt(buf.size());
 				rc = inflate(&z, Z_SYNC_FLUSH); // the stream ends with a sync flush, not Z_FINISH
 				out.insert(out.end(), buf.begin(), buf.begin() + std::ptrdiff_t(buf.size() - z.avail_out));
+				// (a few kilobytes can unpack to any size: no game is near this one)
+				if (out.size() > SaveFile::gameDataMost)
+				{
+					inflateEnd(&z);
+					throw std::runtime_error("the save's game data is too large");
+				}
 				more = z.avail_in > 0 || z.avail_out == 0;
 			}
 			inflateEnd(&z);

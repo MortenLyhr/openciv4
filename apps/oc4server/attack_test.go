@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -124,5 +126,90 @@ func TestFlood(t *testing.T) {
 	x.leave(a)
 	if allWaits.Load() > before-50000 {
 		t.Fatal("a save that never came is still counted")
+	}
+}
+
+// What the review of 2026-12-27 found.
+
+func TestSavesOneAtATime(t *testing.T) { // (thirty uploads that never ended held 16 MB each)
+	s, _, open := setUp(t)
+	a := open()
+	a.setsUp(s)
+	a.signsIn("steam", "/")
+	at := fmt.Sprintf("/api/v1/saves?path=single/a.CivBeyondSwordSave&time=%d", time.Now().UnixMilli())
+	slow, feed := io.Pipe()
+	defer feed.Close()
+	r, _ := http.NewRequest("POST", a.at+at, slow)
+	r.ContentLength = 1000
+	ended := make(chan int, 1)
+	go func() {
+		code := 0
+		if answer, err := a.Do(r); err == nil {
+			code = answer.StatusCode
+			answer.Body.Close()
+		}
+		ended <- code
+	}()
+	feed.Write(make([]byte, 999)) // (never the last byte)
+	for i := 0; s.saving.at(s.accounts.all[0].ID) == 0 && i < 200; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	a.wants(at, "a save", 429)
+	feed.Write([]byte{0})
+	feed.Close()
+	if code := <-ended; code != 200 {
+		t.Fatal("the slow one", code)
+	}
+	a.wants(at, "a save", 200)
+	if ownSaveWait > 3*time.Minute {
+		t.Fatal("an upload may take", ownSaveWait)
+	}
+}
+
+func TestNoLinesInTheLog(t *testing.T) {
+	s, _, open := setUp(t)
+	var said strings.Builder
+	log.SetOutput(&said)
+	defer log.SetOutput(os.Stderr)
+	a := open()
+	a.setsUp(s)
+	a.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	answer, err := a.Get(a.at + "/api/v1/signin/steam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, state, _ := strings.Cut(answer.Header.Get("Location"), "state%3D")
+	state, _, _ = strings.Cut(state, "&")
+	answer, err = a.Get(a.at + "/signin/x%0Agame%20FAKE/back?state=" + state)
+	if err != nil || answer.StatusCode != 404 || strings.Contains(said.String(), "FAKE") {
+		t.Fatal(err, answer.StatusCode, said.String())
+	}
+	if answer, _ = a.Get(a.at + "/api/v1/signin/x%0Ay"); answer.StatusCode != 404 {
+		t.Fatal(answer.StatusCode)
+	}
+}
+
+func TestStaysOnHTTPS(t *testing.T) {
+	s, _, open := setUp(t)
+	a := open()
+	if answer, _ := a.Get(a.at + "/"); answer.Header.Get("Strict-Transport-Security") != "" {
+		t.Fatal("said on plain http")
+	}
+	s.address = "https://games.example"
+	if answer, _ := a.Get(a.at + "/"); !strings.HasPrefix(answer.Header.Get("Strict-Transport-Security"), "max-age=") {
+		t.Fatal("not said")
+	}
+}
+
+func TestStatusIsNames(t *testing.T) {
+	g := &game{}
+	g.said(`{"turn":3,"seats":[{"seat":0,"civ":"Rome","leader":"Julius","state":"here"}]}`)
+	if g.status == nil || g.status.Turn != 3 {
+		t.Fatal("not taken")
+	}
+	g.said(`{"turn":4,"seats":[{"seat":0,"civ":"` + strings.Repeat("x", 61) + `"}]}`)
+	g.said(`{"turn":5,"seats":[{"seat":0,"leader":"a\nb"}]}`)
+	if g.status.Turn != 3 {
+		t.Fatal("taken", g.status.Turn)
 	}
 }

@@ -467,10 +467,135 @@ func TestServerAgain(t *testing.T) { // (started again while a game is played: w
 	if x.host != 0 || x.hosting != 7 {
 		t.Fatal("taken from who hosts")
 	}
-	y := sitDown(t, 3) // (the host does not come back)
+	y := sitDown(t, 3) // (the host does not come back: every page gets the time to find the server again first)
 	y.comes(2, "playing")
 	y.later(hostAway + time.Second)
+	if y.host != -1 {
+		t.Fatal("too early: ", y.host)
+	}
+	y.later(hostBack + time.Second)
 	if y.host != 2 {
 		t.Fatal(y.host)
+	}
+}
+
+func TestHandedOver(t *testing.T) { // (the server before this one wrote down who hosted: handover.go)
+	x := sitDown(t, 3)
+	x.host, x.hosting, x.resumed = 0, 7, true
+	b := x.comes(1, "playing")
+	if got := b.out.heard(); !slices.Contains(got, "role 1 0 7") {
+		t.Fatal("the player is not told who hosts: ", got)
+	}
+	x.later(hostAway + time.Second)
+	if x.host != 0 || x.hosting != 7 {
+		t.Fatal("the host was not waited for: ", x.host, x.hosting)
+	}
+	a := x.comes(0, "hosting 7")
+	if x.host != 0 || !x.up || x.hosting != 7 || x.resumed {
+		t.Fatal(x.host, x.up, x.hosting, x.resumed)
+	}
+	x.says(b, "reach")
+	if got := a.out.heard(); !slices.ContainsFunc(got, func(l string) bool { return strings.HasPrefix(l, fmt.Sprint(kindOpened, " ")) }) {
+		t.Fatal("the player is not let to the host: ", got)
+	}
+
+	y := sitDown(t, 3) // (the host does not come back: another one goes on, and the count goes on from where it was)
+	y.host, y.hosting, y.resumed = 0, 7, true
+	y.comes(1, "playing")
+	y.later(hostBack + time.Second)
+	if y.host != 1 || y.hosting != 8 {
+		t.Fatal(y.host, y.hosting)
+	}
+
+	z := sitDown(t, 3) // (a host was being chosen: that goes on at once)
+	z.host, z.hosting, z.resumed = -1, 7, true
+	z.comes(1, "playing")
+	z.later(time.Second)
+	if z.host != 1 || z.hosting != 8 {
+		t.Fatal(z.host, z.hosting)
+	}
+
+	w := sitDown(t, 3) // (the host's page was loaded anew meanwhile: its game is gone, the other player goes on)
+	w.host, w.hosting, w.resumed = 0, 7, true
+	w.comes(1, "playing")
+	w.comes(0, "none")
+	w.later(time.Second)
+	if w.host != 1 || w.hosting != 8 {
+		t.Fatal(w.host, w.hosting)
+	}
+}
+
+func TestServerLeaves(t *testing.T) { // (it stops to be started again: the pages are told, a save on its way is waited for, the hosts are written down)
+	s, _, _ := setUp(t)
+	a := s.games
+	a.limits = func(string) (int, int) { return 0, 0 }
+	g, idle := &game{ID: "ABCDEFGHIJ", Seats: make([]seat, 2)}, &game{ID: "BBCDEFGHIJ", Seats: make([]seat, 2)}
+	a.all = append(a.all, g, idle)
+	r, err := a.open(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := &table{T: t, room: r, ended: map[*guest]bool{}}
+	host := x.comes(0, "none")
+	x.says(host, "stand hosting 1")
+	player := x.comes(1, "none")
+	player.out.heard()
+	if a.savesComing() {
+		t.Fatal("no save is on its way")
+	}
+	x.says(host, "save 4 8")
+	if !a.savesComing() {
+		t.Fatal("a save is on its way")
+	}
+	if !r.hear(host, kindData, 0, []byte("12345678")) || a.savesComing() {
+		t.Fatal("the save is there")
+	}
+	a.say("update")
+	if got := player.out.heard(); !slices.Contains(got, "update") {
+		t.Fatal(got)
+	}
+	a.handOver()
+	if _, err := os.Stat(a.handoverFile()); err != nil {
+		t.Fatal(err)
+	}
+
+	next := &games{data: a.data, all: a.all} // (the server that comes)
+	next.resume()
+	if _, err := os.Stat(a.handoverFile()); err == nil {
+		t.Fatal("read once")
+	}
+	if was, is := next.handed.take(g.ID); !is || was.Host != 0 || was.Hosting != 1 {
+		t.Fatal(was, is)
+	}
+	if _, is := next.handed.take(g.ID); is {
+		t.Fatal("once for a game")
+	}
+	if _, is := next.handed.take(idle.ID); is {
+		t.Fatal("nobody was in that game")
+	}
+
+	os.WriteFile(a.handoverFile(), []byte(`{"At":"2020-01-01T00:00:00Z","Rooms":{"ABCDEFGHIJ":{"Host":0,"Hosting":5}}}`), 0o600) // (an old one)
+	next.resume()
+	if _, is := next.handed.take(g.ID); is {
+		t.Fatal("too old to count")
+	}
+	os.WriteFile(a.handoverFile(), []byte(`{"At":"`+time.Now().Format(time.RFC3339)+`","Rooms":{"ABCDEFGHIJ":{"Host":7,"Hosting":5},"ZZZZZZZZZZ":{"Host":0,"Hosting":1}}}`), 0o600)
+	next.resume()
+	if _, is := next.handed.take(g.ID); is {
+		t.Fatal("no such seat")
+	}
+}
+
+// (the tests name channels by number: here a link's first is 1. On a real server it is a number of the link's own)
+func init() { firstChannel = func() uint32 { return 0 } }
+
+// A link's channels do not begin at 1: a page that links again to a server that was started anew gets other numbers than it had.
+func TestChannelNumbers(t *testing.T) {
+	old := firstChannel
+	defer func() { firstChannel = old }()
+	firstChannel = func() uint32 { return 5000 }
+	a, b := &guest{}, &guest{}
+	if n := a.number(); n != 5001 || a.number() != 5002 || b.number() != 5001 {
+		t.Fatal(n)
 	}
 }

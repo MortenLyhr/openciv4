@@ -123,6 +123,27 @@ namespace oc4::host
 			return m_role;
 		}
 		uint32_t link() const { return m_link; } // (0: none now; another number each time it is made)
+		// How the link to the lobby stands, for what the player is told. `update`: the lobby said that it stops to be started
+		// again, which takes a few seconds. `links` counts the links made: one more, and the lobby is back.
+		struct Lobby
+		{
+			bool away = false, update = false, offline = false;
+			int seconds = 0; // (away for)
+			uint32_t links = 0;
+		};
+		Lobby lobby()
+		{
+			std::lock_guard lock(m_mutex);
+			Lobby now{ m_away, m_update, false, 0, m_links };
+			if (m_away)
+			{
+				now.seconds = int(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - m_awaySince).count());
+				now.offline = weblink::offline();
+			}
+			else if (m_links == 0) // (not reached yet, since this long)
+				now.seconds = int(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - m_made).count());
+			return now;
+		}
 		// Waits until it is known who hosts (false: the lobby cannot be reached, or lets this player in no more).
 		bool awaitRole(std::chrono::seconds most)
 		{
@@ -168,14 +189,15 @@ namespace oc4::host
 			weblink::shut(m_link);
 		}
 		// The save as a turn begins. (A hidden game's the server keeps locked.)
-		void giveSave(int turn, const std::byte* data, size_t size)
+		bool giveSave(int turn, const std::byte* data, size_t size)
 		{
 			std::lock_guard whole(m_saving);
 			if (!tell("save " + std::to_string(turn) + ' ' + std::to_string(size)))
-				return;
+				return false;
 			for (size_t at = 0; at < size; at += kMost)
 				if (!put(Data, 0, reinterpret_cast<const char*>(data) + at, (std::min)(kMost, size - at)))
-					return;
+					return false;
+			return true;
 		}
 
 		// (the most that may wait unread on a channel: the host's game for a player who joins, orders for the host)
@@ -534,6 +556,8 @@ namespace oc4::host
 					m_refused = line.substr(8);
 				else if (line == "beat") // (said back: a page the browser has put to sleep keeps its link, but does not answer)
 					put(Order, 0, "beat", 4);
+				else if (line == "update") // (the lobby stops to be started again: the link breaks in a moment, and is made again)
+					m_update = true;
 				else
 					m_orders.push_back(line);
 			}
@@ -555,8 +579,18 @@ namespace oc4::host
 						std::lock_guard lock(m_writing);
 						m_link = link;
 					}
+					{
+						std::lock_guard lock(m_mutex);
+						m_away = m_update = false;
+						++m_links;
+					}
 					tell("stand " + how);
 					read(link);
+					{
+						std::lock_guard lock(m_mutex);
+						if (!std::exchange(m_away, true))
+							m_awaySince = std::chrono::steady_clock::now();
+					}
 					std::lock_guard lock(m_writing);
 					m_link = 0;
 					weblink::shut(link);
@@ -570,6 +604,9 @@ namespace oc4::host
 		std::string m_address, m_stand = "none", m_refused;
 		std::atomic<uint32_t> m_link = 0;
 		std::atomic<bool> m_over = false;
+		bool m_away = false, m_update = false; // (the link to the lobby is broken; the lobby said it would be)
+		std::chrono::steady_clock::time_point m_awaySince, m_made = std::chrono::steady_clock::now();
+		uint32_t m_links = 0;
 		std::mutex m_saving;
 		Role m_role;
 		std::optional<Begin> m_begin;

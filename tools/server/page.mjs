@@ -1,17 +1,20 @@
 // node page.mjs <browser version's bin> <out folder> [--before <folder>] [--also 0.9.0,...] [--again] <server> [<server> ...]: the page for many servers, as plain files for any
 // host of static pages. The servers are those a player finds there at first (https://...); each has to let the page in (oc4server --pages, https://openciv4.org if nothing is said).
+// A version is whole, or it is not there: its folder has the page's own scripts too, and version.js, which names all that belongs together (the program,
+// Python's files, the mods, Blue Marble, the server it needs). index.html names the folder, and is all that changes places when a new version comes.
 // _headers is what Cloudflare Pages and Netlify read; elsewhere isolation.js does the needed part. Nothing of the game's own is in it.
 //
 // Each version's program has a folder of its own, v/<version>, and the mods' files and Python's are named by what is in them. So a page that is still open finds its own files
 // after the next version has come. The versions before are taken over from the page before (the out folder as it was, or --before), until half a year after the next one came
 // (or longer: --also). A program that is not the one that version had there is not that version: "0.9.0+", unless the one there was never sent anywhere (--again).
-//   node page.mjs --check <folder>: may it go to the site? Not without a version of its own, or without one that is still promised.
+//   node page.mjs --check <folder> [--servers]: may it go to the site? Not without a version of its own, or without one that is still promised.
+//   --servers: the servers it names are asked too, and have to be as new as the version needs ("server" in releases.json): the server goes first.
 import { execFileSync } from 'child_process';
 import { createHash } from 'crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'fs';
 import { basename, dirname, join } from 'path';
 import { fileURLToPath } from 'url';
-import { differences, marksOf, promised, releases, sumOf } from './releases.mjs';
+import { above, differences, marksOf, promised, releases, sumOf } from './releases.mjs';
 import { versions } from './versions.mjs';
 const PRIVACY_DATE = '2026-12-27'; // (when privacy.html last changed)
 // Whose page it is, for its privacy page (privacy.html, at /privacy): OWNER='A Name' CONTACT=privacy@example.com. Without them there is none, and no link to it.
@@ -22,8 +25,8 @@ const here = dirname(fileURLToPath(import.meta.url)), words = process.argv.slice
 for (const name of ['--before', '--also', '--check'])
 	if (words.includes(name))
 		[, options[name]] = words.splice(words.indexOf(name), 2);
-const again = words.includes('--again') && words.splice(words.indexOf('--again'), 1), json = file => JSON.parse(readFileSync(file, 'utf8'));
-const PROGRAM = /^(openciv4\.(html|js|wasm)|civ4-files-worker\.js|page\.js)$/, list = releases(), keeps = promised(list, options['--also']?.split(','));
+const said = name => words.includes(name) && !!words.splice(words.indexOf(name), 1), again = said('--again'), askServers = said('--servers'), json = file => JSON.parse(readFileSync(file, 'utf8'));
+const PROGRAM = /^(openciv4\.(html|js|wasm)|civ4-files-worker\.js|page\.js)$/, OWN = ['version.js', 'start.js', 'front.js', 'notice.js', 'words.js', 'saves-folder.js'], list = releases(), keeps = promised(list, options['--also']?.split(','));
 
 // The versions a page has, the newest first, each with its files. (0.9.0 had its program beside the page.)
 function programs(folder) {
@@ -32,14 +35,25 @@ function programs(folder) {
 	const { version, rules, mods, programs } = json(join(folder, 'versions.json'));
 	return (programs ?? [{ version, folder: '', data: 'openciv4.data', rules, mods, packs: json(join(folder, 'packs/packs.json')) }]).map(p => ({ ...p, files: [
 		...['', 'mod/'].flatMap(part => existsSync(join(folder, p.folder, part)) ? readdirSync(join(folder, p.folder, part)).filter(n => PROGRAM.test(n)).map(n => p.folder + part + n) : []),
-		p.data, ...[...p.packs.mods.map(m => m.pack), p.packs.art].flatMap(pack => pack?.parts ?? []).map(n => 'packs/' + n)] }));
+		...(p.folder ? OWN.filter(n => existsSync(join(folder, p.folder, n))).map(n => p.folder + n) : []), p.data, ...[...[...p.packs.mods, ...p.packs.addOns ?? []].map(m => m.pack), p.packs.art].flatMap(pack => pack?.parts ?? []).map(n => 'packs/' + n)] }));
 }
-const same = (a, b) => ['openciv4.wasm', 'openciv4.js', 'mod/openciv4.wasm', 'mod/openciv4.js', ...(existsSync(join(a, 'page.js')) ? ['page.js', 'mod/page.js'] : [])].every(n => existsSync(join(a, n)) === existsSync(join(b, n)) && (!existsSync(join(a, n)) || sumOf(join(a, n)) === sumOf(join(b, n))));
+// (a: the one there; an older page had fewer files in the folder)
+const same = (a, b) => ['openciv4.wasm', 'openciv4.js', 'mod/openciv4.wasm', 'mod/openciv4.js', ...['page.js', 'mod/page.js', ...OWN.slice(1)].filter(n => existsSync(join(a, n)))].every(n => existsSync(join(a, n)) === existsSync(join(b, n)) && (!existsSync(join(a, n)) || sumOf(join(a, n)) === sumOf(join(b, n))));
 
 if (options['--check']) {
 	const folder = options['--check'], there = programs(folder), wrong = there[0] && /^[\d.]+$/.test(there[0].version) ? [] : [`it is ${there[0]?.version || 'no version'}: give it a number (releases.mjs)`];
 	wrong.push(...keeps.filter(v => !there.some(p => p.version === v)).map(v => `${v} is not in it, and is still promised`));
 	wrong.push(...there.flatMap(p => p.files.filter(f => !existsSync(join(folder, f))).map(f => `${p.version} lacks ${f}`)));
+	if (there[0]?.folder)
+		wrong.push(...['version.js', 'start.js'].filter(n => !existsSync(join(folder, there[0].folder, n)) || !readFileSync(join(folder, 'index.html'), 'utf8').includes(`"${there[0].folder}${n}?`)).map(n => `index.html does not start with ${there[0].folder}${n}`));
+	for (const at of askServers ? json(join(folder, 'servers.json')) : []) {
+		const is = await fetch(at + '/api', { signal: AbortSignal.timeout(10000) }).then(a => a.ok ? a.json() : null).catch(() => null), needs = there[0]?.server;
+		const number = /^\d+\.\d+\.\d+/.exec(is?.server ?? '')?.[0];
+		if (!is?.versions?.includes(1))
+			wrong.push(`${at} does not answer as a server for it`);
+		else if (needs && (!number || above(needs, number)))
+			wrong.push(`${at} is ${is.server ?? 'without a number'}, and it needs ${needs}: the server goes first`);
+	}
 	console.log(wrong.length ? `${folder} may not go to the site: ${wrong.join('; ')}` : `${folder}: ${there.map(p => p.version).join(', ')}, all there`);
 	process.exit(wrong.length ? 1 : 0);
 }
@@ -52,11 +66,13 @@ if (existsSync(page) && !existsSync(join(page, 'servers.json')))
 const before = options['--before'] ?? page, out = page.replace(/\/+$/, '') + '.new'; // (put in its place when it is whole)
 rmSync(out, { recursive: true, force: true });
 const copy = (from, to) => { mkdirSync(dirname(to), { recursive: true }); cpSync(from, to); };
-for (const name of ['index.html', 'start.js', 'front.js', 'words.js', 'saves-folder.js', 'isolation.js'])
+for (const name of ['index.html', 'isolation.js']) // (isolation.js speaks for the whole site, so it has to be beside the page)
 	copy(join(bin, name), join(out, name));
 
 // This version's program. (What is written into its page goes into a file: _headers would have to name each version's.)
 const program = join(out, 'program');
+for (const name of OWN.slice(1))
+	copy(join(bin, name), join(program, name));
 for (const folder of ['', 'mod'])
 	for (const name of existsSync(join(bin, folder)) ? readdirSync(join(bin, folder)).filter(n => PROGRAM.test(n)) : []) {
 		copy(join(bin, folder, name), join(program, folder, name));
@@ -78,6 +94,8 @@ for (const mod of packs.mods) {
 	copy(join(bin, 'packs', mod.pack), join(out, 'packs', mod.pack));
 	mod.sum = sumOf(join(bin, 'packs', mod.pack));
 }
+for (const addOn of packs.addOns ?? [])
+	copy(join(bin, 'packs', addOn.pack), join(out, 'packs', addOn.pack));
 if (packs.art)
 	copy(join(bin, 'packs', packs.art), join(out, 'packs', packs.art));
 packs.lobby = true; // (servers.json is there: the menu's Multiplayer has the servers and their games)
@@ -100,7 +118,10 @@ writeFileSync(join(out, 'servers.json'), JSON.stringify(servers));
 
 // The version it is. A build with other rules or mods than the newest release's, or another program than that version has on the page before, is none yet: "0.9.0+".
 const marks = marksOf(bin), newest = list[0], there = programs(before), had = there.find(p => p.version === newest?.version);
-const why = !newest ? '' : [...differences(newest, marks).map(what => 'another ' + what), ...(had && !again && !same(join(before, had.folder), program) ? [`another program than ${had.version} on the page before`] : [])].join(', ');
+const list0 = json(join(out, 'packs/packs.json')), parts = p => JSON.stringify([...[...p.mods, ...p.addOns ?? []].map(m => m.pack), p.art].map(pack => pack?.parts ?? null));
+const other = had && !again ? [!same(join(before, had.folder), program) && 'program', had.data.startsWith('shared/') && had.data !== data && 'Python', parts(had.packs) !== parts(list0) && 'mods or Blue Marble'].filter(Boolean) : [];
+const why = !newest ? '' : [...differences(newest, marks).map(what => 'another ' + what), ...(newest.art && newest.art !== marks.art ? ['another Blue Marble'] : []),
+	...other.map(what => `another ${what} than ${had.version} on the page before`)].join(', ');
 const version = newest ? newest.version + (why && '+') : '', folder = `v/${version || 'none'}/`;
 mkdirSync(join(out, 'v'), { recursive: true });
 renameSync(program, join(out, folder));
@@ -108,9 +129,18 @@ const taken = there.filter(p => p.version !== version && keeps.includes(p.versio
 for (const file of new Set(taken.flatMap(p => p.files)))
 	if (!existsSync(join(out, file)))
 		copy(join(before, file), join(out, file));
-const all = [{ version, folder, data, ...marks, packs: json(join(out, 'packs/packs.json')) }, ...taken.map(({ files, ...p }) => p)];
+const news = list.map(({ version, date, new: lines }) => ({ version, date, new: lines })), whole = { version, folder, data, ...marks, ...(newest?.server && { server: newest.server }), packs: list0 };
+writeFileSync(join(out, folder, 'version.js'), `// This version, and what belongs to it (start.js).\nconst oc4Version = ${JSON.stringify({ version, ...marks, releases: news, programs: [whole] })};\n`);
+const index = join(out, 'index.html'), page0 = readFileSync(index, 'utf8'), asks = name => `<script src="${folder}${name}?v=${sumOf(join(out, folder, name)).slice(0, 10)}"></script>`;
+const first = page0.replace(/<script src="?([\w-]+\.js)(?:\?v=\w+)?"?><\/script>/g, (tag, name) => OWN.includes(name) ? (name === 'words.js' ? asks('version.js') + '\n' : '') + asks(name) : tag);
+if (OWN.some(name => !first.includes(`${folder}${name}?`)))
+	throw new Error('index.html does not ask for all of ' + OWN);
+writeFileSync(index, first);
+// (the newest versions' lines in every language: the page that tells of them is an older one, which does not have the words)
+const words5 = new Function(readFileSync(join(bin, 'words.js'), 'utf8') + '\nreturn oc4Words.all;')(), says = [...new Set(news.slice(0, 5).flatMap(r => r.new))].map(text => words5.find(line => line[0] === text)).filter(Boolean);
+const all = [whole, ...taken.map(({ files, ...p }) => p)];
 // (the first lines are for 0.9.0's page, which knows no programs)
-writeFileSync(join(out, 'versions.json'), JSON.stringify({ version, ...marks, releases: list.map(({ version, date, new: news }) => ({ version, date, new: news })), programs: all }));
+writeFileSync(join(out, 'versions.json'), JSON.stringify({ version, ...marks, releases: news, says, programs: all }));
 // (without it Cloudflare Pages answers with the first page for a file that is not there, and says all is well)
 writeFileSync(join(out, '404.html'), '<!doctype html><title>Not found</title><p>There is nothing here. <a href="/">OpenCiv4</a></p>\n');
 const known = new Set(readdirSync(out, { recursive: true }).filter(n => n.endsWith('.html')).flatMap(n => [...readFileSync(join(out, n), 'utf8').matchAll(/<script>(.*?)<\/script>/gs)].map(m => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`)));
@@ -123,6 +153,7 @@ writeFileSync(join(out, '_headers'), `/*
   X-Content-Type-Options: nosniff
   X-Frame-Options: SAMEORIGIN
   Referrer-Policy: no-referrer
+  Strict-Transport-Security: max-age=31536000
   Cache-Control: no-cache
   Content-Security-Policy: ${policy}
 ${[...new Set(['/shared/*', ...taken.filter(p => !p.data.startsWith('shared/')).map(p => '/' + p.data)])].map(path => `${path}\n  Content-Type: application/wasm\n`).join('')}`); // (a type Cloudflare sends packed small)

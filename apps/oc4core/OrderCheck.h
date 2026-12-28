@@ -49,7 +49,7 @@ namespace oc4::host
 	{
 	public:
 		// The most specialists one order may add to or take from a city.
-		static constexpr int kMostCitizens = 1000;
+		static constexpr int kMostCitizens = 1000, kMostTrades = 500;
 
 		// Why the order may not run ("" it may). `seat`: the player it must be from.
 		static std::string_view problem(std::span<const std::byte> order, int seat, const OrderLimits& limits)
@@ -129,6 +129,8 @@ namespace oc4::host
 			const int n = i32();
 			if (n < 0 || m_at + size_t(n) * 16 > m_b.size())
 				return fail("cut short");
+			if (n > kMostTrades) // (every game asks the leader about each: no talk has near as many)
+				return fail("more than a deal has");
 			for (int i = 0; i < n && m_why.empty(); ++i)
 			{
 				const int item = i32(), data = i32();
@@ -138,6 +140,8 @@ namespace oc4::host
 					continue;
 				switch (item)
 				{
+				// (a sum below nothing would take from the one it is given to)
+				case TRADE_GOLD: case TRADE_GOLD_PER_TURN: need(data, -1, "no such sum"); break;
 				case TRADE_TECHNOLOGIES: need(data, m_n.techs, "no such tech"); break;
 				case TRADE_RESOURCES: need(data, m_n.bonuses, "no such resource"); break;
 				case TRADE_PEACE: case TRADE_WAR: case TRADE_EMBARGO: need(data, m_n.teams, "no such team"); break;
@@ -208,10 +212,18 @@ namespace oc4::host
 					return;
 				break;
 			case GAMEMESSAGE_RESEARCH:
-				i32();
+			{
+				// (a free tech, the first number over 0: CvNetResearch::Execute gives it with no look at the
+				// list, so "none" would be set as had before the list's start)
+				const int free = i32();
 				flags(1);
-				orNone(i32(), m_n.techs, "no such tech");
+				const int tech = i32();
+				if (free > 0)
+					need(tech, m_n.techs, "no such tech");
+				else
+					orNone(tech, m_n.techs, "no such tech");
 				break;
+			}
 			case GAMEMESSAGE_ESPIONAGE_CHANGE:
 				need(i32(), m_n.teams, "no such team");
 				i32();

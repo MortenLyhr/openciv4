@@ -63,12 +63,17 @@ EM_JS(char*, oc4_servers, (const char* words), {
 	const now = Module['oc4Servers']?.(UTF8ToString(words)) ?? '';
 	return now && stringToNewUTF8(now);
 });
-// (the page loaded again, for a new version of it: tools/wasm/civ4-files.js)
+// (the page's notice of a new version: opened again, and where the player is; tools/wasm/notice.js)
+EM_JS(void, oc4_menu_page, (int main), { parent.oc4Page?.notice?.standing('menu', !main); });
 EM_JS(void, oc4_renew, (), { Module['oc4Renew']?.(); });
 EM_JS(int, oc4_files, (int open), { return Module['oc4Files']?.(!!open) ?? 0; });
 // (the same as the servers' for the art pack: tools/wasm/mods.js)
 EM_JS(char*, oc4_art, (const char* word), {
 	const now = Module['oc4Art']?.(UTF8ToString(word)) ?? '';
+	return now && stringToNewUTF8(now);
+});
+EM_JS(char*, oc4_add_ons, (const char* words), {
+	const now = Module['oc4AddOns']?.(UTF8ToString(words)) ?? '';
 	return now && stringToNewUTF8(now);
 });
 #endif
@@ -475,10 +480,18 @@ namespace oc4::host
 			std::free(now);
 			return said;
 		});
+		// (BUG's add-ons for the next new game: tools/wasm/mods.js, python/oc4menu.py)
+		host.def("add_ons", [](const std::string& words) {
+			char* now = oc4_add_ons(words.c_str());
+			const py::bytes said(now ? now : "");
+			std::free(now);
+			return said;
+		});
 		// (the saves as files, out of the browser and into it: tools/wasm/saves.js; how many came in)
 		host.def("save_files", [](bool open) { return oc4_files(open); });
-		// (a new version of the page: loaded, and the menu again)
+		// (a new version of the page: its notice, over the menu's first page only)
 		host.def("load_page_again", [] { oc4_renew(); });
+		host.def("menu_page", [](bool main) { oc4_menu_page(main); });
 #endif
 		// (a text on the clipboard, for the player to paste elsewhere: a multiplayer game's address)
 		host.def("copy_text", [](const std::string& text) { render::MapWindow::copyText(text); });
@@ -1413,6 +1426,19 @@ if _walls:
 		}
 	}
 
+	std::string Screens::netWords(const std::string& which)
+	{
+		try
+		{
+			return py::module_::import("oc4net").attr("words")(which).cast<std::string>();
+		}
+		catch (py::error_already_set& e)
+		{
+			printPythonError(e);
+			return {};
+		}
+	}
+
 	std::optional<MenuChoice> Screens::takeMenuChoice()
 	{
 		if (!m_menu)
@@ -1507,6 +1533,9 @@ if _walls:
 							set.team = v["team"].cast<int>();
 						choice.game.slots[slot.cast<int>()] = std::move(set);
 					}
+				if (d.contains("addOns"))
+					for (const py::handle a : d["addOns"])
+						choice.addOns.push_back(a.cast<std::string>());
 				if (d.contains("host"))
 					choice.host = d["host"].cast<int>();
 			}

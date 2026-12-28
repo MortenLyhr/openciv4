@@ -18,6 +18,7 @@ namespace oc4::host::weblink
 	bool receive(uint32_t link, char* data, size_t size, int milliseconds);
 	bool readable(uint32_t link); // (something has come, or it has ended)
 	void shut(uint32_t link);
+	bool offline(); // (the browser says that this computer has no network at all)
 
 	// A direct way to another player's page (WebRTC), which the two pages find with what they tell each other through the server. The
 	// numbers are the caller's own, each used once. `Ended` comes at most once, also when no way was found.

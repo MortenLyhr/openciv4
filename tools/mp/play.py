@@ -139,9 +139,23 @@ def _arena(gc, game, humans):
 # or not), a deal of old ended, a computer player's own offer taken, or war.
 def _talk(rng):
 	import oc4host
-	if oc4host.diplo_who() < 0:
-		return []
 	did = []
+	_asked = sys.__dict__.setdefault("_mpplay_asked", [])  # (the leader, and how often it remembered a demand before this one; kept as "st" is)
+	# (a talk's event is the leader's, about the player: the leader has to remember the help that was asked for.
+	# Seen a turn later, when every game has run it. A leader forgets by chance as turns pass, so one "event-lost"
+	# among many remembered says nothing; none remembered says the event went to the wrong player.)
+	gc = CyGlobalContext()
+	me = CyGame().getActivePlayer()
+	for who, before, turn in _asked:
+		did.append(gc.getPlayer(who).AI_getMemoryCount(me, MemoryTypes.MEMORY_MADE_DEMAND_RECENT) > before and "event-remembered" or "event-lost")
+	del _asked[:]
+	if oc4host.diplo_who() < 0:
+		return did
+	if not oc4host.diplo_is_ai_offer() and not oc4host.diplo_at_war() and rng.random() < 0.3:
+		who = oc4host.diplo_who()
+		_asked.append((who, gc.getPlayer(who).AI_getMemoryCount(me, MemoryTypes.MEMORY_MADE_DEMAND_RECENT), CyGame().getGameTurn()))
+		oc4host.diplo_event(int(DiploEventTypes.DIPLOEVENT_ASK_HELP), -1, -1)
+		did.append("asked-help")
 	if oc4host.diplo_is_ai_offer():
 		if rng.random() < 0.7:
 			oc4host.diplo_implement()

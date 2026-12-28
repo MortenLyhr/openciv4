@@ -260,7 +260,7 @@ namespace oc4::render
 
 	bool PopupPanel::stop(int item) const { return chooses(m_view->items[size_t(item)].kind) && (!entry(item, Control::PullDown) || headOf(item) == item); }
 
-	void PopupPanel::moveChoice(int delta)
+	void PopupPanel::moveChoice(int delta, bool round)
 	{
 		// The stops: what can be chosen, then the OK button.
 		constexpr int kOkStop = -2;
@@ -270,11 +270,15 @@ namespace oc4::render
 				stops.push_back(int(i));
 		if (m_view->okButton)
 			stops.push_back(kOkStop);
-		// (the keys go on from the focus, the gold choice, when it is a label button)
-		const int current = m_keyboard ? (m_hoverOk ? kOkStop : m_hover) : label(m_selected) ? m_selected : -1;
+		// (the keys go on from the focus: the gold choice, or the stone button with the rim)
+		const int current = m_keyboard ? (m_hoverOk ? kOkStop : m_hover) : m_selected;
 		const auto at = std::ranges::find(stops, current);
 		const int next = navStep(int(stops.size()), at != stops.end() ? int(at - stops.begin()) : -1, delta);
 		if (next < 0)
+			return;
+		// (the arrows stay on the last stone button, as in the original's game menu)
+		if (!round && at != stops.end() && current >= 0 && m_view->items[size_t(current)].kind == Kind::Button && !label(current) &&
+			(delta > 0 ? next <= int(at - stops.begin()) : next >= int(at - stops.begin())))
 			return;
 		const int stop = stops[size_t(next)];
 		m_keyboard = true;
@@ -383,7 +387,10 @@ namespace oc4::render
 					at = int(i);
 			}
 			if (virtualKey == key::Up || virtualKey == key::Down)
+			{
 				choseEntry(std::clamp(at + (virtualKey == key::Down ? 1 : -1), m_open, last));
+				m_hover = -1; // (its light is the chosen one's again, not that of the one under a mouse that lies still)
+			}
 			else if (virtualKey == key::Return || virtualKey == key::Escape || virtualKey == key::Space)
 				m_open = -1;
 			return true;
@@ -397,9 +404,9 @@ namespace oc4::render
 			m_answered = true;
 		}
 		else if (virtualKey == key::Up || virtualKey == key::Left)
-			moveChoice(-1);
+			moveChoice(-1, false);
 		else if (virtualKey == key::Down || virtualKey == key::Right || virtualKey == key::Tab)
-			moveChoice(1);
+			moveChoice(1, virtualKey == key::Tab);
 		else if (virtualKey == key::Return)
 		{
 			if (chosenWithKeys)
@@ -695,10 +702,6 @@ namespace oc4::render
 		m_scroll = std::clamp(m_scroll, 0.0f, m_scrollMax);
 		o.clip(m_list.x0, m_list.y0, m_list.x1, m_list.y1);
 		m_items.assign(items.size(), Rect{});
-		int firstChoice = -1;
-		for (size_t i = 0; i < items.size() && firstChoice < 0; ++i)
-			if (items[i].kind == Kind::Button)
-				firstChoice = int(i);
 		m_spins.assign(items.size(), {});
 		float iy = y - m_scroll;
 		if (titleScrolls)
@@ -750,13 +753,14 @@ namespace oc4::render
 				if (stone)
 				{
 					// A choice: the theme's stone button across the window (lit under the mouse), its
-					// picture and its text dark on it; the first has the focus rim until the keys choose.
+					// picture and its text dark on it; the focus rim is on one of them, the first, then the last
+					// under the mouse or the keys.
 					// (the skin is drawn over the whole place: its own indent leaves the gap, 3 above
 					// and below; the stone then shows 1.5 inside the window's text margin)
 					const float by0 = r.y0, by1 = r.y1;
-					const size_t st = hot && !m_button->skin[1].empty() ? 1 : 0;
+					const size_t st = hot && !m_keyboard && !m_button->skin[1].empty() ? 1 : 0; // (the keys give the rim alone)
 					Theme::draw(o, m_button->skin[st], r.x0 + 0.5f, by0, x0 + w - side - 0.5f, by1);
-					if (!m_keyboard && int(i) == firstChoice)
+					if (int(i) == m_selected && !m_hoverOk && (!m_keyboard || int(i) == m_hover))
 						o.frame(r.x0 + 2, by0 + 3, x0 + w - side - 2, by1 - 3, kFocus, 0.9f, 4, 1.5f);
 					float tx = r.x0 + kStoneInset;
 					if (const ButtonArt::Icon* ic = m_art.icon(item.icon))
@@ -891,7 +895,7 @@ namespace oc4::render
 				break;
 			}
 		}
-		if (m_keyboard && m_hover >= 0 && size_t(m_hover) < m_items.size() && !label(m_hover)) // (a label button shows it gold)
+		if (m_keyboard && m_hover >= 0 && size_t(m_hover) < m_items.size() && m_view->items[size_t(m_hover)].kind != Kind::Button) // (a label button shows it gold, a stone one by its rim)
 		{
 			const Rect& r = m_items[size_t(m_hover)];
 			o.frame(r.x0 - 2, r.y0 + 1, r.x1 + 2, r.y1 - 1, kKeyChoice, 1, 3, 2);

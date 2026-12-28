@@ -117,6 +117,16 @@ def look():
 	redraw = first or _L['page'] in ('games', 'room')
 	if first and now['state'] == 'none' and not _L['account'] and len(now['servers']) == 1 and not now['invite']:
 		_order('server', at=now['servers'][0]['at']) # (there is nothing to choose)
+	# (the server away for a moment, an update of it as a rule: the page asks again by itself, and the player is told to wait)
+	if now.get('away') and not _L.get('away'):
+		_L['away'] = True
+		_say(_own(u'The server does not answer: it may be being updated. Trying again by itself. Your games and saves there are kept.',
+			u'Le serveur ne r\xe9pond pas : il est peut-\xeatre mis \xe0 jour. Nouvel essai automatique. Tes parties et sauvegardes y sont conserv\xe9es.'))
+		redraw = True
+	elif not now.get('away') and _L.get('away'):
+		_L['away'] = False
+		_say(_own(u'The server answers again.', u'Le serveur r\xe9pond de nouveau.'), True)
+		redraw = True
 	if now['trouble']:
 		_say(_u(now['trouble']).replace(u'multiplayer: ', u'').split(u'\n')[-1])
 		_host().servers(json.dumps({'do': 'heard'}))
@@ -350,19 +360,19 @@ def _row(screen, name, panel, i, inside, mine):
 
 
 def _gamesTable(screen, x, y, w, h):
-	inside, columns = _table(screen, 'LBGames', x, y, w, h, (31, 18, 19, 9, 13, 10), (_own(u'Game', u'Partie'), _own(u'Mod', u'Mod'),
-		_t('TXT_KEY_PITBOSS_MAP', u'Map').rstrip(u': '), _own(u'Players', u'Joueurs'), _own(u'Status', u'\xc9tat'), u''))
+	inside, columns = _table(screen, 'LBGames', x, y, w, h, (28, 17, 17, 8, 9, 12, 9), (_own(u'Game', u'Partie'), _own(u'Mod', u'Mod'),
+		_t('TXT_KEY_PITBOSS_MAP', u'Map').rstrip(u': '), _own(u'Version', u'Version'), _own(u'Players', u'Joueurs'), _own(u'Status', u'\xc9tat'), u''))
 	games = _L['now']['games']
 	games.sort(key=lambda g: not (g['made'] or _mine(g) >= 0)) # (the player's own first)
 	for i, g in enumerate(games):
 		s, mine = g['settings'], _mine(g) >= 0
 		_row(screen, 'LBGames', 'LBGames', i, inside, mine or g['made'])
 		seats = len(g['seats'])
-		cells = (_plain(s['Name']), _plain(s['ModLabel'] or s['Mod'] or u'Beyond the Sword'), _plain(s['Map']).replace(u'_', u' '), u'%d/%d' % (seats - _free(g), seats), _status(g))
+		cells = (_plain(s['Name']), _plain(s['ModLabel'] or s['Mod'] or u'Beyond the Sword'), _plain(s['Map']).replace(u'_', u' '), _plain(g['version']), u'%d/%d' % (seats - _free(g), seats), _status(g))
 		for k, text in enumerate(cells):
 			_setupLabel(screen, 'LBGames', 'LBCell%d_%d' % (k, i), _fit(text, columns[k][1]), columns[k][0], i * 36 + 10)
 		_flat(screen, 'LBOpen%d' % i, not mine and _free(g) and _t('TXT_KEY_MAIN_MENU_JOIN', u'Join') or _own(u'Open', u'Ouvrir'),
-			columns[5][0], i * 36 + 4, columns[5][1], 27, False, 'LBGames')
+			columns[6][0], i * 36 + 4, columns[6][1], 27, False, 'LBGames')
 
 
 def _status(g):
@@ -442,6 +452,8 @@ def _roomPage(screen, W, H):
 	rows = [(_own(u'Mod', u'Mod'), s['ModLabel'] or s['Mod'] or u'Beyond the Sword'), (_t('TXT_KEY_PITBOSS_MAP', u'Map').rstrip(u': '), s['Map'].replace(u'_', u' ')),
 		(_t('TXT_KEY_PITBOSS_SIZE', u'Size').rstrip(u': '), g['size']), (_t('TXT_KEY_PITBOSS_SPEED', u'Speed').rstrip(u': '), g['speed']),
 		(_t('TXT_KEY_PITBOSS_DIFFICULTY', u'Difficulty').rstrip(u': '), g['difficulty']), (_t('TXT_KEY_STAGING_ROOM_CIVS_TAG', u'Civilizations').rstrip(u': '), u'%d' % s['Civs'])]
+	if g['version']:
+		rows.insert(1, (_own(u'Version', u'Version'), g['version']))
 	for key, tag, fallback, kind in (('Climate', 'CLIMATE', u'Climate', 'getClimateInfo'), ('Sea', 'SEALEVEL', u'Sea Level', 'getSeaLevelInfo'), ('Era', 'ERA', u'Era', 'getEraInfo')):
 		if s.get(key):
 			rows.append((_t('TXT_KEY_PITBOSS_' + tag, fallback).rstrip(u': '), _typeName(kind, s[key])))
@@ -475,7 +487,9 @@ def _roomPage(screen, W, H):
 			bx += width + 8
 	note = u''
 	launch = None
-	if not g['playable']:
+	if not g['playable'] and s.get('Version'):
+		note = _own(u'Played with OpenCiv4 %s, which this page does not have.', u'Se joue avec OpenCiv4 %s, que cette page n\'a pas.') % s['Version']
+	elif not g['playable']:
 		note = _own(u'This page has another version of the game\'s mod: you cannot play it here.', u'Cette page a une autre version du mod de la partie : tu ne peux pas y jouer ici.')
 	elif g['started'] and judges:
 		launch = _t('TXT_KEY_HOST_GAME', u'Host Game')

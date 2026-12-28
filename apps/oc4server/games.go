@@ -32,6 +32,9 @@ type settings struct {
 	Secret                                            bool   // (a hidden game: the referee, which it always has, shows each player only what they may know)
 	ModSum, ModLabel                                  string // (of the mod's files on the page it was made on: who joins needs the same ones; what it is called there)
 	ModCore                                           bool   // (it has a game core of its own)
+	// The rules' mark of the program it was made with (tools/rules-mark.cmake), and that version's number: a page starts the version that fits.
+	// The mark decides, the number is for people. Both empty: made before games knew them, or on a page that does not say.
+	Rules, Version string
 	// The rest of a custom game: what is not said stays as the game has it.
 	Climate, Sea, Era string
 	Options           map[string]bool // GAMEOPTION_..., on or off
@@ -127,6 +130,8 @@ type games struct {
 	limits func(account string) (made, running int)
 
 	disk     atomic.Int64 // what the data folder takes, looked at now and then
+	leaving  atomic.Bool  // (the server stops: no new links)
+	handed   handovers    // what the server before this one wrote down as it stopped
 	diskMost int64
 
 	saving   sync.Mutex // (players' own saved games: one at a time)
@@ -210,6 +215,9 @@ func (a *games) open(g *game) (*room, error) {
 		g.room.made = func() (string, []byte) { return a.beginning(g) }
 		g.room.keep = func(turn int, save []byte) error { return a.keepSave(g, turn, save) }
 		g.room.drop = func(turn int) { a.dropSave(g, turn) }
+		if was, is := a.handed.take(g.ID); is { // (once: a room made later than this begins as any other)
+			g.room.host, g.room.hosting, g.room.resumed = was.Host, was.Hosting, true
+		}
 	}
 	return g.room, nil
 }
@@ -218,6 +226,13 @@ func (a *games) open(g *game) (*room, error) {
 func (g *game) said(text string) {
 	var now status
 	if len(text) < 16<<10 && json.Unmarshal([]byte(text), &now) == nil && len(now.Seats) <= 18 {
+		for _, p := range now.Seats { // (everybody's list of games shows them: names, and no more)
+			for _, word := range []string{p.Civ, p.Leader, p.State} {
+				if len([]rune(word)) > 60 || strings.ContainsFunc(word, unicode.IsControl) {
+					return
+				}
+			}
+		}
 		g.mu.Lock()
 		g.status = &now
 		g.mu.Unlock()
@@ -245,6 +260,8 @@ func (a *games) create(in settings, from lists, maker *account) (*game, error) {
 		return nil, errors.New("A password has up to 100 letters.")
 	case !in.modFits():
 		return nil, errors.New("This mod cannot be used here.")
+	case !modSum.MatchString(in.Rules) || !version.MatchString(in.Version):
+		return nil, errors.New("This version of the game cannot be used here.")
 	case in.Seats < 1 || in.Seats > 18:
 		return nil, errors.New("A game has 1 to 18 players.")
 	case in.Civs < max(2, in.Seats) || in.Civs > 18:

@@ -106,7 +106,7 @@ jobs:
           if [ "$now" = "$new" ]; then
             echo "The site has $new already: built and tested, not sent." | tee -a "$GITHUB_STEP_SUMMARY"
           else
-            node tools/server/page.mjs --check page
+            node tools/server/page.mjs --check page --servers
             echo "release=yes" >> "$GITHUB_OUTPUT"
           fi
 
@@ -144,7 +144,7 @@ jobs:
             sleep 5
           done
           cmp live.json page/versions.json
-          for file in "v/$VERSION/openciv4.js" "v/$VERSION/openciv4.wasm" "v/$VERSION/mod/openciv4.wasm" start.js; do
+          for file in "v/$VERSION/openciv4.js" "v/$VERSION/openciv4.wasm" "v/$VERSION/mod/openciv4.wasm" "v/$VERSION/version.js" "v/$VERSION/start.js"; do
             curl -sf "https://openciv4.org/$file?at=$RANDOM" | cmp - "page/$file"
           done
           test "$(curl -s -o /dev/null -w '%{http_code}' https://openciv4.org/not-there.js)" = 404

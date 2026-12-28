@@ -271,13 +271,14 @@ except Exception, e:
 		});
 		std::printf("server: ready on port %d, %zu seats\n", settings.port, seats.size());
 		std::fflush(stdout);
+		bool saveOwed = false, serverAway = false;
 		const auto keepNow = [&] {
 			if (!lobby)
 				return keep(settings.save, session.broken() ? session.brokenState() : session.stateBytes());
 			if (session.broken())
 				return;
 			const auto save = session.saveBytes();
-			lobby->giveSave(savedTurn, save.data(), save.size());
+			saveOwed = !lobby->giveSave(savedTurn, save.data(), save.size()); // (the server away: it gets the save when it is back)
 		};
 		if (lobby)
 		{
@@ -352,7 +353,11 @@ except Exception, e:
 
 			// (nobody's time runs while the game is paused, or while nobody is there to wait)
 			const std::vector<int> present = net.present();
-			const bool timed = pausedBy < 0 && !present.empty();
+			// (nor while the server is away, which every link goes through: then all are gone at once, and count as gone from when it is back)
+			const bool away = lobby && lobby->lobby().away;
+			if (std::exchange(serverAway, away) && !away)
+				lost.fresh(now);
+			const bool timed = pausedBy < 0 && !present.empty() && !away;
 			if (!timed)
 				lost.hold(now - before);
 			before = now;
@@ -390,7 +395,7 @@ except Exception, e:
 
 			const size_t waiting = net.framesWaiting();
 			session.update();
-			if (game.getGameTurn() != savedTurn && !session.broken())
+			if ((game.getGameTurn() != savedTurn || (saveOwed && !serverAway)) && !session.broken())
 			{
 				savedTurn = game.getGameTurn();
 				keepNow();

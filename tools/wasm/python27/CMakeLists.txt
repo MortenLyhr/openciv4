@@ -64,6 +64,9 @@ oc4_python27_patch(Objects/descrobject.c "return descr->d_getset->get(obj, descr
 oc4_python27_patch(Objects/descrobject.c "return descr->d_getset->set(obj, value,"
 	"return !${takes}(descr->d_getset->set) ? ((cmpfunc)descr->d_getset->set)(obj, value) : descr->d_getset->set(obj, value,")
 oc4_python27_patch(Modules/gcmodule.c "                clear(op);" "                if (${takes}(clear)) clear(op); else ((destructor)clear)(op);")
+# (time.clock(): there is no process time here, so C's clock() fails. The time since its first call, as Python has it on Windows, which BUG's timers count on)
+oc4_python27_patch(Modules/timemodule.c "return PyFloat_FromDouble(((double)clock()) / CLOCKS_PER_SEC);"
+	"extern double emscripten_get_now(void); static double first = -1; const double now = emscripten_get_now() / 1000; if (first < 0) first = now; return PyFloat_FromDouble(now - first);")
 foreach(f IN LISTS patched)
 	list(TRANSFORM sources REPLACE "^.*/${f}$" "${CMAKE_CURRENT_BINARY_DIR}/patched/${f}")
 endforeach()

@@ -4,6 +4,7 @@
 #include "Wire.h"
 #include "Diplomacy.h"
 #include "Interface.h"
+#include "Utility.h"
 #include "Net.h"
 
 #include "CvArtFileMgr.h"
@@ -55,24 +56,48 @@ namespace oc4::host
 			return std::move(o.stream.data());
 		}
 
-		void takeWaiting(int seat) // (what waits in the game, as in a save)
+		void takeWaiting(int seat, bool owed) // (what waits in the game, as in a save)
 		{
+			const auto popup = [&](const CvPopupInfo& info) {
+				Out o(Popup);
+				o << 0 << std::wstring(info.getText());
+				info.write(o.stream);
+				put(seat, std::move(o.stream.data()));
+			};
+			const auto say = [&](const CvDiploParameters& params) {
+				Out o(Talk);
+				params.write(o.stream);
+				put(seat, std::move(o.stream.data()));
+			};
 			auto& popups = const_cast<CvPopupQueue&>(playerOf(seat).getPopups());
+			if (owed) // (also what they were shown before they left, and have not answered: OrderRules.h)
+			{
+				CvPopupQueue all;
+				CvDiploQueue talks;
+				std::vector<CvPopupInfo*> madePopups;
+				std::vector<CvDiploParameters*> madeTalks;
+				Utility::owedLists(seat, all, talks, madePopups, madeTalks);
+				for (const CvPopupInfo* info : all)
+					popup(*info);
+				for (const CvDiploParameters* params : talks)
+					say(*params);
+				for (CvPopupInfo* info : madePopups)
+					delete info;
+				for (CvDiploParameters* params : madeTalks)
+					delete params;
+			}
 			for (CvPopupInfo* info : popups)
 			{
-				Out o(Popup);
-				o << 0 << std::wstring(info->getText());
-				info->write(o.stream);
-				put(seat, std::move(o.stream.data()));
+				if (!owed)
+					popup(*info);
 				delete info;
 			}
 			popups.clear();
-			while (CvDiploParameters* talk = playerOf(seat).popFrontDiplomacy())
+			while (CvDiploParameters* params = playerOf(seat).popFrontDiplomacy())
 			{
-				Out o(Talk);
-				talk->write(o.stream);
-				put(seat, std::move(o.stream.data()));
-				delete talk;
+				if (!owed)
+					say(*params);
+				delete params;
 			}
 		}
 	}
@@ -95,7 +120,7 @@ namespace oc4::host
 			for (const CvTalkingHeadMessage& m : playerOf(seat).getGameMessages())
 				put(seat, ofMessage(Logged, m, false));
 		}
-		takeWaiting(seat);
+		takeWaiting(seat, fresh);
 	}
 
 	void Told::message(int seat, const CvTalkingHeadMessage& m, bool force)

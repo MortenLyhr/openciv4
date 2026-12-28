@@ -66,6 +66,7 @@
 #include "Door.h"
 #include "Server.h"
 #include "Net.h"
+#include "SafeWords.h"
 #include "PlayedBefore.h"
 #include "PortMap.h"
 #include "RulesMark.h"
@@ -166,6 +167,20 @@ static void oc4_step(const char* name)
 	if (emscripten_is_main_runtime_thread()) // (the program for Node, a referee's, runs in another thread, has no page and cannot wait for one)
 		oc4_step_page(name);
 }
+// The page's notice of a new version (tools/wasm/notice.js): where the player is, and the name of a save it wants made, or null.
+EM_JS_DEPS(oc4_notice_words, "free,$UTF8ToString,$stringToNewUTF8");
+EM_JS(char*, oc4_notice, (int shared, int covered), {
+	const notice = parent.oc4Page?.notice;
+	notice?.standing(shared ? 'shared' : 'alone', !!covered);
+	return notice?.wanted ? stringToNewUTF8(notice.wanted) : 0;
+});
+EM_JS(void, oc4_notice_saved, (const char* path, double size), {
+	const notice = parent.oc4Page?.notice;
+	if (notice) {
+		notice.wanted = '';
+		notice.saved(UTF8ToString(path), size);
+	}
+});
 #else
 static void oc4_step(const char*) {}
 #endif
@@ -1735,6 +1750,11 @@ namespace
 		Clock::time_point toldAt{};
 		std::map<int, std::string> cameNames;
 		host::Door* const lobby = opt.relay.empty() ? nullptr : host::Door::get();
+		// (the server itself away, for an update of it or for a broken way there: what the player is told, and since when)
+		bool serverAway = false, serverUpdate = false, serverBack = false, saveOwed = false;
+		std::vector<int> serverShown;
+		host::LostPlayers::Time serverHeld{};
+		Clock::time_point serverBackAt{};
 		if (lobby)
 			session.setBeforeState([&] {
 				for (const auto& [seat, name] : std::exchange(cameNames, {}))
@@ -1764,7 +1784,7 @@ namespace
 		const auto giveSave = [&] {
 			const auto from = Clock::now();
 			const auto save = session.saveBytes();
-			lobby->giveSave(savedTurn, save.data(), save.size());
+			saveOwed = !lobby->giveSave(savedTurn, save.data(), save.size()); // (the server away: it gets the save when it is back)
 			std::printf("  save for the server: turn %d, %zu bytes, %.0f ms\n", savedTurn, save.size(), std::chrono::duration<double, std::milli>(Clock::now() - from).count());
 		};
 		if (lobby && host::Net::get().isHost())
@@ -1808,6 +1828,33 @@ namespace
 				window.askHelp();
 				captured = {};
 			}
+#ifdef __EMSCRIPTEN__
+			// A new version of the page: told in the game where nothing covers it, and before it is loaded the game is saved
+			// in a file of its own, at the player's turn, if they want that (alone only: others go on in a shared game).
+			{
+				const bool shared = lobby || host::Net::get().active() || hostLost;
+				char* const wanted = oc4_notice(shared, screens.menuUp() || ui.isPopupUp() || ui.isCityScreenUp());
+				if (wanted && !shared && CvPlayerAI::getPlayerNonInl(game.getActivePlayer()).isTurnActive())
+				{
+					try
+					{
+						fs::create_directories(saves);
+						fs::path file = saves / (std::string(wanted) + ".CivBeyondSwordSave");
+						for (int n = 2; fs::exists(file); ++n)
+							file = saves / (std::string(wanted) + " (" + std::to_string(n) + ").CivBeyondSwordSave");
+						session.saveGame(file);
+						std::printf("  saved before the update: %s\n", utf8Path(file).c_str());
+						oc4_notice_saved(file.string().c_str(), double(fs::file_size(file)));
+					}
+					catch (const std::exception& e)
+					{
+						std::printf("  the save before the update failed: %s\n", e.what());
+						oc4_notice_saved("", 0);
+					}
+				}
+				std::free(wanted);
+			}
+#endif
 			// Multiplayer, as the original when a link breaks: the game stands still and the players are
 			// told who is awaited. Each lost player has a time to come back, then the AI plays on for
 			// them, or sooner when enough of the others vote for it (LostPlayers.h). Who comes back, at
@@ -1899,6 +1946,47 @@ namespace
 					}
 					hostKnown = seat;
 				}
+				// The server itself is away: an update of it, which it said before, or the way there is broken. Every link of the
+				// game goes through it, so the game stands still for all, and nobody can do anything about it but wait: the players
+				// are told that, and what becomes of their game. Nobody counts as lost meanwhile. The link is made again by itself
+				// (Door::stayLinked), and the game goes on as it was. One who plays alone is not held up: a line says it.
+				serverBack = false;
+				if (lobby && net.active() && !leave)
+				{
+					const host::Door::Lobby at = lobby->lobby();
+					const std::vector<int> humans = humansNow();
+					const bool alone = net.isHost() && std::ranges::none_of(humans, [&](int seat) { return seat != int(game.getActivePlayer()) && !retired.contains(seat); });
+					if (at.away && (at.update || at.seconds >= 2)) // (a link that blinks needs no window)
+					{
+						if (!serverAway)
+						{
+							serverAway = true;
+							serverUpdate = at.update;
+							std::printf("  multiplayer: the server %s\n", at.update ? "is being updated" : "does not answer");
+							if (alone)
+								tell(CvWString(wideOf(screens.netWords(at.update ? "update-alone" : "away-alone")).c_str()));
+						}
+						// (what is shown: an update, for a minute; then, and without the server's word, that it does not answer)
+						const std::vector<int> shown{ int(at.update && at.seconds < 60), at.seconds, int(at.offline), int(net.isHost()), int(at.update) };
+						if (!alone && shown != serverShown && !hostLost)
+						{
+							serverShown = shown;
+							screens.showNetDialog("server", shown);
+						}
+					}
+					else if (!at.away && serverAway)
+					{
+						serverAway = false;
+						serverBack = true;
+						serverBackAt = Clock::now();
+						std::printf("  multiplayer: the server is back\n");
+						if (!std::exchange(serverShown, {}).empty() && !hostLost)
+							screens.closeNetDialog();
+						tell(CvWString(wideOf(screens.netWords(serverUpdate ? "updated" : "back")).c_str()));
+						awaySince.reset(); // (a player's link to the host is made again in a moment: no window for that)
+						awayShown = false;
+					}
+				}
 				if (lobby && net.active() && net.change() == host::Net::Change::None)
 				{
 					const host::Door::Role role = lobby->role();
@@ -1934,7 +2022,7 @@ namespace
 						}
 					if (hosting && !session.broken())
 					{
-						if (game.getGameTurn() != savedTurn)
+						if (game.getGameTurn() != savedTurn || (saveOwed && !lobby->lobby().away))
 						{
 							savedTurn = game.getGameTurn();
 							giveSave();
@@ -2071,7 +2159,9 @@ namespace
 				const auto healed = session.healed();
 				if (healed.back.size() != backShown)
 				{
-					tellOf("TXT_KEY_CONN_UPDATE_JOINED", { healed.back.begin() + ptrdiff_t(backShown), healed.back.end() });
+					// (the server was away, and all are linked again: nobody had left, so nobody is said to have joined)
+					if (Clock::now() - serverBackAt > std::chrono::seconds(20))
+						tellOf("TXT_KEY_CONN_UPDATE_JOINED", { healed.back.begin() + ptrdiff_t(backShown), healed.back.end() });
 					backShown = healed.back.size();
 				}
 				if (healed.times != healsShown)
@@ -2154,7 +2244,7 @@ namespace
 					for (const auto& [from, seat] : net.takeVotes())
 						lost.vote(from, seat);
 					const std::string choice = screens.takeNetChoice();
-					if (choice.starts_with("vote:"))
+					if (choice.starts_with("vote:") && !serverAway)
 						lost.vote(me, std::atoi(choice.c_str() + 5));
 					std::vector<int> present = net.present();
 					present.push_back(me);
@@ -2166,8 +2256,15 @@ namespace
 						}
 					if (pausedBy >= 0 && pausedSince != host::LostPlayers::Time{})
 						lost.hold(now - pausedSince);
+					// (the server away: every player's link broke at once, and none of them can come back before it is there
+					// again. Their time does not run, and they count as gone from the moment it is back.)
+					if (serverAway && serverHeld != host::LostPlayers::Time{} && pausedBy < 0)
+						lost.hold(now - serverHeld);
+					serverHeld = serverAway ? now : host::LostPlayers::Time{};
+					if (serverBack)
+						lost.fresh(now);
 					pausedSince = pausedBy >= 0 ? now : host::LostPlayers::Time{};
-					const bool timed = (!net.gathering() || lost.enough(present)) && pausedBy < 0;
+					const bool timed = (!net.gathering() || lost.enough(present)) && pausedBy < 0 && !serverAway;
 					if (const std::vector<int> due = lost.takeDue(now, present, timed); !due.empty() && !leave)
 					{
 						multiSave(L"Multiplayer.CivBeyondSwordSave");
@@ -2246,7 +2343,7 @@ namespace
 						gatherShown = false;
 						screens.closeNetDialog();
 					}
-					if ((shown != board || came) && !leave)
+					if ((shown != board || came) && !leave && !serverAway)
 					{
 						board = shown;
 						net.notify(host::Net::Notice::Waiting, board);
@@ -2280,7 +2377,7 @@ namespace
 							net.stop();
 							screens.showNetDialog(net.shown() ? "waitref" : "hostlost");
 						}
-						else if (!awayShown && Clock::now() - *awaySince > std::chrono::seconds(3))
+						else if (!awayShown && !serverAway && Clock::now() - *awaySince > std::chrono::seconds(3))
 						{
 							awayShown = true;
 							screens.showNetDialog("away");
@@ -3682,7 +3779,7 @@ namespace
 		const std::wstring exe = program.wstring();
 		std::wstring line = L"\"" + exe + L"\"";
 		for (const std::wstring& a : args)
-			line += L" \"" + a + L"\"";
+			line += L" " + host::quotedForWindows(a);
 		STARTUPINFOW si{ sizeof(si) };
 		PROCESS_INFORMATION pi{};
 		std::wprintf(L"\nstarting again: %s\n", line.c_str());
@@ -3694,7 +3791,11 @@ namespace
 #elif defined(__EMSCRIPTEN__)
 		std::string lines;
 		for (const std::wstring& a : args)
+		{
+			if (a.find_first_of(L"\r\n") != a.npos) // (one argument a line)
+				return false;
 			lines += (lines.empty() ? "" : "\n") + fs::path(a).string();
+		}
 		EM_ASM({ Module['startAgain']?.(UTF8ToString($0).split('\n')); }, lines.c_str());
 #else
 		std::error_code ec;
@@ -3725,6 +3826,14 @@ namespace
 		args.insert(args.end(), then.begin(), then.end());
 		return startAgain(opt.startDir, mod.exe, args);
 	}
+
+#ifdef __EMSCRIPTEN__
+	// Whether a program started for that ("--menu", "--load") would have other add-ons of BUG than this one (tools/wasm/mods.js).
+	bool otherAddOns(const char* what)
+	{
+		return EM_ASM_INT({ return Module['oc4OtherAddOns']?.(UTF8ToString($0)) ? 1 : 0; }, what);
+	}
+#endif
 
 	// Where a multiplayer game's start is kept (the host's save, the one a player got).
 	fs::path multiplayerFolder()
@@ -4162,12 +4271,26 @@ namespace
 		{
 			if (word.starts_with("--") && !known.contains(word))
 				throw std::runtime_error("multiplayer: the server asks for " + word);
+			// (a map's name is a file's in the game's folder of maps: a name and no path)
+			if (args.back() == L"--map" && !host::plainName(word))
+				throw std::runtime_error("multiplayer: the server names a map that is no map's name");
+			if (word.size() > 4096)
+				throw std::runtime_error("multiplayer: the server's game cannot be read");
 			args.push_back(wideOf(word));
 		}
 		std::vector<wchar_t*> argv;
 		for (std::wstring& arg : args)
 			argv.push_back(arg.data());
-		Options o = parseArgs(int(argv.size()), argv.data());
+		Options o;
+		try
+		{
+			o = parseArgs(int(argv.size()), argv.data());
+		}
+		catch (const std::exception&) // (a number that is none: std::stoi's own error would end the program)
+		{
+			throw std::runtime_error("multiplayer: the server's game cannot be read");
+		}
+		o.humans = std::clamp(o.humans, 0, 18);
 		played.game = o.game;
 		played.game.multiplayer = true;
 		played.game.humans = played.humans = (std::max)(1, o.humans);
@@ -4209,7 +4332,11 @@ namespace
 			{
 				if (const std::string no = door.refused(); !no.empty())
 					throw std::runtime_error("multiplayer: " + no);
-				if (!wait(french ? "Connexion au serveur\u2026" : "Reaching the server\u2026"))
+				// (a server that is away for a moment, being updated as a rule: the link is tried every second, and the player is told to wait)
+				const bool slow = door.lobby().seconds >= 4;
+				if (!wait(slow ? (french ? "Le serveur ne r\u00e9pond pas encore (il est peut-\u00eatre mis \u00e0 jour). Nouvel essai chaque seconde\u2026"
+										 : "The server does not answer yet (it may be being updated). Trying again every second\u2026")
+							   : (french ? "Connexion au serveur\u2026" : "Reaching the server\u2026")))
 					return false;
 			}
 			if (door.role().mine())
@@ -4786,6 +4913,18 @@ int wmain(int argc, wchar_t** argv)
 							try
 							{
 								session.checkNewGame(played.game);
+								// (add-ons are read as a program starts: another one begins the game)
+								if (!choice->addOns.empty() && choice->host == 0)
+								{
+									std::vector<std::wstring> args = opt.kept;
+									args.push_back(L"--play");
+									for (const std::string& a : host::setup::arguments(played.game))
+										args.push_back(fs::path(a).wstring());
+									for (const std::string& a : choice->addOns)
+										args.insert(args.end(), { L"--add-on", fs::path(a).wstring() });
+									if (startAgain(opt.startDir, thisProgram(), args))
+										return 0;
+								}
 								break;
 							}
 							catch (const std::exception& e)
@@ -4818,6 +4957,16 @@ int wmain(int argc, wchar_t** argv)
 							if (loadElsewhere(choice->save, played.hostPort, played.humans, played.tailscale, played.patience))
 								return 0;
 							session.checkSave(choice->save);
+#ifdef __EMSCRIPTEN__
+							// (with the add-ons that only show something: the menu has none)
+							if (choice->host == 0 && otherAddOns("--load"))
+							{
+								std::vector<std::wstring> args = opt.kept;
+								args.insert(args.end(), { L"--play", L"--load", choice->save.wstring() });
+								startAgain(opt.startDir, thisProgram(), args);
+								return 0;
+							}
+#endif
 							played.load = choice->save;
 							break;
 						}
@@ -5290,8 +5439,9 @@ int wmain(int argc, wchar_t** argv)
 					break;
 				}
 #ifdef __EMSCRIPTEN__
-				// (after another mod's save: the menu with the mod the player loaded there, start.js)
-				if (next.menu && EM_ASM_INT({ return (parent.oc4Page.chosen()?.name ?? '') !== UTF8ToString($0); }, modDir ? modDir->filename().string().c_str() : ""))
+				// (after another mod's save, or a game with add-ons: the menu with the mod the player loaded there and no add-ons, start.js)
+				if (next.menu && (otherAddOns("--menu") ||
+					EM_ASM_INT({ return (parent.oc4Page.chosen()?.name ?? '') !== UTF8ToString($0); }, modDir ? modDir->filename().string().c_str() : "")))
 				{
 					g_relaunch = std::vector<std::wstring>{ L"--menu" };
 					if (!next.menuPage.empty())

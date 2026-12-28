@@ -26,6 +26,7 @@ _state = {
 	'modRow': 0,   # the mods page's row
 	'saveFiles': None, # how many saves came in as files, when the load page was drawn (the browser version)
 	'artShown': None, 'artAsk': None, # the Blue Marble page: how the pack stands, the parts that wait for it
+	'before': 'main', # the page the add-ons' one was opened from
 	'updating': u'', # what the notice of a newer release says in its place, once it was chosen
 	'asking': None, # what to do with the starter's answer, while it is awaited
 	'choice': None,
@@ -233,6 +234,10 @@ def escape():
 		return True
 	if _state['page'] == 'art' and _state['artShown']['loading'] is not None:
 		return True # (the menu is there again when the pictures are)
+	if _state['page'] == 'addons':
+		_state['page'] = _state['before']
+		_draw()
+		return True
 	if _state['page'] == 'wait':
 		# (the waiting room's way out is its Cancel)
 		_state['choice'] = ('exit',)
@@ -249,6 +254,9 @@ def escape():
 # ---------------------------------------------------------------- pages
 
 def _draw():
+	if _inBrowser(): # (the page's notice of a new version is over the first page only)
+		import oc4host
+		oc4host.menu_page(_state['page'] == 'main')
 	screen = _screen()
 	table = screen._s.get('MenuModList')
 	scrolled = table is not None and table.offset or 0
@@ -291,7 +299,7 @@ def _draw():
 	screen.setLabel('MenuVersion', 'Background', u'<font=1>' + _versionText() + u'</font>', 1 << 1, W - 12, H - 32, 0,
 		_cpe.FontTypes.SMALL_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 	{'main': _mainPage, 'new': _newPage, 'load': _loadPage, 'multi': _multiPage, 'mods': _modsPage, 'install': _installPage,
-		'wait': _waitPage, 'art': _artPage, 'language': _languagePage}[_state['page']](screen, W, H)
+		'wait': _waitPage, 'art': _artPage, 'addons': _addOnsPage, 'language': _languagePage}[_state['page']](screen, W, H)
 	table = screen._s.get('MenuModList')
 	if table is not None:
 		table.offset = scrolled # (the list stays where it was as another row is chosen)
@@ -439,7 +447,7 @@ def _languagePage(screen, W, H):
 	_lines(screen, W, H, [('MenuTongue%d' % i, name) for i, name in enumerate(names)], 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'))
 	now = screen._s.get('MenuTongue%d' % oc4options.language())
 	if now is not None:
-		now.text = u'<color=255,229,121>' + now.text + u'</color>'
+		now.state = True # (a tick: the yellow is the selected line's)
 
 
 def _pageModsPage(screen, W, H):
@@ -449,7 +457,7 @@ def _pageModsPage(screen, W, H):
 	for i, (name, folder) in enumerate(_mods()):
 		if folder == _loadedMod():
 			now = screen._s.get('MenuPageMod%d' % i)
-			now.text = u'<color=255,229,121>' + now.text + u'</color>'
+			now.state = True
 
 
 def _updateAvailable():
@@ -490,8 +498,8 @@ def _updateNotice(screen, W, H, below):
 		return
 	# (all players of a shared game need the same version: none is installed while one is played, and in the middle
 	# of one that will go on later only if the player insists)
-	if _inBrowser(): # (the page loaded again, and then this menu: a line in the bar, for the lines above leave no room)
-		text = _own(u'OpenCiv4 %s is out: load it', u'OpenCiv4 %s est sorti : le charger') % version
+	if _inBrowser(): # (put aside with "Later": a line in the bar, which opens the page's notice again)
+		text = _own(u'OpenCiv4 %s is out', u'OpenCiv4 %s est sorti') % version
 		screen.setText('MenuUpdate', 'Background', u'<font=3><color=255,229,121>' + text + u'</color></font>', 1 << 2, W / 2, H - 34, 0,
 			_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 		return
@@ -1013,7 +1021,8 @@ def _define(name, infoType, fallback):
 
 def _newPage(screen, W, H):
 	gc = _gc()
-	w, h = 700, 560
+	addOns = _addOns()
+	w, h = 700, addOns and 610 or 560
 	x, y = (W - w) / 2, (H - h) / 2
 	screen.addOwnPanel('MenuNewPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 	screen.setLabel('MenuNewHeader', 'Background', u'<font=3b>' + _t('TXT_KEY_MAIN_MENU_PLAY_NOW', u'Play Now!') + u'</font>',
@@ -1048,6 +1057,9 @@ def _newPage(screen, W, H):
 		for k, (text, data, default) in enumerate(items):
 			screen.addPullDownString(name, text, k, data, (k == keep) if keep >= 0 else default)
 		ry += 50
+	if addOns:
+		_label(screen, 'MenuAddOnsLabel', _own(u'Add-ons', u'Modules'), x + 30, ry + 4)
+		_button(screen, 'MenuAddOns', _shortened(_addOnsText(addOns), 280), x + w - 340, ry, 310, 32)
 	if _state['message']:
 		_label(screen, 'MenuNewMessage', u'<color=255,96,96>' + _state['message'] + u'</color>', W / 2, y + h - 100, 2, 1 << 2)
 	_button(screen, 'MenuLaunch', _t('TXT_KEY_MAIN_MENU_LAUNCH', u'Launch!'), x + w - 230, y + h - 64, 200)
@@ -1106,6 +1118,103 @@ def _saveFiles(open=False):
 	import oc4host
 	files = getattr(oc4host, 'save_files', None)
 	return files and files(open)
+
+
+# ---------------------------------------------------------------- BUG's add-ons (the browser version's)
+
+def _addOns(on=None):
+	"""BUG's add-ons the browser's page has for the loaded mod (tools/wasm/mods.js): {'list': [...], 'on': {name: level}}, with these ticked from now
+	on when they are given; None where there are none. They are played alone only, so what hosts a game does not show them."""
+	if not _loadedMod() or _state.get('host'):
+		return None
+	import json
+	import oc4host
+	said = oc4host.add_ons(on is not None and json.dumps(on) or '')
+	said = said and json.loads(said)
+	return said and said['list'] and said or None
+
+
+def _inTongue(texts):
+	"""One of an add-on's texts, which are in the order of the languages."""
+	import oc4options
+	i = oc4options.language()
+	return texts[i < len(texts) and i or 0]
+
+
+def _addOnLevel(addOns, a):
+	"""An add-on's level: the one chosen, else its usual one; u'' for one without."""
+	levels = [level for level, name in a.get('levels') or ()]
+	chosen = addOns['on'].get(a['name'])
+	return levels and (chosen in levels and chosen or a['level']) or u''
+
+
+def _addOnsText(addOns):
+	names = []
+	for a in addOns['list']:
+		if a['name'] in addOns['on']:
+			level = dict([(l, _inTongue(n)) for l, n in a.get('levels') or ()]).get(_addOnLevel(addOns, a))
+			names.append(level and u'%s (%s)' % (a['name'], level) or a['name'])
+	return u', '.join(names) or _own(u'None', u'Aucun')
+
+
+def _shortened(text, width):
+	"""What of a button's text there is room for."""
+	font = int(_cpe.FontTypes.GAME_FONT)
+	if oc4screens._textWidth(text, font) <= width:
+		return text
+	while text and oc4screens._textWidth(text.rstrip() + u'\u2026', font) > width:
+		text = text[:-1]
+	return text.rstrip() + u'\u2026'
+
+
+def _chosenAddOns():
+	"""For the new game's settings: those ticked, 'name=level'."""
+	addOns = _addOns()
+	return addOns and [(u'%s=%s' % (a['name'], _addOnLevel(addOns, a))).encode('utf-8') for a in addOns['list'] if a['name'] in addOns['on']] or []
+
+
+def _addOnsPage(screen, W, H):
+	addOns = _addOns() or {'list': [], 'on': {}}
+	w, h = 700, 196 + 62 * len(addOns['list'])
+	x, y = (W - w) / 2, (H - h) / 2
+	screen.addOwnPanel('MenuAddOnsPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	screen.setLabel('MenuAddOnsHeader', 'Background', u'<font=3b>' + _own(u'Add-ons', u'Modules') + u'</font>', 1 << 2, W / 2, y + 18, 0,
+		_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+	_label(screen, 'MenuAddOnsAbout', _own(u'Small additions to %s, by its players. Tick as many as you like.', u'De petits ajouts \xe0 %s, par ses joueurs. Coche tous ceux que tu veux.') % _loadedModName(),
+		W / 2, y + 52, 2, 1 << 2)
+	for i, a in enumerate(addOns['list']):
+		ry = y + 92 + 62 * i
+		screen.addCheckBoxGFC('MenuAddOn%d' % i, '', '', x + 40, ry, 20, 20, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, _cpe.ButtonStyles.BUTTON_STYLE_LABEL)
+		screen.setStyle('MenuAddOn%d' % i, '__setupCheck')
+		screen.setState('MenuAddOn%d' % i, a['name'] in addOns['on'])
+		_label(screen, 'MenuAddOnName%d' % i, u'%s <color=203,212,236>(%s)</color>' % (a['name'], a['by']), x + 70, ry + 1, '2b')
+		_label(screen, 'MenuAddOnAbout%d' % i, _inTongue(a['about']), x + 70, ry + 24)
+		if a.get('levels') and a['name'] in addOns['on']:
+			_pullDown(screen, 'MenuAddOnLevel%d' % i, x + w - 170, ry - 6, 140, [(_inTongue(name), level) for level, name in a['levels']], _addOnLevel(addOns, a))
+	_label(screen, 'MenuAddOnsNote', _own(u'For games you play alone. They stay ticked until you change it.', u'Pour les parties en solo. Ils restent coch\xe9s jusqu\'\xe0 ce que tu changes.'), W / 2, y + h - 94, 2, 1 << 2)
+	_button(screen, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), W / 2 - 100, y + h - 64, 200)
+
+
+def _addOnsInput(notify, function, id):
+	addOns = _addOns()
+	if not addOns or not 0 <= id < len(addOns['list']):
+		return 0
+	a, on = addOns['list'][id], dict(addOns['on'])
+	if notify == 0 and function == 'MenuAddOn':
+		if a['name'] in on:
+			del on[a['name']]
+		else:
+			on[a['name']] = _addOnLevel(addOns, a)
+	elif notify == 11 and function == 'MenuAddOnLevel':
+		k = _screen().getSelectedPullDownID('MenuAddOnLevel%d' % id)
+		if not 0 <= k < len(a['levels']):
+			return 0
+		on[a['name']] = a['levels'][k][0]
+	else:
+		return 0
+	_addOns(on)
+	_draw()
+	return 1
 
 
 # ---------------------------------------------------------------- Blue Marble (the browser version's: elsewhere the pack is installed, and its parts are in the options only)
@@ -1670,6 +1779,10 @@ def _customPage(screen, W, H):
 	_setupPanel(screen, 'CGActions', '__setupPanel', x, fy, w, 46)
 	_button(screen, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), x + 7, fy + 6, 116, 34)
 	screen.setStyle('MenuBack', '__setupField')
+	addOns = _addOns()
+	if addOns:
+		_button(screen, 'MenuAddOns', _shortened(u'%s: %s' % (_own(u'Add-ons', u'Modules'), _addOnsText(addOns)), 416), x + 133, fy + 6, 440, 34)
+		screen.setStyle('MenuAddOns', '__setupField')
 	_button(screen, 'MenuCustomLaunch', _t('TXT_KEY_MAIN_MENU_LAUNCH', u'Launch!'), x + w - 149, fy + 6, 142, 34)
 	screen.setStyle('MenuCustomLaunch', '__setupPrimary')
 	if _state['message']:
@@ -1841,6 +1954,7 @@ def _customLaunch():
 	settings['players'] = len(open)
 	settings['seed'] = int(time.time() * 1000) & 0x7fffffff
 	settings['host'] = _state.get('host', 0)
+	settings['addOns'] = _chosenAddOns()
 	_writeCustomFile(c)
 	_state['choice'] = ('new', settings)
 
@@ -1880,6 +1994,7 @@ def _launch():
 			settings[key] = get(i).getType()
 	settings['seed'] = int(time.time() * 1000) & 0x7fffffff
 	settings['host'] = _state.get('host', 0)
+	settings['addOns'] = _chosenAddOns()
 	_state['choice'] = ('new', settings)
 
 
@@ -1900,6 +2015,8 @@ def handleInput(args):
 			_state['modRow'] = data
 			_draw()
 		return 1
+	if _state['page'] == 'addons' and function != 'MenuBack':
+		return _addOnsInput(notify, function, args[3])
 	if notify != 0: # (NOTIFY_CLICKED; a pull down's or a table's choice needs nothing now)
 		return 0
 	screen = _screen()
@@ -1909,6 +2026,11 @@ def handleInput(args):
 		return _artInput(function, args[3])
 	if function == 'MenuNew':
 		_state['page'] = 'new'
+	elif function == 'MenuAddOns':
+		_keepPicks()
+		_keepCustom()
+		_state['message'] = u''
+		_state['before'], _state['page'] = _state['page'], 'addons'
 	elif function == 'MenuArt':
 		_state['page'], _state['artAsk'] = 'art', None
 	elif function == 'MenuCustom':
@@ -2037,7 +2159,7 @@ def handleInput(args):
 		_state['message'] = u''
 		_keepPicks()
 		_keepCustom()
-		_state['page'] = 'main'
+		_state['page'] = _state['page'] == 'addons' and _state['before'] or 'main'
 	elif function == 'MenuLaunch':
 		_launch()
 		return 1

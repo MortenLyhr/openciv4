@@ -1,10 +1,14 @@
-"""Packs mods and an art pack for the browser version: pack_mods.py <out folder> [--mod <label> <page> <mod folder>]... [--art <folder>]
+"""Packs mods and an art pack for the browser version: pack_mods.py <out folder> [--mod <label> <page> <mod folder>]... [--add-on <its .json> <folder>]... [--art <folder>]
 
 <out>/packs.json lists them; each pack is one file: the length of its index (4 bytes), the index ([path, size], ...), the files.
 <page> is the page whose game core the mod plays on, "" or "mod/". Game cores, logs and compiled Python stay out; the mod's
-UserSettings go in as UserSettings.packed, what the page fills its own, stored ones from (tools/wasm/mods.js)."""
+UserSettings go in as UserSettings.packed, what the page fills its own, stored ones from (tools/wasm/mods.js).
+
+An add-on (tools/wasm/addons/*.json, after the mods) is files laid over a mod with BUG as a game starts, and its lines in BUG's init.xml:
+only one that adds files, for two that replace the same one could not be had at once."""
 import json
 import os
+import re
 import struct
 import sys
 
@@ -30,12 +34,7 @@ def linked(mark):
     return b"".join(line for line in mark.splitlines(True) if not line.startswith(b"file")) + b"file = linked\n"
 
 
-def pack(out, name, folder):
-    if not os.path.isdir(folder):
-        sys.exit("not there: " + folder)
-    files = [(inside, open(path, "rb").read()) for inside, path in files_of(folder)]
-    # The mark of the mod's game core (tools/core-mark.cmake), for multiplayer: the page has a core of the same sources linked in.
-    files = [(inside, linked(data) if inside == "Assets/CvGameCoreDLL.mark" else data) for inside, data in files]
+def write(out, name, files):
     index = json.dumps([[inside, len(data)] for inside, data in files]).encode()
     with open(os.path.join(out, name), "wb") as f:
         f.write(struct.pack("<I", len(index)) + index)
@@ -45,15 +44,61 @@ def pack(out, name, folder):
     return name
 
 
+def pack(out, name, folder):
+    if not os.path.isdir(folder):
+        sys.exit("not there: " + folder)
+    files = [(inside, open(path, "rb").read()) for inside, path in files_of(folder)]
+    # The mark of the mod's game core (tools/core-mark.cmake), for multiplayer: the page has a core of the same sources linked in.
+    files = [(inside, linked(data) if inside == "Assets/CvGameCoreDLL.mark" else data) for inside, data in files]
+    return write(out, name, files)
+
+
+# Where an add-on's lines go in BUG's init.xml (tools/wasm/mods.js puts them there).
+MARKS = (b"<!-- Options Screen -->", b'<tab module="BugSystemOptionsTab"/>')
+
+
+def takes_add_ons(folder):
+    init = os.path.join(folder, "Assets/Config/init.xml")
+    if not os.path.exists(init):
+        return False
+    text = open(init, "rb").read()
+    if any(text.count(mark) != 1 for mark in MARKS):
+        sys.exit("no place for add-ons in " + init)
+    return True
+
+
+def pack_add_on(out, name, about, folder, taken):
+    assets = next((a for a in (os.path.join(folder, "Assets"), os.path.join(folder, "CustomAssets")) if os.path.isdir(a)), None)
+    licence = next((l for l in (os.path.join(folder, n) for n in ("LICENSE", "LICENSE.txt")) if os.path.exists(l)), None)
+    if not assets or not licence:
+        sys.exit("no Assets or no LICENSE: " + folder)
+    files = [("Assets/" + re.sub("^python/", "Python/", inside), open(path, "rb").read()) for inside, path in files_of(assets)]
+    for inside, _ in files:
+        if taken.setdefault(inside.lower(), about["name"]) != about["name"]:
+            sys.exit("%s: %s is there already, from %s" % (about["name"], inside, taken[inside.lower()]))
+    if "assets/config/%s.xml" % about["load"].lower() not in taken:
+        sys.exit("%s: no Config/%s.xml" % (about["name"], about["load"]))
+    return write(out, name, files + [("LICENSE %s.txt" % about["name"], open(licence, "rb").read())])
+
+
 out, args = sys.argv[1], sys.argv[2:]
 os.makedirs(out, exist_ok=True)
-listed = {"mods": [], "art": None}
+listed = {"mods": [], "addOns": [], "art": None}
+taken = {} # (a file, its name in small letters: whose it is)
 while args:
     kind = args.pop(0)
     if kind == "--mod":
         label, page, folder = args.pop(0), args.pop(0), args.pop(0).rstrip("/")
         name = os.path.basename(folder)
-        listed["mods"].append({"name": name, "label": label, "page": page, "pack": pack(out, "mod-%d.pack" % len(listed["mods"]), folder)})
+        listed["mods"].append({"name": name, "label": label, "page": page, "addOns": takes_add_ons(folder),
+            "pack": pack(out, "mod-%d.pack" % len(listed["mods"]), folder)})
+        if listed["mods"][-1]["addOns"]:
+            taken.update((inside.lower(), name) for inside, _ in files_of(folder))
+    elif kind == "--add-on":
+        with open(args.pop(0), encoding="utf-8") as f:
+            about = json.load(f)
+        about["pack"] = pack_add_on(out, "add-on-%d.pack" % len(listed["addOns"]), about, args.pop(0).rstrip("/"), taken)
+        listed["addOns"].append(about)
     elif kind == "--art":
         listed["art"] = pack(out, "art.pack", args.pop(0).rstrip("/"))
     else:
