@@ -227,3 +227,91 @@ func TestUpdateFails(t *testing.T) {
 		t.Fatal(g.Settings)
 	}
 }
+
+// A hidden game that is updated, and put back: every save of it stays locked, with the key it had, and who may be its referee or play in it is as before.
+func TestUpdateOfAHiddenGame(t *testing.T) {
+	s, o, open := setUp(t)
+	host, anna, rita := open(), open(), open()
+	host.setsUp(s)
+	host.signsIn("steam", "/")
+	o.steam = "76561190000000002"
+	anna.signsIn("steam", "/")
+	o.steam = "76561190000000003"
+	rita.signsIn("steam", "/")
+	a := s.games
+	a.began = time.Now().Add(-lostWait)
+	host.wants("/api/v1/games", strings.Replace(aGame, `"Name":"a"`, `"Name":"a","Secret":true,"Rules":"203f74d93e9740b6","Version":"0.9.4"`, 1), 200)
+	g := a.all[0]
+	at := "/api/v1/games/" + g.ID
+	host.wants(at+"/sit", `{"Seat":0,"Name":"Host"}`, 200)
+	anna.wants(at+"/sit", `{"Seat":1,"Name":"Anna"}`, 200)
+	host.wants(at+"/start", `{}`, 200)
+	anna.wants(at+"/stand", `{"Seat":1}`, 200)
+	rita.wants(at+"/referee/sit", `{"Name":"Rita"}`, 200)
+	host.wants(at+"/referee/accept", `{"Name":"Rita"}`, 200)
+	rita.wants(at+"/referee", `{}`, 200)
+	lock, judge, knew, played, link := slices.Clone(g.Lock), g.Judge, slices.Clone(g.Knew), slices.Clone(g.Played), g.Referee
+	is := func(version, save string) {
+		t.Helper()
+		if _, given := a.beginning(g); g.Settings.Version != version || string(given) != save {
+			t.Fatal(g.Settings.Version, string(given))
+		}
+		saves := 0
+		filepath.Walk(filepath.Join(a.data, "games"), func(name string, about os.FileInfo, _ error) error {
+			if b, _ := os.ReadFile(name); !about.IsDir() && strings.HasSuffix(name, "Save") {
+				if saves++; !strings.HasPrefix(string(b), lockedSave) || strings.Contains(string(b), "the map") {
+					t.Fatal(name, "is not locked")
+				}
+			}
+			return nil
+		})
+		if saves < 2 {
+			t.Fatal("only", saves, "saves")
+		}
+		all, err := a.store.read()
+		if err != nil || len(all.Games) != 1 {
+			t.Fatal(err)
+		}
+		for _, g := range []*game{g, all.Games[0]} { // (now, and after a new start of the server)
+			if !g.Settings.Secret || !g.Settings.Referee || !slices.Equal(g.Lock, lock) || g.Judge != judge || !slices.Equal(g.Knew, knew) || !slices.Equal(g.Played, played) || g.Referee != link {
+				t.Fatal(g)
+			}
+		}
+		rita.wants(at+"/sit", `{"Seat":1,"Name":"Rita"}`, 409)
+		anna.wants(at+"/referee/sit", `{"Name":"Anna"}`, 409)
+		host.wants(at+"/referee", `{}`, 403)
+		for _, b := range []browser{host, anna, rita} {
+			if _, text := b.get("/api/v1/games"); strings.Contains(text, "the map") || strings.Contains(strings.ToLower(text), `"lock":`) {
+				t.Fatal(text)
+			}
+		}
+		// (and nobody but the referee hosts it)
+		room, err := a.open(g, g.Settings.Edition)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := &guest{seat: 0, name: "Host", out: newOutbox(), end: func() {}}
+		if !room.join(p) || room.host == 0 {
+			t.Fatal("a player hosts it")
+		}
+		room.leave(p)
+		room.lost = time.Now().Add(-2 * lostWait)
+	}
+	for turn, save := range []string{"the map 0", "the map 1"} {
+		if err := a.keepSave(g, turn, []byte(save)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	is("0.9.4", "the map 1")
+	rita.wants(at+"/update", newer, 403) // (sees everything, and still does not run it)
+	host.wants(at+"/update", newer, 200)
+	is("0.10.0", "the map 1")
+	if err := a.keepSave(g, 2, []byte("the map 2")); err != nil {
+		t.Fatal(err)
+	}
+	is("0.10.0", "the map 2")
+	host.wants(at+"/back", `{}`, 200)
+	is("0.9.4", "the map 1")
+	host.wants(at+"/back", `{}`, 200)
+	is("0.10.0", "the map 2")
+}

@@ -27,6 +27,7 @@
 #                 each turn), techs and gold. The humans go to war by the game's own question and
 #                 attack each other at the same moments; they trade with the computer players in
 #                 the diplomacy screen's own talks, change civics, promote, hurry
+# OC4_PLAY_NO_ARENA  1: ... but nobody is given anything here (a hidden game: only the referee can, tools/spike/arena.py)
 # OC4_PLAY_RANKS  1: the player who joins asks for the cities' rankings at each check, which the
 #                 game core then remembers in this copy alone (the interface does so too), and logs
 #                 one that is no longer true as an ERROR
@@ -381,7 +382,7 @@ def _play():
 	hard = os.environ.get("OC4_PLAY_HARD") == "1"
 	humans = [p for p in range(gc.getMAX_CIV_PLAYERS()) if gc.getPlayer(p).isHuman()]
 	# (noted in the game itself: a program that comes into the running game must not do it once more)
-	if hard and CyMap().plot(0, 0).getScriptData() != "arena %d" % turn:
+	if hard and not os.environ.get("OC4_PLAY_NO_ARENA") and CyMap().plot(0, 0).getScriptData() != "arena %d" % turn:
 		CyMap().plot(0, 0).setScriptData("arena %d" % turn)
 		_arena(gc, game, humans)
 	if os.environ.get("OC4_PLAY_RANKS") == "1" and me != humans[0]:

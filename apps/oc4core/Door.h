@@ -51,7 +51,7 @@ namespace oc4::host
 				{
 					uint32_t length = 0;
 					std::memcpy(&length, m_head, 4);
-					static constexpr uint8_t says[] = { 1, 3, 5, 6, 10, 12, 14, 15, 18, 19 };
+					static constexpr uint8_t says[] = { 1, 3, 5, 6, 10, 12, 14, 15, 18, 19, 22 };
 					if (length == 0 || length > (64u << 10) || std::ranges::find(says, uint8_t(m_head[4])) == std::end(says))
 						return false;
 					m_left = length - 1;
@@ -188,7 +188,7 @@ namespace oc4::host
 			m_over = true;
 			weblink::shut(m_link);
 		}
-		// The save as a turn begins.
+		// The save as a turn begins. (A hidden game's the server keeps locked.)
 		bool giveSave(int turn, const std::byte* data, size_t size)
 		{
 			std::lock_guard whole(m_saving);

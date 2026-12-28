@@ -1,5 +1,6 @@
 #include "MapCapture.h"
 
+#include "Asked.h"
 #include "GameCoreImports.h"
 #include "GameFont.h"
 #include "Interface.h"
@@ -2189,7 +2190,7 @@ namespace oc4::host
 	{
 		CvWStringBuffer help;
 		CvWidgetDataStruct w{ data1, data2, option, static_cast<WidgetTypes>(widget) };
-		CvDLLWidgetData::getInstance().parseHelp(help, w);
+		Asked::help(help, w);
 		return gameMarkup(help.getCString());
 	}
 

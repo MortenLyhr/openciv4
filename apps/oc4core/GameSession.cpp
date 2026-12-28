@@ -1,4 +1,6 @@
 #include "GameSession.h"
+#include "Development.h"
+#include "PlayerView.h"
 
 #include "Net.h"
 #include "core/FileUtil.h"
@@ -7,6 +9,9 @@
 #include "PythonHost.h"
 #include "SaveFile.h"
 #include "StateStream.h"
+#include "Asked.h"
+#include "Times.h"
+#include "Told.h"
 #include "Utility.h"
 
 #include "CvGameCoreDLL.h"
@@ -38,6 +43,7 @@
 #include <cstdio>
 #include <map>
 #include <memory>
+#include <random>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -799,12 +805,31 @@ namespace oc4::host
 		if (Net& net = Net::get(); net.active())
 		{
 			Net::Frame frame;
+			if (Told::referee())
+				Asked::answer(m_utility.orderLimits());
+			if (!m_broken && net.viewsWaiting()) // (shown as they come, whatever frames do)
+				showViews();
+			if (net.shown() && Diplomacy::tablesCame()) // (what the score board and the Foreign Advisor say of the leaders)
+			{
+				m_utility.gameInterface().setDirty(Score_DIRTY_BIT, true);
+				m_utility.gameInterface().setDirty(Foreign_Screen_DIRTY_BIT, true);
+			}
 			if (m_broken || !net.takeFrame(frame))
 				return;
+			if (Net::hides() && !net.isHost())
+				return viewsFrame(frame.number);
 			setInterfaceTime(false);
+			// A hidden game's dice: new ones from the system for each frame. The game's own have 32 bits, which could be worked out from
+			// what a player sees of them, or from a save that got out.
+			if (Net::hides())
+			{
+				std::random_device dice;
+				throwDice(dice(), dice());
+			}
 			net.setInFrame(true);
 			const bool healing = Net::isHeal(frame);
 			const std::vector<int> back = Net::seatsBack(frame);
+			std::vector<int> ordered; // (a hidden game's, already shown what came of it)
 			// (a player who comes back into the game has another, older one: only the host's state counts there)
 			if (!frame.stateOnly)
 			{
@@ -816,14 +841,46 @@ namespace oc4::host
 					}
 				for (const auto& command : frame.commands)
 					if (command.empty() || command[0] != Net::kHealOrder)
+					{
+						const Told::As as(OrderCheck::seatOf(command));
+						stamp("order kind %d seat %d%s", int(command[0]), OrderCheck::seatOf(command), command.size() >= 9 && int(command[5]) == int(GAMEMESSAGE_TURN_COMPLETE) ? " end" : "");
 						m_utility.runCommand(command);
+						m_utility.pumpMessages();
+					}
 				m_utility.pumpMessages();
+				// (who gave an order sees at once what came of it: the update can take long, with the others' moves in it. Not of a turn's end, of
+				// which there is nothing to see)
+				if (Net::hides() && !healing)
+				{
+					for (const auto& command : frame.commands)
+						if (!(command.size() >= 9 && command[0] == std::byte(Command::Message) && command[5] == std::byte(GAMEMESSAGE_TURN_COMPLETE)))
+							ordered.push_back(OrderCheck::seatOf(command));
+					if (!ordered.empty())
+					{
+						setInterfaceTime(true);
+						sendViews(ordered);
+						setInterfaceTime(false);
+						for (const int seat : ordered) // (and soon again, for what the update makes of it)
+							m_viewDue[seat] = {};
+					}
+				}
 				// (as CvGame::updateTurnTimer, when the time is up: every turn under way ends)
-				if (m_clock.frame(GC.getGame().getGameTurn(), [] { return GC.getGame().getMaxTurnLen(); }))
+				if (!frame.between && m_clock.frame(GC.getGame().getGameTurn(), [] { return GC.getGame().getMaxTurnLen(); }))
 					for (int p = 0; p < maxPlayers(); ++p)
 						if (player(p).isAlive() && player(p).isTurnActive())
 							player(p).setEndTurn(true);
+				const double from = timesNow();
 				GC.getGame().update();
+				// (a hidden game while every player waits: nobody has a frame to see, so the others' turns go on without waiting for the next one)
+				while (Net::hides() && !healing && playersWait() && timesNow() - from < 100)
+				{
+					m_utility.pumpMessages();
+					std::random_device dice;
+					throwDice(dice(), dice());
+					GC.getGame().update();
+				}
+				if (timesNow() - from > 5)
+					stamp("update %.1f", timesNow() - from);
 			}
 			if (healing)
 				heal(frame.number, back);
@@ -831,8 +888,16 @@ namespace oc4::host
 			if (m_broken)
 				return;
 			setInterfaceTime(true);
+			if (Net::hides())
+			{
+				std::vector<int> rest;
+				for (const auto& command : frame.commands)
+					if (const int seat = OrderCheck::seatOf(command); healing || !std::ranges::count(ordered, seat))
+						rest.push_back(seat);
+				sendViews(rest);
+			}
 			// (the map, the largest piece, once a turn, and once a minute should a turn last; the others in turn)
-			if (frame.number % Net::kPieceEvery == 0)
+			if (frame.number % Net::kPieceEvery == 0 && !Net::hides()) // (a hidden game's players have nothing to compare them with)
 			{
 				const uint32_t round = frame.number / Net::kPieceEvery;
 				const bool map = std::exchange(m_mapCheckedTurn, GC.getGame().getGameTurn()) != GC.getGame().getGameTurn() || round % 450 == 0;
@@ -878,6 +943,7 @@ namespace oc4::host
 		if (seat < int(NO_PLAYER) || seat >= maxCivPlayers()) // (no seat: a game that only hosts, Server)
 			throw std::runtime_error("multiplayer: the host gave a seat the game does not have");
 		m_utility.noteOwed();
+		Diplomacy::forgetTables();
 		CvInitCore& ic = GC.getInitCore();
 		ic.setType(GAME_MP_LOAD);
 		const bool oneByOne = !ic.getMPOption(MPOPTION_SIMULTANEOUS_TURNS); // (a single player's save, a new game's too)
@@ -959,10 +1025,21 @@ namespace oc4::host
 			return OrderCheck::problem(order, from, limits);
 		});
 		setInterfaceTime(true); // (from now on, between frames)
+		// A hidden game's players see the new turn, and can move, before the computer players' first moves: on a huge map those take a third
+		// of a second, and are shown as they come.
+		m_utility.onTurnBegan = [this] {
+			if (!Net::hides() || !Net::get().isHost() || m_broken)
+				return;
+			setInterfaceTime(true);
+			sendViews({});
+			setInterfaceTime(false);
+		};
 	}
 
 	void GameSession::seedScripts()
 	{
+		if (Net::hides()) // (nobody has to stay in step with the referee)
+			return void(m_python.run(std::format("import random\nrandom.seed({})\n", std::random_device{}())));
 		m_python.run(std::format("import random\nrandom.seed({})\n", GC.getInitCore().getSyncRandSeed() ^ unsigned(GC.getGame().getGameTurn())));
 	}
 
@@ -986,7 +1063,14 @@ namespace oc4::host
 				state = makeSave().bytes();
 				std::vector<std::byte> all = m_clock.bytes(); // (no save has the turn's time left)
 				all.insert(all.end(), state.begin(), state.end());
-				net.sendState(frame, all);
+				if (!Net::hides())
+					net.sendState(frame, all);
+				else // (whoever is back gets all it may know: a change of nothing, which fits whatever it has)
+					for (const int seat : back)
+					{
+						m_views[seat].clear();
+						Told::enters(seat, false);
+					}
 			}
 			else
 			{
@@ -1020,9 +1104,161 @@ namespace oc4::host
 		std::fflush(stdout);
 	}
 
-	void GameSession::takeGame(const std::vector<std::byte>& state)
+	std::vector<std::byte> GameSession::viewFor(int seat)
 	{
-		const SaveFile save = SaveFile::parse(state);
+		Told::enters(seat, true); // (first: it takes what waits for them out of the game, or they would have it twice)
+		const SaveFile view = playerView(makeSave(), seat);
+		m_views[seat] = flat(view);
+		return view.bytes();
+	}
+
+	// Who gave an order sees at once what came of it, and everybody a turn that begins. The others follow one at a time, so that many players
+	// on a large map do not hold each other up: each view takes the referee some time.
+	void GameSession::sendViews(const std::vector<int>& ordered)
+	{
+		using Clock = std::chrono::steady_clock;
+		const auto now = Clock::now();
+		Told::gather();
+		Asked::minds();
+		std::vector<int> teams;
+		for (int p = 0; p < MAX_CIV_PLAYERS; ++p)
+			teams.push_back(int(CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(p)).getTeam()));
+		Net::get().setTeams(std::move(teams));
+		const bool turnBegins = std::exchange(m_viewTurn, GC.getGame().getGameTurn()) != GC.getGame().getGameTurn();
+		std::vector<int> due;
+		int next = -1;
+		for (const int seat : Net::get().present())
+			if (const auto before = m_views.find(seat); before != m_views.end())
+			{
+				if (!turnBegins && Net::get().framesBehind(seat) > 20) // (not yet done with what they have: later, all at once)
+					m_viewDue[seat] = now;
+				else if (turnBegins || before->second.empty() || std::ranges::count(ordered, seat))
+					due.push_back(seat);
+				else if (m_viewDue[seat] <= now && (next < 0 || m_viewDue[seat] < m_viewDue[next]))
+					next = seat;
+			}
+		if (next >= 0)
+			due.push_back(next);
+		if (due.empty())
+			return;
+		const auto ms = [](Clock::time_point from) { return std::chrono::duration<double, std::milli>(Clock::now() - from).count(); };
+		SaveFile whole; // (all that a view takes from a save: it reads the rest from the game)
+		whole.modFolder = m_modFolder;
+		MemoryStream init;
+		GC.getInitCore().write(&init);
+		whole.initCore = std::move(init.data());
+		static const bool check = std::getenv("OC4_CHECK_VIEWS") != nullptr;
+		const std::vector<std::byte> game = check ? flat(makeSave()) : std::vector<std::byte>();
+		stamp("whole %.1f", ms(now));
+		for (const int seat : due)
+			if (const auto before = m_views.find(seat); before != m_views.end())
+			{
+				const auto at = Clock::now();
+				std::vector<std::byte> view = flat(playerView(whole, seat));
+				const double viewMs = ms(at);
+				std::vector<std::byte> told = Told::take(seat);
+				if (view == before->second && told.empty())
+					continue;
+				const auto change = view == before->second ? std::vector<std::byte>() : packed(stateDelta(before->second, view));
+				const double all = ms(at);
+				if (!Net::get().sendView(seat, ++m_viewNumber, change, told.empty() ? told : packed(told)))
+				{
+					Told::untake(seat, std::move(told));
+					continue;
+				}
+				before->second = std::move(view);
+				stamp("view seat %d turn %d active %d making %.1f all %.1f bytes %zu told %zu", seat, GC.getGame().getGameTurn(), int(player(seat).isTurnActive()), viewMs, ms(at), change.size(), told.size());
+				std::printf("  view %u to seat %d, turn %d: %zu bytes, change %zu, %.1f ms (%.1f making it)\n", m_viewNumber, seat, GC.getGame().getGameTurn(), before->second.size(), change.size(), all, viewMs);
+			}
+		// (OC4_CHECK_VIEWS=1: making them has left the game as it was)
+		if (check && flat(makeSave()) != game)
+			std::printf("ERROR: the views changed the referee's own game\n");
+		m_viewCost = ms(now) / double(due.size());
+		const auto again = Clock::now() + std::chrono::milliseconds(int(100 + 4 * m_viewCost * double(m_views.size())));
+		for (const int seat : due)
+			m_viewDue[seat] = again;
+	}
+
+	// Whether every player there is has ended the turn.
+	bool GameSession::playersWait() const
+	{
+		if (GC.getGame().getGameState() == GAMESTATE_OVER)
+			return false;
+		bool any = false;
+		for (int p = 0; p < maxCivPlayers(); ++p)
+			if (player(p).isAlive() && player(p).isHuman())
+			{
+				any = true;
+				if (player(p).isTurnActive())
+					return false;
+			}
+		return any;
+	}
+
+	void GameSession::showViews()
+	{
+		using Clock = std::chrono::steady_clock;
+		const auto ms = [](Clock::time_point from) { return std::chrono::duration<double, std::milli>(Clock::now() - from).count(); };
+		Net& net = Net::get();
+		if (const auto changes = net.takeViews(); !changes.empty())
+		{
+			auto at = Clock::now();
+			std::vector<std::byte>& mine = m_views[-1];
+			size_t size = 0;
+			std::vector<std::byte> told;
+			bool changed = false;
+			for (const auto& [change, words] : changes)
+			{
+				size += change.size() + words.size();
+				if (!change.empty())
+					mine = applyDelta(mine, unpacked(change)), changed = true;
+				if (const auto more = words.empty() ? words : unpacked(words); !more.empty())
+					told.insert(told.end(), more.begin(), more.end());
+			}
+			const double unpack = ms(at);
+			at = Clock::now();
+			if (changed)
+			{
+				// (the game core moves on to the next unit as an order is done; here it is seen by what became of the selected one)
+				Interface& ui = m_utility.gameInterface();
+				const auto state = [&]() -> std::vector<int> {
+					const CvUnit* u = ui.getHeadSelectedUnit();
+					const CvSelectionGroup* group = u ? u->getGroup() : nullptr;
+					return group ? std::vector<int>{ int(u->getOwner()), u->getID(), u->getX(), u->getY(), int(u->canMove()), int(u->hasMoved()), int(u->isWaiting()), group->getLengthMissionQueue() } : std::vector<int>();
+				};
+				const auto before = state();
+				takeGame(unflat(mine, m_modFolder));
+				if (const auto now = state(); !before.empty() && now != before && ui.getCycleSelectionCounter() == 0)
+					ui.setCycleSelectionCounter(1);
+			}
+			Told::play(told, m_utility.gameInterface(), m_utility.diplomacy());
+			Asked::applyMinds();
+			// (what the advisers ask the leaders the referee answers; and the scripts' own clock, which CvGame::update has: BUG's
+			// reminders at the turn's start go by it)
+			m_python.run("import oc4referee\noc4referee.update()\n");
+			stamp("taken turn %d active %d unpack %.1f took %.1f after-order %d", GC.getGame().getGameTurn(), int(player(int(GC.getGame().getActivePlayer())).isTurnActive()), unpack, ms(at), 0);
+			timesShown = m_shown = true;
+			std::printf("  shown %zu views at frame %u, turn %d: %zu bytes came, %.1f ms to unpack, %.1f ms to take, %d ms after the last order\n", changes.size(), m_frameSeen, GC.getGame().getGameTurn(), size, unpack, ms(at), net.sinceOrder());
+		}
+		setInterfaceTime(true);
+	}
+
+	void GameSession::viewsFrame(uint32_t frame)
+	{
+		m_frameSeen = frame;
+		Net::get().executed(frame, 0);
+		if (static const char* script = std::getenv("OC4_MP_CHECK_SCRIPT"); script && frame % Net::kChecksumEvery == 0)
+		{
+			_putenv_s("OC4_MP_FRAME", std::to_string(frame).c_str());
+			const auto bytes = readWholeFile(script);
+			m_python.run(std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
+		}
+	}
+
+	void GameSession::takeGame(const std::vector<std::byte>& state) { takeGame(SaveFile::parse(state)); }
+
+	void GameSession::takeGame(const SaveFile& save)
+	{
 		const PlayerTypes me = GC.getGame().getActivePlayer();
 		// (each player's windows, messages and talks that wait: this game's own)
 		struct Own
@@ -1157,6 +1393,32 @@ namespace oc4::host
 		return makeSave().bytes();
 	}
 
+	std::vector<std::byte> GameSession::stateToCompare() { return flat(makeSave()); }
+
+	void GameSession::writeView(int player, const std::filesystem::path& path)
+	{
+		using Clock = std::chrono::steady_clock;
+		const auto ms = [](Clock::time_point from) { return std::chrono::duration<double, std::milli>(Clock::now() - from).count(); };
+		auto at = Clock::now();
+		const SaveFile whole = makeSave();
+		const double wholeMs = ms(at);
+		SaveFile view;
+		double best = 1e9;
+		for (int i = 0; i < 5; ++i)
+		{
+			at = Clock::now();
+			view = playerView(whole, player);
+			best = (std::min)(best, ms(at));
+		}
+		at = Clock::now();
+		const auto small = packed(flat(view));
+		const double packMs = ms(at);
+		const std::string mark = md5Hex(flat(view).data(), flat(view).size());
+		std::printf("  view of player %d at turn %d: whole %zu bytes (%zu packed) in %.1f ms; view %zu bytes (%zu packed) in %.1f ms, packing %.1f ms; mark %s\n", player, GC.getGame().getGameTurn(),
+			flat(whole).size(), packed(flat(whole)).size(), wholeMs, flat(view).size(), small.size(), best, packMs, mark.c_str());
+		view.write(path);
+	}
+
 	std::vector<std::byte> GameSession::saveBytes()
 	{
 		return gameToSave().bytes();
@@ -1164,6 +1426,8 @@ namespace oc4::host
 
 	void GameSession::saveGame(const std::filesystem::path& path)
 	{
+		if (Net::get().active() && Net::get().shown() && !forTests("OC4_SAVE_SHOWN")) // (the tests look into what a player has)
+			throw std::runtime_error("the referee keeps this game");
 		gameToSave().write(path);
 	}
 
@@ -1267,6 +1531,8 @@ namespace oc4::host
 	{
 		const SaveFile save = SaveFile::read(path);
 		checkMod(path, save, m_modFolder);
+		if (fromHost && Net::hides())
+			m_views[-1] = flat(save);
 
 		m_utility.setGameInitializing(true);
 		m_utility.engine().resetFogOfWar(); // (the fog of war's stack of the game before, its debug mode's, gone)
@@ -1338,6 +1604,19 @@ namespace oc4::host
 		for (int p = 0; p < maxPlayers(); ++p)
 			player(p).read(&data);
 		CvEventReporter::getInstance().readStatistics(&data);
+		if (std::getenv("OC4_SPIKE_PLACES") && (data.overrun() || data.GetSizeLeft() != 0))
+		{
+			// (where the reading went astray, against the places the view wrote: tools/spike/places.py)
+			MemoryStream again(save.gameData);
+			const auto at = [&](const std::string& what) { std::printf("  read %s at %zu\n", what.c_str(), save.gameData.size() - size_t(again.GetSizeLeft())); };
+			GC.getGame().read(&again), at("map");
+			GC.getMap().read(&again), at("team 0");
+			for (int t = 0; t < maxTeams(); ++t)
+				team(t).read(&again);
+			for (int p = 0; p < maxPlayers(); ++p)
+				at("player " + std::to_string(p)), player(p).read(&again);
+			at("statistics");
+		}
 		if (data.overrun() || data.GetSizeLeft() != 0)
 			throw std::runtime_error(name + ": game data does not match this game core (wrong mod or DLL?)");
 	}

@@ -6,6 +6,7 @@
 #include <cstdarg>
 #include <cstdint>
 #include <functional>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -48,6 +49,13 @@ namespace oc4::host
 		bool has(const std::wstring& tag) const { return m_entries.contains(tag); }
 		size_t size() const { return m_entries.size(); }
 
+		// A hidden game's referee writes its players' texts in its own language; theirs may be another. While `remember` it keeps
+		// what the last texts were made of, and keyed() gives such a text as its key and arguments (any other as it is), which
+		// read() makes a text of again, in the language there.
+		void remember() { m_remember = true; }
+		std::wstring keyed(const std::wstring& text) const;
+		std::wstring read(const std::wstring& keyed) const;
+
 	private:
 		// An argument of a text (values[0] is unused: they count from 1).
 		struct Value
@@ -63,6 +71,8 @@ namespace oc4::host
 		};
 		std::wstring format(const std::wstring& tag, const std::vector<Value>& values) const;
 		std::wstring formatText(const std::wstring& text, const std::vector<Value>& values) const;
+		std::wstring made(const std::wstring& tag, const std::vector<Value>& values, std::wstring text) const;
+		std::wstring readAt(const std::wstring& keyed, size_t& at, int deep) const;
 		static std::vector<Value> values(const std::vector<Arg>& args);
 		// Form 1.. of a text key's text (the first if it has fewer); other values as they are.
 		std::wstring argument(const std::wstring& value, int form = 1) const;
@@ -75,6 +85,9 @@ namespace oc4::host
 			std::wstring text, gender, plural;
 		};
 		std::unordered_map<std::wstring, Entry> m_entries;
+		bool m_remember = false;
+		mutable std::mutex m_madeMutex;
+		mutable std::unordered_map<std::wstring, std::pair<std::wstring, std::vector<Value>>> m_made, m_madeBefore;
 		std::function<bool(std::wstring_view tag, std::wstring& out)> m_resolver;
 	};
 }

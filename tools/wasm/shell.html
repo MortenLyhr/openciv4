@@ -51,7 +51,7 @@ const status = document.getElementById('status');
 }
 // A player's key goes with a server's game: the lobby keeps it, and neither the address nor the page's list of arguments has it.
 function argumentsHere() {
-	const args = here ? [...parent.oc4Page.arguments] : [], i = args.indexOf('--relay') + 1;
+	const args = here ? [...parent.oc4Page.arguments] : [], i = args.findIndex(a => a === '--relay' || a === '--referee') + 1;
 	if (i) {
 		const key = localStorage.getItem('oc4-key ' + new URL(args[i]).origin.replace(/^ws/, 'http'));
 		if (key)
@@ -84,6 +84,8 @@ var Module = {
 	// How far the program has come, for the page around it (start.js).
 	oc4Step: (name, bytes) => parent.oc4Page.step(name, bytes),
 	oc4Shown: () => parent.oc4Page.shown(window),
+	// A referee's program: how the game stands (apps/oc4core/Server.cpp), and whether it shows the game itself (--play).
+	oc4Refereeing: status => parent.oc4Page.refereeing(JSON.parse(status), window, !Module.oc4Blind),
 	onAbort: why => Module.oc4Ended(`The game stopped: ${why}`),
 	// Never seen: the page's panel (start.html's #swap) tells how far it is, and its glass would let a second line through. `hidden` says it runs.
 	setStatus: text => {
@@ -114,7 +116,16 @@ var Module = {
 			});
 			Module.preinitializedWebGPUDevice = device;
 			removeRunDependency('webgpu');
-		})().catch(e => { console.error(e); Module.oc4Ended(`The game cannot be shown: ${e.message}.`); });
+		})().catch(e => {
+			console.error(e);
+			const i = Module.arguments.indexOf('--play');
+			if (Module.arguments.includes('--referee') && i >= 0) { // (it cannot be watched here, but hosted)
+				Module.arguments.splice(i, 1);
+				Module.oc4Blind = true;
+				return removeRunDependency('webgpu');
+			}
+			Module.oc4Ended(`The game cannot be shown: ${e.message}.`);
+		});
 	}],
 };
 </script>

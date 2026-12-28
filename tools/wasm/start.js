@@ -71,7 +71,7 @@ const oc4Page = {
 	// The version a server's game is played with, --of-version: kept over a reload, also when a new version has come meanwhile, and when that game starts its
 	// program again. Everything else is played with this page's own.
 	async take(args) {
-		const at = args.indexOf('--of-version'), relay = args.includes('--relay'), wanted = at >= 0 ? args.splice(at, 2)[1] : relay ? this.version : '';
+		const at = args.indexOf('--of-version'), relay = args.includes('--relay') || args.includes('--referee'), wanted = at >= 0 ? args.splice(at, 2)[1] : relay ? this.version : '';
 		this.other = null;
 		if (!relay || !wanted || wanted === this.own)
 			return wanted;
@@ -94,7 +94,7 @@ const oc4Page = {
 		}
 	},
 	addOnsFor(args, mod, asked) {
-		if (!mod?.addOns || ['--menu', '--menu-join', '--relay', '--host', '--join'].some(a => args.includes(a)))
+		if (!mod?.addOns || ['--menu', '--menu-join', '--relay', '--referee', '--host', '--join'].some(a => args.includes(a)))
 			return [];
 		const ticked = this.ticked();
 		return (this.packs.addOns ?? []).filter(a => args.includes('--load') ? a.kind === 'look' && a.name in ticked : a.name in asked)
@@ -134,7 +134,7 @@ const oc4Page = {
 		const last = this.arguments; // (a list of this page's own: one of the frame's would keep all of that program in memory)
 		this.arguments = args;
 		// (this page loaded again: on with the same, but a new game does not begin once more)
-		sessionStorage.setItem('oc4-now', JSON.stringify(version && args.includes('--relay') ? [...args, '--of-version', version] : ['--menu', '--load', '--relay', '--menu-join'].some(a => args.includes(a)) ? args : ['--menu']));
+		sessionStorage.setItem('oc4-now', JSON.stringify(version && (args.includes('--relay') || args.includes('--referee')) ? [...args, '--of-version', version] : ['--menu', '--load', '--relay', '--referee', '--menu-join'].some(a => args.includes(a)) ? args : ['--menu']));
 		oc4Notice.gone();
 		await Promise.all([this.tell(args, mod, last), stored]);
 		await this.clear();
@@ -152,7 +152,7 @@ const oc4Page = {
 
 	async tell(args, mod, last) {
 		const menu = args.includes('--menu'), swap = this.$('#swap'), before = !!this.frame, [title, note] = [swap.querySelector('h2'), swap.querySelector('p')];
-		const what = args.includes('--relay') ? 'Joining the game' : args.includes('--load') ? 'Loading your saved game' : 'Starting your game';
+		const what = args.includes('--referee') ? 'Getting the game to host it' : args.includes('--relay') ? 'Joining the game' : args.includes('--load') ? 'Loading your saved game' : 'Starting your game';
 		this.menu = menu;
 		const other = this.modOf(args) !== this.modOf(last), kept = this.chosen(), withMod = m => m ? `with ${m.label}` : 'without a mod';
 		title.textContent = oc4Words.say(!menu ? what + (mod ? ' ' + withMod(mod) : '') : args.includes('art') ? 'Turning on Blue Marble' : !before ? 'Starting OpenCiv4' :
@@ -170,12 +170,12 @@ const oc4Page = {
 		await new Promise(resolve => setTimeout(resolve, before ? 300 : 0)); // (the old picture fades out first)
 	},
 
-	starting() { return this.$('#swap').classList.contains('up'); },
+	starting() { return this.$('#swap').classList.contains('up') && !this.referees; },
 
 	// The program is at that step (its bytes so far, for one that is fetched): those before are done. After a minute without another, the player is told.
 	step(name, bytes) {
 		clearTimeout(this.slow);
-		if (!this.arguments.includes('--relay')) // (the others may take their time)
+		if (!this.arguments.includes('--relay') && !this.arguments.includes('--referee')) // (the others may take their time)
 			this.slow = setTimeout(() => {
 				if (this.starting())
 					this.$('#swap p').textContent = oc4Words.say('This takes longer than usual. If nothing happens, load this page again, or try the newest Edge or Chrome.');
@@ -225,10 +225,46 @@ const oc4Page = {
 		frame.focus();
 	},
 
+	// The program hosts a game (Module.oc4Refereeing). Where it cannot show it, there is nothing to see of it but how it goes.
+	refereeing({ turn, paused, over, seats }, frame, watched) {
+		if (frame !== this.frame?.contentWindow)
+			return;
+		if (watched) {
+			onbeforeunload = e => e.preventDefault(); // (all the others would wait)
+			return;
+		}
+		const swap = this.$('#swap'), say = text => oc4Words.say(text), stop = swap.querySelector('button');
+		if (!this.referees) {
+			this.referees = true;
+			swap.classList.add('referee');
+			swap.querySelector('h2').textContent = say('You are the referee');
+			stop.hidden = false;
+			stop.textContent = say('Stop hosting');
+			stop.onclick = () => this.ended('');
+			onbeforeunload = e => e.preventDefault(); // (all the others would wait)
+		}
+		swap.querySelector('p').textContent = say(over ? 'The game is over.' : seats.every(s => s.state !== 'here') ? 'Nobody is here. The game waits.' : paused ? 'The game is paused.' :
+			'The game goes on while this page is open, also behind other windows.');
+		const names = { here: 'in the game', free: 'away', ai: 'the computer plays' };
+		swap.querySelector('ol').replaceChildren(...[[say(`Turn ${turn}`)], ...seats.map(s => [`${s.leader}, ${s.civ}: ${say(names[s.state])}`, s.state === 'here'])].map(([text, here]) => {
+			const line = document.createElement('li');
+			line.textContent = text;
+			line.className = here ? 'done' : '';
+			return line;
+		}));
+		frame.document.title = `${say('Referee')}, ${say(`Turn ${turn}`)}`;
+	},
+
 	// The program before is gone, with its threads and memory, before the next one asks for its own.
 	async clear() {
 		const frame = this.frame;
 		this.frame = null;
+		onbeforeunload = null;
+		if (this.referees) {
+			this.referees = false;
+			this.$('#swap button').hidden = true;
+			this.$('#swap').classList.remove('referee');
+		}
 		if (!frame)
 			return;
 		this.sound.close();

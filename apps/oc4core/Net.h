@@ -22,6 +22,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <condition_variable>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -42,6 +43,7 @@ namespace oc4::host
 			uint32_t number = 0;
 			std::vector<Bytes> commands;
 			std::vector<std::pair<int, uint32_t>> from; // (of each whose it was, the seat, and that player's number for it)
+			bool between = false;   // (one of a hidden game's for an order alone, between two that count the time)
 			bool stateOnly = false; // (a player back in the game: its first frame brings the host's whole state, with the orders run)
 		};
 
@@ -150,6 +152,9 @@ namespace oc4::host
 		void submit(Bytes command);
 		// The game's next frame, when there is one (the game thread).
 		bool takeFrame(Frame& frame);
+		// A hidden game: how many frames behind a player is (the host's), and whether a view waits to be shown (a player's).
+		int framesBehind(int seat);
+		bool viewsWaiting() const;
 		size_t framesWaiting() const; // ... that have come and not been taken
 		// A frame done; every kChecksumEvery-th with the game's checksum. (An odd number: the
 		// checksum looks at one of four parts of the game, by the turn slice, which goes up by one
@@ -182,6 +187,29 @@ namespace oc4::host
 		Bytes takeState(uint32_t frame);
 		void healed(uint32_t frame);
 		void checkPiece(uint32_t frame, StatePiece piece, bool strict);
+		// A hidden game (docs/referee-plan.md): only the referee, its host, plays it. The players get frames without orders, and what
+		// each may know (PlayerView.h) as changes, one after the other. The host's to say (ServerSettings::secret), in its welcome.
+		static bool hides();
+		static void setHides(bool on);
+		bool shown() const { return hides() && !m_host; } // (this one is a player of such a game)
+		bool sendView(int seat, uint32_t number, const Bytes& change, const Bytes& told); // (false: this player is not in the game now)
+		std::vector<std::pair<Bytes, Bytes>> takeViews(); // (each the changes and what is told, Told.h; packed, or empty)
+		// ... and a player asks the referee what only it can say (Asked.h): the answer, or none in time or without a link.
+		struct Question
+		{
+			int seat = -1;
+			uint32_t number = 0;
+			Bytes words;
+		};
+		std::optional<Bytes> ask(const Bytes& question, int milliseconds = 3000);
+		// ... without waiting: the question's number (0: there is no link), and whether its answer has come (an empty one: they do not say).
+		uint32_t askSoon(const Bytes& question);
+		bool takeAnswer(uint32_t number, Bytes& words);
+		void forget(uint32_t number);
+		std::optional<Bytes> waitAnswer(uint32_t number, int milliseconds);
+		std::vector<Question> takeQuestions();
+		void answer(const Question& question, const Bytes& words);
+		int sinceOrder(); // milliseconds since the first order given after the last call (-1: none)
 		void setReportFolder(std::filesystem::path folder) { m_reportFolder = std::move(folder); }
 		// How a piece is called, and where in the game core something was written (set once, before start()).
 		void setPieceWords(std::function<std::string(uint32_t)> name, std::function<std::string(const void*)> place)
@@ -290,6 +318,7 @@ namespace oc4::host
 			std::string text; // (UTF-8)
 		};
 		void say(Said said);
+		void setTeams(std::vector<int> bySeat); // (a hidden game's host: what is said to a team goes to nobody else's program)
 		std::vector<Said> takeSaid();
 		// The host: tells every player; a player: what the host told, oldest first.
 		void notify(Notice what, const std::vector<int>& seats = {});
@@ -366,6 +395,7 @@ namespace oc4::host
 		std::map<uint32_t, Bytes> m_states;      // a player's: the host's, by the frame it is of
 		uint32_t m_healedFrame = 0;              // the host's: checks of earlier frames no longer count
 		std::vector<std::unique_ptr<Link>> m_gone;  // the host's: players who left before the game began
+		std::condition_variable m_orderCame; // (to the producer: m_pending has one)
 		std::thread m_producer;
 		std::thread m_pinger;                    // every link told "still here" each second
 		std::atomic<bool> m_pinging = false;
@@ -423,6 +453,7 @@ namespace oc4::host
 		int m_movedFrom = -1;
 		uint32_t m_ownFramed = 0;                // the host's: its own last order in a frame
 		uint32_t m_lastFrame = ~0u;              // the last that came or was made
+		std::atomic<uint32_t> m_orderAt = 0;     // (spike: sinceOrder)
 		bool m_stateFirst = false;               // a player's: nothing is run before the host's state has come
 		uint32_t m_serial = 0;                   // a player's: its orders counted, and the last ones kept for a link made again
 		std::deque<std::pair<uint32_t, Bytes>> m_sent;
@@ -437,6 +468,7 @@ namespace oc4::host
 		std::map<int, Seat> m_seats;             // the host's: the other players'
 		std::vector<int> m_ready, m_letIn;
 		std::vector<std::pair<int, int>> m_votes;
+		std::vector<int> m_teams; // (by seat: setTeams)
 		std::vector<Said> m_said;
 		std::vector<std::pair<int, bool>> m_pauseAsked;
 		std::vector<Ping> m_pings;
@@ -444,6 +476,10 @@ namespace oc4::host
 		bool m_rehost = false;                   // a player's: told to join again while it waited for the welcome
 
 		mutable std::mutex m_mutex;
+		std::condition_variable m_answered;
+		uint32_t m_question = 0;
+		std::map<uint32_t, std::optional<Bytes>> m_answers; // (those waited for, and those asked for later)
+		std::vector<Question> m_questions;
 		std::function<std::string_view(int, const Bytes&)> m_orderCheck;
 		struct Order
 		{

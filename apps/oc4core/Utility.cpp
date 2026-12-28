@@ -1,5 +1,6 @@
 ﻿#include "Utility.h"
 
+#include "Asked.h"
 #include "Starter.h"
 
 #include "DataStream.h"
@@ -7,6 +8,7 @@
 #include "Net.h"
 #include "OrderCheck.h"
 #include "OrderRules.h"
+#include "Times.h"
 #include "SaveFile.h"
 #include "core/FileUtil.h"
 #include "render/Input.h"
@@ -64,6 +66,7 @@ namespace oc4::host
 		if (!m_logDir.empty())
 			std::filesystem::create_directories(m_logDir);
 		m_text.setTagResolver(resolveTextTag);
+		Asked::setText(m_text);
 		m_interface.diplomacyWaiting = [this] { return m_diplomacy.active() || m_diplomacy.waiting(); };
 		m_interface.diplomacyAsked = [this](CvDiploParameters* params, PlayerTypes p) {
 			if (ordersHeld())
@@ -73,8 +76,11 @@ namespace oc4::host
 		};
 		m_interface.sounds = &m_sounds;
 		m_engine.onNewTurn = [this] {
+			stamp("turn %d", GC.getGame().getGameTurn());
 			if (m_watch.turnBegan())
 				stopWatching();
+			if (onTurnBegan)
+				onTurnBegan();
 		};
 		m_interface.beforeRetire = [this] { stopWatching(); };
 	}
@@ -136,9 +142,59 @@ namespace oc4::host
 		m_watch.pause(true);     // (a look round first: Resume or One Turn begins it)
 	}
 
+	void Utility::beginRefereeing(PlayerTypes as)
+	{
+		CvInitCore& ic = GC.getInitCore();
+		const SlotClaim claim = ic.getSlotClaim(as);
+		m_refereeing = true;
+		m_seat = as;
+		m_watch.start(0);
+		Told::look(true);
+		Entities::setApart(Net::hides());
+		m_interface.watched = as;
+		ic.setActivePlayer(as);
+		ic.setSlotClaim(as, claim);
+		m_interface.makeInterfaceDirty();
+	}
+
+	void Utility::endRefereeing()
+	{
+		setWholeMap(false);
+		m_watch.stop();
+		Told::look(false);
+		Entities::setApart(false);
+		m_interface.watched = NO_PLAYER;
+		GC.getInitCore().setActivePlayer(NO_PLAYER);
+		m_refereeing = false;
+	}
+
+	Utility::Hosts::Hosts(Utility& utility)
+		: m_utility(utility), m_watch(utility.m_watch), m_aside(utility.m_interface.aside()), m_viewed(GC.getInitCore().getActivePlayer()), m_wholeMap(utility.m_wholeMap)
+	{
+		utility.m_interface.watched = m_viewed;
+		utility.m_watch.stop();
+		utility.m_wholeMap = false;
+		Told::look(false);
+		GC.getGame().updateDebugModeCache(); // (the map stays as it is drawn; only what the game core answers is a game's again)
+		GC.getInitCore().setActivePlayer(NO_PLAYER);
+	}
+
+	Utility::Hosts::~Hosts()
+	{
+		CvInitCore& ic = GC.getInitCore();
+		const SlotClaim claim = ic.getSlotClaim(m_viewed);
+		ic.setActivePlayer(m_viewed);
+		ic.setSlotClaim(m_viewed, claim);
+		Told::look(true);
+		m_utility.m_watch = m_watch;
+		m_utility.m_wholeMap = m_wholeMap;
+		GC.getGame().updateDebugModeCache();
+		m_utility.m_interface.takeBack(m_aside);
+	}
+
 	void Utility::stopWatching()
 	{
-		if (!m_watch.on())
+		if (!m_watch.on() || m_refereeing) // (a referee takes over nobody)
 			return;
 		watchLiving();
 		setWholeMap(false);
@@ -544,6 +600,8 @@ namespace oc4::host
 		}
 		if (networked())
 		{
+			if (pData->getType() == GAMEMESSAGE_TURN_COMPLETE)
+				stamp("ends turn %d", GC.getGame().getGameTurn());
 			CommandWriter w(Command::Message, GC.getGame().getActivePlayer());
 			w.i32(pData->getType());
 			MemoryStream stream;
@@ -875,7 +933,10 @@ namespace oc4::host
 			CLinkList<TradeData> ours, theirs;
 			r.trades(ours);
 			r.trades(theirs);
-			if (player >= 0 && player < GC.getMAX_PLAYERS())
+			// (a referee does not take a player's word for it that the other side agreed)
+			if (Told::referee() && !Asked::agreed(player, other, ours, theirs))
+				std::printf("  multiplayer: a deal of player %d with player %d left out: it was not agreed\n", int(player), int(other));
+			else if (player >= 0 && player < GC.getMAX_PLAYERS())
 				GC.getGame().implementDeal(player, other, &ours, &theirs);
 			break;
 		}
@@ -932,6 +993,8 @@ namespace oc4::host
 
 	void Utility::sendPlayerOption(PlayerOptionTypes eOption, bool bValue)
 	{
+		if (Told::looking())
+			return;
 		setProfilePlayerOption(eOption, bValue); // (the player's choice, kept in the profile: oc4options saves it)
 		const PlayerTypes active = GC.getInitCore().getActivePlayer();
 		if (active == NO_PLAYER)

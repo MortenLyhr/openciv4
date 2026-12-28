@@ -207,7 +207,7 @@ namespace oc4::host
 			const auto all = split(text, L':');
 			text = all[form < all.size() ? form : 0];
 		}
-		return expand(text);
+		return form == 0 ? made(tag, {}, expand(text)) : expand(text);
 	}
 
 	std::wstring TextManager::argument(const std::wstring& value, int form) const
@@ -330,7 +330,7 @@ namespace oc4::host
 				maxIndex = std::max(maxIndex, p.index);
 			}
 		if (maxIndex == 0 && it->second.text.find(L"[NUM") == std::wstring::npos)
-			return expand(it->second.text);
+			return made(tag, {}, expand(it->second.text));
 		std::vector<Value> values(size_t(maxIndex) + 1);
 		va_list ap;
 		va_copy(ap, args);
@@ -357,7 +357,7 @@ namespace oc4::host
 			}
 		}
 		va_end(ap);
-		return format(tag, values);
+		return made(tag, values, format(tag, values));
 	}
 
 	std::wstring TextManager::get(const std::wstring& tag, const std::vector<Arg>& args) const
@@ -394,5 +394,88 @@ namespace oc4::host
 			}
 		}
 		return values;
+	}
+
+	std::wstring TextManager::made(const std::wstring& tag, const std::vector<Value>& values, std::wstring text) const
+	{
+		if (m_remember && !text.empty())
+		{
+			std::lock_guard lock(m_madeMutex);
+			if (m_made.size() >= 4000)
+				m_madeBefore = std::move(m_made), m_made.clear();
+			m_made.insert_or_assign(text, std::pair(tag, values));
+		}
+		return text;
+	}
+
+	// (kBegin key, then for each argument kText and a text, keyed or not, or kNumber/kFloat and its digits; kEnd)
+	namespace
+	{
+		constexpr wchar_t kBegin = 1, kText = 2, kNumber = 3, kFloat = 4, kEnd = 5;
+	}
+
+	// (a name a player has typed may have anything in it; read elsewhere, these would be another text's key)
+	static std::wstring withoutMarks(std::wstring text)
+	{
+		std::erase_if(text, [](wchar_t c) { return c >= kBegin && c <= kEnd; });
+		return text;
+	}
+
+	std::wstring TextManager::keyed(const std::wstring& text) const
+	{
+		std::pair<std::wstring, std::vector<Value>> made;
+		{
+			std::lock_guard lock(m_madeMutex);
+			auto it = m_made.find(text);
+			if (it == m_made.end() && (it = m_madeBefore.find(text)) == m_madeBefore.end())
+				return withoutMarks(text);
+			made = it->second;
+		}
+		std::wstring out = kBegin + made.first;
+		for (size_t i = 1; i < made.second.size(); ++i)
+			if (const Value& v = made.second[i]; v.kind == Value::Kind::Int)
+				out += kNumber + std::to_wstring(v.i);
+			else if (v.kind == Value::Kind::Float)
+				out += kFloat + std::to_wstring(v.f);
+			else
+				out += kText + (v.s == text ? withoutMarks(v.s) : keyed(v.s));
+		return out + kEnd;
+	}
+
+	std::wstring TextManager::read(const std::wstring& keyed) const
+	{
+		size_t at = 0;
+		return readAt(keyed, at, 0);
+	}
+
+	std::wstring TextManager::readAt(const std::wstring& s, size_t& at, int deep) const
+	{
+		const auto plain = [&] {
+			const size_t from = at;
+			while (at < s.size() && (s[at] < kBegin || s[at] > kEnd))
+				++at;
+			return s.substr(from, at - from);
+		};
+		if (at >= s.size() || s[at] != kBegin || deep > 8)
+			return deep ? plain() : s;
+		++at;
+		const std::wstring tag = plain();
+		std::vector<Value> values(1);
+		while (at < s.size() && s[at] != kEnd)
+		{
+			Value v;
+			const wchar_t kind = s[at++];
+			if (kind == kText)
+				v.kind = Value::Kind::Text, v.s = readAt(s, at, deep + 1);
+			else if (const std::wstring digits = plain(); kind == kFloat)
+				v.kind = Value::Kind::Float, v.f = std::wcstod(digits.c_str(), nullptr);
+			else
+				v.kind = Value::Kind::Int, v.i = std::wcstoll(digits.c_str(), nullptr, 10);
+			values.push_back(std::move(v));
+		}
+		++at;
+		const std::wstring whole = format(tag, values);
+		// (a name's grammatical forms, "Warrior:Warriors", as an argument stays its key: the text it goes into picks one)
+		return values.size() == 1 ? (deep ? tag : form(tag, 0)) : whole;
 	}
 }

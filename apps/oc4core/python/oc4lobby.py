@@ -414,11 +414,30 @@ def _roomPage(screen, W, H):
 	inside, columns = _table(screen, 'LBSeats', x, top + 1, left, bottom - top - 1, (27, 31, 16, 26), (_t('TXT_KEY_MAIN_MENU_PLAYER', u'Player'),
 		_t('TXT_KEY_PITBOSS_LEADER', u'Leader'), _own(u'Status', u'\xc9tat'), u''))
 	live = g['status'] and g['status']['seats'] or []
+	judge = g.get('referee') # (a server of before says nothing of it)
+	judges = judge and judge['mine']
+	if judge:
+		_row(screen, 'LBSeats', 'LBSeats', 0, inside, judges)
+		name = judge['taken'] and _plain(judge['name']) or judge['here'] and _own(u'A program', u'Un programme') or _GREY % _own(u'Nobody yet', u'Personne encore')
+		waits = judge['taken'] and not judge.get('accepted', True) # (of a hidden game: for who made it)
+		state = waits and _own(u'To be accepted', u'\xc0 accepter') or judge['here'] and _t('TXT_KEY_PITBOSS_STATUS_INGAME', u'In Game!') or judge['taken'] and (g['started'] and _own(u'Away', u'Absent') or _t('TXT_KEY_MAIN_MENU_READY', u'Ready')) or u''
+		for k, text in enumerate((name, _own(u'Referee', u'Arbitre'), state)):
+			_setupLabel(screen, 'LBSeats', 'LBJudge%d' % k, _fit(text, columns[k][1]), columns[k][0], 10)
+		if not judge['taken'] and mine < 0:
+			_flat(screen, 'LBJudge', _own(u'Be the Referee', u"\xcatre l'arbitre"), columns[3][0], 4, columns[3][1], 27, False, 'LBSeats')
+		elif judge['taken'] and (judges or host):
+			at, width = columns[3]
+			if waits and host:
+				width = (width - 6) / 2
+				_flat(screen, 'LBAccept', _own(u'Accept', u'Accepter'), at, 4, width, 27, True, 'LBSeats')
+				at += width + 6
+			_flat(screen, 'LBUnjudge', judges and _own(u'Leave', u'Quitter') or _t('TXT_KEY_PITBOSS_KICK', u'Kick'), at, 4, width, 27, False, 'LBSeats')
 	for i, seat in enumerate(g['seats']):
-		_row(screen, 'LBSeats', 'LBSeats', i, inside, seat['mine'])
+		row = i + (judge and 1 or 0)
+		_row(screen, 'LBSeats', 'LBSeats', row, inside, seat['mine'])
 		at = i < len(live) and live[i] or None
 		here = g['running'] and at is not None and at['state'] == 'here'
-		plays = at and u'%s, %s' % (at['leader'], at['civ']) or seat['plays'] or (not g['started'] and seat['taken'] and _t('TXT_KEY_MAIN_MENU_RANDOM', u'Random')) or u''
+		plays = at and at['leader'] and u'%s, %s' % (at['leader'], at['civ']) or seat['plays'] or (not g['started'] and seat['taken'] and _t('TXT_KEY_MAIN_MENU_RANDOM', u'Random')) or u''
 		if not seat['taken']:
 			state = g['started'] and _t('TXT_KEY_PITBOSS_COMPUTER', u'Computer') or u''
 		elif not g['started']:
@@ -429,15 +448,17 @@ def _roomPage(screen, W, H):
 			state = g['running'] and at is not None and at['state'] == 'ai' and _t('TXT_KEY_PITBOSS_COMPUTER', u'Computer') or _own(u'Away', u'Absent')
 		name = seat['taken'] and _plain(seat['name'] or _t('TXT_KEY_MAIN_MENU_PLAYER', u'Player')) or _GREY % _own(u'Open seat', u'Place libre')
 		for k, text in enumerate((name, _fit(_plain(plays), columns[1][1]), state)):
-			_setupLabel(screen, 'LBSeats', 'LBSeat%d_%d' % (k, i), text, columns[k][0], i * 36 + 10)
+			_setupLabel(screen, 'LBSeats', 'LBSeat%d_%d' % (k, i), text, columns[k][0], row * 36 + 10)
 		bx, bw = columns[3][0], (columns[3][1] - 6) / 2
-		if not seat['taken'] and (mine < 0 or not g['started']):
-			_flat(screen, 'LBTake%d' % i, mine < 0 and _t('TXT_KEY_MAIN_MENU_JOIN', u'Join') or _own(u'Move Here', u'Venir ici'), bx, i * 36 + 4, columns[3][1], 27, mine < 0, 'LBSeats')
+		if not seat['taken'] and (judges or judge and judge['knew']):
+			pass # (who has seen all of it does not play)
+		elif not seat['taken'] and (mine < 0 or not g['started']):
+			_flat(screen, 'LBTake%d' % i, mine < 0 and _t('TXT_KEY_MAIN_MENU_JOIN', u'Join') or _own(u'Move Here', u'Venir ici'), bx, row * 36 + 4, columns[3][1], 27, mine < 0, 'LBSeats')
 		elif seat['mine'] and not g['started']:
-			_flat(screen, 'LBChange%d' % i, _own(u'Change', u'Changer'), bx, i * 36 + 4, bw, 27, False, 'LBSeats')
-			_flat(screen, 'LBStand%d' % i, _own(u'Leave', u'Quitter'), bx + bw + 6, i * 36 + 4, bw, 27, False, 'LBSeats')
+			_flat(screen, 'LBChange%d' % i, _own(u'Change', u'Changer'), bx, row * 36 + 4, bw, 27, False, 'LBSeats')
+			_flat(screen, 'LBStand%d' % i, _own(u'Leave', u'Quitter'), bx + bw + 6, row * 36 + 4, bw, 27, False, 'LBSeats')
 		elif seat['taken'] and (seat['mine'] or host):
-			_flat(screen, 'LBStand%d' % i, seat['mine'] and _own(u'Leave', u'Quitter') or _t('TXT_KEY_PITBOSS_KICK', u'Kick'), bx, i * 36 + 4, columns[3][1], 27, False, 'LBSeats')
+			_flat(screen, 'LBStand%d' % i, seat['mine'] and _own(u'Leave', u'Quitter') or _t('TXT_KEY_PITBOSS_KICK', u'Kick'), bx, row * 36 + 4, columns[3][1], 27, False, 'LBSeats')
 
 	_setupSection(screen, 'LBSettings', _t('TXT_KEY_MAIN_MENU_SETTINGS', u'Settings'), x + left + gap, top, right, bottom - top)
 	rows = [(_own(u'Mod', u'Mod'), s['ModLabel'] or s['Mod'] or u'Beyond the Sword'), (_t('TXT_KEY_PITBOSS_MAP', u'Map').rstrip(u': '), s['Map'].replace(u'_', u' ')),
@@ -453,7 +474,9 @@ def _roomPage(screen, W, H):
 			rows.append((_t('TXT_KEY_PITBOSS_' + tag, fallback).rstrip(u': '), _typeName(kind, s[key])))
 	rows.append((_t('TXT_KEY_MP_OPTION_TURN_TIMER', u'Turn Timer'), dict(oc4menu._timers()).get(s['Timer'], u'')))
 	rows.append((_own(u'Who drops out', u'Joueur absent'), s['Wait'] and _own(u'awaited %d min', u'attendu %d min') % s['Wait'] or _own(u'awaited', u'attendu')))
-	if s.get('Referee'):
+	if s.get('Secret'):
+		rows.append((_own(u'Hidden game', u'Partie cach\xe9e'), _own(u'first version', u'premi\xe8re version')))
+	elif s.get('Referee'):
 		rows.append((_t('TXT_KEY_MAIN_MENU_HOST', u'Host'), _own(u'a referee only', u'un arbitre seulement')))
 	for name, on in sorted((s.get('Options') or {}).items()):
 		if on:
@@ -472,10 +495,10 @@ def _roomPage(screen, W, H):
 			_setupLabel(screen, 'LBSettings', 'LBVal%d' % i, _fit(_plain(value), wide * 53 / 100), wide * 46 / 100, i * 24 + 2)
 
 	fy, bx = H - 60, x + 131
-	for name, text, width, shown in (('LBLink', _own(u'Copy Invite Link', u"Copier l'invitation"), 160, host or mine >= 0), ('LBReferee', _own(u'Referee', u'Arbitre'), 90, host),
+	for name, text, width, shown in (('LBLink', _own(u'Copy Invite Link', u"Copier l'invitation"), 160, host or mine >= 0), ('LBReferee', _own(u'Referee', u'Arbitre'), 90, judges or host and not s.get('Secret')),
 			('LBUpdate', _own(u'Update', u'Mettre \xe0 jour'), 110, g['update'] and g['update']['may']),
 			('LBRevert', _own(u'Go Back to %s', u'Revenir \xe0 %s') % (g['back'] and g['back']['to'] or u''), 150, g['back'] and g['back']['may']),
-			('LBDelete', _own(u'Delete', u'Supprimer'), 100, host)):
+			('LBHidden', _own(u'Hidden Game', u'Partie cach\xe9e'), 120, s.get('Secret')), ('LBDelete', _own(u'Delete', u'Supprimer'), 100, host)):
 		if shown:
 			_flat(screen, name, text, bx, fy, width)
 			bx += width + 8
@@ -485,14 +508,26 @@ def _roomPage(screen, W, H):
 		note = _own(u'Played with OpenCiv4 %s, which this page does not have.', u'Se joue avec OpenCiv4 %s, que cette page n\'a pas.') % s['Version']
 	elif not g['playable']:
 		note = _own(u'This page has another version of the game\'s mod: you cannot play it here.', u'Cette page a une autre version du mod de la partie : tu ne peux pas y jouer ici.')
+	elif judges and not judge.get('accepted', True):
+		note = _own(u'Who made this game has to accept you as its referee.', u"Qui a cr\xe9\xe9 cette partie doit t'accepter comme arbitre.")
+	elif g['started'] and judges:
+		launch = _t('TXT_KEY_HOST_GAME', u'Host Game')
 	elif g['started'] and mine >= 0:
 		if g['update']:
 			note = g['update']['why'] and _own(u"OpenCiv4 %s is out, but its mod cannot read this game.", u'OpenCiv4 %s est sorti, mais son mod ne peut pas lire cette partie.') % g['update']['to'] or (
 				_own(u'OpenCiv4 %s is out.', u'OpenCiv4 %s est sorti.') % g['update']['to'])
 		launch = _own(u'Play', u'Jouer')
-	elif mine < 0 and free:
+		if judge and not judge['here']:
+			note = judge['taken'] and _own(u'The game waits for its referee.', u'La partie attend son arbitre.') or _own(u'It needs a referee who has no seat.', u"Il faut un arbitre qui n'a pas de place.")
+	elif judges and not host:
+		note = _own(u'You are the referee. Host the game here once it is launched.', u"Tu es l'arbitre. H\xe9berge la partie ici une fois lanc\xe9e.")
+	elif s.get('Secret') and not judge['taken'] and mine < 0 and not free:
+		note = _own(u'It needs a referee: somebody without a seat, whom its maker accepts.', u"Il faut un arbitre : quelqu'un sans place, que l'auteur accepte.")
+	elif judge and judge['knew']:
+		note = _own(u'You have been its referee, so you cannot play in it.', u"Tu en as \xe9t\xe9 l'arbitre : tu ne peux pas y jouer.")
+	elif mine < 0 and free and not judges:
 		note = _own(u'Choose a seat.', u'Choisis une place.')
-	elif not g['started'] and mine >= 0 and not free:
+	elif not g['started'] and (mine >= 0 or judges) and not free:
 		launch = _t('TXT_KEY_MAIN_MENU_LAUNCH', u'Launch!')
 	elif not g['started']:
 		note = _own(u'Waiting for players\u2026 Copy Invite Link is for your friends.', u"En attente de joueurs\u2026 L'invitation est pour tes amis.")
@@ -534,10 +569,17 @@ def _end(screen, x, y, w, h, yes, text=None):
 
 def _confirmPage(screen, W, H):
 	c = _L['confirm']
-	h = len(c['text']) > 230 and 320 or 240
+	h = len(c['text']) > 450 and 400 or len(c['text']) > 230 and 320 or 240
 	x, y, w = _dialog(screen, W, H, _t('TXT_KEY_MAIN_MENU_MULTIPLAYER', u'Multiplayer'), h)
 	screen.addMultilineText('LBConfirm', c['text'], x + 20, y + 52, w - 40, h - 150)
 	_end(screen, x, y, w, h, c['yes'])
+
+
+def _aboutHidden():
+	"""What a hidden game keeps from whom, and who may be its referee."""
+	_ask(_own(u"Hidden games are a first version. Each player's program is given only what that player may know. The referee is somebody who doesn't play: whoever made the game accepts them, and nobody who has had a seat since it began can be it.\n\nWhat stays true: the referee sees everything, and so can whoever runs the server. Players of one team share all they know. Small numbers can be guessed at with a changed program, such as how many units a rival has made.",
+		u"Les parties cach\xe9es sont une premi\xe8re version. Le programme de chaque joueur ne re\xe7oit que ce que ce joueur peut savoir. L'arbitre est quelqu'un qui ne joue pas : qui a cr\xe9\xe9 la partie l'accepte, et qui y a eu une place depuis le d\xe9but ne peut pas l'\xeatre.\n\nCe qui reste vrai : l'arbitre voit tout, et qui g\xe8re le serveur le peut aussi. Les joueurs d'une \xe9quipe partagent tout ce qu'ils savent. Un programme modifi\xe9 permet de deviner de petits nombres, comme combien d'unit\xe9s un rival a faites."),
+		_t('TXT_KEY_POPUP_OK', u'OK'), lambda: None)
 
 
 def _addPage(screen, W, H):
@@ -553,12 +595,12 @@ def _sitPage(screen, W, H):
 	game = _game()
 	if game is None:
 		return
-	rows = [('name', _own(u'Your name', u'Ton nom'))]
+	rows, judges = [('name', _own(u'Your name', u'Ton nom'))], sit['number'] < 0
 	if game['locked']:
 		rows.append(('password', _t('TXT_KEY_MAIN_MENU_PASSWORD', u'Password')))
-	if not game['started']:
+	if not game['started'] and not judges:
 		rows += [('civ', _own(u'Civilization', u'Civilisation')), ('leader', _t('TXT_KEY_PITBOSS_LEADER', u'Leader'))]
-	h = 160 + 40 * len(rows)
+	h = 160 + 40 * len(rows) + (judges and 90 or 0)
 	x, y, w = _dialog(screen, W, H, _plain(game['settings']['Name']), h)
 	random = _t('TXT_KEY_MAIN_MENU_RANDOM', u'Random')
 	for i, (key, label) in enumerate(rows):
@@ -570,7 +612,13 @@ def _sitPage(screen, W, H):
 			_choice(screen, 'LBSitciv', x + 200, ry, w - 220, [(random, u'')] + [(c['name'], c['type']) for c in sit['civs']], sit['civ'])
 		else:
 			_choice(screen, 'LBSitleader', x + 200, ry, w - 220, [(random, u'')] + _leadersFor(game), sit['leader'])
-	_end(screen, x, y, w, h, _t('TXT_KEY_MAIN_MENU_JOIN_GAME', u'Join Game'))
+	if judges:
+		screen.addMultilineText('LBJudgeText', game['settings'].get('Secret') and _own(
+			u'The referee hosts the game and does not play. Who made the game accepts you first. Whoever was the referee of a hidden game cannot play in it. The others wait whenever this page is closed.',
+			u"L'arbitre h\xe9berge la partie et ne joue pas. Qui a cr\xe9\xe9 la partie t'accepte d'abord. Qui a \xe9t\xe9 l'arbitre d'une partie cach\xe9e ne peut pas y jouer. Les autres attendent quand cette page est ferm\xe9e.")
+			or _own(u'The referee hosts the game and does not play. The others wait whenever this page is closed.',
+			u"L'arbitre h\xe9berge la partie et ne joue pas. Les autres attendent quand cette page est ferm\xe9e."), x + 20, y + 60 + 40 * len(rows), w - 40, 80)
+	_end(screen, x, y, w, h, judges and _own(u'Be the Referee', u"\xcatre l'arbitre") or _t('TXT_KEY_MAIN_MENU_JOIN_GAME', u'Join Game'))
 
 
 def _leadersFor(game):
@@ -611,7 +659,7 @@ def _openSit(number):
 		_L['sit'] = {'number': number, 'name': was.get('name') or me['name'] or u'', 'password': u'', 'civ': was.get('civ') or u'', 'leader': was.get('leader') or u'',
 			'civs': civs or []}
 		_L['page'] = 'sit'
-	if game['started']:
+	if game['started'] or number < 0:
 		go([])
 		oc4menu._draw()
 	else:
@@ -648,7 +696,7 @@ def _accountPage(screen, W, H):
 # ---------------------------------------------------------------- hosting a game: the custom game page, with the seats for people instead of the players' list
 
 _WAITS = (2, 5, 15, 60, 0)
-_MAKE = {'name': u'', 'password': u'', 'seats': 2, 'civs': 0, 'timer': -1, 'wait': 5, 'hidden': False, 'through': False, 'referee': False}
+_MAKE = {'name': u'', 'password': u'', 'seats': 2, 'civs': 0, 'timer': -1, 'wait': 5, 'hidden': False, 'through': False, 'referee': False, 'secret': False}
 
 
 def _makePage(screen, W, H):
@@ -657,7 +705,7 @@ def _makePage(screen, W, H):
 	items = oc4menu._state['customItems'] = {}
 	x, w, top, bottom = _frame(screen, W, H, _t('TXT_KEY_HOST_GAME', u'Host Game'), u' - '.join([s for s in (now['host'], oc4menu._loadedModName()) if s]))
 	gap = 12
-	_setupPanel(screen, 'LBMakeFrame', '__setupPanel', x, top, w, 116)
+	_setupPanel(screen, 'LBMakeFrame', '__setupPanel', x, top, w, 142)
 	cell = (w - 26 - 3 * gap) / 4
 	people = [(u'%d' % n, n) for n in range(1, 19)]
 	handicaps = [(gc.getHandicapInfo(i).getDescription(), gc.getHandicapInfo(i).getType()) for i in range(gc.getNumHandicapInfos())]
@@ -674,16 +722,19 @@ def _makePage(screen, W, H):
 		else:
 			_choice(screen, name, cx + lw, cy, cell - lw, choices, name == 'CGhandicap' and c['handicap'] or make[name[2:]])
 	ticks = (('hidden', _own(u'Not in the list, only by its link', u'Hors de la liste, seulement par son lien')), ('through', _own(u'Play only through the server', u'Passer seulement par le serveur')),
-		('referee', _own(u'Only a referee may host', u'Seul un arbitre peut h\xe9berger')))
+		('referee', _own(u'Only a referee may host', u'Seul un arbitre peut h\xe9berger')),
+		('secret', _own(u'Hidden game (first version): only a referee knows it all', u'Partie cach\xe9e (premi\xe8re version) : seul un arbitre sait tout')))
+	if not _L['now']['me'].get('secret'): # (a server from before hidden games would make an ordinary one of it, and say nothing)
+		ticks = ticks[:-1]
 	for i, (key, label) in enumerate(ticks):
-		cx, cy = x + 13 + i * (w - 26) / 3, top + 86
+		cx, cy = x + 13 + (i % 3) * (w - 26) / 3, top + 86 + i / 3 * 26
 		screen.addCheckBoxGFC('LBtick' + key, '', '', cx, cy, 17, 17, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, _cpe.ButtonStyles.BUTTON_STYLE_LABEL)
 		screen.setStyle('LBtick' + key, '__setupCheck')
 		screen.setState('LBtick' + key, make[key])
 		_label(screen, 'LBtickLabel%d' % i, label, cx + 25, cy + 1)
 
 	random = _t('TXT_KEY_MAIN_MENU_RANDOM', u'Random')
-	btop = top + 116 + gap
+	btop = top + 142 + gap
 	bh, bw = bottom - btop, w - 2 * gap
 	settingsW, optionsW = bw * 32 / 100, bw * 45 / 100
 	victoriesW = bw - settingsW - optionsW
@@ -721,8 +772,9 @@ def _keep():
 		make['name'], make['password'] = typed('LBname'), typed('LBpassword')
 		for key in ('seats', 'civs', 'timer', 'wait'):
 			make[key] = picked('LB' + key)
-		for key in ('hidden', 'through', 'referee'):
-			make[key] = bool(screen.getCheckBoxState('LBtick' + key))
+		for key in ('hidden', 'through', 'referee', 'secret'):
+			make[key] = screen._s.get('LBtick' + key) is not None and bool(screen.getCheckBoxState('LBtick' + key))
+		make['referee'] = make['referee'] or make['secret'] # (only a referee can keep it hidden)
 		oc4menu._keepCustom()
 
 
@@ -766,7 +818,7 @@ def _make():
 		_say(problem)
 		return
 	game = {'Mod': oc4menu._loadedMod().rstrip(u'\\').split(u'\\')[-1], 'Name': make['name'].strip(), 'Password': make['password'], 'Seats': make['seats'], 'Civs': make['civs'], 'Timer': make['timer'], 'Wait': make['wait'],
-		'Hidden': make['hidden'], 'Through': make['through'], 'Referee': make['referee'], 'Lists': _lists()}
+		'Hidden': make['hidden'], 'Through': make['through'], 'Referee': make['referee'], 'Secret': make['secret'], 'Lists': _lists()}
 	s = oc4menu._customSettings(c)
 	game.update({'Map': c['map'], 'Size': s['size'], 'Speed': s['speed'], 'Difficulty': s['handicap'], 'Climate': s.get('climate', ''), 'Sea': s.get('sea', ''), 'Era': s.get('era', ''), 'Options': s['options'], 'Victories': s['victories'] or ['NONE'],
 		'MapOptions': dict([('%d' % k, v) for k, v in s['mapOptions'].items()]), 'StartPoints': s.get('advancedStartPoints', 0)})
@@ -816,19 +868,26 @@ def _yes():
 
 		def seated(what):
 			_L['page'] = 'room'
+		if sit['number'] < 0:
+			_order('judge', seated, id=_L['game'], name=u' '.join(sit['name'].split()), password=sit['password'])
+			return
 		_order('sit', seated, id=_L['game'], seat={'Seat': sit['number'], 'Name': u' '.join(sit['name'].split()), 'Password': sit['password'], 'Civ': sit['civ'], 'Leader': sit['leader']})
 
 
 def _launch():
 	game = _game()
 	id, free, mine = game['id'], _free(game), _mine(game)
-	if game['started'] or not free:
+	judges = (game.get('referee') or {}).get('mine')
+	if game['started'] or not free and mine >= 0:
 		_play()
 		return
 
 	def start():
 		_L['started'] = True # (this player goes in once, by this)
-		_order('start', lambda what: mine >= 0 and _play(), id=id)
+		_order('start', lambda what: (mine >= 0 or judges) and _play(), id=id)
+	if not free:
+		start()
+		return
 	_ask(free == 1 and _own(u'One seat is still open. The computer plays it until somebody takes it. Launch the game now?',
 		u"Une place est encore libre. L'ordinateur la joue jusqu'\xe0 ce que quelqu'un la prenne. Lancer la partie maintenant ?")
 		or _own(u'%d seats are still open. The computer plays them until somebody takes them. Launch the game now?',
@@ -912,6 +971,22 @@ def handleInput(args):
 		_enterRoom(now['games'][id]['id'])
 	elif function in ('LBTake', 'LBChange'):
 		_openSit(id)
+	elif function == 'LBJudge':
+		_openSit(-1)
+	elif function == 'LBHidden':
+		_aboutHidden()
+	elif function == 'LBAccept':
+		judge, room = _game()['referee'], _L['game']
+		_ask(_own(u"Accept %s as the referee? The referee sees everything in this game. Only accept somebody you know, who doesn't also play in it under another name.",
+			u"Accepter %s comme arbitre ? L'arbitre voit tout dans cette partie. N'accepte que quelqu'un que tu connais et qui n'y joue pas aussi sous un autre nom.") % _plain(judge['name']),
+			_own(u'Accept', u'Accepter'), lambda: _order('accept', id=room, name=judge['name']))
+	elif function == 'LBUnjudge':
+		judge, room = _game()['referee'], _L['game']
+		do = lambda: _order('unjudge', id=room)
+		if not judge['here']:
+			do()
+		else:
+			_ask(_own(u'The game waits then until it has another referee. Go on?', u"La partie attend alors un autre arbitre. Continuer ?"), judge['mine'] and _own(u'Leave', u'Quitter') or _t('TXT_KEY_PITBOSS_KICK', u'Kick'), do)
 	elif function == 'LBStand':
 		game = _game()
 		seat = game['seats'][id]
@@ -925,8 +1000,8 @@ def handleInput(args):
 	elif function == 'LBLink':
 		_order('link', copied, id=_L['game'])
 	elif function == 'LBReferee':
-		_ask(_own(u"A referee hosts the game without playing. It is a program on somebody's computer. This copies the line that starts it, once the game has started; a line made before ends.",
-			u"Un arbitre h\xe9berge la partie sans jouer. C'est un programme sur l'ordinateur de quelqu'un. Ceci copie la ligne qui le lance, une fois la partie commenc\xe9e ; une ligne pr\xe9c\xe9dente ne vaut plus."),
+		_ask(_own(u"A referee can also be a program without a browser, on a computer that stays on. This copies the line that starts it, once the game has started; a line made before ends.",
+			u"L'arbitre peut aussi \xeatre un programme sans navigateur, sur un ordinateur qui reste allum\xe9. Ceci copie la ligne qui le lance, une fois la partie commenc\xe9e ; une ligne pr\xe9c\xe9dente ne vaut plus."),
 			_own(u'Copy', u'Copier'), lambda: _order('referee', lambda what: _say(_own(u'Copied.', u'Copi\xe9e.'), True), id=_L['game']))
 	elif function == 'LBUpdate':
 		game = _game()

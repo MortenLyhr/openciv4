@@ -57,11 +57,13 @@
 #include "AutoEndTurn.h"
 #include "AutoSaveStem.h"
 #include "CrashHandler.h"
+#include "Development.h"
 #include "EngineClasses.h"
 #include "GameCoreImports.h"
 #include "GameFont.h"
 #include "GameSession.h"
 #include "HostVote.h"
+#include "Times.h"
 #include "LostPlayers.h"
 #include "Door.h"
 #include "Server.h"
@@ -150,9 +152,10 @@ using namespace oc4;
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
+#include <emscripten/threading.h>
 // The page says what is being done (tools/wasm/start.js); it can draw only when the program waits a moment.
 EM_JS_DEPS(oc4_step_words, "$UTF8ToString");
-EM_ASYNC_JS(void, oc4_step, (const char* name), {
+EM_ASYNC_JS(void, oc4_step_page, (const char* name), {
 	if (!Module['oc4Step'])
 		return;
 	Module['oc4Step'](UTF8ToString(name));
@@ -161,6 +164,11 @@ EM_ASYNC_JS(void, oc4_step, (const char* name), {
 		requestAnimationFrame(() => { clearTimeout(late); setTimeout(go); });
 	});
 });
+static void oc4_step(const char* name)
+{
+	if (emscripten_is_main_runtime_thread()) // (the program for Node, a referee's, runs in another thread, has no page and cannot wait for one)
+		oc4_step_page(name);
+}
 // The page's notice of a new version (tools/wasm/notice.js): where the player is, and the name of a save it wants made, or null.
 EM_JS_DEPS(oc4_notice_words, "free,$UTF8ToString,$stringToNewUTF8");
 EM_JS(char*, oc4_notice, (int shared, int covered), {
@@ -247,6 +255,7 @@ namespace
 		std::string relay; // a server's lobby (Door::relay): it says whether this player hosts the game, and links the players
 		std::map<int, std::string> names; // ... the players' names, by their seat
 		std::string referee; // a server's lobby and the key there (Server.h)
+		bool secret = false; // a hidden game: the players are shown only what they may know (Net::hides)
 		bool serve = false; // a server's game: hostPort for `humans` players and none here (Server.h)
 		fs::path serveSave;  // ... kept in this file, turn by turn
 		bool freePort = false; // hosting: the next free port when this one is taken (another game hosted here)
@@ -586,12 +595,16 @@ namespace
 			}
 			else if (a == L"--relay") // (a server's lobby, ws://...)
 				o.relay = next().string();
-			else if (a == L"--referee") // (a server's lobby, ws://..., the key in OC4_REFEREE_KEY: hosts a game there without a seat)
+			else if (a == L"--referee") // (a server's lobby, ws://..., the key in OC4_REFEREE_KEY or, a page's, after it: hosts a game there without a seat)
 			{
 				const char* key = std::getenv("OC4_REFEREE_KEY");
 				o.serve = true;
-				o.referee = next().string() + ' ' + (key ? key : "");
+				o.referee = next().string();
+				if (o.referee.find(' ') == o.referee.npos)
+					o.referee += std::string(" ") + (key ? key : "");
 			}
+			else if (a == L"--secret") // (with --serve or --referee: the players are shown only what they may know)
+				o.secret = true;
 			else if (a == L"--free-port")
 				o.freePort = true;
 			else if (a == L"--no-heal")
@@ -999,7 +1012,7 @@ namespace
 	// asks for; the AI plays its turns in between.
 	// (keys: --keys, those still to come; what this game leaves of them goes on to the menu)
 	void runPlay(const Options& opt, render::MapWindow& window, host::MapCapture& capture, host::GameSession& session, host::Utility& utility,
-		std::string& keys)
+		std::string& keys, const host::HostingStep* hosting = nullptr) // (hosting: a referee's, who watches the game of others and has no part in it)
 	{
 		using Clock = std::chrono::steady_clock;
 		host::Interface& ui = utility.gameInterface();
@@ -1280,6 +1293,8 @@ namespace
 		const bool log = std::getenv("OC4_PLAY_LOG") != nullptr;
 		const auto usable = [&](int action) {
 			const int control = GC.getActionInfo(action).getControlType();
+			if (hosting && !screenControl(control) && control != CONTROL_NEXTCITY && control != CONTROL_PREVCITY)
+				return false; // (Retire ends the game of all; the units' are held anyway)
 			return (control == NO_CONTROL || playableControl(control)) && game.canHandleAction(action);
 		};
 		// An action as the original's interface runs it, with the keys held (Shift queues a
@@ -1322,7 +1337,8 @@ namespace
 			// The Pause key in a multiplayer game: the game paused for everyone (or going on), as the original's.
 			if (k.key == render::key::Pause && host::Net::get().active())
 			{
-				host::Net::get().requestPause(pausedBy < 0);
+				if (!hosting)
+					host::Net::get().requestPause(pausedBy < 0);
 				return;
 			}
 			// (the screen on top hears it first, down and up: the Civilopedia's leaders move at 1 to 7)
@@ -1399,7 +1415,7 @@ namespace
 			}
 			// The cheat mode's own keys (CivilizationIV.ini's CheatCode = chipotle; seen in the original on
 			// Windows 11): Ctrl+Z debug mode, Ctrl+D the Debug Menu, in debug mode Ctrl+U the Unit Debug Menu.
-			if (k.ctrl && !k.shift && !k.alt && !screenHolds && utility.getChtLvl() > 0 && !ui.worldBuilder() &&
+			if (k.ctrl && !k.shift && !k.alt && !screenHolds && !hosting && utility.getChtLvl() > 0 && !ui.worldBuilder() &&
 				(k.key == 'Z' || k.key == 'D' || (k.key == 'U' && game.isDebugMode())))
 			{
 				if (k.key == 'Z')
@@ -1498,6 +1514,8 @@ namespace
 		// (multiplayer: every player's own, every turn, in the same frame of all games; only written to the disk beside it)
 		std::future<void> sharedWritten;
 		const auto shared = [&] {
+			if (host::Net::get().shown()) // (the referee keeps that game)
+				return;
 			const auto begin = Clock::now();
 			try
 			{
@@ -1536,7 +1554,7 @@ namespace
 				if (host::Net::get().active())
 					shared();
 			};
-		if (opt.viewSeconds <= 0)
+		if (opt.viewSeconds <= 0 && !hosting)
 			utility.engine().onAutoSave = [&session, &game, &ui, &utility, &shared, &engine = utility.engine()](bool initial) {
 				if (host::Net::get().active())
 					return shared();
@@ -1643,7 +1661,7 @@ namespace
 			return seats;
 		};
 		ui.menuExtra = [&]() -> std::wstring {
-			if (hostLost || host::Net::get().away() || host::Net::get().moving() || couldHost().empty())
+			if (hostLost || host::Net::get().shown() || host::Net::get().away() || host::Net::get().moving() || couldHost().empty())
 				return {};
 			return utility.getCurrentLanguage() == 1 ? L"Changer d'h\u00e9bergeur..." : L"Let another player host...";
 		};
@@ -1659,6 +1677,8 @@ namespace
 		size_t backShown = 0;
 		const fs::path saves = documentsFolder() / L"My Games" / L"Beyond the Sword" / L"Saves" / L"single";
 		const auto saved = [&](const fs::path& path) {
+			if (hosting)
+				return;
 			try
 			{
 				fs::create_directories(path.parent_path());
@@ -1670,6 +1690,9 @@ namespace
 			catch (const std::exception& e)
 			{
 				std::printf("  saving failed: %s\n", e.what());
+				if (host::Net::get().shown())
+					ui.addMessage(game.getActivePlayer(), true, 10, CvWString(utility.getCurrentLanguage() == 1 ? L"L'arbitre garde cette partie\u00a0: elle ne se sauvegarde pas ici." : L"The referee keeps this game. It cannot be saved here."),
+						nullptr, MESSAGE_TYPE_DISPLAY_ONLY, nullptr, NO_COLOR, -1, -1, false, false);
 			}
 		};
 		utility.session.save = [&](SaveGameTypes) {
@@ -1686,10 +1709,11 @@ namespace
 		const fs::path quick = saves / L"quick" / L"QuickSave.CivBeyondSwordSave";
 		utility.session.quickSave = [&] { saved(quick); };
 		utility.session.quickLoad = [&] {
-			if (std::error_code ec; fs::exists(quick, ec))
+			if (std::error_code ec; !hosting && fs::exists(quick, ec))
 				g_next = NextGame{ .load = quick }, leave = true;
 		};
-		utility.session.load = [&] { g_next = NextGame{ .menu = true, .menuPage = "load" }, leave = true; };
+		if (!hosting)
+			utility.session.load = [&] { g_next = NextGame{ .menu = true, .menuPage = "load" }, leave = true; };
 		utility.session.quit = [&] { leave = true; };
 		ui.onExitToMainMenu = [&](const std::string& load) {
 			g_next = load.empty() ? NextGame{ .menu = true } : NextGame{ .load = fs::path(load) };
@@ -1722,7 +1746,8 @@ namespace
 			return utility.watch().on() ? utility.watch().runs() : !CvPlayerAI::getPlayerNonInl(game.getActivePlayer()).isTurnActive();
 		};
 		// (a server's game this player hosts: nobody else is there yet; the lobby is given each turn's save and how the game stands)
-		int savedTurn = game.getGameTurn();
+		int savedTurn = game.getGameTurn(), framesHosted = 0;
+		Clock::time_point hostRested{}, hostDrawn{};
 		std::string told;
 		Clock::time_point toldAt{};
 		std::map<int, std::string> cameNames;
@@ -1776,6 +1801,9 @@ namespace
 		while (!leave && window.pump() && (opt.viewSeconds <= 0 || std::chrono::duration<double>(Clock::now() - start).count() < opt.viewSeconds))
 		{
 			++frames;
+			// (spike, docs/referee-plan.md: what the WorldBuilder shows, though a game of many players refuses it)
+			if (static bool open = host::forTests("OC4_SPIKE_WB") != nullptr; open && std::chrono::duration<double>(Clock::now() - start).count() > 5)
+				gDLL->getInterfaceIFace()->setWorldBuilder(true), open = false;
 			if (shotEvery > 0 && std::chrono::duration<double>(Clock::now() - start).count() >= shotEvery * (shots + 1))
 			{
 				fs::path shot = opt.screenshot;
@@ -1835,7 +1863,34 @@ namespace
 			// once or turns later, gets the civilization as it is then: only their game loads, the
 			// others go on after a moment (Net::letIn). A player who has lost the host is linked to it
 			// again as soon as it is there, and may meanwhile choose to go on alone or to save and stop.
-			if (host::Net& net = host::Net::get(); net.active() || hostLost)
+			if (hosting)
+			{
+				// (all that has come, but for the pictures' sake no longer than this; a page behind others draws none, and hosts on)
+				const auto until = Clock::now() + std::chrono::milliseconds(12);
+				auto went = host::Hosting::Idle;
+				for (;;)
+				{
+					went = (*hosting)();
+					framesHosted += went == host::Hosting::On;
+					if (went == host::Hosting::Over || (!host::unseen() && (went == host::Hosting::Idle || Clock::now() >= until)))
+						break;
+					if (host::unseen() && (went == host::Hosting::Idle || Clock::now() - hostRested > std::chrono::milliseconds(50)))
+					{
+						host::rest(went == host::Hosting::Idle ? 3 : 0);
+						hostRested = Clock::now();
+					}
+				}
+				if (went == host::Hosting::Over || ui.refereeStops.exchange(false))
+					break;
+				// (the game core draws anew what it changes for the player at the screen; here there was none)
+				if (framesHosted > 0 && Clock::now() - hostDrawn > std::chrono::milliseconds(500))
+				{
+					framesHosted = 0;
+					hostDrawn = Clock::now();
+					ui.makeInterfaceDirty();
+				}
+			}
+			else if (host::Net& net = host::Net::get(); net.active() || hostLost)
 			{
 				const auto multiSave = [&](const wchar_t* name) {
 					const fs::path file = saves.parent_path() / L"multi" / name;
@@ -2322,7 +2377,7 @@ namespace
 						{
 							hostLost = true;
 							net.stop();
-							screens.showNetDialog("hostlost");
+							screens.showNetDialog(net.shown() ? "waitref" : "hostlost");
 						}
 						else if (!awayShown && !serverAway && Clock::now() - *awaySince > std::chrono::seconds(3))
 						{
@@ -2415,7 +2470,7 @@ namespace
 							screens.closeNetDialog();
 						else if (choice == "pause" && net.active())
 							net.requestPause(pausedBy < 0);
-						else if (choice == "alone")
+						else if (choice == "alone" && !net.shown()) // (what a player is shown is no whole game)
 						{
 							if (lobby)
 								lobby->quit();
@@ -2436,9 +2491,9 @@ namespace
 							screens.closeNetDialog();
 							hostLost = false;
 						}
-						else if (choice == "quit" || choice == "menu")
+						else if (choice == "quit" || choice == "menu" || choice == "alone")
 						{
-							if (choice == "quit")
+							if (choice == "quit" && !net.shown())
 								multiSave(L"Multiplayer.CivBeyondSwordSave");
 							g_relaunch = std::vector<std::wstring>{ L"--menu", L"--menu-page", L"multi" };
 							leave = true;
@@ -3443,6 +3498,7 @@ namespace
 			if (std::exchange(ui.releaseCamera, false))
 				window.leaveBattleView();
 			const auto now = Clock::now();
+				changed = session.takeShown() || changed; // (a hidden game's view: drawn at once)
 				if (changed || now - captured > std::chrono::milliseconds(200))
 				{
 				// (the Great Wall asked for since, along the borders as they are now; a save without
@@ -3474,7 +3530,7 @@ namespace
 					sounds.setTerritoryMusic(territoryMusicHere());
 				}
 				std::string state = game.getGameState() == GAMESTATE_OVER ? "the game is over" : !player.isAlive() ? "you have been defeated"
-					: utility.watch().on() ? (utility.watch().paused() ? "the AI plays: paused" : "the AI plays") : !player.isTurnActive() ? "the other civilizations move" : ui.isEndTurnMessage() ? "press Enter to end the turn" : "your turn";
+					: hosting ? "you are the referee" : utility.watch().on() ? (utility.watch().paused() ? "the AI plays: paused" : "the AI plays") : !player.isTurnActive() ? "the other civilizations move" : ui.isEndTurnMessage() ? "press Enter to end the turn" : "your turn";
 				if (const InterfaceModeTypes mode = ui.getInterfaceMode(); mode != INTERFACEMODE_SELECTION && mode != NO_INTERFACEMODE)
 					state = host::gameText(GC.getInterfaceModeInfo(mode).getDescription()) + ": click the plot (right click, Esc: cancel)";
 				if (const host::Net& net = host::Net::get(); net.active())
@@ -3494,6 +3550,8 @@ namespace
 			}
 			hear(false);
 			window.frame(std::min(std::chrono::duration<float>(now - last).count(), 0.1f));
+			if (captured == now && std::exchange(host::timesShown, false))
+				host::stamp("drawn");
 			last = now;
 			// Not our turn: the others move, a tenth of a second of the game at a time (or one of
 			// its updates, however long), then the map is captured again.
@@ -3501,7 +3559,7 @@ namespace
 			// in a multiplayer game, where every player's game waits for this one's frames)
 			// (the AI in the player's place: all of them, unless it is paused or something is up that the player
 			// reads: a screen, a city, the game's menu)
-			if (othersMove() && (!utility.watch().on() || (!ui.isDiploOrPopupWaiting() && !ui.isCityScreenUp() && !ui.worldBuilder() && !screens.holdsInput())) &&
+			if (!hosting && othersMove() && (!utility.watch().on() || (!ui.isDiploOrPopupWaiting() && !ui.isCityScreenUp() && !ui.worldBuilder() && !screens.holdsInput())) &&
 				game.getGameState() != GAMESTATE_OVER &&
 				(!utility.diplomacy().active() || host::Net::get().active()))
 			{
@@ -3540,7 +3598,7 @@ namespace
 		while (!worker.finish())
 			Sleep(5);
 		window.setBusy(false);
-		if (host::Net& net = host::Net::get(); net.active())
+		if (host::Net& net = host::Net::get(); net.active() && !hosting)
 		{
 			std::printf("  %s, turn %d\n", net.status().c_str(), game.getGameTurn());
 			net.stop();
@@ -4211,7 +4269,7 @@ namespace
 	// What a server's lobby gives a game to begin from: options as the command line's, only those of the game itself.
 	void setGame(Options& played, const std::vector<std::string>& made)
 	{
-		static const std::set<std::string> known{ "--map", "--size", "--speed", "--difficulty", "--players", "--seed", "--slot", "--humans", "--away", "--turn-timer", "--vacant", "--seat-name",
+		static const std::set<std::string> known{ "--map", "--size", "--speed", "--difficulty", "--players", "--seed", "--slot", "--humans", "--away", "--turn-timer", "--vacant", "--seat-name", "--secret",
 			"--climate", "--sea", "--era", "--option", "--victories", "--map-option", "--advanced-start-points" };
 		std::vector<std::wstring> args{ L"oc4core", L"--civ4", played.civ4Root.wstring() };
 		for (const std::string& word : made)
@@ -4244,6 +4302,9 @@ namespace
 		played.patience = o.patience;
 		played.vacant = o.vacant;
 		played.names = o.names;
+		played.secret = o.secret;
+		if (o.secret) // (the referee's own: whoever knows the seed and the settings can make the same map)
+			played.game.seed = std::random_device{}() | 1;
 	}
 
 	void beginFrom(Options& played, const host::Door::Begin& begin)
@@ -4286,6 +4347,8 @@ namespace
 			if (door.role().mine())
 			{
 				beginFrom(played, door.takeBegin().value_or(host::Door::Begin{}));
+				if (played.secret)
+					throw std::runtime_error("multiplayer: only a referee hosts this game");
 				hosts = true;
 				return true;
 			}
@@ -4340,7 +4403,8 @@ namespace
 	}
 
 	// The map in a window while the AI plays, or rendered into a file.
-	void runMapView(Options& opt, const AssetResolver& assets, host::GameSession& session, host::Utility& utility, render::MapWindow* menuWindow = nullptr)
+	void runMapView(Options& opt, const AssetResolver& assets, host::GameSession& session, host::Utility& utility, render::MapWindow* menuWindow = nullptr,
+		const host::HostingStep* hosting = nullptr)
 	{
 		if (host::Starter* starter = host::Starter::get())
 			starter->played();
@@ -4375,7 +4439,7 @@ namespace
 		if (opt.play)
 		{
 			// (offscreen: --keys played for --view-seconds, then the last frame saved)
-			runPlay(opt, window, capture, session, utility, opt.viewKeys);
+			runPlay(opt, window, capture, session, utility, opt.viewKeys, hosting);
 			if (offscreen)
 			{
 				window.saveScreenshot(opt.screenshot);
@@ -4954,13 +5018,14 @@ int wmain(int argc, wchar_t** argv)
 				if (!played.referee.empty())
 				{
 					host::Door& door = host::Door::relay(played.referee);
-					while (!door.awaitRole(std::chrono::seconds(1)) || !door.role().mine())
+					while (!door.awaitRole(std::chrono::seconds(0)) || !door.role().mine())
 					{
 						if (const std::string no = door.refused(); !no.empty())
 							throw std::runtime_error("referee: " + no);
-						std::this_thread::sleep_for(std::chrono::milliseconds(100));
+						host::rest(100);
 					}
-					beginFrom(played, door.takeBegin().value_or(host::Door::Begin{}));
+					host::Door::Begin begin = door.takeBegin().value_or(host::Door::Begin{});
+					beginFrom(played, begin);
 				}
 				// Joining a multiplayer game: the host's save, loaded as any other.
 				if (!played.join.empty())
@@ -5028,17 +5093,88 @@ int wmain(int argc, wchar_t** argv)
 					const auto bytes = readWholeFile(played.execFirst);
 					python.run(std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
 				}
+				if (const char* spike = host::forTests("OC4_SPIKE_VIEW")) // (docs/referee-plan.md: <player>:<file>, the game as this player may know it)
+				{
+					const std::string what = spike;
+					const size_t colon = what.find(':');
+					session.writeView(std::stoi(what.substr(0, colon)), what.substr(colon + 1));
+					return 0;
+				}
 				// Hosting a multiplayer game: a new one is saved and started again from its save (all
 				// the players then begin from the same file); a loaded one waits for the others, gives
 				// them their seats and the file, and the frames begin.
 				if (played.serve)
 				{
-					host::ServerSettings server{ .port = played.hostPort, .humans = played.humans, .patience = played.patience, .vacant = played.vacant, .save = played.serveSave };
+					host::ServerSettings server{ .port = played.hostPort, .humans = played.humans, .secret = played.secret, .patience = played.patience, .vacant = played.vacant, .save = played.serveSave };
 					if (gameCore.parent_path() == modDir.value_or("") / "Assets")
 						server.options = sharedOptions(python);
 					for (const auto& [seat, name] : played.names)
 						GC.getInitCore().setLeaderName(static_cast<PlayerTypes>(seat), CvWString(wideOf(name).c_str()));
-					return host::serve(session, utility, server);
+					// (--play: the referee's page or window shows the game too)
+					bool left = false;
+					const auto watched = [&](const host::HostingStep& step) {
+						if (!menuWindow)
+							openWindow();
+						int as = 0;
+						while (as + 1 < GC.getMAX_CIV_PLAYERS() && !CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(as)).isAlive())
+							++as;
+						utility.beginRefereeing(static_cast<PlayerTypes>(as));
+						// (development: OC4_CHECK_LOOK=1: watching has left the game as it was; OC4_LOOK_SCRIPT=<file.py> tries to change it now and then)
+						const char* const script = host::forTests("OC4_LOOK_SCRIPT");
+						const char* const wanted = std::getenv("OC4_CHECK_LOOK");
+						const bool check = wanted && *wanted;
+						std::vector<std::byte> before;
+						size_t looked = 0, wrong = 0;
+						auto went = host::Hosting::On;
+						// (a leader's mind about close borders is worked out when first asked for, by the game or by anybody's screen, and kept, in the
+						// save too: CvPlayerAI::AI_getCloseBordersAttitude, MAX_INT until then. That is no change of the game)
+						const auto sameGame = [](const std::vector<std::byte>& a, const std::vector<std::byte>& b) {
+							const auto unasked = [&](size_t i) { int v = 0; return i + 4 <= a.size() && (std::memcpy(&v, a.data() + i, 4), v == MAX_INT); };
+							bool same = a.size() == b.size();
+							for (size_t i = 0; same && i < a.size(); ++i)
+								if (a[i] != b[i])
+								{
+									size_t from = i < 3 ? 0 : i - 3;
+									while (from <= i && !unasked(from))
+										++from;
+									same = from <= i;
+									i = from + 3;
+								}
+							return same;
+						};
+						const host::HostingStep hosted = [&] {
+							if (script && *script && check && looked % 60 == 20)
+							{
+								const auto bytes = readWholeFile(script);
+								session.python().run(std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
+							}
+							const host::Utility::Hosts now(utility);
+							if (check && (GC.getGame().isDebugMode() || GC.getGame().getActivePlayer() != NO_PLAYER))
+								std::printf("ERROR: the referee's view is still on while the game goes on\n");
+							if (check && !before.empty() && ++looked)
+								if (auto after = session.stateToCompare(); !sameGame(before, after))
+								{
+									std::printf("ERROR: watching changed the game (%zu)\n", ++wrong);
+									for (const auto& [name, bytes] : { std::pair{ ".before", &before }, std::pair{ ".after", &after } })
+										std::ofstream(played.screenshot.string() + name, std::ios::binary).write(reinterpret_cast<const char*>(bytes->data()), std::streamsize(bytes->size()));
+								}
+							went = step();
+							if (check)
+								before = session.stateToCompare();
+							return went;
+						};
+						runMapView(played, assets, session, utility, &*menuWindow, &hosted);
+						utility.endRefereeing();
+						left = went != host::Hosting::Over;
+						if (check)
+							std::printf("  watching: %zu looks, %zu changed the game\n", looked, wrong);
+					};
+					const int ended = host::serve(session, utility, server, played.play ? std::function<void(const host::HostingStep&)>(watched) : nullptr);
+#ifdef __EMSCRIPTEN__
+					const std::string why = played.referee.empty() ? "" : host::Door::get()->refused();
+					EM_ASM({ Module['oc4Ended']?.(UTF8ToString($0)); }, left ? "" : why.empty() ? "This game is not hosted here any more." : why.c_str());
+#endif
+					return ended;
 				}
 				if (relayHost)
 				{
