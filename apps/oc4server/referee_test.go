@@ -32,10 +32,19 @@ func TestRefereeSignedIn(t *testing.T) {
 	bo.wants(at+"/referee/sit", `{"Name":"Bo"}`, 409)
 	bo.wants(at+"/referee/stand", `{}`, 403)
 	anna.wants(at+"/sit", `{"Seat":1,"Name":"Anna"}`, 409)
-	bo.says("/api/v1/games", `"referee":{"here":false,"knew":false,"mine":false,"name":"Anna","taken":true}`)
+	bo.says("/api/v1/games", `"referee":{"accepted":false,"here":false,"knew":false,"mine":false,"name":"Anna","taken":true}`)
 	anna.says("/api/v1/games", `"mine":true,"name":"Anna"`)
 	host.wants(at+"/start", `{}`, 200)
 	anna.wants(at+"/enter", `{}`, 200)
+	// (nothing of it before who made the game has accepted them)
+	anna.wants(at+"/referee", `{}`, 403)
+	if _, text := anna.get("/api/v1/play/" + id); !strings.Contains(text, "not accepted you") {
+		t.Fatal(text)
+	}
+	anna.wants(at+"/referee/accept", `{"Name":"Anna"}`, 403)
+	host.wants(at+"/referee/accept", `{"Name":"Bo"}`, 409)
+	host.wants(at+"/referee/accept", `{"Name":"Anna"}`, 200)
+	host.says("/api/v1/games", `"referee":{"accepted":true,`)
 	if _, text := bo.get("/api/v1/games"); strings.Contains(strings.ToLower(text), "lock\":\"") {
 		t.Fatal(text)
 	}

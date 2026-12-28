@@ -82,7 +82,7 @@ type game struct {
 	Referee    string   // the key of its referee's program, hashed (empty: none has been given)
 	Judge      string   // the account that is its referee (none: nobody, or whoever has that key)
 	JudgeName  string
-	Knew       []string // (of a hidden game: who has been its referee, and so seen all of it. They get no seat)
+	Knew       []string // (of a hidden game: who has been accepted as its referee, and so may have seen all of it. They get no seat)
 	Played     []string // (of a hidden game: who has had a seat in it since it began. They are not its referee afterwards)
 	Lock       []byte   // (of a hidden game: the key its saves are locked with here)
 	Seed       int
@@ -557,7 +557,7 @@ func (a *games) list(u *account, asked string) []map[string]any {
 		}
 		var judge any // (none: anybody hosts this game)
 		if g.Settings.Referee {
-			judge = map[string]any{"name": g.JudgeName, "taken": g.Judge != "", "mine": g.Judge != "" && same(g.Judge, u.ID), "knew": slices.Contains(g.Knew, u.ID)}
+			judge = map[string]any{"name": g.JudgeName, "taken": g.Judge != "", "mine": g.Judge != "" && same(g.Judge, u.ID), "knew": slices.Contains(g.Knew, u.ID), "accepted": g.Judge != "" && g.accepted(g.Judge)}
 		}
 		g.mu.Lock()
 		if about, is := judge.(map[string]any); is {

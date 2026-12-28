@@ -15,6 +15,8 @@ import (
 // The referee of a game: hosts it and has no seat. Somebody who has taken that place with their sign-in, with the game's page open
 // (GET /api/v1/play/{id}, as a player), or a program that has the key made for it (referee.mjs). Of a hidden game the referee sees
 // everything, so nobody can be both, before or after: who has been its referee cannot play in it, and who has had a seat cannot referee it.
+// One person can have two accounts, though, and no list of accounts knows that. So who takes the place in a hidden game is given nothing of it until
+// who made the game has accepted them; from then on they are in game.Knew.
 
 // Somebody signed in becomes the referee.
 func (a *games) judges(g *game, player, name string) error {
@@ -65,15 +67,29 @@ func (a *games) judge(g *game) string {
 	return g.Judge
 }
 
-// They are about to be given the game as it is.
-func (a *games) knows(g *game, player string) {
+// Whether they may be given the game as it is; they are its referee.
+func (a *games) knows(g *game, player string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if !g.accepted(player) {
+		return false
+	}
+	a.accepts(g, player)
+	return true
+}
+
+func (g *game) accepted(player string) bool { // (games.mu held)
+	return !g.Settings.Secret || player == g.Maker || slices.Contains(g.Knew, player)
+}
+
+func (a *games) accepts(g *game, player string) { // (games.mu held)
 	if g.Settings.Secret && !slices.Contains(g.Knew, player) {
 		g.Knew = append(g.Knew, player)
 		a.keep(g)
 	}
 }
+
+const notAccepted = "Who made this game has not accepted you as its referee yet."
 
 // The saves of a hidden game lie here locked, with a key of the game's own (server.db): a file of the games' folder tells nobody
 // who looks at it anything. That is all it is for: the key is in server.db here, so any referee can go on with the game, and so is it in an
@@ -133,6 +149,19 @@ func (s *server) refereeWays(mux *http.ServeMux, player func(func(http.ResponseW
 		s.games.unjudged(g)
 		answer(w, true)
 	}))
+	// Who made the game knows them, and that they do not play in it by another account. (By name: somebody else may have taken the place meanwhile.)
+	mux.HandleFunc("POST /api/v1/games/{id}/referee/accept", player(func(w http.ResponseWriter, r *http.Request, u *account, g *game, in request) {
+		s.games.mu.Lock()
+		defer s.games.mu.Unlock()
+		if !g.runs(u) {
+			fail(w, http.StatusForbidden, "Only who made the game can do this.")
+		} else if g.Judge == "" || g.JudgeName != in.Name {
+			fail(w, http.StatusConflict, "Somebody else is in that place now.")
+		} else {
+			s.games.accepts(g, g.Judge)
+			answer(w, true)
+		}
+	}))
 	// The link for a program of theirs. Of a hidden game only its referee gets one: who plays in it could look at everything with it.
 	mux.HandleFunc("POST /api/v1/games/{id}/referee", s.signed(func(w http.ResponseWriter, r *http.Request, u *account) {
 		g := s.games.get(r.PathValue("id"))
@@ -146,8 +175,9 @@ func (s *server) refereeWays(mux *http.ServeMux, player func(func(http.ResponseW
 			fail(w, http.StatusForbidden, "Only this game's referee can do this. Take that place first.")
 		} else if !theirs && !g.runs(u) {
 			fail(w, http.StatusForbidden, "Only who made the game can do this.")
+		} else if !s.games.knows(g, u.ID) {
+			fail(w, http.StatusForbidden, notAccepted)
 		} else {
-			s.games.knows(g, u.ID)
 			answer(w, s.address+"/#referee="+g.ID+"."+s.games.newReferee(g))
 		}
 	}))
@@ -158,7 +188,10 @@ func (s *server) playReferee(w http.ResponseWriter, r *http.Request, u *account,
 		fail(w, http.StatusForbidden, "The game has not started.")
 		return
 	}
-	s.games.knows(g, u.ID)
+	if !s.games.knows(g, u.ID) {
+		fail(w, http.StatusForbidden, notAccepted)
+		return
+	}
 	s.sit(w, r, g, &guest{seat: refereeSeat, name: "Referee"}, func() bool { return same(s.games.judge(g), u.ID) && !s.accounts.blocked(u.ID) })
 }
 

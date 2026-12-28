@@ -22,10 +22,11 @@ Plan and spike, 2026-12-27. The spike was the branch `spike/referee`. The user s
 **The referee signs in, and a browser is enough.** In the lobby a game with a referee has a "Referee" row above the seats. Somebody signed in takes the place and hosts the game from their page.
 
 * Nobody can play and be the referee. Whoever has been given a hidden game as its referee can't take a seat in it afterwards. Whoever has had a seat since the game began can't become its referee, also after the server has started anew. A seat left before the start is no matter: there was no world yet.
+* In a hidden game, whoever made it has to accept the referee first ("Accept" in the referee's row). Until then the referee is given nothing: neither the game nor a program's link. One person can have two accounts, a Steam and a Discord one, so no list of accounts can tell that a referee also plays. The maker is asked to accept only somebody they know. Whoever made the game needs no accepting, and once accepted, a referee can come back.
 * The page needs the game's files in that browser, as every page does. It has to stay open. If it closes, the game waits.
 * The place can be left, or freed by the game's maker. The next referee goes on from the start of the turn. A second page or program of the same referee takes over, and the first is told and stops.
 * The program for a computer without a browser (`referee.mjs`, Docker) stays. In a hidden game only the referee gets its link.
-* A person can still cheat with a second account, or look at the game's data in the referee's page. Choose somebody you trust.
+* An accepted referee can still cheat: play with a second account, tell others, or be "forgotten" and come back as somebody new. Choose somebody you trust.
 
 **The referee watches, and controls nothing** (the user's wish, 2026-12-27). The referee's page shows the game as "AI plays" does. They look at it as any civilization, with that civilization's messages, or at the whole map. The referee can't end a turn, give an order, pause, change the speed, save or answer a leader. A small window behind the eye button has the choice of view and "Stop hosting", which asks twice.
 
@@ -211,7 +212,7 @@ The user's rule (2026-12-27): the server stays backwards compatible where it can
 | Hosting a hidden game | What the server gives the referee to begin from says `--secret` | An older referee doesn't know that word and ends. Ordinary games as before |
 | Seed | In a hidden game the referee makes it, and the server never knows it | Ordinary games keep the field they have |
 | Saves of a hidden game | Players are refused them; the server locks what the referee sends | Saves of ordinary games as before |
-| A referee who signs in | New: `games/{id}/referee/sit` and `/stand`, and `"referee"` in the list of games | Doesn't show the row. Plays as before |
+| A referee who signs in | New: `games/{id}/referee/sit`, `/stand` and `/accept`, and `"referee"` in the list of games | Doesn't show the row. Plays as before |
 | A pool of referees | New addresses under `/api/v1/` | Doesn't ask for them |
 | Database | New tables (hidden games' keys, and who has played in them), with the version number as it was, so an older server can still open the file | Not seen by pages |
 

@@ -416,13 +416,19 @@ def _roomPage(screen, W, H):
 	if judge:
 		_row(screen, 'LBSeats', 'LBSeats', 0, inside, judges)
 		name = judge['taken'] and _plain(judge['name']) or judge['here'] and _own(u'A program', u'Un programme') or _GREY % _own(u'Nobody yet', u'Personne encore')
-		state = judge['here'] and _t('TXT_KEY_PITBOSS_STATUS_INGAME', u'In Game!') or judge['taken'] and (g['started'] and _own(u'Away', u'Absent') or _t('TXT_KEY_MAIN_MENU_READY', u'Ready')) or u''
+		waits = judge['taken'] and not judge.get('accepted', True) # (of a hidden game: for who made it)
+		state = waits and _own(u'To be accepted', u'\xc0 accepter') or judge['here'] and _t('TXT_KEY_PITBOSS_STATUS_INGAME', u'In Game!') or judge['taken'] and (g['started'] and _own(u'Away', u'Absent') or _t('TXT_KEY_MAIN_MENU_READY', u'Ready')) or u''
 		for k, text in enumerate((name, _own(u'Referee', u'Arbitre'), state)):
 			_setupLabel(screen, 'LBSeats', 'LBJudge%d' % k, _fit(text, columns[k][1]), columns[k][0], 10)
 		if not judge['taken'] and mine < 0:
 			_flat(screen, 'LBJudge', _own(u'Be the Referee', u"\xcatre l'arbitre"), columns[3][0], 4, columns[3][1], 27, False, 'LBSeats')
 		elif judge['taken'] and (judges or host):
-			_flat(screen, 'LBUnjudge', judges and _own(u'Leave', u'Quitter') or _t('TXT_KEY_PITBOSS_KICK', u'Kick'), columns[3][0], 4, columns[3][1], 27, False, 'LBSeats')
+			at, width = columns[3]
+			if waits and host:
+				width = (width - 6) / 2
+				_flat(screen, 'LBAccept', _own(u'Accept', u'Accepter'), at, 4, width, 27, True, 'LBSeats')
+				at += width + 6
+			_flat(screen, 'LBUnjudge', judges and _own(u'Leave', u'Quitter') or _t('TXT_KEY_PITBOSS_KICK', u'Kick'), at, 4, width, 27, False, 'LBSeats')
 	for i, seat in enumerate(g['seats']):
 		row = i + (judge and 1 or 0)
 		_row(screen, 'LBSeats', 'LBSeats', row, inside, seat['mine'])
@@ -494,6 +500,8 @@ def _roomPage(screen, W, H):
 		note = _own(u'Played with OpenCiv4 %s, which this page does not have.', u'Se joue avec OpenCiv4 %s, que cette page n\'a pas.') % s['Version']
 	elif not g['playable']:
 		note = _own(u'This page has another version of the game\'s mod: you cannot play it here.', u'Cette page a une autre version du mod de la partie : tu ne peux pas y jouer ici.')
+	elif judges and not judge.get('accepted', True):
+		note = _own(u'Who made this game has to accept you as its referee.', u"Qui a cr\xe9\xe9 cette partie doit t'accepter comme arbitre.")
 	elif g['started'] and judges:
 		launch = _t('TXT_KEY_HOST_GAME', u'Host Game')
 	elif g['started'] and mine >= 0:
@@ -585,8 +593,8 @@ def _sitPage(screen, W, H):
 			_choice(screen, 'LBSitleader', x + 200, ry, w - 220, [(random, u'')] + _leadersFor(game), sit['leader'])
 	if judges:
 		screen.addMultilineText('LBJudgeText', game['settings'].get('Secret') and _own(
-			u'The referee hosts the game and does not play. Whoever was the referee of a hidden game cannot play in it. The others wait whenever this page is closed.',
-			u"L'arbitre h\xe9berge la partie et ne joue pas. Qui a \xe9t\xe9 l'arbitre d'une partie cach\xe9e ne peut pas y jouer. Les autres attendent quand cette page est ferm\xe9e.")
+			u'The referee hosts the game and does not play. Who made the game accepts you first. Whoever was the referee of a hidden game cannot play in it. The others wait whenever this page is closed.',
+			u"L'arbitre h\xe9berge la partie et ne joue pas. Qui a cr\xe9\xe9 la partie t'accepte d'abord. Qui a \xe9t\xe9 l'arbitre d'une partie cach\xe9e ne peut pas y jouer. Les autres attendent quand cette page est ferm\xe9e.")
 			or _own(u'The referee hosts the game and does not play. The others wait whenever this page is closed.',
 			u"L'arbitre h\xe9berge la partie et ne joue pas. Les autres attendent quand cette page est ferm\xe9e."), x + 20, y + 60 + 40 * len(rows), w - 40, 80)
 	_end(screen, x, y, w, h, judges and _own(u'Be the Referee', u"\xcatre l'arbitre") or _t('TXT_KEY_MAIN_MENU_JOIN_GAME', u'Join Game'))
@@ -944,6 +952,11 @@ def handleInput(args):
 		_openSit(id)
 	elif function == 'LBJudge':
 		_openSit(-1)
+	elif function == 'LBAccept':
+		judge, room = _game()['referee'], _L['game']
+		_ask(_own(u"Accept %s as the referee? The referee sees everything in this game. Only accept somebody you know, who doesn't also play in it under another name.",
+			u"Accepter %s comme arbitre ? L'arbitre voit tout dans cette partie. N'accepte que quelqu'un que tu connais et qui n'y joue pas aussi sous un autre nom.") % _plain(judge['name']),
+			_own(u'Accept', u'Accepter'), lambda: _order('accept', id=room, name=judge['name']))
 	elif function == 'LBUnjudge':
 		judge, room = _game()['referee'], _L['game']
 		do = lambda: _order('unjudge', id=room)

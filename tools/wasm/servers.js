@@ -188,6 +188,7 @@ const oc4Servers = {
 		async sit({ id, seat }) { await this.ask(`api/v1/games/${id}/sit`, seat); this.about.me.name = seat.Name; await this.look(); },
 		async stand({ id, seat }) { await this.ask(`api/v1/games/${id}/stand`, { Seat: seat }); await this.look(); },
 		async judge({ id, name, password }) { await this.ask(`api/v1/games/${id}/referee/sit`, { Name: name, Password: password }); this.about.me.name = name; await this.look(); },
+		async accept({ id, name }) { await this.ask(`api/v1/games/${id}/referee/accept`, { Name: name }); await this.look(); },
 		async unjudge({ id }) { await this.ask(`api/v1/games/${id}/referee/stand`, {}); await this.look(); },
 		async start({ id }) { await this.ask(`api/v1/games/${id}/start`, {}); await this.look(); },
 		async end({ id }) { await this.ask(`api/v1/games/${id}/end`, {}); await this.look(); },
