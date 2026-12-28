@@ -93,6 +93,7 @@ namespace oc4::host
 		int turnTimer = -1; // ... the turns' time limit (of CIV4TurnTimerInfo.xml; -1 none)
 		int awayMinutes = 5, awayVotes = 50; // ... how long it awaits a player who drops out, the votes that end it (percent)
 		std::string mod;  // ... or this mod played instead ("Mods\Name\" as saves have it; empty: none)
+		std::string menuPage; // ... its menu opened on this page (empty: the first)
 		std::vector<std::string> addOns; // ... the new game with these add-ons of BUG, "<name>=<level>" (the browser version: tools/wasm/start.js)
 	};
 

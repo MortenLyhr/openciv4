@@ -40,6 +40,7 @@ func TestRestart(t *testing.T) {
 		"--play\t--load\t" + save:                                                  true,
 		"--play\t--host\t2056\t--humans\t3\t--load\t" + save:                       true,
 		"--menu\t--menu-page\tmulti":                                               true,
+		"--menu\t--menu-page\tscenarioata": true,
 		"--play\t--join\tfriend.example.ts.net:2056\t--seat\t1":                    true,
 		"--mod\tMods/Good\t--menu":                                                 true,
 		"--civ4\t" + filepath.Join(top, "home") + "\t--menu":                       true, // (left out, this program's own to say)

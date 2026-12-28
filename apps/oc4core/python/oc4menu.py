@@ -18,7 +18,7 @@ _state = {
 	'page': 'main',
 	'title': u'',
 	'maps': [],    # map script module names
-	'scenarios': [], 'scenarioList': None, 'scenario': 0, 'side': 0, 'level': -1, 'speed': -1, 'offered': {}, # the scenarios' files, what they say of themselves (_readScenario), the one chosen and its side
+	'scenarios': [], 'scenarioList': None, 'scenario': 0, 'side': 0, 'level': -1, 'speed': -1, 'offered': {}, 'restart': False, 'scrolled': 0, # the scenarios' files, what they say of themselves (_readScenario), the one chosen and its side
 	'folders': [], # (folder, label): where saves are looked for
 	'saves': [],   # (path, name, label, modified) of the load page, newest first
 	'mods': [],    # (folder, note) of the other mods: in the Mods folders or played here, as saves name them ('Mods\Name\'; '': the game without one); note '32': only a 32-bit game core
@@ -82,7 +82,7 @@ def show(title, maps, folders, message='', page='', mods=()):
 	isScenario = lambda m: m.lower().endswith(('.civbeyondswordwbsave', '.civwarlordswbsave', '.civ4worldbuildersave'))
 	_state['maps'] = sorted([_u(m) for m in maps if not isScenario(m)], key=lambda m: m.lower())
 	_state['scenarios'] = [m for m in maps if isScenario(m)] # (their paths, utf-8; read when the page is first opened: _scenarios)
-	_state['scenarioList'], _state['scenario'], _state['side'], _state['level'], _state['speed'] = None, 0, 0, -1, -1
+	_state['scenarioList'], _state['scenario'], _state['side'], _state['level'], _state['speed'], _state['restart'] = None, 0, 0, -1, -1, False
 	_state['folders'] = [(_u(f), _u(l)) for f, l in folders]
 	_state['mods'] = [tuple(m.split('\t', 1)) if '\t' in m else (m, '') for m in mods]
 	_state['warned'] = None
@@ -92,6 +92,9 @@ def show(title, maps, folders, message='', page='', mods=()):
 	_state['choice'] = None
 	_state['lists'] = {}
 	_state['message'] = _u(message)
+	if page.startswith('scenarioat'): # (a mod loaded for one of its scenarios: on with that one)
+		at = [i for i, s in enumerate(_scenarios()) if _placeOf(s['path'], None) == page]
+		page, _state['scenario'] = 'scenarios', at and at[0] or 0
 	_state['page'] = page if page in ('new', 'custom', 'load', 'mods', 'install', 'multi', 'wait', 'scenarios') or page == 'art' and _artPack() else 'load' if message else 'main'
 	_state['up'] = True
 	if _state['page'] in ('mods', 'install'):
@@ -143,7 +146,7 @@ def close():
 
 def takeChoice():
 	"""None while the player chooses; then ('new', {settings}), ('load', utf-8 path, humans to host for or 0),
-	('join', address), ('mod', its folder) or ('exit',).
+	('join', address), ('mod', its folder[, the page its menu opens on]) or ('exit',).
 	A new game's settings may also hold 'players' (a count), 'options' ({'GAMEOPTION_...': on}),
 	'victories' (['VICTORY_...'], those on), 'mapOptions' ({option: value}), 'slots'
 	({slot: {'status': 'human'|'ai'|'closed', 'civ', 'leader', 'team'}}) and 'advancedStartPoints';
@@ -247,6 +250,10 @@ def escape():
 		# (the waiting room's way out is its Cancel)
 		_state['choice'] = ('exit',)
 		return True
+	if _state['page'] == 'scenarios' and _state['restart']:
+		_state['restart'] = False
+		_draw()
+		return True
 	if _state['page'] != 'main':
 		_keepPicks()
 		_keepCustom()
@@ -263,8 +270,11 @@ def _draw():
 		import oc4host
 		oc4host.menu_page(_state['page'] == 'main')
 	screen = _screen()
-	table = screen._s.get('MenuModList')
+	table = screen._s.get('MenuModList') or screen._s.get('MenuScenarioList')
 	scrolled = table is not None and table.offset or 0
+	if _state['page'] == 'scenarios' and table is None: # (back from the question)
+		scrolled = _state['scrolled']
+	_state['scrolled'] = _state['page'] == 'scenarios' and scrolled or 0
 	if _state['page'] in ('custom', 'multi'):
 		offsets = _state.setdefault('customOffsets', {})
 		for name in ('CGRoster', 'CGSettingsPanel', 'CGOptionsPanel', 'CGVictoriesPanel', 'LBServers', 'LBGames', 'LBSeats', 'LBSettings'):
@@ -305,7 +315,7 @@ def _draw():
 		_cpe.FontTypes.SMALL_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 	{'main': _mainPage, 'new': _newPage, 'load': _loadPage, 'multi': _multiPage, 'mods': _modsPage, 'install': _installPage,
 		'wait': _waitPage, 'art': _artPage, 'addons': _addOnsPage, 'language': _languagePage, 'scenarios': _scenarioPage}[_state['page']](screen, W, H)
-	table = screen._s.get('MenuModList')
+	table = screen._s.get('MenuModList') or screen._s.get('MenuScenarioList')
 	if table is not None:
 		table.offset = scrolled # (the list stays where it was as another row is chosen)
 
@@ -1078,9 +1088,23 @@ def _typeOf(name):
 	return _gc().getInfoTypeForString(name) if name and name != 'NONE' else -1
 
 
-def _readScenario(path):
+def _placeOf(path, folder):
+	"""The page that opens a mod's menu on its scenario at path: which of its files, as a letter (the starter lets only letters
+	through). folder: as show() was given it, None for the loaded mod's."""
+	names = sorted([p for f, p in map(_scenarioFile, _state['scenarios']) if f == folder and os.path.dirname(p) == os.path.dirname(path)], key=lambda p: p.lower())
+	return 'scenarioat' + chr(ord('a') + min(names.index(path), 25))
+
+
+def _scenarioFile(line):
+	"""(the folder of a mod that is not loaded, or None, the path)."""
+	folder, tab, path = line.rpartition('\t')
+	return tab and folder or None, path
+
+
+def _readScenario(line):
 	"""What a WorldBuilder save says of itself, from its beginning only (the map after it is most of the file): None for one that is a mod
 	and no scenario ("Random=1": CvWBInterface.isRandomMap) or that cannot be read."""
+	folder, path = _scenarioFile(line)
 	game, players, forced, now = {}, [], [], None
 	try:
 		f = open(path, 'rb')
@@ -1108,7 +1132,7 @@ def _readScenario(path):
 	if game.get('Random', '0') not in ('0', ''):
 		return None
 	mod = game.get('ModPath', '')
-	if mod and '/mods/' not in path.replace('\\', '/').lower():
+	if mod and not folder and '/mods/' not in path.replace('\\', '/').lower():
 		return None # (in the first game's folder, but for a mod that is not loaded: American Revolution, Desert War, ...)
 	def text(s):
 		return s.startswith('TXT_KEY_') and _t(s, _u(s)) or s.decode('latin-1')
@@ -1117,7 +1141,7 @@ def _readScenario(path):
 	for p in players:
 		civ, leader, handicap = [_typeOf(p.get(k)) for k in ('CivType', 'LeaderType', 'Handicap')]
 		if civ < 0:
-			if (p.get('CivType') or 'NONE') != 'NONE':
+			if (p.get('CivType') or 'NONE') != 'NONE' and not folder:
 				return None # (a civilization the loaded mod does not have)
 			continue
 		named = True
@@ -1131,7 +1155,9 @@ def _readScenario(path):
 	name, kind = os.path.splitext(os.path.basename(path))
 	first, size = kind.lower() == '.civ4worldbuildersave', _typeOf(game.get('world size'))
 	about = [size >= 0 and _cpe.CyTranslator().getText('TXT_KEY_WB_SIZE_TAG', (gc.getWorldInfo(size).getDescription(),)) or u'', text(game.get('Description', ''))]
-	return {'path': path, 'name': _u(name) + (first and u' (Civ4)' or u''), 'first': first, 'about': u'\n'.join([a for a in about if a]),
+	if folder: # (its sides are known once the mod is loaded)
+		sides, named = [], False
+	return {'path': path, 'folder': folder, 'name': _u(name) + (first and u' (Civ4)' or u''), 'first': first, 'about': u'\n'.join([a for a in about if a]),
 		'sides': sides, 'named': named, 'mod': mod, 'speed': _typeOf(game.get('Speed')), 'forced': forced}
 
 
@@ -1141,8 +1167,9 @@ def _scenarios():
 		# Beyond the Sword's own, a_CivSpecificUnits, is in the original's list)
 		found = [_readScenario(p) for p in _state['scenarios'] if not (p.lower().endswith('.civ4worldbuildersave') and os.path.basename(p).startswith(('a_', 'AllGrass_')))]
 		found = [s for s in found if s and (s['sides'] or not s['named'])]
-		# (a mod with scenarios of its own shows only them: the game's are for its own rules)
-		_state['scenarioList'] = sorted([s for s in found if s['mod']] or found, key=lambda s: (not s['first'], s['name'].lower())) # (in the original's order)
+		# (a mod with scenarios of its own shows only them, as in the original with Charlemagne loaded; else the first game's, Beyond
+		# the Sword's, then the mods', in the original's order)
+		_state['scenarioList'] = sorted([s for s in found if s['mod'] and not s['folder']] or found, key=lambda s: (not s['first'], (s['folder'] or '').lower(), s['name'].lower()))
 	return _state['scenarioList']
 
 
@@ -1156,6 +1183,9 @@ def _aboutSide(civ, leader):
 def _scenarioPage(screen, W, H):
 	"""The scenarios of the game and the loaded mod, what the one chosen is about, whom to play and how hard. The original has the same
 	on four pages (Select a Map, Select a Civilization, Your Details, Game Snapshot: Windows 11, 2026-12-28), without the names to type."""
+	if _state['restart']: # (alone: a list's scroll bar is drawn over any panel)
+		_restartQuestion(screen, W, H, _scenarios()[_state['scenario']])
+		return
 	w, h = min(860, W - 24), min(580, H - 100)
 	x, y = (W - w) / 2, (H - h) / 2
 	screen.addOwnPanel('MenuScenarioPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
@@ -1173,6 +1203,11 @@ def _scenarioPage(screen, W, H):
 	gc, s, side = _gc(), listed[_state['scenario']], _state['side']
 	screen.selectRow('MenuScenarioList', _state['scenario'], True)
 	rx, rw = x + left + 48, w - left - 72
+	if s['folder']:
+		# (its mod first: the original asks after the choice of the map, starts again and goes on with the sides)
+		screen.addMultilineText('MenuScenarioAbout', u'<font=2>' + s['about'] + u'</font>', rx, y + 56, rw, h - 140, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 0)
+		_button(screen, 'MenuScenarioMod', _t('TXT_KEY_MAIN_MENU_OK', u'OK'), x + w - 230, y + h - 64, 200)
+		return
 	screen.addMultilineText('MenuScenarioAbout', u'<font=2>' + s['about'] + u'</font>', rx, y + 56, rw, h - 400, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 0)
 	_label(screen, 'MenuSideLabel', _t('TXT_KEY_MAIN_MENU_SELECT_A_CIV', u'Select a Civilization'), rx, y + h - 334)
 	level, about = -1, None
@@ -1198,6 +1233,19 @@ def _scenarioPage(screen, W, H):
 		_state['offered'][name] = _pullDown(screen, name, rx + i * (half + 16), y + h - 120, half,
 			[(text, k) for text, k, default in _infos(count, info, 0) if force not in s['forced'] or k == now], now)
 	_button(screen, 'MenuScenarioGo', _t('TXT_KEY_MAIN_MENU_LAUNCH', u'Launch!'), x + w - 230, y + h - 64, 200)
+
+
+def _restartQuestion(screen, W, H, s):
+	"""The original's question, in its words and its place, the window's middle."""
+	text = _cpe.CyTranslator().getText('TXT_KEY_MAIN_MENU_MOD_RESTART', (_u(s['folder']),))
+	if '32' in dict(_state['mods']).get(s['folder'], '') and not _hasStarter(): # (as Load a Mod says it; the starter asks in a window of its own)
+		text += u'\n\n%s has only the original\'s 32-bit game core: it plays on the game\'s own core and may not work.' % _modName(s['folder'])
+	w, h = min(560, W - 40), u'\n\n' in text and 210 or 150
+	x, y = (W - w) / 2, (H - h) / 2
+	screen.addOwnPanel('MenuRestartPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	screen.addMultilineText('MenuRestartText', u'<font=3>' + text + u'</font>', x + 20, y + 24, w - 40, h - 90, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 0)
+	_button(screen, 'MenuRestartYes', _t('TXT_KEY_MAIN_MENU_OK', u'OK'), x + w / 2 - 170, y + h - 58, 160)
+	_button(screen, 'MenuRestartNo', _t('TXT_KEY_POPUP_CANCEL', u'Cancel'), x + w / 2 + 10, y + h - 58, 160)
 
 
 def _chosen(name):
@@ -2161,6 +2209,14 @@ def handleInput(args):
 			_customChanged(function, args[3])
 			return 1
 		return 0
+	if _state['restart'] and _state['page'] == 'scenarios': # (the question first)
+		if notify == 0 and function == 'MenuRestartYes':
+			s = _scenarios()[_state['scenario']]
+			_state['choice'] = ('mod', _u(s['folder']).encode('utf-8'), _placeOf(s['path'], s['folder']))
+		elif notify == 0 and function == 'MenuRestartNo':
+			_state['restart'] = False
+			_draw()
+		return 1
 	if notify == 11 and function == 'MenuScenarioList':
 		if 0 <= data < len(_scenarios()) and data != _state['scenario']:
 			_state['scenario'], _state['side'], _state['level'], _state['speed'] = data, 0, -1, -1
@@ -2200,6 +2256,8 @@ def handleInput(args):
 		_state['page'], _state['artAsk'] = 'art', None
 	elif function == 'MenuScenarios':
 		_state['page'] = 'scenarios'
+	elif function == 'MenuScenarioMod':
+		_state['restart'] = True
 	elif function == 'MenuScenarioGo':
 		_launchScenario()
 		return 1

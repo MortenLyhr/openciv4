@@ -1468,6 +1468,8 @@ if _walls:
 			{
 				choice.kind = MenuChoice::Kind::Mod;
 				choice.mod = t[1].cast<std::string>();
+				if (py::len(t) > 2)
+					choice.menuPage = t[2].cast<std::string>();
 			}
 			else if (kind == "join")
 			{
