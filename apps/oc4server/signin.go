@@ -44,6 +44,10 @@ func (s *server) signIn(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, s.address+r.URL.RequestURI(), http.StatusSeeOther) // (the service sends them back to that name)
 		return
 	}
+	if !isService(r.PathValue("service")) {
+		http.NotFound(w, r)
+		return
+	}
 	j := journey{State: random(), Verifier: random() + random(), Add: r.URL.Query().Has("add")}
 	if q := r.URL.Query(); q.Has("page") {
 		if j.Page, j.Challenge = q.Get("page"), q.Get("challenge"); !slices.Contains(s.pages, j.Page) || !challengeWord.MatchString(j.Challenge) {
@@ -75,7 +79,14 @@ func (s *server) signIn(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
+// (the name goes into the log and into addresses: nothing else is one)
+func isService(name string) bool { return name == "steam" || name == "discord" }
+
 func (s *server) signedIn(w http.ResponseWriter, r *http.Request) {
+	if !isService(r.PathValue("service")) {
+		http.NotFound(w, r)
+		return
+	}
 	var j journey
 	if c, err := r.Cookie(s.accounts.cookies + "oc4-journey"); err == nil {
 		b, _ := base64.RawURLEncoding.DecodeString(c.Value)

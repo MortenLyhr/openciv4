@@ -151,6 +151,7 @@ writeFileSync(join(out, '_headers'), `/*
   X-Content-Type-Options: nosniff
   X-Frame-Options: SAMEORIGIN
   Referrer-Policy: no-referrer
+  Strict-Transport-Security: max-age=31536000
   Cache-Control: no-cache
   Content-Security-Policy: ${policy}
 ${[...new Set(['/shared/*', ...taken.filter(p => !p.data.startsWith('shared/')).map(p => '/' + p.data)])].map(path => `${path}\n  Content-Type: application/wasm\n`).join('')}`); // (a type Cloudflare sends packed small)

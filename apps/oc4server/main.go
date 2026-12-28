@@ -45,7 +45,7 @@ type server struct {
 	codes              codes
 
 	often, tries, passwords, plays, saves *limiter
-	asking                                counter
+	asking, saving                        counter // (requests open at once; saved games on their way here)
 }
 
 func main() {
@@ -431,7 +431,7 @@ func (s *server) handler() http.Handler {
 	for _, p := range s.pages {
 		across.AddTrustedOrigin(p)
 	}
-	return headers(s.fromPages(s.fewAtOnce(across.Handler(s.limitedWays(mux)))))
+	return s.headers(s.fromPages(s.fewAtOnce(across.Handler(s.limitedWays(mux)))))
 }
 
 func (s *server) limitedWays(next http.Handler) http.Handler {
@@ -500,9 +500,12 @@ func (s *server) overview(me *account) map[string]any {
 // Only this server's own scripts run in its page, they speak to it alone, and no other page puts this one in a frame.
 const policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
-func headers(next http.Handler) http.Handler {
+func (s *server) headers(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
+		if strings.HasPrefix(s.address, "https://") { // (a browser that has been here never asks by plain http again)
+			h.Set("Strict-Transport-Security", "max-age=31536000")
+		}
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Content-Security-Policy", policy)
 		h.Set("X-Content-Type-Options", "nosniff")

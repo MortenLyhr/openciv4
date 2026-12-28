@@ -66,6 +66,7 @@
 #include "Door.h"
 #include "Server.h"
 #include "Net.h"
+#include "SafeWords.h"
 #include "PlayedBefore.h"
 #include "PortMap.h"
 #include "RulesMark.h"
@@ -3670,7 +3671,7 @@ namespace
 		const std::wstring exe = program.wstring();
 		std::wstring line = L"\"" + exe + L"\"";
 		for (const std::wstring& a : args)
-			line += L" \"" + a + L"\"";
+			line += L" " + host::quotedForWindows(a);
 		STARTUPINFOW si{ sizeof(si) };
 		PROCESS_INFORMATION pi{};
 		std::wprintf(L"\nstarting again: %s\n", line.c_str());
@@ -3682,7 +3683,11 @@ namespace
 #elif defined(__EMSCRIPTEN__)
 		std::string lines;
 		for (const std::wstring& a : args)
+		{
+			if (a.find_first_of(L"\r\n") != a.npos) // (one argument a line)
+				return false;
 			lines += (lines.empty() ? "" : "\n") + fs::path(a).string();
+		}
 		EM_ASM({ Module['startAgain']?.(UTF8ToString($0).split('\n')); }, lines.c_str());
 #else
 		std::error_code ec;
@@ -4150,12 +4155,26 @@ namespace
 		{
 			if (word.starts_with("--") && !known.contains(word))
 				throw std::runtime_error("multiplayer: the server asks for " + word);
+			// (a map's name is a file's in the game's folder of maps: a name and no path)
+			if (args.back() == L"--map" && !host::plainName(word))
+				throw std::runtime_error("multiplayer: the server names a map that is no map's name");
+			if (word.size() > 4096)
+				throw std::runtime_error("multiplayer: the server's game cannot be read");
 			args.push_back(wideOf(word));
 		}
 		std::vector<wchar_t*> argv;
 		for (std::wstring& arg : args)
 			argv.push_back(arg.data());
-		Options o = parseArgs(int(argv.size()), argv.data());
+		Options o;
+		try
+		{
+			o = parseArgs(int(argv.size()), argv.data());
+		}
+		catch (const std::exception&) // (a number that is none: std::stoi's own error would end the program)
+		{
+			throw std::runtime_error("multiplayer: the server's game cannot be read");
+		}
+		o.humans = std::clamp(o.humans, 0, 18);
 		played.game = o.game;
 		played.game.multiplayer = true;
 		played.game.humans = played.humans = (std::max)(1, o.humans);

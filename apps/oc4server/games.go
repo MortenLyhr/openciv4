@@ -200,6 +200,13 @@ func (a *games) open(g *game) (*room, error) {
 func (g *game) said(text string) {
 	var now status
 	if len(text) < 16<<10 && json.Unmarshal([]byte(text), &now) == nil && len(now.Seats) <= 18 {
+		for _, p := range now.Seats { // (everybody's list of games shows them: names, and no more)
+			for _, word := range []string{p.Civ, p.Leader, p.State} {
+				if len([]rune(word)) > 60 || strings.ContainsFunc(word, unicode.IsControl) {
+					return
+				}
+			}
+		}
 		g.mu.Lock()
 		g.status = &now
 		g.mu.Unlock()

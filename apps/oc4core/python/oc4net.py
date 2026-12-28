@@ -34,6 +34,8 @@ def _names(seats):
 	names = []
 	for seat in seats:
 		try:
+			if not 0 <= seat < gc.getMAX_PLAYERS(): # (what another game said: the game looks it up with no check)
+				raise ValueError(seat)
 			names.append(u'%s' % gc.getPlayer(seat).getName())
 		except Exception:
 			names.append(u'?')

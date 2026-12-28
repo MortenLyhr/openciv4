@@ -317,7 +317,7 @@ file(GLOB OC4_RULES_SOURCES CONFIGURE_DEPENDS gamecore/CvGameCoreDLL/*.cpp gamec
 add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/generated/RulesMark.h"
 	COMMAND ${CMAKE_COMMAND} "-DROOT=${PROJECT_SOURCE_DIR}" "-DOUT=${CMAKE_BINARY_DIR}/generated/RulesMark.h" -P "${PROJECT_SOURCE_DIR}/tools/rules-mark.cmake"
 	DEPENDS tools/rules-mark.cmake ${OC4_RULES_SOURCES} apps/oc4core/FAStar.cpp apps/oc4core/GameSession.cpp apps/oc4core/Net.cpp
-		apps/oc4core/LostPlayers.h apps/oc4core/OrderCheck.h apps/oc4core/PlayedBefore.h apps/oc4core/SaveFile.cpp apps/oc4core/StatePiece.cpp apps/oc4core/TurnWorker.cpp apps/oc4core/Utility.cpp
+		apps/oc4core/LostPlayers.h apps/oc4core/OrderCheck.h apps/oc4core/OrderRules.h apps/oc4core/PlayedBefore.h apps/oc4core/SaveFile.cpp apps/oc4core/StatePiece.cpp apps/oc4core/TurnWorker.cpp apps/oc4core/Utility.cpp
 	COMMENT "Marking the rules" VERBATIM)
 add_executable(oc4core
 	"${CMAKE_BINARY_DIR}/generated/RulesMark.h"
@@ -649,6 +649,20 @@ target_compile_definitions(order_check_test PRIVATE _USRDLL)
 target_include_directories(order_check_test PRIVATE apps/oc4core gamecore/CvGameCoreDLL)
 target_link_libraries(order_check_test PRIVATE oc4_options)
 add_test(NAME order_check COMMAND order_check_test)
+find_program(OC4_NODE node)
+if(OC4_NODE)
+	add_test(NAME saves_folder COMMAND "${OC4_NODE}" "${PROJECT_SOURCE_DIR}/tests/saves_folder_test.mjs")
+endif()
+add_executable(safe_words_test tests/safe_words_test.cpp)
+target_include_directories(safe_words_test PRIVATE apps/oc4core)
+target_link_libraries(safe_words_test PRIVATE oc4_options)
+add_test(NAME safe_words COMMAND safe_words_test)
+set_target_properties(safe_words_test PROPERTIES FOLDER "tests")
+add_executable(order_rules_test tests/order_rules_test.cpp)
+target_include_directories(order_rules_test PRIVATE apps/oc4core)
+target_link_libraries(order_rules_test PRIVATE oc4_options)
+add_test(NAME order_rules COMMAND order_rules_test)
+set_target_properties(order_rules_test PROPERTIES FOLDER "tests")
 
 # Saved Python data, read without running what it says (needs a Python 2.7 program beside the library).
 find_program(OC4_PYTHON27_EXE NAMES python2.7 python PATHS "${OC4_PYTHON27_DIR}" "${OC4_PYTHON27_DIR}/bin" NO_DEFAULT_PATH)

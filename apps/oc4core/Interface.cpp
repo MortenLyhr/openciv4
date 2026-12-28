@@ -1,4 +1,5 @@
 #include "Interface.h"
+#include "OrderRules.h"
 
 #include "CvGameCoreDLL.h"
 #include "CvCity.h"
@@ -270,8 +271,8 @@ namespace oc4::host
 		// player's Chat Log as "Julius Caesar> hi" and on the screen as "[Julius Caesar to all]:  hi",
 		// both in the sender's colour; the recipients by the target: all humans, the sender's team's,
 		// or that player, the sender too, as ChatTargetTypes has them)
-		if (from < 0 || from >= GC.getMAX_PLAYERS() || text.empty())
-			return;
+		if (from < 0 || from >= GC.getMAX_PLAYERS() || text.empty() || target >= GC.getMAX_PLAYERS() || target < CHATTARGET_TEAM)
+			return; // (the target is another game's word: a player, all or the team)
 		const CvPlayerAI& sender = CvPlayerAI::getPlayerNonInl(from);
 		for (int p = 0; p < GC.getMAX_PLAYERS(); ++p)
 		{
@@ -1336,6 +1337,7 @@ namespace oc4::host
 	{
 		if (!pInfo)
 			return;
+		notePopup(pInfo, int(ePlayer));
 		// (the game goes on by itself, the AI in the player's place: a wonder's movie, a tech's splash would hold it up)
 		if (gDLL->GetAutorun())
 		{

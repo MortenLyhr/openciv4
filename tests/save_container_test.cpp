@@ -36,6 +36,15 @@ int main()
 	check("", "d41d8cd98f00b204e9800998ecf8427e");
 	check("abc", "900150983cd24fb0d6963f7d28e17f72");
 	check(std::string(200000, 'x'), "4b98146705d4b0b98b758a78ff6fb73f");
+	// (a small file that unpacks to more than any game is not read)
+	SaveFile::gameDataMost = 1 << 20;
+	original.gameData = bytes(std::string(3 << 20, '\0'));
+	original.write(file);
+	assert(fs::file_size(file) < 100000);
+	bool refused = false;
+	try { SaveFile::read(file); } catch (const std::runtime_error&) { refused = true; }
+	assert(refused);
+	SaveFile::gameDataMost = size_t(512) << 20;
 	std::string large(200000, '\0');
 	uint32_t state = 1;
 	for (char& c : large) { state = state * 1664525u + 1013904223u; c = char(state >> 24); }

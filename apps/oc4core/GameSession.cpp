@@ -874,6 +874,10 @@ namespace oc4::host
 
 	void GameSession::setupMultiplayer(const std::vector<int>& humans, int seat)
 	{
+		// (the seat is what the host said: CvGame::setActivePlayer looks it up with no check)
+		if (seat < int(NO_PLAYER) || seat >= maxCivPlayers()) // (no seat: a game that only hosts, Server)
+			throw std::runtime_error("multiplayer: the host gave a seat the game does not have");
+		m_utility.noteOwed();
 		CvInitCore& ic = GC.getInitCore();
 		ic.setType(GAME_MP_LOAD);
 		const bool oneByOne = !ic.getMPOption(MPOPTION_SIMULTANEOUS_TURNS); // (a single player's save, a new game's too)
@@ -1046,6 +1050,7 @@ namespace oc4::host
 		if (static const char* fail = std::getenv("OC4_MP_HEAL_FAIL"); fail) // (development)
 			throw std::runtime_error("OC4_MP_HEAL_FAIL");
 		GC.getInitCore().setActivePlayer(me); // (not the game's: it would clear the selection)
+		m_utility.noteOwed(); // (what players are owed, as the host counts it: makeSave)
 		swapOwn();
 		for (Own& o : own) // (the host's)
 		{
@@ -1196,8 +1201,35 @@ namespace oc4::host
 		for (int t = 0; t < maxTeams(); ++t)
 			team(t).write(&data);
 		parts[2] = data.GetPosition();
+		// (a multiplayer game's: for a player who joins, a game that is healed, and the save it starts from
+		// again. What players are owed goes in the players' own lists of popups and talks, as every game
+		// counts it: the save has nothing but these lists to say it with, and each game's own differ.)
+		const bool told = Net::get().active();
 		for (int p = 0; p < maxPlayers(); ++p)
+		{
+			CvPopupQueue popups;
+			CvDiploQueue talks;
+			std::vector<CvPopupInfo*> madePopups;
+			std::vector<CvDiploParameters*> madeTalks;
+			auto& ownPopups = const_cast<CvPopupQueue&>(player(p).getPopups());
+			auto& ownTalks = const_cast<CvDiploQueue&>(player(p).getDiplomacy());
+			if (told && p < maxCivPlayers())
+			{
+				Utility::owedLists(p, popups, talks, madePopups, madeTalks);
+				ownPopups.swap(popups);
+				ownTalks.swap(talks);
+			}
 			player(p).write(&data);
+			if (told && p < maxCivPlayers())
+			{
+				ownPopups.swap(popups);
+				ownTalks.swap(talks);
+				for (CvPopupInfo* popup : madePopups)
+					delete popup;
+				for (CvDiploParameters* talk : madeTalks)
+					delete talk;
+			}
+		}
 		parts[3] = data.GetPosition();
 		CvEventReporter::getInstance().writeStatistics(&data);
 		parts[4] = data.GetPosition();

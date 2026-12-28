@@ -1,4 +1,5 @@
 #include "Net.h"
+#include "SafeWords.h"
 #include "WebLink.h"
 
 #include <winsock2.h>
@@ -1492,6 +1493,9 @@ namespace oc4::host
 		}
 		const std::string address = word == kTry || word == kGo ? text(c) : std::string();
 		if (!c.ok)
+			return;
+		// (it becomes an argument of the game that starts again: an address and no more)
+		if (!address.empty() && !plainAddress(address))
 			return;
 		if (word == kGo)
 		{
@@ -3041,7 +3045,18 @@ namespace oc4::host
 		putText(b, said.text);
 		if (m_host)
 		{
-			broadcast(kChat, b);
+			// (said to one player: to that player's game and the speaker's, no other's. Said to a team
+			// goes to all, and each game shows it to the team: who is of which team is the game's to know.)
+			if (said.target >= 0)
+			{
+				for (Link* link : links())
+					if (link->alive && (link->seat == said.target || link->seat == said.from) && !link->send(kChat, b))
+						lose(*link);
+				if (said.target != m_seat && said.from != m_seat)
+					return;
+			}
+			else
+				broadcast(kChat, b);
 			std::lock_guard lock(m_mutex);
 			m_said.push_back(std::move(said));
 		}
