@@ -300,6 +300,7 @@ const oc4Servers = {
 			version: parent.oc4Page.own, ready: this.about?.ready ?? false, discord: this.about?.discord ?? false, me: this.about?.me ?? null, games: this.games ?? [],
 			invite: invite && { ...invite, host: this.host(invite.at), known: this.all().includes(invite.at) }, trouble, done: this.done, play: this.play,
 			away: this.away && this.state === 'in' ? Math.max(1, Math.round((Date.now() - this.away) / 1000)) : 0,
+			own: !this.first || this.at === this.first[0], // (the page's own server; another one is somebody's)
 			privacy: !!oc4Mods.packs?.privacy && this.at === this.first?.[0], // (the page's own is about its first server)
 		});
 	},
