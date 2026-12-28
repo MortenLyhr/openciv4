@@ -136,13 +136,9 @@ Module['startAgain'] = async args => {
 	civ4Left = true;
 	parent.oc4Page.start(args, civ4Stored());
 };
-// (a new version of the page, by the menu's button)
-Module['oc4Renew'] = () => {
-	if (civ4Left)
-		return;
-	civ4Left = true;
-	parent.oc4Page.renew(civ4Stored());
-};
+// (the menu's line about a new version, and what notice.js waits for before the page is loaded again)
+Module['oc4Renew'] = () => parent.oc4Page.notice.back();
+Module['oc4Stored'] = civ4Stored;
 Module['oc4Ended'] = async why => {
 	if (civ4Left)
 		return;

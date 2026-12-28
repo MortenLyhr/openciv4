@@ -31,30 +31,34 @@
 
 	main { position: fixed; inset: 0; }
 	.glass { box-sizing: border-box; position: absolute; left: 50%; transform: translateX(-50%); padding: 13px 0; border: 1px solid #2b3358; border-radius: 12px;
-		background: linear-gradient(#3f5597d9, #36457ecc 45%, #4a4a5ec4); box-shadow: inset 0 1px 0 #a9b9e855, inset 0 0 18px #1a224488, 0 2px 8px #0005; }
+		background: linear-gradient(#3f5597d9, #36457ecc 45%, #4a4a5ec4), linear-gradient(#36457e 0 0) 0 0 / 100% var(--solid, 0px) no-repeat; box-shadow: inset 0 1px 0 #a9b9e855, inset 0 0 18px #1a224488, 0 2px 8px #0005; }
+	/* (no glass over the title, whose letters would show between the lines) */
+	#menu, #page { top: var(--top); --solid: clamp(0px, 999 * (var(--head) - var(--top)), 100%); }
 	#menu { width: min(434px, calc(100% - 24px)); max-height: calc(100% - var(--foot) - 20px); overflow: auto; scrollbar-color: #8ca8f2 #0000;
 		--foot: calc(var(--bar) + 12px + var(--lift, 0px)); /* the window's middle, lower where it would cover the title: as oc4menu.py's _lines */
-		top: max(8px, min(max(50% - var(--high, 290px) / 2, var(--head) + 10px), 100% - var(--foot) - var(--high, 290px))); }
+		--top: max(8px, min(max(50vh - var(--high, 290px) / 2, var(--head) + 10px), 100vh - var(--foot) - var(--high, 290px))); }
 	#menu:has(#game:not([hidden])) { width: min(640px, calc(100% - 24px)); }
 	#first { box-sizing: border-box; padding: 2px 26px 10px; text-align: center; }
 	#first p { margin: 4px 0 8px; }
 	.line { position: relative; display: block; box-sizing: border-box; width: 100%; min-height: var(--line); padding: 4px 90px; border: 0; background: none; color: inherit; font: inherit; font-size: 22px; line-height: 1.15;
 		text-align: center; text-transform: uppercase; text-shadow: 1px 1px 2px #000; cursor: inherit; }
-	.line:hover:enabled, .line:focus-visible, .line.now { color: var(--hot); }
-	.line:focus-visible, button.stone:focus-visible, a:focus-visible, #back:focus-visible { outline: none; }
-	a:focus-visible, #back:focus-visible { text-decoration: underline; color: var(--hot); }
+	/* only what has the focus looks selected, and the mouse takes the focus along (front.js): so there is one at a time, as in the original's menus */
+	.line:focus { color: var(--hot); }
+	main :is(button, a, label.stone):focus { outline: none; }
+	/* (the chosen one of a list: a tick, for the light is the selected one's) */
+	.line.now span::before { content: "✓"; position: absolute; margin-left: -1.25em; color: var(--arrow); }
 	.line:disabled { opacity: .4; }
 	/* three arrows at each side run towards the word, one after another */
 	.line i { position: absolute; top: 50%; width: 9px; height: 9px; margin-top: -5px; border: solid var(--arrow); border-width: 3px 3px 0 0; opacity: 0; }
 	.line i:nth-of-type(-n+3) { left: calc(24px + 16px * var(--n)); transform: rotate(45deg); }
 	.line i:nth-of-type(n+4) { right: calc(24px + 16px * var(--n)); transform: rotate(-135deg); }
-	.line:hover:enabled i, .line:focus-visible i { animation: run .875s steps(7) infinite calc(var(--n) * .125s); }
+	.line:focus i { animation: run .875s steps(7) infinite calc(var(--n) * .125s); }
 	@keyframes run { 0% { opacity: .25; } 45% { opacity: 1; } 60%, 100% { opacity: 0; } }
 
-	#page { width: min(760px, calc(100% - 24px)); top: 26%; bottom: calc(var(--bar) + 22px); padding: 0; display: flex; flex-direction: column; }
+	#page { width: min(760px, calc(100% - 24px)); --top: 26vh; bottom: calc(var(--bar) + 22px); padding: 0; display: flex; flex-direction: column; }
 	#page.short { bottom: auto; }
 	#page > h2 { margin: 0; padding: 12px 24px 9px; border-bottom: 1px solid #a9b9e844; text-align: center; font-size: 22px; font-weight: normal; line-height: 1.15; text-transform: uppercase; }
-	#page > div { overflow: auto; padding: 14px 28px 18px; scrollbar-color: #8ca8f2 #0000; background: #1b254899; border-radius: 0 0 12px 12px; }
+	#page > div { flex: auto; overflow: auto; padding: 14px 28px 18px; scrollbar-color: #8ca8f2 #0000; background: #1b254899; border-radius: 0 0 12px 12px; }
 	#page.lines > div { padding: 10px 0; }
 	#page h3 { margin: 18px 0 2px; color: var(--hot); font-size: 18px; font-weight: normal; }
 	#page h3:first-child { margin-top: 0; }
@@ -64,7 +68,7 @@
 	#first .stone { margin: 0 2px 6px; }
 	#kinds { display: flex; gap: 6px; margin-bottom: 12px; }
 	#kinds button { flex: 1; padding: 7px; border: 1px solid #8ca8f266; border-radius: 6px; background: #36457e; color: inherit; font: inherit; font-size: 19px; cursor: inherit; }
-	#kinds button:hover, #kinds button:focus-visible { color: var(--hot); outline: none; border-color: var(--hot); }
+	#kinds button:focus { color: var(--hot); border-color: var(--hot); }
 	#kinds button[aria-selected=true] { background: #5b7ad6; border-color: #c9d6ff; }
 	#guide ol { margin: 0; padding-left: 1.5em; }
 	#guide li { margin: 4px 0; }
@@ -82,15 +86,15 @@
 	#guide .go { margin: 14px 0 2px; text-align: center; }
 	button.stone, label.stone, #folder button { display: inline-block; box-sizing: border-box; padding: 8px 22px; border: 1px solid #4a3d31; border-radius: 6px; background: linear-gradient(#e6d8c4, #bfa98e 55%, #a89074); box-shadow: inset 0 1px 0 #fff9, 0 1px 3px #0008;
 		color: #2e2118; text-shadow: 0 1px 0 #fff6; font: inherit; cursor: inherit; }
-	button.stone:hover, label.stone:hover, #folder button:hover, label.stone:focus-within, #folder button:focus-visible { background: linear-gradient(#fbf0dc, #dcc6a6 55%, #c4ab89); outline: none; box-shadow: inset 0 1px 0 #fff, 0 0 0 2px var(--hot); }
+	button.stone:focus, label.stone:focus, #folder button:focus, #notice:not(:focus-within) .stone:hover { background: linear-gradient(#fbf0dc, #dcc6a6 55%, #c4ab89); box-shadow: inset 0 1px 0 #fff, 0 0 0 2px var(--hot); }
 	a { color: var(--hot); text-decoration-color: #ffe57988; text-underline-offset: 3px; cursor: inherit; }
-	a:hover { color: #fff; }
+	a:focus { color: #fff; text-decoration-color: currentcolor; }
 
 	#bar-foot { position: absolute; left: 0; right: 0; bottom: 0; min-height: var(--bar); box-sizing: border-box; display: flex; align-items: center; gap: 24px; padding: 6px 24px 6px 51px; border-top: 1px solid #e8d9b4;
 		background: linear-gradient(#2d3654, #4c5e92 60%, #6377ad); box-shadow: 0 -2px 6px #0006; }
 	#bar-foot > span { flex: 1; text-align: right; }
 	#back { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 22px; text-transform: uppercase; white-space: nowrap; cursor: inherit; }
-	#back:hover, #version:hover { color: var(--hot); }
+	#back:focus, #version:focus { color: var(--hot); }
 	#version { padding: 0; border: 0; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: inherit; text-decoration: underline #e8d9b488; text-underline-offset: 3px; }
 	#news ul { margin: 4px 0 14px; padding-left: 22px; }
 
@@ -116,9 +120,34 @@
 	#swap.ready .track > div { width: 100%; animation: none; }
 	@keyframes busy { to { transform: translateX(233%); } } /* (only a transform keeps moving while the program works) */
 
-	@media (max-height: 620px) { #page { top: 12px; } :root { --line: 38px; } }
+	/* the notice of a new version (notice.js): still pictures, so that nothing is drawn anew while the game goes */
+	#notice { position: fixed; z-index: 2; box-sizing: border-box; font-size: 16px; line-height: 1.35; }
+	#notice.band, #notice.card, #notice.ask, #notice .plate, #notice .pill { border: 1px solid #8294cc; background: linear-gradient(#3b5091, #29376a); box-shadow: inset 0 1px 0 #a9b9e855, 0 3px 10px #000a; }
+	#notice b { color: var(--hot); font-size: 18px; font-weight: normal; }
+	#notice p { margin: 2px 0; }
+	#notice ul { margin: 3px 0 5px; padding-left: 20px; }
+	#notice .quiet { color: #d3daec; }
+	#notice .trouble { color: #ffd9c8; }
+	#notice .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 7px; }
+	#notice .stone { padding: 5px 16px; }
+	#notice .plain { padding: 5px 2px; border: 0; background: none; color: inherit; font: inherit; text-shadow: inherit; text-decoration: underline #e8d9b488; text-underline-offset: 3px; cursor: inherit; }
+	/* (one at a time: the one under the mouse, or, while the notice has the keys, the one with the focus, which the mouse takes along: front.js) */
+	#notice button:focus { outline: none; }
+	#notice:not(:focus-within) :is(.plain, .pill, .fold):hover, #notice :is(.plain, .pill, .fold):focus { color: #fff; text-decoration-color: currentColor; }
+	#notice .plain:focus { box-shadow: 0 0 0 2px var(--hot); border-radius: 3px; }
+	#notice.band { left: 0; right: 0; top: 0; max-height: 60vh; overflow: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 24px; padding: 9px 24px 10px; border-width: 0 0 1px; }
+	#notice.band .text { flex: 1 1 340px; }
+	#notice.band .row { margin: 0; }
+	#notice.tab, #notice.card, #notice.ask { right: 12px; top: 92px; } /* (under the round buttons and BUG's Field of View; not at the edge, where the map scrolls) */
+	#notice.card, #notice.ask { width: min(330px, calc(100% - 24px)); max-height: calc(100% - 104px); overflow: auto; padding: 9px 14px 12px; border-radius: 9px; }
+	#notice .pill { padding: 3px 12px; border-radius: 14px; color: var(--hot); font: inherit; font-size: 15px; text-shadow: inherit; cursor: inherit; }
+	#notice .fold { float: right; margin: -4px -8px 0 6px; padding: 4px 8px; border: 0; background: none; color: #d3daec; font: 16px/1 sans-serif; cursor: inherit; }
+	#notice.busy { inset: 0; display: flex; align-items: center; justify-content: center; background: #10131cb0; }
+	#notice .plate { padding: 20px 36px; border-radius: 12px; font-size: 20px; }
+
+	@media (max-height: 620px) { #page { --top: 12px; } :root { --line: 38px; } }
 	@media (max-width: 640px) { #bar-foot { padding-left: 16px; padding-right: 16px; font-size: 14px; } .line { padding: 4px 76px; } #page > div { padding: 12px 18px; } }
-	@media (prefers-reduced-motion: reduce) { #swap, #swap.up, #scene { transition: none !important; } #theirs .sky, .line i { animation: none !important; } .line:hover:enabled i, .line:focus-visible i { opacity: 1; } }
+	@media (prefers-reduced-motion: reduce) { #swap, #swap.up, #scene { transition: none !important; } #theirs .sky, .line i { animation: none !important; } .line:focus i { opacity: 1; } }
 </style>
 </head>
 <body>
@@ -147,7 +176,7 @@
 				<p id="stores" data-say>No copy yet? The Complete Edition is at [Steam](steam) and at [GOG](gog).</p>
 				<p class="text"></p>
 				<div id="copying" hidden><div id="track"><div id="bar"></div></div></div>
-				<label class="stone"><span></span><input id="files" type="file" webkitdirectory hidden></label>
+				<label class="stone" tabindex="0" role="button"><span></span><input id="files" type="file" webkitdirectory hidden></label>
 				<button class="stone" data-page="guide"><span data-say>Which folder?</span></button>
 			</div>
 		</section>
@@ -192,7 +221,7 @@ innoextract --gog --exclude-temp --output-dir ~/Games/"Civilization IV Complete"
 			</section>
 			<p data-say>Any other copy works too: the right folder has Assets, Warlords and Beyond the Sword in it.</p>
 			<p data-say>Your browser may ask whether to upload the files to this site. Say yes: they are only copied into this browser, and none leaves your computer.</p>
-			<p class="go"><label class="stone" for="files" data-say>Choose the game's folder…</label></p>
+			<p class="go"><label class="stone" for="files" tabindex="0" role="button" data-say>Choose the game's folder…</label></p>
 		</div>
 		<div id="news" hidden></div>
 		<div id="credits" hidden>
@@ -219,11 +248,13 @@ innoextract --gog --exclude-temp --output-dir ~/Games/"Civilization IV Complete"
 	<p id="said" role="alert" hidden></p>
 	<div id="bar-foot"><button id="back" hidden data-say>Go back</button><span data-say>OpenCiv4 is the work of [bssth](engine) and everyone who helps. Thank you!</span><a id="privacy" href="privacy" target="_blank" rel="noopener" hidden></a><button id="version" data-page="news" hidden></button></div>
 </main>
+<div id="notice" role="status" hidden></div>
 <div id="swap" role="status"><div class="glass"><h2></h2><p></p><ol></ol><div class="track"><div></div></div></div></div>
 <script>var Module = {};</script>
 <script src="words.js"></script>
 <script src="saves-folder.js"></script>
 <script src="front.js"></script>
+<script src="notice.js"></script>
 <script src="start.js"></script>
 </body>
 </html>
