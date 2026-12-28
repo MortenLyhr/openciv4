@@ -24,18 +24,26 @@ def _fact(player, other, kind, data):
 		return False, None
 	return True, oc4host.referee_table(at[0])[0].get((at[1], int(kind), int(data)))
 
+# (put on CyPlayer only in a hidden game's player program, by update(): in every other game the game core answers, as in the original.
+# Put on at once, they said no to every trade of every game: nothing was ever for trade in the Foreign Advisor)
+_trade = []
 def _wrap(name):
-	own = getattr(_class, name)
 	def around(function):
-		def exact(self, *args):
-			answered, value = function(self, *args)
-			if answered:
-				return value
-			return own(self, *args)
-		exact.__name__ = name
-		setattr(_class, name, exact)
+		_trade.append((name, function))
 		return function
 	return around
+
+def _wrapTrade():
+	for name, function in _trade:
+		def wrap(own, function):
+			def exact(self, *args):
+				answered, value = function(self, *args)
+				if answered:
+					return value
+				return own(self, *args)
+			exact.__name__ = name
+			return exact
+		setattr(_class, name, wrap(getattr(_class, name), function))
 
 def _data(item):
 	# (gold is one item, whatever its amount)
@@ -290,5 +298,6 @@ def update():
 	"""The scripts' event at each update of the game, which this program does not run (CvGame::update, CvDllPythonEvents::postEvent)."""
 	import CvEventInterface
 	if not _shown:
+		_wrapTrade()
 		_wrapScreens()
 	CvEventInterface.onEvent(('gameUpdate', ((_gc.getGame().getTurnSlice(),),), False, False, False, False, False, False))
