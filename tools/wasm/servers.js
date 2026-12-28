@@ -240,6 +240,16 @@ const oc4Servers = {
 			const mod = this.games.find(g => g.id === id)?.settings.Mod;
 			await navigator.clipboard.writeText(`node referee.mjs '${link}' --civ4 '…'${mod ? ' --mods \'…\'' : ''}`);
 		},
+		async watch({ id }) { // (docs/spectator-plan.md: no seat and no say; the server links the page only directly to whoever hosts)
+			const game = this.games.find(g => g.id === id), fit = game && this.fits(game), mod = game?.settings.Mod, all = this.programs(), own = parent.oc4Page.own;
+			if (!fit)
+				throw new Error('This page does not have the version this game is played with.');
+			if (all.indexOf(fit) < all.findIndex(p => p.version === own))
+				throw new Error(`This game is played with OpenCiv4 ${fit.version}. Load the page again, and you have it.`);
+			await this.ask(`api/v1/games/${id}/watch`, {});
+			const link = `${this.at.replace(/^http/, 'ws')}/api/v1/watch/${id}${game.settings.Edition ? '?edition=' + game.settings.Edition : ''}`;
+			await Module['startAgain'](['--play', '--relay', link, ...(mod ? ['--mod', '/mods/' + mod] : []), ...(fit.version === own ? [] : ['--of-version', fit.version])]);
+		},
 		async play({ id }) {
 			const game = this.games.find(g => g.id === id), fit = game && this.fits(game), mod = game?.settings.Mod, all = this.programs(), own = parent.oc4Page.own;
 			if (!fit)

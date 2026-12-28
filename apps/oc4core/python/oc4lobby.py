@@ -492,6 +492,8 @@ def _roomPage(screen, W, H):
 		rows.append((_own(u'Hidden game', u'Partie cach\xe9e'), _own(u'first version', u'premi\xe8re version')))
 	elif s.get('Referee'):
 		rows.append((_t('TXT_KEY_MAIN_MENU_HOST', u'Host'), _own(u'a referee only', u'un arbitre seulement')))
+	if s.get('Watch'):
+		rows.append((_own(u'Watchers', u'Spectateurs'), g.get('watching') and _own(u'%d watching', u'%d regardent') % g['watching'] or _own(u'allowed', u'permis')))
 	for name, on in sorted((s.get('Options') or {}).items()):
 		if on:
 			rows.append((_typeName('getGameOptionInfo', name), None))
@@ -539,6 +541,9 @@ def _roomPage(screen, W, H):
 		note = _own(u'It needs a referee: somebody without a seat, whom its maker accepts.', u"Il faut un arbitre : quelqu'un sans place, que l'auteur accepte.")
 	elif judge and judge['knew']:
 		note = _own(u'You have been its referee, so you cannot play in it.', u"Tu en as \xe9t\xe9 l'arbitre : tu ne peux pas y jouer.")
+	elif g['started'] and mine < 0 and not judges and s.get('Watch') and g.get('running'):
+		launch = _own(u'Watch', u'Regarder')
+		note = _own(u'You see the whole game and have no say in it. It needs a direct link to the host.', u"Tu vois toute la partie et n'as rien \xe0 dire. Il faut un lien direct avec l'h\xf4te.")
 	elif mine < 0 and free and not judges:
 		note = _own(u'Choose a seat.', u'Choisis une place.')
 	elif not g['started'] and (mine >= 0 or judges) and not free:
@@ -716,7 +721,7 @@ def _accountPage(screen, W, H):
 # ---------------------------------------------------------------- hosting a game: the custom game page, with the seats for people instead of the players' list
 
 _WAITS = (2, 5, 15, 60, 0)
-_MAKE = {'name': u'', 'password': u'', 'seats': 2, 'civs': 0, 'timer': -1, 'wait': 5, 'hidden': False, 'direct': True, 'referee': False, 'secret': False}
+_MAKE = {'name': u'', 'password': u'', 'seats': 2, 'civs': 0, 'timer': -1, 'wait': 5, 'hidden': False, 'direct': True, 'referee': False, 'secret': False, 'watch': False}
 
 
 def _makePage(screen, W, H):
@@ -746,6 +751,8 @@ def _makePage(screen, W, H):
 		('secret', _own(u'Hidden game (first version): only a referee knows it all', u'Partie cach\xe9e (premi\xe8re version) : seul un arbitre sait tout')))
 	if not _L['now']['me'].get('secret'): # (a server from before hidden games would make an ordinary one of it, and say nothing)
 		ticks = ticks[:-1]
+	if _L['now']['me'].get('watch'): # (docs/spectator-plan.md; a server from before watchers does not say it)
+		ticks += (('watch', _own(u'Others may watch (linked directly to the host)', u"D'autres peuvent regarder (li\xe9s directement \xe0 l'h\xf4te)")),)
 	for i, (key, label) in enumerate(ticks):
 		cx, cy = x + 13 + (i % 3) * (w - 26) / 3, top + 86 + i / 3 * 26
 		screen.addCheckBoxGFC('LBtick' + key, '', '', cx, cy, 17, 17, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, _cpe.ButtonStyles.BUTTON_STYLE_LABEL)
@@ -796,7 +803,7 @@ def _keep():
 		make['name'], make['password'] = typed('LBname'), typed('LBpassword')
 		for key in ('seats', 'civs', 'timer', 'wait'):
 			make[key] = picked('LB' + key)
-		for key in ('hidden', 'direct', 'referee', 'secret'):
+		for key in ('hidden', 'direct', 'referee', 'secret', 'watch'):
 			make[key] = screen._s.get('LBtick' + key) is not None and bool(screen.getCheckBoxState('LBtick' + key))
 		make['referee'] = make['referee'] or make['secret'] # (only a referee can keep it hidden)
 		oc4menu._keepCustom()
@@ -844,6 +851,8 @@ def _make():
 		return
 	game = {'Mod': oc4menu._loadedMod().rstrip(u'\\').split(u'\\')[-1], 'Name': make['name'].strip(), 'Password': make['password'], 'Seats': make['seats'], 'Civs': make['civs'], 'Timer': make['timer'], 'Wait': make['wait'],
 		'Hidden': make['hidden'], 'Referee': make['referee'], 'Secret': make['secret'], 'Lists': _lists()}
+	if make['watch'] and not make['referee']: # (a game a referee hosts has no direct links: watch.go)
+		game['Watch'] = True
 	s = oc4menu._customSettings(c)
 	game.update({'Map': c['map'], 'Size': s['size'], 'Speed': s['speed'], 'Difficulty': s['handicap'], 'Climate': s.get('climate', ''), 'Sea': s.get('sea', ''), 'Era': s.get('era', ''), 'Options': s['options'], 'Victories': s['victories'] or ['NONE'],
 		'MapOptions': dict([('%d' % k, v) for k, v in s['mapOptions'].items()]), 'StartPoints': s.get('advancedStartPoints', 0)})
@@ -905,6 +914,10 @@ def _launch():
 	game = _game()
 	id, free, mine = game['id'], _free(game), _mine(game)
 	judges = (game.get('referee') or {}).get('mine')
+	if game['started'] and mine < 0 and not judges and game['settings'].get('Watch'):
+		_order('watch', id=id)
+		_say(_t('TXT_KEY_MAIN_MENU_LAUNCHING', u'Launching Civilization 4!'), True)
+		return
 	if game['started'] or not free and mine >= 0:
 		_play()
 		return
