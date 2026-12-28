@@ -1,5 +1,21 @@
 [
 	{
+		"version": "0.11.0",
+		"date": "2026-12-28",
+		"rules": "91759f053ac515eb",
+		"mods": {
+			"BUG Mod": "38048ccc513217521eaf",
+			"BULL": "245692c24bfc771156bf",
+			"BUG + BULL": "6af8b02744b52b6135f8"
+		},
+		"art": "32598c5aa8f5df017c81",
+		"new": [
+			"Play a Scenario is in the main menu: the scenarios that came with your game, and those of its mods, for games you play alone. Choose the game's folder again on the first page to add the mods.",
+			"Add-ons for BUG, such as Better Start, are now chosen in Load a Mod. You can tick several.",
+			"The credits say which licence each mod has, and where to write if something should be taken down."
+		]
+	},
+	{
 		"version": "0.10.0",
 		"date": "2026-12-28",
 		"rules": "917bd3f01a0762fa",
@@ -11,7 +27,7 @@
 		"art": "32598c5aa8f5df017c81",
 		"new": [
 			"The game runs in Safari on a Mac too, from Safari 27.",
-			"Better Start, an add-on for BUG: better land around your starting place, in games you play alone. Tick it in Load a Mod, then load BUG or BUG + BULL there.",
+			"Better Start, an add-on for BUG: better land around your starting place. You choose it for each game you play alone. Load BUG or BUG + BULL, and it is in Play Now and Custom Game.",
 			"Two mods that came with your game can be played alone: Next War and Gods of Old. Choose the game's folder again on the first page to add them, then Load a Mod.",
 			"Whoever made a multiplayer game can update it to the newest version from the games list, while nobody is in it. It goes on where it was.",
 			"The save from before the update is kept, so the game can go back to it.",
