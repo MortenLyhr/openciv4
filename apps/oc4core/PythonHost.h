@@ -84,6 +84,7 @@ namespace oc4::host
 
 		const AssetResolver& m_assets;
 		std::unordered_map<std::string, Script> m_modules; // lower-case module name
+		std::unordered_map<void*, bool> m_mayCall; // (by the interned name: whether it is one of m_modules)
 		std::vector<std::filesystem::path> m_mapScriptDirs;
 		std::unordered_map<std::string, PyObject*, TextHash, std::equal_to<>> m_interned;
 		std::string m_mapScript;
