@@ -709,7 +709,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		if (!m_device)
 			fail("SDL_CreateGPUDevice");
 		if (const char* driver = SDL_GetGPUDeviceDriver(m_device); driver && std::string_view(driver) == "direct3d12")
-			m_rowAlign = 256;
+			m_rowAlign = 256, m_samplerHeap = true;
 #ifdef OC4_SPIRV_SHADERS
 		std::printf("  GPU driver: %s\n", SDL_GetGPUDeviceDriver(m_device));
 #endif
@@ -1049,7 +1049,9 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 	bool Renderer::reserveSamplers(uint32_t count)
 	{
 		constexpr uint32_t kSamplerHeap = 2048; // (SDL's D3D12 SAMPLER_GPU_DESCRIPTOR_COUNT)
-		if (m_samplersUsed + count < kSamplerHeap)
+		// (only that backend has the heap: elsewhere a new command buffer and pass every 256 models was work for
+		// nothing, in the browser a twentieth of the main thread's time for a picture)
+		if (!m_samplerHeap || m_samplersUsed + count < kSamplerHeap)
 		{
 			m_samplersUsed += count;
 			return false;
