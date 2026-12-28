@@ -21,6 +21,7 @@
 #include <cstdio>
 #include <format>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <mutex>
 #include <set>
@@ -272,18 +273,44 @@ except Exception, e:
 		std::printf("server: ready on port %d, %zu seats\n", settings.port, seats.size());
 		std::fflush(stdout);
 		bool saveOwed = false, serverAway = false;
-		const auto keepNow = [&] {
-			if (!lobby)
-				return keep(settings.save, session.broken() ? session.brokenState() : session.stateBytes());
-			if (session.broken())
+		// The game as it is now, packed beside it: on a huge map that takes a quarter of a second, in which players' orders would wait.
+		std::future<std::vector<std::byte>> packing;
+		int packingTurn = 0;
+		const auto packedNow = [&](bool wait) {
+			if (!packing.valid() || (!wait && packing.wait_for(std::chrono::seconds(0)) != std::future_status::ready))
 				return;
-			const auto save = session.saveBytes();
-			saveOwed = !lobby->giveSave(savedTurn, save.data(), save.size()); // (the server away: it gets the save when it is back)
+			const std::vector<std::byte> save = packing.get();
+			if (!lobby)
+				keep(settings.save, save);
+			else
+				saveOwed = !lobby->giveSave(packingTurn, save.data(), save.size()); // (the server away: it gets the save when it is back)
+		};
+		const auto keepNow = [&](bool wait) {
+			packedNow(true); // (the one before first)
+			if (session.broken())
+			{
+				if (!lobby)
+					keep(settings.save, session.brokenState());
+				return;
+			}
+			packingTurn = savedTurn;
+			const auto game = std::make_shared<const SaveFile>(lobby ? session.gameToSave() : session.makeSave());
+			saveOwed = false;
+			try
+			{
+				packing = std::async(std::launch::async, [game] { return game->bytes(); });
+			}
+			catch (const std::system_error&) // (no thread to be had)
+			{
+				packing = std::async(std::launch::deferred, [game] { return game->bytes(); });
+				wait = true;
+			}
+			packedNow(wait);
 		};
 		if (lobby)
 		{
 			lobby->stand("hosting " + std::to_string(lobby->role().hosting));
-			keepNow();
+			keepNow(true);
 		}
 		bool gone = false; // (another hosts)
 		Time rested = Clock::now();
@@ -398,8 +425,9 @@ except Exception, e:
 			if ((game.getGameTurn() != savedTurn || (saveOwed && !serverAway)) && !session.broken())
 			{
 				savedTurn = game.getGameTurn();
-				keepNow();
+				keepNow(false);
 			}
+			packedNow(false);
 
 			const std::string say = gameStatus(seats, pausedBy >= 0, [&](int p) { return retired.contains(p) ? "ai" : lost.has(p) ? "free" : "here"; });
 			if (say != told || now - toldAt > std::chrono::seconds(10)) // (again and again: who started this program sees that it goes on)
@@ -432,8 +460,10 @@ except Exception, e:
 					rested = Clock::now();
 				}
 		const bool broken = session.broken();
+		if (!gone)
+			packedNow(true);
 		if (!lobby)
-			keepNow();
+			keepNow(true);
 		if (g_end == End::ForGood)
 		{
 			net.notify(Net::Notice::HostQuit);

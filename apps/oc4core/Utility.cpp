@@ -79,6 +79,8 @@ namespace oc4::host
 			stamp("turn %d", GC.getGame().getGameTurn());
 			if (m_watch.turnBegan())
 				stopWatching();
+			if (onTurnBegan)
+				onTurnBegan();
 		};
 		m_interface.beforeRetire = [this] { stopWatching(); };
 	}

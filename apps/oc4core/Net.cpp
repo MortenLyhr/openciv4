@@ -110,6 +110,9 @@ namespace oc4::host
 
 		// (how many frames the host may run ahead of the slowest player)
 		constexpr uint32_t kMaxLead = 8;
+		// (a hidden game's players have no frames to run, only views to take: nobody's slow line or computer holds the others up so soon)
+		constexpr uint32_t kMaxLeadHidden = 60;
+		constexpr auto kOrderGap = std::chrono::milliseconds(5); // (a hidden game's order gets a frame of its own, this long after the last one)
 		// (the longest message: the host's, with the game; a player's, an order)
 		constexpr uint32_t kGameMax = 256u << 20, kOrderMax = 64u << 10;
 		constexpr auto kFrameTime = std::chrono::milliseconds(33);
@@ -2134,6 +2137,7 @@ namespace oc4::host
 				{
 					seat.serial = serial;
 					m_pending.push_back({ std::move(payload), link.seat, serial });
+					m_orderCame.notify_all();
 				}
 			}
 			else if (type == kReady && m_host)
@@ -2251,8 +2255,8 @@ namespace oc4::host
 			{
 				const uint32_t number = c.u32();
 				std::lock_guard lock(m_mutex);
-				// (a few at a time: a player's program waits for each)
-				if (c.ok && hides() && link.at == Link::At::Playing && payload.size() < 65536 && std::ranges::count(m_questions, link.seat, &Question::seat) < 8)
+				// (a leader's table for each leader at most, and a few more: Diplomacy::tableOf)
+				if (c.ok && hides() && link.at == Link::At::Playing && payload.size() < 65536 && std::ranges::count(m_questions, link.seat, &Question::seat) < 32)
 					m_questions.push_back({ link.seat, number, Bytes(payload.begin() + 4, payload.end()) });
 			}
 			else if (type == kTruth && !m_host)
@@ -2433,11 +2437,26 @@ namespace oc4::host
 
 	void Net::produceLoop()
 	{
-		auto next = std::chrono::steady_clock::now();
+		auto next = std::chrono::steady_clock::now(), last = next;
 		while (m_running && m_host)
 		{
-			next += kFrameTime;
-			std::this_thread::sleep_until(next);
+			// A hidden game's orders do not wait for the next frame: only the host runs them, so they get one between two others, which counts
+			// no time (TurnClock).
+			bool between = false;
+			if (hides())
+			{
+				std::unique_lock lock(m_mutex);
+				const auto free = [&] { return !m_pending.empty() && !m_paused && m_moveStage < 3; };
+				between = m_orderCame.wait_until(lock, next + kFrameTime, free);
+				if (between && m_orderCame.wait_until(lock, std::min(last + kOrderGap, next + kFrameTime), [] { return false; }), between && std::chrono::steady_clock::now() >= next + kFrameTime)
+					between = false;
+			}
+			if (!between)
+			{
+				next += kFrameTime;
+				std::this_thread::sleep_until(next);
+			}
+			last = std::chrono::steady_clock::now();
 			if (std::chrono::steady_clock::now() > next + kFrameTime * 10)
 				next = std::chrono::steady_clock::now(); // (a long stall: no burst after it)
 			Frame f;
@@ -2452,7 +2471,7 @@ namespace oc4::host
 				for (const auto& link : m_links)
 					if (link->alive && link->at == Link::At::Playing)
 						slowest = std::min<uint32_t>(slowest, link->acked);
-				if (m_nextFrame >= slowest + kMaxLead)
+				if (m_nextFrame >= slowest + (hides() ? kMaxLeadHidden : kMaxLead))
 				{
 					if (!m_stalled)
 						m_stalled = std::chrono::steady_clock::now();
@@ -2460,6 +2479,7 @@ namespace oc4::host
 				}
 				m_stalled.reset();
 				f.number = m_nextFrame++;
+				f.between = between;
 				// (the game goes on with the new host: from now on it counts, whoever may come)
 				if (m_gathering.exchange(false))
 				{
@@ -2640,11 +2660,11 @@ namespace oc4::host
 		return out;
 	}
 
-	std::optional<Net::Bytes> Net::ask(const Bytes& question, int milliseconds)
+	uint32_t Net::askSoon(const Bytes& question)
 	{
 		Link* host = links().empty() ? nullptr : links().front();
 		if (m_host || !host || !host->alive)
-			return {};
+			return 0;
 		uint32_t number = 0;
 		{
 			std::lock_guard lock(m_mutex);
@@ -2654,11 +2674,45 @@ namespace oc4::host
 		Bytes b;
 		put32(b, number);
 		b.insert(b.end(), question.begin(), question.end());
-		const bool sent = host->send(kQuestion, b);
+		if (host->send(kQuestion, b))
+			return number;
+		forget(number);
+		return 0;
+	}
+
+	bool Net::takeAnswer(uint32_t number, Bytes& words)
+	{
+		std::lock_guard lock(m_mutex);
+		const auto it = m_answers.find(number);
+		if (it == m_answers.end() || !it->second)
+			return false;
+		words = std::move(*it->second);
+		m_answers.erase(it);
+		return true;
+	}
+
+	void Net::forget(uint32_t number)
+	{
+		std::lock_guard lock(m_mutex);
+		m_answers.erase(number);
+	}
+
+	std::optional<Net::Bytes> Net::ask(const Bytes& question, int milliseconds)
+	{
+		const uint32_t number = askSoon(question);
+		if (!number)
+			return {};
+		return waitAnswer(number, milliseconds);
+	}
+
+	std::optional<Net::Bytes> Net::waitAnswer(uint32_t number, int milliseconds)
+	{
 		std::unique_lock lock(m_mutex);
-		if (sent)
-			m_answered.wait_for(lock, std::chrono::milliseconds(milliseconds), [&] { return m_answers[number].has_value(); });
-		return std::move(m_answers.extract(number).mapped());
+		const auto it = m_answers.find(number);
+		if (it == m_answers.end())
+			return {};
+		m_answered.wait_for(lock, std::chrono::milliseconds(milliseconds), [&] { return it->second.has_value(); });
+		return std::move(m_answers.extract(it).mapped());
 	}
 
 	std::vector<Net::Question> Net::takeQuestions()
@@ -2700,6 +2754,21 @@ namespace oc4::host
 		m_problem.clear();
 		m_apart = false;
 		m_healing = false;
+	}
+
+	int Net::framesBehind(int seat)
+	{
+		std::lock_guard lock(m_mutex);
+		for (const auto& link : m_links)
+			if (link->alive && link->seat == seat && link->at == Link::At::Playing)
+				return int(m_nextFrame) - int(uint32_t(link->acked));
+		return 0;
+	}
+
+	bool Net::viewsWaiting() const
+	{
+		std::lock_guard lock(m_mutex);
+		return !m_host && hides() && !m_states.empty();
 	}
 
 	bool Net::takeFrame(Frame& frame)

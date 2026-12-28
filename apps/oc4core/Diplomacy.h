@@ -143,12 +143,18 @@ namespace oc4::host
 		};
 		// ... and what could be traded with this one, for the advisers (kept a moment: they ask for each tech).
 		static const Table& tableOf(int who);
+		static bool tablesCame();   // (each frame: whether another answer than the last has come)
+		static void forgetTables(); // (another game)
 
 	private:
 		Facts m_facts;
 		int m_most[2][2]{};
 		bool m_answering = false, m_connected = false;
 		void askTable();
+		std::vector<std::byte> tableQuestion() const;
+		void takeTable(const std::vector<std::byte>& words);
+		static void askSoon(int who);
+		static bool tableCame(int who, const std::vector<std::byte>& words);
 		int greeting() const;
 		void start(CvDiploParameters* params, PlayerTypes player);
 		// Both inventories again, the offered items marked (as AI_counterPropose reads them).

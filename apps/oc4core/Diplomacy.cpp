@@ -102,48 +102,118 @@ namespace oc4::host
 		return in ? in->number() : GC.getInfoTypeForString("AI_DIPLOCOMMENT_REFUSE_TO_TALK");
 	}
 
+	std::vector<std::byte> Diplomacy::tableQuestion() const
+	{
+		wire::Out o = Asked::question(Ask::Table, m_who);
+		put(o, m_ourOffer), put(o, m_theirOffer);
+		return std::move(o.stream.data());
+	}
+
 	void Diplomacy::askTable()
+	{
+		const auto words = Net::get().ask(tableQuestion());
+		takeTable(words ? *words : std::vector<std::byte>());
+	}
+
+	void Diplomacy::takeTable(const std::vector<std::byte>& words)
 	{
 		m_facts.clear();
 		for (auto& side : m_most)
 			side[0] = side[1] = 0;
-		wire::Out o = Asked::question(Ask::Table, m_who);
-		put(o, m_ourOffer), put(o, m_theirOffer);
-		auto in = Asked::answered(o);
-		if (!in)
+		if (words.empty())
 			return;
-		get(*in, m_ourInventory), get(*in, m_theirInventory);
+		wire::In in(words);
+		in.byte(); // (what an Out begins with)
+		get(in, m_ourInventory), get(in, m_theirInventory);
 		for (auto& side : m_most)
-			side[0] = in->number(), side[1] = in->number();
-		for (size_t n = in->count(); n > 0; --n)
+			side[0] = in.number(), side[1] = in.number();
+		for (size_t n = in.count(); n > 0; --n)
 		{
-			const bool theirs = in->number() != 0;
-			const int type = in->number(), data = in->number();
+			const bool theirs = in.number() != 0;
+			const int type = in.number(), data = in.number();
 			Fact& fact = m_facts[{ theirs, type, data }];
-			fact.number = in->number();
-			fact.denial = in->number();
-			fact.name = Asked::read(in->wide());
+			fact.number = in.number();
+			fact.denial = in.number();
+			fact.name = Asked::read(in.wide());
 		}
-		m_connected = in->number() != 0;
+		m_connected = in.number() != 0;
+	}
+
+	namespace
+	{
+		// What the advisers and the score board want to know of a leader, asked for again after a while. Nobody waits for that: what was
+		// said last is shown until the new answer is here.
+		struct KeptTable
+		{
+			Diplomacy::Table table;
+			std::vector<std::byte> said;
+			bool has = false;
+			uint32_t asked = 0; // (the question under way)
+			std::chrono::steady_clock::time_point askedAt{}, until{};
+		};
+		std::map<int, KeptTable> g_tables;
+	}
+
+	void Diplomacy::askSoon(int who)
+	{
+		Diplomacy d;
+		d.m_who = PlayerTypes(who);
+		KeptTable& kept = g_tables[who];
+		if (kept.asked)
+			Net::get().forget(kept.asked);
+		kept.asked = Net::get().askSoon(d.tableQuestion());
+		kept.askedAt = std::chrono::steady_clock::now();
+	}
+
+	bool Diplomacy::tableCame(int who, const std::vector<std::byte>& words)
+	{
+		KeptTable& kept = g_tables[who];
+		kept.asked = 0;
+		kept.has = true;
+		kept.until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+		if (words == kept.said)
+			return false;
+		kept.said = words;
+		Diplomacy d;
+		d.takeTable(words);
+		kept.table.facts = std::move(d.m_facts);
+		std::copy(&d.m_most[0][0], &d.m_most[0][0] + 4, &kept.table.most[0][0]);
+		kept.table.connected = d.m_connected;
+		return true;
+	}
+
+	void Diplomacy::forgetTables() { g_tables.clear(); }
+
+	bool Diplomacy::tablesCame()
+	{
+		bool other = false;
+		std::vector<std::byte> words;
+		for (auto& [who, kept] : g_tables)
+			if (kept.asked && Net::get().takeAnswer(kept.asked, words))
+				other = tableCame(who, words) || other;
+		return other;
 	}
 
 	const Diplomacy::Table& Diplomacy::tableOf(int who)
 	{
-		static std::map<int, std::pair<std::chrono::steady_clock::time_point, Table>> kept;
-		auto& [until, table] = kept[who];
-		if (const auto now = std::chrono::steady_clock::now(); now >= until)
+		using Clock = std::chrono::steady_clock;
+		KeptTable& kept = g_tables[who];
+		const auto now = Clock::now();
+		if (now >= kept.until && (!kept.asked || now - kept.askedAt > std::chrono::seconds(5)))
 		{
-			Diplomacy d;
-			d.m_answering = true;
-			d.m_player = GC.getGame().getActivePlayer();
-			d.m_who = PlayerTypes(who);
-			d.askTable();
-			table.facts = std::move(d.m_facts);
-			std::copy(&d.m_most[0][0], &d.m_most[0][0] + 4, &table.most[0][0]);
-			table.connected = d.m_connected;
-			until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+			askSoon(who);
+			// (the first time: all the leaders' at once, or a screen that shows them all would wait for one after the other)
+			if (!kept.has)
+				for (int p = 0; p < GC.getMAX_CIV_PLAYERS(); ++p)
+					if (p != who && p != GC.getGame().getActivePlayer() && playerOf(p).isAlive() && !playerOf(p).isHuman() && playerOf(GC.getGame().getActivePlayer()).canContact(PlayerTypes(p)) && !g_tables[p].asked && !g_tables[p].has)
+						askSoon(p);
 		}
-		return table;
+		if (!kept.has)
+		{
+			const auto words = Net::get().waitAnswer(std::exchange(kept.asked, 0), 3000);
+			tableCame(who, words ? *words : std::vector<std::byte>());
+		}
+		return kept.table;
 	}
 
 	std::vector<std::byte> Diplomacy::answer(int seat, const std::vector<std::byte>& question)

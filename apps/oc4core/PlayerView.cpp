@@ -53,9 +53,15 @@ namespace oc4::host
 				uint32_t count;
 			};
 			std::vector<Mark> marks;
+			struct Enough
+			{
+			};
+			size_t most = size_t(-1); // (writes wanted: the next one ends it)
 
 			void mark(int count)
 			{
+				if (marks.size() >= most && !m_string)
+					throw Enough{};
 				if (!m_string) // (a string's length is written as a number: one mark for all of it)
 					marks.push_back({ data().size(), uint32_t(std::max(count, 0)) });
 			}
@@ -105,6 +111,7 @@ namespace oc4::host
 			OC4_TAPE(float)
 			OC4_TAPE(double)
 #undef OC4_TAPE
+			void again() { data().clear(), marks.clear(), Rewind(); }
 			template <class F>
 			unsigned int text(int n, const F& write)
 			{
@@ -130,6 +137,22 @@ namespace oc4::host
 		{
 			Tape t;
 			thing.write(&t);
+			return t;
+		}
+
+		// Its first writes only: a whole map or player is much more than a view needs of them.
+		template <class T>
+		Tape begun(T& thing, size_t writes)
+		{
+			Tape t;
+			t.most = writes;
+			try
+			{
+				thing.write(&t);
+			}
+			catch (const Tape::Enough&)
+			{
+			}
 			return t;
 		}
 
@@ -507,7 +530,7 @@ namespace oc4::host
 				}
 				Tape head;
 				{
-					Tape t = taped(map);
+					Tape t = begun(map, 12);
 					t.set<int>(4, 0); // (plots owned)
 					t.set<int>(7, 0); // (rivers)
 					t.clear(10);
@@ -570,7 +593,9 @@ namespace oc4::host
 			{
 				CvPlot& plot = *theMap().plotByIndex(index);
 				const bool known = plot.isRevealed(mine, false), seen = known && plot.isVisible(mine, false);
-				Tape t = taped(plot);
+				static Tape t; // (used again and again: a large map has ten thousand plots, and nearly all the time went into room for them)
+				t.again();
+				plot.write(&t);
 				const int owner = ownerOf(plot);
 				const bool own = seen && ours(owner);
 				t.set<int>(3, area);
@@ -699,10 +724,13 @@ namespace oc4::host
 				CvTeamAI& real = team(id);
 				if (id == int(mine))
 					return taped(real).data();
+				static const Tape nobody = [] {
 				CvTeamAI empty;
 				// (as no team: a team that is reset is wiped out of every other's memory, the game's own teams')
 				empty.reset(NO_TEAM);
-				Tape t = taped(empty);
+					return taped(empty);
+				}();
+				Tape t = nobody;
 				t.set<int>(27, id);
 				if (!knownTeam(id))
 					return t.data();
@@ -858,14 +886,17 @@ namespace oc4::host
 				CvPlayerAI& real = oc4::host::player(p);
 				if (ours(p))
 					return own(p, real);
-				CvPlayerAI empty;
-				empty.reset(NO_PLAYER); // (as teamOf's)
-				Tape t = taped(empty);
+				static const Tape nobody = [] {
+					CvPlayerAI empty;
+					empty.reset(NO_PLAYER); // (as teamOf's)
+					return taped(empty);
+				}();
+				Tape t = nobody;
 				t.set<int>(102, p);
 				if (!m_known.contains(p))
 					return t.data();
 				t.set<int>(103, int(real.getLeaderType())); // (the leader there is: one who has another's mind, with Random Personalities, is no news to them)
-				const Tape r = taped(real);
+				const Tape r = begun(real, 146 + size_t(GC.getNumCivicOptionInfos()));
 				if (r.get<int>(102) != p || r.get<int>(6) != real.getGold() || r.marks[121].count != MAX_TEAMS)
 					throw std::runtime_error("player view: this game core writes a player otherwise");
 				take(t, r, { 0, 9, 12, 76, 93, 94, 95, 97, 99, 100, 102, 104, 105, 106, 123 });

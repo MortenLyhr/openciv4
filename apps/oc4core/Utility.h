@@ -541,6 +541,7 @@ namespace oc4::host
 		// a popup; and all that wait in the players' lists, when a multiplayer game begins.
 		void noteTalk(const CvDiploParameters* talk, PlayerTypes player);
 		void noteOwed();
+		std::function<void()> onTurnBegan; // (in CvGame::doTurn: the new turn begun, and none of the others' units moved)
 		static Owed::Talk talkOf(const CvDiploParameters* talk, PlayerTypes player);
 		static void owedLists(int player, CvPopupQueue& popups, CvDiploQueue& talks, std::vector<CvPopupInfo*>& madePopups, std::vector<CvDiploParameters*>& madeTalks);
 		std::string_view ruled(const std::vector<std::byte>& command);

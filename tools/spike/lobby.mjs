@@ -58,6 +58,7 @@ try {
 	P = all; for (const p of P) check('nothing thrown', !/EXC(?!.*AudioContext)|Traceback|ERROR/.test(p.text), (p.text.match(/(EXC|Traceback|ERROR)[^]{0,300}/g) ?? []).slice(0, 2).join(' '));
 	if (HIDDEN) { // (and back to a page: the program hears why, and ends by itself)
 		await c.top(`void oc4Page.start(${JSON.stringify(['--play', '--referee', `ws://localhost:8733/api/v1/play/${id}`])})`); check('a page takes over from the program', await wait(() => hosts() === 3 && r.exitCode === 0, 60), String(r.exitCode)); await sleep(3);
+		await sleep(5); await Promise.all([a, b].map(inside)); await wait(async () => await turn(a) >= 0 && await turn(b) >= 0, 60); // (the players' programs start again with another host's game)
 		const v = await turn(a); await play([a, b], 10); check('turns go on there', await turn(a) > v, `${v} ${await turn(a)}`); await c.shot('again');
 	}
 } catch (e) { say('ERR', e.stack); ++bad; for (const p of P) await p?.shot('error').catch(() => {}); }

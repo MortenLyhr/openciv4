@@ -64,6 +64,7 @@ namespace oc4::host
 		void saveGame(const std::filesystem::path& path);
 		// ... as it is now, to be written later, by any thread (SaveFile::write).
 		SaveFile gameToSave();
+		SaveFile makeSave(); // (all of a save but the scripts' data)
 		// The game as a save has it, for a player who comes into it (nothing is saved here: no OnPreSave).
 		std::vector<std::byte> stateBytes();
 		std::vector<std::byte> stateToCompare(); // (the same, not packed)
@@ -106,6 +107,8 @@ namespace oc4::host
 		static std::string statePieceName(uint32_t piece);
 		static std::string placeOf(const void* from);
 		// (a server: what it changes in the game itself, just before all games take its state)
+		// A player of a hidden game: whether a view was taken since this was last asked.
+		bool takeShown() { return std::exchange(m_shown, false); }
 		void setBeforeState(std::function<void()> change) { m_beforeState = std::move(change); }
 		// (Python's, for a server's own changes to the scripts)
 		PythonHost& python() { return m_python; }
@@ -127,12 +130,15 @@ namespace oc4::host
 		void setupInitCore(const NewGameSettings& settings);
 		void activateFirstTurn();
 		void readInitCore(const SaveFile& save);
-		SaveFile makeSave();
 		void readGame(const SaveFile& save, const std::string& name);
 		void heal(uint32_t frame, const std::vector<int>& back);
 		void takeGame(const std::vector<std::byte>& state);
 		void takeGame(const SaveFile& save);
-		void showViews(uint32_t frame);  // (a player, Net::hides)
+		void showViews();                // (a player, Net::hides: what has come)
+		void viewsFrame(uint32_t frame); // (and a frame, which it has nothing to run of)
+		bool playersWait() const;        // (the host)
+		uint32_t m_frameSeen = 0;
+		bool m_shown = false;
 		void sendViews(const std::vector<int>& ordered); // (the host; whose orders have just run)
 		void seedScripts();
 

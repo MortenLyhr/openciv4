@@ -3497,6 +3497,7 @@ namespace
 			if (std::exchange(ui.releaseCamera, false))
 				window.leaveBattleView();
 			const auto now = Clock::now();
+				changed = session.takeShown() || changed; // (a hidden game's view: drawn at once)
 				if (changed || now - captured > std::chrono::milliseconds(200))
 				{
 				// (the Great Wall asked for since, along the borders as they are now; a save without
@@ -3548,7 +3549,7 @@ namespace
 			}
 			hear(false);
 			window.frame(std::min(std::chrono::duration<float>(now - last).count(), 0.1f));
-			if (std::exchange(host::timesShown, false))
+			if (captured == now && std::exchange(host::timesShown, false))
 				host::stamp("drawn");
 			last = now;
 			// Not our turn: the others move, a tenth of a second of the game at a time (or one of
