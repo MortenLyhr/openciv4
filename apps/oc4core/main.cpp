@@ -1669,6 +1669,17 @@ namespace
 			if (board.empty() && voteShown.empty())
 				screens.showNetDialog("movepick", couldHost());
 		};
+		// (how the players are linked: oc4net.py's 'stats')
+		ui.menuExtra2 = [&]() -> std::wstring {
+			if (hostLost || !host::Net::get().active())
+				return {};
+			return wideOf(screens.netWords("stats-item"));
+		};
+		ui.onMenuExtra2 = [&] {
+			if (board.empty() && voteShown.empty())
+				screens.showNetDialog("stats");
+		};
+		std::vector<int> suggested; // (the lobby's: another player could be the better host; shown when no other window is)
 		int hostKnown = host::Net::get().hostSeat(), hostPort = opt.hostPort;
 		Clock::time_point returnKept{}, playingTold{};
 		auto pausedSince = host::LostPlayers::Time{};
@@ -1728,6 +1739,8 @@ namespace
 				utility.gameInterface().onExitToMainMenu = {};
 				utility.gameInterface().menuExtra = {};
 				utility.gameInterface().onMenuExtra = {};
+				utility.gameInterface().menuExtra2 = {};
+				utility.gameInterface().onMenuExtra2 = {};
 			}
 		} forgetSession{ utility };
 		// (development: OC4_SHOT_EVERY=s with --screenshot saves a frame each s seconds beside it, <name>_<n>.png)
@@ -2016,12 +2029,31 @@ namespace
 							awayShown = true;
 							screens.showNetDialog("waitref");
 						}
+						else if (order->starts_with("suggest "))
+						{
+							// ("suggest <seat> <seat>,<seat>...": who could host instead, and who could then be linked directly)
+							suggested = { std::atoi(order->c_str() + 8) };
+							if (const size_t at = order->find(' ', 8); at != order->npos)
+							{
+								std::istringstream seats(order->substr(at + 1));
+								for (std::string seat; std::getline(seats, seat, ',');)
+									suggested.push_back(std::atoi(seat.c_str()));
+							}
+						}
 						else if (*order == "end")
 						{
 							hostLost = true;
 							net.stop();
 							screens.showNetDialog("hostquit");
 						}
+					// (asked once by the lobby; the vote itself is the game's own, and nothing changes without it)
+					if (!suggested.empty() && board.empty() && voteShown.empty() && !awayShown && !hostLost && !net.moving() && !net.away())
+					{
+						std::printf("  multiplayer: the lobby asks whether seat %d should host\n", suggested.front());
+						screens.showNetDialog("suggest", std::exchange(suggested, {}));
+					}
+					if (lobby->takeFell())
+						tell(CvWString(wideOf(screens.netWords("fell")).c_str()));
 					if (hosting && !session.broken())
 					{
 						if (game.getGameTurn() != savedTurn || (saveOwed && !lobby->lobby().away))

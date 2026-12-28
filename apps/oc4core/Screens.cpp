@@ -5,6 +5,7 @@
 #include "Updates.h"
 
 #include "Asked.h"
+#include "Door.h"
 #include "GameFont.h"
 #include "Interface.h"
 #include "MapCapture.h"
@@ -56,6 +57,7 @@
 #include <utility>
 
 #ifdef __EMSCRIPTEN__
+#include <emscripten.h>
 #include <emscripten/em_js.h>
 EM_JS_DEPS(oc4_servers_words, "free,$UTF8ToString,$stringToNewUTF8");
 // (words to the servers' part of the page, empty: none; what there is now, if it has changed since it was last asked: to be freed)
@@ -432,6 +434,51 @@ namespace oc4::host
 			return out;
 		});
 		host.def("net_host", [] { return Net::get().active() && Net::get().isHost(); }); // (oc4net)
+		// (a multiplayer game's links, for the player's statistics: asked only while that page is open. No address is in it.)
+		host.def("net_stats", [] {
+			py::dict out;
+			Net& net = Net::get();
+			out["active"] = net.active();
+			out["host"] = net.hostSeat();
+			out["hosting"] = net.active() && net.isHost();
+			out["away"] = net.away();
+			out["apart"] = net.apartNow();
+			const Net::OrderTime order = net.orderTime();
+			out["order"] = order.last;
+			out["orderUsual"] = order.usual;
+			py::list pings;
+			for (const Net::Ping& p : net.active() ? net.pings() : std::vector<Net::Ping>())
+				pings.append(py::make_tuple(p.seat, p.ms));
+			out["pings"] = pings;
+			Door* const door = Door::get();
+			out["server"] = door != nullptr && door->relayed();
+			if (door && door->relayed())
+			{
+				const Door::Links links = door->links();
+				const Door::Lobby lobby = door->lobby();
+				out["choice"] = links.choice;
+				out["able"] = links.able;
+				out["direct"] = links.direct;
+				out["trying"] = links.trying;
+				out["failed"] = links.failed;
+				out["sentServer"] = links.sentServer;
+				out["gotServer"] = links.gotServer;
+				out["sentDirect"] = links.sentDirect;
+				out["gotDirect"] = links.gotDirect;
+				out["made"] = links.made;
+				out["told"] = links.told;
+				out["serverAway"] = lobby.away;
+			}
+			return out;
+		});
+		// (the player's choice of direct links, changed in the game; the browser remembers it: tools/wasm/servers.js)
+		host.def("net_direct", [](bool on) {
+			if (Door* const door = Door::get(); door && door->relayed())
+				door->choose(on);
+#ifdef __EMSCRIPTEN__
+			MAIN_THREAD_ASYNC_EM_ASM({ try { localStorage.setItem('oc4-direct', $0 ? '1' : '0'); } catch {} }, int(on));
+#endif
+		});
 		host.def("turnlog_chat", [&ui](int target, py::object text) {
 			if (Told::looking())
 				return;

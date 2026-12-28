@@ -30,6 +30,13 @@ namespace
 	std::mutex g_directMutex;
 	std::map<uint32_t, std::vector<char>> g_directOut;
 	void (*g_directHandler)(uint32_t, oc4::host::weblink::DirectEvent, const char*, size_t) = nullptr;
+	void (*g_ableAnswer)(int) = nullptr;
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE void oc4_direct_able(int able)
+{
+	if (g_ableAnswer)
+		g_ableAnswer(able);
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE void oc4_direct_event(uint32_t id, int what, const char* data, size_t size)
@@ -81,6 +88,29 @@ EM_JS(void, oc4_direct_make, (uint32_t id, int offers, char* stun, pthread_t thr
 			tell({ d: peer.localDescription });
 		});
 	setTimeout(() => { if (all.has(id) && peer.connectionState !== 'connected') ended(); }, 30000);
+});
+// (what the page could offer another one, were it asked: the kinds of its ways, never the ways themselves)
+EM_JS(void, oc4_direct_try, (char* stun), {
+	const helper = UTF8ToString(stun);
+	_free(stun);
+	let peer, best = 0, said = false;
+	const say = () => { if (!said) { said = true; try { peer?.close(); } catch {} _oc4_direct_able(best); } };
+	try {
+		peer = new RTCPeerConnection({ iceServers: helper ? [{ urls: helper }] : [] });
+		peer.createDataChannel('try');
+		peer.onicecandidate = e => {
+			if (!e.candidate)
+				return say();
+			const kind = e.candidate.type || /typ (\w+)/.exec(e.candidate.candidate)?.[1];
+			best = Math.max(best, kind === 'srflx' || kind === 'prflx' ? 2 : kind === 'host' ? 1 : 0);
+			if (best === 2)
+				say();
+		};
+		peer.setLocalDescription().catch(say);
+		setTimeout(say, 6000);
+	} catch {
+		say();
+	}
 });
 EM_JS(void, oc4_direct_hear, (uint32_t id, char* words), {
 	const text = UTF8ToString(words);
@@ -371,6 +401,17 @@ namespace oc4::host::weblink
 	{
 		MAIN_THREAD_ASYNC_EM_ASM({ oc4_direct_end($0); }, id);
 	}
+
+	void directAble(const std::string& stun, void (*answer)(int able))
+	{
+		g_ableAnswer = answer;
+		MAIN_THREAD_ASYNC_EM_ASM({
+			if (typeof RTCPeerConnection !== 'undefined')
+				oc4_direct_try($0);
+			else
+				_free($0);
+		}, strdup(stun.c_str()));
+	}
 }
 #endif
 #ifndef __EMSCRIPTEN__
@@ -390,5 +431,6 @@ namespace oc4::host::weblink
 	void directSignal(uint32_t, const std::string&) {}
 	void directSend(uint32_t, const char*, size_t) {}
 	void directShut(uint32_t) {}
+	void directAble(const std::string&, void (*)(int)) {}
 }
 #endif

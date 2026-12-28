@@ -28,4 +28,7 @@ namespace oc4::host::weblink
 	void directSignal(uint32_t id, const std::string& words);
 	void directSend(uint32_t id, const char* data, size_t size);
 	void directShut(uint32_t id);
+	// Whether this page finds a way out at all, tried once by itself with nobody at the other end: 0 none, 1 in its own network
+	// only, 2 to the internet (the helper told it its address there). The address stays in the page. No answer where there is no WebRTC.
+	void directAble(const std::string& stun, void (*answer)(int able));
 }

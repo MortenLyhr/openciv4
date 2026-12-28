@@ -140,6 +140,9 @@ func (r *room) join(g *guest) bool {
 	g.reaches, g.often = newLimiter(5, time.Second), newLimiter(2000, 10*time.Millisecond)
 	r.here[g.seat] = g
 	r.counted()
+	if g.says() { // (a page that knows of the players' choice: it may say more of it, and has the helper to try with)
+		g.order("knows direct " + r.stun)
+	}
 	return true
 }
 

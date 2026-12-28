@@ -210,6 +210,14 @@ namespace oc4::host
 		std::vector<Question> takeQuestions();
 		void answer(const Question& question, const Bytes& words);
 		int sinceOrder(); // milliseconds since the first order given after the last call (-1: none)
+		// A player's: how long the last order took to come back in a frame of the host's, and so on average, in
+		// milliseconds (-1: none yet; the host's own orders go nowhere). For the player's statistics.
+		struct OrderTime
+		{
+			int last = -1, usual = -1;
+		};
+		OrderTime orderTime() const { return { m_orderTook, m_orderUsual }; }
+		bool apartNow() const { return m_apart; } // (this game is not the host's any more, and is being made so again)
 		void setReportFolder(std::filesystem::path folder) { m_reportFolder = std::move(folder); }
 		// How a piece is called, and where in the game core something was written (set once, before start()).
 		void setPieceWords(std::function<std::string(uint32_t)> name, std::function<std::string(const void*)> place)
@@ -454,6 +462,8 @@ namespace oc4::host
 		uint32_t m_ownFramed = 0;                // the host's: its own last order in a frame
 		uint32_t m_lastFrame = ~0u;              // the last that came or was made
 		std::atomic<uint32_t> m_orderAt = 0;     // (spike: sinceOrder)
+		std::deque<std::pair<uint32_t, uint32_t>> m_orderTimes; // a player's orders on their way: the number, when given (m_mutex)
+		std::atomic<int> m_orderTook = -1, m_orderUsual = -1;
 		bool m_stateFirst = false;               // a player's: nothing is run before the host's state has come
 		uint32_t m_serial = 0;                   // a player's: its orders counted, and the last ones kept for a link made again
 		std::deque<std::pair<uint32_t, Bytes>> m_sent;
