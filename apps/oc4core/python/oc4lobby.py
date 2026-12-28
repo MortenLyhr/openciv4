@@ -320,6 +320,9 @@ def _gamesPage(screen, W, H):
 			_flat(screen, 'LBSignDiscord', _own(u'Sign in through Discord', u'Se connecter avec Discord'), middle - 140, at + 50, 280, 40, True)
 		note = _own(u'The server learns only your player number (and your name at Discord). Never your password or e-mail.',
 			u"Le serveur n'apprend que ton num\xe9ro de joueur (et ton nom sur Discord). Jamais ton mot de passe ni ton e-mail.")
+		if not now.get('own', True): # (a server somebody added: this page cannot vouch for what it shows in its window)
+			note = _own(u'This server is not this page\'s own. Type your password only if the window\'s address is steamcommunity.com or discord.com.',
+				u"Ce serveur n'est pas celui de cette page. Ne tape ton mot de passe que si l'adresse de la fen\xeatre est steamcommunity.com ou discord.com.")
 	else:
 		_gamesTable(screen, gx, top + 34, gw, bottom - top - 34)
 		if not now['games']:

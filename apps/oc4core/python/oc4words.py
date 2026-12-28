@@ -86,6 +86,10 @@ _WORDS = {
 	u'Sign Out': (u'Abmelden', u'Esci', u'Cerrar sesi\xf3n'),
 	u'Name': (u'Name', u'Nome', u'Nombre'),
 	u'Not in the list, only by its link': (u'Nicht in der Liste, nur per Link', u'Non in elenco, solo col link', u'Fuera de la lista, solo con enlace'),
+	u'This server is not this page\'s own. Type your password only if the window\'s address is steamcommunity.com or discord.com.': (
+		u'Dieser Server geh\xf6rt nicht zu dieser Seite. Gib dein Passwort nur ein, wenn die Adresse des Fensters steamcommunity.com oder discord.com ist.',
+		u'Questo server non \xe8 quello di questa pagina. Scrivi la password solo se l\'indirizzo della finestra \xe8 steamcommunity.com o discord.com.',
+		u'Este servidor no es el de esta p\xe1gina. Escribe tu contrase\xf1a solo si la direcci\xf3n de la ventana es steamcommunity.com o discord.com.'),
 	u'Play only through the server': (u'Nur \xfcber den Server spielen', u'Gioca solo tramite il server', u'Jugar solo por el servidor'),
 	u'Only a referee may host': (u'Nur ein Schiedsrichter hostet', u'Ospita solo un arbitro', u'Solo aloja un \xe1rbitro'),
 	u'The players choose their seats and leaders in the staging room.': (u'Die Spieler w\xe4hlen Platz und Anf\xfchrer im Warteraum.', u'I giocatori scelgono posto e leader nella sala d\'attesa.', u'Los jugadores eligen sitio y l\xedder en la sala de espera.'),
