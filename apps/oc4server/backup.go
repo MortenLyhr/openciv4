@@ -286,7 +286,7 @@ func fits(all contents) error {
 			!s.modFits() || strings.ContainsAny(s.Map, `/\`) || strings.HasPrefix(s.Map, "-") || !plain.MatchString(s.Size) || !plain.MatchString(s.Speed) || !plain.MatchString(s.Difficulty) {
 			return bad
 		}
-		if g.JudgeName != fitName(g.JudgeName) || s.Secret != (len(g.Lock) == 32) {
+		if g.JudgeName != fitName(g.JudgeName) || s.Secret != (len(g.Lock) == 32) || s.Secret && !s.Referee {
 			return bad
 		}
 		for _, p := range g.Seats {
