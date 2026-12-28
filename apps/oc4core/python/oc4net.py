@@ -236,6 +236,19 @@ def close():
 		oc4screens._changed()
 
 
+def closeForGame():
+	"""The game's own windows are over (a link made again, a vote ended). The statistics stay while a game is played: the player
+	opened them, and changing the tick there makes the link anew."""
+	if _state['kind'] == 'stats':
+		try:
+			import oc4host
+			if oc4host.net_stats().get('active'):
+				return
+		except Exception:
+			pass
+	close()
+
+
 def takeChoice():
 	c = _state['choice']
 	_state['choice'] = None

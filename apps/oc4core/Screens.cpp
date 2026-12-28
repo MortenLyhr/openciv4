@@ -1454,7 +1454,7 @@ if _walls:
 	{
 		try
 		{
-			py::module_::import("oc4net").attr("close")();
+			py::module_::import("oc4net").attr("closeForGame")();
 		}
 		catch (py::error_already_set& e)
 		{
