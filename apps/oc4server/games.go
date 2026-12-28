@@ -232,7 +232,7 @@ func (a *games) create(in settings, from lists, maker *account) (*game, error) {
 		return nil, errors.New("A password has up to 100 letters.")
 	case !in.modFits():
 		return nil, errors.New("This mod cannot be used here.")
-	case !modSum.MatchString(in.Rules) || !version.MatchString(in.Version):
+	case !modSum.MatchString(in.Rules) || !gameVersion.MatchString(in.Version):
 		return nil, errors.New("This version of the game cannot be used here.")
 	case in.Seats < 1 || in.Seats > 18:
 		return nil, errors.New("A game has 1 to 18 players.")
