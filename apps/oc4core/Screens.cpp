@@ -869,6 +869,8 @@ namespace oc4::host
 			utility.engine().autoSave.set({ std::max(0, autoSaveInterval), std::max(1, autoSavesKept), openciv4AutoSaves });
 			utility.engine().maxFrameRate = std::max(0, maxFrameRate);
 		});
+		// What saves work (the options' OpenCiv4 tab, oc4options' _SPEED_FLAGS): each as before when its box is ticked.
+		host.def("set_speed_options", [&utility](bool drawHidden) { utility.engine().drawHidden = drawHidden; });
 		// The option Cheat mode (the ini's CheatCode = chipotle): the cheat level, when it is switched
 		// (Game Details' own Allow Debug Tools may have set it otherwise since).
 		host.def("set_cheat_mode", [&utility](bool on) {
@@ -1695,6 +1697,7 @@ if _walls:
 			}
 		}
 		window.setMaxFrameRate(m_utility.engine().maxFrameRate);
+		window.setDrawHidden(m_utility.engine().drawHidden);
 		g_mapView = m_menu ? nullptr : &window.mapView();
 		if (!m_menu) // (the main menu has no map to scroll)
 			window.setEdgeScroll(m_utility.edgeScroll());

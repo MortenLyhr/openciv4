@@ -69,6 +69,9 @@ rmSync(out, { recursive: true, force: true });
 const copy = (from, to) => { mkdirSync(dirname(to), { recursive: true }); cpSync(from, to); };
 for (const name of ['index.html', 'isolation.js']) // (isolation.js speaks for the whole site, so it has to be beside the page)
 	copy(join(bin, name), join(out, name));
+// (OpenCiv4 as an app: its manifest and icons, the same for every version, so they stay where they are; its scope, /, has every version's folder)
+if (existsSync(join(bin, 'app')))
+	cpSync(join(bin, 'app'), join(out, 'app'), { recursive: true });
 
 // This version's program. (What is written into its page goes into a file: _headers would have to name each version's.)
 const program = join(out, 'program');
@@ -158,6 +161,8 @@ writeFileSync(join(out, '_headers'), `/*
   Strict-Transport-Security: max-age=31536000
   Cache-Control: no-cache
   Content-Security-Policy: ${policy}
+/app/manifest.webmanifest
+  Content-Type: application/manifest+json
 ${[...new Set(['/shared/*', ...taken.filter(p => !p.data.startsWith('shared/')).map(p => '/' + p.data)])].map(path => `${path}\n  Content-Type: application/wasm\n`).join('')}`); // (a type Cloudflare sends packed small)
 const files = readdirSync(out, { recursive: true }).map(n => join(out, n)).filter(f => statSync(f).isFile());
 const sizes = new Map(files.map(f => [f, statSync(f).size])), big = files.filter(f => sizes.get(f) > 25 * 2 ** 20).map(f => basename(f));

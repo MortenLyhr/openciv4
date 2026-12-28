@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="OpenCiv4, bssth's open-source engine for Civilization IV: Beyond the Sword, in the browser. You need your own copy of the game.">
 <title>OpenCiv4</title>
+<!-- (installed as an app: Edge and Chrome from the manifest, Safari's Add to Dock from it and the two lines after it; our own icon, nothing of the game's) -->
+<link rel="manifest" href="app/manifest.webmanifest">
+<link rel="icon" href="app/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="app/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="OpenCiv4">
+<meta name="theme-color" content="#10131c">
 <style>
 	/* The look is the original's opening menu (oc4menu.py's _mainPage): the lines on clear blue glass, the bar at the foot. Until the player's own
 	   files are here the picture behind is one of ours, drawn below; then it is the game's (front.js). */
@@ -189,11 +195,14 @@
 		<button class="line" data-page="saves" data-say>Saved games</button>
 		<button class="line" data-page="language" data-say>Language</button>
 		<button class="line" data-page="credits" data-say>Credits</button>
+		<button id="install" class="line" data-page="app" hidden data-say>Install as an app</button>
 	</div>
 	<div id="page" class="glass" hidden>
 		<h2></h2>
 		<div id="saves" hidden><section id="folder"><p class="line-of"></p></section></div>
 		<div id="language" hidden></div>
+		<div id="app" hidden><p data-say>In Safari, choose File, then Add to Dock. OpenCiv4 then opens from the Dock in a window of its own.</p>
+			<p data-say>The app keeps its own copy: on its first start it asks for the game's folder once more, and the games saved in Safari stay in Safari (Load Game's button Files downloads them, and adds them in the app).</p></div>
 		<div id="guide" hidden>
 			<div id="kinds" role="tablist"><button role="tab" data-kind="steam">Steam</button><button role="tab" data-kind="gog">GOG</button><button role="tab" data-kind="mac">Mac</button></div>
 			<section data-kind="steam">

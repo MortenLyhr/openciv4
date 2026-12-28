@@ -183,7 +183,8 @@ func newServer(games *games, players *accounts, address string) *server {
 		players.cookies = "__Host-" // (so that no other name under the same domain can set one)
 	}
 	return &server{games: games, accounts: players, address: address, backups: &backups{data: games.data, accounts: players, games: games},
-		often: newLimiter(300, 200*time.Millisecond), tries: newLimiter(20, 15*time.Second), passwords: newLimiter(10, 6*time.Second), plays: newLimiter(20, 3*time.Second), saves: newLimiter(30, 5*time.Second)}
+		// (by address, and a university or a mobile network may have one for many: a page in the lobby asks 0.4 times a second)
+		often: newLimiter(1200, 25*time.Millisecond), tries: newLimiter(60, 2*time.Second), passwords: newLimiter(10, 6*time.Second), plays: newLimiter(20, 3*time.Second), saves: newLimiter(30, 5*time.Second)}
 }
 
 // (what is sent here may take a while: a copy of a server)

@@ -2,6 +2,8 @@
 
 // Scrolling the map with the mouse at the window's edge, as the original does; an option, on by
 // default (the options' Game tab, profile.ini edgeScroll; --no-edge-scroll turns it off for a run).
+// In the browser the band is wider, and the map goes on scrolling once the mouse has left the
+// game's window across an edge (shell.html says which way, MapWindow.cpp asks it).
 
 namespace oc4::render
 {
@@ -13,21 +15,34 @@ namespace oc4::render
 	};
 
 	constexpr int kEdgeScrollBand = 3; // pixels from the edge
+	// In a browser's window the mouse stops at the screen's edge only in full screen, and a
+	// browser's frame and a page's edge are easy to cross: 10 of the page's pixels (CSS pixels,
+	// times the screen's density). Our choice, not the original's (which has only its window).
+	constexpr int kEdgeScrollBandWeb = 10;
 
-	inline EdgeScrollMove edgeScrollMove(bool on, int px, int py, int w, int h)
+	inline EdgeScrollMove edgeScrollMove(bool on, int px, int py, int w, int h, int band = kEdgeScrollBand)
 	{
 		EdgeScrollMove m;
 		if (!on || px < 0 || py < 0 || px >= w || py >= h)
 			return m;
-		if (py < kEdgeScrollBand)
+		if (py < band)
 			m.y = 1;
-		else if (py >= h - kEdgeScrollBand)
+		else if (py >= h - band)
 			m.y = -1;
-		if (px < kEdgeScrollBand)
+		if (px < band)
 			m.x = -1;
-		else if (px >= w - kEdgeScrollBand)
+		else if (px >= w - band)
 			m.x = 1;
 		return m;
+	}
+
+	// The way the page says the mouse left the game's window (shell.html, Module.oc4EdgeOut):
+	// (x + 1) * 3 + (y + 1), with x and y as above; 4 (or anything else) is still.
+	inline EdgeScrollMove edgeScrollOut(int code)
+	{
+		if (code < 0 || code > 8)
+			return {};
+		return { code / 3 - 1, code % 3 - 1 };
 	}
 
 	// The option: the profile's (on unless the player turned it off), or off for the session when

@@ -1,5 +1,29 @@
 [
 	{
+		"version": "0.11.1",
+		"date": "2026-12-28",
+		"rules": "2677de81d019d5b5",
+		"mods": {
+			"BUG Mod": "38048ccc513217521eaf",
+			"BULL": "245692c24bfc771156bf",
+			"BUG + BULL": "6af8b02744b52b6135f8",
+			"AdvCiv": "162096dda27c99c63f1c"
+		},
+		"art": "32598c5aa8f5df017c81",
+		"new": [
+			"The Foreign Advisor and the trade screen show what can be traded again; before, nothing was ever for trade.",
+			"A game in a tab you are not looking at uses far less of the computer. It plays on as before; an option turns this off.",
+			"Better Start asks you how much to improve when a game starts.",
+			"OpenCiv4 can be installed as an app: Edge and Chrome offer it in their menu, Safari in File, Add to Dock. The app goes full screen at the first click.",
+			"The map scrolls when the mouse leaves the game's window across its edge, and in full screen at the border.",
+			"In full screen in Edge and Chrome, Esc closes the game's screens. Hold Esc down to leave full screen.",
+			"The game no longer takes more and more of the computer's memory while the computer players move.",
+			"The game stutters less while the computer players move, most on large maps late in the game.",
+			"BUG's dot map no longer leaves a black ring on the map when you remove a city site or move the mouse over one.",
+			"When the server is full, the game says so."
+		]
+	},
+	{
 		"version": "0.11.0",
 		"date": "2026-12-28",
 		"rules": "2677de81d019d5b5",

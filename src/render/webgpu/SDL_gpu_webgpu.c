@@ -1446,7 +1446,9 @@ static void WEBGPU_UploadToTexture(SDL_GPUCommandBuffer *commandBuffer, const SD
     const WGPUTexelCopyTextureInfo to = TextureLocation(destination);
     const WGPUExtent3D extent = BlockExtent(format, destination);
     wgpuCommandEncoderCopyBufferToTexture(cmd->encoder, &from, &to, &extent);
-    wgpuBufferRelease(staging);
+    // (destroyed once the commands are sent, not left for the page's garbage collection: its memory is the graphics
+    // process's, which the collector does not see, so it piled up there between collections)
+    DestroyBuffer(cmd->renderer, staging);
 }
 
 static void WEBGPU_UploadToBuffer(SDL_GPUCommandBuffer *commandBuffer, const SDL_GPUTransferBufferLocation *source, const SDL_GPUBufferRegion *destination, bool cycle)
@@ -1458,7 +1460,7 @@ static void WEBGPU_UploadToBuffer(SDL_GPUCommandBuffer *commandBuffer, const SDL
     SDL_memcpy(mapped, tb->data + source->offset, destination->size);
     wgpuBufferUnmap(staging);
     wgpuCommandEncoderCopyBufferToBuffer(cmd->encoder, staging, 0, ((WebGPUBuffer *)destination->buffer)->buffer, destination->offset, AlignUp(destination->size, 4));
-    wgpuBufferRelease(staging);
+    DestroyBuffer(cmd->renderer, staging); // (as the texture's above)
 }
 
 static void WEBGPU_CopyTextureToTexture(SDL_GPUCommandBuffer *commandBuffer, const SDL_GPUTextureLocation *source, const SDL_GPUTextureLocation *destination, Uint32 w, Uint32 h, Uint32 d, bool cycle)

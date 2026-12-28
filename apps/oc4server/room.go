@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/binary"
@@ -863,17 +864,19 @@ func (s *server) sit(w http.ResponseWriter, r *http.Request, g *game, who *guest
 		who.direct = direct
 	}
 	room, err := s.games.open(g, edition)
-	if err == errUpdated { // (said on the link: a page is not told why there is none, and would try for ever)
-		if socket, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{keyWord}, OriginPatterns: s.pages}); err == nil {
+	if err != nil { // (said on the link: a page is not told why there is none, and would try for ever)
+		if socket, no := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{keyWord}, OriginPatterns: s.pages}); no == nil {
+			defer socket.CloseNow()
 			late, done := context.WithTimeout(context.Background(), 10*time.Second)
 			defer done()
-			socket.Write(late, websocket.MessageBinary, updated.pieces())
+			if err != errUpdated { // (no room just now: a game that runs in the page is not to end for that, it tries again)
+				if _, first, no := socket.Read(late); no != nil || !bytes.Contains(first, []byte("stand none")) {
+					return
+				}
+			}
+			socket.Write(late, websocket.MessageBinary, refusal(err.Error()).pieces())
 			socket.Close(websocket.StatusNormalClosure, "")
 		}
-		return
-	}
-	if err != nil {
-		fail(w, http.StatusServiceUnavailable, err.Error())
 		return
 	}
 	socket, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{keyWord}, OriginPatterns: s.pages})

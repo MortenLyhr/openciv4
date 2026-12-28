@@ -197,6 +197,18 @@ func TestLimits(t *testing.T) {
 	if !l.take("a") || l.take("a") {
 		t.Fatal("nothing comes back, or too much")
 	}
+	// full of names in use: a new one pushes out the one heard from longest ago, and nobody else gets theirs back
+	l = newLimiter(1, time.Hour)
+	l.names = 3
+	for _, who := range []string{"x", "y", "z", "w"} {
+		if !l.take(who) {
+			t.Fatal(who)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if l.used["x"] != nil || len(l.used) != 3 || l.take("y") || l.take("z") || l.take("w") {
+		t.Fatal("the full limiter forgot the wrong ones", len(l.used))
+	}
 	s := &server{}
 	r := httptest.NewRequest("GET", "/", nil)
 	r.RemoteAddr = "[2001:db8:1:2:3::4]:5"

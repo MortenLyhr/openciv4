@@ -38,6 +38,17 @@ int main()
 	check(is(edgeScrollMove(true, 0, 0, w, h), -1, 1), "corner: both");
 	check(is(edgeScrollMove(true, -1, 450, w, h), 0, 0) && is(edgeScrollMove(true, 800, h, w, h), 0, 0), "outside the window: still");
 
+	// The browser's band: 10 pixels (times the density).
+	check(is(edgeScrollMove(true, 800, 9, w, h, kEdgeScrollBandWeb), 0, 1) && is(edgeScrollMove(true, 800, 10, w, h, kEdgeScrollBandWeb), 0, 0), "web band: 10 at the top");
+	check(is(edgeScrollMove(true, w - 10, 450, w, h, kEdgeScrollBandWeb), 1, 0) && is(edgeScrollMove(true, w - 11, 450, w, h, kEdgeScrollBandWeb), 0, 0), "web band: 10 at the right");
+	check(is(edgeScrollMove(true, 19, h - 20, w, h, 20), -1, -1), "a band of 20 (density 2): corner");
+
+	// Left across an edge (the page's code): which way it goes on.
+	check(is(edgeScrollOut(4), 0, 0) && is(edgeScrollOut(-1), 0, 0) && is(edgeScrollOut(9), 0, 0), "out: still");
+	check(is(edgeScrollOut(1 * 3 + 2), 0, 1) && is(edgeScrollOut(1 * 3 + 0), 0, -1), "out: top, bottom");
+	check(is(edgeScrollOut(0 * 3 + 1), -1, 0) && is(edgeScrollOut(2 * 3 + 1), 1, 0), "out: left, right");
+	check(is(edgeScrollOut(2 * 3 + 2), 1, 1), "out: top right corner");
+
 	// Off: no edge moves the map.
 	for (const auto [x, y] : { std::pair{ 0, 0 }, std::pair{ 800, 0 }, std::pair{ w - 1, h - 1 }, std::pair{ 0, 450 } })
 		check(is(edgeScrollMove(false, x, y, w, h), 0, 0), "off: edges are still");

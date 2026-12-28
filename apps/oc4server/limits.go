@@ -13,6 +13,7 @@ import (
 type limiter struct {
 	most  float64
 	every time.Duration // one comes back
+	names int           // how many it keeps
 
 	mu   sync.Mutex
 	used map[string]*usage
@@ -24,24 +25,30 @@ type usage struct {
 }
 
 func newLimiter(most int, every time.Duration) *limiter {
-	return &limiter{most: float64(most), every: every, used: map[string]*usage{}}
+	return &limiter{most: float64(most), every: every, names: 10000, used: map[string]*usage{}}
 }
 
 func (l *limiter) take(who string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := time.Now()
-	if len(l.used) > 10000 { // (those who have all theirs back are forgotten; if it is still full, all are)
-		for name, u := range l.used {
+	u := l.used[who]
+	if u == nil && len(l.used) >= l.names { // (those who have all theirs back are forgotten; if it is still full, the one heard from longest ago:
+		for name, u := range l.used { // forgetting all would give everybody, who comes from many addresses too, all of theirs back at once)
 			if l.back(u, now) >= l.most {
 				delete(l.used, name)
 			}
 		}
-		if len(l.used) > 10000 {
-			clear(l.used)
+		if len(l.used) >= l.names {
+			oldest, at := "", now
+			for name, u := range l.used {
+				if !u.at.After(at) {
+					oldest, at = name, u.at
+				}
+			}
+			delete(l.used, oldest)
 		}
 	}
-	u := l.used[who]
 	if u == nil {
 		u = &usage{left: l.most, at: now}
 		l.used[who] = u
