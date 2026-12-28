@@ -73,6 +73,8 @@ Measured on 2026-12-28 with `tools/spike/rounds.sh`, on this Mac, with offscreen
 | Huge map from turn 320, 2 players, no line | 917 ms | 328 ms | 116 ms | 80 ms |
 | Huge map from turn 320, 4 players, line 60 ms, 20 Mbit/s | 969 ms | 543 ms | 207 ms | 171 ms |
 
+The same runs again after the filter was made stricter gave 153, 173, 310 and 544 ms: no slower.
+
 The orders' "before" is too low: the map in the window was redrawn up to 200 ms later still, which the measurement did not see then.
 
 Where the 543 ms of the last row go: 59 to the host, 273 the game's own work for the turn (with what was left of the computer players' moves), 21 and 64 making and sending the four views, 49 on the line back, 9 taking it, 54 drawing.
