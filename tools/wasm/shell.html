@@ -31,6 +31,33 @@ if (!here) {
 	};
 	document.exitFullscreen = async () => page.fullscreenElement && page.exitFullscreen();
 	Object.defineProperty(document, 'fullscreenElement', { get: () => page.fullscreenElement && canvas });
+	// The mouse that leaves the game's window across an edge (out of the browser's window, or into its frame) goes on scrolling the map that way
+	// (MapWindow.cpp reads Module.oc4EdgeOut: (x + 1) * 3 + (y + 1), x -1 left, 1 right, y 1 up, -1 down; 4 still), until it comes back, or a button
+	// or a key is pressed, or the window is left. A fast mouse is last seen some way in: near an edge (48 pixels) and going that way is enough.
+	// Not over something of the page's (the notice), and not while a button is held.
+	const NEAR = 48;
+	let way = [0, 0];
+	const still = () => { if (typeof Module !== 'undefined') Module.oc4EdgeOut = 4; };
+	canvas.addEventListener('pointermove', e => {
+		if (e.pointerType === 'mouse' && (e.movementX || e.movementY))
+			way = [Math.sign(e.movementX), Math.sign(e.movementY)];
+	});
+	canvas.addEventListener('pointerleave', e => {
+		if (e.pointerType !== 'mouse' || e.buttons || typeof Module === 'undefined')
+			return still();
+		const w = canvas.clientWidth, h = canvas.clientHeight, x = e.clientX, y = e.clientY;
+		const side = (at, size, going) => at <= 0 || at < NEAR && going < 0 ? -1 : at >= size - 1 || at > size - NEAR && going > 0 ? 1 : 0;
+		const sx = side(x, w, way[0]), sy = side(y, h, way[1]);
+		const over = x > 0 && y > 0 && x < w - 1 && y < h - 1 && page.elementFromPoint(x, y);
+		Module.oc4EdgeOut = over && over !== parent.oc4Page?.frame ? 4 : (sx + 1) * 3 + (1 - sy);
+	});
+	canvas.addEventListener('pointerenter', still);
+	for (const where of [window, parent]) {
+		for (const name of ['pointerdown', 'keydown', 'wheel'])
+			where.addEventListener(name, still, { capture: true });
+		where.addEventListener('blur', still);
+	}
+	page.addEventListener('visibilitychange', still);
 }
 const status = document.getElementById('status');
 // A page in the background has its timers slowed down, after five minutes to one a minute, and a player whose page is behind another

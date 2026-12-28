@@ -1882,11 +1882,25 @@ namespace oc4::render
 					move += right * -1;
 			}
 			// The mouse at the window's edge scrolls the map that way, as the original's does.
-			if (float fx = 0, fy = 0; edgeScroll && mouseX >= 0 && !popup.active() && SDL_GetMouseFocus() == window)
+			if (edgeScroll && !popup.active())
 			{
-				SDL_GetMouseState(&fx, &fy);
+				EdgeScrollMove e;
 				const float density = SDL_GetWindowPixelDensity(window);
-				const EdgeScrollMove e = edgeScrollMove(true, int(fx * density), int(fy * density), int(renderer->width()), int(renderer->height()));
+				if (float fx = 0, fy = 0; mouseX >= 0 && SDL_GetMouseFocus() == window)
+				{
+					SDL_GetMouseState(&fx, &fy);
+#ifdef __EMSCRIPTEN__
+					const int band = int(std::lround(kEdgeScrollBandWeb * density));
+#else
+					const int band = kEdgeScrollBand;
+#endif
+					e = edgeScrollMove(true, int(fx * density), int(fy * density), int(renderer->width()), int(renderer->height()), band);
+				}
+#ifdef __EMSCRIPTEN__
+				// (left across an edge: on that way until it comes back, or a button or a key is pressed: shell.html)
+				else
+					e = edgeScrollOut(MAIN_THREAD_EM_ASM_INT({ return Module.oc4EdgeOut ?? 4; }));
+#endif
 				if (e.y)
 					move += forward * float(e.y);
 				if (e.x)
