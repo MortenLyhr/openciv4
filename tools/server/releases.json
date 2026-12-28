@@ -1,5 +1,20 @@
 [
 	{
+		"version": "0.10.0",
+		"date": "2026-12-28",
+		"rules": "0efbaab02fac2a09",
+		"mods": {
+			"BUG Mod": "38048ccc513217521eaf",
+			"BULL": "245692c24bfc771156bf",
+			"BUG + BULL": "6af8b02744b52b6135f8"
+		},
+		"art": "32598c5aa8f5df017c81",
+		"new": [
+			"Multiplayer: every game refuses orders that the rules do not allow.",
+			"Leaders remember what you asked, gave or refused in a talk, as in the original game."
+		]
+	},
+	{
 		"version": "0.9.4",
 		"date": "2026-12-28",
 		"rules": "203f74d93e9740b6",
