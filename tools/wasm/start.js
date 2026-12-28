@@ -156,8 +156,11 @@ const oc4Page = {
 		frame.src = `${this.program.folder}${mod?.page ?? ''}openciv4.html`; // (a mod is played on the page that has its game core)
 		frame.onload = () => {
 			frame.contentWindow.focus();
-			for (const name of this.appFull ? ['pointerdown', 'keydown'] : [])
-				frame.contentWindow.addEventListener(name, this.appFull, true);
+			for (const name of ['pointerdown', 'keydown']) {
+				frame.contentWindow.addEventListener(name, this.pressed, true);
+				if (this.appFull)
+					frame.contentWindow.addEventListener(name, this.appFull, true);
+			}
 		};
 		document.body.append(frame);
 	},
@@ -574,11 +577,23 @@ const oc4Page = {
 				navigator.keyboard?.lock?.(['Escape']).catch(() => {});
 			else
 				navigator.keyboard?.unlock?.();
-			if (this.app)
-				localStorage.setItem('oc4AppWindow', document.fullscreenElement ? '' : '1');
+			if (!this.app)
+				return;
+			if (document.fullscreenElement)
+				return localStorage.setItem('oc4AppWindow', '');
+			// Left: by the player (the game's Full screen, Esc held, the window's own button or menu, F11), kept for the next start; or by the
+			// browser, which leaves full screen by itself for a question of its own (a folder or file to choose, a permission), opened by a press
+			// on the page just before: then the next press goes full screen again. (Firefox drops full screen for its questions, bugzilla.mozilla.org/
+			// 1522120; Chromium is not documented, and is thought to: the user's Edge app on a Mac kept its window's bar in a game, 2026-12-28.
+			// Before, any way out was kept, and the app stayed in its window for good.)
+			const soon = performance.now() - this.lastPress < 2000;
+			if (!soon || this.lastPress === this.escPress || window.oc4LeftByGame > performance.now() - 2000)
+				localStorage.setItem('oc4AppWindow', '1');
+			else
+				this.armFull();
 		};
 		// Installed as an app (manifest.webmanifest): it goes full screen at the first press of a button or a key, as a browser only allows full
-		// screen after one; once the player has left full screen there, the app opens in its window from then on (the game's Full screen brings it back).
+		// screen after one; once the player has left full screen there, the app opens in its window from then on (the game's Full screen brings it back): below.
 		this.app = ['fullscreen', 'standalone'].some(mode => matchMedia(`(display-mode: ${mode})`).matches);
 		// The menu's Install as an app: in Edge and Chrome only while the browser says it can install the page (beforeinstallprompt: not once it is
 		// installed), and then the browser's own question; in Safari on a Mac (16.4 on, Add to Dock) a page that says how. Never inside the app, nor in Firefox.
@@ -601,19 +616,40 @@ const oc4Page = {
 			const safari = /^((?!chrome|chromium|crios|edg|firefox|fxios|android).)*safari/i.test(navigator.userAgent) && !/Mobile/.test(navigator.userAgent);
 			install.hidden = !safari;
 		}
-		if (this.app && !document.fullscreenElement && !localStorage.getItem('oc4AppWindow') && document.fullscreenEnabled) {
-			const full = () => {
-				for (const where of [window, this.frame?.contentWindow])
-					for (const name of ['pointerdown', 'keydown'])
-						where?.removeEventListener(name, full, true);
-				this.appFull = null;
-				if (!document.fullscreenElement)
-					document.documentElement.requestFullscreen().catch(() => {});
+		// (the presses on the page and in the game's frame, for the above: when the last was, and whether it was Esc)
+		this.lastPress = this.escPress = -1e9;
+		this.pressed = e => {
+			this.lastPress = performance.now(); // (the page's clock, for the frame's presses too)
+			if (e.key === 'Escape')
+				this.escPress = this.lastPress;
+		};
+		for (const name of ['pointerdown', 'keydown'])
+			addEventListener(name, this.pressed, true);
+		// The first press goes full screen: a press the browser lets ask for it (not Shift, Ctrl, Alt or Cmd alone, which it does not count),
+		// on the page or in the game's frame; on till the page is full screen.
+		this.armFull = () => {
+			if (this.appFull || document.fullscreenElement || !document.fullscreenEnabled)
+				return;
+			const full = e => {
+				if (e.type === 'keydown' && ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Fn'].includes(e.key))
+					return;
+				if (document.fullscreenElement)
+					return this.disarmFull();
+				document.documentElement.requestFullscreen().then(() => this.disarmFull(), () => {});
 			};
-			addEventListener('pointerdown', full, true);
-			addEventListener('keydown', full, true);
 			this.appFull = full; // (the game's frame, once there, hears it too: start)
-		}
+			for (const where of [window, this.frame?.contentWindow])
+				for (const name of ['pointerdown', 'keydown'])
+					where?.addEventListener(name, full, true);
+		};
+		this.disarmFull = () => {
+			for (const where of [window, this.frame?.contentWindow])
+				for (const name of ['pointerdown', 'keydown'])
+					where?.removeEventListener(name, this.appFull, true);
+			this.appFull = null;
+		};
+		if (this.app && !localStorage.getItem('oc4AppWindow'))
+			this.armFull();
 		setInterval(() => {
 			const title = this.frame?.contentDocument?.title;
 			if (title && title !== document.title)

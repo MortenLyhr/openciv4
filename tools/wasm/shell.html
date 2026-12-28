@@ -29,7 +29,8 @@ if (!here) {
 			return page.documentElement.requestFullscreen(options);
 		setTimeout(() => canvas.dispatchEvent(new Event('fullscreenchange', { bubbles: true })));
 	};
-	document.exitFullscreen = async () => page.fullscreenElement && page.exitFullscreen();
+	// (left by the game's own Full screen: the player's choice, which the installed app keeps for its next start, start.js)
+	document.exitFullscreen = async () => { if (page.fullscreenElement) { parent.oc4LeftByGame = parent.performance.now(); return page.exitFullscreen(); } };
 	Object.defineProperty(document, 'fullscreenElement', { get: () => page.fullscreenElement && canvas });
 	// The mouse that leaves the game's window across an edge (out of the browser's window, or into its frame) goes on scrolling the map that way
 	// (MapWindow.cpp reads Module.oc4EdgeOut: (x + 1) * 3 + (y + 1), x -1 left, 1 right, y 1 up, -1 down; 4 still), until it comes back, or a button
