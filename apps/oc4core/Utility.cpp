@@ -8,6 +8,7 @@
 #include "Net.h"
 #include "OrderCheck.h"
 #include "OrderRules.h"
+#include "Times.h"
 #include "SaveFile.h"
 #include "core/FileUtil.h"
 #include "render/Input.h"
@@ -75,6 +76,7 @@ namespace oc4::host
 		};
 		m_interface.sounds = &m_sounds;
 		m_engine.onNewTurn = [this] {
+			stamp("turn %d", GC.getGame().getGameTurn());
 			if (m_watch.turnBegan())
 				stopWatching();
 		};
@@ -596,6 +598,8 @@ namespace oc4::host
 		}
 		if (networked())
 		{
+			if (pData->getType() == GAMEMESSAGE_TURN_COMPLETE)
+				stamp("ends turn %d", GC.getGame().getGameTurn());
 			CommandWriter w(Command::Message, GC.getGame().getActivePlayer());
 			w.i32(pData->getType());
 			MemoryStream stream;

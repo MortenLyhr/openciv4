@@ -1,4 +1,5 @@
 #include "Net.h"
+#include "Times.h"
 #include "SafeWords.h"
 #include "WebLink.h"
 
@@ -2241,6 +2242,8 @@ namespace oc4::host
 				const uint32_t frame = c.u32();
 				if (!c.ok)
 					break;
+				if (hides())
+					stamp("came %zu", payload.size());
 				std::lock_guard lock(m_mutex);
 				m_states[frame] = Bytes(payload.begin() + 4, payload.end());
 			}
@@ -2543,6 +2546,7 @@ namespace oc4::host
 	{
 		if (uint32_t none = 0; !m_host)
 			m_orderAt.compare_exchange_strong(none, nowMs() | 1);
+		stamp("gives kind %d message %d", command.empty() ? -1 : int(command[0]), command.size() >= 9 ? int(command[5]) + 256 * int(command[6]) : -1);
 		if (m_host)
 		{
 			// (numbered and kept as a player's, for this one may be a player's again: follow)

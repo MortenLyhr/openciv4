@@ -9,6 +9,7 @@
 #include "SaveFile.h"
 #include "StateStream.h"
 #include "Asked.h"
+#include "Times.h"
 #include "Told.h"
 #include "Utility.h"
 
@@ -833,6 +834,7 @@ namespace oc4::host
 					if (command.empty() || command[0] != Net::kHealOrder)
 					{
 						const Told::As as(OrderCheck::seatOf(command));
+						stamp("order kind %d seat %d%s", int(command[0]), OrderCheck::seatOf(command), command.size() >= 9 && int(command[5]) == int(GAMEMESSAGE_TURN_COMPLETE) ? " end" : "");
 						m_utility.runCommand(command);
 						m_utility.pumpMessages();
 					}
@@ -842,7 +844,10 @@ namespace oc4::host
 					for (int p = 0; p < maxPlayers(); ++p)
 						if (player(p).isAlive() && player(p).isTurnActive())
 							player(p).setEndTurn(true);
+				const double from = timesNow();
 				GC.getGame().update();
+				if (timesNow() - from > 5)
+					stamp("update %.1f", timesNow() - from);
 			}
 			if (healing)
 				heal(frame.number, back);
@@ -1088,6 +1093,7 @@ namespace oc4::host
 			return;
 		const auto ms = [](Clock::time_point from) { return std::chrono::duration<double, std::milli>(Clock::now() - from).count(); };
 		const SaveFile whole = makeSave();
+		stamp("whole %.1f", ms(now));
 		for (const int seat : due)
 			if (const auto before = m_views.find(seat); before != m_views.end())
 			{
@@ -1105,6 +1111,7 @@ namespace oc4::host
 					continue;
 				}
 				before->second = std::move(view);
+				stamp("view seat %d turn %d active %d making %.1f all %.1f bytes %zu told %zu", seat, GC.getGame().getGameTurn(), int(player(seat).isTurnActive()), viewMs, ms(at), change.size(), told.size());
 				std::printf("  view %u to seat %d, turn %d: %zu bytes, change %zu, %.1f ms (%.1f making it)\n", m_viewNumber, seat, GC.getGame().getGameTurn(), before->second.size(), change.size(), all, viewMs);
 			}
 		// (OC4_CHECK_VIEWS=1: making them has left the game as it was)
@@ -1157,6 +1164,8 @@ namespace oc4::host
 			// (what the advisers ask the leaders the referee answers; and the scripts' own clock, which CvGame::update has: BUG's
 			// reminders at the turn's start go by it)
 			m_python.run("import oc4referee\noc4referee.update()\n");
+			stamp("taken turn %d active %d unpack %.1f took %.1f after-order %d", GC.getGame().getGameTurn(), int(player(int(GC.getGame().getActivePlayer())).isTurnActive()), unpack, ms(at), 0);
+			timesShown = true;
 			std::printf("  shown %zu views at frame %u, turn %d: %zu bytes came, %.1f ms to unpack, %.1f ms to take, %d ms after the last order\n", changes.size(), frame, GC.getGame().getGameTurn(), size, unpack, ms(at), net.sinceOrder());
 		}
 		setInterfaceTime(true);

@@ -62,6 +62,7 @@
 #include "GameFont.h"
 #include "GameSession.h"
 #include "HostVote.h"
+#include "Times.h"
 #include "LostPlayers.h"
 #include "Door.h"
 #include "Server.h"
@@ -3547,6 +3548,8 @@ namespace
 			}
 			hear(false);
 			window.frame(std::min(std::chrono::duration<float>(now - last).count(), 0.1f));
+			if (std::exchange(host::timesShown, false))
+				host::stamp("drawn");
 			last = now;
 			// Not our turn: the others move, a tenth of a second of the game at a time (or one of
 			// its updates, however long), then the map is captured again.
