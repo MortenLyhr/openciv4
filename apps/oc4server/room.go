@@ -10,6 +10,7 @@ import (
 	"io"
 	"log"
 	"maps"
+	mrand "math/rand/v2"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -46,11 +47,13 @@ type room struct {
 	until   time.Time                 // the vote's end
 	tried   map[int]bool              // (who was to host and did not get the game up)
 	checks  map[string]map[int]string // what each player's game came to, by "turn frame": all the same, or one has become another
+	resumed bool                      // (this server was started in the middle of the game, and nobody hosts it yet: handover.go)
 }
 
 const (
-	hostAway = 5 * time.Second // a host's link that is made again within so long: nothing has happened
-	hostLoad = 3 * time.Minute // a host has the game up by then
+	hostAway = 5 * time.Second  // a host's link that is made again within so long: nothing has happened
+	hostBack = 20 * time.Second // the same after the server itself was started again: every page has to find it first
+	hostLoad = 3 * time.Minute  // a host has the game up by then
 	voteTime = 60 * time.Second
 	silent   = 25 * time.Second // (a page that does not answer the beat, though its link is there, is not there itself)
 )
@@ -172,9 +175,10 @@ func (r *room) look(now time.Time) {
 		}
 		r.tried[r.host] = true // (it does not get the game up)
 		r.host = -1
-	} else if (r.host >= 0 || r.hosting == 0 && r.goesOn()) && now.Sub(r.since) < hostAway {
+	} else if wait := r.awaits(); (r.host >= 0 || r.hosting == 0 && r.goesOn()) && now.Sub(r.since) < wait {
 		return
 	}
+	r.resumed = false
 	// The host is gone. Who plays on has the game as it is: one of them. Who has only opened the page begins from the save.
 	may := func(stands string, again bool) []*guest {
 		out := []*guest{}
@@ -219,6 +223,14 @@ func (r *room) look(now time.Time) {
 			r.choose(waiting[0], now)
 		}
 	}
+}
+
+// For how long a host that is not here is waited for before another one is looked for.
+func (r *room) awaits() time.Duration {
+	if r.resumed || r.hosting == 0 {
+		return hostBack
+	}
+	return hostAway
 }
 
 func (r *room) may(seat int) bool { return !r.game.Settings.Referee || seat == refereeSeat } // (host this game)
@@ -272,7 +284,7 @@ func (r *room) choose(g *guest, now time.Time) {
 		r.part(p)
 	}
 	r.votes = nil
-	r.host, r.up, r.since = g.seat, false, now
+	r.host, r.up, r.since, r.resumed = g.seat, false, now, false
 	r.hosting++
 	log.Printf("game %s: seat %d hosts (%s)", r.game.ID, g.seat, g.stands)
 	if g.stands == "none" {
@@ -299,6 +311,18 @@ func (r *room) pairs() []*pair {
 	return all
 }
 
+// The number of a link's next channel. They begin at a number of the link's own: a page that links again, also to a server that has
+// been started anew meanwhile, is never given a number that it still knows an earlier channel by (it would end the new one for the old).
+var firstChannel = func() uint32 { return 1<<16 + mrand.Uint32N(1<<29) }
+
+func (g *guest) number() uint32 {
+	if g.next == 0 {
+		g.next = firstChannel()
+	}
+	g.next++
+	return g.next
+}
+
 // The host's game is up: who waits for it is let to it.
 func (r *room) open(now time.Time) {
 	host := r.here[r.host]
@@ -311,9 +335,7 @@ func (r *room) open(now time.Time) {
 			for _, p := range g.channels {
 				r.part(p)
 			}
-			host.next++
-			g.next++
-			p := &pair{host: host, player: g, atHost: host.next, atPlayer: g.next}
+			p := &pair{host: host, player: g, atHost: host.number(), atPlayer: g.number()}
 			host.channels[p.atHost], g.channels[p.atPlayer] = p, p
 			host.out.put(kindOpened, p.atHost, []byte(fmt.Sprintf("%d %s", g.seat, g.name)))
 			g.out.put(kindOpened, p.atPlayer, nil)
@@ -398,7 +420,7 @@ func (r *room) told(g *guest, line string, hosts bool) bool {
 				}
 			}
 			if g.seat == r.host && uint32(n) == r.hosting {
-				r.up = true
+				r.up, r.resumed = true, false
 				clear(r.tried)
 				r.open(now)
 			} else {
@@ -775,6 +797,11 @@ func (s *server) play(w http.ResponseWriter, r *http.Request, u *account) {
 }
 
 func (s *server) sit(w http.ResponseWriter, r *http.Request, g *game, who *guest, still func() bool) {
+	if s.games.leaving.Load() {
+		w.Header().Set("Retry-After", "2")
+		fail(w, http.StatusServiceUnavailable, "The server is being updated. Try again in a moment.")
+		return
+	}
 	room, err := s.games.open(g)
 	if err != nil {
 		fail(w, http.StatusServiceUnavailable, err.Error())

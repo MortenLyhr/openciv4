@@ -15,11 +15,64 @@ _state = {'kind': '', 'seats': [], 'choice': None, 'dirty': False, 'drawn': None
 
 
 def _own(english, french):
+	"""openciv4's own words in the game's language (oc4words has German, Italian and Spanish)."""
 	try:
 		import oc4options
-		return french if oc4options.language() == 1 else english
+		import oc4words
+		return oc4words.own(english, french, oc4options.language())
 	except Exception:
 		return english
+
+
+# The server itself is away: every link of the game goes through it. What a player is told says what happens, what to
+# do (wait, as a rule), and what becomes of the game.
+_SAFE = (u'Nothing is lost: the game is as it was, and the server keeps the save of every turn.',
+	u'Rien n\'est perdu : la partie est telle quelle, et le serveur garde la sauvegarde de chaque tour.')
+
+
+def _server(seats):
+	"""seats: (an update that is under way, seconds away, this computer is offline, this player hosts, it began as an update)"""
+	update, seconds, offline, hosts, began = (list(seats) + [0, 0, 0, 0, 0])[:5]
+	stop = _t('TXT_KEY_DROP_VOTE_QUIT_DESC') or u'Save the current game and continue later'
+	if update:
+		return _own(u'The server is being updated', u'Le serveur est mis \xe0 jour'), [
+			seconds < 12 and _own(u'This takes a few seconds. The game stands still meanwhile.', u'Cela prend quelques secondes. La partie est en pause entre-temps.')
+				or _own(u'It takes longer than usual: %d:%02d so far. If the new version does not start, the one before is put back by itself, within about a minute.',
+					u'Cela prend plus de temps que d\'habitude : %d:%02d d\xe9j\xe0. Si la nouvelle version ne d\xe9marre pas, la pr\xe9c\xe9dente est remise toute seule, en une minute environ.') % (seconds // 60, seconds % 60),
+			_own(u'You do not need to do anything: the game goes on by itself.', u'Tu n\'as rien \xe0 faire : la partie reprend toute seule.'),
+			_own(*_SAFE)], []
+	lines = [began and _own(u'The update of the server takes longer than usual.', u'La mise \xe0 jour du serveur prend plus de temps que d\'habitude.')
+		or _own(u'The link to the server is broken.', u'La liaison avec le serveur est coup\xe9e.')]
+	if offline:
+		lines.append(_own(u'This computer is not on the internet. Check your connection.', u'Cet ordinateur n\'est pas connect\xe9 \xe0 Internet. V\xe9rifie ta connexion.'))
+	lines.append(_own(u'Trying again every second, for %d:%02d now. The game goes on by itself when the server answers.',
+		u'Nouvel essai chaque seconde, depuis %d:%02d. La partie reprend toute seule d\xe8s que le serveur r\xe9pond.') % (seconds // 60, seconds % 60))
+	lines.append(_own(*_SAFE))
+	if seconds < 30 and not offline:
+		return _own(u'The server does not answer', u'Le serveur ne r\xe9pond pas'), lines, []
+	if not offline and not began:
+		lines.append(_own(u'If the others are still linked, the trouble is on your side: check your connection.',
+			u'Si les autres sont toujours reli\xe9s, le probl\xe8me est de ton c\xf4t\xe9 : v\xe9rifie ta connexion.'))
+	lines.append(_own(u'You can keep waiting, or stop here and come back later: the game stays in the server\'s list.',
+		u'Tu peux attendre, ou arr\xeater ici et revenir plus tard : la partie reste dans la liste du serveur.'))
+	buttons = [('quit', stop)]
+	if not hosts:
+		lines.append(_own(u'Going on alone leaves the shared game: the AI plays the others, in your copy only.',
+			u'Continuer seul quitte la partie commune : l\'ordinateur joue les autres, dans ta copie seulement.'))
+		buttons.insert(0, ('alone', _own(u'Go on alone: the AI plays the other players', u"Continuer seul : l'ordinateur joue les autres joueurs")))
+	return _own(u'The server does not answer', u'Le serveur ne r\xe9pond pas'), lines, buttons
+
+
+def words(which):
+	"""A line for the game's messages about the server, as UTF-8."""
+	return {
+		'updated': _own(u'The server is updated. The game goes on as before.', u'Le serveur est \xe0 jour. La partie continue comme avant.'),
+		'back': _own(u'The server answers again. The game goes on as before.', u'Le serveur r\xe9pond de nouveau. La partie continue comme avant.'),
+		'update-alone': _own(u'The server is being updated. Play on: your turns are saved there again in a moment.',
+			u'Le serveur est mis \xe0 jour. Continue \xe0 jouer : tes tours y seront de nouveau sauvegard\xe9s dans un instant.'),
+		'away-alone': _own(u'The server does not answer. Play on: your turns are saved there again when it is back.',
+			u'Le serveur ne r\xe9pond pas. Continue \xe0 jouer : tes tours y seront de nouveau sauvegard\xe9s \xe0 son retour.'),
+	}.get(which, u'').encode('utf-8')
 
 
 def _t(key, args=()):
@@ -70,6 +123,8 @@ def _content():
 	kind, seats = _state['kind'], _state['seats']
 	gone = _t('TXT_KEY_MAIN_MENU_DISCONNECTED') or u'Disconnected'
 	stop = _t('TXT_KEY_DROP_VOTE_QUIT_DESC') or u'Save the current game and continue later'
+	if kind == 'server':
+		return _server(seats)
 	if kind == 'board': # players are gone: the votes needed, then (seat, loading, seconds left, votes) of each
 		rows = _rows()
 		lines = [_awaited([r[0] for r in rows]), _own(u'The game stands still. What you order now is done when it goes on.',

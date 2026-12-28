@@ -338,6 +338,11 @@ namespace oc4::host::weblink
 		g_changed.notify_all();
 	}
 
+	bool offline()
+	{
+		return EM_ASM_INT({ return typeof navigator !== 'undefined' && navigator.onLine === false ? 1 : 0; }) != 0;
+	}
+
 	void directHandler(void (*handler)(uint32_t, DirectEvent, const char*, size_t)) { g_directHandler = handler; }
 
 	void direct(uint32_t id, bool offers, const std::string& stun)
@@ -379,6 +384,7 @@ namespace oc4::host::weblink
 	bool receive(uint32_t, char*, size_t, int) { return false; }
 	bool readable(uint32_t) { return true; }
 	void shut(uint32_t) {}
+	bool offline() { return false; }
 	void directHandler(void (*)(uint32_t, DirectEvent, const char*, size_t)) {}
 	void direct(uint32_t, bool, const std::string&) {}
 	void directSignal(uint32_t, const std::string&) {}
