@@ -315,3 +315,35 @@ func TestUpdateOfAHiddenGame(t *testing.T) {
 	host.wants(at+"/back", `{}`, 200)
 	is("0.10.0", "the map 2")
 }
+
+// A server with no room for one more game says so to a page that opens it. A game that runs in a page, whose link broke, is not ended by that: it tries again
+func TestNoRoomIsSaid(t *testing.T) {
+	s, _, open := setUp(t)
+	host := open()
+	host.setsUp(s)
+	host.signsIn("steam", "/")
+	host.wants("/api/v1/games", strings.Replace(aGame, `"Seats":2`, `"Seats":1`, 1), 200)
+	g := s.games.all[0]
+	host.wants("/api/v1/games/"+g.ID+"/sit", `{"Seat":0,"Name":"Host"}`, 200)
+	s.games.most = 0
+	say := func(how string) (string, error) {
+		late, done := context.WithTimeout(context.Background(), 5*time.Second)
+		defer done()
+		c, _, err := websocket.Dial(late, strings.Replace(host.at, "http", "ws", 1)+"/api/v1/play/"+g.ID, &websocket.DialOptions{HTTPClient: host.Client, Subprotocols: []string{keyWord}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.CloseNow()
+		o := newOutbox()
+		o.put(kindOrder, 0, []byte("stand "+how))
+		c.Write(late, websocket.MessageBinary, o.take())
+		_, b, err := c.Read(late)
+		return string(b), err
+	}
+	if b, err := say("none"); err != nil || !strings.Contains(b, "refused 0 games are being played") || !strings.HasSuffix(b, "end") {
+		t.Fatalf("%q %v", b, err)
+	}
+	if b, err := say("playing"); err == nil {
+		t.Fatalf("a running game hears %q", b)
+	}
+}
