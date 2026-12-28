@@ -308,6 +308,9 @@ namespace oc4::render
 		bool edgeScroll = false;
 		int maxFrameRate = 0; // (0: no cap)
 		std::chrono::steady_clock::time_point nextFrame{};
+		bool drawHidden = false; // (a page nobody sees draws as fast as it can, as before the option)
+		int framesDrawn = 0;
+		std::chrono::steady_clock::time_point lastDrawn{};
 		std::function<bool(int, int, int)> uiWheel; // the screens' (a table or list scrolled)
 		bool downOnPopup = false;
 		UiLayer ui;
@@ -3354,6 +3357,20 @@ namespace oc4::render
 				h.head->update(dt);
 			for (auto& [key, m] : models)
 				m.view->update(dt);
+#ifdef __EMSCRIPTEN__
+			// A page nobody sees (its tab behind another, its window minimised): the browser shows none of its pictures, and
+			// the wait for the screen ends at once there, so it drew them as fast as it could: 1.7 processor cores for a new
+			// game, against 0.3 when shown (docs/performance-plan.md). One picture a second now, and the game goes on at a
+			// 60 Hz screen's pace: its updates above, the animations a battle waits for among them, and the caller's (a
+			// player who hosts the others plays on). (the first pictures are drawn in any case: the page waits for them)
+			if (window && !drawHidden && framesDrawn >= 3 && now - lastDrawn < std::chrono::seconds(1) && EM_ASM_INT({ return document.hidden ? 1 : 0; }))
+			{
+				emscripten_sleep(16); // (the page's timers are a worker's while it is hidden, tools/wasm/shell.html: not slowed down)
+				return;
+			}
+			lastDrawn = now;
+			++framesDrawn;
+#endif
 			render();
 			renderer->present();
 			// (a frame cap: the next frame no sooner than its share of the second after this one)
@@ -3844,6 +3861,7 @@ namespace oc4::render
 	}
 	void MapWindow::setEdgeScroll(bool on) { m->edgeScroll = on; }
 	void MapWindow::setMaxFrameRate(int fps) { m->maxFrameRate = std::clamp(fps, 0, 1000); }
+	void MapWindow::setDrawHidden(bool on) { m->drawHidden = on; }
 	void MapWindow::setSoundHandler(std::function<void(const std::string& tag, float x, float y)> handler)
 	{
 		if (m->view)

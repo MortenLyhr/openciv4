@@ -87,6 +87,8 @@ namespace oc4::host
 		SharedAutoSaveSettings autoSave;
 		// At most this many frames a second (the ini's SetMaxFrameRate; 0: as many as the display shows).
 		std::atomic<int> maxFrameRate = 0;
+		// The browser version, its page hidden: every picture drawn all the same (off: one a second, MapWindow::setDrawHidden).
+		std::atomic<bool> drawHidden = false;
 		// The game's replay, asked for by the replay screen at the game's end (the original's
 		// CvScreensInterface.showReplay calls CyGame::saveReplay): the game core's CvReplayInfo,
 		// in its own bytes (CvReplayInfo::write), as a file in this folder. The Hall of Fame reads

@@ -64,6 +64,9 @@ def _scales():
 _LANGUAGE_CONTROL = 'LanguagesDropdownBox' # (CvOptionsScreen.py's)
 _INI_FLAGS = ('noTechSplash', 'noEventMessages', 'openciv4AutoSaves', 'cheatMode')
 _INI_NUMBERS = (('autoSaveInterval', 4), ('autoSavesKept', 5), ('fieldOfView', 0), ('maxFrameRate', 0))
+# What saves the computer's work: each option off is the saving on, as a new profile has it.
+# drawHidden: the browser version draws every picture though its page is hidden (off: one a second).
+_SPEED_FLAGS = ('drawHidden',)
 
 
 # The parts of the art pack Blue Marble (ArtPacks.h, by the same names): what the player reads of each. Off
@@ -99,7 +102,7 @@ def _fresh():
 		'grid': False, 'map': False, 'yields': False, 'scores': True,
 		'language': 0,
 	}
-	for k in _INI_FLAGS:
+	for k in _INI_FLAGS + _SPEED_FLAGS:
 		fresh[k] = False
 	for k, v in _INI_NUMBERS:
 		fresh[k] = v
@@ -195,7 +198,7 @@ _DEFAULTS_ON = (0, 1, 2)
 # the minimap's toggles). profile.ini keeps the rest, the same whichever profile is loaded:
 # UserProfile=<name> and OpenCiv4's own options (the keys in _GLOBAL; the ini's settings too). A
 # profile.ini from before (every option in it) is the profile "openciv4"'s first file.
-_GLOBAL = ('UserProfile', 'wasdPan', 'leftDragPan', 'autoEndTurn', 'edgeScroll', 'cityOneClick', 'keepAttacker', 'quickEnemyMoves', 'macKeys', 'language') + _INI_FLAGS + tuple(k for k, v in _INI_NUMBERS) + _ART_KEYS
+_GLOBAL = ('UserProfile', 'wasdPan', 'leftDragPan', 'autoEndTurn', 'edgeScroll', 'cityOneClick', 'keepAttacker', 'quickEnemyMoves', 'macKeys', 'language') + _INI_FLAGS + _SPEED_FLAGS + tuple(k for k, v in _INI_NUMBERS) + _ART_KEYS
 _DEFAULT_NAME = 'openciv4'
 _BAD = '\\/:*?"<>|'
 
@@ -297,7 +300,7 @@ def _read(path, which, others=False):
 					_profile[parts[0]] = int(value)
 				elif parts[0] in ('name', 'speakers', 'musicPath'):
 					_profile[parts[0]] = value
-				elif parts[0] in _INI_FLAGS + _ART_KEYS:
+				elif parts[0] in _INI_FLAGS + _SPEED_FLAGS + _ART_KEYS:
 					_profile[parts[0]] = value == '1'
 				elif parts[0] == 'language' or parts[0] in dict(_INI_NUMBERS):
 					_profile[parts[0]] = max(0, int(value))
@@ -358,7 +361,7 @@ def _lines():
 	for kind in ('graphic', 'player'):
 		for i, on in sorted(_profile[kind].items()):
 			lines.append('%s.%d=%d' % (kind, i, 1 if on else 0))
-	for key in _INI_FLAGS + _ART_KEYS:
+	for key in _INI_FLAGS + _SPEED_FLAGS + _ART_KEYS:
 		lines.append('%s=%d' % (key, 1 if _profile[key] else 0))
 	for key in ('language',) + tuple(k for k, v in _INI_NUMBERS):
 		lines.append('%s=%d' % (key, _profile[key]))
@@ -717,6 +720,7 @@ NO_TECH_SPLASH_CHECKBOX = 'Oc4NoTechSplashCheckBox'
 NO_EVENT_MESSAGES_CHECKBOX = 'Oc4NoEventMessagesCheckBox'
 OPENCIV4_AUTOSAVES_CHECKBOX = 'Oc4AutoSavesCheckBox'
 CHEAT_MODE_CHECKBOX = 'Oc4CheatModeCheckBox'
+DRAW_HIDDEN_CHECKBOX = 'Oc4DrawHiddenCheckBox'
 _xmlFieldOfView = [None] # (GlobalDefines.xml's, before the profile's replaced it)
 
 
@@ -725,6 +729,10 @@ def _applyIniOptions():
 		oc4host.set_ini_options(_profile['noTechSplash'], _profile['noEventMessages'], _profile['autoSaveInterval'],
 			_profile['autoSavesKept'], _profile['openciv4AutoSaves'], _profile['maxFrameRate'])
 		oc4host.set_cheat_mode(_profile['cheatMode'])
+	except Exception:
+		pass
+	try:
+		oc4host.set_speed_options(_profile['drawHidden'])
 	except Exception:
 		pass
 	if _gameStarted[0]:
@@ -762,7 +770,7 @@ def _applyFieldOfView():
 _OC4_TAB_CHECKBOXES = ((WASD_PAN_CHECKBOX, 'wasdPan'), (LEFT_DRAG_PAN_CHECKBOX, 'leftDragPan'), (AUTO_END_TURN_CHECKBOX, 'autoEndTurn'), (EDGE_SCROLL_CHECKBOX, 'edgeScroll'),
 	(CITY_ONE_CLICK_CHECKBOX, 'cityOneClick'), (KEEP_ATTACKER_CHECKBOX, 'keepAttacker'), (QUICK_ENEMY_MOVES_CHECKBOX, 'quickEnemyMoves'),
 	(NO_TECH_SPLASH_CHECKBOX, 'noTechSplash'), (NO_EVENT_MESSAGES_CHECKBOX, 'noEventMessages'), (OPENCIV4_AUTOSAVES_CHECKBOX, 'openciv4AutoSaves'),
-	(CHEAT_MODE_CHECKBOX, 'cheatMode'))
+	(CHEAT_MODE_CHECKBOX, 'cheatMode'), (DRAW_HIDDEN_CHECKBOX, 'drawHidden'))
 
 
 def handleOc4Reset(args):
@@ -1404,6 +1412,10 @@ class CyGTabCtrl(object):
 				('maxFrameRate', u'At most', u'frames a second (0: no limit)',
 					u'Fewer frames save battery (the ini\'s SetMaxFrameRate).')):
 			self._attachNumber(parent, key, before, after, tip)
+		self.attachCheckBox(parent, DRAW_HIDDEN_CHECKBOX, u'Draw every frame while the game is hidden', 'oc4options', 'handleIniFlagClicked',
+			'drawHidden', _profile['drawHidden'])
+		self.setToolTip(DRAW_HIDDEN_CHECKBOX, u'In the browser: while the game\'s tab is behind another or its window is minimised, it '
+			u'draws one frame a second and plays on, which keeps the computer cool and quiet. Ticked, it draws them all, as before.')
 		self.attachCheckBox(parent, CHEAT_MODE_CHECKBOX, u'Cheat mode (the ini\'s CheatCode = chipotle)', 'oc4options', 'handleIniFlagClicked',
 			'cheatMode', _profile['cheatMode'])
 		self.setToolTip(CHEAT_MODE_CHECKBOX, u'For trying things out and for mod makers, in single player only. Ctrl+Z: debug mode, the whole map '
