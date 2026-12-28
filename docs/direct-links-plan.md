@@ -61,3 +61,30 @@ Go tests for the server (who is told to try, the signal gate, the suggestion's r
 ## Must stay true
 
 Hidden games stay hidden. Server updates in the middle of a game, change of host, reconnecting and the AI taking over work as before. The save format is not touched. The privacy page is changed to say that each player chooses.
+
+## What was built (2026-12-28)
+
+- The tick "Direct connection (faster when possible)" where a game is made, joined or refereed, on by default, kept by the browser (`oc4-direct`). The old tick "Play only through the server" is gone from the page that makes a game; a game made with it keeps it, and the server honours it.
+- The server (`apps/oc4server/links.go`) tells two pages to look for a direct way only when both said yes, and passes words about such a way (`signal`, the switch) only between two it told to look. A page whose player said no begins no `RTCPeerConnection` at all, not even the self-test.
+- A link that did not come about, or broke, is not tried again between the same two seats, as before. A new host, or the tick set anew in the game, is tried.
+- The notice ("No direct connection to the host. The game goes on through the server.") comes once for a page, only to a player who has the tick on and was told to look. Nothing for a player with the tick off, for a game through the server, or with a referee's program as host.
+- Another host: asked once for a host, 20 s after its game is up, when no player is linked directly to the host and none is still trying, and two or more of the others have the tick on and a browser that can be reached (their own self-test against the helper, never a try between two players). The one asked about is the one of those with the best ping to the server, unless that is more than 30 ms worse than the host's. Every player gets a window; a button asks for the game's own vote (HostVote), "Not now" closes it. Never in a game for a referee or one through the server.
+- Statistics: "Multiplayer statistics..." in the game's menu. Who hosts; for each player how they are linked and their ping to the server; this browser's self-test; how long this player's orders take to come back; bytes through the server and direct; links made again; in sync. The tick can be changed there, and "Copy" puts the lines on the clipboard. No address is known to this code. It is drawn anew once a second only while open; closed, it costs one line from the server when a link changes, or every 5 s when only pings did.
+- What is sent goes out at once (`WebLink.cpp`, `wake`), not at the links' thread's next look (up to 4 ms later, at each hop).
+
+## What was measured
+
+Hidden Edge on the Windows PC, the server and the slow line (50 ms each way on every link to the server; a direct link does not pass it) on the Mac. Median milliseconds a round, every page ending its turn at once, each player's own figure; before is `next/0.11` at c2b436472 with its server, after is this branch. Each pair was run one after the other (`tools/mp/server-tests/direct-compare.sh`).
+
+| case | before | after |
+|---|---|---|
+| 2 players, small, no line, direct | 176 184 | 176 179 |
+| 2 players, small, line, direct | 176 179 | 168 168 |
+| 2 players, small, line, through the server (three pairs) | 360 360 / 365 365 / 377 381 | 365 358 / 365 363 / 364 365 |
+| 2 players, huge, line, direct | 390 389 | 379 376 |
+| 2 players, huge, line, through the server | 546 551 | 569 551 |
+| 4 players, huge, line, through the server | 907 928 891 915 | 847 877 924 867 |
+
+Four players in four browsers on the one PC do not give steady figures: the same case gave 430 to 1700 ms with either build (seven pairs of small maps: after was faster in four, slower in three, and the slow runs came with both). So: with two players nothing is slower, and a direct link gains about 8 to 12 ms a round; with four players this rig cannot tell.
+
+Not measured: real networks (two players far apart), Firefox and Safari, a TURN-less player behind a strict NAT (the blocked browser of the tests is Edge allowed no way out).
