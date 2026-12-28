@@ -430,12 +430,12 @@ if(EMSCRIPTEN)
 			"--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/side-core.js" ${_cores})
 	endif()
 	# The browser: the same program, the install copied into the browser's storage (tools/wasm/civ4-files.js).
-	add_executable(openciv4 $<TARGET_OBJECTS:oc4core>)
+	add_executable(openciv4 $<TARGET_OBJECTS:oc4core> apps/oc4core/WebWaits.cpp)
 	target_link_libraries(openciv4 PRIVATE CvGameCoreDLL oc4_core oc4_render oc4_audio oc4_zlib oc4_mods oc4_options)
 	set(OC4_WASM_PAGE "${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files.js" "${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files-worker.js"
 		"${PROJECT_SOURCE_DIR}/tools/wasm/isolation.js" "${PROJECT_SOURCE_DIR}/tools/wasm/shell.html" "${PROJECT_SOURCE_DIR}/tools/wasm/saves.js"
 		"${PROJECT_SOURCE_DIR}/tools/wasm/mods.js" "${PROJECT_SOURCE_DIR}/tools/wasm/saves-folder.js" "${PROJECT_SOURCE_DIR}/tools/wasm/saves-server.js" "${PROJECT_SOURCE_DIR}/tools/wasm/servers.js")
-	target_link_options(openciv4 PRIVATE -lidbfs.js "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files.js" "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/saves-server.js" "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/saves.js" "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/servers.js" "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/mods.js" "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/saves-folder.js" "--shell-file=${PROJECT_SOURCE_DIR}/tools/wasm/shell.html"
+	target_link_options(openciv4 PRIVATE -Wl,--wrap=emscripten_futex_wait -lidbfs.js "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files.js" "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/saves-server.js" "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/saves.js" "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/servers.js" "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/mods.js" "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/saves-folder.js" "--shell-file=${PROJECT_SOURCE_DIR}/tools/wasm/shell.html"
 		-sENVIRONMENT=web,worker -sJSPI -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB -sPTHREAD_POOL_SIZE=16 -sFORCE_FILESYSTEM=1
 		"--preload-file=${OC4_CPYTHON27_SOURCE_DIR}/Lib@/python/lib/python2.7"
 		"--preload-file=${PROJECT_SOURCE_DIR}/tools/wasm/python27/lib/_socket.py@/python/lib/python2.7/_socket.py")
@@ -454,7 +454,7 @@ if(EMSCRIPTEN)
 	# beside the pages (tools/wasm/pack_mods.py).
 	if(TARGET CvGameCoreDLL_linked)
 		file(WRITE "${CMAKE_BINARY_DIR}/generated/mod-page.js" "Module['oc4Page'] = 'mod/';\n")
-		add_executable(openciv4_mod $<TARGET_OBJECTS:oc4core>)
+		add_executable(openciv4_mod $<TARGET_OBJECTS:oc4core> apps/oc4core/WebWaits.cpp)
 		target_link_libraries(openciv4_mod PRIVATE CvGameCoreDLL_linked oc4_core oc4_render oc4_audio oc4_zlib oc4_mods oc4_options)
 		target_link_options(openciv4_mod PRIVATE "--pre-js=${CMAKE_BINARY_DIR}/generated/mod-page.js" $<TARGET_PROPERTY:openciv4,LINK_OPTIONS>)
 		set_target_properties(openciv4_mod PROPERTIES OUTPUT_NAME openciv4 SUFFIX ".html" RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/mod"
