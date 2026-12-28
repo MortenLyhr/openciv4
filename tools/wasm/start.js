@@ -12,7 +12,8 @@ const oc4Page = {
 	fetched: new Map(), // the packs' files
 	// Mods that came with the game and play on its own game core (the others need scenarios, or a game core of their own): they are read from the
 	// player's files, so the page has nothing of them. Only for games alone: a server's players could have other files of the same name.
-	GAMES: ['Next War', 'Gods of Old'],
+	// (then the scenarios that play on the game's own core. Without the two big ones, Afterworld and Age of Ice, 0.25 GB more)
+	GAMES: ['Next War', 'Gods of Old', 'Broken Star', 'Charlemagne', 'Crossroads of the World', 'Defense', 'MesoAmerica'],
 	gamesMods: null,    // those of them that were copied (copied)
 	main: document.querySelector('main'),
 	$: selector => document.querySelector(selector),
@@ -401,7 +402,7 @@ const oc4Page = {
 		try {
 			const index = await (await navigator.storage.getDirectory()).getFileHandle('civ4.json'), text = await (await index.getFile()).text();
 			this.gamesMods = this.GAMES.filter(name => text.toLowerCase().includes(`"beyond the sword/mods/${name.toLowerCase()}/assets/`));
-			return !/\.bik"/i.test(text) ? 'no movies' : this.gamesMods.length || localStorage.getItem('oc4GamesMods') === 'none' ? 'ready' : 'no mods';
+			return !/\.bik"/i.test(text) ? 'no movies' : ['none', this.GAMES.join()].includes(localStorage.getItem('oc4GamesMods')) ? 'ready' : 'no mods';
 		} catch {
 			return '';
 		}
@@ -430,7 +431,7 @@ const oc4Page = {
 		oc4Front.said = [why, where];
 		said.textContent = oc4Words.say(cannot || why || '') + (where && !cannot ? ` (${where})` : '');
 		said.hidden = !said.textContent;
-		text.textContent = oc4Words.say(state === 'ready' ? 'Ready: its files are in this browser, and are sent nowhere.' : state === 'no mods' ? 'Ready. Two mods came with your game, Next War and Gods of Old: choose the folder again to add them (about 50 MB).' :
+		text.textContent = oc4Words.say(state === 'ready' ? 'Ready: its files are in this browser, and are sent nowhere.' : state === 'no mods' ? 'Ready. More mods and scenarios came with your game: choose the folder again to add them (about 120 MB).' :
 			state ? 'Ready, but without the movies. Choose the folder again to add them (0.4 GB more).' :
 			'Choose the folder the game is installed in. Its files are copied into this browser once (about 3 GB), and are sent nowhere.');
 		this.$('#game').hidden = !cannot && state === 'ready';
@@ -503,7 +504,7 @@ const oc4Page = {
 				};
 				worker.postMessage({ files, total, add: true });
 			}).finally(() => worker.terminate());
-			localStorage.setItem('oc4GamesMods', files.some(([path]) => /^Beyond the Sword\/Mods\//i.test(path)) ? '' : 'none');
+			localStorage.setItem('oc4GamesMods', files.some(([path]) => /^Beyond the Sword\/Mods\//i.test(path)) ? this.GAMES.join() : 'none'); // (which were looked for: more of them are offered again)
 		} catch (e) {
 			why = `The game's files could not be copied: ${e.message}.`;
 		}

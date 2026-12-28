@@ -78,7 +78,7 @@ def show(title, maps, folders, message='', page='', mods=()):
 	played) on the page given ('new', 'custom', 'load' or 'multi'; else the load page), saying it.
 	The page 'wait' is a multiplayer game's waiting room (setWaiting)."""
 	_state['title'] = _u(title)
-	isScenario = lambda m: m.lower().endswith('.civbeyondswordwbsave')
+	isScenario = lambda m: m.lower().endswith(('.civbeyondswordwbsave', '.civwarlordswbsave', '.civ4worldbuildersave'))
 	_state['maps'] = sorted([_u(m) for m in maps if not isScenario(m)], key=lambda m: m.lower())
 	_state['scenarios'] = [m for m in maps if isScenario(m)] # (their paths, utf-8; read when the page is first opened: _scenarios)
 	_state['scenarioList'], _state['scenario'], _state['side'] = None, 0, 0
@@ -1103,6 +1103,9 @@ def _readScenario(path):
 		return None
 	if game.get('Random', '0') not in ('0', ''):
 		return None
+	mod = game.get('ModPath', '')
+	if mod and '/mods/' not in path.replace('\\', '/').lower():
+		return None # (in the first game's folder, but for a mod that is not loaded: American Revolution, Desert War, ...)
 	def text(s):
 		return s.startswith('TXT_KEY_') and _t(s, _u(s)) or s.decode('latin-1')
 	gc = _gc()
@@ -1120,13 +1123,13 @@ def _readScenario(path):
 		land = text(p.get('CivShortDesc', '')) or gc.getCivilizationInfo(civ).getShortDescription(0)
 		sides.append((who and u'%s (%s)' % (who, land) or land, p['CivType'], handicap))
 	return {'path': path, 'name': _u(os.path.splitext(os.path.basename(path))[0]).replace(u'_', u' '), 'about': text(game.get('Description', '')),
-		'sides': sides, 'named': named, 'mod': game.get('ModPath', '')}
+		'sides': sides, 'named': named, 'mod': mod}
 
 
 def _scenarios():
 	if _state['scenarioList'] is None:
-		# (names with a_ are the makers' own test maps, as a_CivSpecificUnits. Leaving them out is our choice, not seen in the original)
-		found = [_readScenario(p) for p in _state['scenarios'] if not os.path.basename(p).startswith('a_')]
+		# (the makers' own test maps: a_CivSpecificUnits, AllGrass_Tiny_41x41, ... Leaving them out is our choice, not seen in the original)
+		found = [_readScenario(p) for p in _state['scenarios'] if not os.path.basename(p).startswith(('a_', 'AllGrass_'))]
 		found = [s for s in found if s and (s['sides'] or not s['named'])]
 		# (a mod with scenarios of its own shows only them: the game's are for its own rules)
 		_state['scenarioList'] = sorted([s for s in found if s['mod']] or found, key=lambda s: s['name'].lower())
