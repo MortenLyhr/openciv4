@@ -32,6 +32,7 @@ namespace oc4::host
 	struct SaveFile
 	{
 		static constexpr int kVersion = 302;
+		static inline size_t gameDataMost = size_t(512) << 20; // unpacked: more is not read (the largest map's game is a few tens)
 
 		int version = kVersion;
 		std::string modFolder;

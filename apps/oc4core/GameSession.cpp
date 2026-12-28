@@ -726,6 +726,9 @@ namespace oc4::host
 
 	void GameSession::setupMultiplayer(const std::vector<int>& humans, int seat)
 	{
+		// (the seat is what the host said: CvGame::setActivePlayer looks it up with no check)
+		if (seat < int(NO_PLAYER) || seat >= GC.getMAX_CIV_PLAYERS()) // (no seat: a game that only hosts)
+			throw std::runtime_error("multiplayer: the host gave a seat the game does not have");
 		CvInitCore& ic = GC.getInitCore();
 		ic.setType(GAME_MP_LOAD);
 		const bool oneByOne = !ic.getMPOption(MPOPTION_SIMULTANEOUS_TURNS); // (a single player's save, a new game's too)
