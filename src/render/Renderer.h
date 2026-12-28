@@ -472,6 +472,7 @@ float distanceFog(float3 p)
 		SDL_GPUCommandBuffer* m_cmd = nullptr;
 		std::deque<SDL_GPUFence*> m_unshown; // pictures sent to the graphics card for no window to show (present)
 		uint32_t m_samplersUsed = 0; // (in m_cmd)
+		bool m_samplerHeap = false; // (the driver has a sampler heap that fills: D3D12; see reserveSamplers)
 		SDL_GPURenderPass* m_pass = nullptr;
 		Target m_target;
 		bool m_clearColor = false, m_clearDepth = false;
