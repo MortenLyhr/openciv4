@@ -925,6 +925,15 @@ float4 PSWater(WaterOut i) : SV_Target
 		std::map<std::string, std::shared_ptr<const nif::File>> kfCache;
 		std::vector<Instance> features, decor, cities, units;
 		std::vector<std::pair<Vec3, float>> layoutCuts; // laid-out pieces' clearings: where, radius (world units)
+		// `decor` is the rivers' pieces, then each plot's in the plots' order, then the bridges; `features` each corner's
+		// pieces in the corners' order, then each plot's own. How many each has, so that a change on a few plots builds
+		// only those again and keeps the rest as it is (setMap: built in parts).
+		size_t decorRivers = 0;
+		bool fuzzing = false; // (the tests' changes of the map are being shown: setMap)
+		std::vector<uint32_t> decorCount;                             // by plot
+		std::vector<std::vector<std::pair<Vec3, float>>> plotCuts;    // by plot: its part of layoutCuts
+		std::vector<uint8_t> featureCount;                            // by corner, then by plot
+		std::vector<uint8_t> featureFresh;                            // by piece of `features`: placed anew, its trees not cut yet
 		// Each city's pieces by its plot, kept while what it shows stays the same (cleared with the terrain or the art).
 		struct CityLayout
 		{
@@ -2966,10 +2975,45 @@ float4 PSWater(WaterOut i) : SV_Target
 			return slot->ok ? slot.get() : &lm;
 		}
 
-		void buildFeatures()
+		// (dirtyCorners, dirtyPlots: only those corners' and plots' pieces placed anew, the others kept as they are, their
+		// trees cut already; none: all of them)
+		void buildFeatures(const std::vector<uint8_t>* dirtyCorners = nullptr, const std::vector<uint8_t>* dirtyPlots = nullptr)
 		{
-			features.clear();
 			const int W = map.width, H = map.height;
+			const int cornersAcross = map.wrapX ? W : W + 1, cornersUp = map.wrapY ? H : H + 1;
+			const size_t cornerCount = size_t(cornersAcross) * size_t(cornersUp), buckets = cornerCount + size_t(W) * size_t(H);
+			const bool partly = dirtyCorners && dirtyPlots && featureCount.size() == buckets && dirtyCorners->size() == cornerCount &&
+				dirtyPlots->size() == size_t(W) * size_t(H);
+			std::vector<Instance> old;
+			std::vector<uint8_t> oldCount;
+			if (partly)
+			{
+				old = std::move(features);
+				oldCount = featureCount;
+			}
+			features.clear();
+			featureFresh.clear();
+			featureCount.assign(buckets, 0);
+			size_t oldAt = 0;
+			// A bucket's pieces: the ones it had, or (returns true) to be placed now.
+			const auto kept = [&](size_t bucket, bool dirty) {
+				if (!partly)
+					return false;
+				const size_t n = oldCount[bucket];
+				if (!dirty)
+				{
+					for (size_t i = 0; i < n; ++i)
+						features.push_back(std::move(old[oldAt + i]));
+					featureFresh.resize(features.size(), 0);
+					featureCount[bucket] = uint8_t(n);
+				}
+				oldAt += n;
+				return !dirty;
+			};
+			const auto placed = [&](size_t bucket, size_t before) {
+				featureCount[bucket] = uint8_t(features.size() - before);
+				featureFresh.resize(features.size(), 1);
+			};
 			const auto featureArt = [&](int f) -> const FeatureArt* { return f >= 0 && size_t(f) < map.features.size() ? &map.features[size_t(f)] : nullptr; };
 			const auto findPiece = [](const std::vector<FeatureArt::Piece>& pieces, int mask) -> const FeatureArt::Piece* {
 				for (const auto& p : pieces)
@@ -3017,10 +3061,14 @@ float4 PSWater(WaterOut i) : SV_Target
 				const FeatureArt* art = featureArt(p->feature);
 				return art && art->tiling == FeatureArt::Tiling::Trees && p->water ? -1 : p->feature;
 			};
-			const int cornersX = map.wrapX ? W : W + 1, cornersY = map.wrapY ? H : H + 1;
+			const int cornersX = cornersAcross, cornersY = cornersUp;
 			for (int cy = 0; cy < cornersY; ++cy)
 				for (int cx = 0; cx < cornersX; ++cx)
 				{
+					const size_t bucket = size_t(cx) + size_t(cy) * size_t(cornersX);
+					if (kept(bucket, partly && (*dirtyCorners)[bucket]))
+						continue;
+					const size_t before = features.size();
 					const PlotView* around[4] = { map.plot(cx - 1, cy), map.plot(cx, cy), map.plot(cx, cy - 1), map.plot(cx - 1, cy - 1) };
 					const int bits[4] = { kNorthWest, kNorthEast, kSouthEast, kSouthWest };
 					int done[4] = { -1, -1, -1, -1 };
@@ -3042,11 +3090,16 @@ float4 PSWater(WaterOut i) : SV_Target
 						if (const auto* piece = findPiece(art->varieties[variety], mask))
 							add(*art, *piece, { float(cx) * S(), float(cy) * S(), kOnGround }, hash(cx, cy, f));
 					}
+					placed(bucket, before);
 				}
 			// The others stand in their plot.
 			for (int y = 0; y < H; ++y)
 				for (int x = 0; x < W; ++x)
 				{
+					const size_t bucket = cornerCount + size_t(x) + size_t(y) * size_t(W);
+					if (kept(bucket, partly && (*dirtyPlots)[bucket - cornerCount]))
+						continue;
+					const size_t before = features.size();
 					const PlotView& p = map.plots[size_t(x) + size_t(y) * W];
 					const FeatureArt* art = featureArt(p.feature);
 					if (!art || art->tiling == FeatureArt::Tiling::Trees || art->tiling == FeatureArt::Tiling::HalfTiling || art->varieties.empty())
@@ -3059,6 +3112,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					// there: an oasis's pool and sand over the sea, not under it on the sea floor)
 					if (piece)
 						add(*art, *piece, { (float(x) + 0.5f) * S(), (float(y) + 0.5f) * S(), p.water ? 0.0f : kOnGround }, hash(x, y, p.feature));
+					placed(bucket, before);
 				}
 		}
 
@@ -3396,14 +3450,59 @@ float4 PSWater(WaterOut i) : SV_Target
 				}
 		}
 
-		void buildDecor()
+		// (dirty: only those plots' pieces placed anew, the rivers' and the other plots' kept as they are; none: all of them.
+		// A plot's pieces go by the plot and by the roads and rivers of the plots round it: setMap marks those too.)
+		void buildDecor(const std::vector<uint8_t>* dirty = nullptr)
 		{
-			decor.clear();
-			layoutCuts.clear();
-			addRivers();
+			const size_t plots = size_t(map.width) * size_t(map.height);
+			const bool partly = dirty && dirty->size() == plots && decorCount.size() == plots && plotCuts.size() == plots;
+			std::vector<Instance> old;
+			size_t oldAt = decorRivers;
+			if (partly)
+			{
+				old = std::move(decor);
+				decor.clear();
+				decor.reserve(old.size() + 64);
+				for (size_t i = 0; i < decorRivers; ++i)
+					decor.push_back(std::move(old[i]));
+			}
+			else
+			{
+				decor.clear();
+				decorCount.assign(plots, 0);
+				plotCuts.assign(plots, {});
+				addRivers();
+				decorRivers = decor.size();
+			}
 			for (int y = 0; y < map.height; ++y)
 				for (int x = 0; x < map.width; ++x)
 				{
+					const size_t index = size_t(x) + size_t(y) * size_t(map.width);
+					if (partly)
+					{
+						const size_t n = decorCount[index];
+						if (!(*dirty)[index])
+						{
+							for (size_t i = 0; i < n; ++i)
+								decor.push_back(std::move(old[oldAt + i]));
+							oldAt += n;
+							continue;
+						}
+						oldAt += n;
+					}
+					const size_t before = decor.size();
+					layoutCuts.clear(); // (this plot's, kept in plotCuts)
+					const struct Kept
+					{
+						Impl& m;
+						size_t index, before;
+						~Kept()
+						{
+							m.decorCount[index] = uint32_t(m.decor.size() - before);
+							m.plotCuts[index] = std::move(m.layoutCuts);
+							m.layoutCuts.clear();
+						}
+					} keep{ *this, index, before };
 					const PlotView& p = map.plots[size_t(x) + size_t(y) * size_t(map.width)];
 					const Vec3 center{ (float(x) + 0.5f) * S(), (float(y) + 0.5f) * S(), 0 };
 					if (p.route >= 0)
@@ -3442,13 +3541,16 @@ float4 PSWater(WaterOut i) : SV_Target
 						std::ranges::any_of(map.plotLayouts[size_t(p.layout)], &PlotPiece::partOfBonus);
 					if (p.bonus >= 0 && size_t(p.bonus) < map.bonuses.size() && !laidOut)
 					{
-						const size_t before = decor.size();
+						const size_t first = decor.size();
 						addDecor(map.bonuses[size_t(p.bonus)], center, 0, hash(x, y, 8), p.bonusState, !p.water);
-						for (size_t i = before; i < decor.size(); ++i)
+						for (size_t i = first; i < decor.size(); ++i)
 							decor[i].bonus = true;
 					}
 				}
 			addBridges();
+			layoutCuts.clear();
+			for (const auto& cuts : plotCuts)
+				layoutCuts.insert(layoutCuts.end(), cuts.begin(), cuts.end());
 		}
 
 		// Trees inside the tree cut spheres of the improvements, resources, roads and rivers go:
@@ -3655,8 +3757,12 @@ float4 PSWater(WaterOut i) : SV_Target
 					}
 				return false;
 			};
-			for (Instance& f : features)
+			for (size_t piece = 0; piece < features.size(); ++piece)
 			{
+				// (a piece kept from the build before has its trees cut already)
+				if (piece < featureFresh.size() && !featureFresh[piece])
+					continue;
+				Instance& f = features[piece];
 				const LoadedModel& lm = *f.model;
 				// (a tree's shadow goes with its tree, not by where the shadow itself lies: the pieces'
 				// "Shadow" / "Shadows" mesh numbers its shadows as the "Trees" mesh its trees, each
@@ -3710,6 +3816,62 @@ float4 PSWater(WaterOut i) : SV_Target
 				if (changed)
 					f.visible = std::move(visible);
 			}
+		}
+
+		// For the tests (OC4_CHECK_MAP_PARTS=1 in the environment, not in the browser): what was built in parts, against the
+		// whole built anew. Every difference is told on stderr, and the whole's result is kept.
+		void checkParts()
+		{
+#ifndef __EMSCRIPTEN__
+			static const bool on = std::getenv("OC4_CHECK_MAP_PARTS") != nullptr;
+			static size_t checks = 0, differences = 0;
+			if (!on)
+				return;
+			const std::vector<Instance> partDecor = std::move(decor), partFeatures = std::move(features);
+			const auto partCuts = std::move(layoutCuts);
+			const auto partDecorCount = decorCount;
+			const auto partFeatureCount = featureCount;
+			decor.clear(), features.clear(), layoutCuts.clear();
+			buildDecor();
+			buildFeatures();
+			cutTrees();
+			const auto same = [](const Instance& a, const Instance& b) {
+				const auto bytes = [](const auto& x, const auto& y) {
+					return x.size() == y.size() && (x.empty() || std::memcmp(x.data(), y.data(), x.size() * sizeof(x[0])) == 0);
+				};
+				if (a.model != b.model || std::memcmp(&a.place, &b.place, sizeof(Affine)) != 0 || !bytes(a.world, b.world) || !bytes(a.visible, b.visible) ||
+					a.materials.size() != b.materials.size() || std::memcmp(&a.center, &b.center, sizeof(Vec3)) != 0 || a.radius != b.radius ||
+					a.animated != b.animated || a.phase != b.phase || a.onGround != b.onGround || a.route != b.route || a.clearsPatch != b.clearsPatch ||
+					a.bonus != b.bonus || a.laid != b.laid || a.sequence != b.sequence || a.yaw != b.yaw || a.scale != b.scale)
+					return false;
+				for (size_t i = 0; i < a.materials.size(); ++i)
+					if (a.materials[i].treesCut != b.materials[i].treesCut || a.materials[i].lightingMode != b.materials[i].lightingMode ||
+						a.materials[i].vertexColorMode != b.materials[i].vertexColorMode ||
+						std::memcmp(&a.materials[i].emissive, &b.materials[i].emissive, sizeof(a.materials[i].emissive)) != 0)
+						return false;
+				return true;
+			};
+			const auto compare = [&](const char* what, const std::vector<Instance>& part, const std::vector<Instance>& whole) {
+				size_t wrong = part.size() == whole.size() ? 0 : 1;
+				for (size_t i = 0; i < part.size() && i < whole.size(); ++i)
+					if (!same(part[i], whole[i]))
+					{
+						if (!wrong++)
+							std::fprintf(stderr, "[map parts] %s: piece %zu of %zu differs (at %.0f, %.0f)\n", what, i, whole.size(), whole[i].center.x, whole[i].center.y);
+					}
+				if (wrong)
+					std::fprintf(stderr, "[map parts] %s: %zu pieces differ (%zu built in parts, %zu whole)\n", what, wrong, part.size(), whole.size());
+				return wrong;
+			};
+			size_t wrong = compare("decor", partDecor, decor) + compare("features", partFeatures, features);
+			if (partCuts.size() != layoutCuts.size() || (!partCuts.empty() && std::memcmp(partCuts.data(), layoutCuts.data(), partCuts.size() * sizeof(partCuts[0])) != 0))
+				++wrong, std::fprintf(stderr, "[map parts] the clearings differ\n");
+			if (partDecorCount != decorCount || partFeatureCount != featureCount)
+				++wrong, std::fprintf(stderr, "[map parts] the counts differ\n");
+			differences += wrong ? 1 : 0;
+			if (++checks % 20 == 1 || wrong)
+				std::fprintf(stderr, "[map parts] %zu checks, %zu with differences (%zu decor pieces, %zu feature pieces)\n", checks, differences, decor.size(), features.size());
+#endif
 		}
 
 		Vec3 teamColor(int owner) const
@@ -6483,6 +6645,46 @@ float4 PSWater(WaterOut i) : SV_Target
 	{
 		if (snapshot.width <= 0 || snapshot.height <= 0 || snapshot.plots.size() != size_t(snapshot.width) * size_t(snapshot.height))
 			return;
+#ifndef __EMSCRIPTEN__
+		// For the tests (OC4_CHECK_MAP_PARTS=fuzz): roads, improvements and forests taken away and put back on plots picked by
+		// chance, a few more each time, so that the check of the parts (checkParts) sees every kind of change and its reach.
+		if (static const bool fuzz = std::getenv("OC4_CHECK_MAP_PARTS") && std::string_view(std::getenv("OC4_CHECK_MAP_PARTS")) == "fuzz"; fuzz && !m->fuzzing)
+		{
+			static std::map<size_t, int> changes; // by plot: what is changed there (bits: 1 no road, 2 a road, 4 no improvement, 8 no feature, 16 the next plot's feature)
+			static uint32_t seed = 12345;
+			const auto chance = [&] { seed = seed * 1664525u + 1013904223u; return seed >> 8; };
+			for (int k = 0; k < 6; ++k)
+				changes[chance() % snapshot.plots.size()] = int(chance() % 32);
+			if (changes.size() > 200)
+				changes.erase(changes.begin());
+			MapSnapshot copy = snapshot;
+			int16_t road = -1;
+			for (const PlotView& q : copy.plots)
+				if (q.route >= 0)
+					road = q.route;
+			for (const auto& [at, what] : changes)
+			{
+				PlotView& q = copy.plots[at];
+				if (q.water || q.peak)
+					continue;
+				if (what & 1)
+					q.route = -1;
+				else if (what & 2)
+					q.route = road;
+				if (what & 4)
+					q.improvement = -1, q.layout = -1, q.improvementState = 0;
+				if (what & 8)
+					q.feature = -1;
+				else if (what & 16)
+					if (const PlotView& next = snapshot.plots[(at + 1) % snapshot.plots.size()]; !next.water)
+						q.feature = next.feature, q.featureVariety = next.featureVariety;
+			}
+			m->fuzzing = true;
+			setMap(copy);
+			m->fuzzing = false;
+			return;
+		}
+#endif
 		const bool newArt = snapshot.artGeneration != m->artGeneration;
 		const bool resized = !m->hasMap || snapshot.width != m->map.width || snapshot.height != m->map.height || snapshot.wrapX != m->map.wrapX ||
 			snapshot.wrapY != m->map.wrapY || snapshot.plotSize != m->map.plotSize;
@@ -6507,6 +6709,55 @@ float4 PSWater(WaterOut i) : SV_Target
 		const bool reshaped = resized || shape != m->shape;
 		const bool refeatured = reshaped || newArt || featureKey != m->featureKey;
 		const bool redecorated = reshaped || newArt || decorKey != m->decorKey;
+		// A change on a few plots (a farm built, a plot worked or left, a forest cut, a road): only what stands there and
+		// round it is built again, not the whole map's improvements and trees. On the huge map the whole took 88 ms each
+		// time, four times a second while the computer players moved (docs/performance-plan.md).
+		//  - a plot's improvement, resource and road pieces go by the plot and by the roads of the eight plots round it
+		//    (addRoute; rivers and water are the terrain's, which builds everything): the changed plots and those round them;
+		//  - a tree goes where a clearing reaches it: clearings lie within a plot of the piece they belong to, a tree is
+		//    looked for in the clearings of the nine plots round it and stands within a plot of its piece's corner, and a
+		//    changed road can change the next plot's piece: five plots in all, kTreeReach with one to spare.
+		static constexpr int kTreeReach = 6;
+		const size_t plots = snapshot.plots.size();
+		const int cornersX = snapshot.wrapX ? snapshot.width : snapshot.width + 1, cornersY = snapshot.wrapY ? snapshot.height : snapshot.height + 1;
+		std::vector<uint8_t> dirtyDecor, dirtyCorners, dirtyPlots;
+		bool partly = (refeatured || redecorated) && !reshaped && !newArt && m->hasMap && m->decorKey.size() == plots && m->featureKey.size() == plots &&
+			m->decorCount.size() == plots && m->featureCount.size() == size_t(cornersX) * size_t(cornersY) + plots;
+		if (partly)
+		{
+			dirtyDecor.assign(plots, 0);
+			dirtyCorners.assign(size_t(cornersX) * size_t(cornersY), 0);
+			dirtyPlots.assign(plots, 0);
+			size_t changed = 0;
+			// (marks the plots, or the corners, up to `reach` from the plot; a corner's plots are the four round it)
+			const auto mark = [&](std::vector<uint8_t>& out, int across, int up, int x, int y, int reach, int more) {
+				for (int dy = -reach; dy <= reach + more; ++dy)
+					for (int dx = -reach; dx <= reach + more; ++dx)
+					{
+						int px = x + dx, py = y + dy;
+						if (snapshot.wrapX)
+							px = (px % snapshot.width + snapshot.width) % snapshot.width;
+						if (snapshot.wrapY)
+							py = (py % snapshot.height + snapshot.height) % snapshot.height;
+						if (px >= 0 && py >= 0 && px < across && py < up)
+							out[size_t(px) + size_t(py) * size_t(across)] = 1;
+					}
+			};
+			for (size_t i = 0; i < plots && partly; ++i)
+			{
+				const bool decorChanged = decorKey[i] != m->decorKey[i];
+				if (!decorChanged && featureKey[i] == m->featureKey[i])
+					continue;
+				// (much of the map at once: the whole is as quick)
+				if (++changed > plots / 16)
+					partly = false;
+				const int x = int(i % size_t(snapshot.width)), y = int(i / size_t(snapshot.width));
+				if (decorChanged)
+					mark(dirtyDecor, snapshot.width, snapshot.height, x, y, 1, 0);
+				mark(dirtyCorners, cornersX, cornersY, x, y, kTreeReach, 1);
+				mark(dirtyPlots, snapshot.width, snapshot.height, x, y, kTreeReach, 0);
+			}
+		}
 
 		m->map = snapshot;
 		if (newArt || reshaped)
@@ -6531,14 +6782,16 @@ float4 PSWater(WaterOut i) : SV_Target
 		if (redecorated)
 		{
 			m->decorKey = std::move(decorKey);
-			m->buildDecor();
+			m->buildDecor(partly ? &dirtyDecor : nullptr);
 		}
 		m->updateBorders();
 		if (refeatured || redecorated)
 		{
 			m->featureKey = std::move(featureKey);
-			m->buildFeatures();
+			m->buildFeatures(partly ? &dirtyCorners : nullptr, partly ? &dirtyPlots : nullptr);
 			m->cutTrees();
+			if (partly)
+				m->checkParts();
 		}
 		m->buildCities();
 		m->buildUnits();
