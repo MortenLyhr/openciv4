@@ -117,6 +117,16 @@ def look():
 	redraw = first or _L['page'] in ('games', 'room')
 	if first and now['state'] == 'none' and not _L['account'] and len(now['servers']) == 1 and not now['invite']:
 		_order('server', at=now['servers'][0]['at']) # (there is nothing to choose)
+	# (the server away for a moment, an update of it as a rule: the page asks again by itself, and the player is told to wait)
+	if now.get('away') and not _L.get('away'):
+		_L['away'] = True
+		_say(_own(u'The server does not answer: it may be being updated. Trying again by itself. Your games and saves there are kept.',
+			u'Le serveur ne r\xe9pond pas : il est peut-\xeatre mis \xe0 jour. Nouvel essai automatique. Tes parties et sauvegardes y sont conserv\xe9es.'))
+		redraw = True
+	elif not now.get('away') and _L.get('away'):
+		_L['away'] = False
+		_say(_own(u'The server answers again.', u'Le serveur r\xe9pond de nouveau.'), True)
+		redraw = True
 	if now['trouble']:
 		_say(_u(now['trouble']).replace(u'multiplayer: ', u'').split(u'\n')[-1])
 		_host().servers(json.dumps({'do': 'heard'}))

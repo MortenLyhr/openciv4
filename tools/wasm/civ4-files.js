@@ -118,6 +118,12 @@ Module['preRun'] = [].concat(Module['preRun'] || [], async () => {
 	worker.postMessage({ shared: civ4Files.shared });
 });
 
+// The program is left for good: its threads end with it (WebWaits.cpp says why they have to be told).
+addEventListener('pagehide', ({ persisted }) => {
+	if (!persisted && typeof _oc4_left !== 'undefined')
+		Atomics.store(HEAP32, _oc4_left() >>> 2, 1);
+});
+
 // The folders kept in the browser's storage.
 function civ4Stores() {
 	return FS.getMounts(FS.root.mount).filter(m => m.idbPersistState !== undefined);

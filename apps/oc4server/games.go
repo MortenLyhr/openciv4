@@ -112,6 +112,8 @@ type games struct {
 	limits func(account string) (made, running int)
 
 	disk     atomic.Int64 // what the data folder takes, looked at now and then
+	leaving  atomic.Bool  // (the server stops: no new links)
+	handed   handovers    // what the server before this one wrote down as it stopped
 	diskMost int64
 
 	saving   sync.Mutex // (players' own saved games: one at a time)
@@ -198,6 +200,9 @@ func (a *games) open(g *game, edition int) (*room, error) {
 		g.room.made = func() (string, []byte) { return a.beginning(g) }
 		g.room.keep = func(turn int, save []byte) error { return a.keepSave(g, turn, save) }
 		g.room.drop = func(turn int) { a.dropSave(g, turn) }
+		if was, is := a.handed.take(g.ID); is { // (once: a room made later than this begins as any other)
+			g.room.host, g.room.hosting, g.room.resumed = was.Host, was.Hosting, true
+		}
 	}
 	return g.room, nil
 }
@@ -206,6 +211,13 @@ func (a *games) open(g *game, edition int) (*room, error) {
 func (g *game) said(text string) {
 	var now status
 	if len(text) < 16<<10 && json.Unmarshal([]byte(text), &now) == nil && len(now.Seats) <= 18 {
+		for _, p := range now.Seats { // (everybody's list of games shows them: names, and no more)
+			for _, word := range []string{p.Civ, p.Leader, p.State} {
+				if len([]rune(word)) > 60 || strings.ContainsFunc(word, unicode.IsControl) {
+					return
+				}
+			}
+		}
 		g.mu.Lock()
 		g.status = &now
 		g.mu.Unlock()
@@ -233,7 +245,7 @@ func (a *games) create(in settings, from lists, maker *account) (*game, error) {
 		return nil, errors.New("A password has up to 100 letters.")
 	case !in.modFits():
 		return nil, errors.New("This mod cannot be used here.")
-	case !modSum.MatchString(in.Rules) || !version.MatchString(in.Version):
+	case !modSum.MatchString(in.Rules) || !versionNumber.MatchString(in.Version):
 		return nil, errors.New("This version of the game cannot be used here.")
 	case in.Seats < 1 || in.Seats > 18:
 		return nil, errors.New("A game has 1 to 18 players.")

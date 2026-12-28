@@ -40,14 +40,14 @@ func (s *settings) mark(m marks) {
 func (m marks) fit() bool {
 	s := settings{}
 	s.mark(m)
-	return m.Rules != "" && m.Version != "" && modSum.MatchString(m.Rules) && version.MatchString(m.Version) && s.modFits()
+	return m.Rules != "" && m.Version != "" && modSum.MatchString(m.Rules) && versionNumber.MatchString(m.Version) && s.modFits()
 }
 
 // (a game made before games knew their versions had none)
 func (b *before) asKept() bool {
 	s := settings{}
 	s.mark(b.marks)
-	return modSum.MatchString(b.Rules) && version.MatchString(b.Version) && s.modFits()
+	return modSum.MatchString(b.Rules) && versionNumber.MatchString(b.Version) && s.modFits()
 }
 
 // (named by how often the game was updated: the one before is there until all is done)
@@ -147,6 +147,9 @@ func (a *games) newestTurn(g *game) int {
 func (a *games) exchange(g *game, to func(now settings, save []byte) (settings, []byte, *before, error)) error {
 	a.starting.Lock() // (nobody comes in meanwhile)
 	defer a.starting.Unlock()
+	if a.leaving.Load() {
+		return errors.New("The server is being updated. Try again in a moment.")
+	}
 	if a.get(g.ID) != g {
 		return errors.New("This game is not here any more.")
 	}

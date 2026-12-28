@@ -8,6 +8,7 @@ const oc4Page = {
 	other: null,        // the program of another version than this page's, while a server's game that needs it is played (of site.programs)
 	arguments: [],      // the program's, for the frame to take
 	frame: null,
+	addOns: [],         // those the program is started with
 	fetched: new Map(), // the packs' files
 	main: document.querySelector('main'),
 	$: selector => document.querySelector(selector),
@@ -82,10 +83,33 @@ const oc4Page = {
 		return wanted;
 	},
 
+	// BUG's add-ons (packs.json), several at once: { name: its level, '' for one without }, as they were ticked last (mods.js: the menu's page of
+	// them). A new game says which it is played with, --add-on <name>=<level>. A saved game gets those that only show something, as they are ticked
+	// now: what the others did as it began is in it. The menu has none, nor a game with others.
+	ticked() {
+		try {
+			return JSON.parse(localStorage.getItem('oc4AddOns')) ?? {};
+		} catch {
+			return {};
+		}
+	},
+	addOnsFor(args, mod, asked) {
+		if (!mod?.addOns || ['--menu', '--menu-join', '--relay', '--host', '--join'].some(a => args.includes(a)))
+			return [];
+		const ticked = this.ticked();
+		return (this.packs.addOns ?? []).filter(a => args.includes('--load') ? a.kind === 'look' && a.name in ticked : a.name in asked)
+			.map(a => ({ ...a, level: a.levels?.some(([level]) => level === asked[a.name]) ? asked[a.name] : a.level }));
+	},
+
 	// (stored: a promise, once the program before has put its saves away)
 	async start(args, stored) {
 		await this.list();
 		args = [...args];
+		const asked = {};
+		for (let at; (at = args.indexOf('--add-on')) >= 0;) { // (the page's own: the program does not know them)
+			const [, addOn] = args.splice(at, 2), cut = addOn.lastIndexOf('=');
+			asked[addOn.slice(0, cut)] = addOn.slice(cut + 1);
+		}
 		let version;
 		try {
 			version = await this.take(args);
@@ -102,13 +126,15 @@ const oc4Page = {
 			if (!args.includes(name))
 				args.push(name, value);
 		args = args.map(String);
+		this.addOns = this.addOnsFor(args, mod, asked);
 		this.$('#said').textContent = '';
 		if (args.includes('--menu'))
 			this.look();
 		console.log(`OpenCiv4 ${this.version || 'without a version'}, rules ${(this.other ?? this.versions).rules ?? 'not known'}, ${mod ? `${mod.label} ${mod.sum ?? ''}` : 'no mod'}`);
 		const last = this.arguments; // (a list of this page's own: one of the frame's would keep all of that program in memory)
 		this.arguments = args;
-		sessionStorage.setItem('oc4-now', JSON.stringify(version && args.includes('--relay') ? [...args, '--of-version', version] : args)); // (this page loaded again: on with the same)
+		// (this page loaded again: on with the same, but a new game does not begin once more)
+		sessionStorage.setItem('oc4-now', JSON.stringify(version && args.includes('--relay') ? [...args, '--of-version', version] : ['--menu', '--load', '--relay', '--menu-join'].some(a => args.includes(a)) ? args : ['--menu']));
 		oc4Notice.gone();
 		await Promise.all([this.tell(args, mod, last), stored]);
 		await this.clear();
@@ -135,7 +161,7 @@ const oc4Page = {
 			mod?.name !== kept?.name ? `This game is played ${withMod(mod)}. Your main menu stays ${withMod(kept)}.` : '', this.other && `This game needs OpenCiv4 ${this.other.version}. Your main menu stays with ${this.own}.`]
 			.filter(Boolean).map(text => oc4Words.say(text)).join(' ');
 		this.steps = [before && ['leave', menu ? last.includes('--menu') ? 'Closing the menu' : 'Leaving the game' : last.includes('--menu') ? 'Closing the menu' : 'Leaving the game before'],
-			mod && ['mod', `Loading ${mod.label}`], this.packs.art && localStorage.getItem('oc4Art') === '1' && ['art', 'Loading Blue Marble'], ['rules', 'Reading the game\'s rules'],
+			mod && ['mod', `Loading ${[mod, ...this.addOns].map(m => m.label ?? m.name).join(', ')}`], this.packs.art && localStorage.getItem('oc4Art') === '1' && ['art', 'Loading Blue Marble'], ['rules', 'Reading the game\'s rules'],
 			!menu && ['world', args.includes('--relay') ? 'Meeting the other players' : args.includes('--load') ? 'Opening the saved game' : 'Making the world']].filter(Boolean)
 			.map(([name, text]) => { const line = document.createElement('li'); line.textContent = oc4Words.say(text); return { name, text, line }; });
 		swap.querySelector('ol').replaceChildren(...this.steps.map(s => s.line));
@@ -205,6 +231,7 @@ const oc4Page = {
 		this.frame = null;
 		if (!frame)
 			return;
+		this.sound.close();
 		await new Promise(resolve => { frame.onload = resolve; frame.src = 'about:blank'; setTimeout(resolve, 2000); });
 		frame.remove();
 	},
@@ -253,7 +280,7 @@ const oc4Page = {
 					return whole;
 				}));
 				// (those of no version on the site are thrown away; another tab may be of another version than this one)
-				const programs = kept && (await this.onSite())?.programs, wanted = programs?.flatMap(({ packs }) => [...packs.mods.map(m => m.pack), packs.art].flatMap(p => p?.parts ?? []));
+				const programs = kept && (await this.onSite())?.programs, wanted = programs?.flatMap(({ packs }) => [...[...packs.mods, ...packs.addOns ?? []].map(m => m.pack), packs.art].flatMap(p => p?.parts ?? []));
 				for (const old of wanted ? await kept.keys() : [])
 					if (!wanted.includes(old.url.split('/').pop()))
 						await kept.delete(old);
@@ -263,6 +290,64 @@ const oc4Page = {
 			load.catch(() => this.fetched.delete(key));
 		}
 		return this.fetched.get(key);
+	},
+
+	// ---------------------------------------------------------------- the sound
+
+	// The audio context of the program that runs (WebOutput.cpp). Safari never lets go of one with a worklet, and with it would keep all of the
+	// program's memory (0.6 GB for each game played): there one context stays, for all programs.
+	sound: {
+		stays: /^Apple/.test(navigator.vendor),
+		context: null,
+		node: null, // a promise
+
+		// `ring`: where a program's thread mixes to, in its memory; its `state` is [frames written, frames read, the worklet has started].
+		open(ring) {
+			this.context ??= new AudioContext({ sampleRate: 48000 });
+			this.node ??= this.start(this.context);
+			this.node.then(node => node.port.postMessage(ring)).catch(e => { console.error('no sound:', e); this.node = null; });
+			return this.context;
+		},
+
+		close() {
+			this.node?.then(node => node.port.postMessage(null)).catch(() => {});
+			if (this.stays || !this.context)
+				return;
+			this.context.close().catch(() => {});
+			this.context = this.node = null;
+		},
+
+		async start(context) {
+			const processor = () => registerProcessor('oc4', class extends AudioWorkletProcessor {
+				constructor() {
+					super();
+					this.port.onmessage = ({ data }) => {
+						this.state = data && new Int32Array(data.memory, data.state, 3);
+						this.ring = data && new Float32Array(data.memory, data.ring, data.frames * 2);
+					};
+				}
+				process(inputs, [[left, right]]) {
+					if (!this.state)
+						return true;
+					Atomics.store(this.state, 2, 1);
+					const read = Atomics.load(this.state, 1);
+					const count = Math.min(left.length, (Atomics.load(this.state, 0) - read) | 0);
+					for (let i = 0; i < count; ++i) {
+						const at = (read + i) * 2 & this.ring.length - 1;
+						left[i] = this.ring[at];
+						right[i] = this.ring[at + 1];
+					}
+					Atomics.add(this.state, 1, count);
+					Atomics.notify(this.state, 1);
+					return true;
+				}
+			});
+			const url = URL.createObjectURL(new Blob([`(${processor})()`], { type: 'text/javascript' }));
+			await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
+			const node = new AudioWorkletNode(context, 'oc4', { numberOfInputs: 0, outputChannelCount: [2] });
+			node.connect(context.destination);
+			return node;
+		},
 	},
 
 	// ---------------------------------------------------------------- the greeting
@@ -397,6 +482,7 @@ const oc4Page = {
 		input.onchange = () => this.copy([...input.files]).finally(() => { input.value = ''; });
 		this.$('#play').onclick = () => this.go(false);
 		this.$('#join').onclick = () => this.go(true);
+		addEventListener('pagehide', ({ persisted }) => persisted || this.sound.close());
 		// (the page is what is full screen, so that it stays so from one program to the next: shell.html)
 		document.onfullscreenchange = () => this.frame?.contentDocument?.getElementById('canvas')?.dispatchEvent(new Event('fullscreenchange', { bubbles: true }));
 		setInterval(() => {

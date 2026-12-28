@@ -35,7 +35,7 @@ function programs(folder) {
 	const { version, rules, mods, programs } = json(join(folder, 'versions.json'));
 	return (programs ?? [{ version, folder: '', data: 'openciv4.data', rules, mods, packs: json(join(folder, 'packs/packs.json')) }]).map(p => ({ ...p, files: [
 		...['', 'mod/'].flatMap(part => existsSync(join(folder, p.folder, part)) ? readdirSync(join(folder, p.folder, part)).filter(n => PROGRAM.test(n)).map(n => p.folder + part + n) : []),
-		...(p.folder ? OWN.filter(n => existsSync(join(folder, p.folder, n))).map(n => p.folder + n) : []), p.data, ...[...p.packs.mods.map(m => m.pack), p.packs.art].flatMap(pack => pack?.parts ?? []).map(n => 'packs/' + n)] }));
+		...(p.folder ? OWN.filter(n => existsSync(join(folder, p.folder, n))).map(n => p.folder + n) : []), p.data, ...[...[...p.packs.mods, ...p.packs.addOns ?? []].map(m => m.pack), p.packs.art].flatMap(pack => pack?.parts ?? []).map(n => 'packs/' + n)] }));
 }
 // (a: the one there; an older page had fewer files in the folder)
 const same = (a, b) => ['openciv4.wasm', 'openciv4.js', 'mod/openciv4.wasm', 'mod/openciv4.js', ...['page.js', 'mod/page.js', ...OWN.slice(1)].filter(n => existsSync(join(a, n)))].every(n => existsSync(join(a, n)) === existsSync(join(b, n)) && (!existsSync(join(a, n)) || sumOf(join(a, n)) === sumOf(join(b, n))));
@@ -95,6 +95,8 @@ for (const mod of packs.mods) {
 	mod.sum = sumOf(join(bin, 'packs', mod.pack));
 	mod.types = typesOf(join(bin, 'packs', mod.pack));
 }
+for (const addOn of packs.addOns ?? [])
+	copy(join(bin, 'packs', addOn.pack), join(out, 'packs', addOn.pack));
 if (packs.art)
 	copy(join(bin, 'packs', packs.art), join(out, 'packs', packs.art));
 packs.lobby = true; // (servers.json is there: the menu's Multiplayer has the servers and their games)
@@ -152,6 +154,7 @@ writeFileSync(join(out, '_headers'), `/*
   X-Content-Type-Options: nosniff
   X-Frame-Options: SAMEORIGIN
   Referrer-Policy: no-referrer
+  Strict-Transport-Security: max-age=31536000
   Cache-Control: no-cache
   Content-Security-Policy: ${policy}
 ${[...new Set(['/shared/*', ...taken.filter(p => !p.data.startsWith('shared/')).map(p => '/' + p.data)])].map(path => `${path}\n  Content-Type: application/wasm\n`).join('')}`); // (a type Cloudflare sends packed small)

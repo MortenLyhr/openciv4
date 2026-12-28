@@ -17,6 +17,7 @@ const oc4Servers = {
 	orders: Promise.resolve(),
 	known: {},    // who the key of the server used last belongs to: {key, me, asked} (who)
 	ready: {},    // the ways to sign in, made before they are chosen: a window opens only right at a click
+	away: 0,      // since when the server has not answered (0: it answers)
 
 	keyAt: at => 'oc4-key ' + at,
 	host: at => new URL(at).host,
@@ -39,12 +40,26 @@ const oc4Servers = {
 		}
 	},
 
-	async ask(path, body) {
+	// A server that is away for a moment (an update of it, as a rule: a few seconds) is asked again by itself, `tries` times in all.
+	// What makes a game is not sent twice, unless it is sure that the first did not arrive.
+	async ask(path, body, tries = 4) {
 		const at = this.at, key = this.key(), headers = key ? { Authorization: 'Bearer ' + key } : {};
 		if (body !== undefined)
 			headers['Content-Type'] = 'application/json';
-		const answer = await fetch(`${at}/${path}`, body === undefined ? { headers } : { method: 'POST', headers, body: JSON.stringify(body) })
-			.catch(() => { throw new Error(`${this.host(at)} cannot be reached, or does not let players in from this page.`); });
+		let answer;
+		for (let n = 1; ; n++) {
+			answer = await fetch(`${at}/${path}`, body === undefined ? { headers } : { method: 'POST', headers, body: JSON.stringify(body) }).catch(() => null);
+			if (at !== this.at)
+				throw new Error('You went to another server.');
+			if (answer && ![502, 503, 504, 520, 521, 522, 523, 524, 530].includes(answer.status)) // (those: what stands before the server says it is away)
+				break;
+			this.away ||= Date.now();
+			if (n >= tries || !answer && body !== undefined && path === 'api/v1/games')
+				throw new Error(answer ? `${this.host(at)} does not answer. It may be being updated: try again in a moment.`
+					: `${this.host(at)} cannot be reached, or does not let players in from this page.`);
+			await new Promise(r => setTimeout(r, 1500));
+		}
+		this.away = 0;
 		const what = await answer.json().catch(() => ({}));
 		if (at !== this.at)
 			throw new Error('You went to another server.');
@@ -55,6 +70,7 @@ const oc4Servers = {
 
 	async go(at) {
 		this.at = at;
+		this.away = 0;
 		this.about = this.games = null;
 		this.state = at ? 'asking' : 'none';
 		this.why = '';
@@ -62,7 +78,7 @@ const oc4Servers = {
 			return;
 		try {
 			const about = await this.ask('api/v1/me').catch(async e => {
-				const { versions } = await this.ask('api').catch(() => ({})); // (another version than this page's)
+				const { versions } = await this.ask('api', undefined, 1).catch(() => ({})); // (another version than this page's)
 				throw versions && !versions.includes(1) ? new Error('This server is newer than this page. Load the page again.') : e;
 			});
 			this.about = about;
@@ -79,8 +95,8 @@ const oc4Servers = {
 			}
 		}
 	},
-	async look() {
-		const invite = this.invite(), games = (await this.ask('api/v1/games')).games;
+	async look(tries) {
+		const invite = this.invite(), games = (await this.ask('api/v1/games', undefined, tries)).games;
 		if (invite?.game && invite.at === this.at && !games.some(g => g.id === invite.game)) // (not in the list: only for who has the link)
 			games.push(...(await this.ask('api/v1/games?game=' + encodeURIComponent(invite.game))).games.filter(g => g.id === invite.game));
 		if (!parent.oc4Page.site)
@@ -192,10 +208,10 @@ const oc4Servers = {
 			const g = this.games.find(g => g.id === id), to = this.programs()[0], mod = to.packs?.mods.find(m => m.name === g?.settings.Mod);
 			if (!g?.update?.may)
 				throw new Error('This game cannot be updated here.');
-			await this.ask(`api/v1/games/${id}/update`, { Rules: to.rules, Version: to.version, ModSum: mod?.sum ?? '', ModLabel: mod?.label ?? g.settings.ModLabel, ModCore: !!mod?.page });
+			await this.ask(`api/v1/games/${id}/update`, { Rules: to.rules, Version: to.version, ModSum: mod?.sum ?? '', ModLabel: mod?.label ?? g.settings.ModLabel, ModCore: !!mod?.page }, 1); // (once: the answer may be lost after it was done)
 			await this.look();
 		},
-		async back({ id }) { await this.ask(`api/v1/games/${id}/back`, {}); await this.look(); },
+		async back({ id }) { await this.ask(`api/v1/games/${id}/back`, {}, 1); await this.look(); },
 		async referee({ id }) {
 			const link = await this.ask(`api/v1/games/${id}/referee`, {});
 			if (!/^https?:\/\/[a-z0-9.:-]+\/#referee=[A-Z0-9]+\.[A-Z0-9]+$/i.test(link)) // (it goes into a command line)
@@ -253,9 +269,9 @@ const oc4Servers = {
 				if (document.hidden || performance.now() - this.heard > 2000 || this.state !== 'in')
 					return;
 				this.orders = this.orders.then(async () => {
-					await this.look();
+					await this.look(1); // (it comes again in a moment anyway: an order of the player's does not wait for it)
 					if (++looks % 5 === 0 && this.about?.me.creates !== 'yes') // (an administrator may have said yes)
-						this.about = await this.ask('api/v1/me');
+						this.about = await this.ask('api/v1/me', undefined, 1);
 				}).catch(e => { if (/sign in/i.test(e.message)) return this.go(this.at); });
 			}, 3000);
 		})();
@@ -283,6 +299,7 @@ const oc4Servers = {
 			at: this.at, host: this.at && this.host(this.at), state: this.first ? this.state : 'asking', why: this.why,
 			version: parent.oc4Page.own, ready: this.about?.ready ?? false, discord: this.about?.discord ?? false, me: this.about?.me ?? null, games: this.games ?? [],
 			invite: invite && { ...invite, host: this.host(invite.at), known: this.all().includes(invite.at) }, trouble, done: this.done, play: this.play,
+			away: this.away && this.state === 'in' ? Math.max(1, Math.round((Date.now() - this.away) / 1000)) : 0,
 			privacy: !!oc4Mods.packs?.privacy && this.at === this.first?.[0], // (the page's own is about its first server)
 		});
 	},

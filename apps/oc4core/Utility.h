@@ -9,6 +9,7 @@
 #include "GreatWall.h"
 #include "Interface.h"
 #include "OrderCheck.h"
+#include "OrderRules.h"
 #include "PythonHost.h"
 #include "Text.h"
 #include "Watch.h"
@@ -495,7 +496,18 @@ namespace oc4::host
 		void dropMessages(); // those not run yet (pumpMessages)
 
 		// Diplomacy (the screen: Diplomacy; no multiplayer one)
-		void beginDiplomacy(CvDiploParameters* pDiploParams, PlayerTypes ePlayer) override { m_diplomacy.begin(pDiploParams, ePlayer); }
+		void beginDiplomacy(CvDiploParameters* pDiploParams, PlayerTypes ePlayer) override
+		{
+			noteTalk(pDiploParams, ePlayer);
+			m_diplomacy.begin(pDiploParams, ePlayer);
+		}
+		// What the game core handed players to answer with an order (OrderRules.h): a leader's talk;
+		// a popup; and all that wait in the players' lists, when a multiplayer game begins.
+		void noteTalk(const CvDiploParameters* talk, PlayerTypes player);
+		void noteOwed();
+		static Owed::Talk talkOf(const CvDiploParameters* talk, PlayerTypes player);
+		static void owedLists(int player, CvPopupQueue& popups, CvDiploQueue& talks, std::vector<CvPopupInfo*>& madePopups, std::vector<CvDiploParameters*>& madeTalks);
+		std::string_view ruled(const std::vector<std::byte>& command);
 		bool isDiplomacy() override { return m_diplomacy.active(); }
 		int getDiplomacyPlayer() override { return g_diplomacyPlayerOverride >= 0 ? g_diplomacyPlayerOverride : m_diplomacy.who(); }
 

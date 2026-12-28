@@ -6,6 +6,7 @@
 #include "GameFont.h"
 #include "Net.h"
 #include "OrderCheck.h"
+#include "OrderRules.h"
 #include "SaveFile.h"
 #include "core/FileUtil.h"
 #include "render/Input.h"
@@ -21,6 +22,8 @@
 #include "CvInitCore.h"
 #include "CvMessageData.h"
 #include "CvPlayerAI.h"
+#include "CvPopupInfo.h"
+#include "CvDiploParameters.h"
 #include "CvReplayInfo.h"
 #include "CvGameTextMgr.h"
 
@@ -492,7 +495,10 @@ namespace oc4::host
 			Net::get().submit(std::move(w.b));
 			return;
 		}
-		CvPlayerAI::getPlayerNonInl(active).handleDiploEvent(eDiploEvent, eWhoTradingWith, iData1, iData2);
+		// (the leader's event, about the player: CvPlayer::handleDiploEvent keeps the leader's memory of
+		// "ePlayer", and it is the leader who is told what to research)
+		if (eWhoTradingWith >= 0 && eWhoTradingWith < GC.getMAX_PLAYERS() && eWhoTradingWith != active)
+			CvPlayerAI::getPlayerNonInl(eWhoTradingWith).handleDiploEvent(eDiploEvent, active, iData1, iData2);
 	}
 
 	void Utility::sendImplementDealMessage(PlayerTypes eOtherWho, CLinkList<TradeData>* pOurList, CLinkList<TradeData>* pTheirList)
@@ -594,6 +600,238 @@ namespace oc4::host
 		Net::get().submit(std::move(w.b));
 	}
 
+	namespace
+	{
+		Trades tradesOf(const CLinkList<TradeData>& list)
+		{
+			Trades all;
+			for (CLLNode<TradeData>* t = list.head(); t; t = list.next(t))
+				all.push_back({ int(t->m_data.m_eItemType), t->m_data.m_iData });
+			return all;
+		}
+		// (another player, alive, played by the AI: whom a player talks and deals with)
+		bool isLeader(int who, int player)
+		{
+			if (who < 0 || who >= GC.getMAX_CIV_PLAYERS() || who == player)
+				return false;
+			const CvPlayerAI& p = CvPlayerAI::getPlayerNonInl(PlayerTypes(who));
+			return p.isAlive() && !p.isHuman() && !p.isBarbarian();
+		}
+		Ask askOf(int event)
+		{
+			switch (event)
+			{
+			case DIPLOEVENT_GIVE_HELP: case DIPLOEVENT_REFUSED_HELP: return Ask::Help;
+			case DIPLOEVENT_ACCEPT_DEMAND: case DIPLOEVENT_REJECTED_DEMAND: return Ask::Tribute;
+			case DIPLOEVENT_CONVERT: case DIPLOEVENT_NO_CONVERT: return Ask::Religion;
+			case DIPLOEVENT_REVOLUTION: case DIPLOEVENT_NO_REVOLUTION: return Ask::Civic;
+			case DIPLOEVENT_JOIN_WAR: case DIPLOEVENT_NO_JOIN_WAR: return Ask::JoinWar;
+			case DIPLOEVENT_STOP_TRADING: case DIPLOEVENT_NO_STOP_TRADING: return Ask::StopTrading;
+			default: return Ask::Other;
+			}
+		}
+		int i32At(const std::vector<std::byte>& b, size_t at)
+		{
+			unsigned v = 0;
+			for (size_t i = 0; i < 4 && at + i < b.size(); ++i)
+				v |= unsigned(b[at + i]) << (8 * i);
+			return int(v);
+		}
+	}
+
+	void Utility::noteTalk(const CvDiploParameters* talk, PlayerTypes player)
+	{
+		if (talk && player != NO_PLAYER)
+			owed().asked(talkOf(talk, player));
+	}
+
+	Owed::Talk Utility::talkOf(const CvDiploParameters* talk, PlayerTypes player)
+	{
+		static const std::pair<const char*, Ask> kinds[] = { { "AI_DIPLOCOMMENT_ASK_FOR_HELP", Ask::Help }, { "AI_DIPLOCOMMENT_DEMAND_TRIBUTE", Ask::Tribute },
+			{ "AI_DIPLOCOMMENT_RELIGION_PRESSURE", Ask::Religion }, { "AI_DIPLOCOMMENT_CIVIC_PRESSURE", Ask::Civic }, { "AI_DIPLOCOMMENT_JOIN_WAR", Ask::JoinWar },
+			{ "AI_DIPLOCOMMENT_STOP_TRADING", Ask::StopTrading } };
+		Owed::Talk t{ int(talk->getWhoTalkingTo()), int(player), Ask::Other, talk->getData(), tradesOf(talk->getOurOfferList()), tradesOf(talk->getTheirOfferList()) };
+		MemoryStream whole;
+		talk->write(whole);
+		t.whole.assign(reinterpret_cast<const char*>(whole.data().data()), whole.data().size());
+		for (const auto& [name, ask] : kinds)
+			if (const int comment = GC.getInfoTypeForString(name, true); comment >= 0 && comment == int(talk->getDiploComment()))
+				t.ask = ask;
+		if (t.ask != Ask::JoinWar && t.ask != Ask::StopTrading)
+			t.data = -1;
+		return t;
+	}
+
+	void notePopup(const CvPopupInfo* popup, int player)
+	{
+		// (one for "the player at this game" is no game's to count: each has another)
+		if (!popup || player < 0)
+			return;
+		if (popup->getButtonPopupType() == BUTTONPOPUP_CHOOSETECH && !owed().inOrder)
+			owed().freeTechs(int(player), popup->getData1());
+		else if (popup->getButtonPopupType() == BUTTONPOPUP_FOUND_RELIGION)
+			owed().religion(int(player), popup->getData1());
+	}
+
+	// The popups and talks of a player that a multiplayer game hands on (GameSession::makeSave):
+	// this game's own, but those an order answers as the count of them stands (Owed), which is the
+	// same in every game. "made" are new and the caller's to delete.
+	void Utility::owedLists(int p, CvPopupQueue& popups, CvDiploQueue& talks, std::vector<CvPopupInfo*>& madePopups, std::vector<CvDiploParameters*>& madeTalks)
+	{
+		const CvPlayerAI& player = CvPlayerAI::getPlayerNonInl(PlayerTypes(p));
+		const Owed& o = owed();
+		for (CvPopupInfo* popup : player.getPopups())
+			if (popup && !(popup->getButtonPopupType() == BUTTONPOPUP_CHOOSETECH && popup->getData1() > 0) && popup->getButtonPopupType() != BUTTONPOPUP_FOUND_RELIGION)
+				popups.push_back(popup);
+		if (o.freeTechs(p) > 0)
+			madePopups.push_back(new CvPopupInfo(BUTTONPOPUP_CHOOSETECH, o.freeTechs(p)));
+		for (const Trade& r : o.religions())
+			if (r.item == p)
+				madePopups.push_back(new CvPopupInfo(BUTTONPOPUP_FOUND_RELIGION, r.data));
+		for (CvDiploParameters* talk : player.getDiplomacy())
+			if (talk && !Owed::counts(talkOf(talk, PlayerTypes(p))))
+				talks.push_back(talk);
+		for (const Owed::Talk& t : o.talks())
+			if (t.player == p && !t.whole.empty())
+			{
+				const std::byte* bytes = reinterpret_cast<const std::byte*>(t.whole.data());
+				MemoryStream whole(std::vector<std::byte>(bytes, bytes + t.whole.size()));
+				CvDiploParameters* talk = new CvDiploParameters(NO_PLAYER);
+				talk->read(whole);
+				madeTalks.push_back(talk);
+			}
+		popups.insert(popups.end(), madePopups.begin(), madePopups.end());
+		talks.insert(talks.end(), madeTalks.begin(), madeTalks.end());
+	}
+
+	void Utility::noteOwed()
+	{
+		owed().clear();
+		for (int p = 0; p < GC.getMAX_CIV_PLAYERS(); ++p)
+		{
+			const CvPlayerAI& player = CvPlayerAI::getPlayerNonInl(PlayerTypes(p));
+			for (const CvPopupInfo* popup : player.getPopups())
+				notePopup(popup, p);
+			for (const CvDiploParameters* talk : player.getDiplomacy())
+				noteTalk(talk, PlayerTypes(p));
+		}
+	}
+
+	// What the game's state says of an order whose numbers are sound (OrderRules.h). Run as the order
+	// is, in every game alike: what an order uses up is used up here.
+	std::string_view Utility::ruled(const std::vector<std::byte>& command)
+	{
+		// (a mod's game core may number its messages and events otherwise: OrderLimits::knownMessages)
+		if (!m_orderLimits.knownMessages || command.size() < 9)
+			return {};
+		const int player = i32At(command, 1);
+		if (player < 0 || player >= GC.getMAX_CIV_PLAYERS())
+			return {};
+		const CvPlayerAI& me = CvPlayerAI::getPlayerNonInl(PlayerTypes(player));
+		Owed& o = owed();
+		switch (Command(uint8_t(command[0])))
+		{
+		case Command::Message:
+			// ([kind][seat][message][player] and then the message's own, CvMessageData.cpp's PutInBuffer)
+			switch (i32At(command, 5))
+			{
+			case GAMEMESSAGE_RESEARCH:
+			{
+				const int free = i32At(command, 13), tech = i32At(command, 18);
+				const std::string_view why = researchProblem({ free, o.freeTech(player), free > 0 && me.canResearch(TechTypes(tech)) });
+				if (why.empty() && free > 0)
+					o.tookFreeTech(player);
+				return why;
+			}
+			case GAMEMESSAGE_CHANGE_WAR:
+			{
+				const TeamTypes other = TeamTypes(i32At(command, 13));
+				const bool war = command.size() > 17 && command[17] != std::byte(0);
+				if (other < 0 || other >= GC.getMAX_TEAMS() || other == me.getTeam())
+					return "no such team";
+				// (a war that is on already is declared again by a second popup's yes: CvTeam::declareWar does nothing then)
+				return warProblem({ war, GET_TEAM(me.getTeam()).canDeclareWar(other) || GET_TEAM(me.getTeam()).isAtWar(other), GET_TEAM(other).isVassal(me.getTeam()) });
+			}
+			case GAMEMESSAGE_CHANGE_VASSAL:
+				return "a vassal is made in a talk"; // (no screen sends this: CvTeam::setVassal asks nobody)
+			case GAMEMESSAGE_FOUND_RELIGION:
+			{
+				const int slot = i32At(command, 17);
+				if (!o.hasReligion(player, slot))
+					return "no religion to found";
+				o.tookReligion(player, slot);
+				return {};
+			}
+			case GAMEMESSAGE_CHOOSE_ELECTION:
+			{
+				// (the choice is the one's who leads the council, of what it was given to choose from)
+				const int choice = i32At(command, 13);
+				const VoteSelectionData* votes = GC.getGame().getVoteSelection(i32At(command, 17));
+				if (!votes || choice < 0 || choice >= int(votes->aVoteOptions.size()))
+					return "no such choice";
+				return GC.getGame().getSecretaryGeneral(votes->eVoteSource) == me.getTeam() ? std::string_view() : "not the player's to choose";
+			}
+			default:
+				return {};
+			}
+		case Command::DiploEvent:
+		{
+			const int who = i32At(command, 5), event = i32At(command, 9), d1 = i32At(command, 13);
+			TalkFacts f;
+			f.leader = isLeader(who, player);
+			const Ask ask = askOf(event);
+			const int data = ask == Ask::JoinWar || ask == Ask::StopTrading ? d1 : -1;
+			if (f.leader)
+			{
+				const TeamTypes theirs = CvPlayerAI::getPlayerNonInl(PlayerTypes(who)).getTeam();
+				f.asked = ask != Ask::Other && o.wasAsked(who, player, ask, data);
+				f.ownSide = theirs == me.getTeam() || GET_TEAM(theirs).isVassal(me.getTeam());
+				f.war = event != DIPLOEVENT_JOIN_WAR || (d1 >= 0 && d1 < GC.getMAX_TEAMS() && (GET_TEAM(me.getTeam()).canDeclareWar(TeamTypes(d1)) || GET_TEAM(me.getTeam()).isAtWar(TeamTypes(d1))));
+			}
+			static const TalkEvents events{ DIPLOEVENT_GIVE_HELP, DIPLOEVENT_ACCEPT_DEMAND, DIPLOEVENT_CONVERT, DIPLOEVENT_REVOLUTION, DIPLOEVENT_JOIN_WAR, DIPLOEVENT_STOP_TRADING,
+				DIPLOEVENT_RESEARCH_TECH, DIPLOEVENT_TARGET_CITY };
+			const std::string_view why = talkProblem(event, events, f);
+			// (answered, yes or no: asked no longer)
+			if (why.empty() && ask != Ask::Other)
+				o.tookAsked(who, player, ask, data);
+			return why;
+		}
+		case Command::Deal:
+		{
+			CommandReader r{ command };
+			r.i32();
+			const int other = r.i32();
+			CLinkList<TradeData> ours, theirs;
+			r.trades(ours);
+			r.trades(theirs);
+			DealFacts f;
+			f.leader = isLeader(other, player);
+			const Trades gives = tradesOf(ours), gets = tradesOf(theirs);
+			if (f.leader)
+			{
+				for (CLLNode<TradeData>* t = ours.head(); t && f.theirs; t = ours.next(t))
+					if (!(f.theirs = me.canTradeItem(PlayerTypes(other), t->m_data)))
+						std::printf("  multiplayer: player %d cannot give player %d item %d (%d)\n", player, other, int(t->m_data.m_eItemType), t->m_data.m_iData);
+				for (CLLNode<TradeData>* t = theirs.head(); t && f.theirs; t = theirs.next(t))
+					if (!(f.theirs = CvPlayerAI::getPlayerNonInl(PlayerTypes(other)).canTradeItem(PlayerTypes(player), t->m_data)))
+						std::printf("  multiplayer: player %d cannot give player %d item %d (%d)\n", other, player, int(t->m_data.m_eItemType), t->m_data.m_iData);
+			}
+			if (f.leader && f.theirs)
+			{
+				f.offered = o.wasOffered(other, player, gives, gets);
+				// (as the talk asks the leader, Diplomacy::offerDeal: "theirs" is what the player gives)
+				f.accepts = !f.offered && CvPlayerAI::getPlayerNonInl(PlayerTypes(other)).AI_considerOffer(PlayerTypes(player), &ours, &theirs, 1);
+			}
+			const std::string_view why = dealProblem(f);
+			if (why.empty() && f.offered)
+				o.tookOffered(other, player, gives, gets);
+			return why;
+		}
+		default:
+			return {};
+		}
+	}
+
 	void Utility::runCommand(const std::vector<std::byte>& command)
 	{
 		// (every game checks alike, so one left out is left out of all of them)
@@ -601,6 +839,11 @@ namespace oc4::host
 		{
 			std::printf("  multiplayer: an order left out (kind %d, player %d): %.*s\n", int(command.empty() ? 0 : uint8_t(command[0])),
 				OrderCheck::seatOf(command), int(why.size()), why.data());
+			return;
+		}
+		if (const std::string_view why = ruled(command); !why.empty())
+		{
+			std::printf("  multiplayer: an order left out (kind %d, player %d): %.*s\n", int(uint8_t(command[0])), OrderCheck::seatOf(command), int(why.size()), why.data());
 			return;
 		}
 		CommandReader r{ command };
@@ -612,15 +855,18 @@ namespace oc4::host
 			{
 				MemoryStream stream(std::vector<std::byte>(command.begin() + ptrdiff_t(r.at), command.end()));
 				m->SetFromBuffer(&stream);
+				owed().inOrder = true;
 				m->Execute();
+				owed().inOrder = false;
 				delete m;
 			}
 			break;
 		case Command::DiploEvent:
 		{
+			// (the leader's event, about the player who sends it: as sendDiploEvent)
 			const int who = r.i32(), event = r.i32(), d1 = r.i32(), d2 = r.i32();
-			if (player >= 0 && player < GC.getMAX_PLAYERS())
-				CvPlayerAI::getPlayerNonInl(player).handleDiploEvent(DiploEventTypes(event), PlayerTypes(who), d1, d2);
+			if (player >= 0 && player < GC.getMAX_PLAYERS() && who >= 0 && who < GC.getMAX_PLAYERS() && who != player)
+				CvPlayerAI::getPlayerNonInl(PlayerTypes(who)).handleDiploEvent(DiploEventTypes(event), player, d1, d2);
 			break;
 		}
 		case Command::Deal:
