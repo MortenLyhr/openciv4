@@ -94,7 +94,14 @@ namespace oc4::host
 		{
 			if (item.m_eItemType == TRADE_PEACE_TREATY)
 				return atWar(playerOf(owner).getTeam(), playerOf(other).getTeam());
-			if (playerOf(owner).canTradeItem(other, item, false))
+			// (what CvPlayer::buildTradeTable looks at before it asks canTradeItem, which says yes to a city there is none of too)
+			const int type = item.m_eItemType, data = item.m_iData;
+			bool there = true;
+			if (type == TRADE_CITIES)
+				there = playerOf(owner).getCity(data) != nullptr;
+			else if (type == TRADE_PEACE || type == TRADE_WAR || type == TRADE_EMBARGO)
+				there = !playerOf(owner).isHuman() && GET_TEAM(TeamTypes(data)).isAlive() && data != playerOf(owner).getTeam() && data != playerOf(other).getTeam();
+			if (there && playerOf(owner).canTradeItem(other, item, false))
 				return true;
 			int at = 0;
 			for (CvDeal* d = GC.getGame().firstDeal(&at); d; d = GC.getGame().nextDeal(&at))
