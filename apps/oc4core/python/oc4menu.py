@@ -452,8 +452,14 @@ def _languagePage(screen, W, H):
 
 def _pageModsPage(screen, W, H):
 	"""Load a Mod in the browser: the page's own mods, a click loads one. The menu is that mod's then and new games are played with it, until
-	another is loaded, in the next visits too."""
-	_lines(screen, W, H, [('MenuPageMod%d' % i, name) for i, (name, folder) in enumerate(_mods())], 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'))
+	another is loaded, in the next visits too. BUG's add-ons are chosen here as well: beside the mods, which keep the window's middle, or behind a
+	line of their own where the window is too narrow."""
+	lines, w = [('MenuPageMod%d' % i, name) for i, (name, folder) in enumerate(_mods())], min(440, (W - 432) / 2 - 24)
+	if w < 340 and _addOns():
+		lines.append(('MenuAddOns', _own(u'Add-ons for BUG', u'Modules pour BUG')))
+	_lines(screen, W, H, lines, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'))
+	if w >= 340:
+		_addOnsPanel(screen, (W + 432) / 2 + 12, screen._s.get('MenuMainPanel').y, w)
 	for i, (name, folder) in enumerate(_mods()):
 		if folder == _loadedMod():
 			now = screen._s.get('MenuPageMod%d' % i)
@@ -1021,7 +1027,7 @@ def _define(name, infoType, fallback):
 
 def _newPage(screen, W, H):
 	gc = _gc()
-	addOns = _addOns()
+	addOns = _addOnsPlayed()
 	w, h = 700, addOns and 610 or 560
 	x, y = (W - w) / 2, (H - h) / 2
 	screen.addOwnPanel('MenuNewPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
@@ -1059,7 +1065,7 @@ def _newPage(screen, W, H):
 		ry += 50
 	if addOns:
 		_label(screen, 'MenuAddOnsLabel', _own(u'Add-ons', u'Modules'), x + 30, ry + 4)
-		_button(screen, 'MenuAddOns', _shortened(_addOnsText(addOns), 280), x + w - 340, ry, 310, 32)
+		_label(screen, 'MenuAddOnsOn', _shortened(addOns, 300), x + w - 332, ry + 4)
 	if _state['message']:
 		_label(screen, 'MenuNewMessage', u'<color=255,96,96>' + _state['message'] + u'</color>', W / 2, y + h - 100, 2, 1 << 2)
 	_button(screen, 'MenuLaunch', _t('TXT_KEY_MAIN_MENU_LAUNCH', u'Launch!'), x + w - 230, y + h - 64, 200)
@@ -1123,15 +1129,21 @@ def _saveFiles(open=False):
 # ---------------------------------------------------------------- BUG's add-ons (the browser version's)
 
 def _addOns(on=None):
-	"""BUG's add-ons the browser's page has for the loaded mod (tools/wasm/mods.js): {'list': [...], 'on': {name: level}}, with these ticked from now
-	on when they are given; None where there are none. They are played alone only, so what hosts a game does not show them."""
-	if not _loadedMod() or _state.get('host'):
+	"""BUG's add-ons the browser's page has (tools/wasm/mods.js): {'list': [...], 'on': {name: level}, 'mods': [the mods that take them], 'here':
+	whether the loaded one does}, with these ticked from now on when they are given; None where there are none."""
+	if not _mods():
 		return None
 	import json
 	import oc4host
 	said = oc4host.add_ons(on is not None and json.dumps(on) or '')
 	said = said and json.loads(said)
 	return said and said['list'] and said or None
+
+
+def _addOnsPlayed():
+	"""What a new game is played with, in words; u'' for none. They are played alone only, so what hosts a game does not show them."""
+	addOns = not _state.get('host') and _addOns()
+	return addOns and addOns['here'] and _addOnsText(addOns) or u''
 
 
 def _inTongue(texts):
@@ -1154,7 +1166,7 @@ def _addOnsText(addOns):
 		if a['name'] in addOns['on']:
 			level = dict([(l, _inTongue(n)) for l, n in a.get('levels') or ()]).get(_addOnLevel(addOns, a))
 			names.append(level and u'%s (%s)' % (a['name'], level) or a['name'])
-	return u', '.join(names) or _own(u'None', u'Aucun')
+	return u', '.join(names)
 
 
 def _shortened(text, width):
@@ -1169,30 +1181,38 @@ def _shortened(text, width):
 
 def _chosenAddOns():
 	"""For the new game's settings: those ticked, 'name=level'."""
-	addOns = _addOns()
-	return addOns and [(u'%s=%s' % (a['name'], _addOnLevel(addOns, a))).encode('utf-8') for a in addOns['list'] if a['name'] in addOns['on']] or []
+	addOns = not _state.get('host') and _addOns()
+	return addOns and addOns['here'] and [(u'%s=%s' % (a['name'], _addOnLevel(addOns, a))).encode('utf-8') for a in addOns['list'] if a['name'] in addOns['on']] or []
 
 
 def _addOnsPage(screen, W, H):
-	addOns = _addOns() or {'list': [], 'on': {}}
-	w, h = 700, 196 + 62 * len(addOns['list'])
-	x, y = (W - w) / 2, (H - h) / 2
-	screen.addOwnPanel('MenuAddOnsPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
-	screen.setLabel('MenuAddOnsHeader', 'Background', u'<font=3b>' + _own(u'Add-ons', u'Modules') + u'</font>', 1 << 2, W / 2, y + 18, 0,
+	"""The add-ons on a page of their own, where the window has no room for them beside the mods."""
+	w = min(440, W - 24)
+	_addOnsPanel(screen, (W - w) / 2, max((H - 420) / 2, 12), w)
+	_button(screen, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), W / 2 - 100, H - 48, 200)
+
+
+def _addOnsPanel(screen, x, y, w):
+	"""BUG's add-ons, each with a tick and its level: several at once."""
+	addOns = _addOns()
+	if not addOns:
+		return
+	each = 112
+	screen.addOwnPanel('MenuAddOnsPanel', u'', u'', True, False, x, y, w, 130 + each * len(addOns['list']), _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	screen.setLabel('MenuAddOnsHeader', 'Background', u'<font=3b>' + _own(u'Add-ons for BUG', u'Modules pour BUG') + u'</font>', 1 << 2, x + w / 2, y + 16, 0,
 		_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
-	_label(screen, 'MenuAddOnsAbout', _own(u'Small additions to %s, by its players. Tick as many as you like.', u'De petits ajouts \xe0 %s, par ses joueurs. Coche tous ceux que tu veux.') % _loadedModName(),
-		W / 2, y + 52, 2, 1 << 2)
+	_label(screen, 'MenuAddOnsAbout', _own(u'Tick as many as you like.', u'Coche tous ceux que tu veux.'), x + w / 2, y + 46, 2, 1 << 2)
 	for i, a in enumerate(addOns['list']):
-		ry = y + 92 + 62 * i
-		screen.addCheckBoxGFC('MenuAddOn%d' % i, '', '', x + 40, ry, 20, 20, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, _cpe.ButtonStyles.BUTTON_STYLE_LABEL)
+		ry, on = y + 80 + each * i, a['name'] in addOns['on']
+		screen.addCheckBoxGFC('MenuAddOn%d' % i, '', '', x + 24, ry, 20, 20, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, _cpe.ButtonStyles.BUTTON_STYLE_LABEL)
 		screen.setStyle('MenuAddOn%d' % i, '__setupCheck')
-		screen.setState('MenuAddOn%d' % i, a['name'] in addOns['on'])
-		_label(screen, 'MenuAddOnName%d' % i, u'%s <color=203,212,236>(%s)</color>' % (a['name'], a['by']), x + 70, ry + 1, '2b')
-		_label(screen, 'MenuAddOnAbout%d' % i, _inTongue(a['about']), x + 70, ry + 24)
-		if a.get('levels') and a['name'] in addOns['on']:
-			_pullDown(screen, 'MenuAddOnLevel%d' % i, x + w - 170, ry - 6, 140, [(_inTongue(name), level) for level, name in a['levels']], _addOnLevel(addOns, a))
-	_label(screen, 'MenuAddOnsNote', _own(u'For games you play alone. They stay ticked until you change it.', u'Pour les parties en solo. Ils restent coch\xe9s jusqu\'\xe0 ce que tu changes.'), W / 2, y + h - 94, 2, 1 << 2)
-	_button(screen, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), W / 2 - 100, y + h - 64, 200)
+		screen.setState('MenuAddOn%d' % i, on)
+		_label(screen, 'MenuAddOnName%d' % i, u'%s <color=203,212,236>(%s)</color>' % (a['name'], a['by']), x + 54, ry + 1, '2b')
+		screen.addMultilineText('MenuAddOnAbout%d' % i, u'<font=2>' + _inTongue(a['about']) + u'</font>', x + 50, ry + 24, w - 70, 40, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 0)
+		if a.get('levels') and on:
+			_pullDown(screen, 'MenuAddOnLevel%d' % i, x + 54, ry + 68, 140, [(_inTongue(name), level) for level, name in a['levels']], _addOnLevel(addOns, a))
+	screen.addMultilineText('MenuAddOnsNote', u'<font=2>' + _own(u'Played with %s, in games you play alone.', u'Avec %s, dans les parties en solo.') % _own(u' or ', u' ou ').join(addOns['mods']) + u'</font>',
+		x + 20, y + 84 + each * len(addOns['list']), w - 40, 40, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 2)
 
 
 def _addOnsInput(notify, function, id):
@@ -1779,10 +1799,9 @@ def _customPage(screen, W, H):
 	_setupPanel(screen, 'CGActions', '__setupPanel', x, fy, w, 46)
 	_button(screen, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), x + 7, fy + 6, 116, 34)
 	screen.setStyle('MenuBack', '__setupField')
-	addOns = _addOns()
+	addOns = _addOnsPlayed()
 	if addOns:
-		_button(screen, 'MenuAddOns', _shortened(u'%s: %s' % (_own(u'Add-ons', u'Modules'), _addOnsText(addOns)), 416), x + 133, fy + 6, 440, 34)
-		screen.setStyle('MenuAddOns', '__setupField')
+		_label(screen, 'MenuAddOnsOn', _shortened(u'%s: %s' % (_own(u'Add-ons', u'Modules'), addOns), 416), x + 145, fy + 14)
 	_button(screen, 'MenuCustomLaunch', _t('TXT_KEY_MAIN_MENU_LAUNCH', u'Launch!'), x + w - 149, fy + 6, 142, 34)
 	screen.setStyle('MenuCustomLaunch', '__setupPrimary')
 	if _state['message']:
@@ -2015,7 +2034,7 @@ def handleInput(args):
 			_state['modRow'] = data
 			_draw()
 		return 1
-	if _state['page'] == 'addons' and function != 'MenuBack':
+	if _state['page'] == 'addons' and function != 'MenuBack' or function in ('MenuAddOn', 'MenuAddOnLevel'):
 		return _addOnsInput(notify, function, args[3])
 	if notify != 0: # (NOTIFY_CLICKED; a pull down's or a table's choice needs nothing now)
 		return 0

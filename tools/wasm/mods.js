@@ -102,13 +102,15 @@ Module['oc4Mods'] = async args => {
 	};
 };
 
-// The menu's page of add-ons (oc4menu.py): which are ticked, once words say so; what it answers: { list: those the loaded mod takes, on }.
+// The menu's add-ons (oc4menu.py): which are ticked, once words say so; what it answers: { list, on, mods: the mods that take them, here: whether
+// the loaded one does }.
 Module['oc4AddOns'] = words => {
 	if (words)
 		localStorage.setItem('oc4AddOns', words);
 	const { packs, ticked } = parent.oc4Page, at = Module['arguments'].indexOf('--mod');
 	const mod = at >= 0 && packs.mods.find(m => Module['arguments'][at + 1] === '/mods/' + m.name);
-	return JSON.stringify({ list: mod?.addOns ? (packs.addOns ?? []).map(({ name, by, about, levels, level }) => ({ name, by, about, levels, level })) : [], on: ticked() });
+	return JSON.stringify({ list: (packs.addOns ?? []).map(({ name, by, about, levels, level }) => ({ name, by, about, levels, level })), on: ticked(),
+		mods: packs.mods.filter(m => m.addOns).map(m => m.label), here: !!mod?.addOns });
 };
 // Whether this program has other add-ons than one started for that ('--menu', '--load') would (main.cpp).
 Module['oc4OtherAddOns'] = what => {
