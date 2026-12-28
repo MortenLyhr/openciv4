@@ -750,7 +750,7 @@ namespace oc4::host
 				if (other < 0 || other >= GC.getMAX_TEAMS() || other == me.getTeam())
 					return "no such team";
 				// (a war that is on already is declared again by a second popup's yes: CvTeam::declareWar does nothing then)
-				return warProblem({ war, GET_TEAM(me.getTeam()).canDeclareWar(other) || GET_TEAM(me.getTeam()).isAtWar(other), GET_TEAM(other).isVassal(me.getTeam()) });
+				return warProblem({ war, CvTeamAI::getTeamNonInl(me.getTeam()).canDeclareWar(other) || CvTeamAI::getTeamNonInl(me.getTeam()).isAtWar(other), CvTeamAI::getTeamNonInl(other).isVassal(me.getTeam()) });
 			}
 			case GAMEMESSAGE_CHANGE_VASSAL:
 				return "a vassal is made in a talk"; // (no screen sends this: CvTeam::setVassal asks nobody)
@@ -785,8 +785,8 @@ namespace oc4::host
 			{
 				const TeamTypes theirs = CvPlayerAI::getPlayerNonInl(PlayerTypes(who)).getTeam();
 				f.asked = ask != Ask::Other && o.wasAsked(who, player, ask, data);
-				f.ownSide = theirs == me.getTeam() || GET_TEAM(theirs).isVassal(me.getTeam());
-				f.war = event != DIPLOEVENT_JOIN_WAR || (d1 >= 0 && d1 < GC.getMAX_TEAMS() && (GET_TEAM(me.getTeam()).canDeclareWar(TeamTypes(d1)) || GET_TEAM(me.getTeam()).isAtWar(TeamTypes(d1))));
+				f.ownSide = theirs == me.getTeam() || CvTeamAI::getTeamNonInl(theirs).isVassal(me.getTeam());
+				f.war = event != DIPLOEVENT_JOIN_WAR || (d1 >= 0 && d1 < GC.getMAX_TEAMS() && (CvTeamAI::getTeamNonInl(me.getTeam()).canDeclareWar(TeamTypes(d1)) || CvTeamAI::getTeamNonInl(me.getTeam()).isAtWar(TeamTypes(d1))));
 			}
 			static const TalkEvents events{ DIPLOEVENT_GIVE_HELP, DIPLOEVENT_ACCEPT_DEMAND, DIPLOEVENT_CONVERT, DIPLOEVENT_REVOLUTION, DIPLOEVENT_JOIN_WAR, DIPLOEVENT_STOP_TRADING,
 				DIPLOEVENT_RESEARCH_TECH, DIPLOEVENT_TARGET_CITY };
