@@ -2860,6 +2860,13 @@ namespace oc4::host
 		Link* host = links().empty() ? nullptr : links().front();
 		if (m_host || !host || !host->alive)
 			return 0;
+		if (m_watcher) // (a watcher has no say, and its host lets it go for asking: it has the whole game, so nothing is to be asked)
+		{
+			static bool told = false;
+			if (!std::exchange(told, true))
+				std::printf("ERROR: a watcher would ask the referee (%d, hidden %d)\n", question.empty() ? -1 : int(question[0]), int(hides()));
+			return 0;
+		}
 		uint32_t number = 0;
 		{
 			std::lock_guard lock(m_mutex);

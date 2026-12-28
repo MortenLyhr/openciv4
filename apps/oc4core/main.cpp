@@ -3574,7 +3574,7 @@ namespace
 					sounds.setTerritoryMusic(territoryMusicHere());
 				}
 				std::string state = game.getGameState() == GAMESTATE_OVER ? "the game is over" : !player.isAlive() ? "you have been defeated"
-					: hosting ? "you are the referee" : utility.watch().on() ? (utility.watch().paused() ? "the AI plays: paused" : "the AI plays") : !player.isTurnActive() ? "the other civilizations move" : ui.isEndTurnMessage() ? "press Enter to end the turn" : "your turn";
+					: host::Net::get().watcher() ? "you are watching" : hosting ? "you are the referee" : utility.watch().on() ? (utility.watch().paused() ? "the AI plays: paused" : "the AI plays") : !player.isTurnActive() ? "the other civilizations move" : ui.isEndTurnMessage() ? "press Enter to end the turn" : "your turn";
 				if (const InterfaceModeTypes mode = ui.getInterfaceMode(); mode != INTERFACEMODE_SELECTION && mode != NO_INTERFACEMODE)
 					state = host::gameText(GC.getInterfaceModeInfo(mode).getDescription()) + ": click the plot (right click, Esc: cancel)";
 				if (const host::Net& net = host::Net::get(); net.active())
