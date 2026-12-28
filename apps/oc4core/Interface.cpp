@@ -1173,6 +1173,7 @@ namespace oc4::host
 			return;
 		Battle b;
 		b.attacker = attacker->getIDInfo(), b.defender = defender->getIDInfo();
+		b.hides[0] = attacker->getUnitInfo().isHiddenNationality(), b.hides[1] = defender->getUnitInfo().isHiddenNationality();
 		b.attackerX = attacker->getX(), b.attackerY = attacker->getY(), b.defenderX = defender->getX(), b.defenderY = defender->getY();
 		// (CvUnit::collateralCombat damaged others there just now: each told its entity so)
 		if (const CvPlot* at = defender->plot())

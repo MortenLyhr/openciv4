@@ -414,6 +414,8 @@ namespace oc4::host
 					for (int* v : { &r.killed[0], &r.killed[1], &r.alive[0], &r.alive[1] })
 						*v = in.number();
 				}
+				if (std::getenv("OC4_PLAY_LOG2"))
+					std::printf("  fight: %d.%d against %d.%d\n", int(b.attacker.eOwner), b.attacker.iID, int(b.defender.eOwner), b.defender.iID);
 				seen.battles.push_back(std::move(b));
 				break;
 			}
