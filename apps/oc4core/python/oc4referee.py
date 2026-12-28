@@ -101,22 +101,16 @@ def _number(p, how):
 		return values[0] * 100 / max(1, values[0] + values[1])
 	return how[0] == _LESS and values[0] - values[1] or how[0] == _ONE and values[0] or 0
 
-def _alike(mine, others):
-	"""Other numbers of which the page shows the same: the best, the worst, the average and how many are above one's own. No more than that is told."""
-	n, best, worst = len(others), max(others), min(others)
-	above = len([v for v in others if v > mine])
-	# (each number's least and most; one of them is the best, one the worst)
-	room = [[max(mine + 1, worst), best]] * above + [[worst, min(mine, best)]] * (n - above)
-	room = [list(r) for r in room]
-	room[0] = [best, best]
-	if n > 1:
-		room[-1] = [worst, worst]
-	left = sum(others) - sum([r[0] for r in room])
-	for r in room:
-		more = min(left, r[1] - r[0])
-		r[0] += more
+def _alike(others):
+	"""Other numbers with the same best, worst and average, which is all the page shows of them."""
+	best, worst, left = max(others), min(others), sum(others)
+	made = len(others) == 1 and [best] or [best, worst] + [worst] * (len(others) - 2)
+	left -= sum(made)
+	for i in range(2, len(made)):
+		more = min(left, best - worst)
+		made[i] += more
 		left -= more
-	return sorted([r[0] for r in room])
+	return made
 
 def answer(args):
 	"""The referee's: for the active player (Told::As), as the text of plain Python values."""
@@ -124,9 +118,13 @@ def answer(args):
 	me = _gc.getGame().getActivePlayer()
 	if what == _DEMOGRAPHICS:
 		others = [p for p in range(_gc.getMAX_PLAYERS()) if p != me and _gc.getPlayer(p).isAlive() and not _gc.getPlayer(p).isBarbarian()]
-		if not others:
-			return repr([(_number(me, how), []) for how in _NUMBERS])
-		return repr([(_number(me, how), _alike(_number(me, how), [_number(p, how) for p in others])) for how in _NUMBERS])
+		rows = []
+		for how in _NUMBERS:
+			values = [_number(p, how) for p in others]
+			# (one's place: of two who are alike the later player is before, getRank)
+			place = 1 + len([p for p, v in zip(others, values) if (v, p) > (_number(me, how), me)])
+			rows.append((_number(me, how), values and _alike(values) or [], place))
+		return repr(rows)
 	screen = _infoScreen()
 	if what == _CITIES:
 		screen.iCityValues, screen.pCityPointers, screen.szCityNames, screen.szCityDescs, screen.iCitySizes = [0] * 5, [0] * 5, [''] * 5, [''] * 5, [-1] * 5
@@ -220,8 +218,11 @@ def _demographics(own, screen):
 				instead(one[0], number(one[0], group, at))
 				if first is not None: # (the same call for another yield)
 					kept[one[0]] = first
+		ranks = [row[2] for row in numbers]
+		screen.getRank = lambda group: ranks and ranks.pop(0) or 0 # (asked for each row, from the first to the last)
 		return own(screen)
 	finally:
+		screen.__dict__.pop('getRank', None)
 		for name, function in kept.items():
 			setattr(_class, name, function)
 
