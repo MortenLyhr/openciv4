@@ -15,7 +15,7 @@ concurrency: # (one after another: each takes the versions before it from the si
 
 env:
   EMSDK_VERSION: 6.0.13
-  BULL_COMMIT: b741ca46fdaf # MortenLyhr/BULL-x64, the game core of the BULL mods
+  BULL_COMMIT: e9505a04b6dd # MortenLyhr/BULL-x64, the game core of the BULL mods
   ADVCIV_COMMIT: f4e65f567d685c2d3e01dfcc90a7d9695de6c126
 
 jobs:
