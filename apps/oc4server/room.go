@@ -477,6 +477,12 @@ func (r *room) told(g *guest, line string, hosts bool) bool {
 		}
 		first := g.stands == ""
 		g.stands = how
+		if len(r.watching) > 0 { // (who may vote has changed, or one more is to hear it)
+			if first {
+				r.toldWatchers = ""
+			}
+			r.tellWatchers()
+		}
 		if how == "none" && first && g.seat == r.host {
 			r.host, r.up = -1, false // (its page was loaded anew: its game is gone)
 		} else if first && r.host >= 0 {

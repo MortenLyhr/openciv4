@@ -432,7 +432,21 @@ def players(mainId, rows, paused):
 
 # ---------------------------------------------------------------- how the players are linked (the game menu's item)
 
-_stat = {'copied': False, 'beat': 0}
+_stat = {'copied': False, 'beat': 0, 'kicked': []}
+
+
+def _watchers(text):
+	"""The lobby's word of who watches (watch.go): (seat, votes to send them away, of how many, name) of each."""
+	if isinstance(text, str): # (as the names came: UTF-8)
+		text = text.decode('utf-8', 'replace')
+	rows = []
+	for word in text.split(u' '):
+		parts = word.split(u':', 3)
+		try:
+			rows.append((int(parts[0]), int(parts[1]), int(parts[2]), parts[3].replace(u'\xa0', u' ')))
+		except (ValueError, IndexError):
+			pass
+	return rows
 
 
 def _size(n):
@@ -490,6 +504,13 @@ def _statLines():
 		lines.append(_own(u'Your orders come back after %d ms (usually %d ms).', u'Tes ordres reviennent apr\xe8s %d ms (d\'habitude %d ms).') % (s['order'], s.get('orderUsual', s['order'])))
 	if s.get('server'):
 		lines.append(_own(u'Through the server: %s sent, %s received. Direct: %s sent, %s received.', u'Par le serveur : %s envoy\xe9s, %s re\xe7us. Direct : %s envoy\xe9s, %s re\xe7us.') % (_size(s.get('sentServer', 0)), _size(s.get('gotServer', 0)), _size(s.get('sentDirect', 0)), _size(s.get('gotDirect', 0))))
+	if s.get('watching'):
+		lines.append(_own(u'You watch this game: you see the whole map, and nothing you do changes it.', u'Tu regardes cette partie : tu vois toute la carte, et rien de ce que tu fais ne la change.'))
+	watchers = _watchers(s.get('watchers') or u'')
+	if watchers:
+		lines.append(_own(u'Watching (linked directly to the host): %d', u'Regardent (reli\xe9s directement \xe0 l\'h\xf4te) : %d') % len(watchers))
+	for seat, yes, of, name in watchers:
+		lines.append(yes and _own(u'%s: %d of %d voted to send them away', u'%s : %d sur %d ont vot\xe9 pour les renvoyer') % (_short(name, 24), yes, of) or _short(name, 24))
 	lines.append(s.get('apart') and _own(u'This game differs from the host\'s and is being repaired.', u'Cette partie diff\xe8re de celle de l\'h\xf4te et est en cours de r\xe9paration.') or _own(u'The games are in sync.', u'Les parties sont synchronis\xe9es.'))
 	return [l for l in lines if l], s
 
@@ -499,6 +520,11 @@ def _statsContent():
 	buttons = []
 	if s.get('server') and s.get('choice', -1) >= 0:
 		buttons.append(('statsdirect', s['choice'] and _own(u'Direct connection: on. Turn off', u'Connexion directe : activ\xe9e. D\xe9sactiver') or _own(u'Direct connection: off. Turn on', u'Connexion directe : d\xe9sactiv\xe9e. Activer')))
+	for seat, yes, of, name in _watchers(s.get('watchers') or u''):
+		if seat in _stat['kicked']:
+			buttons.append(('', _own(u'You voted to send %s away', u'Tu as vot\xe9 pour renvoyer %s') % _short(name, 20)))
+		elif not s.get('watching'):
+			buttons.append(('statskick:%d' % seat, _own(u'Vote to send %s away', u'Voter pour renvoyer %s') % _short(name, 20)))
 	buttons += [('statscopy', _stat['copied'] and _own(u'Copied', u'Copi\xe9') or _own(u'Copy', u'Copier')), ('statsclose', _own(u'Close', u'Fermer'))]
 	return _own(u'Multiplayer statistics', u'Statistiques multijoueur'), lines, buttons
 
@@ -513,6 +539,10 @@ def _statsChoice(choice):
 		title, lines, buttons = _statsContent()
 		oc4host.copy_text((u'OpenCiv4, ' + title + u'\n' + u'\n'.join(lines)).encode('utf-8'))
 		_stat['copied'] = True
+	elif choice.startswith('statskick:'):
+		seat = int(choice[10:])
+		oc4host.net_kick(seat)
+		_stat['kicked'] = _stat['kicked'] + [seat]
 	elif choice == 'statsdirect':
 		oc4host.net_direct(oc4host.net_stats().get('choice') != 1)
 	_state['dirty'] = True

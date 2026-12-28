@@ -34,8 +34,8 @@ func (x *table) heardBut(g *guest) []string {
 func TestWatcherIsLinkedDirectly(t *testing.T) {
 	x, a, b, _ := watched(t)
 	w := x.watcher("w")
-	x.hears(a, "watchers 100:0:Watcher\u00a0w")
-	x.hears(b, "watchers 100:0:Watcher\u00a0w")
+	x.hears(a, "watchers 100:0:3:Watcher\u00a0w")
+	x.hears(b, "watchers 100:0:3:Watcher\u00a0w")
 	x.says(w, "stand none")
 	x.says(w, "reach")
 	x.hears(a, "3 1 watch 100 Watcher w", "direct 1 0 stun:x")
@@ -144,13 +144,13 @@ func TestWatcherVotedAway(t *testing.T) {
 		g.out.heard()
 	}
 	x.says(b, "kick 100")
-	x.hears(c, "watchers 100:1:Watcher\u00a0w")
+	x.hears(c, "watchers 100:1:3:Watcher\u00a0w")
 	x.says(b, "kick 100") // (once each)
 	x.says(c, "kick 100")
 	if got := x.heardBut(w); !slices.Equal(got, []string{"5 1 ", "unwatchable " + sentAway}) || !x.ended[w] {
 		t.Fatal(got)
 	}
-	x.hears(a, "watchers 100:1:Watcher\u00a0w", "5 1 ", "watchers")
+	x.hears(a, "watchers 100:1:3:Watcher\u00a0w", "5 1 ", "watchers")
 	x.hears(x.watcher("w"), "unwatchable "+sentAway)
 	x.watcher("another")
 }
@@ -212,4 +212,27 @@ func TestWatchDoor(t *testing.T) {
 	anna.says("/api/v1/games", `"Watch":true`)
 	anna.says("/api/v1/games", `"watching":0`)
 	anna.wants("/api/v1/games/"+id+"/watch", `{}`, 200)
+}
+
+// A host who chose no direct links has no watchers: they are told why, and nothing is offered.
+func TestWatchersOfAHostWithoutDirectLinks(t *testing.T) {
+	x, a, _, _ := watched(t)
+	a.direct = "0"
+	w := x.watcher("w")
+	x.says(w, "reach")
+	x.hears(w, "unwatchable "+notByHost)
+	if got := x.heardBut(a); len(got) != 0 {
+		t.Fatal(got)
+	}
+}
+
+// A player whose page comes again hears who watches, and how the votes stand.
+func TestWatchersToldToOneWhoComesAgain(t *testing.T) {
+	x, _, b, _ := watched(t)
+	x.watcher("w")
+	x.says(b, "kick 100")
+	b2 := x.comes(b.seat, "playing")
+	if got := b2.out.heard(); !slices.Contains(got, "watchers 100:1:3:Watcher\u00a0w") {
+		t.Fatal(got)
+	}
 }

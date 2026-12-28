@@ -405,6 +405,7 @@ namespace oc4::host
 		uint32_t from = 0; // (the frame it begins with: its first, a heal; m_mutex)
 		bool started = false;
 		static constexpr size_t kQueueMost = 16u << 20; // (more waiting: it is too slow, and comes again)
+		static constexpr size_t kHandedMost = 1u << 20;  // (what may wait in the browser for it)
 
 		bool over() const { return m_over; }
 		void put(uint8_t type, const Bytes& payload)
@@ -463,6 +464,20 @@ namespace oc4::host
 						m_size -= b.size();
 					}
 				}
+				// (what has not gone out yet: no more is handed on while much waits, so a slow watcher's bytes pile up in its own
+				// queue, which lets it go at kQueueMost, and not in the browser)
+				for (Door* door = Door::get(); door && !b.empty() && door->waiting(uint32_t(link->socket)) > kHandedMost && !over();)
+				{
+					std::this_thread::sleep_for(std::chrono::milliseconds(20));
+					std::lock_guard lock(m_mu);
+					if (m_size + b.size() > kQueueMost)
+					{
+						std::printf("  multiplayer: a watcher takes too little and is let go\n");
+						m_over = true;
+					}
+				}
+				if (over())
+					break;
 				std::lock_guard sending(link->sending);
 				if (b.empty() ? !link->sendNow(kPing, {}) : !sendAll(link->socket, reinterpret_cast<const char*>(b.data()), b.size()))
 					break;
@@ -491,7 +506,7 @@ namespace oc4::host
 		std::condition_variable m_changed;
 		std::deque<Bytes> m_queue;
 		size_t m_size = 0;
-		bool m_over = false;
+		std::atomic<bool> m_over = false;
 	};
 
 	Net& Net::get()

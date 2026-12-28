@@ -185,12 +185,13 @@ namespace oc4::host
 			uint64_t sentServer = 0, gotServer = 0, sentDirect = 0, gotDirect = 0; // bytes
 			uint32_t made = 0;                      // (the links to the lobby so far: one more than the times it was made again)
 			std::string told;                       // (the lobby's word of everybody: "<seat>:<how>:<ms to the server>:<able> ...")
+			std::string watchers;                   // (who watches: "<seat>:<votes to send away>:<of>:<name> ...", watch.go)
 		};
 		Links links()
 		{
 			std::lock_guard lock(m_mutex);
 			Links now{ .choice = m_choice, .able = m_able, .sentServer = m_sentServer, .gotServer = m_gotServer, .sentDirect = m_sentDirect, .gotDirect = m_gotDirect,
-				.made = m_links, .told = m_linksTold };
+				.made = m_links, .told = m_linksTold, .watchers = m_watchersTold };
 			for (const auto& [number, c] : m_channels)
 				if (c.ended)
 					continue;
@@ -398,6 +399,22 @@ namespace oc4::host
 			const size_t n = (std::min)(size, at->second.bytes.size());
 			std::copy_n(at->second.bytes.begin(), n, data);
 			return n == 0 && at->second.ended ? -1 : int(n);
+		}
+
+		// What waits to go out on a channel (a watcher's, directly: Net::Watcher sends no more while much waits).
+		size_t waiting(uint32_t channel)
+		{
+			uint32_t direct = 0;
+			size_t held = 0;
+			{
+				std::lock_guard lock(m_mutex);
+				const auto at = m_channels.find(channel);
+				if (at == m_channels.end())
+					return 0;
+				direct = at->second.out ? at->second.direct : 0;
+				held = at->second.pending.size();
+			}
+			return held + (direct ? weblink::directWaiting(direct) : 0);
 		}
 
 		void shut(uint32_t channel)
@@ -669,6 +686,8 @@ namespace oc4::host
 					++m_watchAgain;
 				else if (watching() && (line.starts_with("watchers") || line.starts_with("role ")))
 					;
+				else if (line == "watchers" || line.starts_with("watchers "))
+					m_watchersTold = line.size() > 9 ? line.substr(9) : std::string();
 				else if (line == "beat") // (said back: a page the browser has put to sleep keeps its link, but does not answer)
 					put(Order, 0, "beat", 4);
 				else if (line == "update") // (the lobby stops to be started again: the link breaks in a moment, and is made again)
@@ -746,7 +765,7 @@ namespace oc4::host
 		uint32_t m_directs = 0;
 		int m_choice = -1, m_able = -1; // (m_mutex)
 		bool m_knows = false, m_trying = false;
-		std::string m_stun, m_linksTold;
+		std::string m_stun, m_linksTold, m_watchersTold;
 		std::atomic<bool> m_fell = false, m_fellSaid = false;
 		std::atomic<uint64_t> m_sentServer = 0, m_gotServer = 0, m_sentDirect = 0, m_gotDirect = 0;
 		std::atomic<uint32_t> m_watchAgain = 0;

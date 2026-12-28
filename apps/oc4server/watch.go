@@ -252,7 +252,7 @@ func (r *room) kickCount(seat int) (yes, all int) {
 	return yes, all
 }
 
-// Those who play are told who watches, and how the votes stand: "watchers <seat>:<yes>:<name> ...". (r.mu held)
+// Those who play are told who watches, and how the votes stand: "watchers <seat>:<yes>:<of>:<name> ...", <of> those who may vote. (r.mu held)
 func (r *room) tellWatchers() {
 	if !r.game.Settings.Watch { // (pages of games made before watchers never hear of them)
 		return
@@ -265,8 +265,8 @@ func (r *room) tellWatchers() {
 			}
 		}
 	}) {
-		yes, _ := r.kickCount(seat)
-		said = append(said, fmt.Sprintf("%d:%d:%s", seat, yes, strings.ReplaceAll(r.watching[seat].name, " ", "\u00a0")))
+		yes, of := r.kickCount(seat)
+		said = append(said, fmt.Sprintf("%d:%d:%d:%s", seat, yes, of, strings.ReplaceAll(r.watching[seat].name, " ", "\u00a0")))
 	}
 	line := strings.Join(said, " ")
 	if line == r.toldWatchers {

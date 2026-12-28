@@ -320,7 +320,8 @@ func TestWhatPlayersSay(t *testing.T) {
 			most = n
 		}
 	}
-	if len(kinds) > 0 && most != 23 || slices.Contains(playerSays, 21) {
+	// (24, kWatchSum, is the host's to a watcher, which never goes through here: no player may send it)
+	if len(kinds) > 0 && most != 24 || slices.Contains(playerSays, 21) || slices.Contains(playerSays, 24) {
 		t.Fatal("Net.cpp has other kinds of messages now:", most)
 	}
 }

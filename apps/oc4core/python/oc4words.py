@@ -2,6 +2,20 @@
 ## English where they are used: oc4menu's _own). Those missing here are shown in English.
 
 _WORDS = {
+	u'You are watching': (u'Du schaust zu', u'Stai guardando', u'Est\xe1s mirando'),
+	u'Stop watching': (u'Nicht mehr zuschauen', u'Smetti di guardare', u'Dejar de mirar'),
+	u'You see the game as it is played.': (u'Du siehst das Spiel, wie es gespielt wird.', u'Vedi la partita mentre si gioca.', u'Ves la partida mientras se juega.'),
+	u'Others may watch (linked directly to the host)': (u'Andere d\xfcrfen zuschauen (direkt mit dem Host verbunden)', u'Altri possono guardare (collegati direttamente all\'host)', u'Otros pueden mirar (conectados directamente al anfitri\xf3n)'),
+	u'Watch': (u'Zuschauen', u'Guarda', u'Mirar'),
+	u'Watchers': (u'Zuschauer', u'Spettatori', u'Espectadores'),
+	u'allowed': (u'erlaubt', u'permesso', u'permitido'),
+	u'%d watching': (u'%d schauen zu', u'%d guardano', u'%d miran'),
+	u'You see the whole game and have no say in it. It needs a direct link to the host.': (u'Du siehst das ganze Spiel und hast nichts zu sagen. Es braucht eine direkte Verbindung zum Host.', u'Vedi tutta la partita e non hai voce in capitolo. Serve un collegamento diretto con l\'host.', u'Ves toda la partida y no tienes voz en ella. Necesita un enlace directo con el anfitri\xf3n.'),
+	u'You watch this game: you see the whole map, and nothing you do changes it.': (u'Du schaust diesem Spiel zu: Du siehst die ganze Karte, und nichts, was du tust, \xe4ndert es.', u'Stai guardando questa partita: vedi tutta la mappa, e nulla di ci\xf2 che fai la cambia.', u'Est\xe1s mirando esta partida: ves todo el mapa, y nada de lo que hagas la cambia.'),
+	u'Watching (linked directly to the host): %d': (u'Schauen zu (direkt mit dem Host verbunden): %d', u'Guardano (collegati direttamente all\'host): %d', u'Miran (conectados directamente al anfitri\xf3n): %d'),
+	u'%s: %d of %d voted to send them away': (u'%s: %d von %d stimmten f\xfcr Wegschicken', u'%s: %d su %d hanno votato per mandarlo via', u'%s: %d de %d votaron por echarlo'),
+	u'You voted to send %s away': (u'Du hast f\xfcr das Wegschicken von %s gestimmt', u'Hai votato per mandare via %s', u'Votaste por echar a %s'),
+	u'Vote to send %s away': (u'Abstimmen: %s wegschicken', u'Vota per mandare via %s', u'Votar por echar a %s'),
 	u'Multiplayer statistics...': (u'Mehrspieler-Statistik...', u'Statistiche multigiocatore...', u'Estad\xedsticas multijugador...'),
 	u'Multiplayer statistics': (u'Mehrspieler-Statistik', u'Statistiche multigiocatore', u'Estad\xedsticas multijugador'),
 	u'No direct connection to the host. The game goes on through the server.': (u'Keine direkte Verbindung zum Host. Das Spiel l\xe4uft \xfcber den Server weiter.', u'Nessuna connessione diretta con l\'host. La partita continua tramite il server.', u'No hay conexi\xf3n directa con el anfitri\xf3n. La partida sigue por el servidor.'),

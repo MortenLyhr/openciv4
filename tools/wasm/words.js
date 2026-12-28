@@ -425,6 +425,7 @@ const oc4Words = {
 		['Loading %s', 'Chargement de %s', '%s wird geladen', 'Caricamento di %s', 'Cargando %s'],
 		['Ready', 'Prêt', 'Bereit', 'Pronto', 'Listo'],
 		// what went wrong
+		['This page does not have the version this game is played with.', "Cette page n'a pas la version avec laquelle cette partie est jouée.", 'Diese Seite hat die Version nicht, mit der dieses Spiel gespielt wird.', 'Questa pagina non ha la versione con cui si gioca questa partita.', 'Esta página no tiene la versión con la que se juega esta partida.'],
 		['This page does not have the mod “%s”.', "Cette page n'a pas le mod « %s ».", 'Diese Seite hat die Mod „%s“ nicht.', 'Questa pagina non ha il mod “%s”.', 'Esta página no tiene el mod “%s”.'],
 		['Not everything could be loaded (%s). Is the connection there? Try again.', "Tout n'a pas pu être chargé (%s). La connexion est-elle là ? Réessaie.", 'Nicht alles konnte geladen werden (%s). Steht die Verbindung? Versuch es noch einmal.',
 			'Non è stato possibile caricare tutto (%s). La connessione c’è? Riprova.', 'No se pudo cargar todo (%s). ¿Hay conexión? Inténtalo de nuevo.'],

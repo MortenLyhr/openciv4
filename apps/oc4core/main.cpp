@@ -4404,7 +4404,20 @@ namespace
 			if (cancelled)
 				return false;
 			const std::string no = door.refused(); // ("<word> <why>": watch.go)
-			throw std::runtime_error("multiplayer: refused\n" + (no.empty() ? error : no.substr(no.find(' ') + 1)));
+			const std::string word = no.substr(0, no.find(' '));
+			static const std::map<std::string, std::pair<const char*, const char*>> why{
+				{ "off", { "This game can't be watched: whoever made it did not allow it.", "Cette partie ne peut pas \u00eatre regard\u00e9e : son auteur ne l'a pas permis." } },
+				{ "hidden", { "A game with a referee can't be watched.", "Une partie avec un arbitre ne peut pas \u00eatre regard\u00e9e." } },
+				{ "through", { "This game goes through the server, and watching needs a direct link to the host.", "Cette partie passe par le serveur, et regarder demande un lien direct avec l'h\u00f4te." } },
+				{ "host", { "The player who hosts now can't be watched: their link goes through the server, or their version can't. Watching needs a direct link to the host.",
+							"Le joueur qui h\u00e9berge ne peut pas \u00eatre regard\u00e9 : son lien passe par le serveur, ou sa version ne le peut pas. Regarder demande un lien direct avec l'h\u00f4te." } },
+				{ "direct", { "No direct link to the host could be made from your network. Watching needs one.", "Aucun lien direct avec l'h\u00f4te n'a pu \u00eatre fait depuis ton r\u00e9seau. Regarder en demande un." } },
+				{ "full", { "This game has as many watchers as it can take.", "Cette partie a autant de spectateurs qu'elle peut en prendre." } },
+				{ "nobody", { "Nobody is playing this game now.", "Personne ne joue cette partie en ce moment." } },
+				{ "away", { "The players have voted you out of watching this game.", "Les joueurs ont vot\u00e9 pour que tu ne regardes plus cette partie." } },
+			};
+			const auto known = why.find(word);
+			throw std::runtime_error("multiplayer: refused\n" + (known != why.end() ? std::string(french ? known->second.second : known->second.first) : no.empty() ? error : no.substr(no.find(' ') + 1)));
 		}
 		for (;;)
 		{
@@ -5544,6 +5557,12 @@ int wmain(int argc, wchar_t** argv)
 						{
 							std::printf("  multiplayer: watching again (%s)\n", net.outOfStep() ? "not in step with the host" : "the host is gone");
 							g_relaunch = std::vector<std::wstring>{ L"--play", L"--relay", fs::path(played.relay).wstring() };
+						}
+						else // (Stop watching: python/oc4watch.py. The link ends, the lobby lets them go)
+						{
+							std::printf("  multiplayer: stopped watching\n");
+							net.stop();
+							g_relaunch = std::vector<std::wstring>{ L"--menu" };
 						}
 					}
 					else

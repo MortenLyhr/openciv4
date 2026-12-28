@@ -146,6 +146,8 @@ def _status(paused, left):
 def _hosting(referee):
 	"""How the game a referee hosts stands."""
 	paused, seats = referee
+	if oc4host.net_watcher(): # (the host's game as it comes: the seats are the host's to know)
+		return _own(u'You see the game as it is played.', u'Tu vois la partie telle qu\'elle se joue.')
 	gc = _cpe.CyGlobalContext()
 	away = [gc.getPlayer(p).getName() for p, state in seats if state == 1]
 	if paused:
@@ -159,7 +161,8 @@ def _hosting(referee):
 
 def _drawReferee(referee):
 	on, paused, left, whole, seat, viewed, fast = oc4host.watch_state()
-	ctrl = _window('watch', _own(u'You are the referee', u'Tu es l\'arbitre'), _W, _H)
+	watcher = oc4host.net_watcher()
+	ctrl = _window('watch', watcher and _own(u'You are watching', u'Tu regardes') or _own(u'You are the referee', u'Tu es l\'arbitre'), _W, _H)
 	ctrl._keepOnEscape = True
 	ctrl._close = _shut
 	end = _endTurn()
@@ -177,8 +180,8 @@ def _drawReferee(referee):
 	at = [i for i, (p, name) in enumerate(players) if p == viewed]
 	ctrl.attachDropDown(box, 'WatchAs', '', tuple([name for p, name in players]), 'oc4watch', 'handleAs', 'v', at and at[0] or 0)
 	ctrl.setLayoutFlag('WatchAs', 'LAYOUT_SIZE_HEXPANDING')
-	# (asked twice: the others wait then)
-	ctrl.attachButton(box, 'WatchStop', _state['sure'] and _own(u'The others wait then. Stop hosting?', u'Les autres attendront. Arr\xeater\xa0?') or _own(u'Stop hosting', u'Arr\xeater'), 'oc4watch', 'handleStop', 'x')
+	# (asked twice: the others wait then. A watcher keeps nobody waiting)
+	ctrl.attachButton(box, 'WatchStop', watcher and _own(u'Stop watching', u'Arr\xeater de regarder') or _state['sure'] and _own(u'The others wait then. Stop hosting?', u'Les autres attendront. Arr\xeater\xa0?') or _own(u'Stop hosting', u'Arr\xeater'), 'oc4watch', 'handleStop', 'x')
 	ctrl.setLayoutFlag('WatchStop', 'LAYOUT_SIZE_HEXPANDING')
 	_state['shown'] = (whole, viewed, _state['sure'], [p for p, name in players])
 	_state['status'] = text
@@ -403,7 +406,7 @@ def handleMap(args):
 
 def handleStop(args):
 	if oc4host.referee_state() is not None:
-		if _state['sure']:
+		if _state['sure'] or oc4host.net_watcher():
 			oc4host.referee_stop()
 		_state['sure'] = True
 		return 1
