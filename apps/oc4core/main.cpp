@@ -4822,6 +4822,9 @@ int wmain(int argc, wchar_t** argv)
 						for (const auto& e : fs::directory_iterator(dir, ec))
 							if (e.is_regular_file() && lowerAscii(utf8Path(e.path().extension())) == ".py" && seen.insert(lowerAscii(utf8Path(e.path().stem()))).second)
 								maps.push_back(utf8Path(e.path().stem()));
+							// (Beyond the Sword's own kind only, the loaded mod's first: with their path, by which the menu knows them)
+							else if (e.is_regular_file() && lowerAscii(utf8Path(e.path().extension())) == ".civbeyondswordwbsave" && seen.insert(lowerAscii(utf8Path(e.path().filename()))).second)
+								maps.push_back(utf8Path(e.path()));
 					}
 					const std::string& title = gameTitle;
 					rememberMod({ modFolder, opt.mod.value_or(fs::path()), thisProgram() });
