@@ -40,10 +40,10 @@ func (l *lists) leads(leader, of string, any bool) bool {
 
 // (both go onto the command line of who hosts, a line each: nothing that could be more than a name)
 var (
-	typeWord = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,79}$`)
-	modSum   = regexp.MustCompile(`^[0-9a-f]{0,64}$`)
-	version  = regexp.MustCompile(`^([0-9]{1,4}(\.[0-9]{1,4}){1,3}\+?)?$`)
-	mapWord  = regexp.MustCompile(`^[\p{L}\p{N}_][\p{L}\p{N}_ .'()+-]{0,79}$`)
+	typeWord    = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,79}$`)
+	modSum      = regexp.MustCompile(`^[0-9a-f]{0,64}$`)
+	gameVersion = regexp.MustCompile(`^([0-9]{1,4}(\.[0-9]{1,4}){1,3}\+?)?$`)
+	mapWord     = regexp.MustCompile(`^[\p{L}\p{N}_][\p{L}\p{N}_ .'()+-]{0,79}$`)
 )
 
 // Lists come from a player: they are names, and not many.

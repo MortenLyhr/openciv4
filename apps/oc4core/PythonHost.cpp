@@ -325,7 +325,19 @@ del _oc4_text_open
 		s_usingDefaultImpl = false;
 		// The DLL calls into Python thousands of times a turn: take loaded modules straight
 		// from sys.modules and look names up as interned strings.
-		PyObject* module = PyDict_GetItem(PyImport_GetModuleDict(), intern(moduleName)); // borrowed
+		PyObject* const named = intern(moduleName);
+		// (only the game's and the mod's own scripts: a module's name can come out of a save or over a link, in a
+		// popup's button or as the map script, and Python's own modules are not for those to call)
+		const auto [may, first] = m_mayCall.try_emplace(named, false);
+		if (first)
+			may->second = findScript(moduleName) != nullptr;
+		if (!may->second)
+		{
+			if (first)
+				std::printf("Python: %.80s is no script of the game, and is not called\n", moduleName);
+			return nullptr;
+		}
+		PyObject* module = PyDict_GetItem(PyImport_GetModuleDict(), named); // borrowed
 		if (module)
 			Py_INCREF(module);
 		else if (!(module = PyImport_ImportModule(moduleName)))
