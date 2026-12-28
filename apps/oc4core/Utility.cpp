@@ -775,6 +775,39 @@ namespace oc4::host
 		}
 	}
 
+	namespace
+	{
+		// Members the game core's library on Windows does not export to the engine, for ruled(): the same members, asked
+		// through the game core's Python (PythonHost::askCore), or read as the standard game core lays them out, the only
+		// one ruled() runs with (OrderLimits::knownMessages).
+		bool isVassal(TeamTypes team, TeamTypes master) { return PythonHost::askCore("core_isVassal", { int(team), int(master) }, 0) != 0; }
+		TeamTypes secretaryGeneral(VoteSourceTypes source) { return TeamTypes(PythonHost::askCore("core_getSecretaryGeneral", { int(source) }, long(NO_TEAM))); }
+
+		// (CvGame::getVoteSelection: FFreeListTrashArray::getAt, which calls VoteSelectionData::getID, not exported either;
+		// the struct's own iId is what that answers)
+		const VoteSelectionData* voteSelection(int id)
+		{
+			using Votes = FFreeListTrashArray<VoteSelectionData>;
+			struct Game : CvGame
+			{
+				static const Votes& votes(const CvGame& game) { return game.*&Game::m_voteSelections; }
+			};
+			struct Array : Votes
+			{
+				static const VoteSelectionData* at(const Votes& votes, int index) { return (votes.*&Array::m_pArray)[index].pData; }
+				static bool has(const Votes& votes) { return votes.*&Array::m_pArray != nullptr; }
+			};
+			const Votes& votes = Game::votes(GC.getGame());
+			if (id == FFreeList::INVALID_INDEX || !Array::has(votes))
+				return nullptr;
+			const int index = id & FLTA_INDEX_MASK;
+			if (index > votes.getLastIndex())
+				return nullptr;
+			const VoteSelectionData* v = Array::at(votes, index);
+			return v && ((id & FLTA_ID_MASK) == 0 || v->iId == id) ? v : nullptr;
+		}
+	}
+
 	// What the game's state says of an order whose numbers are sound (OrderRules.h). Run as the order
 	// is, in every game alike: what an order uses up is used up here.
 	std::string_view Utility::ruled(const std::vector<std::byte>& command)
@@ -808,7 +841,7 @@ namespace oc4::host
 				if (other < 0 || other >= GC.getMAX_TEAMS() || other == me.getTeam())
 					return "no such team";
 				// (a war that is on already is declared again by a second popup's yes: CvTeam::declareWar does nothing then)
-				return warProblem({ war, CvTeamAI::getTeamNonInl(me.getTeam()).canDeclareWar(other) || CvTeamAI::getTeamNonInl(me.getTeam()).isAtWar(other), CvTeamAI::getTeamNonInl(other).isVassal(me.getTeam()) });
+				return warProblem({ war, CvTeamAI::getTeamNonInl(me.getTeam()).canDeclareWar(other) || CvTeamAI::getTeamNonInl(me.getTeam()).isAtWar(other), isVassal(other, me.getTeam()) });
 			}
 			case GAMEMESSAGE_CHANGE_VASSAL:
 				return "a vassal is made in a talk"; // (no screen sends this: CvTeam::setVassal asks nobody)
@@ -824,10 +857,10 @@ namespace oc4::host
 			{
 				// (the choice is the one's who leads the council, of what it was given to choose from)
 				const int choice = i32At(command, 13);
-				const VoteSelectionData* votes = GC.getGame().getVoteSelection(i32At(command, 17));
+				const VoteSelectionData* votes = voteSelection(i32At(command, 17));
 				if (!votes || choice < 0 || choice >= int(votes->aVoteOptions.size()))
 					return "no such choice";
-				return GC.getGame().getSecretaryGeneral(votes->eVoteSource) == me.getTeam() ? std::string_view() : "not the player's to choose";
+				return secretaryGeneral(votes->eVoteSource) == me.getTeam() ? std::string_view() : "not the player's to choose";
 			}
 			default:
 				return {};
@@ -843,7 +876,7 @@ namespace oc4::host
 			{
 				const TeamTypes theirs = CvPlayerAI::getPlayerNonInl(PlayerTypes(who)).getTeam();
 				f.asked = ask != Ask::Other && o.wasAsked(who, player, ask, data);
-				f.ownSide = theirs == me.getTeam() || CvTeamAI::getTeamNonInl(theirs).isVassal(me.getTeam());
+				f.ownSide = theirs == me.getTeam() || isVassal(theirs, me.getTeam());
 				f.war = event != DIPLOEVENT_JOIN_WAR || (d1 >= 0 && d1 < GC.getMAX_TEAMS() && (CvTeamAI::getTeamNonInl(me.getTeam()).canDeclareWar(TeamTypes(d1)) || CvTeamAI::getTeamNonInl(me.getTeam()).isAtWar(TeamTypes(d1))));
 			}
 			static const TalkEvents events{ DIPLOEVENT_GIVE_HELP, DIPLOEVENT_ACCEPT_DEMAND, DIPLOEVENT_CONVERT, DIPLOEVENT_REVOLUTION, DIPLOEVENT_JOIN_WAR, DIPLOEVENT_STOP_TRADING,

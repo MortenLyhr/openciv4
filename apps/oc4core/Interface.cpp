@@ -1,6 +1,7 @@
 #include "Interface.h"
 #include "Told.h"
 #include "OrderRules.h"
+#include "PythonHost.h"
 
 #include "CvGameCoreDLL.h"
 #include "CvCity.h"
@@ -997,6 +998,10 @@ namespace oc4::host
 
 	namespace
 	{
+		// Whether a unit hides whose it is (a privateer, CvUnitInfo::isHiddenNationality): asked through the game core's Python,
+		// as its library on Windows does not export the unit's info.
+		bool hidesNationality(const CvUnit& unit) { return PythonHost::askCore("core_isHiddenNationality", { int(unit.getUnitType()) }, 0) != 0; }
+
 		std::mutex g_battleMutex;
 		std::vector<Entities::Battle> g_battles, g_battlesShown;
 		uint64_t g_battleSerial = 0;
@@ -1112,7 +1117,7 @@ namespace oc4::host
 				return;
 			Battle b;
 			b.attacker = attacker->getIDInfo(), b.defender = defender->getIDInfo();
-			b.hides[0] = attacker->getUnitInfo().isHiddenNationality(), b.hides[1] = defender->getUnitInfo().isHiddenNationality();
+			b.hides[0] = hidesNationality(*attacker), b.hides[1] = hidesNationality(*defender);
 			b.attackerX = attacker->getX(), b.attackerY = attacker->getY(), b.defenderX = defender->getX(), b.defenderY = defender->getY();
 			b.surrender = true;
 			b.slices = std::max(1, GC.getMissionInfo(MISSION_SURRENDER).getTime());
@@ -1173,7 +1178,7 @@ namespace oc4::host
 			return;
 		Battle b;
 		b.attacker = attacker->getIDInfo(), b.defender = defender->getIDInfo();
-		b.hides[0] = attacker->getUnitInfo().isHiddenNationality(), b.hides[1] = defender->getUnitInfo().isHiddenNationality();
+		b.hides[0] = hidesNationality(*attacker), b.hides[1] = hidesNationality(*defender);
 		b.attackerX = attacker->getX(), b.attackerY = attacker->getY(), b.defenderX = defender->getX(), b.defenderY = defender->getY();
 		// (CvUnit::collateralCombat damaged others there just now: each told its entity so)
 		if (const CvPlot* at = defender->plot())

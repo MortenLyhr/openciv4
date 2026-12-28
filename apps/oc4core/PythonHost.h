@@ -10,6 +10,7 @@
 #include "core/AssetResolver.h"
 
 #include <filesystem>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -52,6 +53,10 @@ namespace oc4::host
 		static void takeInterpreter(void* state);
 		static int enterThread();
 		static void leaveThread(int entered);
+
+		// What the game core's own Python API answers (oc4engine.py's core_*: the same member, called there), for the
+		// members its library on Windows does not export to the engine. fallback while there is no Python, or if it cannot say.
+		static long askCore(const char* function, std::initializer_list<int> args, long fallback);
 
 		// CvDLLPythonIFaceBase
 		bool isInitialized() override { return m_started; }

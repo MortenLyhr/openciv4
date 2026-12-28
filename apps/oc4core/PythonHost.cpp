@@ -517,4 +517,23 @@ del _oc4_text_open
 		void* args[] = { arg };
 		return callFunction(szModName, szFxnName, MakeFunctionArgs(args, 1), result);
 	}
+
+	long PythonHost::askCore(const char* function, std::initializer_list<int> args, long fallback)
+	{
+		if (!g_host || !g_host->m_started)
+			return fallback;
+		std::vector<void*> items;
+		for (const int a : args)
+			items.push_back(PyInt_FromLong(a));
+		bool found = false;
+		s_own = true; // (oc4engine is the engine's own module, not one of the game's scripts)
+		PyObject* r = g_host->call("oc4engine", function, g_host->MakeFunctionArgs(items.data(), int(items.size())), found);
+		if (!r)
+			return fallback;
+		const long v = PyInt_AsLong(r);
+		const bool ok = !PyErr_Occurred();
+		PyErr_Clear();
+		Py_DECREF(r);
+		return ok ? v : fallback;
+	}
 }

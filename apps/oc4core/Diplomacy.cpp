@@ -2,6 +2,7 @@
 #include "Asked.h"
 #include "Net.h"
 #include "PlayerView.h"
+#include "PythonHost.h"
 #include "Told.h"
 #include "Wire.h"
 
@@ -76,13 +77,14 @@ namespace oc4::host
 		bool isThing(int type, int data)
 		{
 			const auto one = [&](int count) { return data >= 0 && data < count; };
+			// (the counts of techs, civics and religions through the game core's Python: its library on Windows does not export them)
 			switch (type)
 			{
-			case TRADE_TECHNOLOGIES: return one(GC.getNumTechInfos());
+			case TRADE_TECHNOLOGIES: return one(int(PythonHost::askCore("core_getNumTechInfos", {}, 0)));
 			case TRADE_RESOURCES: return one(GC.getNumBonusInfos());
 			case TRADE_PEACE: case TRADE_WAR: case TRADE_EMBARGO: return one(MAX_CIV_TEAMS);
-			case TRADE_CIVIC: return one(GC.getNumCivicInfos());
-			case TRADE_RELIGION: return one(GC.getNumReligionInfos());
+			case TRADE_CIVIC: return one(int(PythonHost::askCore("core_getNumCivicInfos", {}, 0)));
+			case TRADE_RELIGION: return one(int(PythonHost::askCore("core_getNumReligionInfos", {}, 0)));
 			case TRADE_GOLD: case TRADE_GOLD_PER_TURN: return data >= -1;
 			default: return type >= 0 && type < NUM_TRADEABLE_HEADINGS;
 			}
@@ -100,7 +102,7 @@ namespace oc4::host
 			if (type == TRADE_CITIES)
 				there = playerOf(owner).getCity(data) != nullptr;
 			else if (type == TRADE_PEACE || type == TRADE_WAR || type == TRADE_EMBARGO)
-				there = !playerOf(owner).isHuman() && GET_TEAM(TeamTypes(data)).isAlive() && data != playerOf(owner).getTeam() && data != playerOf(other).getTeam();
+				there = !playerOf(owner).isHuman() && CvTeamAI::getTeamNonInl(TeamTypes(data)).isAlive() && data != playerOf(owner).getTeam() && data != playerOf(other).getTeam();
 			if (there && playerOf(owner).canTradeItem(other, item, false))
 				return true;
 			int at = 0;
