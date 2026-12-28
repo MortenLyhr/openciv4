@@ -37,13 +37,13 @@ const oc4Mods = {
 
 // (called by civ4-files.js before anything else is read; the arguments are filled in here)
 Module['oc4Mods'] = async args => {
-	const packs = oc4Mods.packs = parent.oc4Page.packs;
+	const packs = oc4Mods.packs = parent.oc4Page.packs, mods = parent.oc4Page.mods; // (the page's, and those that came with the game)
 	Module['oc4Lobby'] = !!packs.lobby;
 	if (packs.lobby)
 		ENV.OC4_LOBBY = '1'; // (oc4menu.py: its multiplayer page is the servers', servers.js)
 	// (for oc4menu.py: a line for each, its name and label)
-	if (packs.mods.length)
-		ENV.OC4_MODS = packs.mods.map(m => `${m.name}\t${m.label}`).join('\n');
+	if (mods.length)
+		ENV.OC4_MODS = mods.map(m => `${m.name}\t${m.label}`).join('\n');
 	if (args.includes('--mod'))
 		ENV.OC4_MOD = args[args.indexOf('--mod') + 1].replace(/^\/mods\//, '');
 	ENV.OC4_RELEASE = parent.oc4Page.version; // (the menu's corner)
@@ -53,8 +53,8 @@ Module['oc4Mods'] = async args => {
 		ENV.OC4_LANGUAGE = localStorage.getItem('oc4Language'); // (oc4options.py)
 	// The game lists the folders with Assets in them; only the one played gets its files.
 	FS.mkdirTree('/mods'); // (looked up below, also on a page without mods)
-	for (const { name } of packs.mods)
-		FS.mkdirTree(`/mods/${name}/Assets`);
+	for (const { name, games } of mods)
+		games ? FS.symlink(games, `/mods/${name}`) : FS.mkdirTree(`/mods/${name}/Assets`); // (the game's files come to /civ4 later, civ4-files.js)
 	// Files name each other in any case, as on Windows: one not there as written is found without its case.
 	const folder = FS.lookupPath('/mods').node.node_ops;
 	folder.lookup = (parent, name) => {
@@ -63,9 +63,9 @@ Module['oc4Mods'] = async args => {
 			throw new FS.ErrnoError(44); // ENOENT
 		return parent.contents[found];
 	};
-	const mod = args.includes('--mod') && packs.mods.find(m => args[args.indexOf('--mod') + 1] === '/mods/' + m.name);
+	const mod = args.includes('--mod') && mods.find(m => args[args.indexOf('--mod') + 1] === '/mods/' + m.name);
 	const loads = [];
-	if (mod)
+	if (mod?.pack)
 		loads.push(oc4Mods.loadInto('/mods/' + mod.name, mod.pack, 'mod'));
 	if (oc4Mods.art()) {
 		loads.push(oc4Mods.loadInto('/art', packs.art, 'art'));

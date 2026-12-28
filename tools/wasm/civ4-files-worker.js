@@ -29,14 +29,29 @@ async function readIndex(root) {
 	}
 }
 
-async function importFiles(root, files, total) {
-	// The index goes first and comes back last: an import cut short leaves none.
-	await root.removeEntry('civ4.json').catch(e => { if (e.name !== 'NotFoundError') throw e; });
+// The same folder chosen again, for what an earlier page did not copy: only that is written, after the rest, and the index of before holds until then.
+// (null: nothing is there, or another game's files are: a file is gone or has another size)
+async function missing(root, files) {
+	const sizes = new Map(files.map(([path, file]) => [path.toLowerCase(), file.size]));
+	const text = await root.getFileHandle('civ4.json').then(f => f.getFile()).then(f => f.text()).catch(() => ''), index = text ? JSON.parse(text) : [];
+	if (!index.length || index.some(([path, size]) => sizes.get(path.toLowerCase()) !== size))
+		return null;
+	const there = new Set(index.map(([path]) => path.toLowerCase()));
+	return { index, end: index.reduce((sum, [, size]) => sum + size, 0), files: files.filter(([path]) => !there.has(path.toLowerCase())) };
+}
+
+async function importFiles(root, files, total, add) {
+	const more = add ? await missing(root, files) : null;
+	if (more) {
+		files = more.files;
+		total = files.reduce((sum, [, file]) => sum + file.size, 0);
+	} else // (the index goes first and comes back last: an import cut short leaves none)
+		await root.removeEntry('civ4.json').catch(e => { if (e.name !== 'NotFoundError') throw e; });
 	const pack = await openPack(root, { create: true });
 	try {
-		pack.truncate(0);
+		pack.truncate(more?.end ?? 0);
 		const pieces = [];
-		let at = 0;
+		let at = more?.end ?? 0;
 		for (const [, file] of files)
 			for (let start = 0; start < file.size; start += PIECE) {
 				pieces.push({ file, start, at });
@@ -49,7 +64,7 @@ async function importFiles(root, files, total) {
 				if (pack.write(bytes[k], { at: p.at }) !== bytes[k].byteLength)
 					throw new Error('the browser storage is full');
 			});
-			postMessage({ done: group.at(-1).at + bytes.at(-1).byteLength, total });
+			postMessage({ done: group.at(-1).at + bytes.at(-1).byteLength - (more?.end ?? 0), total });
 		}
 		postMessage({ storing: true });
 		pack.flush();
@@ -58,7 +73,7 @@ async function importFiles(root, files, total) {
 	}
 	const index = await (await root.getFileHandle('civ4.json', { create: true })).createSyncAccessHandle();
 	index.truncate(0);
-	index.write(new TextEncoder().encode(JSON.stringify(files.map(([path, file]) => [path, file.size]))));
+	index.write(new TextEncoder().encode(JSON.stringify([...more?.index ?? [], ...files.map(([path, file]) => [path, file.size])])));
 	index.close();
 }
 
@@ -80,7 +95,7 @@ onmessage = async ({ data }) => {
 	try {
 		const root = await navigator.storage.getDirectory();
 		if (data.files)
-			await importFiles(root, data.files, data.total);
+			await importFiles(root, data.files, data.total, data.add);
 		const found = await readIndex(root);
 		postMessage({ index: found?.index ?? null });
 		if (found && !data.shared) // (only copied, by start.js)

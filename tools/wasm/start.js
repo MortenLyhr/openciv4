@@ -10,6 +10,10 @@ const oc4Page = {
 	frame: null,
 	addOns: [],         // those the program is started with
 	fetched: new Map(), // the packs' files
+	// Mods that came with the game and play on its own game core (the others need scenarios, or a game core of their own): they are read from the
+	// player's files, so the page has nothing of them. Only for games alone: a server's players could have other files of the same name.
+	GAMES: ['Next War', 'Gods of Old'],
+	gamesMods: null,    // those of them that were copied (copied)
 	main: document.querySelector('main'),
 	$: selector => document.querySelector(selector),
 
@@ -22,6 +26,8 @@ const oc4Page = {
 
 	async list() {
 		await this.about();
+		if (!this.gamesMods)
+			await this.copied();
 		return this.ownPacks ??= this.versions.programs?.[0].packs ?? await fetch('packs/packs.json', { cache: 'no-cache' }).then(a => a.ok ? a.json() : null).catch(() => null) ?? { mods: [], art: null };
 	},
 
@@ -30,6 +36,7 @@ const oc4Page = {
 	get version() { return this.other?.version ?? this.own; },
 	get program() { return this.other ?? this.versions?.programs?.[0] ?? { folder: '', data: 'openciv4.data' }; },
 	get packs() { return this.other?.packs ?? this.ownPacks; },
+	get mods() { return [...this.packs.mods, ...this.gamesMods.map(name => ({ name, label: name, page: '', games: `/civ4/Beyond the Sword/Mods/${name}` }))]; },
 	// What the site has now; null when it does not say (no connection, a page of somebody else's in between, nothing after ten seconds): the player may well play without it, and hears nothing.
 	onSite: (seconds = 10) => fetch('versions.json', { cache: 'no-cache', signal: AbortSignal.timeout(seconds * 1000) }).then(a => a.ok ? a.json() : null).then(a => /^\d+\.\d+\.\d+/.test(a?.version) ? a : null).catch(() => null),
 	// (a build tried at home has no version)
@@ -66,7 +73,7 @@ const oc4Page = {
 	},
 
 	// The mod loaded in the menu (Load a Mod, main.cpp): the menu's and its new games', until another is. A saved game or a server's game takes its own.
-	chosen() { return this.ownPacks.mods.find(m => m.name === localStorage.getItem('oc4Mod')); },
+	chosen() { return this.mods.find(m => m.name === localStorage.getItem('oc4Mod')); },
 
 	// The version a server's game is played with, --of-version: kept over a reload, also when a new version has come meanwhile, and when that game starts its
 	// program again. Everything else is played with this page's own.
@@ -119,7 +126,7 @@ const oc4Page = {
 		}
 		if (args.includes('--menu') && !this.modOf(args) && this.chosen())
 			args = [...args, '--mod', '/mods/' + this.chosen().name];
-		const mod = this.packs.mods.find(m => m.name === this.modOf(args));
+		const mod = this.mods.find(m => m.name === this.modOf(args));
 		if (!mod && this.modOf(args))
 			return this.ended(`This page does not have the mod “${this.modOf(args)}”.`);
 		for (const [name, value] of [['--civ4', '/civ4'], ['--python-home', '/python']])
@@ -203,7 +210,7 @@ const oc4Page = {
 			document.head.append(next);
 		};
 		link(`${this.program.folder}${mod?.page ?? ''}openciv4.wasm`);
-		if (mod)
+		if (mod?.pack)
 			this.pack(mod.pack).catch(() => {});
 		else
 			link(this.program.data);
@@ -279,7 +286,7 @@ const oc4Page = {
 		oc4Notice.gone();
 		document.title = 'OpenCiv4';
 		this.$('#swap').className = '';
-		const where = why && this.version && ['OpenCiv4 ' + this.version, this.packs.mods.find(m => m.name === this.modOf(this.arguments))?.label].filter(Boolean).join(', ');
+		const where = why && this.version && ['OpenCiv4 ' + this.version, this.mods.find(m => m.name === this.modOf(this.arguments))?.label].filter(Boolean).join(', ');
 		this.other = null;
 		await this.greet(why, where);
 		if (!why)
@@ -388,11 +395,13 @@ const oc4Page = {
 
 	// ---------------------------------------------------------------- the greeting
 
-	// 'ready', 'no movies' (copied before they came along), '' none.
+	// 'ready', 'no movies' or 'no mods' (copied before they came along; a game without them is ready), '' none.
 	async copied() {
+		this.gamesMods = [];
 		try {
-			const index = await (await navigator.storage.getDirectory()).getFileHandle('civ4.json');
-			return /\.bik"/i.test(await (await index.getFile()).text()) ? 'ready' : 'no movies';
+			const index = await (await navigator.storage.getDirectory()).getFileHandle('civ4.json'), text = await (await index.getFile()).text();
+			this.gamesMods = this.GAMES.filter(name => text.toLowerCase().includes(`"beyond the sword/mods/${name.toLowerCase()}/assets/`));
+			return !/\.bik"/i.test(text) ? 'no movies' : this.gamesMods.length || localStorage.getItem('oc4GamesMods') === 'none' ? 'ready' : 'no mods';
 		} catch {
 			return '';
 		}
@@ -421,7 +430,8 @@ const oc4Page = {
 		oc4Front.said = [why, where];
 		said.textContent = oc4Words.say(cannot || why || '') + (where && !cannot ? ` (${where})` : '');
 		said.hidden = !said.textContent;
-		text.textContent = oc4Words.say(state === 'ready' ? 'Ready: its files are in this browser, and are sent nowhere.' : state ? 'Ready, but without the movies. Choose the folder again to add them (0.4 GB more).' :
+		text.textContent = oc4Words.say(state === 'ready' ? 'Ready: its files are in this browser, and are sent nowhere.' : state === 'no mods' ? 'Ready. Two mods came with your game, Next War and Gods of Old: choose the folder again to add them (about 50 MB).' :
+			state ? 'Ready, but without the movies. Choose the folder again to add them (0.4 GB more).' :
 			'Choose the folder the game is installed in. Its files are copied into this browser once (about 3 GB), and are sent nowhere.');
 		this.$('#game').hidden = !cannot && state === 'ready';
 		this.$('#game label').hidden = !!cannot || state === 'ready';
@@ -449,8 +459,11 @@ const oc4Page = {
 		await this.start(['--menu', ...(multi ? ['--menu-page', 'multi'] : [])]);
 	},
 
-	// What the game reads, but for mods and the intro films (0.2 GB), which are not played.
-	wanted: path => /^((Warlords|Beyond the Sword)\/)?(Assets|PublicMaps|Resource)\//i.test(path) && !/\/Movies\/Intros\//i.test(path),
+	// What the game reads, but for the intro films (0.2 GB), which are not played, and all mods but GAMES.
+	wanted(path) {
+		const mod = /^Beyond the Sword\/Mods\/([^/]+)\/(Assets|PublicMaps|Resource)\//i.exec(path)?.[1].toLowerCase();
+		return mod ? this.GAMES.some(name => name.toLowerCase() === mod) : /^((Warlords|Beyond the Sword)\/)?(Assets|PublicMaps|Resource)\//i.test(path) && !/\/Movies\/Intros\//i.test(path);
+	},
 
 	async copy(all) {
 		const text = this.$('#game .text'), tell = (words, part) => { text.textContent = oc4Words.say(words); this.$('#bar').style.transform = `scaleX(${part ?? 0})`; };
@@ -488,8 +501,9 @@ const oc4Page = {
 					else
 						data.error ? reject(new Error(data.error)) : resolve();
 				};
-				worker.postMessage({ files, total });
+				worker.postMessage({ files, total, add: true });
 			}).finally(() => worker.terminate());
+			localStorage.setItem('oc4GamesMods', files.some(([path]) => /^Beyond the Sword\/Mods\//i.test(path)) ? '' : 'none');
 		} catch (e) {
 			why = `The game's files could not be copied: ${e.message}.`;
 		}
