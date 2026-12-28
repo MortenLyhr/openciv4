@@ -778,34 +778,9 @@ namespace oc4::host
 	namespace
 	{
 		// Members the game core's library on Windows does not export to the engine, for ruled(): the same members, asked
-		// through the game core's Python (PythonHost::askCore), or read as the standard game core lays them out, the only
-		// one ruled() runs with (OrderLimits::knownMessages).
+		// through the game core's Python (PythonHost::askCore).
 		bool isVassal(TeamTypes team, TeamTypes master) { return PythonHost::askCore("core_isVassal", { int(team), int(master) }, 0) != 0; }
 		TeamTypes secretaryGeneral(VoteSourceTypes source) { return TeamTypes(PythonHost::askCore("core_getSecretaryGeneral", { int(source) }, long(NO_TEAM))); }
-
-		// (CvGame::getVoteSelection: FFreeListTrashArray::getAt, which calls VoteSelectionData::getID, not exported either;
-		// the struct's own iId is what that answers)
-		const VoteSelectionData* voteSelection(int id)
-		{
-			using Votes = FFreeListTrashArray<VoteSelectionData>;
-			struct Game : CvGame
-			{
-				static const Votes& votes(const CvGame& game) { return game.*&Game::m_voteSelections; }
-			};
-			struct Array : Votes
-			{
-				static const VoteSelectionData* at(const Votes& votes, int index) { return (votes.*&Array::m_pArray)[index].pData; }
-				static bool has(const Votes& votes) { return votes.*&Array::m_pArray != nullptr; }
-			};
-			const Votes& votes = Game::votes(GC.getGame());
-			if (id == FFreeList::INVALID_INDEX || !Array::has(votes))
-				return nullptr;
-			const int index = id & FLTA_INDEX_MASK;
-			if (index > votes.getLastIndex())
-				return nullptr;
-			const VoteSelectionData* v = Array::at(votes, index);
-			return v && ((id & FLTA_ID_MASK) == 0 || v->iId == id) ? v : nullptr;
-		}
 	}
 
 	// What the game's state says of an order whose numbers are sound (OrderRules.h). Run as the order
@@ -857,7 +832,7 @@ namespace oc4::host
 			{
 				// (the choice is the one's who leads the council, of what it was given to choose from)
 				const int choice = i32At(command, 13);
-				const VoteSelectionData* votes = voteSelection(i32At(command, 17));
+				const VoteSelectionData* votes = GC.getGame().getVoteSelection(i32At(command, 17));
 				if (!votes || choice < 0 || choice >= int(votes->aVoteOptions.size()))
 					return "no such choice";
 				return secretaryGeneral(votes->eVoteSource) == me.getTeam() ? std::string_view() : "not the player's to choose";
