@@ -2,15 +2,17 @@
 	{
 		"version": "0.11.0",
 		"date": "2026-12-28",
-		"rules": "91759f053ac515eb",
+		"rules": "6743ecded6b22ed7",
 		"mods": {
 			"BUG Mod": "38048ccc513217521eaf",
 			"BULL": "245692c24bfc771156bf",
-			"BUG + BULL": "6af8b02744b52b6135f8"
+			"BUG + BULL": "6af8b02744b52b6135f8",
+			"AdvCiv": "162096dda27c99c63f1c"
 		},
 		"art": "32598c5aa8f5df017c81",
 		"new": [
 			"Play a Scenario is in the main menu: the scenarios that came with your game, and those of its mods, for games you play alone. Load a Mod adds the mods from your game's folder.",
+			"AdvCiv, a large mod by f1rpo with other rules and a stronger AI, is in Load a Mod, for games you play alone.",
 			"Add-ons for BUG, such as Better Start, are now chosen in Load a Mod. You can tick several.",
 			"The credits say which licence each mod has, and where to write if something should be taken down."
 		]

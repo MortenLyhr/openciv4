@@ -2519,7 +2519,7 @@ if _walls:
 			}
 			// (one's own leader, with no one it is shown for (data2 -1): takes no click, as the foreign
 			// advisor's in Wine; its help is there. With a data2 of a player it does)
-			if (it.widget == WIDGET_LEADERHEAD && it.data2 < 0 && !right && it.data1 == int(GC.getGameINLINE().getActivePlayer()))
+			if (it.widget == WIDGET_LEADERHEAD && it.data2 < 0 && !right && it.data1 == int(GC.getGame().getActivePlayer()))
 				return;
 			// (a check box turns first: what its action's script then sets it to holds, the military
 			// advisor's leaders)

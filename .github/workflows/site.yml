@@ -16,6 +16,7 @@ concurrency: # (one after another: each takes the versions before it from the si
 env:
   EMSDK_VERSION: 6.0.13
   BULL_COMMIT: b741ca46fdaf # MortenLyhr/BULL-x64, the game core of the BULL mods
+  ADVCIV_COMMIT: f4e65f567d685c2d3e01dfcc90a7d9695de6c126
 
 jobs:
   unit-tests:
@@ -48,6 +49,11 @@ jobs:
         run: |
           git clone -q --branch x64 https://github.com/MortenLyhr/BULL-x64.git ../bull
           git -C ../bull checkout -q "$BULL_COMMIT"
+
+      - name: AdvCiv's game core
+        run: |
+          git clone -q --branch wasm https://github.com/MortenLyhr/AdvCiv-x64.git ../advciv
+          git -C ../advciv checkout -q "$ADVCIV_COMMIT"
 
       - uses: actions/setup-node@v4
         with:
@@ -88,8 +94,9 @@ jobs:
           source .emsdk/emsdk_env.sh
           emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release -DOC4_LTO=OFF \
             -DOC4_FFMPEG_DIR="$PWD/external/ffmpeg-wasm" -DOC4_CPYTHON27_SOURCE_DIR="$PWD/external/Python-2.7.18" \
-            -DOC4_LINKED_CORE_DIR="$(realpath ../bull)/SDK" -DOC4_LINKED_CORE_DEFINITIONS=_MOD_AIAUTOPLAY
-          cmake --build build/web --target openciv4 openciv4_mod
+            -DOC4_LINKED_CORE_DIR="$(realpath ../bull)/SDK" -DOC4_LINKED_CORE_DEFINITIONS=_MOD_AIAUTOPLAY \
+            -DOC4_LINKED_CORE2_DIR="$(realpath ../advciv)/CvGameCoreDLL"
+          cmake --build build/web --target openciv4 openciv4_mod openciv4_mod2
 
       - name: Page
         id: page
@@ -144,7 +151,7 @@ jobs:
             sleep 5
           done
           cmp live.json page/versions.json
-          for file in "v/$VERSION/openciv4.js" "v/$VERSION/openciv4.wasm" "v/$VERSION/mod/openciv4.wasm" "v/$VERSION/version.js" "v/$VERSION/start.js"; do
+          for file in "v/$VERSION/openciv4.js" "v/$VERSION/openciv4.wasm" "v/$VERSION/mod/openciv4.wasm" "v/$VERSION/mod2/openciv4.wasm" "v/$VERSION/version.js" "v/$VERSION/start.js"; do
             curl -sf "https://openciv4.org/$file?at=$RANDOM" | cmp - "page/$file"
           done
           test "$(curl -s -o /dev/null -w '%{http_code}' https://openciv4.org/not-there.js)" = 404

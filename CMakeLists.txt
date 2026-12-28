@@ -85,6 +85,12 @@ if(EMSCRIPTEN)
 		oc4_add_game_core(CvGameCoreDLL_linked SOURCE_DIR "${OC4_LINKED_CORE_DIR}" EXCLUDE CvTextScreens.cpp
 			DEFINITIONS ${OC4_LINKED_CORE_DEFINITIONS} OUTPUT_DIR "${CMAKE_BINARY_DIR}/linked-core")
 	endif()
+	# Another mod's, for a third program (AdvCiv's beside BULL's).
+	set(OC4_LINKED_CORE2_DIR "" CACHE PATH "WebAssembly: a second mod's game core sources, linked into openciv4_mod2")
+	if(OC4_LINKED_CORE2_DIR)
+		oc4_add_game_core(CvGameCoreDLL_linked2 SOURCE_DIR "${OC4_LINKED_CORE2_DIR}" EXCLUDE CvTextScreens.cpp
+			OUTPUT_DIR "${CMAKE_BINARY_DIR}/linked-core2")
+	endif()
 endif()
 
 # Mod game cores ported to x64, built when their sources are there (they are not part of this
@@ -459,17 +465,24 @@ if(EMSCRIPTEN)
 	add_custom_command(TARGET openciv4 POST_BUILD
 		COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files-worker.js" "${PROJECT_SOURCE_DIR}/tools/wasm/isolation.js" "$<TARGET_FILE_DIR:openciv4>")
 	# A second page, bin/mod/openciv4.html, with a mod's game core (OC4_LINKED_CORE_DIR) linked in; the mods' files are packed
-	# beside the pages (tools/wasm/pack_mods.py).
-	if(TARGET CvGameCoreDLL_linked)
-		file(WRITE "${CMAKE_BINARY_DIR}/generated/mod-page.js" "Module['oc4Page'] = 'mod/';\n")
-		add_executable(openciv4_mod $<TARGET_OBJECTS:oc4core> apps/oc4core/WebWaits.cpp)
-		target_link_libraries(openciv4_mod PRIVATE CvGameCoreDLL_linked oc4_core oc4_render oc4_audio oc4_zlib oc4_mods oc4_options)
-		target_link_options(openciv4_mod PRIVATE "--pre-js=${CMAKE_BINARY_DIR}/generated/mod-page.js" $<TARGET_PROPERTY:openciv4,LINK_OPTIONS>)
-		set_target_properties(openciv4_mod PROPERTIES OUTPUT_NAME openciv4 SUFFIX ".html" RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/mod"
+	# beside the pages (tools/wasm/pack_mods.py). bin/mod2/ is a third, with OC4_LINKED_CORE2_DIR's.
+	foreach(_nr IN ITEMS "" 2)
+		if(NOT TARGET CvGameCoreDLL_linked${_nr})
+			continue()
+		endif()
+		file(WRITE "${CMAKE_BINARY_DIR}/generated/mod${_nr}-page.js" "Module['oc4Page'] = 'mod${_nr}/';\n")
+		set(_objects "$<TARGET_OBJECTS:oc4core>")
+		if(_nr) # (AdvCiv's core has not all that PlayerView.cpp asks of the standard one)
+			set(_objects "$<FILTER:${_objects},EXCLUDE,/PlayerView\\.cpp>" apps/oc4core/PlayerViewNone.cpp)
+		endif()
+		add_executable(openciv4_mod${_nr} ${_objects} apps/oc4core/WebWaits.cpp)
+		target_link_libraries(openciv4_mod${_nr} PRIVATE CvGameCoreDLL_linked${_nr} oc4_core oc4_render oc4_audio oc4_zlib oc4_mods oc4_options)
+		target_link_options(openciv4_mod${_nr} PRIVATE "--pre-js=${CMAKE_BINARY_DIR}/generated/mod${_nr}-page.js" $<TARGET_PROPERTY:openciv4,LINK_OPTIONS>)
+		set_target_properties(openciv4_mod${_nr} PROPERTIES OUTPUT_NAME openciv4 SUFFIX ".html" RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/mod${_nr}"
 			LINK_DEPENDS "${OC4_WASM_PAGE}")
-		add_custom_command(TARGET openciv4_mod POST_BUILD
-			COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files-worker.js" "${PROJECT_SOURCE_DIR}/tools/wasm/isolation.js" "$<TARGET_FILE_DIR:openciv4_mod>")
-	endif()
+		add_custom_command(TARGET openciv4_mod${_nr} POST_BUILD
+			COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files-worker.js" "${PROJECT_SOURCE_DIR}/tools/wasm/isolation.js" "$<TARGET_FILE_DIR:openciv4_mod${_nr}>")
+	endforeach()
 elseif(NOT WIN32 AND NOT APPLE)
 	# Linux: MD5 of saves through OpenSSL's libcrypto (BCrypt on Windows, CommonCrypto on macOS)
 	find_package(OpenSSL REQUIRED COMPONENTS Crypto)
