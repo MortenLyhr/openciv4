@@ -94,7 +94,7 @@ EM_JS(void, oc4_direct_make, (uint32_t id, int offers, char* stun, pthread_t thr
 			await peer.addIceCandidate(what.c);
 	}) });
 	peer.onicecandidate = e => { if (e.candidate) tell({ c: e.candidate }); };
-	peer.onconnectionstatechange = () => { if (peer.connectionState === 'failed' || peer.connectionState === 'closed') ended(); };
+	peer.onconnectionstatechange = () => { if (peer.connectionState === 'failed' || peer.connectionState === 'closed') { console.log('direct link: ' + peer.connectionState); ended(); } };
 	peer.ondatachannel = e => { try { give(e.channel); } catch { ended(); } };
 	if (offers)
 		next(async () => {
@@ -207,7 +207,8 @@ EM_JS(void, oc4_weblink_run, (), {
 		channel.binaryType = 'arraybuffer';
 		channels.set(id, channel);
 		const open = () => _oc4_direct_event(id, 1, 0, 0);
-		channel.onclose = () => { if (channels.delete(id)) _oc4_direct_event(id, 2, 0, 0); };
+		channel.onerror = e => console.log('direct link: ' + (e.error?.message || 'an error'));
+		channel.onclose = () => { if (channels.delete(id)) { console.log('direct link: closed'); _oc4_direct_event(id, 2, 0, 0); } };
 		channel.onmessage = m => {
 			const bytes = new Uint8Array(m.data), at = _malloc(bytes.length);
 			HEAPU8.set(bytes, at);
@@ -226,8 +227,9 @@ EM_JS(void, oc4_channel_send, (uint32_t id, const char* data, size_t size), {
 	try {
 		for (let at = 0; at < size; at += 65536)
 			channel?.send(HEAPU8.slice(data + at, data + Math.min(size, at + 65536)));
-	} catch { // (closed, or more waits than it can take)
+	} catch (e) { // (closed, or more waits than it can take)
 		if (globalThis.oc4Channels.delete(id)) {
+			console.log('direct link: not sent: ' + e.message);
 			channel.close();
 			_oc4_direct_event(id, 2, 0, 0);
 		}
