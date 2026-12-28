@@ -3363,7 +3363,7 @@ namespace oc4::render
 			// game, against 0.3 when shown (docs/performance-plan.md). One picture a second now, and the game goes on at a
 			// 60 Hz screen's pace: its updates above, the animations a battle waits for among them, and the caller's (a
 			// player who hosts the others plays on). (the first pictures are drawn in any case: the page waits for them)
-			if (window && !drawHidden && framesDrawn >= 3 && now - lastDrawn < std::chrono::seconds(1) && EM_ASM_INT({ return document.hidden ? 1 : 0; }))
+			if (window && !drawHidden && framesDrawn >= 3 && now - lastDrawn < std::chrono::seconds(1) && EM_ASM_INT({ return typeof document !== 'undefined' && document.hidden ? 1 : 0; }))
 			{
 				emscripten_sleep(16); // (the page's timers are a worker's while it is hidden, tools/wasm/shell.html: not slowed down)
 				return;
