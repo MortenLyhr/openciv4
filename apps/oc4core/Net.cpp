@@ -2228,7 +2228,7 @@ namespace oc4::host
 				const uint64_t low = c.u32(), high = c.u32();
 				if (what == 0)
 					link.acked = frame + 1;
-				else
+				else if (!hides()) // (a player of a hidden game has no checksum to send: one that comes is answered with nothing)
 				{
 					{
 						std::lock_guard lock(m_mutex);

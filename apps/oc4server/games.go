@@ -446,11 +446,13 @@ func (a *games) letIn(g *game, u *account) {
 // Somebody blocked is out of every game at once; their seats stay theirs until who runs the game frees them.
 func (a *games) cut(player string) {
 	at := map[*room]int{}
+	judged := []*game{} // (theirs as the referee: the place and the key of their program go with them)
 	a.mu.Lock()
 	for _, g := range a.all {
 		number := g.seatOf(player)
 		if g.Judge != "" && same(g.Judge, player) {
 			number = refereeSeat
+			judged = append(judged, g)
 		}
 		if number >= 0 {
 			if r := g.playing(); r != nil {
@@ -467,6 +469,9 @@ func (a *games) cut(player string) {
 			o.end()
 		}
 		r.mu.Unlock()
+	}
+	for _, g := range judged {
+		a.unjudged(g)
 	}
 }
 

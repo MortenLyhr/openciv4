@@ -64,3 +64,26 @@ func TestSecretGameHasNoOtherHost(t *testing.T) {
 		t.Fatal(x.host, x.up, x.votes)
 	}
 }
+
+// Who is blocked is no referee any more: neither the place nor the key of their program stays.
+func TestBlockedRefereeIsGone(t *testing.T) {
+	s, o, open := setUp(t)
+	host, anna := open(), open()
+	host.setsUp(s)
+	host.signsIn("steam", "/")
+	o.steam = "76561190000000002"
+	anna.signsIn("steam", "/")
+	var id string
+	json.Unmarshal([]byte(host.wants("/api/v1/games", strings.Replace(aGame, `"Name":"a"`, `"Name":"a","Secret":true`, 1), 200)), &id)
+	g := s.games.get(id)
+	anna.wants("/api/v1/games/"+id+"/referee/sit", `{"Name":"Anna"}`, 200)
+	anna.wants("/api/v1/games/"+id+"/referee", `{}`, 200)
+	if s.games.judge(g) == "" || g.Referee == "" {
+		t.Fatal("no referee")
+	}
+	who := s.games.judge(g)
+	host.wants("/api/v1/admin/accounts/"+who, `{"Blocked":true}`, 200)
+	if s.games.judge(g) != "" || g.Referee != "" {
+		t.Fatal("still the referee")
+	}
+}
