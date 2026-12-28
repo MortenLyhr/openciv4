@@ -21,7 +21,7 @@ Plan and spike, 2026-12-27. The spike was the branch `spike/referee`. The user s
 
 **The referee signs in, and a browser is enough.** In the lobby a game with a referee has a "Referee" row above the seats. Somebody signed in takes the place and hosts the game from their page.
 
-* Nobody can play and be the referee. Whoever has been given a hidden game as its referee can't take a seat in it afterwards.
+* Nobody can play and be the referee. Whoever has been given a hidden game as its referee can't take a seat in it afterwards. Whoever has had a seat since the game began can't become its referee, also after the server has started anew. A seat left before the start is no matter: there was no world yet.
 * The page needs the game's files in that browser, as every page does. It has to stay open. If it closes, the game waits.
 * The place can be left, or freed by the game's maker. The next referee goes on from the start of the turn. A second page or program of the same referee takes over, and the first is told and stops.
 * The program for a computer without a browser (`referee.mjs`, Docker) stays. In a hidden game only the referee gets its link.
@@ -40,8 +40,8 @@ Plan and spike, 2026-12-27. The spike was the branch `spike/referee`. The user s
 * Help texts about leaders, and the founding dates on the page of the largest cities, are in the referee's language.
 * Mods: BUG was run in a hidden game for a few turns (its Info screen too). BULL and other mods with their own game core were not tested.
 * The Victory screen doesn't know a rival's spaceship parts, or the culture of cities the player never saw. "Rivals left" counts only those met.
-* The page of demographics gets every player's numbers, each column sorted by itself and without names. A changed program could read more than best, worst and average from it.
 * The referee doesn't run on Windows as a native program: the game core's library there exports too little. Players there are fine. In Docker or Node it runs anywhere.
+* Which add-ons keep their own page of demographics was not looked at. The game's own, BUG's and BUFFY's fill it the way that was tested.
 * The Foreign Advisor's count of a rival's spare resources is 0 for those the player couldn't get from them, where the true count can be 1.
 
 Mended since: the referee holds the players' five minutes while the server is away, and its host checks talk orders, deals and free techs by the rules (`OrderRules.h`). `rogue.sh` sent 49 orders no honest program sends; none got through.
@@ -211,7 +211,7 @@ The user's rule (2026-12-27): the server stays backwards compatible where it can
 | Saves of a hidden game | Players are refused them; the server locks what the referee sends | Saves of ordinary games as before |
 | A referee who signs in | New: `games/{id}/referee/sit` and `/stand`, and `"referee"` in the list of games | Doesn't show the row. Plays as before |
 | A pool of referees | New addresses under `/api/v1/` | Doesn't ask for them |
-| Database | A new table, with the version number as it was, so an older server can still open the file | Not seen by pages |
+| Database | New tables (hidden games' keys, and who has played in them), with the version number as it was, so an older server can still open the file | Not seen by pages |
 
 **When games keep their version** (step 3 of the versions plan, told by that session; not live yet): `GET /api/v1/games/{id}/referee` then also answers `rules` and `version`, those the game was begun with. A referee has to start that version, in the browser and with `referee.mjs`, or the game refuses it. Both can be empty for older games.
 
@@ -221,10 +221,36 @@ Tests to add: a page and a referee of the last release against the new server, i
 
 **Release:** the feature goes out with its own version number and its lines on the "What is new" page in five languages (`tools/wasm/words.js`). Steps 1 to 3 can only go out together with the browser and lobby part of step 6 and with the refusals above. The master session keeps the order of uploads.
 
+## What the filter holds back, and by which rule
+
+A review read the filter line by line (`docs/security-review-2026-12.md`). What it found is closed, each by the rule "everything a player can't see is secret, and what the game itself shows stays":
+
+| What | Now | Checked with |
+|---|---|---|
+| Team chat | only to the programs of that team's players | `chat.sh` |
+| A privateer (a unit that hides its nation) | among the barbarians, with a made-up number, in fights and walks too (`CvUnit::getVisualOwner`) | `secrets.sh` (the views are the same whoever owns it), `privateer.py` |
+| A fight | told only when both plots and both units are seen. One who has died in it counts as seen | read, and `live.sh` |
+| History graphs | of those met, when the game would show them: the mission to see demographics can be afforded, no espionage in the game, or the game is over (`CvInfoScreen.py`, `showScreen`) | `info.py` |
+| Demographics | one's own number and rank, and the best, worst and average. The other numbers are made up to give just that | `info.py`: the page is the same as the truth |
+| Trade questions | only about what is on the table (`CvPlayer::buildTradeTable`) | `ask.py`: before, 162 and 167 things besides in two talks; now 0 |
+| Votes | only those of a council the player's team votes in | read |
+| Who has found the player's cities, who spies on them, how near others are | out | `secrets.sh` ("found by") |
+| Names of destroyed cities, script text of a spied city, projects built for a team | out | read |
+
+Two things the review named stay, because the game shows them:
+
+* **A city seen once is kept up to date in the fog**, because the original does so. A city only remembers whether a team has found it (`m_abRevealed`, `CvCity::isRevealed`). `CvCity::setPopulation` marks its name bar to be drawn anew without looking at who sees it. A plot remembers its owner, improvement and road as last seen (`CvPlot::updateRevealedOwner` and the like), but nothing of a city.
+* **Land and people of the whole world, and wonders of cities not found**: the Victory screen and the page of wonders show them.
+
+One entry of the review was a misreading: "potential city work" of a plot (`CvPlot::updatePotentialCityWork`) says that land lies near enough for a city, not that a city is there.
+
 ## What stays leaky
 
 * Whoever runs the referee sees everything. The server's owner could too, on purpose: the server holds the save's key, and what each player is shown passes through it.
-* Unit and city numbers count up, so a seen unit tells roughly how many have been made.
+* Unit, group and city numbers count up, so a seen unit tells roughly how many have been made.
+* Whether a seen plot in the fog is watered can tell that somebody has farmed beside it.
+* Whoever dies in a fight is told of, also one that couldn't be seen.
+* Players of one team know everything of each other.
 * How long the host takes and how much it sends tell a little about how much is going on.
 * Where the made-up land begins can be guessed, because it looks too even. What is really there can't.
 * What the game itself tells: scores of those met, wonders, religions, and trade networks as above.
@@ -243,7 +269,7 @@ Tests to add: a page and a referee of the last release against the new server, i
 
 ## Trying it again
 
-Everything is in `tools/spike` on the branch: `live.sh` (a live hidden game), `secrets.sh` (the leak test), `audit.py` (what a save holds), `places.py` (where two states differ), `referee-alone.mjs` (the real server and referee; `SECRET=1` for a hidden game), `lobby.sh` (the same with two browsers on the Windows PC), `advice.sh` and `info.py` (the advisers and screens against the truth), `poke.py` and `changed.py` (a referee who tries to change the game, with `LOOK=1 LOOKSCRIPT=` for `live.sh`), `rounds.sh` (how long a round takes; `line.py` is the line with a delay), `alike.sh` (two builds make the same views), `rogue.sh` (orders no honest program sends), `exports.sh` (what the referee needs that Windows doesn't export). Runs land in `testgames/server-runs/referee-spike`.
+Everything is in `tools/spike` on the branch: `live.sh` (a live hidden game), `secrets.sh` (the leak test), `audit.py` (what a save holds), `places.py` (where two states differ), `referee-alone.mjs` (the real server and referee; `SECRET=1` for a hidden game), `lobby.sh` (the same with two browsers on the Windows PC), `advice.sh` and `info.py` (the advisers and screens against the truth), `poke.py` and `changed.py` (a referee who tries to change the game, with `LOOK=1 LOOKSCRIPT=` for `live.sh`), `rounds.sh` (how long a round takes; `line.py` is the line with a delay), `alike.sh` (two builds make the same views), `rogue.sh` (orders no honest program sends), `chat.sh` (who is sent what is said), `ASK=ask chat.sh` (questions no honest program asks), `privateer.py` (fights with a hidden owner), `exports.sh` (what the referee needs that Windows doesn't export). Runs land in `testgames/server-runs/referee-spike`.
 
 ## Sources
 
