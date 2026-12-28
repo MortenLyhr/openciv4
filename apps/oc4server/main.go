@@ -464,6 +464,7 @@ func (s *server) handler() http.Handler {
 		})
 	}
 	s.refereeWays(mux, player)
+	s.substituteWays(mux, player)
 	mux.HandleFunc("POST /api/v1/games/{id}/sit", player(func(w http.ResponseWriter, r *http.Request, u *account, g *game, in request) {
 		if err := s.games.sit(g, u.ID, in.Seat, in.Name, in.Civ, in.Leader); err != nil {
 			fail(w, http.StatusConflict, err.Error())

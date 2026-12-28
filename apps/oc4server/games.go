@@ -85,9 +85,10 @@ type game struct {
 	Referee    string   // the key of its referee's program, hashed (empty: none has been given)
 	Judge      string   // the account that is its referee (none: nobody, or whoever has that key)
 	JudgeName  string
-	Knew       []string // (of a hidden game: who has been accepted as its referee, and so may have seen all of it. They get no seat)
-	Played     []string // (of a hidden game: who has had a seat in it since it began. They are not its referee afterwards)
-	Lock       []byte   // (of a hidden game: the key its saves are locked with here)
+	Knew       []string     // (of a hidden game: who has been accepted as its referee, and so may have seen all of it. They get no seat)
+	Played     []string     // (of a hidden game: who has had a seat in it since it began. They are not its referee afterwards)
+	Subs       []substitute // (subs.go: who stands by to be the referee, first first)
+	Lock       []byte       // (of a hidden game: the key its saves are locked with here)
 	Seed       int
 	Made       time.Time
 	Lists      lists // (what it can be made with, as its maker's own game says)
@@ -223,6 +224,8 @@ func (a *games) open(g *game, edition int) (*room, error) {
 		g.room.made = func() (string, []byte) { return a.beginning(g) }
 		g.room.keep = func(turn int, save []byte) error { return a.keepSave(g, turn, save) }
 		g.room.drop = func(turn int) { a.dropSave(g, turn) }
+		g.room.subs = func() []substitute { return a.subsReady(g) }
+		g.room.promote = func(account string) bool { return a.promote(g, account) }
 		if was, is := a.handed.take(g.ID); is { // (once: a room made later than this begins as any other)
 			g.room.host, g.room.hosting, g.room.resumed = was.Host, was.Hosting, true
 		}
@@ -377,6 +380,7 @@ func (a *games) sit(g *game, player string, number int, name, civ, leader string
 		g.Seats[mine] = seat{}
 	}
 	g.Seats[number] = seat{Owner: player, Name: name, Civ: civ, Leader: leader}
+	g.Subs = slices.DeleteFunc(g.Subs, func(s substitute) bool { return same(s.Account, player) }) // (who plays stands by for nothing)
 	g.plays(player)
 	a.keep(g)
 	return nil
@@ -571,6 +575,7 @@ func (a *games) list(u *account, asked string) []map[string]any {
 		g.mu.Lock()
 		if about, is := judge.(map[string]any); is {
 			about["here"] = g.room != nil && g.room.refereed()
+			about["substitutes"], about["substitutesMost"] = subsShown(g, u), subsMost
 		}
 		out = append(out, map[string]any{"referee": judge, "id": g.ID, "settings": g.Settings, "started": g.Started, "seats": seats, "runs": g.runs(u),
 			"made": u.ID == g.Maker, "locked": g.Hash != nil && !in, "size": called(g.Lists.Sizes, g.Settings.Size), "speed": called(g.Lists.Speeds, g.Settings.Speed), "difficulty": called(g.Lists.Difficulties, g.Settings.Difficulty), "running": g.room != nil && g.room.count() > 0, "watching": watchingOf(g.room), "status": g.status.to(g.Settings.Secret, mine), "updates": g.runs(u)})

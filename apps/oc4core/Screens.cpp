@@ -468,6 +468,7 @@ namespace oc4::host
 				out["made"] = links.made;
 				out["told"] = links.told;
 				out["watchers"] = links.watchers;
+				out["substitutes"] = links.substitutes;
 				out["watching"] = door->watching();
 				out["serverAway"] = lobby.away;
 			}

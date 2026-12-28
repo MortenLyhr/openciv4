@@ -108,6 +108,9 @@ namespace oc4::host
 		// (this page watches a game: its one channel, to the host, goes only directly. docs/spectator-plan.md)
 		bool watching() const { return m_address.find("/api/v1/watch/") != std::string::npos; }
 		uint32_t watchAgain() const { return m_watchAgain; } // (counts the server's "watch again")
+		// (a substitute referee's page, which stands by: subs.go. `chosen`: the players have made them the referee)
+		bool standingBy() const { return m_address.find("/api/v1/standby/") != std::string::npos; }
+		bool chosen() const { return m_chosen; }
 
 		// What the lobby has said of the game. Each time another player is to host, `hosting` counts up: what comes from an
 		// earlier host counts for nothing. `begin`: for the first host, what to make the game of, or its save.
@@ -186,12 +189,13 @@ namespace oc4::host
 			uint32_t made = 0;                      // (the links to the lobby so far: one more than the times it was made again)
 			std::string told;                       // (the lobby's word of everybody: "<seat>:<how>:<ms to the server>:<able> ...")
 			std::string watchers;                   // (who watches: "<seat>:<votes to send away>:<of>:<name> ...", watch.go)
+			std::string substitutes;                // (the referee gone: "<seconds> <needed> <mine> wait:<votes> <n>:<votes>:<name> ...", subs.go)
 		};
 		Links links()
 		{
 			std::lock_guard lock(m_mutex);
 			Links now{ .choice = m_choice, .able = m_able, .sentServer = m_sentServer, .gotServer = m_gotServer, .sentDirect = m_sentDirect, .gotDirect = m_gotDirect,
-				.made = m_links, .told = m_linksTold, .watchers = m_watchersTold };
+				.made = m_links, .told = m_linksTold, .watchers = m_watchersTold, .substitutes = m_subsTold };
 			for (const auto& [number, c] : m_channels)
 				if (c.ended)
 					continue;
@@ -686,6 +690,13 @@ namespace oc4::host
 					++m_watchAgain;
 				else if (watching() && (line.starts_with("watchers") || line.starts_with("role ")))
 					;
+				else if (standingBy() && line != "beat" && line != "update") // (it hears of nothing else)
+					m_chosen = m_chosen.load() || line == "referee";
+				else if (line == "substitutes" || line.starts_with("substitutes ")) // (the referee is gone: who stands by, and the votes. subs.go)
+				{
+					m_subsTold = line.size() > 12 ? line.substr(12) : std::string();
+					m_orders.push_back("substitutes");
+				}
 				else if (line == "watchers" || line.starts_with("watchers "))
 					m_watchersTold = line.size() > 9 ? line.substr(9) : std::string();
 				else if (line == "beat") // (said back: a page the browser has put to sleep keeps its link, but does not answer)
@@ -765,10 +776,11 @@ namespace oc4::host
 		uint32_t m_directs = 0;
 		int m_choice = -1, m_able = -1; // (m_mutex)
 		bool m_knows = false, m_trying = false;
-		std::string m_stun, m_linksTold, m_watchersTold;
+		std::string m_stun, m_linksTold, m_watchersTold, m_subsTold;
 		std::atomic<bool> m_fell = false, m_fellSaid = false;
 		std::atomic<uint64_t> m_sentServer = 0, m_gotServer = 0, m_sentDirect = 0, m_gotDirect = 0;
 		std::atomic<uint32_t> m_watchAgain = 0;
+		std::atomic<bool> m_chosen = false;
 		std::condition_variable m_changed;
 		std::map<uint32_t, Channel> m_channels;
 		std::deque<uint32_t> m_came, m_reached;

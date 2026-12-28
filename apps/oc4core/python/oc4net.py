@@ -187,7 +187,7 @@ def _content():
 			return title, lines + [_own(u'You have answered.', u'Tu as r\xe9pondu.')], []
 		return title, lines, [('moveyes', _own(u'Yes', u'Oui')), ('moveno', _own(u'No', u'Non'))]
 	if kind == 'waitref':
-		return _own(u'One moment', u'Un instant'), [_own(u'The referee is gone. The game waits until it is back.', u"L'arbitre est parti. La partie attend son retour.")], [('quit', stop)]
+		return _waitRef(seats, stop)
 	if kind == 'newhost': # the host is gone, a server's lobby asks who goes on: (seconds left, this player's word or -1, then seat and votes of each)
 		seconds, mine = seats[:2]
 		me = _cpe.CyGlobalContext().getGame().getActivePlayer()
@@ -428,6 +428,47 @@ def players(mainId, rows, paused):
 	if wait:
 		screen.setLabel(put('OC4NetWait'), 'Background', u'<font=2>' + _coloured(wait, colour) + u'</font>', 1 << 2, x + w / 2, at + 1, -0.3, font, general, -1, -1)
 	return said.encode('utf-8')
+
+
+# ---------------------------------------------------------------- the referee gone, and who stands by for them
+
+def _substitutes():
+	"""The lobby's word of the vote (subs.go): (seconds until it counts, votes needed, this player's vote, votes to wait,
+	[(place, votes, name)]), or None while nobody stands by."""
+	import oc4host
+	text = oc4host.net_stats().get('substitutes') or u''
+	if isinstance(text, str): # (as the names came: UTF-8)
+		text = text.decode('utf-8', 'replace')
+	parts = text.split(u' ')
+	try:
+		subs = []
+		for word in parts[4:]:
+			place, votes, name = word.split(u':', 2)
+			subs.append((int(place), int(votes), name.replace(u'\xa0', u' ')))
+		return int(parts[0]), int(parts[1]), parts[2], int(parts[3].split(u':')[1]), subs
+	except (ValueError, IndexError):
+		return None
+
+
+def _waitRef(seats, stop):
+	title = _own(u'One moment', u'Un instant')
+	if seats and seats[0] == 1:
+		return title, [_own(u'A substitute referee is the referee now. The game goes on as soon as their page hosts it.', u"Un arbitre rempla\xe7ant est l'arbitre maintenant. La partie reprend d\xe8s que sa page l'h\xe9berge.")], [('quit', stop)]
+	lines = [_own(u'The referee is gone. The game waits until it is back.', u"L'arbitre est parti. La partie attend son retour.")]
+	vote = _substitutes()
+	if vote is None:
+		return title, lines, [('quit', stop)]
+	seconds, needed, mine, waits, subs = vote
+	if seconds > 0:
+		lines.append(_own(u'In %s the votes count: a substitute referee takes over, or everybody waits.', u'Dans %s les votes comptent : un arbitre rempla\xe7ant prend le relais, ou tout le monde attend.') % (u'%d:%02d' % (seconds // 60, seconds % 60)))
+	else:
+		lines.append(_own(u'A substitute referee takes over, or everybody waits. Votes needed: %d.', u'Un arbitre rempla\xe7ant prend le relais, ou tout le monde attend. Votes n\xe9cessaires : %d.') % needed)
+	buttons = []
+	yours = _own(u'Your vote: ', u'Ton vote : ')
+	for place, votes, name in subs:
+		buttons.append(('substitute:%d' % place, (mine == unicode(place) and yours or u'') + _own(u'%s is the referee (%d)', u'%s est l\'arbitre (%d)') % (_short(name, 20), votes)))
+	buttons.append(('substitute:wait', (mine == u'wait' and yours or u'') + _own(u'Wait for the referee (%d)', u"Attendre l'arbitre (%d)") % waits))
+	return title, lines, buttons + [('quit', stop)]
 
 
 # ---------------------------------------------------------------- how the players are linked (the game menu's item)

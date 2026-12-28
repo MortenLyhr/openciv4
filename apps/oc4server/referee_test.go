@@ -32,7 +32,7 @@ func TestRefereeSignedIn(t *testing.T) {
 	bo.wants(at+"/referee/sit", `{"Name":"Bo"}`, 409)
 	bo.wants(at+"/referee/stand", `{}`, 403)
 	anna.wants(at+"/sit", `{"Seat":1,"Name":"Anna"}`, 409)
-	bo.says("/api/v1/games", `"referee":{"accepted":false,"here":false,"knew":false,"mine":false,"name":"Anna","taken":true}`)
+	bo.says("/api/v1/games", `"referee":{"accepted":false,"here":false,"knew":false,"mine":false,"name":"Anna","substitutes":[],"substitutesMost":2,"taken":true}`)
 	anna.says("/api/v1/games", `"mine":true,"name":"Anna"`)
 	host.wants(at+"/start", `{}`, 200)
 	anna.wants(at+"/enter", `{}`, 200)

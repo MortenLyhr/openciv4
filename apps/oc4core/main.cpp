@@ -2025,10 +2025,15 @@ namespace
 							awayShown = true;
 							screens.showNetDialog("newhost", shown);
 						}
-						else if (*order == "waits" && !net.isHost())
+						else if ((*order == "waits" || *order == "substitutes") && !net.isHost())
 						{
 							awayShown = true;
-							screens.showNetDialog("waitref");
+							screens.showNetDialog("waitref"); // (with who stands by, and the votes: python/oc4net.py)
+						}
+						else if (order->starts_with("substituted ") && !net.isHost())
+						{
+							awayShown = true;
+							screens.showNetDialog("waitref", { 1 }); // (a substitute is the referee now: their page hosts in a moment)
 						}
 						else if (order->starts_with("suggest "))
 						{
@@ -2494,6 +2499,8 @@ namespace
 						const std::string choice = screens.takeNetChoice();
 						if (choice.starts_with("newhost:") && lobby)
 							lobby->tell("vote " + choice.substr(8));
+						else if (choice.starts_with("substitute:") && lobby) // (the referee gone: who is to be the referee, or "wait". subs.go)
+							lobby->tell("substitute " + choice.substr(11));
 						else if (choice.starts_with("vote:") && net.active())
 							net.vote(std::atoi(choice.c_str() + 5));
 						else if (choice.starts_with("move:") && net.active())
@@ -4368,6 +4375,25 @@ namespace
 			std::this_thread::sleep_for(std::chrono::milliseconds(16));
 			return on;
 		};
+		if (door.standingBy()) // (a substitute referee: sees nothing, and waits until the players choose them. docs/spectator-plan.md)
+		{
+			for (;;)
+			{
+				if (const std::string no = door.refused(); !no.empty())
+					throw std::runtime_error("multiplayer: refused\n" + no);
+				if (door.chosen()) // (the referee now: this page starts again as the referee's, and hosts from the turn's save)
+				{
+					std::string link = played.relay.substr(0, played.relay.find(' ')); // (as servers.js starts a referee's page: its own link, no key)
+					link.replace(link.find("/api/v1/standby/"), 16, "/api/v1/play/");
+					std::printf("  multiplayer: chosen as the referee\n");
+					g_relaunch = std::vector<std::wstring>{ L"--play", L"--referee", fs::path(link).wstring() };
+					return false;
+				}
+				if (!wait(french ? "Tu es arbitre rempla\u00e7ant. La partie n'est pas montr\u00e9e. Garde cette page ouverte : si l'arbitre part, les joueurs peuvent te choisir."
+								 : "You stand by as a substitute referee. The game is not shown. Keep this page open: if the referee is gone, the players may choose you."))
+					return false;
+			}
+		}
 		if (door.watching()) // (docs/spectator-plan.md: no seat and no say, linked only directly to whoever hosts)
 		{
 			net.setWatcher(true);
@@ -5112,7 +5138,8 @@ int wmain(int argc, wchar_t** argv)
 #ifdef __EMSCRIPTEN__
 						EM_ASM({ sessionStorage.setItem('oc4-trouble', UTF8ToString($0)); }, why.c_str()); // (servers.js says it)
 #endif
-						g_relaunch = std::vector<std::wstring>{ L"--menu", L"--menu-page", L"multi" };
+						if (!g_relaunch) // (else a substitute referee who is the referee now: fromLobby)
+							g_relaunch = std::vector<std::wstring>{ L"--menu", L"--menu-page", L"multi" };
 						break;
 					}
 					haveJoined = !relayHost;

@@ -66,6 +66,16 @@ type room struct {
 	kicks        map[int]map[int]bool // the votes to send a watcher away: by watcher, who said yes
 	away         []string             // the accounts voted away, for as long as the room is there
 	toldWatchers string               // (what those who play were told last)
+
+	// Substitute referees (subs.go): who stands by, never in `here`.
+	standing    map[string]*guest // by account
+	standingNow atomic.Pointer[map[string]bool]
+	subVotes    map[int]string      // by seat: the account voted for, or "wait"
+	refGone     time.Time           // (when the referee's page went; zero: it is here, or the game has none)
+	promoted    string              // (the substitute who is the referee now, until their page hosts)
+	toldSubs    map[int]string      // (what each player was told last)
+	subs        func() []substitute // (the game's line of them)
+	promote     func(account string) bool
 }
 
 const (
@@ -104,7 +114,8 @@ type guest struct {
 	queued         atomic.Int64 // what of theirs waits for others
 
 	watcher bool   // (watch.go: no seat, no say)
-	account string // (a watcher's)
+	standby bool   // (subs.go: a substitute referee who waits, and sees nothing)
+	account string // (a watcher's, or theirs)
 }
 
 func (g *guest) unsave() {
@@ -138,6 +149,9 @@ func (r *room) role(g *guest) { g.order(fmt.Sprintf("role %d %d %d", g.seat, r.h
 func (r *room) join(g *guest) bool {
 	if g.watcher {
 		return r.joinWatcher(g)
+	}
+	if g.standby {
+		return r.joinStandby(g)
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -173,6 +187,10 @@ func (r *room) refuse(g *guest, why string) { // (r.mu held)
 func (r *room) leave(g *guest) {
 	if g.watcher {
 		r.leaveWatcher(g)
+		return
+	}
+	if g.standby {
+		r.leaveStandby(g)
 		return
 	}
 	r.mu.Lock()
@@ -223,6 +241,7 @@ func (r *room) look(now time.Time) {
 	}
 	r.hosts(now)
 	r.links(now)
+	r.substitute(now)
 }
 
 func (r *room) hosts(now time.Time) {
@@ -259,7 +278,8 @@ func (r *room) hosts(now time.Time) {
 	if only { // (nobody else may, whatever the referee does)
 		if g := r.here[refereeSeat]; g != nil && g.stands == "none" {
 			r.choose(g, now)
-		} else if r.host != -1 {
+			r.refereeBack()
+		} else if r.refereeGone(now); r.host != -1 {
 			r.host = -1
 			for _, g := range playing {
 				g.order("waits")
@@ -419,6 +439,13 @@ func (r *room) hear(g *guest, kind byte, channel uint32, data []byte) bool {
 		g.heard = time.Now()
 		return r.heardWatcher(g, kind, channel, data)
 	}
+	if g.standby {
+		if r.standing[g.account] != g {
+			return g.refused
+		}
+		g.heard = time.Now()
+		return r.heardStandby(g, kind, data)
+	}
 	if r.here[g.seat] != g {
 		return g.refused // (what they still say is not listened to, until they have heard why)
 	}
@@ -567,6 +594,8 @@ func (r *room) told(g *guest, line string, hosts bool) bool {
 				}
 			}
 		}
+	case "substitute": // (subs.go: who is to be the referee, the referee's page gone)
+		return r.subVote(g, rest)
 	case "kick": // (a vote to send a watcher away)
 		if seat, err := strconv.Atoi(rest); err == nil {
 			r.kick(g, seat)

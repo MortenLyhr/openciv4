@@ -223,6 +223,14 @@ const oc4Servers = {
 		},
 		async accept({ id, name }) { await this.ask(`api/v1/games/${id}/referee/accept`, { Name: name }); await this.look(); },
 		async unjudge({ id }) { await this.ask(`api/v1/games/${id}/referee/stand`, {}); await this.look(); },
+		// Substitute referees (docs/spectator-plan.md): a place in line, which whoever made a hidden game accepts; standing by, a page that waits.
+		async substitute(what) {
+			const { id, name, password } = what;
+			this.chose(what);
+			await this.ask(`api/v1/games/${id}/substitute/sit`, { Name: name, Password: password }); this.about.me.name = name; await this.look();
+		},
+		async subaccept({ id, name }) { await this.ask(`api/v1/games/${id}/substitute/accept`, { Name: name }); await this.look(); },
+		async unsubstitute({ id, name }) { await this.ask(`api/v1/games/${id}/substitute/stand`, { Name: name ?? '' }); await this.look(); },
 		async start({ id }) { await this.ask(`api/v1/games/${id}/start`, {}); await this.look(); },
 		async end({ id }) { await this.ask(`api/v1/games/${id}/end`, {}); await this.look(); },
 		async update({ id }) {
@@ -248,6 +256,16 @@ const oc4Servers = {
 				throw new Error(`This game is played with OpenCiv4 ${fit.version}. Load the page again, and you have it.`);
 			await this.ask(`api/v1/games/${id}/watch`, {});
 			const link = `${this.at.replace(/^http/, 'ws')}/api/v1/watch/${id}${game.settings.Edition ? '?edition=' + game.settings.Edition : ''}`;
+			await Module['startAgain'](['--play', '--relay', link, ...(mod ? ['--mod', '/mods/' + mod] : []), ...(fit.version === own ? [] : ['--of-version', fit.version])]);
+		},
+		async standby({ id }) { // (the link only: it shows nothing, and becomes the referee's page if the players choose it)
+			const game = this.games.find(g => g.id === id), fit = game && this.fits(game), mod = game?.settings.Mod, all = this.programs(), own = parent.oc4Page.own;
+			if (!fit)
+				throw new Error('This page does not have the version this game is played with.');
+			if (all.indexOf(fit) < all.findIndex(p => p.version === own))
+				throw new Error(`This game is played with OpenCiv4 ${fit.version}. Load the page again, and you have it.`);
+			await this.ask(`api/v1/games/${id}/standby`, {});
+			const link = `${this.at.replace(/^http/, 'ws')}/api/v1/standby/${id}${game.settings.Edition ? '?edition=' + game.settings.Edition : ''}`;
 			await Module['startAgain'](['--play', '--relay', link, ...(mod ? ['--mod', '/mods/' + mod] : []), ...(fit.version === own ? [] : ['--of-version', fit.version])]);
 		},
 		async play({ id }) {
