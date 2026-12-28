@@ -1182,7 +1182,7 @@ namespace oc4::host
 			// Named as the original names them (seen in its Replays folder: crossover_BC-4000_2):
 			// the leader's name, the game's date as saves give it, and how many replays the folder
 			// had before (_0, _1, _2 in the order they were written).
-			CvGame& game = GC.getGameINLINE();
+			CvGame& game = GC.getGame();
 			CvWString date;
 			CvGameTextMgr::GetInstance().setYearStr(date, game.getGameTurn(), true, game.getCalendar(), GC.getDefineINT("START_YEAR"), game.getGameSpeedType());
 			std::error_code ec;

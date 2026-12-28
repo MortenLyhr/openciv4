@@ -26,7 +26,7 @@ if (!programs?.length)
 	throw new Error('the site names no programs');
 await get('servers.json');
 for (const program of programs) {
-	for (const part of ['', 'mod/'])
+	for (const part of ['', 'mod/', ...(program.packs.mods.some(m => m.page === 'mod2/') ? ['mod2/'] : [])])
 		for (const name of ['openciv4.html', 'openciv4.js', 'openciv4.wasm', 'civ4-files-worker.js', 'page.js'])
 			await get(program.folder + part + name, name === 'page.js' || part && name === 'civ4-files-worker.js');
 	for (const name of program.folder ? ['version.js', 'start.js', 'front.js', 'notice.js', 'words.js', 'saves-folder.js'] : [])
@@ -37,7 +37,7 @@ for (const program of programs) {
 			await get('packs/' + piece);
 }
 const { mods, addOns = [], art } = programs[0].packs, whole = pack => gunzipSync(Buffer.concat(pack.parts.map(n => readFileSync(join(folder, 'packs', n)))));
-const list = { mods: mods.map(({ name, label, page, addOns }, i) => ({ name, label, page, addOns, pack: `mod-${i}.pack` })), addOns: [], art: art ? 'art.pack' : null };
+const list = { mods: mods.map(({ name, label, page, addOns, alone }, i) => ({ name, label, page, addOns, alone, pack: `mod-${i}.pack` })), addOns: [], art: art ? 'art.pack' : null };
 mods.forEach((mod, i) => {
 	const bytes = whole(mod.pack), wanted = releases()[0].mods[mod.name];
 	if (sum(bytes) !== wanted)

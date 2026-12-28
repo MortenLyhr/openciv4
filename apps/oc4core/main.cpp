@@ -4854,7 +4854,7 @@ int wmain(int argc, wchar_t** argv)
 						for (const auto& e : fs::directory_iterator(dir, ec))
 							if (e.is_regular_file() && lowerAscii(utf8Path(e.path().extension())) == ".py" && seen.insert(lowerAscii(utf8Path(e.path().stem()))).second)
 								maps.push_back(utf8Path(e.path().stem()));
-							else if (e.is_regular_file() && GC.getDLLIFace()->isDescFileName(utf8Path(e.path().filename()).c_str())) // (scenarios, with their path, by which the menu knows them)
+							else if (e.is_regular_file() && gDLL->isDescFileName(utf8Path(e.path().filename()).c_str())) // (scenarios, with their path, by which the menu knows them)
 								maps.push_back(utf8Path(e.path()));
 					}
 					// (the other mods' scenarios too, as the original lists them: "Mods\Name\<TAB>path")
@@ -4863,7 +4863,7 @@ int wmain(int argc, wchar_t** argv)
 						{
 							std::error_code ec;
 							for (const auto& e : fs::directory_iterator((m.mod.is_absolute() ? m.mod : btsDir / m.mod) / "PublicMaps", ec))
-								if (e.is_regular_file() && GC.getDLLIFace()->isDescFileName(utf8Path(e.path().filename()).c_str()))
+								if (e.is_regular_file() && gDLL->isDescFileName(utf8Path(e.path().filename()).c_str()))
 									maps.push_back(m.folder + '\t' + utf8Path(e.path()));
 						}
 					const std::string& title = gameTitle;

@@ -111,7 +111,8 @@ const oc4Servers = {
 	},
 
 	// The mods are the page's own: a server has none, it only knows what a game is played with (the same files, or the game would differ).
-	mods() { return [{ name: '', label: 'Beyond the Sword', sum: '', page: '' }, ...oc4Mods.packs?.mods ?? []]; },
+	// (alone: not offered. With AdvCiv's core only who gives an order is checked, not whether the rules allow it.)
+	mods() { return [{ name: '', label: 'Beyond the Sword', sum: '', page: '' }, ...(oc4Mods.packs?.mods ?? []).filter(m => !m.alone)]; },
 	// The programs on the site, the newest first (tools/server/page.mjs); without versions there is this one.
 	programs() {
 		const page = parent.oc4Page;
@@ -203,7 +204,7 @@ const oc4Servers = {
 		async make(what) {
 			this.chose(what);
 			const { game } = what, mod = this.mods().find(m => m.name === game.Mod);
-			if (!mod) // (one that came with the game: start.js, GAMES)
+			if (!mod) // (one that came with the game, start.js, GAMES, or is marked alone)
 				throw new Error(`${game.Mod} is only for games you play alone. Load another mod or none in the main menu.`);
 			const id = await this.ask('api/v1/games', { ...game, Mod: mod.name, ModSum: mod.sum ?? '', ModLabel: mod.label, ModCore: !!mod.page, Rules: parent.oc4Page.versions?.rules ?? '', Version: parent.oc4Page.own });
 			await this.look();

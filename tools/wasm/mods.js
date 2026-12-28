@@ -1,7 +1,7 @@
 // In the browser: the mods packed beside the page (tools/wasm/pack_mods.py), and an art pack. The menu's Load a Mod chooses one
 // (start.js keeps which); a saved game or a server's game is started with its own. A mod's files are fetched when it is played, to /mods/<name>; what it writes into its
 // UserSettings is kept in the browser's storage. Without packs/packs.json there is only the game.
-Module['oc4Page'] ??= ''; // (which page this is: "mod/" the one with a mod's game core linked in)
+Module['oc4Page'] ??= ''; // (which page this is: "mod/" and "mod2/" have a mod's game core linked in)
 const oc4Mods = {
 	get root() { return new URL('.', parent.location.href).href; }, // (this program may be an older version's, in a folder of its own; the threads' workers, which run this file too, have no page around them)
 	packs: null, // packs.json

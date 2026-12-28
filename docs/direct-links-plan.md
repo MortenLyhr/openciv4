@@ -100,3 +100,12 @@ Not measured: real networks (two players far apart), Firefox and Safari, a TURN-
   button until its places are moved (name y 261, Join y 492).
 - A referee's program left running by a failed test asked every later test server to sign in and used up its 20 tries: the test now
   stops the program it started.
+
+## Joined with 0.11.0 as it went out (next/0.11 at 423140800)
+
+0.11.0 was published without this branch, so its line is no longer in `tools/server/releases.json`. It goes under the version this
+ships in; the translations are already in `tools/wasm/words.js`:
+
+"Multiplayer: every player now chooses whether their browser may connect directly to the host, which is faster. You are told if it
+cannot, and the game then goes on through the server. Multiplayer statistics in the game's menu show how everybody is connected."
+(the exact words: the entry in words.js)

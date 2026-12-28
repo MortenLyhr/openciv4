@@ -1,7 +1,7 @@
-"""Packs mods and an art pack for the browser version: pack_mods.py <out folder> [--mod <label> <page> <mod folder>]... [--add-on <its .json> <folder>]... [--art <folder>]
+"""Packs mods and an art pack for the browser version: pack_mods.py <out folder> [--mod|--mod-alone <label> <page> <mod folder>]... [--add-on <its .json> <folder>]... [--art <folder>]
 
 <out>/packs.json lists them; each pack is one file: the length of its index (4 bytes), the index ([path, size], ...), the files.
-<page> is the page whose game core the mod plays on, "" or "mod/". Game cores, logs and compiled Python stay out; the mod's
+<page> is the page whose game core the mod plays on, "", "mod/" or "mod2/". --mod-alone: not for multiplayer, and without add-ons. Game cores, logs and compiled Python stay out; the mod's
 UserSettings go in as UserSettings.packed, what the page fills its own, stored ones from (tools/wasm/mods.js).
 
 An add-on (tools/wasm/addons/*.json, after the mods) is files laid over a mod with BUG as a game starts, and its lines in BUG's init.xml:
@@ -87,10 +87,11 @@ listed = {"mods": [], "addOns": [], "art": None}
 taken = {} # (a file, its name in small letters: whose it is)
 while args:
     kind = args.pop(0)
-    if kind == "--mod":
+    if kind in ("--mod", "--mod-alone"):
+        alone = kind == "--mod-alone"
         label, page, folder = args.pop(0), args.pop(0), args.pop(0).rstrip("/")
         name = os.path.basename(folder)
-        listed["mods"].append({"name": name, "label": label, "page": page, "addOns": takes_add_ons(folder),
+        listed["mods"].append({"name": name, "label": label, "page": page, "addOns": not alone and takes_add_ons(folder), **({"alone": True} if alone else {}),
             "pack": pack(out, "mod-%d.pack" % len(listed["mods"]), folder)})
         if listed["mods"][-1]["addOns"]:
             taken.update((inside.lower(), name) for inside, _ in files_of(folder))
