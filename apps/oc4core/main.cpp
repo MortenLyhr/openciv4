@@ -160,6 +160,20 @@ EM_ASYNC_JS(void, oc4_step, (const char* name), {
 		requestAnimationFrame(() => { clearTimeout(late); setTimeout(go); });
 	});
 });
+// The page's notice of a new version (tools/wasm/notice.js): where the player is, and the name of a save it wants made, or null.
+EM_JS_DEPS(oc4_notice_words, "free,$UTF8ToString,$stringToNewUTF8");
+EM_JS(char*, oc4_notice, (int shared, int covered), {
+	const notice = parent.oc4Page?.notice;
+	notice?.standing(shared ? 'shared' : 'alone', !!covered);
+	return notice?.wanted ? stringToNewUTF8(notice.wanted) : 0;
+});
+EM_JS(void, oc4_notice_saved, (const char* path, double size), {
+	const notice = parent.oc4Page?.notice;
+	if (notice) {
+		notice.wanted = '';
+		notice.saved(UTF8ToString(path), size);
+	}
+});
 #else
 static void oc4_step(const char*) {}
 #endif
@@ -1782,6 +1796,33 @@ namespace
 				window.askHelp();
 				captured = {};
 			}
+#ifdef __EMSCRIPTEN__
+			// A new version of the page: told in the game where nothing covers it, and before it is loaded the game is saved
+			// in a file of its own, at the player's turn, if they want that (alone only: others go on in a shared game).
+			{
+				const bool shared = lobby || host::Net::get().active() || hostLost;
+				char* const wanted = oc4_notice(shared, screens.menuUp() || ui.isPopupUp() || ui.isCityScreenUp());
+				if (wanted && !shared && CvPlayerAI::getPlayerNonInl(game.getActivePlayer()).isTurnActive())
+				{
+					try
+					{
+						fs::create_directories(saves);
+						fs::path file = saves / (std::string(wanted) + ".CivBeyondSwordSave");
+						for (int n = 2; fs::exists(file); ++n)
+							file = saves / (std::string(wanted) + " (" + std::to_string(n) + ").CivBeyondSwordSave");
+						session.saveGame(file);
+						std::printf("  saved before the update: %s\n", utf8Path(file).c_str());
+						oc4_notice_saved(file.string().c_str(), double(fs::file_size(file)));
+					}
+					catch (const std::exception& e)
+					{
+						std::printf("  the save before the update failed: %s\n", e.what());
+						oc4_notice_saved("", 0);
+					}
+				}
+				std::free(wanted);
+			}
+#endif
 			// Multiplayer, as the original when a link breaks: the game stands still and the players are
 			// told who is awaited. Each lost player has a time to come back, then the AI plays on for
 			// them, or sooner when enough of the others vote for it (LostPlayers.h). Who comes back, at

@@ -313,7 +313,7 @@ func (s *server) handler() http.Handler {
 		if g := s.games.get(r.PathValue("id")); g == nil || !s.games.referees(g, keyOf(r)) {
 			fail(w, http.StatusForbidden, "This is not the key of the game's referee, or the game has not started.")
 		} else {
-			answer(w, map[string]any{"name": g.Settings.Name, "mod": g.Settings.Mod, "label": g.Settings.ModLabel, "core": g.Settings.ModCore})
+			answer(w, map[string]any{"name": g.Settings.Name, "mod": g.Settings.Mod, "label": g.Settings.ModLabel, "core": g.Settings.ModCore, "rules": g.Settings.Rules, "version": g.Settings.Version})
 		}
 	}))
 	s.saveWays(mux)

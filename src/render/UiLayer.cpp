@@ -208,6 +208,22 @@ namespace oc4::render
 				m_barClick.reset();
 		}
 		m_hover = m_mouseX >= 0 ? hit(m_mouseX, m_mouseY) : m_hover < int(m_items.size()) ? m_hover : -1;
+		std::string page;
+		for (const Item& it : m_items)
+			if (it.style == "__menuLine")
+				page += it.text + '\n';
+		if (page != m_page)
+		{
+			m_page = page;
+			if (!page.empty())
+			{
+				if (m_keyHover)
+					m_hover = -1;
+				m_keyHover = false;
+				const auto was = m_pageLit.find(page);
+				m_litItem = was != m_pageLit.end() ? was->second : Item{};
+			}
+		}
 		// (the keyboard's choice: the same item, or what is now nearest it)
 		if (m_keyHover)
 		{
@@ -226,6 +242,40 @@ namespace oc4::render
 			if (m_keyHover)
 				m_keyItem = m_items[size_t(nearest)];
 		}
+		light();
+	}
+
+	void UiLayer::light()
+	{
+		m_lit = -1;
+		int first = -1, same = -1;
+		for (size_t i = 0; i < m_items.size(); ++i)
+		{
+			const Item& it = m_items[i];
+			if (first < 0 && it.style == "__menuLine")
+				first = int(i);
+			if (it.interactive && it.kind == m_litItem.kind && it.text == m_litItem.text && it.x0 == m_litItem.x0 && it.y0 == m_litItem.y0)
+				same = int(i);
+		}
+		if (first < 0)
+		{
+			m_litItem = {};
+			return;
+		}
+		m_lit = m_hover >= 0 ? m_hover : same >= 0 ? same : first;
+		m_litItem = m_items[size_t(m_lit)];
+		m_pageLit[m_page] = m_litItem;
+	}
+
+	bool UiLayer::chooseLitLine()
+	{
+		if (m_lit < 0)
+			return false;
+		m_hover = m_lit;
+		m_keyHover = true;
+		m_keyItem = m_items[size_t(m_hover)];
+		m_mouseX = m_mouseY = -1;
+		return true;
 	}
 
 	std::vector<int> UiLayer::reachable() const
@@ -250,7 +300,7 @@ namespace oc4::render
 		for (const int i : items)
 		{
 			const Item& it = m_items[size_t(i)];
-			if (m_keyHover && i == m_hover)
+			if (i == (m_keyHover ? m_hover : m_lit))
 				from = int(rects.size());
 			rects.push_back({ std::min(it.x0, it.x1), it.y0, std::max(it.x0, it.x1), it.y1 });
 		}
@@ -261,6 +311,7 @@ namespace oc4::render
 		m_keyHover = true;
 		m_keyItem = m_items[size_t(m_hover)];
 		m_mouseX = m_mouseY = -1;
+		light();
 		return true;
 	}
 
@@ -365,6 +416,7 @@ namespace oc4::render
 		m_mouseY = y;
 		m_hover = hit(x, y);
 		m_keyHover = false;
+		light();
 	}
 
 	float UiLayer::fontSize(int font) const
@@ -704,7 +756,7 @@ namespace oc4::render
 				if (underScreens)
 					underScreens();
 			}
-			const bool hot = int(i) == m_hover && it.enabled;
+			const bool hot = int(i) == (m_lit >= 0 ? m_lit : m_hover) && it.enabled;
 			const float x0 = it.x0, y0 = it.y0, x1 = it.x1, y1 = it.y1, w = x1 - x0, h = y1 - y0;
 			const float alpha = it.alpha * (it.enabled ? 1.0f : 0.45f);
 			if (it.clipped)
@@ -851,6 +903,14 @@ namespace oc4::render
 					const std::wstring text = widen(it.text);
 					o.richText(text, (x0 + x1) / 2, y0 - 1 + (h - o.richHeight(text, 4096, m_sizes[4], false)) / 2, m_sizes[4], false,
 						hot ? Color{ 1, 229 / 255.0f, 121 / 255.0f } : kText, alpha, Overlay::Align::Center);
+					// (ours: a tick before the one in use, of the languages and the mods; the light is the selected line's alone)
+					if (it.state)
+					{
+						const Color blue{ 140 / 255.0f, 168 / 255.0f, 242 / 255.0f };
+						const float tx = (x0 + x1 - o.richWidth(text, m_sizes[4], false)) / 2 - 22, ty = y0 + h / 2 + 5;
+						o.line(tx, ty - 5, tx + 4, ty, blue, alpha, 2.5f);
+						o.line(tx + 4, ty, tx + 12, ty - 12, blue, alpha, 2.5f);
+					}
 					const int step = int(clock * 8) % 7;
 					for (int k = 0; hot && k < 3; ++k)
 						if (const int level = step - k; level >= 0 && level < 4)
@@ -1430,7 +1490,8 @@ namespace oc4::render
 		// The help for what is under the mouse, in the help area (growing up from it unless it
 		// expands down).
 		// (what the keyboard chose: the mouse's highlight alone is too faint to follow)
-		if (keyChoice())
+		// (the opening menu's own light is not)
+		if (keyChoice() && m_lit < 0)
 		{
 			const Item& it = m_items[size_t(m_hover)];
 			const float x0 = std::min(it.x0, it.x1), x1 = std::max(it.x0, it.x1);
