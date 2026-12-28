@@ -49,6 +49,10 @@ Module['oc4Mods'] = async args => {
 	ENV.OC4_RELEASE = parent.oc4Page.version; // (the menu's corner)
 	if (packs.art)
 		ENV.OC4_ART = '1';
+	// (what else the player's own game has for this browser, for oc4menu.py's _morePage: the mods' names, and the movies)
+	const { more } = parent.oc4Page;
+	if (more)
+		ENV.OC4_MORE = [...more.mods, ...(more.movies ? ['*movies'] : [])].join('\t');
 	if (localStorage.getItem('oc4Language'))
 		ENV.OC4_LANGUAGE = localStorage.getItem('oc4Language'); // (oc4options.py)
 	// The game lists the folders with Assets in them; only the one played gets its files.
@@ -101,6 +105,9 @@ Module['oc4Mods'] = async args => {
 				FS.writeFile(`${settings}/${own[0]}`, `[${own[1]}]\r\n` + Object.entries(own[2]).map(([key, value]) => `${key} = ${value.replace('%s', level)}\r\n`).join(''));
 	};
 };
+
+// The player's game folder once more, from that page of the menu.
+Module['oc4GameFolder'] = page => parent.oc4Page.askFolder(page);
 
 // The menu's add-ons (oc4menu.py): which are ticked, once words say so; what it answers: { list, on, mods: the mods that take them, here: whether
 // the loaded one does }.

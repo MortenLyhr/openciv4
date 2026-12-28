@@ -242,7 +242,7 @@ def escape():
 		return True
 	if _state['page'] == 'art' and _state['artShown']['loading'] is not None:
 		return True # (the menu is there again when the pictures are)
-	if _state['page'] == 'addons':
+	if _state['page'] in ('addons', 'more'):
 		_state['page'] = _state['before']
 		_draw()
 		return True
@@ -314,7 +314,7 @@ def _draw():
 	screen.setLabel('MenuVersion', 'Background', u'<font=1>' + _versionText() + u'</font>', 1 << 1, W - 12, H - 32, 0,
 		_cpe.FontTypes.SMALL_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 	{'main': _mainPage, 'new': _newPage, 'load': _loadPage, 'multi': _multiPage, 'mods': _modsPage, 'install': _installPage,
-		'wait': _waitPage, 'art': _artPage, 'addons': _addOnsPage, 'language': _languagePage, 'scenarios': _scenarioPage}[_state['page']](screen, W, H)
+		'wait': _waitPage, 'art': _artPage, 'addons': _addOnsPage, 'language': _languagePage, 'scenarios': _scenarioPage, 'more': _morePage}[_state['page']](screen, W, H)
 	table = screen._s.get('MenuModList') or screen._s.get('MenuScenarioList')
 	if table is not None:
 		table.offset = scrolled # (the list stays where it was as another row is chosen)
@@ -473,6 +473,8 @@ def _pageModsPage(screen, W, H):
 	another is loaded, in the next visits too. BUG's add-ons are chosen here as well: beside the mods, which keep the window's middle, or behind a
 	line of their own where the window is too narrow."""
 	lines, w = [('MenuPageMod%d' % i, name) for i, (name, folder) in enumerate(_mods())], min(440, (W - 432) / 2 - 24)
+	if _more():
+		lines.append(('MenuMore', _own(u'More from your game', u'Encore de ton jeu')))
 	if w < 340 and _addOns():
 		lines.append(('MenuAddOns', _own(u'Add-ons for BUG', u'Modules pour BUG')))
 	_lines(screen, W, H, lines, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'))
@@ -482,6 +484,33 @@ def _pageModsPage(screen, W, H):
 		if folder == _loadedMod():
 			now = screen._s.get('MenuPageMod%d' % i)
 			now.state = True
+
+
+def _more():
+	"""What else came with the player's own game that this browser has not got yet (tools/wasm/start.js, copied): the mods' names and whether
+	the movies too; None where there is nothing, and outside the browser."""
+	names = [n for n in _u(os.environ.get('OC4_MORE', '')).split(u'\t') if n]
+	return names and ([n for n in names if n != u'*movies'], u'*movies' in names) or None
+
+
+def _morePage(screen, W, H):
+	"""The game's folder is asked for here only, where its mods are wanted; one choosing takes everything the browser can use."""
+	mods, movies = _more() or ([], False)
+	w, h = min(620, W - 24), movies and 370 or 300
+	x, y = (W - w) / 2, (H - h) / 2
+	screen.addOwnPanel('MenuMorePanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	screen.setLabel('MenuMoreHeader', 'Background', u'<font=3b>' + _own(u'More from your game', u'Encore de ton jeu') + u'</font>', 1 << 2, W / 2, y + 18, 0,
+		_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+	text = []
+	if mods:
+		text.append(_own(u'These mods and their scenarios came with your game: %s.', u'Ces mods et leurs sc\xe9narios sont fournis avec ton jeu : %s.') % u', '.join(mods))
+	if movies:
+		text.append(_own(u'The movies are not here yet either.', u'Les films ne sont pas encore l\xe0 non plus.'))
+	text.append(_own(u'To add everything at once, choose the folder your game is installed in. What is missing is copied into this browser (about %d MB) and sent nowhere.',
+		u"Pour tout ajouter d'un coup, choisis le dossier o\xf9 ton jeu est install\xe9. Ce qui manque est copi\xe9 dans ce navigateur (environ %d Mo) et envoy\xe9 nulle part.") % (120 + (movies and 400 or 0)))
+	screen.addMultilineText('MenuMoreText', u'<font=3>' + u'\n\n'.join(text) + u'</font>', x + 30, y + 60, w - 60, h - 140, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 0)
+	_button(screen, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), x + 30, y + h - 64, 200)
+	_button(screen, 'MenuMoreFolder', _own(u'Choose the folder...', u'Choisir le dossier...'), x + w - 270, y + h - 64, 240)
 
 
 def _updateAvailable():
@@ -1204,6 +1233,8 @@ def _scenarioPage(screen, W, H):
 		row = screen.appendTableRow('MenuScenarioList')
 		screen.setTableText('MenuScenarioList', 0, row, s['name'], '', _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 0)
 	_button(screen, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), x + 30, y + h - 64, 200)
+	if _more() and _more()[0]:
+		_button(screen, 'MenuMore', _own(u'More from your game', u'Encore de ton jeu'), x + w / 2 - 130, y + h - 64, 260)
 	if not listed:
 		return
 	gc, s, side = _gc(), listed[_state['scenario']], _state['side']
@@ -2271,6 +2302,12 @@ def handleInput(args):
 		_keepCustom()
 		_state['message'] = u''
 		_state['before'], _state['page'] = _state['page'], 'addons'
+	elif function == 'MenuMore':
+		_state['before'], _state['page'] = _state['page'], 'more'
+	elif function == 'MenuMoreFolder':
+		import oc4host
+		oc4host.game_folder(_state['before'])
+		return 1
 	elif function == 'MenuArt':
 		_state['page'], _state['artAsk'] = 'art', None
 	elif function == 'MenuScenarios':
@@ -2406,7 +2443,7 @@ def handleInput(args):
 		_state['message'] = u''
 		_keepPicks()
 		_keepCustom()
-		_state['page'] = _state['page'] == 'addons' and _state['before'] or 'main'
+		_state['page'] = _state['page'] in ('addons', 'more') and _state['before'] or 'main'
 	elif function == 'MenuLaunch':
 		_launch()
 		return 1

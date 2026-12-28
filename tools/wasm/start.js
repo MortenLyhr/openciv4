@@ -15,6 +15,8 @@ const oc4Page = {
 	// (then the scenarios that play on the game's own core. Without the two big ones, Afterworld and Age of Ice, 0.25 GB more)
 	GAMES: ['Next War', 'Gods of Old', 'Broken Star', 'Charlemagne', 'Crossroads of the World', 'Defense', 'MesoAmerica'],
 	gamesMods: null,    // those of them that were copied (copied)
+	more: null,         // what else the player's game has, not looked for yet: { mods: their names, movies } (copied); the menu offers it (oc4menu.py, _morePage)
+	from: '',           // the menu's page the game's folder was asked for from (askFolder)
 	main: document.querySelector('main'),
 	$: selector => document.querySelector(selector),
 
@@ -396,16 +398,26 @@ const oc4Page = {
 
 	// ---------------------------------------------------------------- the greeting
 
-	// 'ready', 'no movies' or 'no mods' (copied before they came along; a game without them is ready), '' none.
+	// Whether the game is here, playable. An older copy may lack the movies and the mods, which came along later.
 	async copied() {
 		this.gamesMods = [];
+		this.more = null;
 		try {
 			const index = await (await navigator.storage.getDirectory()).getFileHandle('civ4.json'), text = await (await index.getFile()).text();
 			this.gamesMods = this.GAMES.filter(name => text.toLowerCase().includes(`"beyond the sword/mods/${name.toLowerCase()}/assets/`));
-			return !/\.bik"/i.test(text) ? 'no movies' : ['none', this.GAMES.join()].includes(localStorage.getItem('oc4GamesMods')) ? 'ready' : 'no mods';
+			const looked = localStorage.getItem('oc4GamesMods'); // (which were looked for the last time the folder was chosen; the movies always were by then)
+			if (!['none', this.GAMES.join()].includes(looked))
+				this.more = { mods: this.GAMES.filter(name => !this.gamesMods.includes(name)), movies: looked === null && !/\.bik"/i.test(text) };
+			return true;
 		} catch {
-			return '';
+			return false;
 		}
+	},
+
+	// The game's folder once more, for what is not here of it: asked in the menu, right at the click, and back to that page of it after.
+	askFolder(page) {
+		this.from = page;
+		this.$('#files').click();
 	},
 
 	// Asked before the files are copied. (Firefox without a window has WebGPU but no card; no answer in five seconds: the start will say.)
@@ -427,23 +439,22 @@ const oc4Page = {
 	// (where: the version and the mod it happened in)
 	async greet(why, where = '') {
 		await (this.looked ??= this.lookForCard());
-		const cannot = this.cannot(), said = this.$('#said'), state = await this.copied(), text = this.$('#game .text');
+		const cannot = this.cannot(), said = this.$('#said'), here = await this.copied();
 		oc4Front.said = [why, where];
 		said.textContent = oc4Words.say(cannot || why || '') + (where && !cannot ? ` (${where})` : '');
 		said.hidden = !said.textContent;
-		text.textContent = oc4Words.say(state === 'ready' ? 'Ready: its files are in this browser, and are sent nowhere.' : state === 'no mods' ? 'Ready. More mods and scenarios came with your game: choose the folder again to add them (about 120 MB).' :
-			state ? 'Ready, but without the movies. Choose the folder again to add them (0.4 GB more).' :
-			'Choose the folder the game is installed in. Its files are copied into this browser once (about 3 GB), and are sent nowhere.');
-		this.$('#game').hidden = !cannot && state === 'ready';
-		this.$('#game label').hidden = !!cannot || state === 'ready';
-		this.$('#game label span').textContent = oc4Words.say(state ? 'Choose it again…' : 'Choose the game\'s folder…');
+		// (once the game is here nothing is said of its folder)
+		this.$('#game .text').textContent = oc4Words.say('Choose the folder the game is installed in. Its files are copied into this browser once (about 3 GB), and are sent nowhere.');
+		this.$('#game').hidden = here;
+		this.$('#game label').hidden = !!cannot;
+		this.$('#game label span').textContent = oc4Words.say('Choose the game\'s folder…');
 		const invited = !!sessionStorage.getItem('oc4-invite');
 		this.$('#join').hidden = !invited;
 		this.$('#join span').textContent = oc4Words.say('Join the game');
 		this.$('#play span').textContent = oc4Words.say(invited ? 'Main menu' : 'Play');
 		for (const button of [this.$('#join'), this.$('#play')])
-			button.disabled = !!cannot || !state;
-		if (state)
+			button.disabled = !!cannot || !here;
+		if (here)
 			await oc4Front.dress();
 		this.main.hidden = false;
 		oc4Front.open();
@@ -467,6 +478,17 @@ const oc4Page = {
 	},
 
 	async copy(all) {
+		const back = this.from;
+		this.from = '';
+		if (this.frame) { // (asked for in the menu, whose program reads the files that are written now)
+			sessionStorage.removeItem('oc4-now');
+			await this.clear();
+			oc4Notice.gone();
+			document.title = 'OpenCiv4';
+			this.$('#swap').className = '';
+			this.main.hidden = false;
+			oc4Front.open();
+		}
 		const text = this.$('#game .text'), tell = (words, part) => { text.textContent = oc4Words.say(words); this.$('#bar').style.transform = `scaleX(${part ?? 0})`; };
 		// (the game's folder, or one above it)
 		const game = all.map(f => /^(.*?\/)Warlords\/Assets\//i.exec(f.webkitRelativePath)?.[1]).find(Boolean) ?? '';
@@ -474,7 +496,8 @@ const oc4Page = {
 		if (!['Assets/', 'Warlords/Assets/', 'Beyond the Sword/Assets/'].every(folder => files.some(([path]) => path.startsWith(folder))))
 			return this.greet(`You chose “${all[0]?.webkitRelativePath.split('/')[0] ?? ''}” with ${all.length} files. That is not it: Assets, Warlords/Assets and Beyond the Sword/Assets are not all in it.`);
 		this.$('#said').hidden = this.$('#game label').hidden = this.$('#play').disabled = this.$('#join').disabled = true;
-		this.$('#copying').hidden = false;
+		this.$('#game').hidden = this.$('#copying').hidden = false;
+		this.$('#game').classList.toggle('more', !!back); // (who chooses it again has the game already)
 		let why = '';
 		try {
 			// A File's size is slow to ask for the first time (and to send unasked), and it holds the page up.
@@ -509,7 +532,11 @@ const oc4Page = {
 			why = `The game's files could not be copied: ${e.message}.`;
 		}
 		this.$('#copying').hidden = true;
-		await this.greet(why);
+		if (!back || why)
+			return this.greet(why);
+		await this.copied();
+		this.$('#game').hidden = true;
+		await this.start(['--menu', '--menu-page', back]);
 	},
 
 	async begin() {
@@ -529,7 +556,7 @@ const oc4Page = {
 			return navigator.serviceWorker.register('isolation.js').then(() => navigator.serviceWorker.ready).then(() => location.reload(), e => this.greet(e.message));
 		const input = this.$('#game input');
 		input.onclick = () => { this.$('#game .text').textContent = oc4Words.say('Reading the folder…'); }; // (the browser lists all of it before it hands it over)
-		input.oncancel = () => this.greet();
+		input.oncancel = () => this.frame ? this.frame.focus() : this.greet();
 		input.onchange = () => this.copy([...input.files]).finally(() => { input.value = ''; });
 		this.$('#play').onclick = () => this.go(false);
 		this.$('#join').onclick = () => this.go(true);

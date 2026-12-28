@@ -40,6 +40,7 @@
 	#menu:has(#game:not([hidden])) { width: min(640px, calc(100% - 24px)); }
 	#first { box-sizing: border-box; padding: 2px 26px 10px; text-align: center; }
 	#first p { margin: 4px 0 8px; }
+	#game.more #first > :is(p:not(.text), button) { display: none; }
 	.line { position: relative; display: block; box-sizing: border-box; width: 100%; min-height: var(--line); padding: 4px 90px; border: 0; background: none; color: inherit; font: inherit; font-size: 22px; line-height: 1.15;
 		text-align: center; text-transform: uppercase; text-shadow: 1px 1px 2px #000; cursor: inherit; }
 	/* only what has the focus looks selected, and the mouse takes the focus along (front.js): so there is one at a time, as in the original's menus */

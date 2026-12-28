@@ -2,6 +2,15 @@
 ## English where they are used: oc4menu's _own). Those missing here are shown in English.
 
 _WORDS = {
+	u'More from your game': (u'Mehr aus deinem Spiel', u'Altro dal tuo gioco', u'M\xe1s de tu juego'),
+	u'These mods and their scenarios came with your game: %s.': (u'Diese Mods und ihre Szenarien waren bei deinem Spiel dabei: %s.', u'Questi mod e i loro scenari sono arrivati con il tuo gioco: %s.', u'Estos mods y sus escenarios vinieron con tu juego: %s.'),
+	u'The movies are not here yet either.': (u'Auch die Filme fehlen noch.', u'Mancano ancora anche i filmati.', u'Tampoco est\xe1n a\xfan los v\xeddeos.'),
+	u'To add everything at once, choose the folder your game is installed in. What is missing is copied into this browser (about %d MB) and sent nowhere.': (u'Um alles auf einmal hinzuzuf\xfcgen, w\xe4hle den Ordner, in dem dein Spiel installiert ist. Was fehlt, wird in diesen Browser kopiert (etwa %d MB) und nirgendwohin gesendet.', u'Per aggiungere tutto in una volta, scegli la cartella in cui \xe8 installato il gioco. Ci\xf2 che manca viene copiato in questo browser (circa %d MB) e non inviato da nessuna parte.', u'Para a\xf1adirlo todo de una vez, elige la carpeta donde est\xe1 instalado el juego. Lo que falta se copia en este navegador (unos %d MB) y no se env\xeda a ninguna parte.'),
+	u'Choose the folder...': (u'Ordner w\xe4hlen...', u'Scegli la cartella...', u'Elegir la carpeta...'),
+	u'Add-ons for BUG': (u'Zus\xe4tze f\xfcr BUG', u'Aggiunte per BUG', u'A\xf1adidos para BUG'),
+	u'Tick as many as you like.': (u'W\xe4hle so viele, wie du willst.', u'Scegline quante ne vuoi.', u'Marca los que quieras.'),
+	u'Played with %s, in games you play alone.': (u'Mit %s, in Spielen, die du allein spielst.', u'Con %s, nelle partite da soli.', u'Con %s, en partidas en solitario.'),
+	u' or ': (u' oder ', u' o ', u' o '),
 	u'You are the referee': (u'Du bist der Schiedsrichter', u'Sei l\'arbitro', u'Eres el \xe1rbitro'),
 	u'The game is paused.': (u'Das Spiel ist angehalten.', u'La partita \xe8 in pausa.', u'La partida est\xe1 en pausa.'),
 	u'Nobody is here. The game waits.': (u'Niemand ist da. Das Spiel wartet.', u'Non c\'\xe8 nessuno. La partita aspetta.', u'No hay nadie. La partida espera.'),

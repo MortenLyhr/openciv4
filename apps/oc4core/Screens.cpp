@@ -72,6 +72,7 @@ EM_JS(char*, oc4_art, (const char* word), {
 	const now = Module['oc4Art']?.(UTF8ToString(word)) ?? '';
 	return now && stringToNewUTF8(now);
 });
+EM_JS(void, oc4_game_folder, (const char* page), { Module['oc4GameFolder']?.(UTF8ToString(page)); });
 EM_JS(char*, oc4_add_ons, (const char* words), {
 	const now = Module['oc4AddOns']?.(UTF8ToString(words)) ?? '';
 	return now && stringToNewUTF8(now);
@@ -487,6 +488,8 @@ namespace oc4::host
 			std::free(now);
 			return said;
 		});
+		// (the player's game folder once more, for what the browser has not got of it: tools/wasm/start.js, python/oc4menu.py)
+		host.def("game_folder", [](const std::string& page) { oc4_game_folder(page.c_str()); });
 		// (the saves as files, out of the browser and into it: tools/wasm/saves.js; how many came in)
 		host.def("save_files", [](bool open) { return oc4_files(open); });
 		// (a new version of the page: its notice, over the menu's first page only)
