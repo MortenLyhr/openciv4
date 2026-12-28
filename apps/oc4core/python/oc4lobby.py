@@ -327,6 +327,9 @@ def _gamesPage(screen, W, H):
 		_gamesTable(screen, gx, top + 34, gw, bottom - top - 34)
 		if not now['games']:
 			lines([_own(u'No games yet. Host one, and send your friends its invite link.', u"Aucune partie pour le moment. H\xe9berges-en une et envoie l'invitation \xe0 tes amis.")])
+		older = [g for g in now['games'] if g['update'] and g['update']['may'] and g['version']]
+		if older:
+			note = _own(u'OpenCiv4 %s is out. Open your game to update it: %s', u'OpenCiv4 %s est sorti. Ouvre ta partie pour la mettre \xe0 jour : %s') % (older[0]['update']['to'], _plain(older[0]['settings']['Name']))
 		if me['creates'] == 'yes':
 			_flat(screen, 'LBHost', _t('TXT_KEY_HOST_GAME', u'Host Game'), x + w - 189, fy, 182, 34, True)
 		elif me['creates'] == 'ask':
@@ -463,13 +466,16 @@ def _roomPage(screen, W, H):
 		(_t('TXT_KEY_PITBOSS_DIFFICULTY', u'Difficulty').rstrip(u': '), g['difficulty']), (_t('TXT_KEY_STAGING_ROOM_CIVS_TAG', u'Civilizations').rstrip(u': '), u'%d' % s['Civs'])]
 	if g['version']:
 		rows.insert(1, (_own(u'Version', u'Version'), g['version']))
+	if s.get('Before'): # (for the others: who made the game did it)
+		was = s['Before']['Version'] or (g['back'] and g['back']['to']) or u'?'
+		rows.insert(2, (_own(u'Before', u'Avant'), s['Before']['Turn'] >= 0 and _own(u'%s, to turn %d', u"%s, jusqu'au tour %d") % (was, s['Before']['Turn']) or was))
 	for key, tag, fallback, kind in (('Climate', 'CLIMATE', u'Climate', 'getClimateInfo'), ('Sea', 'SEALEVEL', u'Sea Level', 'getSeaLevelInfo'), ('Era', 'ERA', u'Era', 'getEraInfo')):
 		if s.get(key):
 			rows.append((_t('TXT_KEY_PITBOSS_' + tag, fallback).rstrip(u': '), _typeName(kind, s[key])))
 	rows.append((_t('TXT_KEY_MP_OPTION_TURN_TIMER', u'Turn Timer'), dict(oc4menu._timers()).get(s['Timer'], u'')))
 	rows.append((_own(u'Who drops out', u'Joueur absent'), s['Wait'] and _own(u'awaited %d min', u'attendu %d min') % s['Wait'] or _own(u'awaited', u'attendu')))
 	if s.get('Secret'):
-		rows.append((_own(u'Hidden game', u'Partie cach\xe9e'), _own(u'a referee keeps it', u'un arbitre la garde')))
+		rows.append((_own(u'Hidden game', u'Partie cach\xe9e'), _own(u'first version', u'premi\xe8re version')))
 	elif s.get('Referee'):
 		rows.append((_t('TXT_KEY_MAIN_MENU_HOST', u'Host'), _own(u'a referee only', u'un arbitre seulement')))
 	for name, on in sorted((s.get('Options') or {}).items()):
@@ -490,7 +496,9 @@ def _roomPage(screen, W, H):
 
 	fy, bx = H - 60, x + 131
 	for name, text, width, shown in (('LBLink', _own(u'Copy Invite Link', u"Copier l'invitation"), 160, host or mine >= 0), ('LBReferee', _own(u'Referee', u'Arbitre'), 90, judges or host and not s.get('Secret')),
-			('LBDelete', _own(u'Delete', u'Supprimer'), 100, host)):
+			('LBUpdate', _own(u'Update', u'Mettre \xe0 jour'), 110, g['update'] and g['update']['may']),
+			('LBRevert', _own(u'Go Back to %s', u'Revenir \xe0 %s') % (g['back'] and g['back']['to'] or u''), 150, g['back'] and g['back']['may']),
+			('LBHidden', _own(u'Hidden Game', u'Partie cach\xe9e'), 120, s.get('Secret')), ('LBDelete', _own(u'Delete', u'Supprimer'), 100, host)):
 		if shown:
 			_flat(screen, name, text, bx, fy, width)
 			bx += width + 8
@@ -505,11 +513,16 @@ def _roomPage(screen, W, H):
 	elif g['started'] and judges:
 		launch = _t('TXT_KEY_HOST_GAME', u'Host Game')
 	elif g['started'] and mine >= 0:
+		if g['update']:
+			note = g['update']['why'] and _own(u"OpenCiv4 %s is out, but its mod cannot read this game.", u'OpenCiv4 %s est sorti, mais son mod ne peut pas lire cette partie.') % g['update']['to'] or (
+				_own(u'OpenCiv4 %s is out.', u'OpenCiv4 %s est sorti.') % g['update']['to'])
 		launch = _own(u'Play', u'Jouer')
 		if judge and not judge['here']:
-			note = _own(u'The game waits for its referee.', u'La partie attend son arbitre.')
+			note = judge['taken'] and _own(u'The game waits for its referee.', u'La partie attend son arbitre.') or _own(u'It needs a referee who has no seat.', u"Il faut un arbitre qui n'a pas de place.")
 	elif judges and not host:
 		note = _own(u'You are the referee. Host the game here once it is launched.', u"Tu es l'arbitre. H\xe9berge la partie ici une fois lanc\xe9e.")
+	elif s.get('Secret') and not judge['taken'] and mine < 0 and not free:
+		note = _own(u'It needs a referee: somebody without a seat, whom its maker accepts.', u"Il faut un arbitre : quelqu'un sans place, que l'auteur accepte.")
 	elif judge and judge['knew']:
 		note = _own(u'You have been its referee, so you cannot play in it.', u"Tu en as \xe9t\xe9 l'arbitre : tu ne peux pas y jouer.")
 	elif mine < 0 and free and not judges:
@@ -556,9 +569,17 @@ def _end(screen, x, y, w, h, yes, text=None):
 
 def _confirmPage(screen, W, H):
 	c = _L['confirm']
-	x, y, w = _dialog(screen, W, H, _t('TXT_KEY_MAIN_MENU_MULTIPLAYER', u'Multiplayer'), 240)
-	screen.addMultilineText('LBConfirm', c['text'], x + 20, y + 52, w - 40, 90)
-	_end(screen, x, y, w, 240, c['yes'])
+	h = len(c['text']) > 450 and 400 or len(c['text']) > 230 and 320 or 240
+	x, y, w = _dialog(screen, W, H, _t('TXT_KEY_MAIN_MENU_MULTIPLAYER', u'Multiplayer'), h)
+	screen.addMultilineText('LBConfirm', c['text'], x + 20, y + 52, w - 40, h - 150)
+	_end(screen, x, y, w, h, c['yes'])
+
+
+def _aboutHidden():
+	"""What a hidden game keeps from whom, and who may be its referee."""
+	_ask(_own(u"Hidden games are a first version. Each player's program is given only what that player may know. The referee is somebody who doesn't play: whoever made the game accepts them, and nobody who has had a seat since it began can be it.\n\nWhat stays true: the referee sees everything, and so can whoever runs the server. Players of one team share all they know. Small numbers can be guessed at with a changed program, such as how many units a rival has made.",
+		u"Les parties cach\xe9es sont une premi\xe8re version. Le programme de chaque joueur ne re\xe7oit que ce que ce joueur peut savoir. L'arbitre est quelqu'un qui ne joue pas : qui a cr\xe9\xe9 la partie l'accepte, et qui y a eu une place depuis le d\xe9but ne peut pas l'\xeatre.\n\nCe qui reste vrai : l'arbitre voit tout, et qui g\xe8re le serveur le peut aussi. Les joueurs d'une \xe9quipe partagent tout ce qu'ils savent. Un programme modifi\xe9 permet de deviner de petits nombres, comme combien d'unit\xe9s un rival a faites."),
+		_t('TXT_KEY_POPUP_OK', u'OK'), lambda: None)
 
 
 def _addPage(screen, W, H):
@@ -702,7 +723,7 @@ def _makePage(screen, W, H):
 			_choice(screen, name, cx + lw, cy, cell - lw, choices, name == 'CGhandicap' and c['handicap'] or make[name[2:]])
 	ticks = (('hidden', _own(u'Not in the list, only by its link', u'Hors de la liste, seulement par son lien')), ('through', _own(u'Play only through the server', u'Passer seulement par le serveur')),
 		('referee', _own(u'Only a referee may host', u'Seul un arbitre peut h\xe9berger')),
-		('secret', _own(u'Hidden game: nobody can look at the whole map', u'Partie cach\xe9e : personne ne peut voir toute la carte')))
+		('secret', _own(u'Hidden game (first version): only a referee knows it all', u'Partie cach\xe9e (premi\xe8re version) : seul un arbitre sait tout')))
 	if not _L['now']['me'].get('secret'): # (a server from before hidden games would make an ordinary one of it, and say nothing)
 		ticks = ticks[:-1]
 	for i, (key, label) in enumerate(ticks):
@@ -952,6 +973,8 @@ def handleInput(args):
 		_openSit(id)
 	elif function == 'LBJudge':
 		_openSit(-1)
+	elif function == 'LBHidden':
+		_aboutHidden()
 	elif function == 'LBAccept':
 		judge, room = _game()['referee'], _L['game']
 		_ask(_own(u"Accept %s as the referee? The referee sees everything in this game. Only accept somebody you know, who doesn't also play in it under another name.",
@@ -980,6 +1003,22 @@ def handleInput(args):
 		_ask(_own(u"A referee can also be a program without a browser, on a computer that stays on. This copies the line that starts it, once the game has started; a line made before ends.",
 			u"L'arbitre peut aussi \xeatre un programme sans navigateur, sur un ordinateur qui reste allum\xe9. Ceci copie la ligne qui le lance, une fois la partie commenc\xe9e ; une ligne pr\xe9c\xe9dente ne vaut plus."),
 			_own(u'Copy', u'Copier'), lambda: _order('referee', lambda what: _say(_own(u'Copied.', u'Copi\xe9e.'), True), id=_L['game']))
+	elif function == 'LBUpdate':
+		game = _game()
+		s, to = game['settings'], game['update']['to']
+		text = _own(u'Update \u201c%s\u201d to OpenCiv4 %s? For everyone in it, the game goes on where it is, with that version. The computer players may decide differently from then on.',
+			u"Mettre \xab %s \xbb \xe0 jour vers OpenCiv4 %s ? Pour tous ses joueurs, la partie continue o\xf9 elle en est, avec cette version. Les joueurs de l'ordinateur pourront d\xe9cider autrement.") % (_plain(s['Name']), to)
+		if game['started']:
+			text += u' ' + _own(u'The current save is kept, so you can go back.', u'La sauvegarde actuelle est gard\xe9e : tu peux revenir en arri\xe8re.')
+		if s.get('Before'):
+			text += u' ' + _own(u'It replaces the one kept last time.', u'Elle remplace celle gard\xe9e la derni\xe8re fois.')
+		_ask(text, _own(u'Update', u'Mettre \xe0 jour'), lambda: _order('update', lambda what: _say(_own(u'Updated.', u'Mise \xe0 jour faite.'), True), id=game['id']))
+	elif function == 'LBRevert':
+		game = _game()
+		to, turn = game['back']['to'], game['back']['turn']
+		text = turn >= 0 and _own(u'Go back to OpenCiv4 %s and to turn %d? What was played since is kept on the server, so you can return to it.', u"Revenir \xe0 OpenCiv4 %s et au tour %d ? Ce qui a \xe9t\xe9 jou\xe9 depuis est gard\xe9 sur le serveur : tu pourras y retourner.") % (to, turn) or (
+			_own(u'Go back to OpenCiv4 %s and to the save of then? What was played since is kept on the server, so you can return to it.', u"Revenir \xe0 OpenCiv4 %s et \xe0 la sauvegarde d'alors ? Ce qui a \xe9t\xe9 jou\xe9 depuis est gard\xe9 sur le serveur : tu pourras y retourner.") % to)
+		_ask(text, _own(u'Go Back', u'Revenir'), lambda: _order('back', lambda what: _say(_own(u'Done.', u"C'est fait."), True), id=game['id']))
 	elif function == 'LBDelete':
 		def deleted(what):
 			_L['page'] = 'games'

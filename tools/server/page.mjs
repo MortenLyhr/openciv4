@@ -14,7 +14,7 @@ import { createHash } from 'crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'fs';
 import { basename, dirname, join } from 'path';
 import { fileURLToPath } from 'url';
-import { above, differences, marksOf, promised, releases, sumOf } from './releases.mjs';
+import { above, differences, marksOf, promised, releases, sumOf, typesOf } from './releases.mjs';
 import { versions } from './versions.mjs';
 const PRIVACY_DATE = '2026-12-27'; // (when privacy.html last changed)
 // Whose page it is, for its privacy page (privacy.html, at /privacy): OWNER='A Name' CONTACT=privacy@example.com. Without them there is none, and no link to it.
@@ -93,6 +93,7 @@ const packs = json(join(bin, 'packs/packs.json'));
 for (const mod of packs.mods) {
 	copy(join(bin, 'packs', mod.pack), join(out, 'packs', mod.pack));
 	mod.sum = sumOf(join(bin, 'packs', mod.pack));
+	mod.types = typesOf(join(bin, 'packs', mod.pack));
 }
 for (const addOn of packs.addOns ?? [])
 	copy(join(bin, 'packs', addOn.pack), join(out, 'packs', addOn.pack));

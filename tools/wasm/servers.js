@@ -101,7 +101,7 @@ const oc4Servers = {
 			games.push(...(await this.ask('api/v1/games?game=' + encodeURIComponent(invite.game))).games.filter(g => g.id === invite.game));
 		if (!parent.oc4Page.site)
 			await parent.oc4Page.look();
-		this.games = games.map(g => ({ ...g, playable: !!this.fits(g), version: this.fits(g)?.version ?? g.settings.Version ?? '' }));
+		this.games = games.map(g => ({ ...g, playable: !!this.fits(g), version: this.fits(g)?.version ?? g.settings.Version ?? '', update: this.next(g), back: this.before(g) }));
 	},
 
 	// The mods are the page's own: a server has none, it only knows what a game is played with (the same files, or the game would differ).
@@ -116,6 +116,21 @@ const oc4Servers = {
 	fits({ settings: s }) {
 		const mod = p => !s.Mod || p.packs?.mods.some(m => m.name === s.Mod && (m.sum ?? '') === s.ModSum), of = rules => this.programs().find(p => (!rules || !p.rules || p.rules === rules) && mod(p));
 		return s.Rules ? of(s.Rules) : of('203f74d93e9740b6') ?? of('');
+	},
+	// The version a game can be updated to: the newest, if this is its page and the game plays by other rules or files. `why` not: its mod has other
+	// units, buildings and so on there, so the game's save could not be read. (g.updates: the server can do it, and whether this player may.)
+	next(g) {
+		const s = g.settings, page = parent.oc4Page, [to] = this.programs(), modOf = p => p.packs?.mods.find(m => m.name === s.Mod);
+		if (g.updates === undefined || !to?.rules || to.version !== page.own || this.fits(g) === to || page.above(s.Version || '0', page.own))
+			return null;
+		const mod = s.Mod ? modOf(to) : {}, was = this.programs().map(modOf).find(m => m && (m.sum ?? '') === s.ModSum);
+		const reads = mod && (!s.Mod || (mod.sum ?? '') === s.ModSum || !!mod.types && mod.types === was?.types && !mod.page === !was.page);
+		return { to: to.version, may: g.updates && !!reads, why: reads ? '' : 'mod' };
+	},
+	// What a game was before its last update, if that version is still here (its save is on the server).
+	before({ settings: s, updates }) {
+		const fit = s.Before && this.fits({ settings: { ...s, ...s.Before } });
+		return fit ? { to: s.Before.Version || fit.version, turn: s.Before.Turn, may: !!updates } : null;
 	},
 	loaded() {
 		const args = Module['arguments'], i = args.indexOf('--mod');
@@ -192,6 +207,14 @@ const oc4Servers = {
 		async unjudge({ id }) { await this.ask(`api/v1/games/${id}/referee/stand`, {}); await this.look(); },
 		async start({ id }) { await this.ask(`api/v1/games/${id}/start`, {}); await this.look(); },
 		async end({ id }) { await this.ask(`api/v1/games/${id}/end`, {}); await this.look(); },
+		async update({ id }) {
+			const g = this.games.find(g => g.id === id), to = this.programs()[0], mod = to.packs?.mods.find(m => m.name === g?.settings.Mod);
+			if (!g?.update?.may)
+				throw new Error('This game cannot be updated here.');
+			await this.ask(`api/v1/games/${id}/update`, { Rules: to.rules, Version: to.version, ModSum: mod?.sum ?? '', ModLabel: mod?.label ?? g.settings.ModLabel, ModCore: !!mod?.page }, 1); // (once: the answer may be lost after it was done)
+			await this.look();
+		},
+		async back({ id }) { await this.ask(`api/v1/games/${id}/back`, {}, 1); await this.look(); },
 		async referee({ id }) {
 			const link = await this.ask(`api/v1/games/${id}/referee`, {});
 			if (!/^https?:\/\/[a-z0-9.:-]+\/#referee=[A-Z0-9]+\.[A-Z0-9]+$/i.test(link)) // (it goes into a command line)
@@ -207,7 +230,7 @@ const oc4Servers = {
 				throw new Error(`This game is played with OpenCiv4 ${fit.version}. Load the page again, and you have it.`);
 			await this.ask(`api/v1/games/${id}/enter`, {});
 			sessionStorage.removeItem('oc4-invite');
-			const link = `${this.at.replace(/^http/, 'ws')}/api/v1/play/${id}`;
+			const link = `${this.at.replace(/^http/, 'ws')}/api/v1/play/${id}${game.settings.Edition ? '?edition=' + game.settings.Edition : ''}`;
 			if (game.referee?.mine) // (it hosts the game, and shows it)
 				await Module['startAgain'](['--play', '--referee', link, ...(mod ? ['--mod', '/mods/' + mod] : []), ...(fit.version === own ? [] : ['--of-version', fit.version])]);
 			else if (mod === this.loaded() && fit.version === own)

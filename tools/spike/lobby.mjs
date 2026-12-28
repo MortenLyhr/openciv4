@@ -41,7 +41,8 @@ try {
 		check('the third takes the place', await wait(async () => (await api(c, 'games')).games?.find(g => g.id === id)?.referee?.mine, 10)); await sleep(1.5); await c.shot('seated');
 		check('not before the maker accepts', /not accepted/.test(JSON.stringify(await api(c, `games/${id}/referee`, {}))) && hosts() === 0);
 		// (its maker goes back from the page a game is made on, opens the game, and accepts them: where oc4lobby.py puts the buttons)
-		await a.front(); await a.mouse(91, 677); await sleep(2); await a.shot('list'); await a.mouse(1180, 165); await sleep(1.5); await a.shot('maker'); await a.mouse(677, 132); await sleep(1.5); await a.shot('accept'); await a.mouse(820, 443);
+		await a.front(); await a.mouse(91, 677); await sleep(2); await a.shot('list'); await a.mouse(1180, 165); await sleep(1.5); await a.shot('maker'); await a.mouse(385, 677); await sleep(1.5); await a.shot('about'); await a.mouse(820, 523); await sleep(1.5); // (Hidden Game, and its OK)
+		 await a.mouse(677, 132); await sleep(1.5); await a.shot('accept'); await a.mouse(820, 443);
 		const yes = async () => (await api(c, 'games')).games?.find(g => g.id === id)?.referee?.accepted; check('the maker accepts them in the lobby', await wait(yes, 8)); if (!await yes()) await api(a, `games/${id}/referee/accept`, { Name: 'Rita' }); await a.shot('acceptedthere');
 	    await c.front(); await sleep(12); await c.shot('accepted'); await c.mouse(1176, 677); // (Host Game)
 		check('the referee hosts', await wait(() => hosts() === 1, 60)); check('its page shows the game', await wait(async () => /you are the referee/.test(await title(c)) && !(await c.top(`document.querySelector('#swap').classList.contains('up')`)), 90), await title(c)); await sleep(3); await c.shot('referee');

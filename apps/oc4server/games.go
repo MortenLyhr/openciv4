@@ -35,6 +35,8 @@ type settings struct {
 	// The rules' mark of the program it was made with (tools/rules-mark.cmake), and that version's number: a page starts the version that fits.
 	// The mark decides, the number is for people. Both empty: made before games knew them, or on a page that does not say.
 	Rules, Version string
+	Edition        int     // how often it was updated to another version (update.go)
+	Before         *before // what it was before the last time (none: nothing to go back to)
 	// The rest of a custom game: what is not said stays as the game has it.
 	Climate, Sea, Era string
 	Options           map[string]bool // GAMEOPTION_..., on or off
@@ -125,6 +127,7 @@ func (s *status) to(secret bool, mine int) *status {
 
 type games struct {
 	data   string
+	began  time.Time
 	most   int // games that may be played at once
 	stun   string
 	store  *store
@@ -143,7 +146,7 @@ type games struct {
 }
 
 func openGames(data string, most int, store *store, all []*game, limits func(string) (int, int)) *games {
-	a := &games{data: data, most: most, store: store, all: all, limits: limits, diskMost: 20 << 30}
+	a := &games{data: data, began: time.Now(), most: most, store: store, all: all, limits: limits, diskMost: 20 << 30}
 	go func() {
 		for ; ; time.Sleep(5 * time.Minute) {
 			size, _ := sizeOf(data, 100000)
@@ -181,9 +184,12 @@ func (g *game) playing() *room {
 }
 
 // The room of a game, where there is room for one more: for its maker, and on the server.
-func (a *games) open(g *game) (*room, error) {
+func (a *games) open(g *game, edition int) (*room, error) {
 	a.starting.Lock()
 	defer a.starting.Unlock()
+	if edition != a.edition(g) {
+		return nil, errUpdated
+	}
 	if r := g.playing(); r != nil && r.count() > 0 {
 		return r, nil
 	}
@@ -282,6 +288,7 @@ func (a *games) create(in settings, from lists, maker *account) (*game, error) {
 	g := &game{ID: random()[:10], Maker: maker.ID, Seats: make([]seat, in.Seats), Seed: int(binary.LittleEndian.Uint32(seed[:])>>1) + 1, Made: time.Now(), Lists: from}
 	password := in.Password
 	in.Password = ""
+	in.Edition, in.Before = 0, nil // (not for who makes it to say)
 	g.Settings = in
 	if in.Secret {
 		g.Lock = make([]byte, 32)
@@ -564,7 +571,7 @@ func (a *games) list(u *account, asked string) []map[string]any {
 			about["here"] = g.room != nil && g.room.refereed()
 		}
 		out = append(out, map[string]any{"referee": judge, "id": g.ID, "settings": g.Settings, "started": g.Started, "seats": seats, "runs": g.runs(u),
-			"made": u.ID == g.Maker, "locked": g.Hash != nil && !in, "size": called(g.Lists.Sizes, g.Settings.Size), "speed": called(g.Lists.Speeds, g.Settings.Speed), "difficulty": called(g.Lists.Difficulties, g.Settings.Difficulty), "running": g.room != nil && g.room.count() > 0, "status": g.status.to(g.Settings.Secret, mine)})
+			"made": u.ID == g.Maker, "locked": g.Hash != nil && !in, "size": called(g.Lists.Sizes, g.Settings.Size), "speed": called(g.Lists.Speeds, g.Settings.Speed), "difficulty": called(g.Lists.Difficulties, g.Settings.Difficulty), "running": g.room != nil && g.room.count() > 0, "status": g.status.to(g.Settings.Secret, mine), "updates": g.runs(u)})
 		g.mu.Unlock()
 	}
 	return out

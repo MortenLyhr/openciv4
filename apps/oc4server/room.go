@@ -43,6 +43,7 @@ type room struct {
 	hosting uint32         // counts the hosts
 	up      bool           // (the host's game is there: the others can be let to it)
 	since   time.Time      // the host chosen, or their link broken
+	lost    time.Time      // when a player's link last broke, without their leaving
 	ended   bool
 	votes   map[int]int               // who should host, by who says so (nil: no vote)
 	until   time.Time                 // the vote's end
@@ -144,6 +145,9 @@ func (r *room) refuse(g *guest, why string) { // (r.mu held)
 func (r *room) leave(g *guest) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.here[g.seat] == g && g.seat != refereeSeat {
+		r.lost = time.Now()
+	}
 	r.gone(g)
 	r.look(time.Now())
 }
@@ -823,7 +827,17 @@ func (s *server) sit(w http.ResponseWriter, r *http.Request, g *game, who *guest
 		fail(w, http.StatusServiceUnavailable, "The server is being updated. Try again in a moment.")
 		return
 	}
-	room, err := s.games.open(g)
+	edition, _ := strconv.Atoi(r.URL.Query().Get("edition")) // (pages before 0.10.0 do not say it: they know a game as it was made)
+	room, err := s.games.open(g, edition)
+	if err == errUpdated { // (said on the link: a page is not told why there is none, and would try for ever)
+		if socket, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{keyWord}, OriginPatterns: s.pages}); err == nil {
+			late, done := context.WithTimeout(context.Background(), 10*time.Second)
+			defer done()
+			socket.Write(late, websocket.MessageBinary, updated.pieces())
+			socket.Close(websocket.StatusNormalClosure, "")
+		}
+		return
+	}
 	if err != nil {
 		fail(w, http.StatusServiceUnavailable, err.Error())
 		return
