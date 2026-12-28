@@ -176,6 +176,8 @@ namespace oc4::host
 		void putChar(Bytes& out, char v) { out.push_back(std::byte(v)); }
 		void add(Bytes& out, const Bytes& more) { out.insert(out.end(), more.begin(), more.end()); }
 
+		constexpr size_t kMostUnpacked = size_t(256) << 20; // (a state: a huge game's is 20 MB)
+
 #ifdef OC4_REFEREE
 		CvPlayerAI& player(int p) { return CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(p)); }
 		CvTeamAI& team(int t) { return CvTeamAI::getTeamNonInl(static_cast<TeamTypes>(t)); }
@@ -210,10 +212,56 @@ namespace oc4::host
 			return out;
 		}
 
+		// A unit that hides whose it is (a privateer) is shown to others as the barbarians', as CvUnit::getVisualOwner has it, and so it
+		// has a number of its own among theirs: always the same one, as long as it does not meet one of theirs with that place.
+		struct Veiled
+		{
+			std::map<std::pair<int, int>, int> units, groups; // (its true owner and number: its number there)
+			int made = 0;
+
+			template <class List>
+			int numberOf(std::map<std::pair<int, int>, int>& all, int owner, int id, const List& taken)
+			{
+				const auto it = all.find({ owner, id });
+				if (it != all.end() && !taken(it->second & FLTA_INDEX_MASK))
+					return it->second;
+				std::set<int> used;
+				for (const auto& [key, number] : all)
+					used.insert(number & FLTA_INDEX_MASK);
+				int place = 32;
+				while (used.contains(place) || taken(place))
+					++place;
+				if (place >= FLTA_MAX_BUCKETS)
+					throw std::runtime_error("player view: too many units");
+				return all[{ owner, id }] = FLTA_MAX_BUCKETS * (100000 + ++made) + place;
+			}
+		};
+		Veiled g_veiled;
+
+		bool veiled(const CvUnit& u, TeamTypes from) { return u.plot() && u.getVisualOwner(from) != u.getOwner(); }
+
+		std::pair<int, int> veil(const CvUnit& u)
+		{
+			std::set<int> places;
+			int at = 0;
+			for (CvUnit* b = player(BARBARIAN_PLAYER).firstUnit(&at); b; b = player(BARBARIAN_PLAYER).nextUnit(&at))
+				places.insert(b->getID() & FLTA_INDEX_MASK);
+			return { int(BARBARIAN_PLAYER), g_veiled.numberOf(g_veiled.units, u.getOwner(), u.getID(), [&](int place) { return places.contains(place); }) };
+		}
+
+		int veiledGroup(const CvSelectionGroup& g)
+		{
+			std::set<int> places;
+			int at = 0;
+			for (CvSelectionGroup* b = player(BARBARIAN_PLAYER).firstSelectionGroup(&at); b; b = player(BARBARIAN_PLAYER).nextSelectionGroup(&at))
+				places.insert(b->getID() & FLTA_INDEX_MASK);
+			return g_veiled.numberOf(g_veiled.groups, g.getOwner(), g.getID(), [&](int place) { return places.contains(place); });
+		}
+
 		class View
 		{
 		public:
-			View(const SaveFile& whole, int player) : m_whole(whole), me(player), mine(static_cast<TeamTypes>(oc4::host::player(player).getTeam())) {}
+			View(const SaveFile& whole, int player) : m_whole(whole), me(seat(player)), mine(static_cast<TeamTypes>(oc4::host::player(player).getTeam())) {}
 
 			SaveFile make()
 			{
@@ -241,6 +289,13 @@ namespace oc4::host
 			}
 
 		private:
+			static int seat(int player)
+			{
+				if (player < 0 || player >= MAX_CIV_PLAYERS || !oc4::host::player(player).isEverAlive())
+					throw std::runtime_error("player view: nobody plays there");
+				return player;
+			}
+
 			const SaveFile& m_whole;
 			const int me;
 			const TeamTypes mine;
@@ -258,11 +313,14 @@ namespace oc4::host
 
 			static CvMap& theMap() { return GC.getMap(); }
 			bool ours(int p) const { return p >= 0 && oc4::host::player(p).getTeam() == mine; }
+			bool met(int p) const { return ours(p) || m_met.contains(int(oc4::host::player(p).getTeam())); }
 			bool knownTeam(int t) const
 			{
 				return std::ranges::any_of(m_known, [&](int p) { return int(oc4::host::player(p).getTeam()) == t; });
 			}
 			bool sees(const CvUnit& u) const { return ours(u.getOwner()) || (u.plot() && u.plot()->isVisible(mine, false) && !u.isInvisible(mine, false)); }
+			// (how a unit is called here: whose it is and its number)
+			std::pair<int, int> called(const CvUnit& u) const { return veiled(u, mine) ? veil(u) : std::pair{ int(u.getOwner()), u.getID() }; }
 			bool sees(const CvCity& c) const { return ours(c.getOwner()) || c.isRevealed(mine, false); }
 
 			void lookAround()
@@ -279,7 +337,7 @@ namespace oc4::host
 					bool known = ours(p) || pl.isBarbarian() || m_met.contains(int(pl.getTeam()));
 					int it = 0;
 					for (CvUnit* u = pl.firstUnit(&it); u && !known; u = pl.nextUnit(&it))
-						known = sees(*u);
+						known = sees(*u) && !veiled(*u, mine);
 					for (CvCity* c = pl.firstCity(&it); c && !known; c = pl.nextCity(&it))
 						known = sees(*c);
 					if (known)
@@ -351,13 +409,16 @@ namespace oc4::host
 				t.set<int>(8, 0);
 				t.set<int>(5, 0), t.set<int>(6, 0); // (they go on with each frame, and only the host's count)
 				t.set<int>(30, -1);
-				ranks(t, 35, 36, 37, MAX_PLAYERS, [&](int p) { return m_known.contains(p); });
-				ranks(t, 38, 39, 40, MAX_TEAMS, [&](int id) { return knownTeam(id); });
+				ranks(t, 35, 36, 37, MAX_PLAYERS, [&](int p) { return met(p); });
+				ranks(t, 38, 39, 40, MAX_TEAMS, [&](int id) { return id == int(mine) || m_met.contains(id); });
 				t.clear(41);
 				t.clear(42);
 				for (int b = 0; b < GC.getNumBuildingClassInfos(); ++b) // (wonders are told to all, how many barracks there are is not)
 					if (!isWorldWonderClass(static_cast<BuildingClassTypes>(b)))
 						t.set<int>(43, 0, size_t(b));
+				for (int project = 0; project < GC.getNumProjectInfos(); ++project) // (and so with projects)
+					if (!isWorldProject(static_cast<ProjectTypes>(project)))
+						t.set<int>(44, 0, size_t(project));
 				Bytes out;
 				t.append(out, 0, 34);
 				put(out, 0); // (the scripts' text)
@@ -373,11 +434,11 @@ namespace oc4::host
 				};
 				cities(GC.getNumReligionInfos());
 				cities(GC.getNumCorporationInfos());
-				for (int lists = 0; lists < 2; ++lists) // (cities destroyed, great people born: told to all)
+				for (const bool cities : { true, false }) // (great people born: told to all. Cities destroyed: their names, wherever they were)
 				{
 					const size_t from = m;
 					m += 1 + size_t(t.get<int>(m));
-					t.append(out, from, m);
+					cities ? put(out, 0) : t.append(out, from, m);
 				}
 				// the deals this team has a part in
 				Listed deals;
@@ -386,12 +447,10 @@ namespace oc4::host
 					if (ours(d->getFirstPlayer()) || ours(d->getSecondPlayer()))
 						deals.push_back({ d->getID(), taped(*d).data() });
 				add(out, listOf(std::move(deals)));
-				// Three lists in a row; the first is passed over, the others are written as they are.
+				// Three lists in a row; the first is passed over, of the others only what this team has a vote in.
 				skipDeals(t, m, g.getNumDeals());
-				const size_t votes = m;
-				skipVotes(t, m, true);
-				skipVotes(t, m, false);
-				t.append(out, votes, m);
+				add(out, votes(t, m, true));
+				add(out, votes(t, m, false));
 				put(out, 0), put(out, 0); // (the random numbers: the map's, the game's)
 				m += 2;
 				const int messages = t.get<int>(m++);
@@ -435,15 +494,24 @@ namespace oc4::host
 						m += 1 + size_t(t.get<int>(m));
 				}
 			}
-			static void skipVotes(const Tape& t, size_t& m, bool selections)
+			Bytes votes(const Tape& t, size_t& m, bool selections) const
 			{
 				m += 5 + size_t(t.get<int>(m));
 				const int count = t.get<int>(m++);
+				Listed some;
 				for (int i = 0; i < count; ++i)
-					if (selections)
-						m += 3 + 5 * size_t(t.get<int>(m + 2));
-					else
-						m += 7;
+				{
+					const size_t from = m;
+					m += selections ? 3 + 5 * size_t(t.get<int>(m + 2)) : 7;
+					const int source = t.get<int>(from + 1);
+					if (source < 0 || source >= GC.getNumVoteSourceInfos())
+						throw std::runtime_error("player view: the votes are not where they were looked for");
+					Bytes one;
+					t.append(one, from, m);
+					if (team(mine).isVotingMember(static_cast<VoteSourceTypes>(source)))
+						some.push_back({ t.get<int>(from), std::move(one) });
+				}
+				return listOf(std::move(some));
 			}
 
 			// Those not known: no score, and behind all others.
@@ -700,8 +768,13 @@ namespace oc4::host
 				Bytes there;
 				int count = 0;
 				for (int i = 0; i < units; ++i, ++m)
-					if (sees(*plot.getUnitByIndex(i)))
-						t.append(there, m, m + 1), ++count;
+					if (const CvUnit& u = *plot.getUnitByIndex(i); sees(u))
+					{
+						const auto [owner, id] = called(u);
+						if (t.at(m + 1) - t.at(m) != 8)
+							throw std::runtime_error("player view: this game core writes a plot's units otherwise");
+						put(there, owner), put(there, id), ++count;
+					}
 				put(out, count);
 				add(out, there);
 				return out;
@@ -784,7 +857,9 @@ namespace oc4::host
 						for (int id = 0; id < MAX_TEAMS; ++id)
 							open.set<bool>(m, id == int(mine), size_t(id));
 					Bytes out;
-					open.append(out, 0, end);
+					open.append(out, 0, 127);
+					put(out, 0); // (the scripts' text)
+					open.append(out, 128, end);
 					t.append(out, plain.marks.size(), t.marks.size());
 					return out;
 				}
@@ -813,7 +888,18 @@ namespace oc4::host
 				for (const size_t m : { 7, 8, 16, 17 })
 					t.set<int>(m, INVALID_PLOT_COORD);
 				t.clear(60);
-				if (const CvUnit* on = real.getTransportUnit(); on && !sees(*on))
+				if (const CvUnit* against = real.getCombatUnit(); against && veiled(*against, mine))
+				{
+					const auto [owner, id] = called(*against);
+					t.set<int>(69, owner), t.set<int>(70, id);
+				}
+				if (veiled(real, mine))
+				{
+					const auto [owner, id] = called(real);
+					t.set<int>(1, id), t.set<int>(2, veiledGroup(*real.getGroup())), t.set<int>(65, owner), t.set<int>(66, -1);
+					t.set<int>(71, -1), t.set<int>(72, FFreeList::INVALID_INDEX);
+				}
+				else if (const CvUnit* on = real.getTransportUnit(); on && (!sees(*on) || veiled(*on, mine)))
 					t.set<int>(71, -1), t.set<int>(72, FFreeList::INVALID_INDEX);
 				Bytes out;
 				t.append(out, 0, 75);
@@ -824,18 +910,19 @@ namespace oc4::host
 			}
 
 			// A group of units with only those seen in it, and without what it is about to do.
-			Bytes groupOf(CvSelectionGroup& real)
+			Bytes groupOf(CvSelectionGroup& real, bool hidden) // (of one with both, those who hide whose they are, or the others)
 			{
 				CvSelectionGroupAI empty;
-				empty.reset(real.getID(), real.getOwner());
+				empty.reset(hidden ? veiledGroup(real) : real.getID(), hidden ? BARBARIAN_PLAYER : real.getOwner());
 				empty.AI_reset();
 				const Tape t = taped(empty);
 				Bytes out, units;
 				int count = 0;
 				for (CLLNode<IDInfo>* n = real.headUnitNode(); n; n = real.nextUnitNode(n))
-					if (const CvUnit* u = getUnit(n->m_data); u && sees(*u))
+					if (const CvUnit* u = getUnit(n->m_data); u && sees(*u) && veiled(*u, mine) == hidden)
 					{
-						put(units, int(n->m_data.eOwner)), put(units, n->m_data.iID);
+						const auto [owner, id] = called(*u);
+						put(units, owner), put(units, id);
 						++count;
 					}
 				t.append(out, 0, 7);
@@ -877,6 +964,55 @@ namespace oc4::host
 				Bytes out;
 				t.append(out, 0, from);
 				add(out, listOf(std::move(nets)));
+				// The cities, without who else has found them, looks into them or lives close by; and in the units no name of a
+				// unit that hides whose it is.
+				const auto header = [&](int things) {
+					const size_t head = m;
+					m += 5 + size_t(t.get<int>(m));
+					if (t.get<int>(m++) != things)
+						throw std::runtime_error("player view: the cities or units are not where they were looked for");
+					t.append(out, head, m);
+				};
+				header(real.getNumCities());
+				static Tape city;
+				int it = 0;
+				for (CvCity* c = real.firstCity(&it); c; c = real.nextCity(&it))
+				{
+					city.again();
+					c->CvCity::write(&city);
+					const size_t ai = city.marks.size();
+					city.again();
+					static_cast<CvCityAI*>(c)->write(&city); // (not virtual)
+					const size_t size = city.data().size();
+					if (city.marks[ai + 16].count != MAX_PLAYERS || city.marks[124].count != MAX_TEAMS || city.marks[125].count != MAX_TEAMS ||
+						t.at(m) + size > t.data().size() || std::memcmp(t.data().data() + t.at(m), city.data().data(), size) != 0)
+						throw std::runtime_error("player view: this game core writes a city otherwise");
+					for (const size_t who : { size_t(124), size_t(125) })
+						for (int id = 0; id < MAX_TEAMS; ++id)
+							if (id != int(mine))
+								city.set<bool>(who, false, size_t(id));
+					city.clear(ai + 16);
+					add(out, city.data());
+					m += city.marks.size();
+				}
+				header(real.getNumUnits());
+				for (CvUnit* u = real.firstUnit(&it); u; u = real.nextUnit(&it))
+					if (const CvUnit* against = u->getCombatUnit(); against && veiled(*against, mine))
+					{
+						Tape unit = taped(static_cast<CvUnitAI&>(*u));
+						const auto [owner, id] = called(*against);
+						unit.set<int>(69, owner), unit.set<int>(70, id);
+						add(out, unit.data());
+						m += unit.marks.size();
+					}
+					else
+					{
+						static const size_t each = taped(static_cast<CvUnitAI&>(*u)).marks.size(); // (all of them have the same parts)
+						if (t.get<int>(m + 1) != u->getID())
+							throw std::runtime_error("player view: this game core writes a unit otherwise");
+						t.append(out, m, m + each);
+						m += each;
+					}
 				t.append(out, m, t.marks.size());
 				return out;
 			}
@@ -905,7 +1041,8 @@ namespace oc4::host
 				// (each civic, then the yields by specialist and improvement; two queues and the cities' names, empty; and then the lists)
 				size_t m = 146;
 				for (int c = 0; c < GC.getNumCivicOptionInfos(); ++c, ++m)
-					take(t, r, { m });
+					if (met(p))
+						take(t, r, { m });
 				m += size_t(GC.getNumSpecialistInfos() + GC.getNumImprovementInfos()) + 3;
 				constexpr size_t kEmptyList = 6;
 				for (size_t i = 0; i < 5 * kEmptyList; ++i)
@@ -916,14 +1053,21 @@ namespace oc4::host
 				for (CvCity* c = real.firstCity(&it); c; c = real.nextCity(&it))
 					if (sees(*c))
 						cities.push_back({ c->getID(), checked<CvCityAI>(cityOf(*c), "city") });
-				std::set<int> together;
-				for (CvUnit* u = real.firstUnit(&it); u; u = real.nextUnit(&it))
-					if (sees(*u))
-					{
-						units.push_back({ u->getID(), checked<CvUnitAI>(unitOf(*u), "unit") });
-						if (CvSelectionGroup* g = u->getGroup(); g && together.insert(g->getID()).second)
-							groups.push_back({ g->getID(), checked<CvSelectionGroupAI>(groupOf(*g), "group") });
-					}
+				for (int from = 0; from < MAX_PLAYERS; ++from)
+				{
+					// (the barbarians have besides their own those that hide whose they are)
+					if (from != p && (p != BARBARIAN_PLAYER || ours(from)))
+						continue;
+					std::set<int> together;
+					CvPlayerAI& owner = oc4::host::player(from);
+					for (CvUnit* u = owner.firstUnit(&it); u; u = owner.nextUnit(&it))
+						if (const bool hidden = veiled(*u, mine); hidden == (from != p) && sees(*u))
+						{
+							units.push_back({ called(*u).second, checked<CvUnitAI>(unitOf(*u), "unit") });
+							if (CvSelectionGroup* g = u->getGroup(); g && together.insert(g->getID()).second)
+								groups.push_back({ hidden ? veiledGroup(*g) : g->getID(), checked<CvSelectionGroupAI>(groupOf(*g, hidden), "group") });
+						}
+				}
 				Bytes out;
 				t.append(out, 0, m + kEmptyList);
 				add(out, listOf(std::move(cities)));
@@ -932,7 +1076,7 @@ namespace oc4::host
 				// (then the events, three queues, and the histories: the Info screen draws them of everybody met, CvInfoScreen.py)
 				const size_t histories = m + 5 * kEmptyList + 3;
 				t.append(out, m + 4 * kEmptyList, histories);
-				if (!m_met.contains(int(real.getTeam())) || real.isBarbarian())
+				if (!m_met.contains(int(real.getTeam())) || real.isBarbarian() || !graphs(p))
 					t.append(out, histories, t.marks.size());
 				else
 				{
@@ -951,6 +1095,19 @@ namespace oc4::host
 					t.append(out, histories + std::size(of), t.marks.size());
 				}
 				return out;
+			}
+
+			// Whether the Info screen shows this player that one's graphs (CvInfoScreen.py, showScreen).
+			bool graphs(int p) const
+			{
+				const CvGame& g = GC.getGame();
+				if (g.isOption(GAMEOPTION_NO_ESPIONAGE) || g.getGameState() == GAMESTATE_OVER || g.getGameState() == GAMESTATE_EXTENDED)
+					return true;
+				int mission = -1;
+				for (int i = 0; i < GC.getNumEspionageMissionInfos(); ++i)
+					if (GC.getEspionageMissionInfo(static_cast<EspionageMissionTypes>(i)).isSeeDemographics())
+						mission = i;
+				return mission < 0 || oc4::host::player(me).canDoEspionageMission(static_cast<EspionageMissionTypes>(mission), static_cast<PlayerTypes>(p), nullptr, -1, nullptr);
 			}
 
 			Bytes statistics()
@@ -987,6 +1144,20 @@ namespace oc4::host
 
 	SaveFile playerView(const SaveFile& whole, int player) { return View(whole, player).make(); }
 
+	std::pair<int, int> unitFor(int seat, int owner, int id, bool hides)
+	{
+		const std::pair<int, int> nobody{ -1, -1 }, itself{ owner, id };
+		if (owner < 0 || owner >= MAX_PLAYERS)
+			return nobody;
+		const TeamTypes from = player(seat).getTeam();
+		if (const CvUnit* u = player(owner).getUnit(id))
+			return veiled(*u, from) ? veil(*u) : itself;
+		if (!hides || player(owner).getTeam() == from) // (dead already)
+			return itself;
+		const auto it = g_veiled.units.find({ owner, id });
+		return it != g_veiled.units.end() ? std::pair{ int(BARBARIAN_PLAYER), it->second } : nobody;
+	}
+
 	bool connected(int a, int b) { return player(a).canTradeNetworkWith(static_cast<PlayerTypes>(b)); }
 
 	void throwDice(unsigned a, unsigned b)
@@ -998,6 +1169,7 @@ namespace oc4::host
 	bool canReferee() { return false; }
 	SaveFile playerView(const SaveFile&, int) { throw std::runtime_error("a hidden game's referee cannot run on Windows yet"); }
 	bool connected(int, int) { return false; }
+	std::pair<int, int> unitFor(int, int, int, bool) { return { -1, -1 }; }
 	void throwDice(unsigned, unsigned) {}
 #endif
 
@@ -1091,18 +1263,26 @@ namespace oc4::host
 			return size_t(v);
 		};
 		const size_t size = number();
+		if (size > kMostUnpacked)
+			throw std::runtime_error("player view: a state too large");
 		Bytes out;
 		out.reserve(size);
+		const auto room = [&](size_t more) {
+			if (more > size - out.size())
+				throw std::runtime_error("player view: a change of another state");
+		};
 		while (at < delta.size())
 		{
 			const size_t fresh = number();
 			if (fresh > delta.size() - at)
 				throw std::runtime_error("player view: a change cut short");
+			room(fresh);
 			out.insert(out.end(), delta.begin() + ptrdiff_t(at), delta.begin() + ptrdiff_t(at + fresh));
 			at += fresh;
 			const size_t from = number(), length = number();
 			if (from > before.size() || length > before.size() - from)
 				throw std::runtime_error("player view: a change of another state");
+			room(length);
 			out.insert(out.end(), before.begin() + ptrdiff_t(from), before.begin() + ptrdiff_t(from + length));
 		}
 		if (out.size() != size)
@@ -1128,7 +1308,7 @@ namespace oc4::host
 		if (data.size() < 4)
 			throw std::runtime_error("player view: nothing to unpack");
 		std::memcpy(&whole, data.data(), 4);
-		if (whole > 256u << 20)
+		if (whole > kMostUnpacked)
 			throw std::runtime_error("player view: too large");
 		Bytes out(whole);
 		uLongf size = whole;

@@ -14,7 +14,7 @@ import (
 
 // The referee of a game: hosts it and has no seat. Somebody who has taken that place with their sign-in, with the game's page open
 // (GET /api/v1/play/{id}, as a player), or a program that has the key made for it (referee.mjs). Of a hidden game the referee sees
-// everything, so nobody can be both, and who has been its referee cannot play in it afterwards.
+// everything, so nobody can be both, before or after: who has been its referee cannot play in it, and who has had a seat cannot referee it.
 
 // Somebody signed in becomes the referee.
 func (a *games) judges(g *game, player, name string) error {
@@ -29,6 +29,8 @@ func (a *games) judges(g *game, player, name string) error {
 		return errors.New("This game has no referee.")
 	case g.seatOf(player) >= 0:
 		return errors.New("You play in this game. Leave your seat first.")
+	case slices.Contains(g.Played, player):
+		return errors.New("You have had a seat in this game, so you cannot be its referee.")
 	case g.Judge != "" && !same(g.Judge, player):
 		return errors.New("This game has a referee.")
 	}
@@ -74,8 +76,8 @@ func (a *games) knows(g *game, player string) {
 }
 
 // The saves of a hidden game lie here locked, with a key of the game's own (server.db): a file of the games' folder tells nobody
-// who looks at it anything, not who runs this server either, who may be playing. That is all it is for: the server itself can open them,
-// so any referee can go on with the game. Inside is the game's save as the game wrote it.
+// who looks at it anything. That is all it is for: the key is in server.db here, so any referee can go on with the game, and so is it in an
+// administrator's copy of the server (backup.go). Who runs the server can open them, and has to be trusted not to. Inside is the game's save as the game wrote it.
 const lockedSave = "OC4LOCK1"
 
 func (g *game) box() (cipher.AEAD, error) {

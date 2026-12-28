@@ -6,6 +6,7 @@
 #include "Interface.h"
 #include "Utility.h"
 #include "Net.h"
+#include "PlayerView.h"
 
 #include "CvArtFileMgr.h"
 #include "CvDiploParameters.h"
@@ -232,6 +233,12 @@ namespace oc4::host
 				const CvUnit* u = id.eOwner >= 0 ? playerOf(id.eOwner).getUnit(id.iID) : nullptr;
 				return u && (u->getTeam() == team || !u->isInvisible(team, false));
 			};
+			const auto dead = [](const IDInfo& id) { return id.eOwner >= 0 && !playerOf(id.eOwner).getUnit(id.iID); };
+			// (as this player's program calls it: one that hides whose it is, a privateer, has another name there)
+			const auto called = [&](const IDInfo& id, bool hides = false) {
+				const auto [owner, number] = unitFor(seat, id.eOwner, id.iID, hides);
+				return IDInfo(PlayerTypes(owner), number);
+			};
 			for (const Entities::Movement& w : seen.walks)
 			{
 				if (!unitSeen(w.unit) || w.plots.empty())
@@ -242,17 +249,18 @@ namespace oc4::host
 				if (w.plots.size() - from < 2)
 					continue;
 				Out o(Walk);
-				o << w.unit << w.seconds << int(w.plots.size() - from);
+				o << called(w.unit) << w.seconds << int(w.plots.size() - from);
 				for (; from < w.plots.size(); ++from)
 					o << w.plots[from].first << w.plots[from].second;
 				put(seat, std::move(o.stream.data()));
 			}
 			for (const Entities::Battle& b : seen.battles)
 			{
-				if (!sees(b.defenderX, b.defenderY))
+				// (whoever attacks from out of sight stays there: no more than the game's own message)
+				if (!sees(b.defenderX, b.defenderY) || !sees(b.attackerX, b.attackerY) || !(unitSeen(b.attacker) || dead(b.attacker)) || !(unitSeen(b.defender) || dead(b.defender)))
 					continue;
 				Out o(Fight);
-				o << b.attacker << b.defender << b.attackerX << b.attackerY << b.defenderX << b.defenderY << b.firstStrikes[0] << b.firstStrikes[1] << b.slices << b.held << b.collateral
+				o << called(b.attacker, b.hides[0]) << called(b.defender, b.hides[1]) << b.attackerX << b.attackerY << b.defenderX << b.defenderY << b.firstStrikes[0] << b.firstStrikes[1] << b.slices << b.held << b.collateral
 				  << int(b.surrender) << int(b.rounds.size());
 				for (const auto& r : b.rounds)
 					o << int(r.ranged) << r.killed[0] << r.killed[1] << r.alive[0] << r.alive[1];
@@ -263,7 +271,7 @@ namespace oc4::host
 				if (!sees(a.targetX, a.targetY) || !unitSeen(a.unit))
 					continue;
 				Out o(Act);
-				o << a.unit << a.mission << a.targetX << a.targetY << a.effect << a.seconds;
+				o << called(a.unit) << a.mission << a.targetX << a.targetY << a.effect << a.seconds;
 				put(seat, std::move(o.stream.data()));
 			}
 			for (const Entities::Founding& f : seen.foundings)

@@ -616,6 +616,7 @@ namespace oc4::host
 		{
 			uint64_t serial = 0;
 			IDInfo attacker, defender;
+			bool hides[2]{}; // (whether each hides whose it is: a privateer)
 			int attackerX = 0, attackerY = 0, defenderX = 0, defenderY = 0;
 			struct Round
 			{

@@ -1,4 +1,5 @@
 #include "GameSession.h"
+#include "Development.h"
 #include "PlayerView.h"
 
 #include "Net.h"
@@ -1119,6 +1120,10 @@ namespace oc4::host
 		const auto now = Clock::now();
 		Told::gather();
 		Asked::minds();
+		std::vector<int> teams;
+		for (int p = 0; p < MAX_CIV_PLAYERS; ++p)
+			teams.push_back(int(CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(p)).getTeam()));
+		Net::get().setTeams(std::move(teams));
 		const bool turnBegins = std::exchange(m_viewTurn, GC.getGame().getGameTurn()) != GC.getGame().getGameTurn();
 		std::vector<int> due;
 		int next = -1;
@@ -1421,7 +1426,7 @@ namespace oc4::host
 
 	void GameSession::saveGame(const std::filesystem::path& path)
 	{
-		if (Net::get().active() && Net::get().shown() && !std::getenv("OC4_SAVE_SHOWN")) // (the tests look into what a player has)
+		if (Net::get().active() && Net::get().shown() && !forTests("OC4_SAVE_SHOWN")) // (the tests look into what a player has)
 			throw std::runtime_error("the referee keeps this game");
 		gameToSave().write(path);
 	}

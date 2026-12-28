@@ -87,3 +87,34 @@ func TestBlockedRefereeIsGone(t *testing.T) {
 		t.Fatal("still the referee")
 	}
 }
+
+// Who has had a seat since the game began is never its referee, after a new start of the server too. A seat left before is no matter.
+func TestPlayerIsNoReferee(t *testing.T) {
+	s, o, open := setUp(t)
+	host, anna, bo := open(), open(), open()
+	host.setsUp(s)
+	host.signsIn("steam", "/")
+	o.steam = "76561190000000002"
+	anna.signsIn("steam", "/")
+	o.steam = "76561190000000003"
+	bo.signsIn("steam", "/")
+	var id string
+	json.Unmarshal([]byte(host.wants("/api/v1/games", strings.Replace(aGame, `"Name":"a"`, `"Name":"a","Secret":true`, 1), 200)), &id)
+	g, at := s.games.get(id), "/api/v1/games/"+id
+	host.wants(at+"/sit", `{"Seat":0,"Name":"H"}`, 200)
+	bo.wants(at+"/sit", `{"Seat":1,"Name":"Bo"}`, 200)
+	bo.wants(at+"/stand", `{"Seat":1}`, 200)
+	bo.wants(at+"/referee/sit", `{"Name":"Bo"}`, 200)
+	host.wants(at+"/start", `{}`, 200)
+	anna.wants(at+"/sit", `{"Seat":1,"Name":"Anna"}`, 200)
+	anna.wants(at+"/stand", `{"Seat":1}`, 200)
+	host.wants(at+"/stand", `{"Seat":0}`, 200)
+	host.wants(at+"/referee/stand", `{}`, 200)
+	anna.wants(at+"/referee/sit", `{"Name":"Anna"}`, 409)
+	host.wants(at+"/referee/sit", `{"Name":"H"}`, 409)
+	all, err := s.games.store.read()
+	if err != nil || len(all.Games) != 1 || !slices.Equal(all.Games[0].Played, g.Played) || len(g.Played) != 2 {
+		t.Fatal(err, all.Games)
+	}
+	bo.wants(at+"/referee/sit", `{"Name":"Bo"}`, 200)
+}

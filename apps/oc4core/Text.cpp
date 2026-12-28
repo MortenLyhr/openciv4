@@ -414,6 +414,13 @@ namespace oc4::host
 		constexpr wchar_t kBegin = 1, kText = 2, kNumber = 3, kFloat = 4, kEnd = 5;
 	}
 
+	// (a name a player has typed may have anything in it; read elsewhere, these would be another text's key)
+	static std::wstring withoutMarks(std::wstring text)
+	{
+		std::erase_if(text, [](wchar_t c) { return c >= kBegin && c <= kEnd; });
+		return text;
+	}
+
 	std::wstring TextManager::keyed(const std::wstring& text) const
 	{
 		std::pair<std::wstring, std::vector<Value>> made;
@@ -421,7 +428,7 @@ namespace oc4::host
 			std::lock_guard lock(m_madeMutex);
 			auto it = m_made.find(text);
 			if (it == m_made.end() && (it = m_madeBefore.find(text)) == m_madeBefore.end())
-				return text;
+				return withoutMarks(text);
 			made = it->second;
 		}
 		std::wstring out = kBegin + made.first;
@@ -431,7 +438,7 @@ namespace oc4::host
 			else if (v.kind == Value::Kind::Float)
 				out += kFloat + std::to_wstring(v.f);
 			else
-				out += kText + (v.s == text ? v.s : keyed(v.s));
+				out += kText + (v.s == text ? withoutMarks(v.s) : keyed(v.s));
 		return out + kEnd;
 	}
 

@@ -126,6 +126,7 @@ namespace oc4::host
 		// A hidden game (Asked.h): the referee's answer to a player who asks about their talk with another, and what the player's
 		// program makes of it. There the other's mind is empty, so what it says, has and wants comes from the referee.
 		enum class Ask : uint8_t { Greeting = 1, Table, Offer, Counter };
+		static bool onTheTable(PlayerTypes owner, PlayerTypes other, const TradeData& item); // (the referee's: whether that can be talked about)
 		static std::vector<std::byte> answer(int seat, const std::vector<std::byte>& question);
 		// What only its owner's program knows of an item: how many or how much, why not, a city's name.
 		struct Fact

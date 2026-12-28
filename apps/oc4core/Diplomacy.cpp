@@ -72,6 +72,43 @@ namespace oc4::host
 				o << int(n->m_data.m_eItemType) << n->m_data.m_iData << int(n->m_data.m_bOffering) << int(n->m_data.m_bHidden);
 		}
 
+		// (from another program: whether there is such a thing, before anything looks it up)
+		bool isThing(int type, int data)
+		{
+			const auto one = [&](int count) { return data >= 0 && data < count; };
+			switch (type)
+			{
+			case TRADE_TECHNOLOGIES: return one(GC.getNumTechInfos());
+			case TRADE_RESOURCES: return one(GC.getNumBonusInfos());
+			case TRADE_PEACE: case TRADE_WAR: case TRADE_EMBARGO: return one(MAX_CIV_TEAMS);
+			case TRADE_CIVIC: return one(GC.getNumCivicInfos());
+			case TRADE_RELIGION: return one(GC.getNumReligionInfos());
+			case TRADE_GOLD: case TRADE_GOLD_PER_TURN: return data >= -1;
+			default: return type >= 0 && type < NUM_TRADEABLE_HEADINGS;
+			}
+		}
+
+		// Whether `owner` could put this on the table with `other` at all, or it is part of a deal they have. Nothing is said of other things:
+		// a city of theirs not known, how much there is of a resource out of reach.
+		bool onTable(PlayerTypes owner, PlayerTypes other, const TradeData& item)
+		{
+			if (item.m_eItemType == TRADE_PEACE_TREATY)
+				return atWar(playerOf(owner).getTeam(), playerOf(other).getTeam());
+			if (playerOf(owner).canTradeItem(other, item, false))
+				return true;
+			int at = 0;
+			for (CvDeal* d = GC.getGame().firstDeal(&at); d; d = GC.getGame().nextDeal(&at))
+			{
+				const bool first = d->getFirstPlayer() == owner && d->getSecondPlayer() == other;
+				if (!first && !(d->getSecondPlayer() == owner && d->getFirstPlayer() == other))
+					continue;
+				for (CLLNode<TradeData>* n = first ? d->headFirstTradesNode() : d->headSecondTradesNode(); n; n = first ? d->nextFirstTradesNode(n) : d->nextSecondTradesNode(n))
+					if (same(n->m_data, item.m_eItemType, item.m_iData))
+						return true;
+			}
+			return false;
+		}
+
 		void get(wire::In& in, CLinkList<TradeData>& list)
 		{
 			list.clear();
@@ -82,7 +119,8 @@ namespace oc4::host
 				t.m_iData = in.number();
 				t.m_bOffering = in.number() != 0;
 				t.m_bHidden = in.number() != 0;
-				list.insertAtEnd(t);
+				if (isThing(t.m_eItemType, t.m_iData))
+					list.insertAtEnd(t);
 			}
 		}
 
@@ -108,6 +146,8 @@ namespace oc4::host
 		put(o, m_ourOffer), put(o, m_theirOffer);
 		return std::move(o.stream.data());
 	}
+
+	bool Diplomacy::onTheTable(PlayerTypes owner, PlayerTypes other, const TradeData& item) { return onTable(owner, other, item); }
 
 	void Diplomacy::askTable()
 	{
@@ -237,6 +277,18 @@ namespace oc4::host
 		get(in, d.m_ourOffer), get(in, d.m_theirOffer);
 		if (!Asked::sound(seat, who, d.m_ourOffer, d.m_theirOffer))
 			return {};
+		// (an offer that is on the table no longer is left out of what is said of it; nothing is agreed on with one)
+		for (const bool theirs : { false, true })
+		{
+			CLinkList<TradeData>& offer = theirs ? d.m_theirOffer : d.m_ourOffer;
+			for (CLLNode<TradeData>* n = offer.head(); n;)
+				if (theirs ? onTable(d.m_who, d.m_player, n->m_data) : onTable(d.m_player, d.m_who, n->m_data))
+					n = offer.next(n);
+				else if (what != Ask::Table)
+					return {};
+				else
+					n = offer.deleteNode(n);
+		}
 		d.rebuild();
 		if (what == Ask::Table)
 		{

@@ -625,6 +625,7 @@ func (s *server) forget(id string) error {
 		empty := !slices.ContainsFunc(g.Seats, func(p seat) bool { return p.Owner != "" })
 		g.In = slices.DeleteFunc(g.In, func(who string) bool { return who == id })
 		g.Knew = slices.DeleteFunc(g.Knew, func(who string) bool { return who == id })
+		g.Played = slices.DeleteFunc(g.Played, func(who string) bool { return who == id })
 		if theirs {
 			g.Maker = ""
 		}

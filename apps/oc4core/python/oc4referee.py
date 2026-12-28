@@ -73,15 +73,50 @@ def _canTradeNetworkWith(self, other):
 	at = _between(self, other)
 	return at is not None, at is not None and oc4host.referee_table(at[0])[2]
 
+@_wrap('canDoEspionageMission')
+def _canDoEspionageMission(self, mission, other, plot, data):
+	# (whether another's graphs may be seen: what it costs hangs on their points too. The referee has sent the graphs or has not)
+	if mission < 0 or self.getID() != _gc.getGame().getActivePlayer() or not _gc.getEspionageMissionInfo(mission).isSeeDemographics():
+		return False, None
+	them, turn = _gc.getPlayer(other), _gc.getGame().getGameTurn()
+	for t in range(turn, max(turn - 3, _gc.getGame().getStartTurn()) - 1, -1):
+		if them.getScoreHistory(t) or them.getPowerHistory(t):
+			return True, True
+	return True, False
+
 # ---- the Info screen (F9), which looks at every player there is (CvInfoScreen.py). What it shows of them is worked out by the referee.
 _DEMOGRAPHICS, _CITIES, _WONDERS, _WONDERS_BUG = range(4)
 _MODES = ('World Wonders', 'National Wonders', 'Projects')
 _yields = _cpe.YieldTypes
-# What the page of demographics compares, those together that make one number there. The others' come each sorted by itself: the page shows
-# the best, the worst, the average and one's own place, and not whose the numbers are.
-_NUMBERS = ((('calculateTotalYield', _yields.YIELD_COMMERCE), ('calculateInflatedCosts',)), (('calculateTotalYield', _yields.YIELD_PRODUCTION),), (('calculateTotalYield', _yields.YIELD_FOOD),),
-	(('getPower',),), (('getTotalLand',),), (('getRealPopulation',),), (('calculateTotalCityHappiness',), ('calculateTotalCityUnhappiness',)),
-	(('calculateTotalCityHealthiness',), ('calculateTotalCityUnhealthiness',)), (('calculateTotalImports', _yields.YIELD_COMMERCE), ('calculateTotalExports', _yields.YIELD_COMMERCE)))
+# What the page of demographics compares (drawTextChart, getHappyValue, getHealthValue): how each of its numbers is made of what it asks.
+_ONE, _LESS, _SHARE = range(3) # (a; a - b; a in a hundred of a + b)
+_NUMBERS = ((_ONE, ('calculateTotalCommerce',)), (_ONE, ('calculateTotalYield', _yields.YIELD_PRODUCTION)), (_ONE, ('calculateTotalYield', _yields.YIELD_FOOD)),
+	(_ONE, ('getPower',)), (_ONE, ('getTotalLand',)), (_ONE, ('getRealPopulation',)), (_SHARE, ('calculateTotalCityHappiness',), ('calculateTotalCityUnhappiness',)),
+	(_SHARE, ('calculateTotalCityHealthiness',), ('calculateTotalCityUnhealthiness',)),
+	(_LESS, ('calculateTotalExports', _yields.YIELD_COMMERCE), ('calculateTotalImports', _yields.YIELD_COMMERCE)))
+
+def _number(p, how):
+	values = [int(getattr(_gc.getPlayer(p), one[0])(*one[1:])) for one in how[1:]]
+	if how[0] == _SHARE:
+		return values[0] * 100 / max(1, values[0] + values[1])
+	return how[0] == _LESS and values[0] - values[1] or how[0] == _ONE and values[0] or 0
+
+def _alike(mine, others):
+	"""Other numbers of which the page shows the same: the best, the worst, the average and how many are above one's own. No more than that is told."""
+	n, best, worst = len(others), max(others), min(others)
+	above = len([v for v in others if v > mine])
+	# (each number's least and most; one of them is the best, one the worst)
+	room = [[mine + 1, best]] * above + [[worst, min(mine, best)]] * (n - above)
+	room = [list(r) for r in room]
+	room[0] = [best, best]
+	if n > 1:
+		room[-1] = [worst, worst]
+	left = sum(others) - sum([r[0] for r in room])
+	for r in room:
+		more = min(left, r[1] - r[0])
+		r[0] += more
+		left -= more
+	return sorted([r[0] for r in room])
 
 def answer(args):
 	"""The referee's: for the active player (Told::As), as the text of plain Python values."""
@@ -89,8 +124,9 @@ def answer(args):
 	me = _gc.getGame().getActivePlayer()
 	if what == _DEMOGRAPHICS:
 		others = [p for p in range(_gc.getMAX_PLAYERS()) if p != me and _gc.getPlayer(p).isAlive() and not _gc.getPlayer(p).isBarbarian()]
-		numbers = lambda p, group: tuple([int(getattr(_gc.getPlayer(p), one[0])(*one[1:])) for one in group])
-		return repr([(numbers(me, group), sorted([numbers(p, group) for p in others])) for group in _NUMBERS])
+		if not others:
+			return repr([(_number(me, how), []) for how in _NUMBERS])
+		return repr([(_number(me, how), _alike(_number(me, how), [_number(p, how) for p in others])) for how in _NUMBERS])
 	screen = _infoScreen()
 	if what == _CITIES:
 		screen.iCityValues, screen.pCityPointers, screen.szCityNames, screen.szCityDescs, screen.iCitySizes = [0] * 5, [0] * 5, [''] * 5, [''] * 5, [-1] * 5
@@ -168,14 +204,18 @@ def _demographics(own, screen):
 			i = places.get(player.getID())
 			if i is None or args and args != wanted:
 				return before(player, *args)
-			return (i and numbers[group][1][i - 1] or numbers[group][0])[at]
-		wanted = _NUMBERS[group][at][1:]
+			if i: shown = numbers[group][1][i - 1]
+			else: shown = numbers[group][0]
+			if at == 1: # (of two the first has all of it: the page makes the same number of them)
+				return _NUMBERS[group][0] == _SHARE and 100 - shown or 0
+			return shown
+		wanted = _NUMBERS[group][1 + at][1:]
 		return value
 	try:
 		instead('isAlive', lambda player: player.getID() in places)
 		instead('isBarbarian', lambda player: player.getID() not in places)
 		for group in range(len(_NUMBERS)):
-			for at, one in enumerate(_NUMBERS[group]):
+			for at, one in enumerate(_NUMBERS[group][1:]):
 				first = kept.get(one[0])
 				instead(one[0], number(one[0], group, at))
 				if first is not None: # (the same call for another yield)

@@ -286,8 +286,44 @@ namespace oc4::host
 		dirtyTurnLog(ePlayer);
 	}
 
-	void Interface::chat(PlayerTypes from, ChatTargetTypes target, const CvWString& text)
+	namespace
 	{
+		// What a player says is words: no colours or links, with which it could look like the game's own.
+		CvWString plain(const CvWString& said)
+		{
+			std::wstring out;
+			const std::wstring all = said.GetCString();
+			for (size_t i = 0; i < all.size(); ++i)
+			{
+				if (all[i] < 32)
+					continue;
+				if (all[i] == L'<')
+				{
+					const size_t name = i + 1 + (i + 1 < all.size() && all[i + 1] == L'/');
+					size_t end = name;
+					while (end < all.size() && ((all[end] | 32) >= L'a' && (all[end] | 32) <= L'z'))
+						++end;
+					std::wstring tag = all.substr(name, end - name);
+					for (wchar_t& c : tag)
+						c |= 32;
+					if (tag == L"color" || tag == L"font" || tag == L"link" || tag == L"img")
+					{
+						const size_t close = all.find(L'>', end);
+						if (close == std::wstring::npos)
+							break;
+						i = close;
+						continue;
+					}
+				}
+				out += all[i];
+			}
+			return CvWString(out.c_str());
+		}
+	}
+
+	void Interface::chat(PlayerTypes from, ChatTargetTypes target, const CvWString& said)
+	{
+		const CvWString text = plain(said);
 		// (seen in Wine, testgames/shots/chatsend: "hi" said to all in a game of one human is in that
 		// player's Chat Log as "Julius Caesar> hi" and on the screen as "[Julius Caesar to all]:  hi",
 		// both in the sender's colour; the recipients by the target: all humans, the sender's team's,
@@ -1076,6 +1112,7 @@ namespace oc4::host
 				return;
 			Battle b;
 			b.attacker = attacker->getIDInfo(), b.defender = defender->getIDInfo();
+			b.hides[0] = attacker->getUnitInfo().isHiddenNationality(), b.hides[1] = defender->getUnitInfo().isHiddenNationality();
 			b.attackerX = attacker->getX(), b.attackerY = attacker->getY(), b.defenderX = defender->getX(), b.defenderY = defender->getY();
 			b.surrender = true;
 			b.slices = std::max(1, GC.getMissionInfo(MISSION_SURRENDER).getTime());

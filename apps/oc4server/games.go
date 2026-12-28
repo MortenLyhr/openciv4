@@ -83,6 +83,7 @@ type game struct {
 	Judge      string   // the account that is its referee (none: nobody, or whoever has that key)
 	JudgeName  string
 	Knew       []string // (of a hidden game: who has been its referee, and so seen all of it. They get no seat)
+	Played     []string // (of a hidden game: who has had a seat in it since it began. They are not its referee afterwards)
 	Lock       []byte   // (of a hidden game: the key its saves are locked with here)
 	Seed       int
 	Made       time.Time
@@ -367,8 +368,16 @@ func (a *games) sit(g *game, player string, number int, name, civ, leader string
 		g.Seats[mine] = seat{}
 	}
 	g.Seats[number] = seat{Owner: player, Name: name, Civ: civ, Leader: leader}
+	g.plays(player)
 	a.keep(g)
 	return nil
+}
+
+// Of a hidden game that has begun, who has had a seat in it. (Before, there is no world yet that anybody could know.)
+func (g *game) plays(player string) { // (games.mu held)
+	if g.Settings.Secret && g.Started && player != "" && !slices.Contains(g.Played, player) {
+		g.Played = append(g.Played, player)
+	}
 }
 
 // A seat given up, or taken away by the host: the computer plays it on until somebody takes it.
@@ -406,6 +415,9 @@ func (a *games) begin(g *game, host bool) error {
 		return errors.New("The game starts when every seat is taken, or when the host starts it.")
 	}
 	g.Started = true
+	for _, s := range g.Seats {
+		g.plays(s.Owner)
+	}
 	a.keep(g)
 	return nil
 }

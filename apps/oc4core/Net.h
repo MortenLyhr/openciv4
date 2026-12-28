@@ -318,6 +318,7 @@ namespace oc4::host
 			std::string text; // (UTF-8)
 		};
 		void say(Said said);
+		void setTeams(std::vector<int> bySeat); // (a hidden game's host: what is said to a team goes to nobody else's program)
 		std::vector<Said> takeSaid();
 		// The host: tells every player; a player: what the host told, oldest first.
 		void notify(Notice what, const std::vector<int>& seats = {});
@@ -467,6 +468,7 @@ namespace oc4::host
 		std::map<int, Seat> m_seats;             // the host's: the other players'
 		std::vector<int> m_ready, m_letIn;
 		std::vector<std::pair<int, int>> m_votes;
+		std::vector<int> m_teams; // (by seat: setTeams)
 		std::vector<Said> m_said;
 		std::vector<std::pair<int, bool>> m_pauseAsked;
 		std::vector<Ping> m_pings;

@@ -39,10 +39,7 @@ func TestRefereeSignedIn(t *testing.T) {
 	if _, text := bo.get("/api/v1/games"); strings.Contains(strings.ToLower(text), "lock\":\"") {
 		t.Fatal(text)
 	}
-	// (one who has been given nothing of it yet may still play; one who has does not)
 	anna.wants(at+"/referee/stand", `{}`, 200)
-	anna.wants(at+"/sit", `{"Seat":1,"Name":"Anna"}`, 200)
-	anna.wants(at+"/stand", `{"Seat":1}`, 200)
 	anna.wants(at+"/referee/sit", `{"Name":"Anna"}`, 200)
 	anna.wants(at+"/referee", `{}`, 200)
 	host.wants(at+"/referee/stand", `{}`, 200) // (who made it frees the place)

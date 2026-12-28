@@ -40,9 +40,10 @@ PRAGMA user_version = 1;`
 
 const second = `ALTER TABLE games ADD COLUMN lists TEXT NOT NULL DEFAULT '{}'; ALTER TABLE games ADD COLUMN referee TEXT NOT NULL DEFAULT ''; PRAGMA user_version = 2;`
 
-// Who is a game's referee, who has seen all of it as that, and the key its saves are locked with. A table of its own that belongs to no other,
-// with the version as it was: a server from before it leaves it alone, so either can go on with what the other has written.
-const referees = `CREATE TABLE IF NOT EXISTS referees (game TEXT PRIMARY KEY, account TEXT NOT NULL, name TEXT NOT NULL, knew TEXT NOT NULL, lock BLOB) STRICT;`
+// Who is a game's referee, who has seen all of it as that, and the key its saves are locked with; and who has played in it. Tables of their own that
+// belong to no other, with the version as it was: a server from before it leaves them alone, so either can go on with what the other has written.
+const referees = `CREATE TABLE IF NOT EXISTS referees (game TEXT PRIMARY KEY, account TEXT NOT NULL, name TEXT NOT NULL, knew TEXT NOT NULL, lock BLOB) STRICT;
+CREATE TABLE IF NOT EXISTS played (game TEXT NOT NULL, account TEXT NOT NULL, PRIMARY KEY (game, account)) STRICT;`
 
 // All of it, as the server has it in memory.
 type contents struct {
@@ -135,6 +136,14 @@ func putGame(t *sql.Tx, g *game) error {
 	} else if err == nil {
 		_, err = t.Exec("DELETE FROM referees WHERE game=?", g.ID)
 	}
+	if err == nil {
+		_, err = t.Exec("DELETE FROM played WHERE game=?", g.ID)
+	}
+	for _, id := range g.Played {
+		if err == nil {
+			_, err = t.Exec("INSERT INTO played VALUES (?,?)", g.ID, id)
+		}
+	}
 	for i, p := range g.Seats {
 		if err == nil {
 			_, err = t.Exec("INSERT INTO seats VALUES (?,?,?,?,?,?)", g.ID, i, p.Owner, p.Name, p.Civ, p.Leader)
@@ -168,6 +177,9 @@ func (s *store) drop(id string) error {
 		if err == nil {
 			_, err = t.Exec("DELETE FROM referees WHERE game=?", id)
 		}
+		if err == nil {
+			_, err = t.Exec("DELETE FROM played WHERE game=?", id)
+		}
 		return err
 	})
 }
@@ -184,7 +196,7 @@ func (s *store) settings(discord string, o options) error {
 // All of it at once, in place of what was there.
 func (s *store) write(all contents) error {
 	return s.change(func(t *sql.Tx) error {
-		_, err := t.Exec("DELETE FROM games; DELETE FROM referees; DELETE FROM accounts")
+		_, err := t.Exec("DELETE FROM games; DELETE FROM referees; DELETE FROM played; DELETE FROM accounts")
 		for _, u := range all.Accounts {
 			if err == nil {
 				err = putAccount(t, u)
@@ -286,6 +298,14 @@ func (s *store) read() (contents, error) {
 			if g := games[id]; g != nil && err == nil {
 				g.Judge, g.JudgeName, g.Lock = account, name, lock
 				err = json.Unmarshal([]byte(knew), &g.Knew)
+			}
+			return err
+		}),
+		s.rows("SELECT game, account FROM played ORDER BY rowid", func(scan func(...any) error) error {
+			var id, who string
+			err := scan(&id, &who)
+			if g := games[id]; g != nil {
+				g.Played = append(g.Played, who)
 			}
 			return err
 		}),

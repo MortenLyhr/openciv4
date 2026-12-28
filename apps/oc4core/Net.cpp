@@ -124,6 +124,7 @@ namespace oc4::host
 		constexpr auto kMoveTime = std::chrono::seconds(60);
 		enum : uint32_t { kThere = 0, kGone = 1, kTheAIs = 2 }; // (a seat of the roster)
 		// (a player's last orders, kept in case the link breaks before the host has them)
+		constexpr int kToAll = -2, kToTeam = -3; // (ChatTargetTypes, the SDK's CvEnums.h)
 		constexpr size_t kSentKept = 500, kChatMax = 1000;
 
 		// For how long the host is gone before the next player opens the game; the one after waits as long again.
@@ -3220,6 +3221,12 @@ namespace oc4::host
 			m_links.front()->send(kVote, b);
 	}
 
+	void Net::setTeams(std::vector<int> bySeat)
+	{
+		std::lock_guard lock(m_mutex);
+		m_teams = std::move(bySeat);
+	}
+
 	void Net::say(Said said)
 	{
 		Bytes b;
@@ -3239,6 +3246,18 @@ namespace oc4::host
 						lose(*link);
 				if (said.target != m_seat && said.from != m_seat)
 					return;
+			}
+			else if (hides() && said.target != kToAll)
+			{
+				std::vector<int> teams;
+				{
+					std::lock_guard lock(m_mutex);
+					teams = m_teams;
+				}
+				const auto teamOf = [&](int seat) { return seat >= 0 && size_t(seat) < teams.size() ? teams[size_t(seat)] : -1; };
+				for (Link* link : links())
+					if (link->alive && (link->seat == said.from || (said.target == kToTeam && teamOf(link->seat) >= 0 && teamOf(link->seat) == teamOf(said.from))) && !link->send(kChat, b))
+						lose(*link);
 			}
 			else
 				broadcast(kChat, b);

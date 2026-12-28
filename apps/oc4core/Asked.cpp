@@ -88,7 +88,7 @@ namespace oc4::host
 				TradeData t;
 				setTradeItem(&t, static_cast<TradeableItems>(w.m_iData1), w.m_iData2);
 				item.insertAtEnd(t);
-				if (!knows(seat, who) || who == seat || playerOf(who).isHuman() || !Asked::sound(seat, who, item, none))
+				if (!knows(seat, who) || who == seat || playerOf(who).isHuman() || !Asked::sound(seat, who, item, none) || !(Diplomacy::onTheTable(PlayerTypes(who), PlayerTypes(seat), t) || Diplomacy::onTheTable(PlayerTypes(seat), PlayerTypes(who), t)))
 					return {};
 			}
 			else if (!(type == WIDGET_CONTACT_CIV && knows(seat, w.m_iData1)) && !(type == WIDGET_LEADERHEAD && knows(seat, w.m_iData1) && (w.m_iData2 == NO_PLAYER || knows(seat, w.m_iData2))))

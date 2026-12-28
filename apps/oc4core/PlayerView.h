@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace oc4::host
@@ -15,6 +16,8 @@ namespace oc4::host
 	SaveFile playerView(const SaveFile& whole, int player);
 	bool canReferee(); // (this program can make them: not on Windows yet)
 	bool connected(int player, int other); // by trade (CvPlayer::canTradeNetworkWith)
+	// How a unit is called at a player's: whose it is and its number. One that hides whose it is (`hides`, should it be dead already) is the barbarians' there.
+	std::pair<int, int> unitFor(int seat, int owner, int id, bool hides);
 	void throwDice(unsigned game, unsigned map); // the game's dice from new seeds
 
 	// One state from another: what is the same is told as a place in the one before.

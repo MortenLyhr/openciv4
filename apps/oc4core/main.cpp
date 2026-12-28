@@ -57,6 +57,7 @@
 #include "AutoEndTurn.h"
 #include "AutoSaveStem.h"
 #include "CrashHandler.h"
+#include "Development.h"
 #include "EngineClasses.h"
 #include "GameCoreImports.h"
 #include "GameFont.h"
@@ -1801,7 +1802,7 @@ namespace
 		{
 			++frames;
 			// (spike, docs/referee-plan.md: what the WorldBuilder shows, though a game of many players refuses it)
-			if (static bool open = std::getenv("OC4_SPIKE_WB") != nullptr; open && std::chrono::duration<double>(Clock::now() - start).count() > 5)
+			if (static bool open = host::forTests("OC4_SPIKE_WB") != nullptr; open && std::chrono::duration<double>(Clock::now() - start).count() > 5)
 				gDLL->getInterfaceIFace()->setWorldBuilder(true), open = false;
 			if (shotEvery > 0 && std::chrono::duration<double>(Clock::now() - start).count() >= shotEvery * (shots + 1))
 			{
@@ -5092,7 +5093,7 @@ int wmain(int argc, wchar_t** argv)
 					const auto bytes = readWholeFile(played.execFirst);
 					python.run(std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
 				}
-				if (const char* spike = std::getenv("OC4_SPIKE_VIEW")) // (docs/referee-plan.md: <player>:<file>, the game as this player may know it)
+				if (const char* spike = host::forTests("OC4_SPIKE_VIEW")) // (docs/referee-plan.md: <player>:<file>, the game as this player may know it)
 				{
 					const std::string what = spike;
 					const size_t colon = what.find(':');
@@ -5119,7 +5120,7 @@ int wmain(int argc, wchar_t** argv)
 							++as;
 						utility.beginRefereeing(static_cast<PlayerTypes>(as));
 						// (development: OC4_CHECK_LOOK=1: watching has left the game as it was; OC4_LOOK_SCRIPT=<file.py> tries to change it now and then)
-						const char* const script = std::getenv("OC4_LOOK_SCRIPT");
+						const char* const script = host::forTests("OC4_LOOK_SCRIPT");
 						const char* const wanted = std::getenv("OC4_CHECK_LOOK");
 						const bool check = wanted && *wanted;
 						std::vector<std::byte> before;
