@@ -580,6 +580,27 @@ const oc4Page = {
 		// Installed as an app (manifest.webmanifest): it goes full screen at the first press of a button or a key, as a browser only allows full
 		// screen after one; once the player has left full screen there, the app opens in its window from then on (the game's Full screen brings it back).
 		this.app = ['fullscreen', 'standalone'].some(mode => matchMedia(`(display-mode: ${mode})`).matches);
+		// The menu's Install as an app: in Edge and Chrome only while the browser says it can install the page (beforeinstallprompt: not once it is
+		// installed), and then the browser's own question; in Safari on a Mac (16.4 on, Add to Dock) a page that says how. Never inside the app, nor in Firefox.
+		const install = this.$('#install');
+		if (!this.app) {
+			addEventListener('beforeinstallprompt', e => {
+				e.preventDefault(); // (the browser's own icon in the address bar stays)
+				this.installing = e;
+				install.hidden = false;
+			});
+			addEventListener('appinstalled', () => { install.hidden = true; this.installing = null; });
+			install.onclick = async () => {
+				if (!this.installing)
+					return oc4Front.open('app');
+				const asked = this.installing;
+				this.installing = null;
+				install.hidden = true; // (installed, or not now: the line comes back when the browser fires the event again)
+				await asked.prompt();
+			};
+			const safari = /^((?!chrome|chromium|crios|edg|firefox|fxios|android).)*safari/i.test(navigator.userAgent) && !/Mobile/.test(navigator.userAgent);
+			install.hidden = !safari;
+		}
 		if (this.app && !document.fullscreenElement && !localStorage.getItem('oc4AppWindow') && document.fullscreenEnabled) {
 			const full = () => {
 				for (const where of [window, this.frame?.contentWindow])

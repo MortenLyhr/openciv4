@@ -195,11 +195,14 @@
 		<button class="line" data-page="saves" data-say>Saved games</button>
 		<button class="line" data-page="language" data-say>Language</button>
 		<button class="line" data-page="credits" data-say>Credits</button>
+		<button id="install" class="line" data-page="app" hidden data-say>Install as an app</button>
 	</div>
 	<div id="page" class="glass" hidden>
 		<h2></h2>
 		<div id="saves" hidden><section id="folder"><p class="line-of"></p></section></div>
 		<div id="language" hidden></div>
+		<div id="app" hidden><p data-say>In Safari, choose File, then Add to Dock. OpenCiv4 then opens from the Dock in a window of its own.</p>
+			<p data-say>The app keeps its own copy: on its first start it asks for the game's folder once more, and the games saved in Safari stay in Safari (Load Game's button Files downloads them, and adds them in the app).</p></div>
 		<div id="guide" hidden>
 			<div id="kinds" role="tablist"><button role="tab" data-kind="steam">Steam</button><button role="tab" data-kind="gog">GOG</button><button role="tab" data-kind="mac">Mac</button></div>
 			<section data-kind="steam">
