@@ -3,6 +3,7 @@
 
 #include <emscripten.h>
 #include <emscripten/em_js.h>
+#include <emscripten/proxying.h>
 #include <pthread.h>
 
 #include <chrono>
@@ -31,6 +32,20 @@ namespace
 	std::map<uint32_t, std::vector<char>> g_directOut;
 	void (*g_directHandler)(uint32_t, oc4::host::weblink::DirectEvent, const char*, size_t) = nullptr;
 	void (*g_ableAnswer)(int) = nullptr;
+	std::atomic<bool> g_runs = false, g_woken = false;
+}
+
+extern "C" void oc4_weblink_pump();
+
+namespace
+{
+	// What was just given to be sent goes out now, not at the links' thread's next look (every 4 ms): told once, however much is given meanwhile.
+	void wake()
+	{
+		if (g_runs && !g_woken.exchange(true))
+			if (!emscripten_proxy_async(emscripten_proxy_get_system_queue(), g_thread, [](void*) { g_woken = false; oc4_weblink_pump(); }, nullptr))
+				g_woken = false;
+	}
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE void oc4_direct_able(int able)
@@ -107,7 +122,7 @@ EM_JS(void, oc4_direct_try, (char* stun), {
 				say();
 		};
 		peer.setLocalDescription().catch(say);
-		setTimeout(say, 6000);
+		setTimeout(say, 20000); // (the browser says when it has looked everywhere; this is for one that never does, and long, as a page that is loading the game is slow to hear)
 	} catch {
 		say();
 	}
@@ -298,6 +313,7 @@ namespace oc4::host::weblink
 					addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 				});
 				oc4_weblink_run();
+				g_runs = true;
 				emscripten_exit_with_live_runtime();
 			};
 			return pthread_create(&thread, nullptr, run, nullptr) == 0 && pthread_detach(thread) == 0;
@@ -326,6 +342,7 @@ namespace oc4::host::weblink
 		if (at == g_streams.end() || at->second.ended || at->second.shut)
 			return false;
 		at->second.out.insert(at->second.out.end(), data, data + size);
+		wake();
 		return true;
 	}
 
@@ -395,6 +412,7 @@ namespace oc4::host::weblink
 		std::lock_guard lock(g_directMutex);
 		auto& out = g_directOut[id];
 		out.insert(out.end(), data, data + size);
+		wake();
 	}
 
 	void directShut(uint32_t id)

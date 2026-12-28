@@ -655,6 +655,7 @@ namespace oc4::host
 		{
 			std::lock_guard lock(m_mutex);
 			m_able = std::clamp(n, 0, 2);
+			std::printf("  multiplayer: this browser %s\n", m_able == 2 ? "can be reached directly" : m_able == 1 ? "can be reached directly in its own network only" : "cannot be reached directly");
 			if (m_knows)
 				tell("able " + std::to_string(m_able));
 		}
@@ -678,6 +679,8 @@ namespace oc4::host
 						std::lock_guard lock(m_mutex);
 						m_away = m_update = false;
 						++m_links;
+						if (m_links > 1)
+							std::printf("  multiplayer: the link to the server made again (%d)\n", m_links - 1);
 					}
 					tell("stand " + how);
 					read(link);

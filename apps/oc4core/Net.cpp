@@ -2563,6 +2563,8 @@ namespace oc4::host
 							const int took = int(nowMs() - m_orderTimes.front().second);
 							m_orderTook = took;
 							m_orderUsual = m_orderUsual < 0 ? took : (m_orderUsual * 7 + took + 4) / 8;
+							if (serial % 64 == 0) // (in the log now and then, for a report of a slow game)
+								std::printf("  multiplayer: an order came back after %d ms, usually %d ms\n", took, int(m_orderUsual));
 						}
 						m_orderTimes.pop_front();
 					}

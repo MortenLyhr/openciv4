@@ -52,10 +52,11 @@ type room struct {
 	resumed bool                      // (this server was started in the middle of the game, and nobody hosts it yet: handover.go)
 	// Direct links (links.go): how often one between two seats did not come about or broke, since when the host's game is up, what
 	// the pages were last told, and which hosts the players were asked about once.
-	fails map[[2]int]int // (by the host's seat and the player's)
-	upAt  time.Time
-	said  string
-	asked map[int]bool
+	fails           map[[2]int]int // (by the host's seat and the player's)
+	upAt            time.Time
+	said, saidState string
+	saidAt          time.Time
+	asked           map[int]bool
 }
 
 const (

@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"fmt"
+	"log"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ import (
 
 const (
 	failsMost  = 2                // so often a link between two seats is tried in vain
+	pingsEvery = 5 * time.Second  // the players' pings to the server are told anew so often, for the statistics
 	askAfter   = 20 * time.Second // the host's game is up for so long before another host is suggested
 	pingWorse  = 30 * time.Millisecond
 	codeDirect = "d"
@@ -128,17 +130,20 @@ func (r *room) links(now time.Time) {
 			}
 		}
 	})
-	words := []string{"links"}
+	words, state := []string{"links"}, ""
 	for _, seat := range seats {
 		g := r.here[seat]
 		able := g.able
 		if able == "" {
 			able = "-"
 		}
-		words = append(words, fmt.Sprintf("%d:%s:%d:%s", seat, r.how(host, g), g.ping.Milliseconds(), able))
+		how := r.how(host, g)
+		words = append(words, fmt.Sprintf("%d:%s:%d:%s", seat, how, g.ping.Milliseconds(), able))
+		state += fmt.Sprintf("%d:%s:%s ", seat, how, able)
 	}
-	if line := strings.Join(words, " "); line != r.said {
-		r.said = line
+	// (how they are linked: at once; the pings alone: now and then)
+	if line := strings.Join(words, " "); line != r.said && (state != r.saidState || now.Sub(r.saidAt) >= pingsEvery) {
+		r.said, r.saidState, r.saidAt = line, state, now
 		for _, g := range r.here {
 			if g.says() {
 				g.order(line)
@@ -190,6 +195,7 @@ func (r *room) suggest(now time.Time, host *guest) {
 		seats = append(seats, strconv.Itoa(g.seat))
 	}
 	line := fmt.Sprintf("suggest %d %s", best.seat, strings.Join(seats, ","))
+	log.Printf("game %s: seat %d hosts without direct links, the players are asked about seat %d (%d could be linked directly)", r.game.ID, host.seat, best.seat, len(could))
 	for _, g := range r.here {
 		if g.says() && g.stands != "none" && g.seat != refereeSeat {
 			g.order(line)
