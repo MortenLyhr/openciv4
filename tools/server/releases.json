@@ -12,6 +12,7 @@
 		"art": "32598c5aa8f5df017c81",
 		"new": [
 			"The Foreign Advisor and the trade screen show what can be traded again; before, nothing was ever for trade.",
+			"A game in a tab you are not looking at uses far less of the computer. It plays on as before; an option turns this off.",
 			"Better Start asks you how much to improve when a game starts.",
 			"OpenCiv4 can be installed as an app: Edge and Chrome offer it in their menu, Safari in File, Add to Dock. The app goes full screen at the first click.",
 			"The map scrolls when the mouse leaves the game's window across its edge, and in full screen at the border.",
