@@ -58,6 +58,14 @@ type room struct {
 	said, saidState string
 	saidAt          time.Time
 	asked           map[int]bool
+
+	// Watchers (watch.go): never in `here`, never people of the game.
+	watching     map[int]*guest       // by their number (firstWatcher and up)
+	watched      atomic.Int32         // how many (read without r.mu)
+	watches      bool                 // (the host's game said that it can show the game to watchers)
+	kicks        map[int]map[int]bool // the votes to send a watcher away: by watcher, who said yes
+	away         []string             // the accounts voted away, for as long as the room is there
+	toldWatchers string               // (what those who play were told last)
 }
 
 const (
@@ -94,6 +102,9 @@ type guest struct {
 
 	reaches, often *limiter
 	queued         atomic.Int64 // what of theirs waits for others
+
+	watcher bool   // (watch.go: no seat, no say)
+	account string // (a watcher's)
 }
 
 func (g *guest) unsave() {
@@ -125,6 +136,9 @@ func (r *room) all(line string) {
 func (r *room) role(g *guest) { g.order(fmt.Sprintf("role %d %d %d", g.seat, r.host, r.hosting)) }
 
 func (r *room) join(g *guest) bool {
+	if g.watcher {
+		return r.joinWatcher(g)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.ended {
@@ -157,6 +171,10 @@ func (r *room) refuse(g *guest, why string) { // (r.mu held)
 }
 
 func (r *room) leave(g *guest) {
+	if g.watcher {
+		r.leaveWatcher(g)
+		return
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.here[g.seat] == g && g.seat != refereeSeat {
@@ -180,6 +198,14 @@ func (r *room) gone(g *guest) {
 	if g.seat == r.host {
 		r.up = false
 		r.since = time.Now()
+		r.unhost()
+	}
+	if len(r.here) == 0 { // (watchers alone do not keep a game)
+		for _, w := range r.watching {
+			r.unwatch(w, notPlayed)
+		}
+	} else if len(r.watching) > 0 {
+		r.tellWatchers() // (one fewer who may vote)
 	}
 }
 
@@ -321,6 +347,7 @@ func (r *room) choose(g *guest, now time.Time) {
 		r.part(p)
 	}
 	r.votes = nil
+	r.unhost()
 	r.host, r.up, r.since, r.resumed = g.seat, false, now, false
 	r.hosting++
 	log.Printf("game %s: seat %d hosts (%s)", r.game.ID, g.seat, g.stands)
@@ -385,6 +412,13 @@ func (r *room) open(now time.Time) {
 func (r *room) hear(g *guest, kind byte, channel uint32, data []byte) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if g.watcher {
+		if r.watching[g.seat] != g {
+			return g.refused
+		}
+		g.heard = time.Now()
+		return r.heardWatcher(g, kind, channel, data)
+	}
 	if r.here[g.seat] != g {
 		return g.refused // (what they still say is not listened to, until they have heard why)
 	}
@@ -404,7 +438,9 @@ func (r *room) hear(g *guest, kind byte, channel uint32, data []byte) bool {
 		if p == nil { // (closed a moment ago)
 			return true
 		}
-		if p.host == g {
+		if p.host == g && p.player.watcher { // (a watcher's game goes directly, never through here)
+			r.part(p)
+		} else if p.host == g {
 			p.player.out.from(g, kindData, p.atPlayer, data)
 		} else if !p.said.pass(data) {
 			return false
@@ -461,6 +497,9 @@ func (r *room) told(g *guest, line string, hosts bool) bool {
 				r.up, r.resumed = true, false
 				clear(r.tried)
 				r.open(now)
+				for _, w := range r.watching { // (they ask again)
+					w.order("watch again")
+				}
 			} else {
 				g.stands = "playing" // (it hosted once; another does now, or is to)
 			}
@@ -503,7 +542,28 @@ func (r *room) told(g *guest, line string, hosts bool) bool {
 	case "indirect": // (no direct way between these two)
 		number, _, _ := strings.Cut(rest, " ")
 		if n, err := strconv.ParseUint(number, 10, 32); err == nil {
-			r.failed(g.channels[uint32(n)])
+			if p := g.channels[uint32(n)]; p != nil && p.player.watcher {
+				r.watcherIndirect(p)
+			} else {
+				r.failed(p)
+			}
+		}
+	case "watchable": // (the host's game can show the game to watchers: 1, or not any more: 0)
+		if hosts {
+			r.watches = rest == "1"
+			if !r.watches {
+				r.unhost()
+			} else {
+				for _, w := range r.watching {
+					if len(w.channels) == 0 {
+						w.order("watch again")
+					}
+				}
+			}
+		}
+	case "kick": // (a vote to send a watcher away)
+		if seat, err := strconv.Atoi(rest); err == nil {
+			r.kick(g, seat)
 		}
 	case "direct": // (the player's choice, changed in the game)
 		if rest != "0" && rest != "1" {
@@ -634,6 +694,10 @@ func (r *room) close(forGood bool) {
 		if forGood {
 			g.order("end")
 		}
+		g.out.last()
+	}
+	for _, g := range r.watching {
+		g.order("unwatchable " + notPlayed)
 		g.out.last()
 	}
 }

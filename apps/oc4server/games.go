@@ -30,6 +30,7 @@ type settings struct {
 	Through                                           bool   // (all goes through the server: the players do not learn each other's address)
 	Referee                                           bool   // (nobody but the referee may host)
 	Secret                                            bool   // (a hidden game: the referee, which it always has, shows each player only what they may know)
+	Watch                                             bool   // (others may watch it, linked directly to the host: watch.go)
 	ModSum, ModLabel                                  string // (of the mod's files on the page it was made on: who joins needs the same ones; what it is called there)
 	ModCore                                           bool   // (it has a game core of its own)
 	// The rules' mark of the program it was made with (tools/rules-mark.cmake), and that version's number: a page starts the version that fits.
@@ -283,6 +284,7 @@ func (a *games) create(in settings, from lists, maker *account) (*game, error) {
 		return nil, errors.New("Choose the times from the lists.")
 	}
 	in.Referee = in.Referee || in.Secret
+	in.Watch = in.Watch && !in.Referee && !in.Through // (watchers of hidden games are to be substitute referees: not yet)
 	var seed [4]byte
 	rand.Read(seed[:])
 	g := &game{ID: random()[:10], Maker: maker.ID, Seats: make([]seat, in.Seats), Seed: int(binary.LittleEndian.Uint32(seed[:])>>1) + 1, Made: time.Now(), Lists: from}
@@ -571,7 +573,7 @@ func (a *games) list(u *account, asked string) []map[string]any {
 			about["here"] = g.room != nil && g.room.refereed()
 		}
 		out = append(out, map[string]any{"referee": judge, "id": g.ID, "settings": g.Settings, "started": g.Started, "seats": seats, "runs": g.runs(u),
-			"made": u.ID == g.Maker, "locked": g.Hash != nil && !in, "size": called(g.Lists.Sizes, g.Settings.Size), "speed": called(g.Lists.Speeds, g.Settings.Speed), "difficulty": called(g.Lists.Difficulties, g.Settings.Difficulty), "running": g.room != nil && g.room.count() > 0, "status": g.status.to(g.Settings.Secret, mine), "updates": g.runs(u)})
+			"made": u.ID == g.Maker, "locked": g.Hash != nil && !in, "size": called(g.Lists.Sizes, g.Settings.Size), "speed": called(g.Lists.Speeds, g.Settings.Speed), "difficulty": called(g.Lists.Difficulties, g.Settings.Difficulty), "running": g.room != nil && g.room.count() > 0, "watching": watchingOf(g.room), "status": g.status.to(g.Settings.Secret, mine), "updates": g.runs(u)})
 		g.mu.Unlock()
 	}
 	return out
@@ -654,3 +656,10 @@ func hashed(password string, salt []byte) []byte {
 func random() string { return rand.Text() }
 
 func same(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
+
+func watchingOf(r *room) int { // (g.mu held)
+	if r == nil {
+		return 0
+	}
+	return r.watchers()
+}

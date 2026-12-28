@@ -237,7 +237,7 @@ func (s *server) handler() http.Handler {
 			out["page"] = s.pages[0]
 		}
 		if u := s.accounts.of(r); u != nil {
-			me := map[string]any{"name": u.Name, "admin": u.Admin, "steam": u.Steam != "", "discord": u.Discord != "", "creates": s.accounts.creates(u), "runs": u.Runs, "secret": true} // (secret: hidden games can be made here)
+			me := map[string]any{"name": u.Name, "admin": u.Admin, "steam": u.Steam != "", "discord": u.Discord != "", "creates": s.accounts.creates(u), "runs": u.Runs, "secret": true, "watch": true} // (secret: hidden games can be made here)
 			if u.Admin {
 				me["asking"] = s.accounts.asking()
 			}
@@ -491,6 +491,10 @@ func (s *server) handler() http.Handler {
 	}))
 	mux.HandleFunc("GET /api/v1/play/{id}", s.signed(s.play))
 	mux.HandleFunc("GET /api/v1/play/{id}/referee", s.limited(s.tries, s.referee))
+	mux.HandleFunc("GET /api/v1/watch/{id}", s.signed(s.watch))
+	mux.HandleFunc("POST /api/v1/games/{id}/watch", player(func(w http.ResponseWriter, r *http.Request, u *account, g *game, in request) { // (the password, for a watcher)
+		answer(w, g.Settings.Watch)
+	}))
 	across := http.NewCrossOriginProtection()
 	for _, p := range s.pages {
 		across.AddTrustedOrigin(p)
