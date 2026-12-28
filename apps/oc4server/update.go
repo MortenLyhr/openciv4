@@ -40,14 +40,14 @@ func (s *settings) mark(m marks) {
 func (m marks) fit() bool {
 	s := settings{}
 	s.mark(m)
-	return m.Rules != "" && m.Version != "" && modSum.MatchString(m.Rules) && versionNumber.MatchString(m.Version) && s.modFits()
+	return m.Rules != "" && m.Version != "" && modSum.MatchString(m.Rules) && gameVersion.MatchString(m.Version) && s.modFits()
 }
 
 // (a game made before games knew their versions had none)
 func (b *before) asKept() bool {
 	s := settings{}
 	s.mark(b.marks)
-	return modSum.MatchString(b.Rules) && versionNumber.MatchString(b.Version) && s.modFits()
+	return modSum.MatchString(b.Rules) && gameVersion.MatchString(b.Version) && s.modFits()
 }
 
 // (named by how often the game was updated: the one before is there until all is done)
