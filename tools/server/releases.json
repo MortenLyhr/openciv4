@@ -1,5 +1,23 @@
 [
 	{
+		"version": "0.11.1",
+		"date": "2026-12-28",
+		"rules": "2677de81d019d5b5",
+		"mods": {
+			"BUG Mod": "38048ccc513217521eaf",
+			"BULL": "245692c24bfc771156bf",
+			"BUG + BULL": "6af8b02744b52b6135f8",
+			"AdvCiv": "162096dda27c99c63f1c"
+		},
+		"art": "32598c5aa8f5df017c81",
+		"new": [
+			"Better Start asks you how much to improve when a game starts.",
+			"The game no longer takes more and more of the computer's memory while the computer players move.",
+			"The game stutters less while the computer players move, most on large maps late in the game.",
+			"When the server is full, the game says so."
+		]
+	},
+	{
 		"version": "0.11.0",
 		"date": "2026-12-28",
 		"rules": "2677de81d019d5b5",
