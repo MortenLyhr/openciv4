@@ -575,9 +575,14 @@ def _roomPage(screen, W, H):
 		note = _own(u'It needs a referee: somebody without a seat, whom its maker accepts.', u"Il faut un arbitre : quelqu'un sans place, que l'auteur accepte.")
 	elif judge and judge['knew']:
 		note = _own(u'You have been its referee, so you cannot play in it.', u"Tu en as \xe9t\xe9 l'arbitre : tu ne peux pas y jouer.")
+	elif g['started'] and mine < 0 and not judges and s.get('Watch') and g.get('running') and g.get('watchHost') == 'no':
+		note = _own(u"The player who hosts now can't be watched: their link goes through the server, or their version can't. Watching needs a direct link to the host.",
+			u"Le joueur qui h\xe9berge ne peut pas \xeatre regard\xe9 : son lien passe par le serveur, ou sa version ne le peut pas. Regarder demande un lien direct avec l'h\xf4te.")
 	elif g['started'] and mine < 0 and not judges and s.get('Watch') and g.get('running'):
 		launch = _own(u'Watch', u'Regarder')
 		note = _own(u'You see the whole game and have no say in it. It needs a direct link to the host.', u"Tu vois toute la partie et n'as rien \xe0 dire. Il faut un lien direct avec l'h\xf4te.")
+		if g.get('watchHost') == 'unlikely': # (what the host's page found of itself: watch.go)
+			note = _own(u"The host's network can probably not be reached directly, so watching may not work.", u"Le r\xe9seau de l'h\xf4te n'est probablement pas joignable directement : regarder risque de ne pas marcher.")
 	elif mine < 0 and free and not judges:
 		note = _own(u'Choose a seat.', u'Choisis une place.')
 	elif not g['started'] and (mine >= 0 or judges) and not free:

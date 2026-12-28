@@ -66,6 +66,7 @@ type room struct {
 	kicks        map[int]map[int]bool // the votes to send a watcher away: by watcher, who said yes
 	away         []string             // the accounts voted away, for as long as the room is there
 	toldWatchers string               // (what those who play were told last)
+	watchHost    atomic.Int32         // (for the lobby, read without r.mu: whether whoever hosts now can be watched. watch.go)
 
 	// Substitute referees (subs.go): who stands by, never in `here`.
 	standing    map[string]*guest // by account
@@ -237,8 +238,10 @@ func (r *room) part(p *pair) {
 // Called at each change, and every second.
 func (r *room) look(now time.Time) {
 	if r.ended || len(r.here) == 0 {
+		r.watchHost.Store(watchUnknown)
 		return
 	}
+	defer r.watchChance()
 	r.hosts(now)
 	r.links(now)
 	r.substitute(now)

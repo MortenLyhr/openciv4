@@ -236,3 +236,20 @@ func TestWatchersToldToOneWhoComesAgain(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// The lobby is told beforehand how likely watching whoever hosts is, by what the host's page found of itself.
+func TestWatchChance(t *testing.T) {
+	x, a, _, _ := watched(t)
+	for _, c := range []struct{ able, direct, want string }{{"", "1", ""}, {"2", "1", "likely"}, {"0", "1", "unlikely"}, {"1", "1", "unlikely"}, {"2", "0", "no"}} {
+		a.able, a.direct = c.able, c.direct
+		x.later(0)
+		if got := watchChanceOf(x.room); got != c.want {
+			t.Fatal(c, got)
+		}
+	}
+	x.says(a, "watchable 0")
+	x.later(0)
+	if got := watchChanceOf(x.room); got != "no" {
+		t.Fatal(got)
+	}
+}

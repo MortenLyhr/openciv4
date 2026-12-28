@@ -578,7 +578,7 @@ func (a *games) list(u *account, asked string) []map[string]any {
 			about["substitutes"], about["substitutesMost"] = subsShown(g, u), subsMost
 		}
 		out = append(out, map[string]any{"referee": judge, "id": g.ID, "settings": g.Settings, "started": g.Started, "seats": seats, "runs": g.runs(u),
-			"made": u.ID == g.Maker, "locked": g.Hash != nil && !in, "size": called(g.Lists.Sizes, g.Settings.Size), "speed": called(g.Lists.Speeds, g.Settings.Speed), "difficulty": called(g.Lists.Difficulties, g.Settings.Difficulty), "running": g.room != nil && g.room.count() > 0, "watching": watchingOf(g.room), "status": g.status.to(g.Settings.Secret, mine), "updates": g.runs(u)})
+			"made": u.ID == g.Maker, "locked": g.Hash != nil && !in, "size": called(g.Lists.Sizes, g.Settings.Size), "speed": called(g.Lists.Speeds, g.Settings.Speed), "difficulty": called(g.Lists.Difficulties, g.Settings.Difficulty), "running": g.room != nil && g.room.count() > 0, "watching": watchingOf(g.room), "watchHost": watchChanceOf(g.room), "status": g.status.to(g.Settings.Secret, mine), "updates": g.runs(u)})
 		g.mu.Unlock()
 	}
 	return out

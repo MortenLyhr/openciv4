@@ -276,6 +276,38 @@ func (r *room) tellWatchers() {
 	r.all(line)
 }
 
+// Whether a watcher would likely be linked to whoever hosts now, for the lobby to say before they try (r.mu held).
+// By what the host's page found of itself (able, links.go): a page that has no way out to the internet is seldom reached.
+const (
+	watchUnknown  = iota // (nobody hosts now, or the host's page has not said)
+	watchLikely          // (a direct link to the host should come about)
+	watchUnlikely        // (it may: the host's page found no way out by itself)
+	watchNot             // (the host can't be watched: notByHost)
+)
+
+func (r *room) watchChance() {
+	host := r.here[r.host]
+	switch {
+	case host == nil || !r.up:
+		r.watchHost.Store(watchUnknown)
+	case !r.watches || host.program() || !host.wantsDirect():
+		r.watchHost.Store(watchNot)
+	case host.able == "":
+		r.watchHost.Store(watchUnknown)
+	case !r.can(host):
+		r.watchHost.Store(watchUnlikely)
+	default:
+		r.watchHost.Store(watchLikely)
+	}
+}
+
+func watchChanceOf(r *room) string { // (g.mu held)
+	if r == nil {
+		return ""
+	}
+	return [...]string{"", "likely", "unlikely", "no"}[r.watchHost.Load()]
+}
+
 // A watcher's page.
 func (s *server) watch(w http.ResponseWriter, r *http.Request, u *account) {
 	g := s.games.get(r.PathValue("id"))

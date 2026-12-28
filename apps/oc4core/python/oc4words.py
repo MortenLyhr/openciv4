@@ -2,6 +2,8 @@
 ## English where they are used: oc4menu's _own). Those missing here are shown in English.
 
 _WORDS = {
+	u"The player who hosts now can't be watched: their link goes through the server, or their version can't. Watching needs a direct link to the host.": (u'Der Spieler, der gerade hostet, kann nicht angeschaut werden: Seine Verbindung l\xe4uft \xfcber den Server, oder seine Version kann es nicht. Zuschauen braucht eine direkte Verbindung zum Host.', u"Il giocatore che ospita ora non pu\xf2 essere guardato: il suo collegamento passa dal server, o la sua versione non pu\xf2. Per guardare serve un collegamento diretto con l'host.", u'No se puede mirar al jugador que aloja ahora: su enlace pasa por el servidor, o su versi\xf3n no puede. Mirar necesita un enlace directo con el anfitri\xf3n.'),
+	u"The host's network can probably not be reached directly, so watching may not work.": (u'Das Netz des Hosts ist wahrscheinlich nicht direkt erreichbar, daher klappt Zuschauen vielleicht nicht.', u"La rete dell'host probabilmente non \xe8 raggiungibile direttamente, quindi guardare potrebbe non funzionare.", u'Probablemente no se puede llegar directamente a la red del anfitri\xf3n, as\xed que mirar quiz\xe1 no funcione.'),
 	u'Standing by': (u'Bereit', u'In attesa', u'En espera'),
 	u'Substitute referee %d': (u'Ersatz-Schiedsrichter %d', u'Arbitro sostituto %d', u'\xc1rbitro suplente %d'),
 	u'Stand By': (u'Bereitstehen', u'Proponiti', u'Ofrecerse'),
