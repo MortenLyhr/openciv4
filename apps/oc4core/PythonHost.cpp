@@ -328,10 +328,11 @@ del _oc4_text_open
 		PyObject* const named = intern(moduleName);
 		// (only the game's and the mod's own scripts: a module's name can come out of a save or over a link, in a
 		// popup's button or as the map script, and Python's own modules are not for those to call)
-		const auto [may, first] = m_mayCall.try_emplace(named, false);
+		const bool own = std::exchange(s_own, false); // (for this one call, not for what it calls)
+		const auto [may, first] = own ? std::pair{ m_mayCall.end(), false } : m_mayCall.try_emplace(named, false);
 		if (first)
 			may->second = findScript(moduleName) != nullptr;
-		if (!may->second)
+		if (!own && !may->second)
 		{
 			if (first)
 				std::printf("Python: %.80s is no script of the game, and is not called\n", moduleName);

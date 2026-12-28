@@ -84,6 +84,19 @@ elif kind == "bonus": # (a resource this player lacks the technology to see, on 
 		if t >= 0 and not gc.getTeam(mine).isHasTech(t):
 			for p in plots:
 				if p.isRevealed(mine, False) and p.getBonusType(-1) == -1 and not p.isWater(): p.setBonusType(b); done += 1; break
+elif kind[:9] == "privateer": # (one in sight of this player, of the first or the second of the others: the two views must be alike)
+	at = [p for p in plots if p.isVisible(mine, False) and p.isWater() and p.getNumUnits() == 0 and p.getOwner() == -1] or [p for p in plots if p.isVisible(mine, False) and p.isWater()]
+	two = [p for p in others if not p.isBarbarian()][:2]; owner = two[int(kind[-1])]
+	for p in two: gc.getTeam(mine).meet(p.getTeam(), False) # (the game's own rule: whoever sees one meets its owner)
+	u = owner.initUnit(gc.getInfoTypeForString("UNIT_PRIVATEER"), at[0].getX(), at[0].getY(), UnitAITypes.NO_UNITAI, DirectionTypes.NO_DIRECTION); done = 1
+	os.write(1, "PRIVATEER of %d at %d,%d hidden %s\n" % (owner.getID(), u.getX(), u.getY(), u.isInvisible(mine, False)))
+elif kind == "found by": # (who else has found this player's cities)
+	for c in cities(gc.getPlayer(me)):
+		for p in others: c.setRevealed(p.getTeam(), not c.isRevealed(p.getTeam(), False)); done += 1
+elif kind == "razed":
+	for p in others:
+		c = [c for c in cities(p) if not c.isRevealed(mine, False)]
+		if len(c) > 1: p.disband(c[-1]); done += 1
 elif kind == "seen gold": gc.getPlayer(me).changeGold(1); done = 1
 elif kind == "seen terrain":
 	p = [p for p in plots if p.isVisible(mine, False) and not p.isWater() and not p.isCity()][0]; p.setRouteType(gc.getInfoTypeForString("ROUTE_RAILROAD")); done = 1

@@ -3,6 +3,7 @@
 #include "Diplomacy.h"
 #include "Net.h"
 #include "OrderCheck.h"
+#include "PythonHost.h"
 #include "Text.h"
 #include "Told.h"
 
@@ -176,6 +177,7 @@ namespace oc4::host
 					args.add(in.number());
 					args.add(in.number());
 					CvString said;
+					const PythonHost::Own own;
 					if (gDLL->getPythonIFace()->callFunction("oc4referee", "answer", args.makeFunctionArgs(), &said))
 					{
 						wire::Out o(0);

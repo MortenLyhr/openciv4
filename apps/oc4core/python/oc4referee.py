@@ -106,7 +106,7 @@ def _alike(mine, others):
 	n, best, worst = len(others), max(others), min(others)
 	above = len([v for v in others if v > mine])
 	# (each number's least and most; one of them is the best, one the worst)
-	room = [[mine + 1, best]] * above + [[worst, min(mine, best)]] * (n - above)
+	room = [[max(mine + 1, worst), best]] * above + [[worst, min(mine, best)]] * (n - above)
 	room = [list(r) for r in room]
 	room[0] = [best, best]
 	if n > 1:
