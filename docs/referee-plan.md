@@ -10,7 +10,7 @@ Plan and spike, 2026-12-27. The spike was the branch `spike/referee`. The user s
 | 2 Better dice | Built. The referee makes the seed, and mixes fresh randomness into the dice all the time |
 | 3 What the player must be told | Built: messages, popups, talks, fights, walks, sounds of own orders, next unit, attitudes, trade, Foreign Advisor, Info and Victory screens. Gaps below |
 | 4 The filter | Tested with an ally in the team, a vassal, a third of the map shared, and a city spied out: nothing secret got out, and the spied-out city opens. An unmet leader's personality is out. Other game cores are not tested |
-| 5 Speed on huge maps | Begun: who gave an order gets their update at once, the others one at a time. Before, every order made one for everybody. Not begun: building only what changed |
+| 5 Speed on huge maps | Built and measured: see "How long a round takes". Not begun: building only what changed |
 | 6 Browser and lobby | Built: the server passes a player's questions on, and keeps the save and its key. The referee watches. Not yet tried in real browsers |
 | 7 Referees people can run | In the browser, by sign-in (the user's choice for now). `tools/server/referee.Dockerfile` is written, not built or tried. The pool waits |
 | 8 Tests | `tools/spike`: see "Trying it again" |
@@ -42,8 +42,52 @@ Plan and spike, 2026-12-27. The spike was the branch `spike/referee`. The user s
 * The Victory screen doesn't know a rival's spaceship parts, or the culture of cities the player never saw. "Rivals left" counts only those met.
 * The page of demographics gets every player's numbers, each column sorted by itself and without names. A changed program could read more than best, worst and average from it.
 * The referee doesn't run on Windows as a native program: the game core's library there exports too little. Players there are fine. In Docker or Node it runs anywhere.
-* While the server itself is away (an update), the referee doesn't hold the players' five minutes. For the seconds an update takes that is harmless. The branch `feat/server-releases` has what is needed (`Door::lobby()`, `LostPlayers::fresh()`), but only for a host who plays.
-* A changed program can still send talk orders the referee doesn't check (`DiploEvent`).
+* The Foreign Advisor's count of a rival's spare resources is 0 for those the player couldn't get from them, where the true count can be 1.
+
+Mended since: the referee holds the players' five minutes while the server is away, and its host checks talk orders, deals and free techs by the rules (`OrderRules.h`). `rogue.sh` sent 49 orders no honest program sends; none got through.
+
+## What is sent, and when
+
+| What | To whom | When |
+|---|---|---|
+| The new turn, as that player may know it | every player | as soon as the turn has begun, before the computer players' first moves |
+| What came of an order | the one who gave it | at once, before the others' moves go on |
+| Others' moves, as far as they are seen | the players one at a time | about ten times a second at most, less on a huge map |
+| Walks, fights, sounds, messages, popups, talks | who sees or hears them | with the update they belong to |
+| What a leader would trade | who asks | asked in the background, at most every 3 seconds for each leader. The last answer shows meanwhile |
+| Attitudes | every player | once a second, if one changed |
+| A beat without content | everybody | 30 times a second |
+| Orders | from a player to the referee | at once |
+| The save | to the server only, which locks it | at each new turn |
+
+Only what changed is sent, packed: about 0.5 KB for a new turn on a new small map, 4 KB at turn 100, 25 KB on a huge map at turn 320.
+
+## How long a round takes
+
+Measured on 2026-12-28 with `tools/spike/rounds.sh`, on this Mac, with offscreen players. "A round" is from the last player's End Turn until the slowest player's window shows the new turn. The line's delay is 60 ms each way, so 120 ms of each number with a line is the line alone. Medians:
+
+| Game | A round, before | after | An order until it is seen, before | after |
+|---|---|---|---|---|
+| New small map, 2 players, line 60 ms | 208 ms | 152 ms | 174 ms | 142 ms |
+| Small map from turn 100, 4 players, line 60 ms | 270 ms | 170 ms | 174 ms | 149 ms |
+| Huge map from turn 320, 2 players, no line | 917 ms | 328 ms | 116 ms | 80 ms |
+| Huge map from turn 320, 4 players, line 60 ms, 20 Mbit/s | 969 ms | 543 ms | 207 ms | 171 ms |
+
+The orders' "before" is too low: the map in the window was redrawn up to 200 ms later still, which the measurement did not see then.
+
+Where the 543 ms of the last row go: 59 to the host, 273 the game's own work for the turn (with what was left of the computer players' moves), 21 and 64 making and sending the four views, 49 on the line back, 9 taking it, 54 drawing.
+
+What was cut:
+
+* **The new turn goes out before the computer players' first moves.** On the huge map those took 270 to 350 ms.
+* **No waiting for the next beat.** Between turns, when every player has ended theirs, the game goes on at once. An order gets a frame of its own.
+* **Nobody waits for a leader's answer.** The score board asked what each leader would trade after every update, and the window stood still for each answer.
+* **The save is packed beside the game.** On the huge map that held everybody up for 270 ms after each turn.
+* **A view costs a third less to make.** It wrote out the whole map and every player to use a few numbers of them. The views are the same, byte for byte (`alike.sh`).
+* **The player's window shows a view at once**, not at its next look at the map.
+* **One slow player holds the others up later**: after 2 seconds, not a quarter.
+
+What is left is mostly the game's own work and the line. A player's own moves could be shown before the referee's word; that is not done, as it would have to be taken back when the referee says otherwise.
 
 ## What works today, without the spike
 
@@ -199,7 +243,7 @@ Tests to add: a page and a referee of the last release against the new server, i
 
 ## Trying it again
 
-Everything is in `tools/spike` on the branch: `live.sh` (a live hidden game), `secrets.sh` (the leak test), `audit.py` (what a save holds), `places.py` (where two states differ), `referee-alone.mjs` (the real server and referee; `SECRET=1` for a hidden game), `lobby.sh` (the same with two browsers on the Windows PC), `advice.sh` and `info.py` (the advisers and screens against the truth), `poke.py` and `changed.py` (a referee who tries to change the game, with `LOOK=1 LOOKSCRIPT=` for `live.sh`), `exports.sh` (what the referee needs that Windows doesn't export). Runs land in `testgames/server-runs/referee-spike`.
+Everything is in `tools/spike` on the branch: `live.sh` (a live hidden game), `secrets.sh` (the leak test), `audit.py` (what a save holds), `places.py` (where two states differ), `referee-alone.mjs` (the real server and referee; `SECRET=1` for a hidden game), `lobby.sh` (the same with two browsers on the Windows PC), `advice.sh` and `info.py` (the advisers and screens against the truth), `poke.py` and `changed.py` (a referee who tries to change the game, with `LOOK=1 LOOKSCRIPT=` for `live.sh`), `rounds.sh` (how long a round takes; `line.py` is the line with a delay), `alike.sh` (two builds make the same views), `rogue.sh` (orders no honest program sends), `exports.sh` (what the referee needs that Windows doesn't export). Runs land in `testgames/server-runs/referee-spike`.
 
 ## Sources
 
