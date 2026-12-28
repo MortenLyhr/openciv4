@@ -3774,6 +3774,14 @@ namespace
 		return startAgain(opt.startDir, mod.exe, args);
 	}
 
+#ifdef __EMSCRIPTEN__
+	// Whether a program started for that ("--menu", "--load") would have other add-ons of BUG than this one (tools/wasm/mods.js).
+	bool otherAddOns(const char* what)
+	{
+		return EM_ASM_INT({ return Module['oc4OtherAddOns']?.(UTF8ToString($0)) ? 1 : 0; }, what);
+	}
+#endif
+
 	// Where a multiplayer game's start is kept (the host's save, the one a player got).
 	fs::path multiplayerFolder()
 	{
@@ -4846,6 +4854,18 @@ int wmain(int argc, wchar_t** argv)
 							try
 							{
 								session.checkNewGame(played.game);
+								// (add-ons are read as a program starts: another one begins the game)
+								if (!choice->addOns.empty() && choice->host == 0)
+								{
+									std::vector<std::wstring> args = opt.kept;
+									args.push_back(L"--play");
+									for (const std::string& a : host::setup::arguments(played.game))
+										args.push_back(fs::path(a).wstring());
+									for (const std::string& a : choice->addOns)
+										args.insert(args.end(), { L"--add-on", fs::path(a).wstring() });
+									if (startAgain(opt.startDir, thisProgram(), args))
+										return 0;
+								}
 								break;
 							}
 							catch (const std::exception& e)
@@ -4878,6 +4898,16 @@ int wmain(int argc, wchar_t** argv)
 							if (loadElsewhere(choice->save, played.hostPort, played.humans, played.tailscale, played.patience))
 								return 0;
 							session.checkSave(choice->save);
+#ifdef __EMSCRIPTEN__
+							// (with the add-ons that only show something: the menu has none)
+							if (choice->host == 0 && otherAddOns("--load"))
+							{
+								std::vector<std::wstring> args = opt.kept;
+								args.insert(args.end(), { L"--play", L"--load", choice->save.wstring() });
+								startAgain(opt.startDir, thisProgram(), args);
+								return 0;
+							}
+#endif
 							played.load = choice->save;
 							break;
 						}
@@ -5278,8 +5308,9 @@ int wmain(int argc, wchar_t** argv)
 					break;
 				}
 #ifdef __EMSCRIPTEN__
-				// (after another mod's save: the menu with the mod the player loaded there, start.js)
-				if (next.menu && EM_ASM_INT({ return (parent.oc4Page.chosen()?.name ?? '') !== UTF8ToString($0); }, modDir ? modDir->filename().string().c_str() : ""))
+				// (after another mod's save, or a game with add-ons: the menu with the mod the player loaded there and no add-ons, start.js)
+				if (next.menu && (otherAddOns("--menu") ||
+					EM_ASM_INT({ return (parent.oc4Page.chosen()?.name ?? '') !== UTF8ToString($0); }, modDir ? modDir->filename().string().c_str() : "")))
 				{
 					g_relaunch = std::vector<std::wstring>{ L"--menu" };
 					if (!next.menuPage.empty())

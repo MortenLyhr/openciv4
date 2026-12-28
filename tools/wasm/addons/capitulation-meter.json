@@ -1,0 +1,14 @@
+{
+	"name": "Capitulation Meter",
+	"by": "luka-papez",
+	"link": "https://github.com/luka-papez/Civ4BtsCapitulationMeter",
+	"kind": "look",
+	"load": "Capitulation Meter",
+	"about": [
+		"In a war: how close each enemy is to capitulating. The game itself hides this.",
+		"En guerre : à quel point chaque ennemi est près de capituler. Le jeu le cache.",
+		"Im Krieg: wie nah jeder Gegner der Kapitulation ist. Das Spiel selbst verbirgt es.",
+		"In guerra: quanto ogni nemico è vicino alla capitolazione. Il gioco lo nasconde.",
+		"En guerra: lo cerca que está cada enemigo de capitular. El juego lo oculta."
+	]
+}
