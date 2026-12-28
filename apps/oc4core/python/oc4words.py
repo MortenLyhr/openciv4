@@ -97,6 +97,10 @@ _WORDS = {
 	u'Sign Out': (u'Abmelden', u'Esci', u'Cerrar sesi\xf3n'),
 	u'Name': (u'Name', u'Nome', u'Nombre'),
 	u'Not in the list, only by its link': (u'Nicht in der Liste, nur per Link', u'Non in elenco, solo col link', u'Fuera de la lista, solo con enlace'),
+	u'This server is not this page\'s own. Type your password only if the window\'s address is steamcommunity.com or discord.com.': (
+		u'Dieser Server geh\xf6rt nicht zu dieser Seite. Gib dein Passwort nur ein, wenn die Adresse des Fensters steamcommunity.com oder discord.com ist.',
+		u'Questo server non \xe8 quello di questa pagina. Scrivi la password solo se l\'indirizzo della finestra \xe8 steamcommunity.com o discord.com.',
+		u'Este servidor no es el de esta p\xe1gina. Escribe tu contrase\xf1a solo si la direcci\xf3n de la ventana es steamcommunity.com o discord.com.'),
 	u'Play only through the server': (u'Nur \xfcber den Server spielen', u'Gioca solo tramite il server', u'Jugar solo por el servidor'),
 	u'Hidden game: nobody can look at the whole map': (u'Verdecktes Spiel: Niemand sieht die ganze Karte', u'Partita nascosta: nessuno vede tutta la mappa', u'Partida oculta: nadie puede ver todo el mapa'),
 	u'Hidden game': (u'Verdecktes Spiel', u'Partita nascosta', u'Partida oculta'),
