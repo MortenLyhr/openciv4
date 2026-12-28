@@ -2449,7 +2449,7 @@ namespace oc4::host
 				std::unique_lock lock(m_mutex);
 				const auto free = [&] { return !m_pending.empty() && !m_paused && m_moveStage < 3; };
 				between = m_orderCame.wait_until(lock, next + kFrameTime, free);
-				if (between && m_orderCame.wait_until(lock, std::min(last + kOrderGap, next + kFrameTime), [] { return false; }), between && std::chrono::steady_clock::now() >= next + kFrameTime)
+				if (between && m_orderCame.wait_until(lock, (std::min)(last + kOrderGap, next + kFrameTime), [] { return false; }), between && std::chrono::steady_clock::now() >= next + kFrameTime)
 					between = false;
 			}
 			if (!between)
