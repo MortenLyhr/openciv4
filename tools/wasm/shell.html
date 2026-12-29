@@ -36,7 +36,11 @@ var Module = {
 	canvas: document.getElementById('canvas'),
 	arguments: new URLSearchParams(location.search).getAll('arg'),
 	print: text => console.log(text),
-	printErr: text => console.error(text),
+	printErr: text => {
+		console.error(text);
+		if (/^oc4core: /.test(text)) // (what stopped the program: without this the page only stays black)
+			start.textContent = text;
+	},
 	// Without `part` (0 to 1) the bar only shows that work goes on.
 	setStatus: (text, part) => {
 		status.hidden = !text;

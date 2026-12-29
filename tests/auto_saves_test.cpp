@@ -99,6 +99,7 @@ int main()
 
 	// A script's own file name (CyGame.saveGame).
 	check(scriptSavePath("/a/Saves/single/Jul_x.CivBeyondSwordSave") == fs::path("/a/Saves/single/Jul_x.CivBeyondSwordSave"), "a plain name stays");
+	check(scriptSavePath("/a/\xD0\x9A\xD0\xB8\xD1\x97\xD0\xB2") == fs::path(u8"/a/\u041A\u0438\u0457\u0432"), "a name in UTF-8 is that name");
 #ifndef _WIN32
 	check(scriptSavePath("/J\xC3\xB6rg/Jo\xE3o") == fs::path("/J\xC3\xB6rg/Jo\xC3\xA3o"), "a Latin-1 name in a UTF-8 folder becomes UTF-8, the folder stays");
 	check(scriptSavePath("/a/b\xC3") == fs::path("/a/b\xC3\x83"), "a cut off letter is Latin-1");

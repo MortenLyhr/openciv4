@@ -64,6 +64,12 @@ def _scales():
 _LANGUAGE_CONTROL = 'LanguagesDropdownBox' # (CvOptionsScreen.py's)
 _INI_FLAGS = ('noTechSplash', 'noEventMessages', 'openciv4AutoSaves', 'cheatMode')
 _INI_NUMBERS = (('autoSaveInterval', 4), ('autoSavesKept', 5), ('fieldOfView', 0), ('maxFrameRate', 0))
+# Map resolution (renderScale, the choice's index): the map drawn at this part of the window's
+# width and height, in per cent, and stretched over the window; the interface keeps the window's
+# own pixels. Fewer pixels for a slow graphics card, the window and full screen as they are.
+_RENDER_SCALES = (100, 50, 25)
+_RENDER_SCALE_NAMES = (u'Full', u'1/2', u'1/4')
+RENDER_SCALE_DROPDOWN = 'Oc4RenderScaleDropdown'
 
 
 def _fresh():
@@ -86,6 +92,7 @@ def _fresh():
 		fresh[k] = False
 	for k, v in _INI_NUMBERS:
 		fresh[k] = v
+	fresh['renderScale'] = 0
 	return fresh
 
 _profile = _fresh()
@@ -176,7 +183,7 @@ _DEFAULTS_ON = (0, 1, 2)
 # the minimap's toggles). profile.ini keeps the rest, the same whichever profile is loaded:
 # UserProfile=<name> and OpenCiv4's own options (the keys in _GLOBAL; the ini's settings too). A
 # profile.ini from before (every option in it) is the profile "openciv4"'s first file.
-_GLOBAL = ('UserProfile', 'wasdPan', 'leftDragPan', 'autoEndTurn', 'edgeScroll', 'cityOneClick', 'keepAttacker', 'quickEnemyMoves', 'macKeys', 'language') + _INI_FLAGS + tuple(k for k, v in _INI_NUMBERS)
+_GLOBAL = ('UserProfile', 'wasdPan', 'leftDragPan', 'autoEndTurn', 'edgeScroll', 'cityOneClick', 'keepAttacker', 'quickEnemyMoves', 'macKeys', 'language') + _INI_FLAGS + tuple(k for k, v in _INI_NUMBERS) + ('renderScale',)
 _DEFAULT_NAME = 'openciv4'
 _BAD = '\\/:*?"<>|'
 
@@ -280,6 +287,8 @@ def _read(path, which, others=False):
 					_profile[parts[0]] = value
 				elif parts[0] in _INI_FLAGS:
 					_profile[parts[0]] = value == '1'
+				elif parts[0] == 'renderScale':
+					_profile['renderScale'] = max(0, min(len(_RENDER_SCALES) - 1, int(value)))
 				elif parts[0] == 'language' or parts[0] in dict(_INI_NUMBERS):
 					_profile[parts[0]] = max(0, int(value))
 			except (ValueError, IndexError):
@@ -341,7 +350,7 @@ def _lines():
 			lines.append('%s.%d=%d' % (kind, i, 1 if on else 0))
 	for key in _INI_FLAGS:
 		lines.append('%s=%d' % (key, 1 if _profile[key] else 0))
-	for key in ('language',) + tuple(k for k, v in _INI_NUMBERS):
+	for key in ('language', 'renderScale') + tuple(k for k, v in _INI_NUMBERS):
 		lines.append('%s=%d' % (key, _profile[key]))
 	return lines
 
@@ -652,6 +661,10 @@ def _applyIniOptions():
 		oc4host.set_cheat_mode(_profile['cheatMode'])
 	except Exception:
 		pass
+	try:
+		oc4host.set_render_scale(_RENDER_SCALES[_profile['renderScale']])
+	except Exception:
+		pass
 	if _gameStarted[0]:
 		_applyFieldOfView()
 
@@ -699,6 +712,7 @@ def handleOc4Reset(args):
 		_profile[key] = fresh[key]
 	for key, default in _INI_NUMBERS:
 		_profile[key] = fresh[key]
+	_profile['renderScale'] = fresh['renderScale']
 	_save()
 	_applyGraphics()
 	ctrl = _state['ctrl']
@@ -707,12 +721,20 @@ def handleOc4Reset(args):
 			ctrl.setValue(name, bool(_profile[key]))
 		for key, default in _INI_NUMBERS:
 			ctrl.setText('Oc4Edit' + key, str(_profile[key]))
+		ctrl.setValue(RENDER_SCALE_DROPDOWN, _profile['renderScale'])
 	return 1
 
 
 def handleIniFlagClicked(args):
 	"""One of the ini's check boxes (its argument the profile's key)."""
 	_profile[str(args[1])] = bool(args[0])
+	_applyIniOptions()
+	return 1
+
+
+def handleRenderScaleChosen(args):
+	"""Map resolution's drop-down: its choice's index."""
+	_profile['renderScale'] = max(0, min(len(_RENDER_SCALES) - 1, int(args[0])))
 	_applyIniOptions()
 	return 1
 
@@ -1129,6 +1151,7 @@ class CyGTabCtrl(object):
 		self._close = None # (the node its title bar's x button stands for, or what it does, if it has one)
 		self._noTabs = False    # (a window of one form: the Unit Debug Menu)
 		self._passInput = False # (the map under it still takes clicks and keys: the debug mode's windows)
+		self._keepOnEscape = False # (Esc is not for it: the window of who watches the AI play)
 		_state['ctrl'] = self
 		_schedule()
 
@@ -1306,6 +1329,13 @@ class CyGTabCtrl(object):
 				('maxFrameRate', u'At most', u'frames a second (0: no limit)',
 					u'Fewer frames save battery (the ini\'s SetMaxFrameRate).')):
 			self._attachNumber(parent, key, before, after, tip)
+		self.attachHBox(parent, 'Oc4RowRenderScale')
+		self.attachLabel('Oc4RowRenderScale', 'Oc4RowRenderScaleBefore', u'Map resolution')
+		self.attachDropDown('Oc4RowRenderScale', RENDER_SCALE_DROPDOWN, u'', _RENDER_SCALE_NAMES, 'oc4options', 'handleRenderScaleChosen',
+			'renderScale', _profile['renderScale'])
+		self.setToolTip(RENDER_SCALE_DROPDOWN, u'The map is drawn with fewer pixels and stretched over the window, which helps a slow '
+			u'graphics card, most of all on a large screen. 1/2 is half the width and half the height. The interface and its '
+			u'text stay sharp, and the window or full screen keeps its size. Full: every pixel, as before.')
 		self.attachCheckBox(parent, CHEAT_MODE_CHECKBOX, u'Cheat mode (the ini\'s CheatCode = chipotle)', 'oc4options', 'handleIniFlagClicked',
 			'cheatMode', _profile['cheatMode'])
 		self.setToolTip(CHEAT_MODE_CHECKBOX, u'For trying things out and for mod makers, in single player only. Ctrl+Z: debug mode, the whole map '
@@ -1434,6 +1464,10 @@ class CyGTabCtrl(object):
 			w = _screen()._s.get('OptW%d' % n.id)
 			if w is not None:
 				n.text = w.text
+			if name == 'ProfileNameEditBox':
+				# (the script turns a new profile's name into Latin-1 itself)
+				import oc4letters
+				return oc4letters.safe(n.text)
 		return n.text
 
 	def changeDropdownContents(self, name, items):
@@ -1722,7 +1756,7 @@ def _place(screen, n, x, y, w, h):
 			y, h = y + 5, max(20, h - 9) # (its track between the label and the box under it, as in Wine)
 		else:
 			x, w = x + 1, w - 1
-		screen.addSlider(name, x, y, w, h, int(n.value), n.minimum, n.maximum, general, -1, -1, k == 'vslider')
+		screen.addSlider(name, x, y, w, h, int(n.value), n.minimum, n.maximum, general, -1, -1, k == 'vslider', own=True)
 		if n.disabled:
 			screen.enable(name, False)
 		screen.setSliderFill(name, 'down' if 'CF_SLIDER_FILL_DOWN' in n.flags else 'up' if 'CF_SLIDER_FILL_UP' in n.flags else '')
@@ -1827,7 +1861,7 @@ def relayout():
 	RW, RH = screen.getXResolution(), screen.getYResolution()
 	screen.setDimensions(0, 0, RW, RH)
 	screen.showScreen(_cpe.PopupStates.POPUPSTATE_IMMEDIATE, ctrl._passInput)
-	screen.setCloseOnEscape(True)
+	screen.setCloseOnEscape(not ctrl._keepOnEscape)
 	# (the size the script asked for, setSize, kept on the display)
 	w, h = min(ctrl._size[0], RW), min(ctrl._size[1], RH)
 	x0, y0 = (RW - w) / 2, max(0, (RH - h + 1) / 2) # (a half pixel is rounded up: BUG's window, 715 high)
@@ -2031,6 +2065,17 @@ def _call(n, args):
 		_profile['language'] = max(0, int(args[0]))
 	# (every choice kept at once, as the original writes its profile: a player option too)
 	_syncPlayerOptions()
+	_save()
+
+
+def language():
+	return _profile['language']
+
+
+def chooseLanguage(number):
+	"""From the main menu: what the Game tab's list does."""
+	_cpe.CyGame().setCurrentLanguage(int(number))
+	_profile['language'] = max(0, int(number))
 	_save()
 
 
