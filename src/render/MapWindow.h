@@ -374,6 +374,8 @@ namespace oc4::render
 			bool highDetailTerrain = true; // the ground's mesh a height every 1/8 plot (off: every 1/4)
 		};
 		void setGraphics(Graphics graphics);
+		// Only High Detail Terrain, of the graphics: before a map is set, so that it is built once.
+		void setHighDetailTerrain(bool on);
 		// Full screen or windowed (the profile's option; the menu's too, not only a game's).
 		void setFullscreen(bool on);
 		// The globe view: the camera out to its farthest (on), back where it was (off); whether it
