@@ -2168,7 +2168,7 @@ namespace oc4::render
 			return true;
 		}
 
-		// The game's loading screen (its picture over the window, 4:3, as the menu draws it), the line
+		// The game's loading screen (its picture over the window, 4:3, as the menu draws it: the game's art, ButtonArt), the line
 		// and a progress bar in the theme's look.
 		void drawReloadScreen(float progress)
 		{
@@ -2179,10 +2179,10 @@ namespace oc4::render
 			if (!overlay->begin())
 				return;
 			const float W = overlay->screenWidth(), H = overlay->screenHeight();
-			if (const Theme::Bitmap picture = reloadPicture.empty() ? Theme::Bitmap{} : theme.picture(reloadPicture))
+			if (const ButtonArt::Icon* picture = reloadPicture.empty() ? nullptr : art.icon(reloadPicture))
 			{
 				const float scale = std::max(W / 1024.0f, H / 768.0f), w = 1024 * scale, h = 768 * scale;
-				Theme::draw(*overlay, picture, (W - w) / 2, (H - h) / 2, (W + w) / 2, (H + h) / 2);
+				overlay->image(picture->key, picture->bgra, picture->width, picture->height, 0, (W - w) / 2, (H - h) / 2, (W + w) / 2, (H + h) / 2);
 			}
 			const std::wstring line = widen(reloadLine);
 			const float size = 16, bw = std::min(480.0f, W * 0.6f), bx = (W - bw) / 2, by = H * 0.82f;
