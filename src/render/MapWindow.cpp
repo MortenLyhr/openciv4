@@ -3695,6 +3695,7 @@ namespace oc4::render
 		o.effects = g.effects;
 		o.globeBuildings = g.globeBuildings;
 		m->lowMovieQuality = g.lowMovieQuality;
+		m->view->setHighDetailTerrain(g.highDetailTerrain);
 		if (m->renderer)
 		{
 			m->renderer->setLowResTextures(g.lowResTextures);

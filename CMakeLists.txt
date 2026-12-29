@@ -524,6 +524,9 @@ if(Python3_Interpreter_FOUND)
 		${CMAKE_CURRENT_SOURCE_DIR}/apps/oc4core/python)
 	add_test(NAME options_other COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/options_other_test.py
 		${CMAKE_CURRENT_SOURCE_DIR}/apps/oc4core/python)
+	# High Detail Terrain on the Graphics tab: on by default, not greyed, Graphics Level Low turns it off.
+	add_test(NAME terrain_option COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/terrain_option_test.py
+		${CMAKE_CURRENT_SOURCE_DIR}/apps/oc4core/python)
 endif()
 
 add_executable(xml_decode_test tests/xml_decode_test.cpp)

@@ -59,6 +59,10 @@ namespace oc4::render
 		// The fog of war as it ends up, without its fade: for the first map of a game.
 		void settleFog();
 		bool empty() const;
+		// High Detail Terrain (the game's graphic option): the ground's mesh with a height every
+		// 1/8 plot (on, as before) or every 1/4 (off: a quarter of the points, as the original's grid). A
+		// change builds the map's ground, water and what stands on them anew, at once.
+		void setHighDetailTerrain(bool on);
 		// The game is over (back to the main menu): no map until the next game's setMap, which
 		// then builds everything anew; what was moving or burning on the old one is gone.
 		void clear();

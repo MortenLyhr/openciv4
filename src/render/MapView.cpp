@@ -39,7 +39,10 @@ namespace oc4::render
 		constexpr uint32_t kTile = 128;  // atlas tiles are resampled to this size
 		constexpr uint32_t kTileMips = 8; // 128 .. 1
 		constexpr uint32_t kSlots = 32;  // atlas slots per terrain
-		constexpr int kSub = 8;          // terrain quads per plot side
+		// Terrain quads a plot side: with High Detail Terrain as OpenCiv4 always drew it; without
+		// it, CIV4TerrainSettings.xml's grid, iGameCellSizeX 17 points over iPlotsPerCellX 4 plots:
+		// 4 a plot (matched by pictures of the original on Windows with the option off).
+		constexpr int kSubHigh = 8, kSubLow = 4;
 		constexpr size_t kMaxPlayers = 256;
 		constexpr std::array<float, 4> kDefaultGridLine = { 0, 0.5f, 1.0f / 128, 0 }; // a terrain without grid art: as BtS's land
 		constexpr size_t kGridTerrains = 64; // terrains with their own grid line (gridLines in the shader); more take the 64th's
@@ -1204,6 +1207,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		scene::Model circleModel;
 		std::unique_ptr<GpuModel> circleGpu;
 		bool circleTried = false;
+		int sub = kSubHigh; // terrain quads a plot side (setHighDetailTerrain)
 
 		void drawGroundCircles(const Frustum& frustum)
 		{
@@ -1215,9 +1219,9 @@ float4 PSWater(WaterOut i) : SV_Target
 				circleModel.nodes.push_back({ "PlotCircle" });
 				scene::DrawItem quad;
 				quad.node = 0;
-				// (the plot, on the terrain's own grid and triangles (kSub a side), so that it lies
+				// (the plot, on the terrain's own grid and triangles (sub a side), so that it lies
 				// exactly on the ground between its points too; the cell's picture across it)
-				constexpr int n = kSub;
+				const int n = sub;
 				constexpr float u0 = 640.0f / 1024, v0 = 256.0f / 512, du = 128.0f / 1024, dv = 128.0f / 512;
 				for (int j = 0; j <= n; ++j)
 					for (int i = 0; i <= n; ++i)
@@ -1829,7 +1833,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				// often)
 				if (draped)
 					for (auto& item : lm.model.items)
-						scene::subdivide(item, S() / kSub, 4);
+						scene::subdivide(item, S() / kSubHigh, 4); // (as fine as the finest ground: a coarser one does no harm)
 				// (the engine's user properties: "ATTACH:<node>:<type>" lines, the effects on nodes)
 				for (const auto& block : file->blocks)
 					if (const auto* extra = dynamic_cast<const nif::NiStringExtraData*>(block.get()))
@@ -2217,9 +2221,9 @@ float4 PSWater(WaterOut i) : SV_Target
 		void buildTerrain()
 		{
 			const int W = map.width, H = map.height;
-			gridW = W * kSub + 1;
-			gridH = H * kSub + 1;
-			const float step = S() / kSub;
+			gridW = W * sub + 1;
+			gridH = H * sub + 1;
+			const float step = S() / sub;
 			heights.assign(size_t(gridW) * gridH, 0);
 			sharedOut(size_t(gridH), [&](size_t j) {
 				for (int i = 0; i < gridW; ++i)
@@ -2245,7 +2249,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			std::vector<uint32_t> indices;
 			indices.reserve(size_t(gridW - 1) * (gridH - 1) * 6);
 			groundBlocks.clear();
-			constexpr int side = kBlock * kSub;
+			const int side = kBlock * sub;
 			for (int j0 = 0; j0 + 1 < gridH; j0 += side)
 				for (int i0 = 0; i0 + 1 < gridW; i0 += side)
 				{
@@ -2273,10 +2277,12 @@ float4 PSWater(WaterOut i) : SV_Target
 			renderer.setGround(groundTex.get(), step, uint32_t(gridW), uint32_t(gridH), map.wrapX ? worldW() : 0);
 			vb = renderer.createBuffer(SDL_GPU_BUFFERUSAGE_VERTEX, vertices.data(), uint32_t(vertices.size() * sizeof(TerrainVertex)));
 			ib = renderer.createBuffer(SDL_GPU_BUFFERUSAGE_INDEX, indices.data(), uint32_t(indices.size() * 4));
+			std::printf("  terrain: %d a plot side, %zu points, %zu triangles, %.1f MB on the graphics card\n", sub, vertices.size(), indices.size() / 3,
+				double(vertices.size() * sizeof(TerrainVertex) + indices.size() * 4 + heights.size() * 4) / (1024 * 1024));
 		}
 
 		// The water plane: a flat grid at the water's level over every tile (between four plot
-		// centres) with water at a corner, kSub quads a plot side as the ground (the globe view
+		// centres) with water at a corner, sub quads a plot side as the ground (the globe view
 		// bends it); each vertex knows how deep the ground under it is, for the fade at the shore.
 		void buildWater()
 		{
@@ -2284,7 +2290,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			waterIb.reset();
 			waterBlocks.clear();
 			const int W = map.width, H = map.height;
-			const float step = S() / kSub;
+			const float step = S() / sub;
 			const auto water = [&](int x, int y) {
 				const PlotView* p = map.plot(x, y);
 				return p && p->water;
@@ -2783,7 +2789,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		{
 			if (heights.empty())
 				return 0;
-			const float step = S() / kSub;
+			const float step = S() / sub;
 			float gx = x / step, gy = y / step;
 			if (map.wrapX)
 				gx = std::fmod(std::fmod(gx, float(gridW - 1)) + float(gridW - 1), float(gridW - 1));
@@ -2792,7 +2798,11 @@ float4 PSWater(WaterOut i) : SV_Target
 			const int i = int(gx), j = int(gy);
 			const float fx = gx - float(i), fy = gy - float(j);
 			const auto at = [&](int a, int b) { return heights[size_t(std::min(b, gridH - 1)) * gridW + std::min(a, gridW - 1)]; };
-			return (at(i, j) * (1 - fx) + at(i + 1, j) * fx) * (1 - fy) + (at(i, j + 1) * (1 - fx) + at(i + 1, j + 1) * fx) * fy;
+			// (on the drawn ground's two triangles a quad, split from (i, j) to (i + 1, j + 1) as the
+			// index buffer: the shader's groundAt does the same)
+			if (fx >= fy)
+				return at(i, j) + fx * (at(i + 1, j) - at(i, j)) + fy * (at(i + 1, j + 1) - at(i + 1, j));
+			return at(i, j) + fy * (at(i, j + 1) - at(i, j)) + fx * (at(i + 1, j + 1) - at(i, j + 1));
 		}
 
 		// ------------------------------------------------------------ models on the map
@@ -6728,6 +6738,22 @@ float4 PSWater(WaterOut i) : SV_Target
 				if (inst.plot < 0)
 					if (const auto p = plotAt(inst.center))
 						inst.plot = p->first + p->second * snapshot.width;
+	}
+
+	void MapView::setHighDetailTerrain(bool on)
+	{
+		const int sub = on ? kSubHigh : kSubLow;
+		if (sub == m->sub)
+			return;
+		m->sub = sub;
+		// (the plot circle lies on the ground's own grid: made again for the new one)
+		m->circleTried = false;
+		m->circleGpu.reset();
+		m->circleModel = {};
+		if (!m->hasMap)
+			return; // (the next game's map is built with it)
+		m->shape.clear(); // (reshaped: the ground, the water, and all that stands on them)
+		setMap(MapSnapshot(m->map));
 	}
 
 	bool MapView::empty() const { return !m->hasMap; }

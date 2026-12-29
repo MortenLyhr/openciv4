@@ -430,6 +430,9 @@ namespace oc4::host
 		}
 		// Whether the profile has it on (not the XML's default: the window is not full screen
 		// until asked).
+		// High Detail Terrain: on unless the profile turned it off (OpenCiv4 starts as the original's
+		// High graphics level; the XML's default is off). Our own choice, as it looked before.
+		bool highDetailTerrain(int option) const { return !(option >= 0 && size_t(option) < m_graphicOptions.size() && m_graphicOptions[size_t(option)] == 1); }
 		bool graphicOptionChosen(int option) const { return option >= 0 && size_t(option) < m_graphicOptions.size() && m_graphicOptions[size_t(option)] == 2; }
 		// The interface's scale in percent (the profile's; 0: the window's density). A forced
 		// one (--ui-scale) stays whatever the profile says.
