@@ -40,6 +40,7 @@ namespace oc4::render
 		constexpr uint32_t kTileMips = 8; // 128 .. 1
 		constexpr uint32_t kSlots = 32;  // atlas slots per terrain
 		constexpr int kSub = 16;         // terrain quads per plot side (the original has a height every 1/16 plot)
+		constexpr int kWaterSub = 8;     // water quads per plot side
 		constexpr size_t kMaxPlayers = 256;
 		constexpr std::array<float, 4> kDefaultGridLine = { 0, 0.5f, 1.0f / 128, 0 }; // a terrain without grid art: as BtS's land
 		constexpr size_t kGridTerrains = 64; // terrains with their own grid line (gridLines in the shader); more take the 64th's
@@ -2276,6 +2277,14 @@ float4 PSWater(WaterOut i) : SV_Target
 				SDL_DrawGPUIndexedPrimitives(pass, count, 1, first, 0, 0);
 		}
 
+		// The ground's mesh is fine (kSub quads a plot side, a height every 1/16 plot as the
+		// original's height tiles have) only where that shows: in the squares of half a plot
+		// (kUnit quads a side) where a height between the coarse mesh's points (every 1/8 plot, as
+		// before the tiles) is more than kFlatEnough off the straight line between them. That is
+		// near hills, peaks and rivers; flat land, coasts and the sea keep the coarse mesh.
+		static constexpr int kUnit = kSub / 2;
+		static constexpr float kFlatEnough = 0.2f; // world units (a hill's heights are whole units)
+
 		void buildTerrain()
 		{
 			const int W = map.width, H = map.height;
@@ -2288,8 +2297,58 @@ float4 PSWater(WaterOut i) : SV_Target
 				for (int i = 0; i < gridW; ++i)
 					heights[j * size_t(gridW) + size_t(i)] = terrainHeight(float(i) * step, float(j) * step);
 			});
+			const auto at = [&](int i, int j) -> float& { return heights[size_t(j) * gridW + size_t(i)]; };
+			// (a point between the coarse mesh's: from the coarse points around it, as that mesh has it)
+			const auto coarse = [&](int i, int j) {
+				const int i0 = i & ~1, j0 = j & ~1, i1 = i0 + (i & 1) * 2, j1 = j0 + (j & 1) * 2;
+				return (at(i0, j0) + at(i1, j0) + at(i0, j1) + at(i1, j1)) / 4;
+			};
 
-			std::vector<TerrainVertex> vertices(heights.size());
+			// Which squares are fine.
+			const int UW = W * kSub / kUnit, UH = H * kSub / kUnit;
+			std::vector<uint8_t> fine(size_t(UW) * UH, 0);
+			sharedOut(size_t(UH), [&](size_t v) {
+				for (int u = 0; u < UW; ++u)
+				{
+					bool off = false;
+					for (int j = int(v) * kUnit; j <= (int(v) + 1) * kUnit && !off; ++j)
+						for (int i = u * kUnit; i <= (u + 1) * kUnit && !off; ++i)
+							off = ((i | j) & 1) && std::abs(at(i, j) - coarse(i, j)) > kFlatEnough;
+					fine[v * size_t(UW) + size_t(u)] = off;
+				}
+			});
+			// The heights in the coarse squares, their edges with fine ones too, as the coarse mesh
+			// has them: ground() and the roads (groundTex) follow what is drawn, and the fine squares'
+			// edges meet the coarse ones' without a gap.
+			const auto units = [&](int i, int n, int count, bool wraps, int (&out)[2]) {
+				int k = 0;
+				if (i % kUnit == 0 && i > 0)
+					out[k++] = i / kUnit - 1;
+				if (i / kUnit < count)
+					out[k++] = i / kUnit;
+				if (wraps && (i == 0 || i == n - 1))
+				{
+					k = 0;
+					out[k++] = 0;
+					out[k++] = count - 1;
+				}
+				return k;
+			};
+			sharedOut(size_t(gridH), [&](size_t jj) {
+				const int j = int(jj);
+				int vs[2], nv = units(j, gridH, UH, map.wrapY, vs);
+				for (int i = (j & 1) ? 0 : 1; i < gridW; i += (j & 1) ? 1 : 2)
+				{
+					int us[2], nu = units(i, gridW, UW, map.wrapX, us);
+					bool all = true;
+					for (int a = 0; a < nv; ++a)
+						for (int b = 0; b < nu; ++b)
+							all = all && fine[size_t(vs[a]) * UW + size_t(us[b])];
+					if (!all)
+						at(i, j) = coarse(i, j); // (reads only the coarse points, which stay)
+				}
+			});
+
 			const auto h = [&](int i, int j) {
 				if (map.wrapX)
 					i = (i % (gridW - 1) + (gridW - 1)) % (gridW - 1);
@@ -2298,27 +2357,83 @@ float4 PSWater(WaterOut i) : SV_Target
 				j = map.wrapY ? (j % (gridH - 1) + (gridH - 1)) % (gridH - 1) : std::clamp(j, 0, gridH - 1);
 				return heights[size_t(j) * gridW + i];
 			};
-			for (int j = 0; j < gridH; ++j)
-				for (int i = 0; i < gridW; ++i)
-				{
-					TerrainVertex& v = vertices[size_t(j) * gridW + i];
-					v.position = { float(i) * step, float(j) * step, h(i, j) };
-					v.normal = normalize(Vec3{ (h(i - 1, j) - h(i + 1, j)) / (2 * step), (h(i, j - 1) - h(i, j + 1)) / (2 * step), 1 });
-				}
+			// The mesh in blocks of kBlock x kBlock plots, each with its own vertices (those on a
+			// block's edge twice, the same): only the points its squares use.
+			size_t fineCount = 0;
+			for (const uint8_t f : fine)
+				fineCount += f;
+			const size_t quads = fineCount * kUnit * kUnit + (fine.size() - fineCount) * kUnit * kUnit / 4;
+			std::vector<TerrainVertex> vertices;
+			// (at most: the coarse points, a fine square's others, the blocks' edges twice)
+			vertices.reserve(size_t(gridW / 2 + 1) * (gridH / 2 + 1) + fineCount * ((kUnit + 1) * (kUnit + 1) - (kUnit / 2 + 1) * (kUnit / 2 + 1))
+				+ size_t(gridW + gridH) * (W / kBlock + H / kBlock + 2));
 			std::vector<uint32_t> indices;
-			indices.reserve(size_t(gridW - 1) * (gridH - 1) * 6);
+			indices.reserve(quads * 6 + fineCount * 4 * (kUnit / 2) * 18); // (and the fans beside the fine squares)
 			groundBlocks.clear();
 			constexpr int side = kBlock * kSub;
+			std::vector<uint32_t> local(size_t(side + 1) * (side + 1));
 			for (int j0 = 0; j0 + 1 < gridH; j0 += side)
 				for (int i0 = 0; i0 + 1 < gridW; i0 += side)
 				{
 					const int i1 = std::min(i0 + side, gridW - 1), j1 = std::min(j0 + side, gridH - 1);
-					const uint32_t first = uint32_t(indices.size());
-					for (int j = j0; j < j1; ++j)
-						for (int i = i0; i < i1; ++i)
+					std::fill(local.begin(), local.end(), UINT32_MAX);
+					const auto vertex = [&](int i, int j) {
+						uint32_t& k = local[size_t(j - j0) * (side + 1) + size_t(i - i0)];
+						if (k == UINT32_MAX)
 						{
-							const uint32_t a = uint32_t(j * gridW + i), b = a + 1, c = a + 1 + uint32_t(gridW), d = a + uint32_t(gridW);
-							indices.insert(indices.end(), { a, b, c, a, c, d });
+							k = uint32_t(vertices.size());
+							vertices.push_back({ { float(i) * step, float(j) * step, h(i, j) },
+								normalize(Vec3{ (h(i - 1, j) - h(i + 1, j)) / (2 * step), (h(i, j - 1) - h(i, j + 1)) / (2 * step), 1 }) });
+						}
+						return k;
+					};
+					const uint32_t first = uint32_t(indices.size());
+					for (int uj = j0; uj < j1; uj += kUnit)
+						for (int ui = i0; ui < i1; ui += kUnit)
+						{
+							const int u = ui / kUnit, v = uj / kUnit;
+							if (fine[size_t(v) * UW + size_t(u)])
+							{
+								for (int j = uj; j < uj + kUnit; ++j)
+									for (int i = ui; i < ui + kUnit; ++i)
+									{
+										const uint32_t a = vertex(i, j), b = vertex(i + 1, j), c = vertex(i + 1, j + 1), e = vertex(i, j + 1);
+										indices.insert(indices.end(), { a, b, c, a, c, e });
+									}
+								continue;
+							}
+							// (a coarse cell beside a fine square: a fan round its centre through that
+							// square's points on their edge, which would otherwise leave pinholes)
+							const auto fineAt = [&](int x, int y) {
+								if (map.wrapX)
+									x = (x + UW) % UW;
+								if (map.wrapY)
+									y = (y + UH) % UH;
+								return x >= 0 && x < UW && y >= 0 && y < UH && fine[size_t(y) * UW + size_t(x)];
+							};
+							const bool west = fineAt(u - 1, v), east = fineAt(u + 1, v), south = fineAt(u, v - 1), north = fineAt(u, v + 1);
+							for (int j = uj; j < uj + kUnit; j += 2)
+								for (int i = ui; i < ui + kUnit; i += 2)
+								{
+									const uint32_t a = vertex(i, j), b = vertex(i + 2, j), c = vertex(i + 2, j + 2), e = vertex(i, j + 2);
+									const bool s = south && j == uj, ea = east && i + 2 == ui + kUnit, n = north && j + 2 == uj + kUnit, w = west && i == ui;
+									if (!(s || ea || n || w))
+									{
+										indices.insert(indices.end(), { a, b, c, a, c, e });
+										continue;
+									}
+									const uint32_t m = vertex(i + 1, j + 1);
+									const auto edge = [&](uint32_t p, uint32_t q, bool split, int mi, int mj) {
+										if (!split)
+											return indices.insert(indices.end(), { p, q, m }), void();
+										const uint32_t r = vertex(mi, mj);
+										indices.insert(indices.end(), { p, r, m, r, q, m });
+									};
+									edge(a, b, s, i + 1, j);
+									edge(b, c, ea, i + 2, j + 1);
+									edge(c, e, n, i + 1, j + 2);
+									edge(e, a, w, i, j + 1);
+								}
 						}
 					float low = heights[size_t(j0) * gridW + i0], high = low;
 					for (int j = j0; j <= j1; ++j)
@@ -2339,15 +2454,16 @@ float4 PSWater(WaterOut i) : SV_Target
 		}
 
 		// The water plane: a flat grid at the water's level over every tile (between four plot
-		// centres) with water at a corner, kSub quads a plot side as the ground (the globe view
-		// bends it); each vertex knows how deep the ground under it is, for the fade at the shore.
+		// centres) with water at a corner, kWaterSub quads a plot side (the globe view bends it;
+		// flat, it needs no more than the coarse ground); each vertex knows how deep the ground
+		// under it is, for the fade at the shore.
 		void buildWater()
 		{
 			waterVb.reset();
 			waterIb.reset();
 			waterBlocks.clear();
 			const int W = map.width, H = map.height;
-			const float step = S() / kSub;
+			const float step = S() / kWaterSub;
 			const auto water = [&](int x, int y) {
 				const PlotView* p = map.plot(x, y);
 				return p && p->water;
