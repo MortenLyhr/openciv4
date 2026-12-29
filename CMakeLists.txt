@@ -13,8 +13,16 @@ if(MSVC)
 	add_link_options($<$<CONFIG:Release>:/DEBUG:FULL> $<$<CONFIG:Release>:/OPT:REF> $<$<CONFIG:Release>:/OPT:ICF>)
 endif()
 
-if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8 AND NOT EMSCRIPTEN)
 	message(FATAL_ERROR "openciv4 is 64-bit only")
+endif()
+
+if(EMSCRIPTEN)
+	# WebAssembly: threads (TurnWorker, Net) and wasm's own exceptions everywhere; the game core is linked in statically.
+	add_compile_options(-pthread -fwasm-exceptions)
+	add_link_options(-pthread -fwasm-exceptions)
+	add_compile_definitions(_XM_NO_INTRINSICS_)
+	set_property(GLOBAL PROPERTY TARGET_SUPPORTS_SHARED_LIBS FALSE) # (Emscripten would build SHARED ones with some versions of CMake)
 endif()
 
 # Whole-program optimisation: the game core spends much of a turn in small accessors
@@ -34,6 +42,9 @@ add_library(oc4_options INTERFACE)
 if(MSVC)
 	target_compile_options(oc4_options INTERFACE /W4 /permissive- /utf-8 /Zc:__cplusplus /Zc:preprocessor /MP)
 	target_compile_definitions(oc4_options INTERFACE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+elseif(NOT APPLE AND NOT EMSCRIPTEN)
+	# Linux on ARM has a plain char without a sign, and the SDK's headers keep enums with -1 for none in one (CvPlot::m_eOwner): as the game core.
+	target_compile_options(oc4_options INTERFACE -fsigned-char)
 endif()
 
 if(NOT WIN32)
@@ -54,7 +65,16 @@ set(OC4_CIV4_DIR "" CACHE PATH "Civilization IV: Beyond the Sword install root (
 # ---------------------------------------------------------------- game core (x64 port of the BtS SDK)
 set(OC4_GAMECORE_DIR "${PROJECT_SOURCE_DIR}/gamecore")
 include(gamecore/GameCore.cmake)
+if(EMSCRIPTEN)
+	# Python 2.7 from its sources; its headers staged where the game core's build looks for them.
+	add_subdirectory(tools/wasm/python27)
+	set(OC4_PYTHON27_DIR "${CMAKE_BINARY_DIR}/python27")
+	file(COPY "${OC4_CPYTHON27_SOURCE_DIR}/Include/" "${PROJECT_SOURCE_DIR}/tools/wasm/python27/pyconfig.h" DESTINATION "${OC4_PYTHON27_DIR}/include")
+endif()
 add_subdirectory(gamecore)
+if(EMSCRIPTEN)
+	set_property(TARGET oc4_python27 PROPERTY INTERFACE_LINK_LIBRARIES oc4_python27_wasm)
+endif()
 
 # Mod game cores ported to x64, built when their sources are there (they are not part of this
 # repository). Each lands in build/<preset>/mods/<name>, for the mod's Assets folder.
@@ -154,7 +174,16 @@ set(SDL_STATIC ON CACHE BOOL "" FORCE)
 set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
 set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
+if(EMSCRIPTEN)
+	set(SDL_GPU_PRIVATE 1) # SDL's GPU API on WebGPU: src/render/webgpu is SDL's private driver
+endif()
 add_subdirectory("${OC4_SDL3_DIR}" "${CMAKE_BINARY_DIR}/SDL3" EXCLUDE_FROM_ALL)
+if(EMSCRIPTEN)
+	target_sources(SDL3-static PRIVATE src/render/webgpu/SDL_gpu_webgpu.c)
+	target_include_directories(SDL3-static PRIVATE "${OC4_SDL3_DIR}/src")
+	set_source_files_properties(src/render/webgpu/SDL_gpu_webgpu.c TARGET_DIRECTORY SDL3-static PROPERTIES COMPILE_OPTIONS --use-port=emdawnwebgpu)
+	target_link_options(SDL3-static INTERFACE --use-port=emdawnwebgpu)
+endif()
 
 # Glyphs: DirectWrite's on Windows, FreeType's elsewhere (and in its test on Windows).
 set(OC4_FREETYPE_DIR "${PROJECT_SOURCE_DIR}/external/freetype-2.13.3" CACHE PATH "FreeType source tree")
@@ -178,6 +207,7 @@ add_library(oc4_render STATIC
 	src/render/ButtonArt.cpp
 	src/render/Cursor.cpp
 	$<IF:$<BOOL:${OC4_FREETYPE}>,src/render/FontFreeType.cpp,src/render/Font.cpp>
+	src/render/FontSmoothing.cpp
 	src/render/FontVdmx.cpp
 	src/render/Input.cpp
 	src/render/Leaderhead.cpp
@@ -217,6 +247,9 @@ add_library(oc4_audio STATIC
 	src/audio/Media.cpp
 	src/audio/Wav.cpp
 )
+if(EMSCRIPTEN)
+	target_sources(oc4_audio PRIVATE src/audio/WebOutput.cpp)
+endif()
 target_include_directories(oc4_audio PUBLIC src)
 target_include_directories(oc4_audio SYSTEM PRIVATE "${OC4_DR_LIBS_DIR}")
 target_link_libraries(oc4_audio PUBLIC SDL3::SDL3-static PRIVATE oc4_options)
@@ -240,6 +273,14 @@ target_link_libraries(soundscan PRIVATE oc4_options oc4_audio)
 # ---------------------------------------------------------------- apps
 add_executable(nifview apps/nifview/main.cpp)
 target_link_libraries(nifview PRIVATE oc4_options oc4_render)
+if(EMSCRIPTEN)
+	# The browser (tools/wasm/shell.html); OC4_WASM_PRELOAD packs files into it, e.g. "<folder>@/civ4".
+	set(OC4_WASM_PRELOAD "" CACHE STRING "Files packed into the browser builds (emcc --preload-file)")
+	target_link_options(nifview PRIVATE -sENVIRONMENT=web,worker -sJSPI -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB
+		"--shell-file=${PROJECT_SOURCE_DIR}/tools/wasm/shell.html" $<$<BOOL:${OC4_WASM_PRELOAD}>:--preload-file=${OC4_WASM_PRELOAD}>)
+	set_target_properties(nifview PROPERTIES SUFFIX ".html")
+	set_property(TARGET nifview APPEND PROPERTY LINK_DEPENDS "${PROJECT_SOURCE_DIR}/tools/wasm/shell.html")
+endif()
 
 set_target_properties(oc4_core oc4_nif oc4_gfx oc4_scene oc4_anim oc4_media oc4_render oc4_audio PROPERTIES FOLDER "libs")
 set_target_properties(nifscan nifdump themedump animscan soundscan PROPERTIES FOLDER "tools")
@@ -273,6 +314,7 @@ add_executable(oc4core
 	apps/oc4core/GameCoreImports.cpp
 	apps/oc4core/GameFont.cpp
 	apps/oc4core/GameSession.cpp
+	apps/oc4core/GreatWall.cpp
 	apps/oc4core/Interface.cpp
 	apps/oc4core/MapCapture.cpp
 	apps/oc4core/Profiler.cpp
@@ -287,7 +329,7 @@ add_executable(oc4core
 	$<$<PLATFORM_ID:Windows>:apps/oc4core/oc4core.rc>
 )
 # The scripts in python/ are compiled into the engine as byte arrays.
-foreach(_py IN ITEMS oc4engine:kOc4EnginePy oc4screens:kOc4ScreensPy oc4menu:kOc4MenuPy oc4turnlog:kOc4TurnLogPy oc4options:kOc4OptionsPy oc4wb:kOc4WbPy oc4winreg:kOc4WinregPy)
+foreach(_py IN ITEMS oc4letters:kOc4LettersPy oc4engine:kOc4EnginePy oc4screens:kOc4ScreensPy oc4menu:kOc4MenuPy oc4turnlog:kOc4TurnLogPy oc4options:kOc4OptionsPy oc4safe:kOc4SafePy oc4wb:kOc4WbPy oc4wbsave:kOc4WbSavePy oc4flyout:kOc4FlyoutPy oc4debug:kOc4DebugPy oc4watch:kOc4WatchPy oc4winreg:kOc4WinregPy)
 	string(REPLACE ":" ";" _py "${_py}")
 	list(GET _py 0 _py_name)
 	list(GET _py 1 _py_symbol)
@@ -298,9 +340,36 @@ foreach(_py IN ITEMS oc4engine:kOc4EnginePy oc4screens:kOc4ScreensPy oc4menu:kOc
 	file(WRITE "${CMAKE_BINARY_DIR}/generated/${_py_name}_py.h.tmp" "static const unsigned char ${_py_symbol}[] = {${_py_hex}0x00};\n")
 	configure_file("${CMAKE_BINARY_DIR}/generated/${_py_name}_py.h.tmp" "${CMAKE_BINARY_DIR}/generated/${_py_name}_py.h" COPYONLY)
 endforeach()
+# ... and the list of mods the menu can install (a mods.ini beside the program replaces it).
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/apps/oc4core/mods.ini")
+file(READ "${PROJECT_SOURCE_DIR}/apps/oc4core/mods.ini" _ini_hex HEX)
+string(REGEX REPLACE "(..)" "0x\\1," _ini_hex "${_ini_hex}")
+file(WRITE "${CMAKE_BINARY_DIR}/generated/mods_ini.h.tmp" "static const unsigned char kOc4ModsIni[] = {${_ini_hex}0x00};\n")
+configure_file("${CMAKE_BINARY_DIR}/generated/mods_ini.h.tmp" "${CMAKE_BINARY_DIR}/generated/mods_ini.h" COPYONLY)
 target_include_directories(oc4core PRIVATE apps/oc4core "${CMAKE_BINARY_DIR}/generated")
 target_link_libraries(oc4core PRIVATE CvGameCoreDLL oc4_core oc4_render oc4_audio oc4_zlib)
-if(NOT WIN32 AND NOT APPLE)
+if(EMSCRIPTEN)
+	target_include_directories(oc4core PRIVATE "${OC4_CPYTHON27_SOURCE_DIR}/Modules")
+	# Node: the install, the Python library and the working folder mounted from the host (tools/wasm/node-mounts.js).
+	target_link_options(oc4core PRIVATE -lnodefs.js "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/node-mounts.js"
+		-sENVIRONMENT=node -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB -sPTHREAD_POOL_SIZE=4 -sEXIT_RUNTIME=1
+		-sFORCE_FILESYSTEM=1)
+	# The browser: the same program, the install copied into the browser's storage (tools/wasm/civ4-files.js).
+	add_executable(openciv4 $<TARGET_OBJECTS:oc4core>)
+	target_link_libraries(openciv4 PRIVATE CvGameCoreDLL oc4_core oc4_render oc4_audio oc4_zlib oc4_mods oc4_options)
+	set(OC4_WASM_PAGE "${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files.js" "${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files-worker.js"
+		"${PROJECT_SOURCE_DIR}/tools/wasm/isolation.js" "${PROJECT_SOURCE_DIR}/tools/wasm/shell.html" "${PROJECT_SOURCE_DIR}/tools/wasm/saves.js" "${PROJECT_SOURCE_DIR}/tools/wasm/saves-folder.js")
+	target_link_options(openciv4 PRIVATE -lidbfs.js "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files.js" "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/saves.js" "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/saves-folder.js" "--shell-file=${PROJECT_SOURCE_DIR}/tools/wasm/shell.html"
+		-sENVIRONMENT=web,worker -sJSPI -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB -sPTHREAD_POOL_SIZE=8 -sFORCE_FILESYSTEM=1
+		"--preload-file=${OC4_CPYTHON27_SOURCE_DIR}/Lib@/python/lib/python2.7"
+		"--preload-file=${PROJECT_SOURCE_DIR}/tools/wasm/python27/lib/_socket.py@/python/lib/python2.7/_socket.py")
+	foreach(_skip IN ITEMS */test/* */tests/* */lib2to3/* */idlelib/* */lib-tk/* */plat-* */distutils/* */ensurepip/* *.pyc)
+		target_link_options(openciv4 PRIVATE "SHELL:--exclude-file ${_skip}")
+	endforeach()
+	set_target_properties(openciv4 PROPERTIES SUFFIX ".html" LINK_DEPENDS "${OC4_WASM_PAGE}")
+	add_custom_command(TARGET openciv4 POST_BUILD
+		COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files-worker.js" "${PROJECT_SOURCE_DIR}/tools/wasm/isolation.js" "$<TARGET_FILE_DIR:openciv4>")
+elseif(NOT WIN32 AND NOT APPLE)
 	# Linux: MD5 of saves through OpenSSL's libcrypto (BCrypt on Windows, CommonCrypto on macOS)
 	find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 	target_link_libraries(oc4core PRIVATE OpenSSL::Crypto)
@@ -312,9 +381,13 @@ endif()
 if(WIN32)
 	target_link_libraries(oc4core PRIVATE dbghelp bcrypt winmm shell32 ole32 advapi32 ws2_32)
 endif()
+if(APPLE)
+	# (the user's time format for the interface clock: CFDateFormatter)
+	target_link_libraries(oc4core PRIVATE "-framework CoreFoundation")
+endif()
 # Includes the SDK headers, so it shares the game core's dialect (no UNICODE, lenient conformance).
 target_compile_definitions(oc4core PRIVATE OC4_GAMECORE_IMPORT _USRDLL _CRT_SECURE_NO_WARNINGS "OC4_DEFAULT_PYTHON_HOME=\"${OC4_PYTHON27_DIR}\""
-	"OC4_GAME_CORE_DLL=\"${OC4_GAME_CORE_NAME}.dll\"")
+	"OC4_GAME_CORE_DLL=\"${OC4_GAME_CORE_NAME}.dll\"" "OC4_GAME_CORE_NAME_STR=\"${OC4_GAME_CORE_NAME}\"")
 if(WIN32)
 	target_link_options(oc4core PRIVATE "/DELAYLOAD:${OC4_GAME_CORE_NAME}.dll")
 	target_link_libraries(oc4core PRIVATE delayimp)
@@ -331,7 +404,18 @@ if(WIN32)
 list(TRANSFORM OC4_FFMPEG_DLLS PREPEND "${OC4_FFMPEG_DIR}/bin/" OUTPUT_VARIABLE OC4_FFMPEG_DLL_FILES)
 add_custom_command(TARGET oc4core POST_BUILD
 	COMMAND ${CMAKE_COMMAND} -E copy_if_different "${OC4_PYTHON27_DIR}/python27.dll" ${OC4_FFMPEG_DLL_FILES} "$<TARGET_FILE_DIR:oc4core>")
+else()
+	# A mod's own game core built elsewhere (BULL-x64's releases) asks for @rpath/libpython2.7:
+	# the build's oc4core finds it in this Python's lib folder (a packaged app carries its own).
+	set_property(TARGET oc4core APPEND PROPERTY BUILD_RPATH "${OC4_PYTHON27_DIR}/lib")
 endif()
+# Installing mods from the list in apps/oc4core/mods.ini (download, SHA-256, unzip): src/mods.
+add_library(oc4_mods STATIC src/mods/ModInstaller.cpp src/mods/Sha256.cpp src/mods/Zip.cpp)
+target_include_directories(oc4_mods PUBLIC src)
+target_link_libraries(oc4_mods PRIVATE oc4_zlib)
+set_target_properties(oc4_mods PROPERTIES CXX_STANDARD 20 CXX_SCAN_FOR_MODULES OFF)
+target_link_libraries(oc4core PRIVATE oc4_mods)
+
 # ---------------------------------------------------------------- tests
 enable_testing()
 add_executable(asset_paths_test tests/asset_paths_test.cpp)
@@ -363,6 +447,19 @@ target_link_libraries(key_nav_test PRIVATE oc4_options)
 add_test(NAME key_nav COMMAND key_nav_test)
 set_target_properties(key_nav_test PROPERTIES FOLDER "tests")
 
+# Saved Python data, read without running what it says (needs a Python 2.7 program beside the library).
+find_program(OC4_PYTHON27_EXE NAMES python2.7 python PATHS "${OC4_PYTHON27_DIR}" "${OC4_PYTHON27_DIR}/bin" NO_DEFAULT_PATH)
+if(OC4_PYTHON27_EXE)
+	add_test(NAME safe_pickle COMMAND "${OC4_PYTHON27_EXE}" "${PROJECT_SOURCE_DIR}/tests/safe_pickle_test.py" "${PROJECT_SOURCE_DIR}/apps/oc4core/python/oc4safe.py")
+endif()
+
+add_executable(order_check_test tests/order_check_test.cpp)
+target_compile_definitions(order_check_test PRIVATE _USRDLL)
+target_include_directories(order_check_test PRIVATE apps/oc4core gamecore/CvGameCoreDLL)
+target_link_libraries(order_check_test PRIVATE oc4_options)
+add_test(NAME order_check COMMAND order_check_test)
+set_target_properties(order_check_test PROPERTIES FOLDER "tests")
+
 add_executable(new_game_settings_test tests/new_game_settings_test.cpp)
 target_include_directories(new_game_settings_test PRIVATE apps/oc4core)
 target_link_libraries(new_game_settings_test PRIVATE oc4_options)
@@ -375,16 +472,59 @@ target_link_libraries(wasd_pan_test PRIVATE oc4_options)
 add_test(NAME wasd_pan COMMAND wasd_pan_test)
 set_target_properties(wasd_pan_test PROPERTIES FOLDER "tests")
 
+add_executable(key_map_test tests/key_map_test.cpp)
+target_include_directories(key_map_test PRIVATE src)
+target_link_libraries(key_map_test PRIVATE oc4_options)
+add_test(NAME key_map COMMAND key_map_test)
+set_target_properties(key_map_test PROPERTIES FOLDER "tests")
+
 add_executable(edge_scroll_test tests/edge_scroll_test.cpp)
 target_include_directories(edge_scroll_test PRIVATE src)
 add_test(NAME edge_scroll COMMAND edge_scroll_test)
 set_target_properties(edge_scroll_test PROPERTIES FOLDER "tests")
+
+add_executable(double_click_test tests/double_click_test.cpp)
+target_include_directories(double_click_test PRIVATE src)
+add_test(NAME double_click COMMAND double_click_test)
+set_target_properties(double_click_test PROPERTIES FOLDER "tests")
 
 add_executable(auto_end_turn_test tests/auto_end_turn_test.cpp)
 target_include_directories(auto_end_turn_test PRIVATE apps/oc4core)
 target_link_libraries(auto_end_turn_test PRIVATE oc4_options)
 add_test(NAME auto_end_turn COMMAND auto_end_turn_test)
 set_target_properties(auto_end_turn_test PROPERTIES FOLDER "tests")
+
+add_executable(watch_test tests/watch_test.cpp)
+target_include_directories(watch_test PRIVATE apps/oc4core)
+target_link_libraries(watch_test PRIVATE oc4_options)
+add_test(NAME watch COMMAND watch_test)
+set_target_properties(watch_test PROPERTIES FOLDER "tests")
+
+add_executable(auto_saves_test tests/auto_saves_test.cpp)
+target_include_directories(auto_saves_test PRIVATE apps/oc4core)
+target_link_libraries(auto_saves_test PRIVATE oc4_options)
+add_test(NAME auto_saves COMMAND auto_saves_test)
+set_target_properties(auto_saves_test PROPERTIES FOLDER "tests")
+
+# Letters the game's scripts have no room for (needs a Python 2.7 program beside the library).
+find_program(OC4_PYTHON27_EXE NAMES python2.7 python PATHS "${OC4_PYTHON27_DIR}" "${OC4_PYTHON27_DIR}/bin" NO_DEFAULT_PATH)
+if(OC4_PYTHON27_EXE)
+	add_test(NAME letters COMMAND "${OC4_PYTHON27_EXE}" "${PROJECT_SOURCE_DIR}/tests/letters_test.py" "${PROJECT_SOURCE_DIR}/apps/oc4core/python")
+	add_test(NAME wb_save_names COMMAND "${OC4_PYTHON27_EXE}" "${PROJECT_SOURCE_DIR}/tests/wb_save_names_test.py" "${PROJECT_SOURCE_DIR}/apps/oc4core/python")
+endif()
+
+# The player options kept in the player's profile, and the options screen's OpenCiv4 tab
+# (oc4options.py, with a stand-in host).
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+	add_test(NAME player_options COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/player_options_test.py
+		${CMAKE_CURRENT_SOURCE_DIR}/apps/oc4core/python)
+	# CivilizationIV.ini's settings on the OpenCiv4 tab, kept in the profile.
+	add_test(NAME ini_options COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/ini_options_test.py
+		${CMAKE_CURRENT_SOURCE_DIR}/apps/oc4core/python)
+	add_test(NAME options_other COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/options_other_test.py
+		${CMAKE_CURRENT_SOURCE_DIR}/apps/oc4core/python)
+endif()
 
 add_executable(xml_decode_test tests/xml_decode_test.cpp)
 target_include_directories(xml_decode_test PRIVATE apps/oc4core)
@@ -398,6 +538,12 @@ target_link_libraries(asset_layers_test PRIVATE oc4_options oc4_core)
 add_test(NAME asset_layers COMMAND asset_layers_test)
 set_target_properties(asset_layers_test PROPERTIES FOLDER "tests")
 
+add_executable(mods_test tests/mods_test.cpp)
+target_link_libraries(mods_test PRIVATE oc4_mods oc4_zlib)
+target_compile_definitions(mods_test PRIVATE "OC4_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
+set_target_properties(mods_test PROPERTIES CXX_STANDARD 20 CXX_SCAN_FOR_MODULES OFF FOLDER "tests")
+add_test(NAME mods COMMAND mods_test)
+
 add_executable(pad_map_test tests/pad_map_test.cpp)
 target_include_directories(pad_map_test PRIVATE src)
 add_test(NAME pad_map COMMAND pad_map_test)
@@ -408,6 +554,13 @@ target_include_directories(globe_bend_test PRIVATE src)
 target_link_libraries(globe_bend_test PRIVATE oc4_options)
 add_test(NAME globe_bend COMMAND globe_bend_test)
 set_target_properties(globe_bend_test PROPERTIES FOLDER "tests")
+
+# (the pathfinder alone: tests/fastar stands in for the game core's big header)
+add_executable(path_reuse_test tests/path_reuse_test.cpp apps/oc4core/FAStar.cpp)
+target_include_directories(path_reuse_test PRIVATE tests/fastar apps/oc4core gamecore/CvGameCoreDLL)
+target_link_libraries(path_reuse_test PRIVATE oc4_options)
+add_test(NAME path_reuse COMMAND path_reuse_test)
+set_target_properties(path_reuse_test PROPERTIES FOLDER "tests")
 
 add_executable(particle_gravity_test tests/particle_gravity_test.cpp src/render/Particles.cpp)
 target_include_directories(particle_gravity_test PRIVATE src)
@@ -420,11 +573,15 @@ target_include_directories(save_file_test PRIVATE apps/oc4core src)
 target_link_libraries(save_file_test PRIVATE oc4_core oc4_zlib oc4_options)
 if(WIN32)
 	target_link_libraries(save_file_test PRIVATE bcrypt)
-elseif(NOT APPLE)
+elseif(NOT APPLE AND NOT EMSCRIPTEN)
 	target_link_libraries(save_file_test PRIVATE OpenSSL::Crypto)
 endif()
 set_target_properties(save_file_test PROPERTIES CXX_STANDARD 20)
 add_test(NAME save_file COMMAND save_file_test)
+add_executable(windows_args_test tests/windows_args_test.cpp)
+target_include_directories(windows_args_test PRIVATE apps/oc4core)
+set_target_properties(windows_args_test PROPERTIES CXX_STANDARD 20 FOLDER "tests")
+add_test(NAME windows_args COMMAND windows_args_test)
 set_target_properties(save_file_test PROPERTIES FOLDER "tests")
 
 add_executable(theme_combine_test tests/theme_combine_test.cpp)
@@ -438,6 +595,34 @@ target_include_directories(flag_art_test PRIVATE src)
 target_link_libraries(flag_art_test PRIVATE oc4_options oc4_render)
 add_test(NAME flag_art COMMAND flag_art_test)
 set_target_properties(flag_art_test PROPERTIES FOLDER "tests")
+
+add_executable(font_icons_test tests/font_icons_test.cpp)
+target_include_directories(font_icons_test PRIVATE src)
+target_link_libraries(font_icons_test PRIVATE oc4_options oc4_render)
+add_test(NAME font_icons COMMAND font_icons_test)
+set_target_properties(font_icons_test PROPERTIES FOLDER "tests")
+# The minimap's toggles kept in the player's profile (oc4options.py, with a stand-in host).
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+	add_test(NAME minimap_toggles COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/minimap_toggles_test.py
+		${CMAKE_CURRENT_SOURCE_DIR}/apps/oc4core/python)
+endif()
+add_executable(game_fonts_test tests/game_fonts_test.cpp)
+target_include_directories(game_fonts_test PRIVATE src)
+target_link_libraries(game_fonts_test PRIVATE oc4_options oc4_render)
+add_test(NAME game_fonts COMMAND game_fonts_test)
+set_target_properties(game_fonts_test PROPERTIES FOLDER "tests")
+add_executable(text_args_test tests/text_args_test.cpp apps/oc4core/Text.cpp)
+target_include_directories(text_args_test PRIVATE apps/oc4core)
+target_link_libraries(text_args_test PRIVATE oc4_options)
+add_test(NAME text_args COMMAND text_args_test)
+set_target_properties(text_args_test PROPERTIES FOLDER "tests")
+
+add_executable(theme_table_test tests/theme_table_test.cpp)
+target_include_directories(theme_table_test PRIVATE src)
+target_link_libraries(theme_table_test PRIVATE oc4_options oc4_render)
+add_test(NAME theme_table COMMAND theme_table_test)
+set_target_properties(theme_table_test PROPERTIES FOLDER "tests")
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 	option(OC4_VULKAN_TEST "Run the Vulkan smoke test (requires a display and Vulkan driver)" OFF)
@@ -453,7 +638,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 
 if(WIN32 AND TARGET freetype)
-	add_executable(text_layout_freetype_test tests/text_layout_test.cpp src/render/TextLayout.cpp src/render/FontFreeType.cpp src/render/FontVdmx.cpp)
+	add_executable(text_layout_freetype_test tests/text_layout_test.cpp src/render/TextLayout.cpp src/render/FontFreeType.cpp src/render/FontSmoothing.cpp src/render/FontVdmx.cpp)
 	target_include_directories(text_layout_freetype_test PRIVATE src)
 	target_link_libraries(text_layout_freetype_test PRIVATE oc4_options freetype dwrite)
 	add_test(NAME text_layout_freetype COMMAND text_layout_freetype_test)

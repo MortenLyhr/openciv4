@@ -3,7 +3,12 @@
 #include "DataStream.h"
 #include "GameFont.h"
 #include "Net.h"
+#include "OrderCheck.h"
+#include "SaveFile.h"
 #include "core/FileUtil.h"
+#include "render/Input.h"
+
+#include <cstring>
 
 #include "CvDeal.h"
 #include "CvGameAI.h"
@@ -14,8 +19,13 @@
 #include "CvInitCore.h"
 #include "CvMessageData.h"
 #include "CvPlayerAI.h"
+#include "CvReplayInfo.h"
+#include "CvGameTextMgr.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cstring>
+#include <fstream>
 #include <cstdio>
 #include <ctime>
 #include <set>
@@ -29,8 +39,187 @@ namespace oc4::host
 			std::filesystem::create_directories(m_logDir);
 		m_text.setTagResolver(resolveTextTag);
 		m_interface.diplomacyWaiting = [this] { return m_diplomacy.active() || m_diplomacy.waiting(); };
-		m_interface.diplomacyAsked = [this](CvDiploParameters* params, PlayerTypes p) { m_diplomacy.ask(params, p); };
+		m_interface.diplomacyAsked = [this](CvDiploParameters* params, PlayerTypes p) {
+			if (ordersHeld())
+				delete params;
+			else
+				m_diplomacy.ask(params, p);
+		};
 		m_interface.sounds = &m_sounds;
+		m_engine.onNewTurn = [this] {
+			if (m_watch.turnBegan())
+				stopWatching();
+		};
+		m_interface.beforeRetire = [this] { stopWatching(); };
+	}
+
+	bool Utility::canWatch(const char** why)
+	{
+		const auto no = [&](const char* reason) {
+			if (why)
+				*why = reason;
+			return false;
+		};
+		if (!GC.getGamePointer() || !m_gameActive || GC.getGame().getActivePlayer() == NO_PLAYER || m_watch.on())
+			return no("");
+		const CvGame& game = GC.getGame();
+		if (Net::get().active() || game.isGameMultiPlayer())
+			return no("Only in a single player game.");
+		const CvPlayerAI& player = CvPlayerAI::getPlayerNonInl(game.getActivePlayer());
+		if (game.getGameState() == GAMESTATE_OVER || !player.isAlive())
+			return no("The game is over.");
+		if (!player.isHuman() || !player.isTurnActive())
+			return no("Only in your own turn.");
+		if (m_interface.isInAdvancedStart() || m_interface.worldBuilder())
+			return no("Not from here.");
+		// (what the game still asks the player, a free tech or a new religion's name: nobody would answer it)
+		if (m_interface.isDiploOrPopupWaiting() || m_diplomacy.active())
+			return no("Answer what the game asks first.");
+		return true;
+	}
+
+	bool Utility::startWatching(int turns)
+	{
+		if (!canWatch())
+			return false;
+		const PlayerTypes me = GC.getGame().getActivePlayer();
+		pumpMessages(); // (the player's last orders)
+		GC.getInitCore().setSlotStatus(me, SS_COMPUTER);
+		CvPlayerAI::getPlayerNonInl(me).updateHuman();
+		if (CvPlayerAI::getPlayerNonInl(me).isHuman()) // (a mod's game core with a mind of its own)
+		{
+			GC.getInitCore().setSlotStatus(me, SS_TAKEN);
+			return false;
+		}
+		m_wonBefore = GC.getGame().getGameState() == GAMESTATE_EXTENDED;
+		m_seat = me;
+		m_watch.start(turns);
+		m_interface.setInterfaceMode(INTERFACEMODE_SELECTION);
+		m_interface.clearSelectedCities();
+		m_interface.clearSelectionList();
+		m_interface.setEndTurnMessage(false);
+		m_interface.makeInterfaceDirty();
+		return true;
+	}
+
+	void Utility::watchNewGame()
+	{
+		m_wonBefore = false;
+		m_seat = GC.getInitCore().getActivePlayer();
+		m_watch.start(0, false); // (to be watched: a turn a second at most)
+		m_watch.pause(true);     // (a look round first: Resume or One Turn begins it)
+	}
+
+	void Utility::stopWatching()
+	{
+		if (!m_watch.on())
+			return;
+		watchLiving();
+		setWholeMap(false);
+		viewAs(m_seat);
+		m_watch.stop();
+		const PlayerTypes me = m_seat;
+		CvPlayerAI& player = CvPlayerAI::getPlayerNonInl(me);
+		GC.getInitCore().setSlotStatus(me, SS_TAKEN);
+		player.updateHuman();
+		// (in the middle of the turn: an AI whose units are done is about to end it, the player is not)
+		if (player.isAlive() && player.isTurnActive())
+		{
+			player.setEndTurn(false);
+			player.setAutoMoves(false);
+			m_interface.setCycleSelectionCounter(1);
+		}
+		m_interface.makeInterfaceDirty();
+	}
+
+	void Utility::watchLiving()
+	{
+		const auto alive = [](PlayerTypes p) { return p != NO_PLAYER && CvPlayerAI::getPlayerNonInl(p).isAlive(); };
+		if (!m_watch.on())
+			return;
+		for (int p = 0; p < GC.getMAX_CIV_PLAYERS() && !alive(GC.getGame().getActivePlayer()); ++p)
+			if (alive(static_cast<PlayerTypes>(p)))
+				viewAs(static_cast<PlayerTypes>(p));
+		if (!alive(m_seat) && alive(GC.getGame().getActivePlayer()))
+			m_seat = GC.getGame().getActivePlayer();
+	}
+
+	void Utility::watchEnd()
+	{
+		if (!m_watch.on())
+			return;
+		CvGame& game = GC.getGame();
+		if (!m_wonBefore && game.getGameState() == GAMESTATE_EXTENDED)
+		{
+			stopWatching();
+			game.setGameState(GAMESTATE_OVER);
+		}
+	}
+
+	bool Utility::viewAs(PlayerTypes player)
+	{
+		CvGame& game = GC.getGame();
+		if (!m_watch.on() || player < 0 || player >= GC.getMAX_CIV_PLAYERS() || (player != m_seat && !CvPlayerAI::getPlayerNonInl(player).isAlive()))
+			return false;
+		if (player == game.getActivePlayer())
+			return true;
+		CvInitCore& ic = GC.getInitCore();
+		// (the core claims the slot for the active player: a thing of the save, so it is put back)
+		const SlotClaim claim = ic.getSlotClaim(player);
+		m_interface.clearSelectedCities();
+		m_interface.clearSelectionList();
+		game.setActivePlayer(player);
+		ic.setSlotClaim(player, claim);
+		m_interface.makeInterfaceDirty();
+		return true;
+	}
+
+	void Utility::setWholeMap(bool on)
+	{
+		on = on && m_watch.on();
+		if (on == m_wholeMap)
+			return;
+		CvGame& game = GC.getGame();
+		if (on)
+		{
+			m_wholeMap = true;
+			game.updateDebugModeCache();
+			m_debugForWatch = !game.isDebugMode(); // (else on already, the cheat mode's Ctrl+Z)
+			if (m_debugForWatch)
+				game.toggleDebugMode();
+			return;
+		}
+		if (m_debugForWatch && game.isDebugMode())
+			game.toggleDebugMode();
+		m_debugForWatch = m_wholeMap = false;
+		game.updateDebugModeCache();
+	}
+
+	Utility::PlayersSlot::PlayersSlot(Utility& utility)
+	{
+		if (!utility.m_watch.on())
+			return;
+		utility.watchLiving();
+		const CvInitCore& ic = GC.getInitCore();
+		m_viewed = ic.getActivePlayer();
+		m_status = ic.getSlotStatus(utility.m_seat);
+		m_player = utility.m_seat;
+		restore(m_player, SS_TAKEN);
+	}
+
+	Utility::PlayersSlot::~PlayersSlot()
+	{
+		if (m_player != NO_PLAYER)
+			restore(m_viewed, m_status);
+	}
+
+	void Utility::PlayersSlot::restore(PlayerTypes active, SlotStatus status)
+	{
+		CvInitCore& ic = GC.getInitCore();
+		const SlotClaim claim = ic.getSlotClaim(active);
+		ic.setActivePlayer(active);
+		ic.setSlotClaim(active, claim);
+		ic.setSlotStatus(m_player, status);
 	}
 
 	// (as the original: Ctrl+Left/Right turn the view 45 degrees, no further than CAMERA_MIN_YAW
@@ -69,9 +258,43 @@ namespace oc4::host
 		++cameraVersion;
 	}
 
-	void Engine::toggleGlobeview()
+	void Engine::PushFogOfWar(FogOfWarModeTypes eNewMode)
 	{
-		globeUp = !globeUp;
+		std::lock_guard lock(m_fogMutex);
+		m_fogStack.push_back(eNewMode);
+	}
+
+	FogOfWarModeTypes Engine::PopFogOfWar()
+	{
+		std::lock_guard lock(m_fogMutex);
+		if (m_fogStack.empty())
+			return FOGOFWARMODE_NOVIS;
+		const FogOfWarModeTypes mode = m_fogStack.back();
+		m_fogStack.pop_back();
+		return mode;
+	}
+
+	void Engine::setFogOfWarFromStack()
+	{
+		std::lock_guard lock(m_fogMutex);
+		fogMode = m_fogStack.empty() ? FOGOFWARMODE_NOVIS : m_fogStack.back();
+		++fogVersion;
+	}
+
+	void Engine::resetFogOfWar()
+	{
+		{
+			std::lock_guard lock(m_fogMutex);
+			m_fogStack.clear();
+		}
+		setFogOfWarFromStack();
+	}
+
+	void Engine::toggleGlobeview() { setGlobeviewUp(!globeUp); }
+
+	void Engine::setGlobeviewUp(bool up)
+	{
+		globeUp = up;
 		++globeVersion;
 		// (the whole interface again: its buttons are the globe's, or the map's)
 		if (CvDLLInterfaceIFaceBase* ui = gDLL->getInterfaceIFace())
@@ -101,7 +324,10 @@ namespace oc4::host
 	void Utility::setModFolder(const std::string& folder)
 	{
 		m_modFolder = folder;
-		m_modName = std::filesystem::path(folder).parent_path().filename().string();
+		// Its last part. The folder ends in '\' on every system ("Mods\Name\", or a full path and '\'),
+		// which only Windows' std::filesystem takes for a separator: elsewhere it gave "Mods".
+		const std::string name = folder.substr(0, folder.find_last_not_of("/\\") + 1);
+		m_modName = name.substr(name.find_last_of("/\\") + 1);
 	}
 
 	void Engine::TriggerEffect(int iEffect, NiPoint3 pt3Point, float rotation)
@@ -148,9 +374,15 @@ namespace oc4::host
 			const GlobeLayerTypes type = chosen >= 0 && size_t(chosen) < layers.size() ? layers[size_t(chosen)].m_eType : GLOBE_LAYER_STRATEGY;
 			e.resourceLayer = type == GLOBE_LAYER_RESOURCE;
 			e.unitLayer = type == GLOBE_LAYER_UNIT;
+			if (e.unitLayer)
+				e.globeOption = e.unitOption.load();
 		}
 		else
+		{
 			e.globeOption = index;
+			if (e.unitLayer)
+				e.unitOption = index;
+		}
 		++e.globeVersion;
 		if (CvDLLInterfaceIFaceBase* ui = gDLL->getInterfaceIFace())
 		{
@@ -163,16 +395,6 @@ namespace oc4::host
 	// by every game alike; in a game of one, at once.
 	namespace
 	{
-		enum class Command : uint8_t
-		{
-			Message = 1,   // a game core message (CvMessageData)
-			DiploEvent,    // a talk's event
-			Deal,          // a deal the talk made
-			KillDeal,      // a deal cancelled
-			PlayerOption,  // one of the player's options
-			MakeAI,        // a player who left: the AI plays on
-		};
-
 		struct CommandWriter
 		{
 			Net::Bytes b;
@@ -237,7 +459,7 @@ namespace oc4::host
 	void Utility::sendDiploEvent(PlayerTypes eWhoTradingWith, DiploEventTypes eDiploEvent, int iData1, int iData2)
 	{
 		const PlayerTypes active = GC.getGame().getActivePlayer();
-		if (active == NO_PLAYER)
+		if (active == NO_PLAYER || ordersHeld())
 			return;
 		if (networked())
 		{
@@ -247,13 +469,16 @@ namespace oc4::host
 			Net::get().submit(std::move(w.b));
 			return;
 		}
-		CvPlayerAI::getPlayerNonInl(active).handleDiploEvent(eDiploEvent, eWhoTradingWith, iData1, iData2);
+		// (the leader's event, about the player: CvPlayer::handleDiploEvent keeps the leader's memory of
+		// "ePlayer", and it is the leader who is told what to research)
+		if (eWhoTradingWith >= 0 && eWhoTradingWith < GC.getMAX_PLAYERS() && eWhoTradingWith != active)
+			CvPlayerAI::getPlayerNonInl(eWhoTradingWith).handleDiploEvent(eDiploEvent, active, iData1, iData2);
 	}
 
 	void Utility::sendImplementDealMessage(PlayerTypes eOtherWho, CLinkList<TradeData>* pOurList, CLinkList<TradeData>* pTheirList)
 	{
 		const PlayerTypes active = GC.getGame().getActivePlayer();
-		if (active == NO_PLAYER)
+		if (active == NO_PLAYER || ordersHeld())
 			return;
 		if (networked())
 		{
@@ -269,6 +494,8 @@ namespace oc4::host
 
 	void Utility::sendKillDeal(int iDealID, bool)
 	{
+		if (ordersHeld())
+			return;
 		if (networked())
 		{
 			CommandWriter w(Command::KillDeal, GC.getGame().getActivePlayer());
@@ -284,6 +511,11 @@ namespace oc4::host
 	{
 		if (!pData)
 			return;
+		if (ordersHeld())
+		{
+			delete pData;
+			return;
+		}
 		if (networked())
 		{
 			CommandWriter w(Command::Message, GC.getGame().getActivePlayer());
@@ -298,6 +530,40 @@ namespace oc4::host
 		m_messages.push_back(pData);
 	}
 
+	// The language of the texts (CyGame.setCurrentLanguage: the options' list, or a script). As in
+	// the original the texts change at once: the game core reads them again and forgets the names
+	// its infos keep. Before the texts are first read (the profile's, at the start) it is only kept.
+	void Utility::setCurrentLanguage(int iNewLanguage)
+	{
+		if (iNewLanguage == m_language)
+			return;
+		m_language = iNewLanguage;
+		if (m_text.size() == 0)
+			return;
+		GAMETEXT.Reset();
+		GC.infosReset();
+		m_interface.makeInterfaceDirty();
+	}
+
+	char* Utility::md5String(char* szString)
+	{
+		m_md5 = szString ? md5Hex(szString, std::strlen(szString)) : std::string();
+		return m_md5.data();
+	}
+
+	void Utility::sendPlayerInfo(PlayerTypes)
+	{
+		// (CvDLLButtonPopup has set the leader and civ names, password and email in the init core;
+		// the names show on the scoreboard, the city bars and the help texts)
+		m_interface.makeInterfaceDirty();
+	}
+
+	void Utility::sendGameInfo(const CvWString& szGameName, const CvWString& szAdminPassword)
+	{
+		GC.getInitCore().setGameName(szGameName);
+		GC.getInitCore().setAdminPassword(szAdminPassword, false); // (hashed already, or empty for none)
+	}
+
 	void Utility::sendMakeAI(PlayerTypes ePlayer)
 	{
 		CommandWriter w(Command::MakeAI, ePlayer);
@@ -306,8 +572,13 @@ namespace oc4::host
 
 	void Utility::runCommand(const std::vector<std::byte>& command)
 	{
-		if (command.empty())
+		// (every game checks alike, so one left out is left out of all of them)
+		if (const std::string_view why = OrderCheck::problem(command, OrderCheck::seatOf(command), m_orderLimits); !why.empty())
+		{
+			std::printf("  multiplayer: an order left out (kind %d, player %d): %.*s\n", int(command.empty() ? 0 : uint8_t(command[0])),
+				OrderCheck::seatOf(command), int(why.size()), why.data());
 			return;
+		}
 		CommandReader r{ command };
 		const PlayerTypes player = PlayerTypes(r.i32());
 		switch (Command(uint8_t(command[0])))
@@ -323,9 +594,10 @@ namespace oc4::host
 			break;
 		case Command::DiploEvent:
 		{
+			// (the leader's event, about the player who sends it: as sendDiploEvent)
 			const int who = r.i32(), event = r.i32(), d1 = r.i32(), d2 = r.i32();
-			if (player >= 0 && player < GC.getMAX_PLAYERS())
-				CvPlayerAI::getPlayerNonInl(player).handleDiploEvent(DiploEventTypes(event), PlayerTypes(who), d1, d2);
+			if (player >= 0 && player < GC.getMAX_PLAYERS() && who >= 0 && who < GC.getMAX_PLAYERS() && who != player)
+				CvPlayerAI::getPlayerNonInl(PlayerTypes(who)).handleDiploEvent(DiploEventTypes(event), player, d1, d2);
 			break;
 		}
 		case Command::Deal:
@@ -339,7 +611,8 @@ namespace oc4::host
 			break;
 		}
 		case Command::KillDeal:
-			if (CvDeal* deal = GC.getGame().getDeal(r.i32()))
+			// (one of the player's own)
+			if (CvDeal* deal = GC.getGame().getDeal(r.i32()); deal && (deal->getFirstPlayer() == player || deal->getSecondPlayer() == player))
 				deal->kill();
 			break;
 		case Command::PlayerOption:
@@ -359,6 +632,19 @@ namespace oc4::host
 		}
 	}
 
+	void Utility::endGame()
+	{
+		for (CvMessageData* m : std::exchange(m_messages, {}))
+			delete m;
+		m_watch.stop();
+		m_wholeMap = m_debugForWatch = false;
+		m_diplomacy.end();
+		m_interface.endGame();
+		m_engine.endGame();
+		m_gameActive = m_gameInitializing = false;
+		m_shift = m_ctrl = m_alt = false;
+	}
+
 	void Utility::pumpMessages()
 	{
 		std::vector<CvMessageData*> batch;
@@ -372,6 +658,7 @@ namespace oc4::host
 
 	void Utility::sendPlayerOption(PlayerOptionTypes eOption, bool bValue)
 	{
+		setProfilePlayerOption(eOption, bValue); // (the player's choice, kept in the profile: oc4options saves it)
 		const PlayerTypes active = GC.getInitCore().getActivePlayer();
 		if (active == NO_PLAYER)
 			return;
@@ -388,11 +675,26 @@ namespace oc4::host
 		CvPlayerAI::getPlayerNonInl(active).setOption(eOption, bValue);
 	}
 
+	bool Utility::altKey()
+	{
+		return m_alt || render::heldModifiers().alt;
+	}
+
+	bool Utility::shiftKey()
+	{
+		return m_shift || render::heldModifiers().shift;
+	}
+
+	bool Utility::ctrlKey()
+	{
+		return m_ctrl || render::heldModifiers().ctrl;
+	}
+
 	bool Utility::getPlayerOption(PlayerOptionTypes ePlayerOption)
 	{
-		if (size_t(ePlayerOption) < m_profileOptions.size())
-			return m_profileOptions[size_t(ePlayerOption)] != 0;
-		return GC.getPlayerOptionInfo(ePlayerOption).getDefault();
+		if (const int state = profilePlayerOptionState(ePlayerOption))
+			return state == 2;
+		return ePlayerOption >= 0 && ePlayerOption < GC.getNumPlayerOptionInfos() && GC.getPlayerOptionInfo(ePlayerOption).getDefault();
 	}
 
 	bool Utility::getGraphicOption(GraphicOptionTypes eGraphicOption)
@@ -403,15 +705,6 @@ namespace oc4::host
 		return eGraphicOption >= 0 && eGraphicOption < GC.getNumGraphicOptions() && GC.getGraphicOptionInfo(eGraphicOption).getDefault();
 	}
 
-	void Utility::setProfileOptionsFromPlayer(PlayerTypes ePlayer)
-	{
-		m_profileOptions.clear();
-		if (ePlayer == NO_PLAYER)
-			return;
-		const CvPlayerAI& player = CvPlayerAI::getPlayerNonInl(ePlayer);
-		for (int i = 0; i < GC.getNumPlayerOptionInfos(); ++i) // (mods may have more than the SDK's enum)
-			m_profileOptions.push_back(player.isOption(static_cast<PlayerOptionTypes>(i)) ? 1 : 0);
-	}
 
 	CvWString Utility::getText(CvWString szIDTag, ...)
 	{
@@ -532,4 +825,97 @@ namespace oc4::host
 	{
 		std::fprintf(stderr, "[oc4core] %s: %s\n", szCaption ? szCaption : "Message", szText ? szText : "");
 	}
+
+	namespace
+	{
+		constexpr const wchar_t* kReplayExtension = L".CivBeyondSwordReplay";
+	}
+
+	void Engine::SaveReplay(PlayerTypes ePlayer)
+	{
+		if (replays.empty())
+			return;
+		try
+		{
+			CvReplayInfo info;
+			info.createInfo(ePlayer);
+			MemoryStream data;
+			info.write(data);
+
+			// Named as the original names them (seen in its Replays folder: crossover_BC-4000_2):
+			// the leader's name, the game's date as saves give it, and how many replays the folder
+			// had before (_0, _1, _2 in the order they were written).
+			CvGame& game = GC.getGameINLINE();
+			CvWString date;
+			CvGameTextMgr::GetInstance().setYearStr(date, game.getGameTurn(), true, game.getCalendar(), GC.getDefineINT("START_YEAR"), game.getGameSpeedType());
+			std::error_code ec;
+			std::filesystem::create_directories(replays, ec);
+			int count = 0;
+			for (const auto& e : std::filesystem::directory_iterator(replays, ec))
+				if (e.path().extension() == kReplayExtension)
+					++count;
+			std::string stem = gameText(info.getLeaderName().c_str()) + "_" + gameText(date.c_str());
+			for (char& c : stem)
+				if (c && std::strchr("\\/:*?\"<>|", c))
+					c = '_';
+			std::filesystem::path file;
+			for (int n = count;; ++n)
+				if (file = replays / std::filesystem::path(std::u8string(stem.begin(), stem.end()) + u8"_" + std::u8string(reinterpret_cast<const char8_t*>(std::to_string(n).c_str())) + u8".CivBeyondSwordReplay");
+					!std::filesystem::exists(file, ec))
+					break;
+			std::ofstream out(file, std::ios::binary | std::ios::trunc);
+			out.write(reinterpret_cast<const char*>(data.data().data()), std::streamsize(data.data().size()));
+			std::printf("  replay saved %s\n", utf8Path(file).c_str());
+		}
+		catch (const std::exception& e)
+		{
+			std::printf("  saving the replay failed: %s\n", e.what());
+		}
+	}
+
+	int Utility::loadReplays(std::vector<CvReplayInfo*>& listReplays)
+	{
+		std::error_code ec;
+		std::vector<std::filesystem::path> files;
+		for (const auto& e : std::filesystem::directory_iterator(m_engine.replays, ec))
+			if (e.path().extension() == kReplayExtension)
+				files.push_back(e.path());
+		std::sort(files.begin(), files.end());
+		for (std::filesystem::path file : files)
+		{
+			MemoryStream data(readWholeFile(file));
+			// (the list's owner, CvHallOfFameInfo, deletes them with the game core's operator
+			// delete, which frees through newMem's malloc)
+			CvReplayInfo* info = new (std::malloc(sizeof(CvReplayInfo))) CvReplayInfo();
+			bool ok = false;
+			try
+			{
+				ok = info->read(data);
+			}
+			catch (...)
+			{
+			}
+			// Only the games of the mod played now (none: the game itself), as the original lists
+			// them: seen in Wine, the plain game's Hall of Fame left out three replays whose mod is
+			// Mods\BUFFY-3.19.005\ and listed one with none. (Compared without case, '/' as '\'.)
+			const auto modKey = [](std::string m) {
+				for (char& c : m)
+					c = c == '/' ? '\\' : char(std::tolower(static_cast<unsigned char>(c)));
+				return m;
+			};
+			if (ok && modKey(info->getModName()) != modKey(getModName(true)))
+				ok = false, file.clear();
+			if (ok)
+				listReplays.push_back(info);
+			else
+			{
+				info->~CvReplayInfo();
+				std::free(info);
+				if (!file.empty())
+					std::printf("  not a replay this game reads: %s\n", utf8Path(file).c_str());
+			}
+		}
+		return int(listReplays.size());
+	}
+
 }

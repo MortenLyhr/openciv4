@@ -54,7 +54,7 @@ namespace oc4::host
 		std::string caption() const;
 		// What the game says about a plot when the mouse rests on it (its units, then the plot;
 		// the odds of an attack there when it is the goto plot).
-		std::string plotHelp(int x, int y) const;
+		std::string plotHelp(int x, int y, bool cityBar) const; // (cityBar: the help of the city's bar there)
 
 	private:
 		void captureArt();
@@ -78,13 +78,12 @@ namespace oc4::host
 		std::unordered_map<int, ShownYields> m_shownYields;
 		void shownYields(const class CvPlot& plot, int index, bool everything, int activeTeam, uint8_t (&yields)[3]);
 		void loadFlagScale();
+		void loadYieldArt();
 		void loadAttachables(render::MapSnapshot& s);
 	public:
-		// The cities with the Great Wall (their plots, the map's): the wall along their owners'
-		// borders on their landmasses.
-		void setGreatWallCities(std::vector<std::pair<int, int>> cities) { m_greatWallCities = std::move(cities); }
+		// The Great Wall as the engine laid it (GreatWall.h), in the map's plots.
+		void setGreatWall(std::vector<render::MapSnapshot::WallChain> chains) { m_snapshot.greatWall = std::move(chains); }
 	private:
-		std::vector<std::pair<int, int>> m_greatWallCities;
 		void loadArtList(std::vector<render::MapSnapshot::Attachable>& out, const char* file, const char* element);
 		int houseSet(int era, int artStyle);
 		int lotPaving(int era) const;
@@ -131,10 +130,10 @@ namespace oc4::host
 			std::vector<To> to;
 		};
 		void layOutImprovement(const std::string& name, int improvement, std::vector<render::PlotPiece>& pieces,
-			const std::function<bool(const LAttributes&)>& fits, const std::function<uint32_t()>& next, bool worked);
+			const std::function<bool(const LAttributes&)>& fits, const std::function<uint32_t()>& next, bool worked, int yields);
 		std::map<std::string, std::vector<LArtRef>> m_plotNodes; // by LNode name: its art
 		std::vector<LProduction> m_plotProductions;
-		std::map<uint64_t, int> m_plotLayouts; // into the snapshot's plotLayouts
+		std::map<std::pair<uint64_t, int>, int> m_plotLayouts; // into the snapshot's plotLayouts
 
 		const AssetResolver& m_assets;
 		std::vector<LSystemHouse> m_lsystemHouses;

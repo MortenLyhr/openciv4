@@ -25,9 +25,14 @@
 
 namespace oc4::host
 {
+	// 32 lowercase hex digits of the MD5 of the bytes (the save's last field, and the passwords the
+	// game core keeps hashed: Utility::md5String).
+	std::string md5Hex(const void* data, size_t size);
+
 	struct SaveFile
 	{
 		static constexpr int kVersion = 302;
+		static inline size_t gameDataMost = size_t(512) << 20; // unpacked: more is not read (the largest map's game is a few tens)
 
 		int version = kVersion;
 		std::string modFolder;

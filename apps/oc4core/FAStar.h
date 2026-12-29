@@ -15,7 +15,8 @@
 //    plot group and irrigation flood fills count and mark plots there);
 //  - a destination of (-1, -1) explores everything reachable and returns false;
 //  - bReuse keeps the previous search when start, info and data are unchanged, until
-//    ForceReset (the DLL resets whenever the map or the moving group changes).
+//    ForceReset (the DLL resets whenever the map or the moving group changes); it finds the
+//    way a new search would, whatever destinations were asked for before.
 //
 // The open list pops the lowest f, and among equal f the most recently added node,
 // i.e. the order of a list sorted by insertion before the first node with f >= new f.
@@ -51,6 +52,7 @@ public:
 	const void* searchData = nullptr;
 	bool reusable = false;
 	FAStarNode* lastNode = nullptr;
+	FAStarNode* unexpanded = nullptr; // the destination a search ended at: its neighbours are still to be looked at
 
 	std::vector<FAStarNode> nodes;  // columns * rows, indexed y * columns + x like CvMap plots
 	std::vector<int> touched;       // nodes to clear before the next search

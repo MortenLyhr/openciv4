@@ -28,11 +28,33 @@ Download the zip of the latest [release](https://github.com/bssth/openciv4/relea
 anywhere and start `Play Beyond the Sword.bat`; `README.txt` inside says the rest. Windows 10
 or 11, 64-bit, with a Direct3D 12 graphics card.
 
+**In the browser** (experimental): [bssth.github.io/openciv4](https://bssth.github.io/openciv4/),
+in a recent Chrome or Edge on a computer. The page asks for the folder the game is installed in and
+copies what it needs of it (about 2 GB) into the browser's storage, once; nothing is sent anywhere. Saved games
+stay in the browser too: clearing the site's data removes them. No movies, mods or multiplayer there yet.
+
 **Mods.** `Play Mod.bat` takes a mod's folder (drop it onto the file). Mods that change only
 XML, Python and art run on the vanilla game core. A mod with a game core of its own runs when
 its `Assets` folder has the 64-bit build, `CvGameCoreDLL-x64.dll`, next to the 32-bit
 `CvGameCoreDLL.dll` the original game loads: one copy of the mod serves both games. How to
 port a mod's game core: [openciv4-dll/docs/PORTING.md](https://github.com/bssth/openciv4-dll/blob/main/docs/PORTING.md).
+On macOS and Linux the same rule holds for `libCvGameCoreDLL-arm64.dylib` / `libCvGameCoreDLL-x64.so`:
+the engine starts again with the mod's `Assets` first in the library path.
+
+Mods live in OpenCiv4's own folder, `Documents/My Games/openciv4/Mods`, next to its saves; it never
+writes into the game's own `Mods` folder. The menu's **Load a Mod** page lists every mod folder
+there and in the game's `Mods` folder (a folder put there is listed at once), and starts the one
+chosen for that run only: OpenCiv4 starts without a mod unless given `--mod <name or folder>`.
+A mod with only the original's 32-bit `CvGameCoreDLL.dll` is marked: it plays on the game's own core.
+The page installs mods three ways:
+
+- **Install a Zip:** a mod's zip from anywhere, unpacked into that folder.
+- **Install** from a list (`apps/oc4core/mods.ini`, or a `mods.ini` beside the program): BUG 4.4
+  from its official download, BULL-x64 (BULL's 64-bit game core, alone) from release builds, and
+  BUG + BULL, made from those two (installed, or installed first). Each download must match the
+  SHA-256 the list gives.
+- From the command line: `oc4core --install-mod bug`, `--install-mod bull --from <its zip>`, or
+  `--install-mod <a mod's zip>`.
 
 ## What works
 
@@ -117,7 +139,8 @@ or Steam download). Saves and settings go to `~/Documents/My Games` as on Window
 (`OC4_DOCUMENTS=<folder>` puts them elsewhere). The shaders' Metal versions are generated from
 the HLSL and checked in (`src/render/MslShaders.inc`); after changing a shader, run
 `python3 tools/shaders/gen_msl.py` (needs `glslang` and `spirv-cross` from Homebrew). CI runs
-it and `gen_spirv.py` with `--check`, which fails when a checked-in file is out of date.
+it, `gen_spirv.py` and `gen_wgsl.py` with `--check`, which fails when a checked-in file is out
+of date.
 
 The macOS game core plays the same games as the Windows x64 one: AI games from the same seed
 give the same sync checksums turn by turn.
@@ -157,6 +180,23 @@ Vulkan driver. For a software-only run, use `xvfb-run -a` with Mesa lavapipe sel
 through `VK_ICD_FILENAMES`. Install the Khronos validation layer to check Vulkan API usage
 alongside the pixel checks.
 
+## Building (WebAssembly)
+
+The game for the browser, drawing through WebGPU, with [Emscripten](https://emscripten.org) 6.0.13
+(its environment set: `source emsdk_env.sh`), CMake and Ninja. On Linux:
+
+```sh
+python3 tools/setup_linux.py --sources-only
+emcmake cmake -S . -B build/wasm -G Ninja -DCMAKE_BUILD_TYPE=Release -DOC4_LTO=OFF \
+  -DOC4_CPYTHON27_SOURCE_DIR=$PWD/external/Python-2.7.18
+cmake --build build/wasm --target openciv4
+python3 tools/wasm/serve.py build/wasm/bin 8700
+```
+
+The page is then `http://localhost:8700/openciv4.html`. `.github/workflows/web.yml` builds it the
+same way and puts master's on GitHub Pages. After changing a shader run
+`python3 tools/shaders/gen_wgsl.py` (needs `glslang` and `naga`).
+
 ## Command line
 
 `<Civ4>` is the install folder with `Assets`, `Warlords` and `Beyond the Sword`; without
@@ -194,7 +234,7 @@ Ctrl+Shift+F shows the frame rate and the longest frame of the last half second 
 from the start).
 
 W A S D can pan the map as the arrows do, an option that is off by default: "Pan the map with
-W A S D" on the options' Game tab turns it on and off, and while it is on Ctrl+Shift+W turns it off
+W A S D" on the options' OpenCiv4 tab turns it on and off, and while it is on Ctrl+Shift+W turns it off
 too (a note at the top says so; with the option off, Ctrl+Shift+W is the game's own); it is kept in profile.ini as `wasdPan`, and `--wasd-pan` turns it on for one run. Only
 the letters pressed alone pan, so while it is on their own hotkeys (S Sentry, A Automate, W the
 next unit, D destroy) need the unit's buttons; with Shift, Ctrl or Alt they are still the game's
@@ -208,16 +248,51 @@ only when a unit moved in it (and "Wait at End of Turn" is off); with this on, a
 going until something needs you. A popup, a talk, a screen or the city screen pauses it, and a
 key or click while it waits keeps that turn; hot seat and by-email games never use it. Ctrl+Shift+E
 turns it on and off (with a note at the top), and so does "End idle turns automatically" on the
-options' Game tab; it is kept in profile.ini as `autoEndTurn`, and `--auto-end-turn` turns it on
+options' OpenCiv4 tab; it is kept in profile.ini as `autoEndTurn`, and `--auto-end-turn` turns it on
 for one run. `OC4_PLAY_LOG=1` prints "idle, ended by itself" for each such turn. Decisions: it is
 in the engine (`apps/oc4core/AutoEndTurn.h`, called from the play loop), not the game core, so the
 game's rules, AI and saves are untouched; it sends the same end-turn control as Enter. Tested by
 `tests/auto_end_turn_test.cpp`.
 
+The AI can play for you while you watch, in a single player game. Ctrl+Shift+X in your own turn asks
+for how many turns (0: until you take over) and hands your civilization to the AI; it comes back at
+the start of the turn after the last one, or at once with Ctrl+Shift+X again. With "AI" in the Custom
+Game's first slot (`--slot 0=ai` with `--play`) every player is an AI and you watch from turn 0; such
+a game starts paused. While you watch, the End Turn button (or Enter) plays one turn, and three round
+buttons stand on its left: Pause, Play, and an eye that opens the window "Watching the AI". That one
+plays as fast as it can (else a turn takes at least a second), shows the whole map, takes over, and has
+"See the game as": the map, research, cities, advisors and scoreboard as that civilization's own player
+sees them. What the buttons do is written over them as the watching begins, until the first turn. A double click on a city opens
+its screen (what it builds, its Great People, its culture). All of it is read only: orders given
+there go nowhere. The game waits while a city, an advisor or the game's menu is up; popups, movies and
+pages the game would open by itself are left out. A save made meanwhile is an ordinary save of your
+civilization in the original's format: that you were watching is not in it. If your civilization is
+destroyed, the one you look at then takes its place. A victory ends the watching with the original's
+last screens. The turns are counted in `apps/oc4core/Watch.h` (tested by `tests/watch_test.cpp`), the
+player's slot and the view are `Utility::startWatching` and `viewAs`, the buttons and the
+window are `apps/oc4core/python/oc4watch.py`.
+
 The mouse at the window's edge scrolls the map, as in the original; "Scroll the map at the screen
-edge" on the options' Game tab turns it off (on by default). It is kept in profile.ini as
+edge" on the options' OpenCiv4 tab turns it off (on by default). It is kept in profile.ini as
 `edgeScroll`, and `--no-edge-scroll` turns it off for one run (scripted runs with `--view-seconds`
 never edge scroll). The rule is `src/render/EdgeScroll.h`, tested by `tests/edge_scroll_test.cpp`.
+
+Your cities on the map open as in the original: a double click on the city or its name bar opens
+its screen, one click on the bar selects the city (what it builds in the bottom panel), and one click
+on its plot is any plot's (the units there). "Open a city with a single click" on the options'
+OpenCiv4 tab opens the screen with one click instead (off by default; `cityOneClick` in profile.ini).
+A double click is as forgiving as the original's: up to 500 ms between the presses (their own times,
+not a frame's), a few points apart, and its second click counts on what the first was on; a click on
+your own city (its plot, bar or a unit's figure in it) leaves the camera where it is, as the
+original's, so the city stays under the mouse. The rule is `src/render/DoubleClick.h`, tested by
+`tests/double_click_test.cpp`.
+
+The player options (Options → Game: Wait at End of Turn, Quick Combat, …) are kept in the player's
+profile, as the original keeps them in its own (`Profiles\<name>.pfl`): a choice is written at
+once to the profile's file (`Profiles/<name>.ini` beside profile.ini, `player.N=`), and every game, new or loaded, starts with the profile's, which
+the game core sends to the active player (a save's own options are overwritten, as in the original).
+OpenCiv4's own options (W A S D, idle turns, edge scrolling, one click on a city) are on a tab of their own, OpenCiv4,
+after the original's four. Tested by `tests/player_options_test.py`.
 
 The globe view's colour layers (Culture, Trade, Religion) are drawn on the globe itself.
 
@@ -250,4 +325,5 @@ Civ4 SDK headers, and loads assets from the user's own installation.
 
 openciv4 is under the MIT License ([LICENSE](LICENSE)). The game core in `gamecore` is the
 Firaxis SDK's code under its own terms. The release packages carry Python 2.7 (PSF License),
-FFmpeg (LGPL) and the Visual C++ runtime, with their licenses.
+FFmpeg (LGPL) and the Visual C++ runtime, with their licenses. The browser version carries Python 2.7
+too; its licenses are in the site's `licenses/`.

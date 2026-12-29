@@ -107,6 +107,27 @@ namespace
 		}
 	}
 
+	// A small file that unpacks to more than any game is not read.
+	void tooLarge(const std::filesystem::path& file)
+	{
+		oc4::host::SaveFile s = sample({});
+		s.gameData.assign(3 << 20, std::byte{ 0 });
+		s.write(file);
+		check(std::filesystem::file_size(file) < 100000, "a small file");
+		oc4::host::SaveFile::gameDataMost = 1 << 20;
+		bool refused = false;
+		try
+		{
+			oc4::host::SaveFile::read(file);
+		}
+		catch (const std::exception&)
+		{
+			refused = true;
+		}
+		oc4::host::SaveFile::gameDataMost = size_t(512) << 20;
+		check(refused, "a save that unpacks to too much is refused");
+	}
+
 	// Each MD5 written against the known one of its game data.
 	void digest(const std::filesystem::path& file, const std::string& data, const char* md5)
 	{
@@ -142,6 +163,7 @@ int main()
 	const auto file = std::filesystem::temp_directory_path() / u8"oc4_save_file_test_caf\u00e9.CivBeyondSwordSave";
 	roundTrip(file, {}, "empty engine section");
 	roundTrip(file, originalEngineSection(), "original engine section");
+	tooLarge(file);
 	digest(file, "", "d41d8cd98f00b204e9800998ecf8427e");
 	digest(file, "abc", "900150983cd24fb0d6963f7d28e17f72");
 	digest(file, std::string(200000, 'x'), "4b98146705d4b0b98b758a78ff6fb73f");

@@ -8,6 +8,8 @@
 #include <bcrypt.h>
 #elif defined(__APPLE__)
 #include <CommonCrypto/CommonDigest.h>
+#elif defined(__EMSCRIPTEN__)
+#include <md5.h> // (CPython's, built into the interpreter)
 #else
 #include <openssl/evp.h>
 #endif
@@ -92,6 +94,12 @@ namespace oc4::host
 				z.avail_out = uInt(buf.size());
 				rc = inflate(&z, Z_SYNC_FLUSH); // the stream ends with a sync flush, not Z_FINISH
 				out.insert(out.end(), buf.begin(), buf.begin() + std::ptrdiff_t(buf.size() - z.avail_out));
+				// (a few kilobytes can unpack to any size: no game is near this one)
+				if (out.size() > SaveFile::gameDataMost)
+				{
+					inflateEnd(&z);
+					throw std::runtime_error("the save's game data is too large");
+				}
 				more = z.avail_in > 0 || z.avail_out == 0;
 			}
 			inflateEnd(&z);
@@ -153,6 +161,11 @@ namespace oc4::host
 				sizeof hash);
 #elif defined(__APPLE__)
 			CC_MD5(data.data(), CC_LONG(data.size()), hash);
+#elif defined(__EMSCRIPTEN__)
+			md5_state_t state;
+			md5_init(&state);
+			md5_append(&state, reinterpret_cast<const md5_byte_t*>(data.data()), int(data.size()));
+			md5_finish(&state, hash);
 #else
 			unsigned int length = sizeof hash;
 			EVP_Digest(data.data(), data.size(), hash, &length, EVP_md5(), nullptr);
@@ -233,5 +246,11 @@ namespace oc4::host
 				throw std::runtime_error("cannot write " + tmp.string());
 		}
 		std::filesystem::rename(tmp, path);
+	}
+
+	std::string md5Hex(const void* data, size_t size)
+	{
+		const std::byte* const bytes = static_cast<const std::byte*>(data);
+		return md5Hex(std::vector<std::byte>(bytes, bytes + size));
 	}
 }

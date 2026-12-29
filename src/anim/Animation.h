@@ -80,7 +80,10 @@ namespace oc4::anim
 		// The controllers a model's own file puts on its nodes and properties (water flowing
 		// through texture transforms, turning wheels, fading glows): what the model does when
 		// nothing plays on it. model must have been built from nif.
-		static Sequence embedded(std::shared_ptr<const nif::File> nif, const scene::Model& model);
+		// ownCycle: the controllers' own cycle (once and held when they all clamp), for a scene
+		// played as a movie; otherwise it loops, whatever they say (what a model does by itself
+		// goes on: rivers flow).
+		static Sequence embedded(std::shared_ptr<const nif::File> nif, const scene::Model& model, bool ownCycle = false);
 
 		const std::string& name() const { return m_name; }
 		float duration() const { return m_stopTime - m_startTime; }

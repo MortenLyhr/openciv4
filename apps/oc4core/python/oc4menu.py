@@ -19,7 +19,9 @@ _state = {
 	'maps': [],    # map script module names
 	'folders': [], # (folder, label): where saves are looked for
 	'saves': [],   # (path, name, label, modified) of the load page, newest first
-	'mods': [],    # the other mods played here (as saves name them, 'Mods\Name\'; '': the game without one)
+	'mods': [],    # (folder, note) of the other mods: in the Mods folders or played here, as saves name them ('Mods\Name\'; '': the game without one); note '32': only a 32-bit game core
+	'warned': None, # the 32-bit mod picked once: picked again, it starts
+	'installable': [], # (section, label, state, from) of the mods the host can install (mods.ini); state 'installed', 'old', 'ready' or 'zip'
 	'choice': None,
 	'message': u'', # why the last choice could not be played (shown on the page it came from)
 	'picked': {},  # the new game page's choices, kept across pages: dropdown name -> index
@@ -52,24 +54,56 @@ def _screen():
 	return oc4screens.CyGInterfaceScreen('OpenCiv4MainMenu', MENU)
 
 
-def show(title, maps, folders, message='', page='', mods=()):
+def show(title, maps, folders, message='', page='', mods=(), installable=()):
 	"""The menu up, on its first page: maps are the map scripts' module names, folders
 	(folder, label) pairs where saved games are; with a message (a choice that could not be
 	played) on the page given ('new', 'custom' or 'load'; else the load page), saying it."""
 	_state['title'] = _u(title)
 	_state['maps'] = sorted([_u(m) for m in maps], key=lambda m: m.lower())
 	_state['folders'] = [(_u(f), _u(l)) for f, l in folders]
-	_state['mods'] = list(mods)
+	_state['mods'] = [tuple(m.split('\t', 1)) if '\t' in m else (m, '') for m in mods]
+	_state['warned'] = None
+	_state['installable'] = [tuple(_u(part) for part in (m + '\t').split('\t')[:4]) for m in installable if m.count('\t') >= 2]
 	_state['choice'] = None
 	_state['lists'] = {}
 	_state['message'] = _u(message)
-	_state['page'] = page if page in ('new', 'custom', 'load') else 'load' if message else 'main'
+	_state['page'] = page if page in ('new', 'custom', 'load', 'mods', 'install') else 'load' if message else 'main'
 	_draw()
 
 
 def relayout():
 	_keepCustom()
 	_draw()
+
+
+def covered(up):
+	"""The host, every frame: whether a screen of the game's is up over the menu (the Hall of Fame, the Civilopedia,
+	a replay). Only the menu's picture is seen beside it, in the original too; its lines are back when it is closed."""
+	if _state['page'] == 'over' and not up:
+		_state['page'] = 'main'
+		_draw()
+
+
+def _open(show):
+	"""One of the game's own screens over the menu."""
+	_state['page'] = 'over'
+	_draw()
+	try:
+		show()
+	except Exception:
+		import traceback
+		traceback.print_exc() # (covered() brings the menu back)
+
+
+def _hallOfFame():
+	import CvScreensInterface
+	CvScreensInterface.showHallOfFame((True,))
+
+
+def _civilopedia():
+	# (where it was left, as from the original's menu: pediaShow's)
+	import CvScreensInterface
+	CvScreensInterface.pediaShow()
 
 
 def close():
@@ -80,7 +114,7 @@ def close():
 
 def takeChoice():
 	"""None while the player chooses; then ('new', {settings}), ('load', utf-8 path, humans to host for or 0),
-	('join', address), ('mod', its folder) or ('exit',).
+	('join', address), ('mod', its folder), ('install', a mods.ini section, utf-8) or ('exit',).
 	A new game's settings may also hold 'players' (a count), 'options' ({'GAMEOPTION_...': on}),
 	'victories' (['VICTORY_...'], those on), 'mapOptions' ({option: value}), 'slots'
 	({slot: {'status': 'human'|'ai'|'closed', 'civ', 'leader', 'team'}}) and 'advancedStartPoints';
@@ -115,8 +149,13 @@ def _draw():
 	screen.setDimensions(0, 0, W, H)
 	screen.showScreen(_cpe.PopupStates.POPUPSTATE_IMMEDIATE, False)
 	screen.setCloseOnEscape(False)
-	art = _background()
-	if art:
+	screen._s.under = True
+	scene = _scene()
+	art = not scene and _background()
+	if scene:
+		w = screen._image('model', 'MenuScene', None, scene, 0, 0, W, H, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 'abs')
+		w.tex2, w.text = '', u'0 0 1 1||menu'
+	elif art:
 		# (the loading screen's picture, 4:3, over the whole window)
 		scale = max(W / 1024.0, H / 768.0)
 		w, h = int(1024 * scale), int(768 * scale)
@@ -125,17 +164,45 @@ def _draw():
 		_setupPanel(screen, 'CGBackdrop', '__setupBackdrop', 0, 0, W, H)
 		_customPage(screen, W, H)
 		return
-	screen.addPanel('MenuTitleBar', u'', u'', True, False, 0, 0, W, 56, _cpe.PanelStyles.PANEL_STYLE_TOPBAR)
-	screen.setLabel('MenuTitle', 'Background', u'<font=4b>' + _state['title'] + u'</font>', 1 << 2, W / 2, 14, 0,
-		_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
-	screen.setLabel('MenuVersion', 'Background', u'<font=1>openciv4 - temporary menu</font>', 1 << 1, W - 12, H - 24, 0,
+	if _state['page'] == 'over':
+		return
+	if not scene:
+		screen.addOwnPanel('MenuTitleBar', u'', u'', True, False, 0, 0, W, 56, _cpe.PanelStyles.PANEL_STYLE_TOPBAR)
+		screen.setLabel('MenuTitle', 'Background', u'<font=4b>' + _state['title'] + u'</font>', 1 << 2, W / 2, 14, 0,
+			_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+	screen.addOwnPanel('MenuBottomBar', u'', u'', True, False, 0, H - BAR, W, BAR, _cpe.PanelStyles.PANEL_STYLE_BOTTOMBAR)
+	screen.setLabel('MenuVersion', 'Background', u'<font=1>openciv4</font>', 1 << 1, W - 12, H - 32, 0,
 		_cpe.FontTypes.SMALL_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
-	{'main': _mainPage, 'new': _newPage, 'load': _loadPage, 'multi': _multiPage, 'mods': _modsPage}[_state['page']](screen, W, H)
+	{'main': _mainPage, 'new': _newPage, 'load': _loadPage, 'multi': _multiPage, 'mods': _modsPage, 'install': _installPage, 'language': _languagePage}[_state['page']](screen, W, H)
+
+
+def _openingMenu():
+	"""The opening menu the options chose (CyUserProfile.getMainMenu: CIV4MainMenus.xml), or None."""
+	try:
+		gc = _gc()
+		i = int(_cpe.CyUserProfile().getMainMenu())
+		if 0 <= i < gc.getNumMainMenus():
+			return gc.getMainMenus(i)
+	except Exception:
+		pass
+	return None
+
+
+def _scene():
+	"""The chosen opening menu's scene, a model with its own camera (CIV4MainMenus.xml's Scene), or '' (Warlords' is an animated one, KFM)."""
+	try:
+		path = str(_cpe.CyArtFileMgr().getInterfaceArtInfo(_openingMenu().getScene()).getPath())
+		return path.lower().endswith('.nif') and path or ''
+	except Exception:
+		return ''
 
 
 def _background():
+	"""The chosen opening menu's loading picture (where its scene is not one we show), else BtS's."""
 	afm = _cpe.CyArtFileMgr()
-	for tag in ('MAINMENU_LOAD_BTS', 'MAINMENU_LOAD'):
+	menu = _openingMenu()
+	tags = ((menu.getLoading(),) if menu else ()) + ('MAINMENU_LOAD_BTS', 'MAINMENU_LOAD')
+	for tag in tags:
 		try:
 			info = afm.getInterfaceArtInfo(tag)
 			if info and info.getPath():
@@ -145,24 +212,86 @@ def _background():
 	return ''
 
 
+def soundtrack():
+	"""The chosen opening menu's music (its 2D sound script), for the host."""
+	menu = _openingMenu()
+	try:
+		return str(menu.getSoundtrack()) if menu and menu.getSoundtrack() else 'AS2D_OPENING_MENU'
+	except Exception:
+		return 'AS2D_OPENING_MENU'
+
+
 def _button(screen, name, text, x, y, w, h=40):
 	screen.setButtonGFC(name, u'<font=3>' + text + u'</font>', '', x, y, w, h, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1,
 		_cpe.ButtonStyles.BUTTON_STYLE_STANDARD)
 
 
+BAR = 53 # the bar at the window's foot (seen in the original at 1600x900, as all of _lines' places)
+
+
+def _line(screen, name, text, x, y, w, h):
+	_button(screen, name, text, x, y, w, h)
+	screen._s.get(name).text = text.upper()
+	screen.setStyle(name, '__menuLine')
+
+
 def _mainPage(screen, W, H):
-	w, h = 360, 406
-	x, y = (W - w) / 2, (H - h) / 2
+	"""As the original's opening menu looks: its lines on the clear blue panel, the way out in the bar at the foot. What is on it is the
+	original's Single Player page, and its own lines."""
 	_state['host'] = 0
-	screen.addPanel('MenuMainPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
-	screen.setLabel('MenuMainHeader', 'Background', u'<font=3b>' + _t('TXT_KEY_MAIN_MENU_SINGLE_PLAYER', u'Single Player') + u'</font>',
-		1 << 2, W / 2, y + 18, 0, _cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
-	_button(screen, 'MenuNew', _t('TXT_KEY_MAIN_MENU_PLAY_NOW', u'Play Now!'), x + 30, y + 60, w - 60)
-	_button(screen, 'MenuCustom', _t('TXT_KEY_MAIN_MENU_CUSTOM_GAME', u'Custom Game'), x + 30, y + 112, w - 60)
-	_button(screen, 'MenuLoad', _t('TXT_KEY_MAIN_MENU_LOAD_GAME', u'Load Game'), x + 30, y + 164, w - 60)
-	_button(screen, 'MenuMulti', _t('TXT_KEY_MAIN_MENU_MULTIPLAYER', u'Multiplayer'), x + 30, y + 216, w - 60)
-	_button(screen, 'MenuMods', _t('TXT_KEY_MAIN_MENU_LOAD_MOD', u'Load a Mod'), x + 30, y + 268, w - 60)
-	_button(screen, 'MenuExit', _t('TXT_KEY_MAIN_MENU_EXIT_GAME', u'Exit Game'), x + 30, y + 336, w - 60)
+	_lines(screen, W, H, [
+		('MenuNew', _t('TXT_KEY_MAIN_MENU_PLAY_NOW', u'Play Now!')),
+		('MenuLoad', _t('TXT_KEY_MAIN_MENU_LOAD_GAME', u'Load Game')),
+		('MenuCustom', _t('TXT_KEY_MAIN_MENU_CUSTOM_GAME', u'Custom Game')),
+		('MenuMulti', _t('TXT_KEY_MAIN_MENU_MULTIPLAYER', u'Multiplayer')),
+		('MenuFame', _t('TXT_KEY_MAIN_MENU_HALL_OF_FAME', u'View Hall of Fame')),
+		('MenuPedia', _t('TXT_KEY_MAIN_MENU_CIVILOPEDIA', u'Civilopedia')),
+		('MenuMods', _t('TXT_KEY_MAIN_MENU_LOAD_MOD', u'Load a Mod')),
+		('MenuLanguage', _t('TXT_KEY_OPTIONS_SCREEN_LANGUAGE', u'Language')),
+	], 'MenuExit', _t('TXT_KEY_MAIN_MENU_EXIT_GAME', u'Exit Game'))
+
+
+def _titleFoot(W, H):
+	"""Where the title of the menu's scene ends: 0.2252 of the picture's width below its top (seen in the original at 1600x900), the
+	picture 4:3 over the whole window and cut as ModelView's fillWidth cuts it. Without a scene, our own title bar."""
+	if not _scene():
+		return 56
+	wide = max(W, H * 4 / 3.0)
+	return int(0.2252 * wide - min((0.75 * wide - H) / 2, 0.09375 * wide))
+
+
+def _lines(screen, W, H, lines, way, out):
+	"""The panel with these lines ((name, text)), and the way out in the bar; where the panel ends."""
+	# (as wide and as high as the original's where there is room; its place is ours, asked for by a player: the window's
+	# middle, lower where it would cover the title. The original has it at 412 of 900, but five lines at most)
+	head, foot = _titleFoot(W, H) + 10, H - BAR - 12
+	step = min(45, max((foot - head - 23) // len(lines), 0))
+	if step < 32:
+		# (no room for them between the title and the bar: over the title, and closer still in the lowest windows)
+		head = 12
+		step = min(45, max((foot - head - 23) // len(lines), 20))
+	w, h = min(432, W - 24), step * len(lines) + 23
+	x, y = (W - w) / 2, max(min(max((H - h) / 2, head), foot - h), 5)
+	screen.addOwnPanel('MenuMainPanel', u'', u'', True, False, x - 5, y - 4, w + 10, h + 9, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	screen._s.get('MenuMainPanel').pstyle = '__mainStart'
+	for i, (name, text) in enumerate(lines):
+		_line(screen, name, text, x, y + 13 + step * i, w, step)
+	screen.setText(way, 'Background', u'<font=4>' + out.upper() + u'</font>', 1 << 0, 51, H - 36, 0, _cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+	return y + h
+
+
+# (each language by its own name, so that who chose a wrong one finds the way back; the numbers are CivilizationIV.ini's)
+_LANGUAGES = (u'English', u'Fran\xe7ais', u'Deutsch', u'Italiano', u'Espa\xf1ol')
+
+
+def _languagePage(screen, W, H):
+	"""The options' Language, from the menu (the original has it only in the options): a click takes it, at once."""
+	import oc4options
+	names = [i < len(_LANGUAGES) and _LANGUAGES[i] or _t('TXT_KEY_LANGUAGE_%d' % i, u'%d' % i) for i in range(_cpe.CvGameText().getNumLanguages())]
+	_lines(screen, W, H, [('MenuTongue%d' % i, name) for i, name in enumerate(names)], 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'))
+	now = screen._s.get('MenuTongue%d' % oc4options.language())
+	if now is not None:
+		now.text = u'<color=255,229,121>' + now.text + u'</color>'
 
 
 def _modName(folder):
@@ -170,25 +299,106 @@ def _modName(folder):
 	return name.split('\\')[-1] if name else u'Beyond the Sword (no mod)'
 
 
-def _modsPage(screen, W, H):
-	"""The other mods played here (from the menu): the program starts again in the one chosen."""
-	w, h = 520, 420
+_INSTALL_STATES = {'installed': u'installed', 'old': u'update available', 'ready': u'not installed', 'zip': u'needs its zip'}
+
+
+# The theme's tabs, as the World Builder's and the options' (oc4wb.py, oc4options.py).
+_TAB_SKIN = '@GFC_CtrlTheme_Bitmap_Control_Tab_SkinStyle_Top_Begin_BaseLevel_Single|GFC_CtrlTheme_Bitmap_Control_Tab_Skin_Full_'
+_TAB_BASELINE = '@GFC_CtrlTheme_Bitmap_Control_Tab_SkinStyle_Top_Begin_BaseLevel_Single|GFC_CtrlTheme_Bitmap_Control_Tab_Skin_Baseline_Default'
+_TAB_DARK = u'<color=40,28,16>'
+_TAB_H = 28
+
+
+def _setStyle(screen, name, style):
+	w = screen._s.get(name)
+	if w is not None:
+		w.style = style
+
+
+def _modTabs(screen, x, y, w, page):
+	"""The mods window's two tabs, Load a Mod and Install a Mod: the theme's tab skins, the open one
+	raised, and its line under them."""
+	tabs = (('MenuTabLoad', _t('TXT_KEY_MAIN_MENU_LOAD_MOD', u'Load a Mod'), 'mods'), ('MenuTabInstall', u'Install a Mod', 'install'))
+	cx = x
+	for name, label, tab in tabs:
+		tw = 150
+		screen.addPanel(name + 'Back', u'', u'', True, False, cx, y, tw, _TAB_H, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+		_setStyle(screen, name + 'Back', _TAB_SKIN + ('Select' if tab == page else 'Default'))
+		screen.setText(name, 'Background', u'<font=3>' + _TAB_DARK + label + u'</color></font>', 1 << 2, cx + tw / 2, y + 4, 0,
+			_cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+		cx += tw + 2
+	screen.addPanel('MenuTabBaseline', u'', u'', True, False, x, y + _TAB_H - 2, w, 7, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	_setStyle(screen, 'MenuTabBaseline', _TAB_BASELINE)
+	return y + _TAB_H + 10
+
+
+def _modsWindow(screen, W, H, page):
+	w, h = 660, 580
 	x, y = (W - w) / 2, (H - h) / 2
-	screen.addPanel('MenuModsPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
-	screen.setLabel('MenuModsHeader', 'Background', u'<font=3b>' + _t('TXT_KEY_MAIN_MENU_LOAD_MOD', u'Load a Mod') + u'</font>',
-		1 << 2, W / 2, y + 18, 0, _cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
-	screen.addTableControlGFC('MenuModList', 1, x + 24, y + 56, w - 48, h - 140, False, True, 24, 24, _cpe.TableStyles.TABLE_STYLE_STANDARD)
-	screen.setTableColumnHeader('MenuModList', 0, u'', w - 48)
-	for folder in _state['mods']:
+	screen.addOwnPanel('MenuModsPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	screen.setLabel('MenuModsHeader', 'Background', u'<font=3b>Mods</font>', 1 << 2, W / 2, y + 16, 0,
+		_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+	top = _modTabs(screen, x + 24, y + 50, w - 48, page)
+	if _state['message']:
+		screen.setLabel('MenuModsMessage', 'Background', u'<font=2>' + _state['message'] + u'</font>', 1 << 2, W / 2, y + h - 98, 0,
+			_cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+	_button(screen, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), x + 24, y + h - 64, 160)
+	return x, y, w, h, top
+
+
+def _note(screen, name, text, x, y):
+	screen.setLabel(name, 'Background', u'<font=2>' + text + u'</font>', 1 << 0, x, y, 0, _cpe.FontTypes.GAME_FONT,
+		_cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+
+
+_MOD_NOTES = {'': u'', '32': u'only a 32-bit core', 'g': u'in the game\'s Mods', 'g32': u'in the game\'s Mods, 32-bit core'}
+
+
+def _modsPage(screen, W, H):
+	"""Load a Mod: the mods in openciv4's Mods folder and the game's (a folder put there is listed)
+	and the others played here; the program starts again in the one chosen, for that run."""
+	x, y, w, h, top = _modsWindow(screen, W, H, 'mods')
+	_note(screen, 'MenuModsAbout', u'The mods installed for OpenCiv4, and those in the game\'s own Mods folder.', x + 24, top)
+	_note(screen, 'MenuModsAbout2', u'The one you load is played until you quit; the game starts without a mod.', x + 24, top + 22)
+	screen.addTableControlGFC('MenuModList', 2, x + 24, top + 52, w - 48, y + h - 112 - (top + 52), False, True, 24, 24, _cpe.TableStyles.TABLE_STYLE_STANDARD)
+	screen.setTableColumnHeader('MenuModList', 0, u'', w - 48 - 260)
+	screen.setTableColumnHeader('MenuModList', 1, u'', 260)
+	for folder, note in _state['mods']:
 		row = screen.appendTableRow('MenuModList')
 		screen.setTableText('MenuModList', 0, row, _modName(folder), '', _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 0)
+		screen.setTableText('MenuModList', 1, row, _MOD_NOTES.get(note, u''), '', _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 0)
 	if _state['mods']:
 		screen.selectRow('MenuModList', 0, True)
 	else:
-		screen.setLabel('MenuModsNone', 'Background', u'<font=2>No other mod has been played here yet: start one once with its --mod.</font>',
-			1 << 2, W / 2, y + 120, 0, _cpe.FontTypes.GAME_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
-	_button(screen, 'MenuModGo', _t('TXT_KEY_MAIN_MENU_LOAD_MOD', u'Load a Mod'), x + w - 230, y + h - 64, 200)
-	_button(screen, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), x + 30, y + h - 64, 200)
+		_note(screen, 'MenuModsNone', u'No mods yet: install one on the Install a Mod tab.', x + 40, top + 50)
+	_button(screen, 'MenuModGo', u'Load the Mod', x + w - 204, y + h - 64, 180)
+
+
+def _installPage(screen, W, H):
+	"""Install a Mod: the mods the host can download (its mods.ini), from the site shown, checked and
+	unpacked into openciv4's Mods folder; and any mod's zip from this computer."""
+	x, y, w, h, top = _modsWindow(screen, W, H, 'install')
+	screen.setLabel('MenuDlHeader', 'Background', u'<font=3b>Download from the internet</font>', 1 << 0, x + 24, top, 0,
+		_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+	_note(screen, 'MenuDlAbout', u'Downloads the mod you choose from the site shown, checks that it is the known file, and installs it.', x + 24, top + 26)
+	listTop = top + 52
+	screen.addTableControlGFC('MenuInstallList', 3, x + 24, listTop, w - 48, 128, False, True, 24, 24, _cpe.TableStyles.TABLE_STYLE_STANDARD)
+	screen.setTableColumnHeader('MenuInstallList', 0, u'Mod', w - 48 - 200 - 130)
+	screen.setTableColumnHeader('MenuInstallList', 1, u'From', 200)
+	screen.setTableColumnHeader('MenuInstallList', 2, u'', 130)
+	for section, label, state, source in _state['installable']:
+		row = screen.appendTableRow('MenuInstallList')
+		screen.setTableText('MenuInstallList', 0, row, label, '', _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 0)
+		screen.setTableText('MenuInstallList', 1, row, source, '', _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 0)
+		screen.setTableText('MenuInstallList', 2, row, _INSTALL_STATES.get(state, state), '', _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 0)
+	if _state['installable']:
+		screen.selectRow('MenuInstallList', 0, True)
+	_button(screen, 'MenuInstallGo', u'Download and Install', x + w - 24 - 220, listTop + 136, 220)
+	zipTop = listTop + 200
+	screen.setLabel('MenuZipHeader', 'Background', u'<font=3b>A zip file on this computer</font>', 1 << 0, x + 24, zipTop, 0,
+		_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+	_note(screen, 'MenuZipAbout', u'Any mod packed as a zip, downloaded by you: it is unpacked into OpenCiv4\'s Mods folder.', x + 24, zipTop + 26)
+	_button(screen, 'MenuInstallZip', u'Choose a Zip File...', x + w - 24 - 220, zipTop + 52, 220)
 
 
 def _multiPage(screen, W, H):
@@ -196,7 +406,7 @@ def _multiPage(screen, W, H):
 	port 2056), or join one at an address."""
 	w, h = 520, 380
 	x, y = (W - w) / 2, (H - h) / 2
-	screen.addPanel('MenuMultiPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	screen.addOwnPanel('MenuMultiPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 	screen.setLabel('MenuMultiHeader', 'Background', u'<font=3b>' + _t('TXT_KEY_MAIN_MENU_MULTIPLAYER', u'Multiplayer') + u'</font>',
 		1 << 2, W / 2, y + 18, 0, _cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 	screen.setLabel('MenuHumansLabel', 'Background', u'<font=2>Human players</font>', 1 << 0, x + 30, y + 68, 0,
@@ -248,7 +458,7 @@ def _newPage(screen, W, H):
 	gc = _gc()
 	w, h = 700, 560
 	x, y = (W - w) / 2, (H - h) / 2
-	screen.addPanel('MenuNewPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	screen.addOwnPanel('MenuNewPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 	screen.setLabel('MenuNewHeader', 'Background', u'<font=3b>' + _t('TXT_KEY_MAIN_MENU_PLAY_NOW', u'Play Now!') + u'</font>',
 		1 << 2, W / 2, y + 18, 0, _cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 	maps = _state['maps']
@@ -308,7 +518,7 @@ def _saves():
 def _loadPage(screen, W, H):
 	w, h = 760, min(640, H - 120)
 	x, y = (W - w) / 2, (H - h) / 2
-	screen.addPanel('MenuLoadPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	screen.addOwnPanel('MenuLoadPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 	screen.setLabel('MenuLoadHeader', 'Background', u'<font=3b>' + _t('TXT_KEY_MAIN_MENU_LOAD_GAME_TITLE', u'Load Game') + u'</font>',
 		1 << 2, W / 2, y + 18, 0, _cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 	_state['saves'] = _saves()
@@ -628,6 +838,7 @@ def _setupParent(screen, name, panel):
 
 def _setupField(screen, panel, name, x, y, width, choices, selected, items):
 	_pullDown(screen, name, x, y, width, choices, selected)
+	screen._s.get(name).h = 24  # (its rows are made for it: the theme's is 31)
 	_setupParent(screen, name, panel)
 	screen.setStyle(name, '__setupField')
 	items[name] = [data for text, data in choices]
@@ -675,7 +886,9 @@ def _setupRoster(screen, x, y, w, h, c, shown, items, random):
 		_setupPanel(screen, row, style, 0, ry, inside, 31)
 		_setupParent(screen, row, panel)
 		if p == 0:
-			_setupLabel(screen, panel, 'CGHuman', _t('TXT_KEY_MAIN_MENU_HUMAN', u'Human'), columns[0] + 7, ry + 8, '2b')
+			# (an AI here, OpenCiv4's own: the player watches a game of AI players only, oc4watch)
+			_setupField(screen, panel, 'CGStatus0', columns[0], ry + 4, widths[0],
+				[(_t('TXT_KEY_MAIN_MENU_HUMAN', u'Human'), 'human'), (_t('TXT_KEY_MAIN_MENU_AI', u'AI'), 'ai')], slot['status'], items)
 		else:
 			_setupField(screen, panel, 'CGStatus%d' % p, columns[0], ry + 4, widths[0],
 				[(_t('TXT_KEY_MAIN_MENU_AI', u'AI'), 'ai'), (_t('TXT_KEY_MAIN_MENU_CLOSED', u'Closed'), 'closed')], slot['status'], items)
@@ -684,7 +897,7 @@ def _setupRoster(screen, x, y, w, h, c, shown, items, random):
 				_setupLabel(screen, panel, 'CGClosed%d_%d' % (k, p), u'<color=138,151,166>\u2014</color>', columns[k] + 8, ry + 8)
 			continue
 
-		civs = human if p == 0 else ai
+		civs = human if slot['status'] == 'human' else ai
 		leaders = _civLeaders('', True) if anyCiv else _leadersOf([t for n, t in civs])
 		for k, key, choices in ((1, 'Team', teams), (2, 'Civ', [(random, '')] + civs), (3, 'Leader', [(random, '')] + leaders)):
 			_setupField(screen, panel, 'CG%s%d' % (key, p), columns[k], ry + 4, widths[k], choices, slot[key.lower()], items)
@@ -756,6 +969,9 @@ def _customPage(screen, W, H):
 	_setupPanel(screen, 'CGHeader', '__setupPanel', x, y, w, 48)
 	_label(screen, 'CGTitle', _t('TXT_KEY_MAIN_MENU_CUSTOM_GAME', u'Custom Game'), x + 15, y + 10, '4b')
 	_label(screen, 'CGGame', u'<color=193,201,210>%s</color>' % _state['title'], x + w - 15, y + 15, 2, 1 << 1)
+
+	if c['slots'][0]['status'] == 'ai':
+		_label(screen, 'CGWatching', u'<color=229,207,161>Every player is an AI: you watch the game</color>', x + w / 2, y + 15, 2, 1 << 2)
 
 	lastOpen = max([p for p, s in enumerate(c['slots']) if s['status'] != 'closed'] + [0])
 	shown = min(len(c['slots']), lastOpen + 2)
@@ -860,7 +1076,9 @@ def _customChanged(function, id):
 		screen = _screen()
 		screen.setState(name, not screen.getCheckBoxState(name))
 	_keepCustom()
-	if function == 'CGStatus':
+	if function == 'CGStatus' and id == 0 and c['slots'][0]['civ'] not in [t for n, t in _civs(c['slots'][0]['status'] == 'human')]:
+		c['slots'][0]['civ'] = c['slots'][0]['leader'] = ''
+	elif function == 'CGStatus' and id > 0:
 		c['touched'] = True
 	if c['size'] != size and not c['touched']:
 		_openSlots(c, _defaultPlayers(c['size']))
@@ -869,7 +1087,7 @@ def _customChanged(function, id):
 		# (a leader chosen: the leader's civilization)
 		slot = c['slots'][id]
 		if slot['leader']:
-			slot['civ'] = _civOfLeader(slot['leader'], [t for n, t in _civs(id == 0)])
+			slot['civ'] = _civOfLeader(slot['leader'], [t for n, t in _civs(slot['status'] == 'human')])
 	elif function == 'CGCiv':
 		# (a civilization chosen: its leader at random)
 		c['slots'][id]['leader'] = ''
@@ -938,7 +1156,7 @@ def _customLaunch():
 	teams = {}
 	slots = {}
 	for k, (p, s) in enumerate(open):
-		slot = {'status': p == 0 and 'human' or 'ai', 'team': teams.setdefault(s['team'], len(teams))}
+		slot = {'status': str(s['status']), 'team': teams.setdefault(s['team'], len(teams))}
 		if s['civ']:
 			slot['civ'] = str(s['civ'])
 		if s['leader']:
@@ -1012,16 +1230,52 @@ def handleInput(args):
 		return 1
 	elif function == 'MenuLoad':
 		_state['page'] = 'load'
+	elif function == 'MenuFame':
+		_open(_hallOfFame)
+		return 1
+	elif function == 'MenuPedia':
+		_open(_civilopedia)
+		return 1
+	elif function == 'MenuLanguage':
+		_state['page'] = 'language'
+	elif function == 'MenuTongue':
+		import oc4options
+		oc4options.chooseLanguage(args[3])
+		_state['lists'] = {} # (names in the language before)
+		_state['page'] = 'main'
 	elif function == 'MenuExit':
 		_state['choice'] = ('exit',)
 		return 1
 	elif function == 'MenuMulti':
 		_state['page'] = 'multi'
-	elif function == 'MenuMods':
+	elif function in ('MenuMods', 'MenuTabLoad'):
 		_state['page'] = 'mods'
+		_state['message'] = u''
+	elif function == 'MenuTabInstall':
+		_state['page'] = 'install'
+		_state['message'] = u''
+	elif function == 'MenuInstallGo':
+		for i, m in enumerate(_state['installable']):
+			if screen.isRowSelected('MenuInstallList', i):
+				_state['message'] = u'Installing %s ...' % m[1]
+				_state['choice'] = ('install', m[0].encode('utf-8'))
+				_draw()
+		return 1
+	elif function == 'MenuInstallZip':
+		_state['message'] = u'Choose a mod\'s zip ...'
+		_state['choice'] = ('installzip',)
+		_draw()
+		return 1
 	elif function == 'MenuModGo':
-		for i, folder in enumerate(_state['mods']):
+		for i, (folder, note) in enumerate(_state['mods']):
 			if screen.isRowSelected('MenuModList', i):
+				if note == '32' and _state['warned'] != folder:
+					# (once: it plays on the game's own core, which its XML may not fit)
+					_state['warned'] = folder
+					_state['message'] = (u'%s has only the original\'s 32-bit game core: it plays on the game\'s own core and may not work. '
+						u'Load a Mod again to play it.') % _modName(folder)
+					_draw()
+					return 1
 				_state['choice'] = ('mod', folder)
 		return 1
 	elif function in ('MenuHostNew', 'MenuHostLoad'):

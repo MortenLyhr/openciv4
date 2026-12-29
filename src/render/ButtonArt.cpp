@@ -18,6 +18,8 @@ namespace oc4::render
 		constexpr uint32_t kAtlasCell = 64;
 	}
 
+	std::atomic<uint64_t> ButtonArt::s_next{ 0 };
+
 	const ButtonArt::Picture* ButtonArt::picture(const std::string& file)
 	{
 		const std::string key = makeAssetKey(file);
@@ -81,25 +83,30 @@ namespace oc4::render
 				}
 			icon.bgra[i + 3] = 255; // the decal's alpha is a colour mask, not cloth transparency
 		}
-		icon.key = kFlagKeys + ++m_next;
+		icon.key = kFlagKeys + ++s_next;
 		return &icon;
 	}
 
 	void ButtonArt::setFontLayout(std::vector<FontGroup> groups)
 	{
+		if (groups == m_fontLayout)
+			return;
 		m_fontLayout = std::move(groups);
-		m_glyphsRead = false;
-		m_glyphs.clear();
+		for (FontSheet& sheet : m_sheets)
+			sheet = {};
+		std::erase_if(m_icons, [](const auto& icon) { return icon.first.starts_with("font:") || icon.first.starts_with("font75:"); });
 	}
 
 	// The game font: rows of cells split by magenta lines and columns (the letters' rows
 	// first, then the icons' rows, as tall as the last one). The icon cells are counted on
 	// across the rows (mods' rows are longer than 25); each of the DLL's groups takes its
 	// rows of 25 of them, its characters by their distance from the group's first code.
-	const ButtonArt::Picture* ButtonArt::readFont()
+	const ButtonArt::Picture* ButtonArt::readFont(int sheet)
 	{
 		constexpr int kFirstCode = 8483, kRow = 25;
-		const Picture* font = picture("res/fonts/gamefont.tga");
+		const Picture* font = picture(sheet ? "res/fonts/gamefont_75.tga" : "res/fonts/gamefont.tga");
+		auto& glyphs = m_sheets[sheet].glyphs;
+		bool& read = m_sheets[sheet].read;
 		if (!font)
 			return nullptr;
 		const uint32_t w = font->width, h = font->height;
@@ -107,9 +114,9 @@ namespace oc4::render
 			const uint8_t* p = font->bgra.data() + (size_t(y) * w + x) * 4;
 			return p[0] == 255 && p[1] == 0 && p[2] == 255;
 		};
-		if (!m_glyphsRead)
+		if (!read)
 		{
-			m_glyphsRead = true;
+			read = true;
 			std::vector<std::pair<uint32_t, uint32_t>> bands; // rows of cells: y0, y1
 			for (uint32_t y = 0, start = 0; y <= h; ++y)
 			{
@@ -155,9 +162,18 @@ namespace oc4::render
 					// (the DLL starts every group but the first at a multiple of 25; a mod's bonuses
 					// are numbered by their FontButtonIndex, the first one need not be 0)
 					const int base = std::max(kFirstCode, *std::ranges::min_element(group.codes) / kRow * kRow);
+					// (every cell of the group's rows, not only the DLL's codes: mods draw more icons
+					// there, by their offset from one it names: BUG's attitude faces, war and peace
+					// after the symbols, FontUtil's addOffsetSymbol; the last group, the symbols, to
+					// the font's end)
+					const bool last = &group == &m_fontLayout.back();
+					const int count = last ? int(cells.size() - std::min(groupStart, cells.size())) : group.rows * kRow;
+					for (int k = 0; k < count; ++k)
+						if (const size_t cell = groupStart + size_t(k); cell < cells.size())
+							glyphs.try_emplace(base + k, cells[cell]);
 					for (const int code : group.codes)
 						if (const size_t cell = groupStart + size_t(code - base); cell < cells.size())
-							m_glyphs[code] = cells[cell];
+							glyphs[code] = cells[cell];
 				}
 				groupStart += size_t(group.rows) * kRow;
 			}
@@ -165,26 +181,35 @@ namespace oc4::render
 		return font;
 	}
 
-	bool ButtonArt::fontGlyph(int code, Icon& icon)
+	bool ButtonArt::fontGlyph(int code, Icon& icon, bool small)
 	{
-		const Picture* font = readFont();
-		if (!font)
-			return false;
-		const uint32_t w = font->width;
-		const auto it = m_glyphs.find(code);
-		if (it == m_glyphs.end())
-			return false;
-		const auto [x0, y0, x1, y1] = it->second;
-		icon.width = x1 - x0;
-		icon.height = y1 - y0;
-		icon.bgra.resize(size_t(icon.width) * icon.height * 4);
-		for (uint32_t y = 0; y < icon.height; ++y)
-			std::copy_n(font->bgra.begin() + ptrdiff_t((size_t(y0 + y) * w + x0) * 4), icon.width * 4,
-				icon.bgra.begin() + ptrdiff_t(size_t(y) * icon.width * 4));
-		bool any = false;
-		for (size_t i = 3; i < icon.bgra.size(); i += 4)
-			any |= icon.bgra[i] != 0;
-		return any;
+		// (the game font's cell, or the 75 % font's for small text; one it leaves empty from the
+		// other: mods draw some icons only in one, BUG its attitude faces, war and peace in the 75 %)
+		for (int k = 0; k < 2; ++k)
+		{
+			const int sheet = small ? 1 - k : k;
+			const Picture* font = readFont(sheet);
+			if (!font)
+				continue;
+			const auto& glyphs = m_sheets[sheet].glyphs;
+			const auto it = glyphs.find(code);
+			if (it == glyphs.end())
+				continue;
+			const uint32_t w = font->width;
+			const auto [x0, y0, x1, y1] = it->second;
+			icon.width = x1 - x0;
+			icon.height = y1 - y0;
+			icon.bgra.resize(size_t(icon.width) * icon.height * 4);
+			for (uint32_t y = 0; y < icon.height; ++y)
+				std::copy_n(font->bgra.begin() + ptrdiff_t((size_t(y0 + y) * w + x0) * 4), icon.width * 4,
+					icon.bgra.begin() + ptrdiff_t(size_t(y) * icon.width * 4));
+			bool any = false;
+			for (size_t i = 3; i < icon.bgra.size(); i += 4)
+				any |= icon.bgra[i] != 0;
+			if (any)
+				return true;
+		}
+		return false;
 	}
 
 	// Button art: a DDS of its own, or ",<file>,<atlas>,<column>,<row>": the atlas cell (64
@@ -196,9 +221,10 @@ namespace oc4::render
 		if (const auto it = m_icons.find(art); it != m_icons.end())
 			return it->second.width ? &it->second : nullptr;
 		Icon& icon = m_icons[art];
-		if (art.starts_with("font:"))
+		// ("font:8483" a cell of GameFont.tga, "font75:8483" of GameFont_75.tga)
+		if (const bool small = art.starts_with("font75:"); small || art.starts_with("font:"))
 		{
-			if (!fontGlyph(std::atoi(art.c_str() + 5), icon))
+			if (!fontGlyph(std::atoi(art.c_str() + (small ? 7 : 5)), icon, small))
 				icon = {};
 		}
 		const bool opaque = art.starts_with("opaque:");
@@ -240,7 +266,7 @@ namespace oc4::render
 		for (size_t i = 0; i + 3 < icon.bgra.size(); i += 4) // premultiplied, for Direct2D
 			for (size_t c = 0; c < 3; ++c)
 				icon.bgra[i + c] = uint8_t(icon.bgra[i + c] * icon.bgra[i + 3] / 255);
-		icon.key = kIconKeys + ++m_next;
+		icon.key = kIconKeys + ++s_next;
 		return &icon;
 	}
 }

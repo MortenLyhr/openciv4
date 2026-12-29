@@ -17,6 +17,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -54,6 +55,10 @@ namespace oc4::host
 		// A player who joins: the host's address ("name:port"), then the host's answer (blocking).
 		void join(const std::string& address);
 		Welcome awaitWelcome();
+		// The host: what each player's orders are checked with before they go into a frame: why one
+		// may not ("" it may), by the seat whose link it came over. (Set before start(); called on
+		// the links' threads.)
+		void setOrderCheck(std::function<std::string_view(int seat, const Bytes& order)> check) { m_orderCheck = std::move(check); }
 		// The frames begin (the host makes them from now on).
 		void start();
 		// The others are gone (the host left, or this game ends): no more frames.
@@ -86,13 +91,20 @@ namespace oc4::host
 		void broadcast(uint8_t type, const Bytes& payload);
 		void deliver(Frame frame);
 		void compareChecksums(); // (the host, m_mutex held)
+		void lose(Link& link);
+		void gone(Link& link); // (m_mutex held)
+		void startPinging();
+		void pingLoop();
 
 		std::atomic<bool> m_active = false, m_host = false, m_running = false, m_inFrame = false;
 		uintptr_t m_listener = ~uintptr_t(0);
 		std::vector<std::unique_ptr<Link>> m_links; // the host's: one per other player; a player's: the host
 		std::thread m_producer;
+		std::thread m_pinger;                    // every link told "still here" each second
+		std::atomic<bool> m_pinging = false;
 
 		mutable std::mutex m_mutex;
+		std::function<std::string_view(int, const Bytes&)> m_orderCheck;
 		std::vector<Bytes> m_pending;            // the host's: orders for the next frame
 		std::deque<Frame> m_frames;              // frames to run
 		uint32_t m_nextFrame = 0;                // the host's: the next frame's number

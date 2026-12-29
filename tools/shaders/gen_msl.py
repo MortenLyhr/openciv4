@@ -32,15 +32,20 @@ FRAME = literal("src/render/Renderer.h", "kFrameConstantsHlsl")
 SOURCES = {
     "model.hlsl": FRAME + literal("src/render/Renderer.cpp", "kShaderBody"),
     "overlay.hlsl": literal("src/render/Renderer.cpp", "kOverlayHlsl"),
+    "post.hlsl": literal("src/render/Renderer.cpp", "kPostHlsl"),
     "terrain.hlsl": FRAME + literal("src/render/MapView.cpp", "kTerrainHlsl"),
     "water.hlsl": FRAME + literal("src/render/MapView.cpp", "kWaterHlsl"),
 }
 # (file, entry point, stage, uniform buffers: storage buffers come after them)
 ENTRIES = [
-    ("model.hlsl", "VSMain", "vert", 3),
+    ("model.hlsl", "VSMain", "vert", 4),
     ("model.hlsl", "PSMain", "frag", 2),
     ("overlay.hlsl", "VSOverlay", "vert", 2),
     ("overlay.hlsl", "PSOverlay", "frag", 2),
+    ("post.hlsl", "VSPost", "vert", 0),
+    ("post.hlsl", "PSHighPass", "frag", 1),
+    ("post.hlsl", "PSBlurH", "frag", 1),
+    ("post.hlsl", "PSBlurVRecombine", "frag", 1),
     ("terrain.hlsl", "VSTerrain", "vert", 2),
     ("terrain.hlsl", "PSTerrain", "frag", 2),
     ("terrain.hlsl", "VSBorder", "vert", 2),

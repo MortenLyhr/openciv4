@@ -1,6 +1,7 @@
 #include "FAStar.h"
 
 #include <algorithm>
+#include <stdexcept>
 #include <utility>
 #include <array>
 
@@ -124,6 +125,7 @@ namespace oc4::host
 			f.heap.clear();
 			f.stack.clear();
 			f.lastNode = nullptr;
+			f.unexpanded = nullptr;
 			f.reusable = false;
 		}
 
@@ -238,6 +240,10 @@ namespace oc4::host
 				f.lastNode = dest;
 				return true;
 			}
+			// (a search used again goes on from where it ended: without this, no way led through the
+			// destination before this one)
+			if (FAStarNode* last = std::exchange(f.unexpanded, nullptr))
+				createChildren(f, last);
 			while (FAStarNode* best = popOpen(f))
 			{
 				if (f.notifyList)
@@ -247,7 +253,7 @@ namespace oc4::host
 					f.notifyList(nullptr, best, ASNL_ADDCLOSED, f.data, &f);
 				if (best == dest)
 				{
-					f.lastNode = best;
+					f.lastNode = f.unexpanded = best;
 					return true;
 				}
 				createChildren(f, best);
@@ -261,6 +267,9 @@ namespace oc4::host
 		FAStarFunc CostFunc, FAStarFunc ValidFunc, FAStarFunc NotifyChildFunc, FAStarFunc NotifyListFunc, void* pData)
 	{
 		reset(*f);
+		// (the map's size as a save has it: a node for each plot, so none larger than any game's)
+		if (iColumns > 1024 || iRows > 1024)
+			throw std::runtime_error("the map is larger than any game's");
 		f->columns = std::max(iColumns, 0);
 		f->rows = std::max(iRows, 0);
 		f->wrapX = bWrapX;
