@@ -76,6 +76,9 @@ namespace oc4::host
 		SharedAutoSaveSettings autoSave;
 		// At most this many frames a second (the ini's SetMaxFrameRate; 0: as many as the display shows).
 		std::atomic<int> maxFrameRate = 0;
+		// Map resolution (the options' OpenCiv4 tab): the map drawn at this per cent of the window's
+		// width and height (100, 50, 25), the interface at the window's own (MapWindow::setRenderScale).
+		std::atomic<int> renderScale = 100;
 		// The game's replay, asked for by the replay screen at the game's end (the original's
 		// CvScreensInterface.showReplay calls CyGame::saveReplay): the game core's CvReplayInfo,
 		// in its own bytes (CvReplayInfo::write), as a file in this folder. The Hall of Fame reads
