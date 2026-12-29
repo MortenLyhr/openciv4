@@ -276,7 +276,7 @@ target_link_libraries(nifview PRIVATE oc4_options oc4_render)
 if(EMSCRIPTEN)
 	# The browser (tools/wasm/shell.html); OC4_WASM_PRELOAD packs files into it, e.g. "<folder>@/civ4".
 	set(OC4_WASM_PRELOAD "" CACHE STRING "Files packed into the browser builds (emcc --preload-file)")
-	target_link_options(nifview PRIVATE -sENVIRONMENT=web,worker -sJSPI -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB
+	target_link_options(nifview PRIVATE -sENVIRONMENT=web,worker -sJSPI -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB
 		"--shell-file=${PROJECT_SOURCE_DIR}/tools/wasm/shell.html" $<$<BOOL:${OC4_WASM_PRELOAD}>:--preload-file=${OC4_WASM_PRELOAD}>)
 	set_target_properties(nifview PROPERTIES SUFFIX ".html")
 	set_property(TARGET nifview APPEND PROPERTY LINK_DEPENDS "${PROJECT_SOURCE_DIR}/tools/wasm/shell.html")
@@ -352,7 +352,7 @@ if(EMSCRIPTEN)
 	target_include_directories(oc4core PRIVATE "${OC4_CPYTHON27_SOURCE_DIR}/Modules")
 	# Node: the install, the Python library and the working folder mounted from the host (tools/wasm/node-mounts.js).
 	target_link_options(oc4core PRIVATE -lnodefs.js "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/node-mounts.js"
-		-sENVIRONMENT=node -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB -sPTHREAD_POOL_SIZE=4 -sEXIT_RUNTIME=1
+		-sENVIRONMENT=node -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB -sPTHREAD_POOL_SIZE=4 -sEXIT_RUNTIME=1
 		-sFORCE_FILESYSTEM=1)
 	# The browser: the same program, the install copied into the browser's storage (tools/wasm/civ4-files.js).
 	add_executable(openciv4 $<TARGET_OBJECTS:oc4core>)
@@ -360,7 +360,7 @@ if(EMSCRIPTEN)
 	set(OC4_WASM_PAGE "${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files.js" "${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files-worker.js"
 		"${PROJECT_SOURCE_DIR}/tools/wasm/isolation.js" "${PROJECT_SOURCE_DIR}/tools/wasm/shell.html" "${PROJECT_SOURCE_DIR}/tools/wasm/saves.js" "${PROJECT_SOURCE_DIR}/tools/wasm/saves-folder.js")
 	target_link_options(openciv4 PRIVATE -lidbfs.js "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files.js" "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/saves.js" "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/saves-folder.js" "--shell-file=${PROJECT_SOURCE_DIR}/tools/wasm/shell.html"
-		-sENVIRONMENT=web,worker -sJSPI -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB -sPTHREAD_POOL_SIZE=8 -sFORCE_FILESYSTEM=1
+		-sENVIRONMENT=web,worker -sJSPI -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB -sPTHREAD_POOL_SIZE=8 -sFORCE_FILESYSTEM=1
 		"--preload-file=${OC4_CPYTHON27_SOURCE_DIR}/Lib@/python/lib/python2.7"
 		"--preload-file=${PROJECT_SOURCE_DIR}/tools/wasm/python27/lib/_socket.py@/python/lib/python2.7/_socket.py")
 	foreach(_skip IN ITEMS */test/* */tests/* */lib2to3/* */idlelib/* */lib-tk/* */plat-* */distutils/* */ensurepip/* *.pyc)
