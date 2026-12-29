@@ -168,28 +168,34 @@ namespace oc4::host
 		std::vector<Save> m_saves;
 	};
 
+	// Whether the bytes are UTF-8.
+	inline bool isUtf8(const std::string& s)
+	{
+		for (size_t i = 0; i < s.size();)
+		{
+			const unsigned char c = static_cast<unsigned char>(s[i]);
+			const size_t more = c < 0x80 ? 0 : c >= 0xC2 && c < 0xE0 ? 1 : c >= 0xE0 && c < 0xF0 ? 2 : c >= 0xF0 && c < 0xF5 ? 3 : 4;
+			if (more == 4 || i + more >= s.size())
+				return false;
+			for (size_t k = 1; k <= more; ++k)
+				if ((static_cast<unsigned char>(s[i + k]) & 0xC0) != 0x80)
+					return false;
+			i += more + 1;
+		}
+		return true;
+	}
+
 	// The file a script saves the game in (CyGame.saveGame: BUG's own saves at a game's start, end
 	// and exit), from the bytes it names it with. BUG turns names into Latin-1 (CvUtil.convertToStr),
-	// what Windows takes as it is; elsewhere names are UTF-8, so a part that is not becomes it.
+	// or UTF-8 where that can't hold them (oc4letters.py). Windows takes the first as it is;
+	// elsewhere names are UTF-8, so a part that is not becomes it.
 	inline std::filesystem::path scriptSavePath(const std::string& name)
 	{
 #ifdef _WIN32
+		if (isUtf8(name))
+			return std::filesystem::path(std::u8string(name.begin(), name.end()));
 		return std::filesystem::path(name);
 #else
-		const auto isUtf8 = [](const std::string& s) {
-			for (size_t i = 0; i < s.size();)
-			{
-				const unsigned char c = static_cast<unsigned char>(s[i]);
-				const size_t more = c < 0x80 ? 0 : c >= 0xC2 && c < 0xE0 ? 1 : c >= 0xE0 && c < 0xF0 ? 2 : c >= 0xF0 && c < 0xF5 ? 3 : 4;
-				if (more == 4 || i + more >= s.size())
-					return false;
-				for (size_t k = 1; k <= more; ++k)
-					if ((static_cast<unsigned char>(s[i + k]) & 0xC0) != 0x80)
-						return false;
-				i += more + 1;
-			}
-			return true;
-		};
 		std::filesystem::path out;
 		for (const std::filesystem::path& part : std::filesystem::path(name))
 		{

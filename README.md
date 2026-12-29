@@ -30,8 +30,8 @@ or 11, 64-bit, with a Direct3D 12 graphics card.
 
 **In the browser** (experimental): [bssth.github.io/openciv4](https://bssth.github.io/openciv4/),
 in a recent Chrome or Edge on a computer. The page asks for the folder the game is installed in and
-copies what it needs of it (about 2 GB) into the browser's storage, once; nothing is sent anywhere. Saved games
-stay in the browser too: clearing the site's data removes them. No movies, mods or multiplayer there yet.
+copies what it needs of it (about 2.5 GB, with the movies) into the browser's storage, once; nothing is sent anywhere. Saved games
+stay in the browser too: clearing the site's data removes them. No mods or multiplayer there yet.
 
 **Mods.** `Play Mod.bat` takes a mod's folder (drop it onto the file). Mods that change only
 XML, Python and art run on the vanilla game core. A mod with a game core of its own runs when
@@ -139,7 +139,8 @@ or Steam download). Saves and settings go to `~/Documents/My Games` as on Window
 (`OC4_DOCUMENTS=<folder>` puts them elsewhere). The shaders' Metal versions are generated from
 the HLSL and checked in (`src/render/MslShaders.inc`); after changing a shader, run
 `python3 tools/shaders/gen_msl.py` (needs `glslang` and `spirv-cross` from Homebrew). CI runs
-it and `gen_spirv.py` with `--check`, which fails when a checked-in file is out of date.
+it, `gen_spirv.py` and `gen_wgsl.py` with `--check`, which fails when a checked-in file is out
+of date.
 
 The macOS game core plays the same games as the Windows x64 one: AI games from the same seed
 give the same sync checksums turn by turn.
@@ -186,13 +187,16 @@ The game for the browser, drawing through WebGPU, with [Emscripten](https://emsc
 
 ```sh
 python3 tools/setup_linux.py --sources-only
+tools/wasm/build-ffmpeg.sh external/ffmpeg-8.0 external/ffmpeg-wasm
 emcmake cmake -S . -B build/wasm -G Ninja -DCMAKE_BUILD_TYPE=Release -DOC4_LTO=OFF \
+  -DOC4_FFMPEG_DIR=$PWD/external/ffmpeg-wasm \
   -DOC4_CPYTHON27_SOURCE_DIR=$PWD/external/Python-2.7.18
 cmake --build build/wasm --target openciv4
 python3 tools/wasm/serve.py build/wasm/bin 8700
 ```
 
-The page is then `http://localhost:8700/openciv4.html`. `.github/workflows/web.yml` builds it the
+The FFmpeg lines are for the movies, and can be left out. The page is then
+`http://localhost:8700/openciv4.html`. `.github/workflows/web.yml` builds it the
 same way and puts master's on GitHub Pages. After changing a shader run
 `python3 tools/shaders/gen_wgsl.py` (needs `glslang` and `naga`).
 
@@ -253,6 +257,24 @@ in the engine (`apps/oc4core/AutoEndTurn.h`, called from the play loop), not the
 game's rules, AI and saves are untouched; it sends the same end-turn control as Enter. Tested by
 `tests/auto_end_turn_test.cpp`.
 
+The AI can play for you while you watch, in a single player game. Ctrl+Shift+X in your own turn asks
+for how many turns (0: until you take over) and hands your civilization to the AI; it comes back at
+the start of the turn after the last one, or at once with Ctrl+Shift+X again. With "AI" in the Custom
+Game's first slot (`--slot 0=ai` with `--play`) every player is an AI and you watch from turn 0; such
+a game starts paused. While you watch, the End Turn button (or Enter) plays one turn, and three round
+buttons stand on its left: Pause, Play, and an eye that opens the window "Watching the AI". That one
+plays as fast as it can (else a turn takes at least a second), shows the whole map, takes over, and has
+"See the game as": the map, research, cities, advisors and scoreboard as that civilization's own player
+sees them. What the buttons do is written over them as the watching begins, until the first turn. A double click on a city opens
+its screen (what it builds, its Great People, its culture). All of it is read only: orders given
+there go nowhere. The game waits while a city, an advisor or the game's menu is up; popups, movies and
+pages the game would open by itself are left out. A save made meanwhile is an ordinary save of your
+civilization in the original's format: that you were watching is not in it. If your civilization is
+destroyed, the one you look at then takes its place. A victory ends the watching with the original's
+last screens. The turns are counted in `apps/oc4core/Watch.h` (tested by `tests/watch_test.cpp`), the
+player's slot and the view are `Utility::startWatching` and `viewAs`, the buttons and the
+window are `apps/oc4core/python/oc4watch.py`.
+
 The mouse at the window's edge scrolls the map, as in the original; "Scroll the map at the screen
 edge" on the options' OpenCiv4 tab turns it off (on by default). It is kept in profile.ini as
 `edgeScroll`, and `--no-edge-scroll` turns it off for one run (scripted runs with `--view-seconds`
@@ -307,4 +329,5 @@ Civ4 SDK headers, and loads assets from the user's own installation.
 openciv4 is under the MIT License ([LICENSE](LICENSE)). The game core in `gamecore` is the
 Firaxis SDK's code under its own terms. The release packages carry Python 2.7 (PSF License),
 FFmpeg (LGPL) and the Visual C++ runtime, with their licenses. The browser version carries Python 2.7
-too; its licenses are in the site's `licenses/`.
+and FFmpeg 8.0 (LGPL 2.1, https://ffmpeg.org/releases/ffmpeg-8.0.tar.xz, built by
+`tools/wasm/build-ffmpeg.sh`) too; its licenses are in the site's `licenses/`.

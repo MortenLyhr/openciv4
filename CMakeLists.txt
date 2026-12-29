@@ -42,6 +42,9 @@ add_library(oc4_options INTERFACE)
 if(MSVC)
 	target_compile_options(oc4_options INTERFACE /W4 /permissive- /utf-8 /Zc:__cplusplus /Zc:preprocessor /MP)
 	target_compile_definitions(oc4_options INTERFACE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+elseif(NOT APPLE AND NOT EMSCRIPTEN)
+	# Linux on ARM has a plain char without a sign, and the SDK's headers keep enums with -1 for none in one (CvPlot::m_eOwner): as the game core.
+	target_compile_options(oc4_options INTERFACE -fsigned-char)
 endif()
 
 if(NOT WIN32)
@@ -273,7 +276,7 @@ target_link_libraries(nifview PRIVATE oc4_options oc4_render)
 if(EMSCRIPTEN)
 	# The browser (tools/wasm/shell.html); OC4_WASM_PRELOAD packs files into it, e.g. "<folder>@/civ4".
 	set(OC4_WASM_PRELOAD "" CACHE STRING "Files packed into the browser builds (emcc --preload-file)")
-	target_link_options(nifview PRIVATE -sENVIRONMENT=web,worker -sJSPI -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB
+	target_link_options(nifview PRIVATE -sENVIRONMENT=web,worker -sJSPI -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB
 		"--shell-file=${PROJECT_SOURCE_DIR}/tools/wasm/shell.html" $<$<BOOL:${OC4_WASM_PRELOAD}>:--preload-file=${OC4_WASM_PRELOAD}>)
 	set_target_properties(nifview PROPERTIES SUFFIX ".html")
 	set_property(TARGET nifview APPEND PROPERTY LINK_DEPENDS "${PROJECT_SOURCE_DIR}/tools/wasm/shell.html")
@@ -326,7 +329,7 @@ add_executable(oc4core
 	$<$<PLATFORM_ID:Windows>:apps/oc4core/oc4core.rc>
 )
 # The scripts in python/ are compiled into the engine as byte arrays.
-foreach(_py IN ITEMS oc4engine:kOc4EnginePy oc4screens:kOc4ScreensPy oc4menu:kOc4MenuPy oc4turnlog:kOc4TurnLogPy oc4options:kOc4OptionsPy oc4wb:kOc4WbPy oc4flyout:kOc4FlyoutPy oc4debug:kOc4DebugPy oc4winreg:kOc4WinregPy)
+foreach(_py IN ITEMS oc4letters:kOc4LettersPy oc4engine:kOc4EnginePy oc4screens:kOc4ScreensPy oc4menu:kOc4MenuPy oc4turnlog:kOc4TurnLogPy oc4options:kOc4OptionsPy oc4safe:kOc4SafePy oc4wb:kOc4WbPy oc4wbsave:kOc4WbSavePy oc4flyout:kOc4FlyoutPy oc4debug:kOc4DebugPy oc4watch:kOc4WatchPy oc4winreg:kOc4WinregPy)
 	string(REPLACE ":" ";" _py "${_py}")
 	list(GET _py 0 _py_name)
 	list(GET _py 1 _py_symbol)
@@ -349,16 +352,17 @@ if(EMSCRIPTEN)
 	target_include_directories(oc4core PRIVATE "${OC4_CPYTHON27_SOURCE_DIR}/Modules")
 	# Node: the install, the Python library and the working folder mounted from the host (tools/wasm/node-mounts.js).
 	target_link_options(oc4core PRIVATE -lnodefs.js "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/node-mounts.js"
-		-sENVIRONMENT=node -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB -sPTHREAD_POOL_SIZE=4 -sEXIT_RUNTIME=1
+		-sENVIRONMENT=node -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB -sPTHREAD_POOL_SIZE=4 -sEXIT_RUNTIME=1
 		-sFORCE_FILESYSTEM=1)
 	# The browser: the same program, the install copied into the browser's storage (tools/wasm/civ4-files.js).
 	add_executable(openciv4 $<TARGET_OBJECTS:oc4core>)
 	target_link_libraries(openciv4 PRIVATE CvGameCoreDLL oc4_core oc4_render oc4_audio oc4_zlib oc4_mods oc4_options)
 	set(OC4_WASM_PAGE "${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files.js" "${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files-worker.js"
-		"${PROJECT_SOURCE_DIR}/tools/wasm/isolation.js" "${PROJECT_SOURCE_DIR}/tools/wasm/shell.html")
-	target_link_options(openciv4 PRIVATE -lidbfs.js "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files.js" "--shell-file=${PROJECT_SOURCE_DIR}/tools/wasm/shell.html"
-		-sENVIRONMENT=web,worker -sJSPI -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB -sPTHREAD_POOL_SIZE=8 -sFORCE_FILESYSTEM=1
-		"--preload-file=${OC4_CPYTHON27_SOURCE_DIR}/Lib@/python/lib/python2.7")
+		"${PROJECT_SOURCE_DIR}/tools/wasm/isolation.js" "${PROJECT_SOURCE_DIR}/tools/wasm/shell.html" "${PROJECT_SOURCE_DIR}/tools/wasm/saves.js" "${PROJECT_SOURCE_DIR}/tools/wasm/saves-folder.js")
+	target_link_options(openciv4 PRIVATE -lidbfs.js "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/civ4-files.js" "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/saves.js" "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/saves-folder.js" "--shell-file=${PROJECT_SOURCE_DIR}/tools/wasm/shell.html"
+		-sENVIRONMENT=web,worker -sJSPI -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB -sPTHREAD_POOL_SIZE=8 -sFORCE_FILESYSTEM=1
+		"--preload-file=${OC4_CPYTHON27_SOURCE_DIR}/Lib@/python/lib/python2.7"
+		"--preload-file=${PROJECT_SOURCE_DIR}/tools/wasm/python27/lib/_socket.py@/python/lib/python2.7/_socket.py")
 	foreach(_skip IN ITEMS */test/* */tests/* */lib2to3/* */idlelib/* */lib-tk/* */plat-* */distutils/* */ensurepip/* *.pyc)
 		target_link_options(openciv4 PRIVATE "SHELL:--exclude-file ${_skip}")
 	endforeach()
@@ -443,6 +447,19 @@ target_link_libraries(key_nav_test PRIVATE oc4_options)
 add_test(NAME key_nav COMMAND key_nav_test)
 set_target_properties(key_nav_test PROPERTIES FOLDER "tests")
 
+# Saved Python data, read without running what it says (needs a Python 2.7 program beside the library).
+find_program(OC4_PYTHON27_EXE NAMES python2.7 python PATHS "${OC4_PYTHON27_DIR}" "${OC4_PYTHON27_DIR}/bin" NO_DEFAULT_PATH)
+if(OC4_PYTHON27_EXE)
+	add_test(NAME safe_pickle COMMAND "${OC4_PYTHON27_EXE}" "${PROJECT_SOURCE_DIR}/tests/safe_pickle_test.py" "${PROJECT_SOURCE_DIR}/apps/oc4core/python/oc4safe.py")
+endif()
+
+add_executable(order_check_test tests/order_check_test.cpp)
+target_compile_definitions(order_check_test PRIVATE _USRDLL)
+target_include_directories(order_check_test PRIVATE apps/oc4core gamecore/CvGameCoreDLL)
+target_link_libraries(order_check_test PRIVATE oc4_options)
+add_test(NAME order_check COMMAND order_check_test)
+set_target_properties(order_check_test PROPERTIES FOLDER "tests")
+
 add_executable(new_game_settings_test tests/new_game_settings_test.cpp)
 target_include_directories(new_game_settings_test PRIVATE apps/oc4core)
 target_link_libraries(new_game_settings_test PRIVATE oc4_options)
@@ -477,11 +494,24 @@ target_link_libraries(auto_end_turn_test PRIVATE oc4_options)
 add_test(NAME auto_end_turn COMMAND auto_end_turn_test)
 set_target_properties(auto_end_turn_test PROPERTIES FOLDER "tests")
 
+add_executable(watch_test tests/watch_test.cpp)
+target_include_directories(watch_test PRIVATE apps/oc4core)
+target_link_libraries(watch_test PRIVATE oc4_options)
+add_test(NAME watch COMMAND watch_test)
+set_target_properties(watch_test PROPERTIES FOLDER "tests")
+
 add_executable(auto_saves_test tests/auto_saves_test.cpp)
 target_include_directories(auto_saves_test PRIVATE apps/oc4core)
 target_link_libraries(auto_saves_test PRIVATE oc4_options)
 add_test(NAME auto_saves COMMAND auto_saves_test)
 set_target_properties(auto_saves_test PROPERTIES FOLDER "tests")
+
+# Letters the game's scripts have no room for (needs a Python 2.7 program beside the library).
+find_program(OC4_PYTHON27_EXE NAMES python2.7 python PATHS "${OC4_PYTHON27_DIR}" "${OC4_PYTHON27_DIR}/bin" NO_DEFAULT_PATH)
+if(OC4_PYTHON27_EXE)
+	add_test(NAME letters COMMAND "${OC4_PYTHON27_EXE}" "${PROJECT_SOURCE_DIR}/tests/letters_test.py" "${PROJECT_SOURCE_DIR}/apps/oc4core/python")
+	add_test(NAME wb_save_names COMMAND "${OC4_PYTHON27_EXE}" "${PROJECT_SOURCE_DIR}/tests/wb_save_names_test.py" "${PROJECT_SOURCE_DIR}/apps/oc4core/python")
+endif()
 
 # The player options kept in the player's profile, and the options screen's OpenCiv4 tab
 # (oc4options.py, with a stand-in host).
@@ -551,6 +581,10 @@ elseif(NOT APPLE AND NOT EMSCRIPTEN)
 endif()
 set_target_properties(save_file_test PROPERTIES CXX_STANDARD 20)
 add_test(NAME save_file COMMAND save_file_test)
+add_executable(windows_args_test tests/windows_args_test.cpp)
+target_include_directories(windows_args_test PRIVATE apps/oc4core)
+set_target_properties(windows_args_test PROPERTIES CXX_STANDARD 20 FOLDER "tests")
+add_test(NAME windows_args COMMAND windows_args_test)
 set_target_properties(save_file_test PROPERTIES FOLDER "tests")
 
 add_executable(theme_combine_test tests/theme_combine_test.cpp)

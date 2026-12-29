@@ -268,8 +268,8 @@ namespace oc4::host
 		// player's Chat Log as "Julius Caesar> hi" and on the screen as "[Julius Caesar to all]:  hi",
 		// both in the sender's colour; the recipients by the target: all humans, the sender's team's,
 		// or that player, the sender too, as ChatTargetTypes has them)
-		if (from < 0 || from >= GC.getMAX_PLAYERS() || text.empty())
-			return;
+		if (from < 0 || from >= GC.getMAX_PLAYERS() || text.empty() || target >= GC.getMAX_PLAYERS() || target < CHATTARGET_TEAM)
+			return; // (the target is another game's word: a player, all or the team)
 		const CvPlayerAI& sender = CvPlayerAI::getPlayerNonInl(from);
 		for (int p = 0; p < GC.getMAX_PLAYERS(); ++p)
 		{
@@ -1327,6 +1327,12 @@ namespace oc4::host
 	{
 		if (!pInfo)
 			return;
+		// (the game goes on by itself, the AI in the player's place: a wonder's movie, a tech's splash would hold it up)
+		if (gDLL->GetAutorun())
+		{
+			delete pInfo;
+			return;
+		}
 		const PlayerTypes player = ePlayer == NO_PLAYER ? GC.getGame().getActivePlayer() : ePlayer;
 		if (std::getenv("OC4_PLAY_LOG"))
 			std::printf("  popup %d queued for player %d\n", int(pInfo->getButtonPopupType()), int(player));
@@ -1359,6 +1365,8 @@ namespace oc4::host
 
 	void Interface::queuePopup(Popup popup, bool front)
 	{
+		if (gDLL->GetAutorun()) // (as addPopup's)
+			return;
 		Queued q{ nullptr, popup.player == NO_PLAYER ? GC.getGame().getActivePlayer() : popup.player, std::make_unique<Popup>(std::move(popup)) };
 		q.ready->player = q.player;
 		if (std::getenv("OC4_PLAY_LOG"))
@@ -1384,6 +1392,7 @@ namespace oc4::host
 		{
 			std::lock_guard lock(m_shownMutex);
 			m_shown.clear();
+			m_places.clear();
 			m_waiting.clear();
 		}
 		m_minimapBase.clear();
@@ -1644,6 +1653,10 @@ namespace oc4::host
 		if (const Popup::Item* clicked = at(item, Kind::Button))
 		{
 			a.button = clicked->id;
+			// (the game menu's "are you sure": CvDLLButtonPopup::OnOkClicked's 2 retires, 4 is the WorldBuilder)
+			if (p.info && p.info->getButtonPopupType() == BUTTONPOPUP_CONFIRM_MENU && a.button == 0 && (p.info->getData1() == 2 || p.info->getData1() == 4) &&
+				beforeRetire)
+				beforeRetire();
 			// The button's own action first (train this, research that), as a widget does.
 			if (clicked->widget.m_eWidgetType != WIDGET_GENERAL)
 			{
