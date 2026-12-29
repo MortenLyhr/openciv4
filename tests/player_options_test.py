@@ -44,10 +44,14 @@ class Host(Anything):
 		self.states = [0] * 64
 		self.player = {} # (the active player's options, as sendPlayerOption sets them)
 		self.cityOneClick = False
+		self.fight = None
 		self.macKeys = sys.platform == 'darwin' # (Utility's default)
 
 	def set_city_one_click(self, on):
 		self.cityOneClick = bool(on)
+
+	def set_fight_camera(self, attack, defence):
+		self.fight = (bool(attack), bool(defence))
 
 	def city_one_click(self):
 		return self.cityOneClick
@@ -193,7 +197,7 @@ def main():
 		oc4 = [n.name for n in ctrl._nodes.values() if n.kind == 'checkbox' and n.name.startswith('Oc4')]
 		check(sorted(oc4) == sorted([options.WASD_PAN_CHECKBOX, options.LEFT_DRAG_PAN_CHECKBOX, options.AUTO_END_TURN_CHECKBOX, options.EDGE_SCROLL_CHECKBOX, options.CITY_ONE_CLICK_CHECKBOX,
 			options.KEEP_ATTACKER_CHECKBOX, options.NO_TECH_SPLASH_CHECKBOX, options.NO_EVENT_MESSAGES_CHECKBOX, options.OPENCIV4_AUTOSAVES_CHECKBOX,
-			options.QUICK_ENEMY_MOVES_CHECKBOX, options.CHEAT_MODE_CHECKBOX, options.DRAW_HIDDEN_CHECKBOX] + ([options.MAC_KEYS_CHECKBOX] if mac else [])), "OpenCiv4's options: %s" % oc4)
+			options.QUICK_ENEMY_MOVES_CHECKBOX, options.FIGHT_CAMERA_ATTACK_CHECKBOX, options.FIGHT_CAMERA_DEFENCE_CHECKBOX, options.CHEAT_MODE_CHECKBOX, options.DRAW_HIDDEN_CHECKBOX] + ([options.MAC_KEYS_CHECKBOX] if mac else [])), "OpenCiv4's options: %s" % oc4)
 		if mac:
 			# Mac keys: on by default on macOS, its keys listed (only the ones macOS takes or a Mac has not), kept when off.
 			keys = [n for n in ctrl._byName['Oc4MacPanel'].children if n.kind == 'label' and n.name.startswith('Oc4MacKey')]
@@ -302,6 +306,25 @@ def main():
 			and ctrl._byName['Oc4EditautoSaveInterval'].text == u'4', "... shown on the tab")
 		check(options._UserProfile().getPlayerOption(6) == quick, "... the Game tab's kept")
 		check({'keepAttacker=0', 'edgeScroll=1', 'autoSaveInterval=4'} <= profileLines(folder), "... and saved")
+
+		# The camera to quick fights (two options, both off): kept in the profile, given to the host,
+		# their words in the Game tab's language.
+		check(not p['fightCameraAttack'] and not p['fightCameraDefence'], "quick fight camera: off by default")
+		click(options, ctrl, options.FIGHT_CAMERA_ATTACK_CHECKBOX)
+		check(host.fight == (True, False), "quick fight camera: the click reaches the host: %s" % (host.fight,))
+		check('fightCameraAttack=1' in profileLines(folder) and 'fightCameraDefence=0' in profileLines(folder), "... and is saved")
+		host, options = start(folder)
+		check(host.fight == (True, False), "... and given to the host at the start: %s" % (host.fight,))
+		check(ctrl._byName[options.FIGHT_CAMERA_ATTACK_CHECKBOX].text.startswith(u'With Quick Combat (Offense)'), "... in English")
+		options._profile['language'] = 1
+		ctrl = optionsScreen(options)
+		check(ctrl._byName[options.FIGHT_CAMERA_DEFENCE_CHECKBOX].text == u'Avec Combat rapide (D\u00e9fense), centrer la cam\u00e9ra sur le combat',
+			"... in French: %r" % ctrl._byName[options.FIGHT_CAMERA_DEFENCE_CHECKBOX].text)
+		for language in range(5):
+			for kind in ('attack', 'defence'):
+				options._profile['language'] = language
+				label, tip = options._fightCameraWords(kind)
+				check(label and tip and label not in [options._FIGHT_CAMERA_WORDS[kind][o][0] for o in range(5) if o != language], "... words %d %s" % (language, kind))
 	finally:
 		shutil.rmtree(folder, ignore_errors=True)
 
