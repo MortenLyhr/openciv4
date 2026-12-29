@@ -810,6 +810,28 @@ namespace oc4::host
 				if (what == name)
 					*hidden = on;
 		});
+		// The AI plays for the player, who watches (oc4watch; Utility's startWatching).
+		host.def("watch_state", [&utility] {
+			const Watch& w = utility.watch();
+			return py::make_tuple(w.on(), w.paused(), w.turnsLeft(), utility.wholeMap(), int(utility.seat()), int(GC.getGame().getActivePlayer()), w.fast());
+		});
+		host.def("watch_moving", [&utility] { return utility.GetAutorun(); }); // (the AI's moves run right now)
+		host.def("watch_problem", [&utility]() -> py::object {
+			const char* why = "";
+			return utility.canWatch(&why) ? py::object(py::none()) : py::object(py::str(why));
+		});
+		host.def("watch_start", [&utility](int turns) { return utility.startWatching(turns); });
+		host.def("watch_stop", [&utility] { utility.stopWatching(); });
+		host.def("watch_pause", [&utility](bool on) { utility.watch().pause(on); });
+		host.def("watch_fast", [&utility](bool on) { utility.watch().setFast(on); });
+		host.def("watch_whole_map", [&utility](bool on) { utility.setWholeMap(on); });
+		host.def("watch_as", [&utility, &ui](int player) {
+			if (!utility.viewAs(static_cast<PlayerTypes>(player)))
+				return false;
+			if (const CvCity* capital = CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(player)).getCapitalCity())
+				ui.lookAtX = capital->getX(), ui.lookAtY = capital->getY();
+			return true;
+		});
 		host.def("movie_playable", [&utility](const std::string& file) {
 			const auto at = utility.assets().locate(file);
 			return media::available() && at && !at->file.empty();
@@ -1163,6 +1185,7 @@ if _walls:
 			// (the profile's field of view, CivilizationIV.ini's FIELD_OF_VIEW, over GlobalDefines.xml's)
 			py::module_::import("oc4options").attr("gameStarted")(); // (its own errors its own)
 			py::module_::import("oc4debug").attr("newGame")();
+			py::module_::import("oc4watch").attr("newGame")();
 			if (g_mapView)
 				g_mapView->debug = {}, g_mapView->debugStop();
 			m_active = true;
@@ -1522,6 +1545,7 @@ if _walls:
 			default: break;
 			}
 			py::module_::import("oc4debug").attr("tick")(); // (the Unit Debug Menu: the unit selected now)
+			py::module_::import("oc4watch").attr("tick")(); // (the AI plays for the player: its window)
 			// The screens over it, as the original engine updates them every frame (the replay
 			// plays its turns so, the military advisor's flashing plots end so).
 			const float dt = m_lastUpdate.time_since_epoch().count() ? std::min(std::chrono::duration<float>(now - m_lastUpdate).count(), 0.25f) : 0.0f;
@@ -2248,6 +2272,13 @@ if _walls:
 			// advisor's leaders)
 			if (it.checkbox && !right)
 				screens.attr("toggle")(it.screen, it.name);
+			// (the end turn button while the AI plays for who watches: one turn, then paused)
+			if (it.widget == WIDGET_END_TURN && m_utility.watch().on())
+			{
+				if (!right)
+					m_utility.watch().step();
+				return;
+			}
 			// The widget's own action in the DLL, as the original's widgets have it.
 			if (it.widget >= 0 && it.widget != WIDGET_GENERAL)
 			{
@@ -2289,7 +2320,7 @@ if _walls:
 					 py::cast(it.widget), py::cast(it.data1), py::cast(it.data2), py::cast(it.option) })
 				args.append(o);
 			// (the host's own screens: the menu's, the turn log's)
-			const char* handler = it.name.starts_with("OC4WB") ? "oc4wb" : it.name.starts_with("OC4Flyout") ? "oc4flyout" : it.screen == kOptionsScreen ? "oc4options" : m_menu && it.screen == m_mainId ? "oc4menu" :
+			const char* handler = it.name.starts_with("OC4WB") ? "oc4wb" : it.name.starts_with("OC4Flyout") ? "oc4flyout" : it.name.starts_with("OC4Watch") ? "oc4watch" : it.screen == kOptionsScreen ? "oc4options" : m_menu && it.screen == m_mainId ? "oc4menu" :
 				it.screen == kTurnLogScreen ? "oc4turnlog" : "CvScreensInterface";
 			py::module_::import(handler).attr("handleInput")(py::tuple(args));
 		}
@@ -2475,6 +2506,20 @@ if _walls:
 		try
 		{
 			py::module_::import("oc4debug").attr(unit ? "toggleUnitMenu" : "toggleMenu")();
+		}
+		catch (py::error_already_set& e)
+		{
+			printPythonError(e);
+		}
+	}
+
+	void Screens::watchKey()
+	{
+		if (!m_active || m_menu)
+			return;
+		try
+		{
+			py::module_::import("oc4watch").attr("key")();
 		}
 		catch (py::error_already_set& e)
 		{
