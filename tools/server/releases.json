@@ -1,5 +1,21 @@
 [
 	{
+		"version": "0.12.0",
+		"date": "2026-12-29",
+		"rules": "470531082eec73a3",
+		"mods": {
+			"BUG Mod": "38048ccc513217521eaf",
+			"BULL": "245692c24bfc771156bf",
+			"BUG + BULL": "6af8b02744b52b6135f8",
+			"AdvCiv": "162096dda27c99c63f1c"
+		},
+		"art": "32598c5aa8f5df017c81",
+		"new": [
+			"Multiplayer: every player now chooses whether their browser may connect directly to the host, which is faster. You are told if it cannot, and the game then goes on through the server. Multiplayer statistics in the game's menu show how everybody is connected.",
+			"The game does a little less work for each picture in the browser."
+		]
+	},
+	{
 		"version": "0.11.3",
 		"date": "2026-12-29",
 		"rules": "2677de81d019d5b5",
