@@ -1932,13 +1932,15 @@ namespace oc4::render
 					m.used = true;
 					continue;
 				}
-				if (it.kind != UiItem::Kind::Model || it.texture.empty())
+				if (it.kind != UiItem::Kind::Model || (it.texture.empty() && !it.modelMenu))
 					continue;
 				Shown& m = models[modelKey(it)];
 				if (!m.view)
 				{
 					m.view = std::make_unique<ModelView>(*renderer, resolver, it.texture, it.texture2, it.modelTilt, it.modelTurn, it.modelScale, it.modelAnimated,
-						it.modelLayers, nullptr, it.modelScene, false, it.modelSceneView, it.modelClip);
+						it.modelLayers, nullptr, it.modelScene, it.modelMenu, it.modelSceneView, it.modelClip);
+					if (it.modelMenu)
+						m.view->fillWidth();
 					if (m.view && !it.modelShadow.empty())
 						m.view->setShadow(resolver, it.modelShadow, it.modelShadowNode, it.modelShadowScale);
 				}

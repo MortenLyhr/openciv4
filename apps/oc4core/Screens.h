@@ -202,6 +202,7 @@ namespace oc4::host
 		Utility& m_utility;
 		bool m_active = false;
 		bool m_menu = false; // the main menu, not the game's screens
+		bool m_menuCovered = false; // (one of the game's screens is up over it)
 		int m_mainId = -1, m_failures = 0;
 		int m_techChooserId = -1;
 		std::string m_research; // the active player's research when the tech advisor was last told (empty: not up)

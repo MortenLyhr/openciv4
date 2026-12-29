@@ -132,6 +132,7 @@ namespace oc4::render
 							m_cameraNode = n;
 							m_cameraLocal = Affine{ cam->rotation, cam->translation, cam->scale };
 							m_frustumTop = std::max(std::abs(cam->frustumTop), 0.05f);
+							m_frustumRight = std::max(std::abs(cam->frustumRight), 0.05f);
 							m_frustumNear = cam->frustumNear > 0 ? cam->frustumNear : 1;
 							m_frustumFar = cam->frustumFar > m_frustumNear ? cam->frustumFar : m_frustumNear * 10000;
 							break;
@@ -440,7 +441,8 @@ namespace oc4::render
 					up = std::abs(forward.z) < 0.98f ? Vec3{ 0, 0, 1 } : up;
 				}
 			const XMMATRIX view = XMMatrixLookToRH(XMVectorSet(eye.x, eye.y, eye.z, 1), XMVectorSet(forward.x, forward.y, forward.z, 0), XMVectorSet(up.x, up.y, up.z, 0));
-			const XMMATRIX proj = XMMatrixPerspectiveFovRH(2 * std::atan(m_frustumTop), float(width) / float(height), m_frustumNear, m_frustumFar);
+			const float aspect = float(width) / float(height), top = m_fillWidth ? std::min(m_frustumTop, m_frustumRight / aspect) : m_frustumTop;
+			const XMMATRIX proj = XMMatrixPerspectiveFovRH(2 * std::atan(top), aspect, m_frustumNear, m_frustumFar);
 			XMFLOAT4X4 m;
 			XMStoreFloat4x4(&m, view * proj);
 			ViewLight light;
