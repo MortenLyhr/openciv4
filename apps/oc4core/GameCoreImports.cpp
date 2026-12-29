@@ -30,6 +30,8 @@ namespace oc4::host
 #endif
 	}
 
+	bool hasCityBarHelp() { return true; }
+
 	void setGameCoreModulePaths(const std::filesystem::path&, const std::filesystem::path&) {}
 }
 
@@ -175,6 +177,8 @@ namespace oc4::host
 	{
 		UINT WINAPI getACP() { return 1252; }
 
+		constexpr char kCityBarHelp[] = "?setCityBarHelp@CvGameTextMgr@@QEAAXAEAVCvWStringBuffer@@PEAVCvCity@@@Z";
+
 		// What the executable imports from the game core that it does not export (a delay-loaded name would fail at its first call).
 		std::string missingExports(HMODULE core)
 		{
@@ -189,7 +193,7 @@ namespace oc4::host
 				for (auto* name = reinterpret_cast<const IMAGE_THUNK_DATA*>(base + dll->ImportNameTableRVA); name->u1.AddressOfData; ++name)
 				{
 					const char* fn = reinterpret_cast<const IMAGE_IMPORT_BY_NAME*>(base + name->u1.AddressOfData)->Name;
-					if (!IMAGE_SNAP_BY_ORDINAL(name->u1.Ordinal) && !GetProcAddress(core, fn))
+					if (!IMAGE_SNAP_BY_ORDINAL(name->u1.Ordinal) && !GetProcAddress(core, fn) && std::strcmp(fn, kCityBarHelp) != 0)
 						missing += std::string("\n  ") + fn;
 				}
 			}
@@ -217,6 +221,12 @@ namespace oc4::host
 			reinterpret_cast<const void*>(&setUnhandledExceptionFilter), reinterpret_cast<const void*>(&getACP) };
 		patchImports(g_gameCore, names, replacements);
 		return file;
+	}
+
+	bool hasCityBarHelp()
+	{
+		static const bool has = GetProcAddress(gameCore(), kCityBarHelp) != nullptr;
+		return has;
 	}
 
 	void setGameCoreModulePaths(const std::filesystem::path& exe, const std::filesystem::path& gameCoreDll)

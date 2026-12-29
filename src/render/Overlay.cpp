@@ -690,6 +690,22 @@ namespace oc4::render
 		return w;
 	}
 
+	void Overlay::textUp(std::wstring_view text, float x, float y, float size, Color color, float alpha)
+	{
+		if (!m_drawing || text.empty())
+			return;
+		const Layout* l = layout(text, size, false, 4096, false);
+		const size_t from = m_vertices.size();
+		drawLayout(*l, x, y, color, alpha, false);
+		const float px = x * m_scale, py = y * m_scale;
+		for (size_t i = std::min(from, m_vertices.size()); i < m_vertices.size(); ++i)
+		{
+			auto& v = m_vertices[i];
+			const float dx = v.x - px, dy = v.y - py;
+			v.x = px + dy, v.y = py - dx;
+		}
+	}
+
 	float Overlay::width(std::wstring_view text, float size, bool bold) { return text.empty() ? 0 : layout(text, size, bold, 4096, false)->laid.width; }
 
 	float Overlay::textBlock(std::wstring_view text, float x, float y, float maxWidth, float size, Color color, float alpha, bool bold)

@@ -55,6 +55,7 @@
 // script and lets the AI play N turns.
 
 #include "AutoEndTurn.h"
+#include "WindowsArgs.h"
 #include "AutoSaveStem.h"
 #include "CrashHandler.h"
 #include "EngineClasses.h"
@@ -2691,7 +2692,7 @@ namespace
 		const std::wstring exe = program.wstring();
 		std::wstring line = L"\"" + exe + L"\"";
 		for (const std::wstring& a : args)
-			line += L" \"" + a + L"\"";
+			line += L" " + host::quotedForWindows(a);
 		STARTUPINFOW si{ sizeof(si) };
 		PROCESS_INFORMATION pi{};
 		std::wprintf(L"\nstarting again: %s\n", line.c_str());
@@ -2761,7 +2762,7 @@ namespace
 		if (const fs::path documents = documentsFolder(); !documents.empty())
 		{
 			const fs::path bts = documents / L"My Games" / L"Beyond the Sword" / L"Saves";
-			saveFolders = { { bts / L"single", "single" }, { bts / L"single" / L"auto", "auto" }, { bts / L"multi", "multi" },
+			saveFolders = { { bts / L"single", "single" }, { bts / L"single" / L"auto", "auto" }, { bts / L"single" / L"quick", "quick" }, { bts / L"multi", "multi" },
 				{ documents / L"My Games" / L"openciv4" / L"Saves" / L"auto", "openciv4 auto" } };
 		}
 		if (opt.uiScale >= 0)
@@ -3224,6 +3225,7 @@ int wmain(int argc, wchar_t** argv)
 		{
 			host::GameSession session(utility, python);
 			session.setModFolder(modFolder);
+			session.setModGameCore(modDir && gameCore.parent_path() == *modDir / "Assets");
 			if (opt.randLog)
 				GC.getLogging() = GC.getRandLogging() = true;
 			stage("engine init (pathfinders, Init event)", [&] {
