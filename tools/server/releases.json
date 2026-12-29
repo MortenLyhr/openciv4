@@ -1,5 +1,22 @@
 [
 	{
+		"version": "0.14.0",
+		"date": "2026-12-30",
+		"rules": "7c663e57251cc12a",
+		"mods": {
+			"BUG Mod": "38048ccc513217521eaf",
+			"BULL": "245692c24bfc771156bf",
+			"BUG + BULL": "6af8b02744b52b6135f8",
+			"AdvCiv": "162096dda27c99c63f1c"
+		},
+		"art": "32598c5aa8f5df017c81",
+		"new": [
+			"Games can be watched: whoever makes a game ticks “Others may watch”, and up to 8 people watch it live, linked directly to the host. Those who play can vote a watcher away. A watcher and the host learn each other’s internet address, as players linked directly do.",
+			"A game with a referee can have up to two substitute referees. When the referee has been gone for a minute, those who play choose one of them to take over, or wait for the referee.",
+			"The games list says beforehand when the host of a game can likely not be watched."
+		]
+	},
+	{
 		"version": "0.13.0",
 		"date": "2026-12-30",
 		"rules": "2677de81d019d5b5",
