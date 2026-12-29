@@ -1514,6 +1514,7 @@ namespace
 		// (AutoSaves.h, the options' OpenCiv4 tab); a scripted game is not.
 		// (multiplayer: every player's own, every turn, in the same frame of all games; only written to the disk beside it)
 		std::future<void> sharedWritten;
+		std::future<void> autoWritten; // (an autosave packed and written: onAutoSave)
 		const auto shared = [&] {
 			if (host::Net::get().shown()) // (the referee keeps that game)
 				return;
@@ -1556,7 +1557,7 @@ namespace
 					shared();
 			};
 		if (opt.viewSeconds <= 0 && !hosting)
-			utility.engine().onAutoSave = [&session, &game, &ui, &utility, &shared, &engine = utility.engine()](bool initial) {
+			utility.engine().onAutoSave = [&session, &game, &ui, &utility, &shared, &autoWritten, &engine = utility.engine()](bool initial) {
 				if (host::Net::get().active())
 					return shared();
 				const host::Utility::PlayersSlot slot(utility); // (named after the player's civilization)
@@ -1571,9 +1572,28 @@ namespace
 					std::printf("  autosave skipped: no Documents folder\n");
 					return;
 				}
-				const auto save = [&](const fs::path& folder, const fs::path& path) {
+				const auto save = [&](const fs::path& folder, const fs::path& path, std::function<void()> after = {}) {
 					fs::create_directories(folder);
-					session.saveGame(path);
+					// (the game's state taken here, on the game's thread; packed and written on a thread of their own, as
+					// the shared game's saves are: the packing is most of a save's time, 0.1 to 0.3 s on a late huge map
+					// in the browser, measured. SaveFile::write renames a whole file into place, so a save loaded
+					// meanwhile is the last one. The last one is waited for first.)
+					if (autoWritten.valid())
+						autoWritten.wait();
+					auto taken = std::make_shared<const host::SaveFile>(session.gameToSave());
+					autoWritten = std::async(std::launch::async, [taken, path, after = std::move(after)] {
+						try
+						{
+							taken->write(path);
+							if (after)
+								after();
+						}
+						catch (const std::exception& e)
+						{
+							std::printf("  autosave failed: %s\n", e.what());
+							std::fflush(stdout);
+						}
+					});
 					std::printf("  autosaved turn %d: %s\n", turn, utf8Path(path).c_str());
 					// (seen in Wine: "Autosaving..." among the event messages at the top whenever an
 					// autosave is written, the first one included; TXT_KEY_AUTOSAVING)
@@ -1589,9 +1609,10 @@ namespace
 						const fs::path folder = documents / L"My Games" / L"openciv4" / L"Saves" / L"auto";
 						const std::wstring stem = host::autoSaveStem(game);
 						const fs::path path = folder / host::openciv4AutoSaveName(stem, how, turn);
-						save(folder, path);
-						if (host::openciv4KeepsForGood(how, turn))
-							fs::copy_file(path, folder / std::format(L"{}_turn{}.CivBeyondSwordSave", stem, turn), fs::copy_options::overwrite_existing);
+						save(folder, path, [path, kept = host::openciv4KeepsForGood(how, turn) ? folder / std::format(L"{}_turn{}.CivBeyondSwordSave", stem, turn) : fs::path()] {
+							if (!kept.empty())
+								fs::copy_file(path, kept, fs::copy_options::overwrite_existing);
+						});
 						return;
 					}
 					const fs::path folder = documents / L"My Games" / L"Beyond the Sword" / L"Saves" / L"single" / L"auto";
