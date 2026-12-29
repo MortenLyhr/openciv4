@@ -42,7 +42,7 @@
 	#menu, #page { top: var(--top); --solid: clamp(0px, 999 * (var(--head) - var(--top)), 100%); }
 	/* (openciv4.org is a fork: said at the top of the menu, so that it is on the screen whenever the front page is, also where the menu covers the title) */
 	#fork { margin: 0 22px 10px; padding: 0 0 9px; border-bottom: 1px solid #a9b9e844; font-size: 14px; line-height: 1.35; text-align: center; color: var(--quiet); }
-	#fork a, #credits .fork a { color: inherit; }
+	#fork a:not(:focus), #credits .fork a:not(:focus) { color: inherit; } /* (lit as any other link when it has the focus: a:focus) */
 	#menu { width: min(434px, calc(100% - 24px)); max-height: calc(100% - var(--foot) - 20px); overflow: auto; scrollbar-color: #8ca8f2 #0000;
 		--foot: calc(var(--bar) + 12px + var(--lift, 0px)); /* the window's middle, lower where it would cover the title: as oc4menu.py's _lines */
 		--top: max(8px, min(max(50vh - var(--high, 290px) / 2, var(--head) + 10px), 100vh - var(--foot) - var(--high, 290px))); }
