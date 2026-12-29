@@ -2181,6 +2181,7 @@ namespace oc4::render
 		{
 			if (!reload.active && renderer->halfTextures() != halfWanted)
 			{
+				std::printf("  textures on the GPU: %.1f MB\n", double(GpuImage::s_bytes) / (1 << 20));
 				reload = { true, renderer->halfTextures() ^ halfWanted, {}, 0 };
 				renderer->setHalfTextures(halfWanted);
 				reload.keys = renderer->textureKeys(reload.changed);
@@ -2207,7 +2208,8 @@ namespace oc4::render
 				if (reload.changed & Renderer::kTerrainTextures)
 					view->reloadArt({ "art/terrain/textures/", "art/terrain/features/", "art/terrain/water/" });
 				reload.active = false;
-				std::printf("  textures at half size %x: %zu loaded again\n", halfWanted, reload.keys.size());
+				std::printf("  textures at half size %x: %zu loaded again, %.1f MB on the GPU\n", halfWanted, reload.keys.size(),
+					double(GpuImage::s_bytes) / (1 << 20));
 			}
 			drawReloadScreen(reload.keys.empty() ? 1.0f : float(reload.done) / float(reload.keys.size() + 1));
 			return true;

@@ -10,6 +10,7 @@
 #include "render/GlobeBend.h"
 #include "scene/NifScene.h"
 
+#include <atomic>
 #include <deque>
 #include <SDL3/SDL_gpu.h>
 
@@ -65,7 +66,11 @@ namespace oc4::render
 	{
 	public:
 		GpuImage(SDL_GPUDevice* device, SDL_GPUTexture* texture) : device(device), texture(texture) {}
-		~GpuImage() { SDL_ReleaseGPUTexture(device, texture); }
+		~GpuImage()
+		{
+			SDL_ReleaseGPUTexture(device, texture);
+			s_bytes -= bytes;
+		}
 		GpuImage(const GpuImage&) = delete;
 		GpuImage& operator=(const GpuImage&) = delete;
 
@@ -75,6 +80,9 @@ namespace oc4::render
 		TextureFormat format = TextureFormat::BGRA8;
 		bool coverage = false; // (the overlay's: one byte of coverage a pixel)
 		bool opaque = false;   // a model's texture with every texel's alpha 1 (its first level)
+		uint64_t bytes = 0;    // its levels' bytes (createTexture's)
+		// The bytes of every texture made by createTexture that is still there (the render targets not counted).
+		static inline std::atomic<uint64_t> s_bytes{ 0 };
 	};
 
 	class GpuBuffer
