@@ -33,6 +33,7 @@ const (
 	notPlayed    = "nobody Nobody is playing this game now."
 	sentAway     = "away The players have voted you out of watching this game."
 	notPlayer    = "player You play in this game, so you can't watch it."
+	hadSeat      = "seated You have had a seat in this game, so you can't watch it."
 	notEntered   = "password Give the game's password in the lobby first."
 	notThere     = "gone This game is not here any more."
 	notNow       = "updated The game was updated. Load the page again."
@@ -324,8 +325,10 @@ func (s *server) watchRefusal(g *game, u *account) string {
 	switch mine, _ := s.games.place(g, u.ID); {
 	case !s.games.entered(g, u):
 		return notEntered
-	case mine >= 0 || same(s.games.judge(g), u.ID) || s.games.hasSeated(g, u.ID): // (who plays, or has played since it began, sees it as a player)
+	case mine >= 0 || same(s.games.judge(g), u.ID): // (who plays sees the game as a player)
 		return notPlayer
+	case s.games.hasSeated(g, u.ID): // (and who has played it since it began)
+		return hadSeat
 	case !g.Settings.Watch:
 		return notWatchable
 	case room == nil || room.count() == 0: // (a watcher alone does not open a game)
