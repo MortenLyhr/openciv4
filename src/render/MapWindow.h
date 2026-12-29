@@ -375,6 +375,7 @@ namespace oc4::render
 			bool lowResTextures = false; // textures from their half size level
 			bool lowMovieQuality = false; // no map drawn behind a playing movie
 			int samples = 0; // anti-aliasing: the map's samples a pixel (0, 2, 4, 8)
+			bool highDetailTerrain = true; // the ground's mesh a height every 1/16 plot (off: every 1/4)
 		};
 		void setGraphics(Graphics graphics);
 		// The parts of the art pack that are on (AssetResolver::setArtParts), changed at once.
