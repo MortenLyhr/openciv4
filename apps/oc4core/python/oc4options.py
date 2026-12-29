@@ -1720,6 +1720,7 @@ def _place(screen, n, x, y, w, h):
 			w_.state = bool(n.value)
 		text = n.text if not n.disabled else _GREY + n.text + u'</color>'
 		screen.setText(name + 'L', 'Background', _FONT + text + u'</font>', 1 << 0, x + _BOX_TEXT - 2, y + 2, 0, font, general, -1, -1)
+		screen.setLabelFor(name + 'L', name) # (a click on the text turns the box)
 		for part in (name, name + 'L'):
 			w_ = screen._s.get(part)
 			if w_ is not None:

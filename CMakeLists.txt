@@ -451,6 +451,8 @@ set_target_properties(key_nav_test PROPERTIES FOLDER "tests")
 find_program(OC4_PYTHON27_EXE NAMES python2.7 python PATHS "${OC4_PYTHON27_DIR}" "${OC4_PYTHON27_DIR}/bin" NO_DEFAULT_PATH)
 if(OC4_PYTHON27_EXE)
 	add_test(NAME safe_pickle COMMAND "${OC4_PYTHON27_EXE}" "${PROJECT_SOURCE_DIR}/tests/safe_pickle_test.py" "${PROJECT_SOURCE_DIR}/apps/oc4core/python/oc4safe.py")
+	# A check box's text that turns the box when clicked (setLabelFor, as HTML's <label for>).
+	add_test(NAME label_for COMMAND "${OC4_PYTHON27_EXE}" "${PROJECT_SOURCE_DIR}/tests/label_for_test.py" "${PROJECT_SOURCE_DIR}/apps/oc4core/python")
 endif()
 
 add_executable(order_check_test tests/order_check_test.cpp)

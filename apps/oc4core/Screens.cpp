@@ -1851,6 +1851,14 @@ if _walls:
 		if (const char* dump = std::getenv("OC4_UI_DUMP"))
 			py::module_::import("oc4screens").attr("dump")(std::string(dump));
 		const py::list list = py::module_::import("oc4screens").attr("display")();
+		// (the texts that stand for a check box, setLabelFor: as HTML's <label for>)
+		std::map<std::pair<int, std::string>, std::string> labelsFor;
+		for (py::handle h : py::module_::import("oc4screens").attr("labelsFor")())
+		{
+			const py::tuple t = py::reinterpret_borrow<py::tuple>(h);
+			const py::tuple key = t[0].cast<py::tuple>();
+			labelsFor[{ key[0].cast<int>(), narrow(key[1]) }] = narrow(t[1]);
+		}
 		for (py::handle h : list)
 		{
 			const py::tuple t = py::reinterpret_borrow<py::tuple>(h);
@@ -1899,6 +1907,10 @@ if _walls:
 			info.option = t[20].cast<bool>();
 			info.x0 = item.x0, info.y0 = item.y0, info.x1 = item.x1, info.y1 = item.y1;
 			info.checkbox = item.kind == Kind::CheckBox;
+			info.enabled = item.enabled;
+			if (item.kind == Kind::Label || item.kind == Kind::Text)
+				if (const auto f = labelsFor.find({ info.screen, info.name }); f != labelsFor.end())
+					info.labelFor = f->second;
 			if (item.kind == Kind::Movie)
 				info.movie = item.texture;
 			if (item.kind == Kind::ImageButton && t.size() >= 24)
@@ -1994,6 +2006,7 @@ if _walls:
 			// (a text, setText, is clicked as a button is: the scripts' "EXIT"s are texts)
 			item.mainInterface = !m_menu && info.screen == m_mainId;
 			item.interactive = hitTest != HITTEST_NOHIT && (buttonLike || item.kind == Kind::Text || item.kind == Kind::Movie || (info.widget >= 0 && info.widget != WIDGET_GENERAL) ||
+				!info.labelFor.empty() || // (a check box's text: a click on it turns the box)
 				(item.kind == Kind::Header && info.part <= -100)); // (a sorting table's header)
 			item.blocks = (info.screen != m_mainId && (item.kind == Kind::Panel || item.kind == Kind::Image || item.kind == Kind::Graphic || item.kind == Kind::Leaderhead ||
 				item.kind == Kind::Model || item.kind == Kind::Movie || item.kind == Kind::Plot)) ||
@@ -2146,6 +2159,20 @@ if _walls:
 
 	void Screens::click(const Item& it, bool right, bool shift, bool ctrl, bool alt)
 	{
+		// A check box's text (setLabelFor), as HTML's <label for>: a left click on it is a click on
+		// the box, its turn, its sound and what its script hears; a box that is greyed takes none.
+		// (The text keeps its own tool tip and right click.)
+		if (!it.labelFor.empty() && !right)
+			if (const auto box = std::ranges::find_if(m_items, [&](const Item& i) { return i.screen == it.screen && i.name == it.labelFor && i.checkbox; });
+				box != m_items.end())
+			{
+				if (box->enabled)
+				{
+					const Item clicked = *box; // (the click may rebuild the items)
+					click(clicked, right, shift, ctrl, alt);
+				}
+				return;
+			}
 		// (a click anywhere but on the plot's menu closes it)
 		if (!it.name.starts_with("OC4Flyout"))
 			hideFlyout();

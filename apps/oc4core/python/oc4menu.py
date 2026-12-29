@@ -956,6 +956,7 @@ def _setupChecks(screen, panel, prefix, entries, selected, width, columns):
 				end -= 1
 			shown = title[:end].rstrip() + u'\u2026'
 		screen.setTextAt(label, panel, u'<font=2>%s</font>' % shown, 1 << 0, cx + 25, cy + 5, 0)
+		screen.setLabelFor(label, name) # (a click on the text turns the box)
 		help = info.getHelp() if prefix == 'CGOption' else u''
 		screen._s.get(label).help = u'\n'.join(t for t in (title if shown != title else u'', help) if t)
 
@@ -1070,11 +1071,6 @@ def _customChanged(function, id):
 	c = _custom()
 	size = c['size']
 	anyBefore = _leadAnyCiv(c)
-	if function in ('CGVictoryLabel', 'CGOptionLabel'):
-		# (a click on the text turns its box)
-		name = (function == 'CGVictoryLabel' and 'CGVictory%d' or 'CGOption%d') % id
-		screen = _screen()
-		screen.setState(name, not screen.getCheckBoxState(name))
 	_keepCustom()
 	if function == 'CGStatus' and id == 0 and c['slots'][0]['civ'] not in [t for n, t in _civs(c['slots'][0]['status'] == 'human')]:
 		c['slots'][0]['civ'] = c['slots'][0]['leader'] = ''
@@ -1213,7 +1209,7 @@ def handleInput(args):
 	notify, data, function = args[0], args[1], args[5]
 	if _state['page'] == 'custom' and function.startswith('CG'):
 		# (a pull down chosen, NOTIFY_LISTBOX_ITEM_SELECTED; a check box or its text clicked)
-		if notify == 11 or (notify == 0 and function in ('CGVictory', 'CGOption', 'CGVictoryLabel', 'CGOptionLabel')):
+		if notify == 11 or (notify == 0 and function in ('CGVictory', 'CGOption')):
 			_customChanged(function, args[3])
 			return 1
 		return 0
