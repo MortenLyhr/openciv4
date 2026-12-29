@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/coder/websocket"
 )
 
 // (three play, seat 0 hosts and can show the game to watchers; watching allowed, direct links possible)
@@ -183,14 +186,22 @@ func TestWatchDoor(t *testing.T) {
 	o.steam = "76561190000000002"
 	anna.signsIn("steam", "/")
 	host.says("/api/v1/me", `"watch":true`)
-	code := func(b browser, path string) int {
+	// (what a link to watch is told before it ends: a browser can't read why a link was not made)
+	told := func(b browser, game string) string {
 		t.Helper()
-		a, err := b.Get(b.at + path)
+		c, _, err := websocket.Dial(context.Background(), strings.Replace(b.at, "http", "ws", 1)+"/api/v1/watch/"+game, &websocket.DialOptions{HTTPClient: b.Client, Subprotocols: []string{keyWord}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		a.Body.Close()
-		return a.StatusCode
+		defer c.CloseNow()
+		_, m, err := c.Read(context.Background())
+		if err != nil || len(m) < 9 {
+			t.Fatal(m, err)
+		}
+		if _, _, err := c.Read(context.Background()); err == nil {
+			t.Fatal("the link stays")
+		}
+		return string(m[9:])
 	}
 	var id, old, hidden string
 	json.Unmarshal([]byte(host.wants("/api/v1/games", strings.Replace(aGame, `"Name":"a"`, `"Name":"a","Watch":true`, 1), 200)), &id)
@@ -200,18 +211,35 @@ func TestWatchDoor(t *testing.T) {
 		t.Fatal("watching where it was not asked for")
 	}
 	host.wants("/api/v1/games/"+id+"/sit", `{"Seat":0,"Name":"H"}`, 200)
-	if got := code(host, "/api/v1/watch/"+id); got != 403 { // (plays in it)
+	if got := told(host, id); got != "unwatchable "+notPlayer { // (plays in it)
 		t.Fatal(got)
 	}
-	if got := code(anna, "/api/v1/watch/"+old); got != 403 {
+	host.wants("/api/v1/games/"+id+"/watch", `{}`, 403)
+	anna.wants("/api/v1/games/"+old+"/watch", `{}`, 403)
+	if got := told(anna, old); got != "unwatchable "+notWatchable {
 		t.Fatal(got)
 	}
-	if got := code(anna, "/api/v1/watch/"+id); got != 409 { // (nobody plays it now)
+	anna.wants("/api/v1/games/"+id+"/watch", `{}`, 403) // (nobody plays it now: the lobby is told)
+	if got := told(anna, id); got != "unwatchable "+notPlayed {
+		t.Fatal(got)
+	}
+	var locked string
+	json.Unmarshal([]byte(host.wants("/api/v1/games", strings.Replace(aGame, `"Name":"a"`, `"Name":"a","Watch":true,"Password":"tundra"`, 1), 200)), &locked)
+	if got := told(anna, locked); got != "unwatchable "+notEntered {
+		t.Fatal(got)
+	}
+	anna.wants("/api/v1/games/"+locked+"/watch", `{"Password":"tundra"}`, 403) // (let in; nobody plays it)
+	if got := told(anna, locked); got != "unwatchable "+notPlayed {
+		t.Fatal(got)
+	}
+	if got := told(anna, "NOTHERE000"); got != "unwatchable "+notThere {
+		t.Fatal(got)
+	}
+	if got := told(anna, id+"?edition=7"); got != "unwatchable "+notPlayed { // (nobody plays: said before the edition)
 		t.Fatal(got)
 	}
 	anna.says("/api/v1/games", `"Watch":true`)
 	anna.says("/api/v1/games", `"watching":0`)
-	anna.wants("/api/v1/games/"+id+"/watch", `{}`, 200)
 }
 
 // A host who chose no direct links has no watchers: they are told why, and nothing is offered.

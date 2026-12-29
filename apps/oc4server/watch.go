@@ -32,6 +32,10 @@ const (
 	notRoom      = "full This game has as many watchers as it can take."
 	notPlayed    = "nobody Nobody is playing this game now."
 	sentAway     = "away The players have voted you out of watching this game."
+	notPlayer    = "player You play in this game, so you can't watch it."
+	notEntered   = "password Give the game's password in the lobby first."
+	notThere     = "gone This game is not here any more."
+	notNow       = "updated The game was updated. Load the page again."
 )
 
 func (r *room) watchers() int { return int(r.watched.Load()) }
@@ -309,31 +313,52 @@ func watchChanceOf(r *room) string { // (g.mu held)
 }
 
 // A watcher's page.
-func (s *server) watch(w http.ResponseWriter, r *http.Request, u *account) {
-	g := s.games.get(r.PathValue("id"))
-	if g == nil || !s.games.entered(g, u) {
-		fail(w, http.StatusForbidden, "Give the game's password in the lobby first.")
-		return
+// Why this account can't watch this game now ("": it may), before any link: what the lobby asks first, and the link's own check.
+func (s *server) watchRefusal(g *game, u *account) string {
+	room := g.playing()
+	switch mine, _ := s.games.place(g, u.ID); {
+	case !s.games.entered(g, u):
+		return notEntered
+	case mine >= 0 || same(s.games.judge(g), u.ID): // (who plays sees the game as a player)
+		return notPlayer
+	case !g.Settings.Watch:
+		return notWatchable
+	case room == nil || room.count() == 0: // (a watcher alone does not open a game)
+		return notPlayed
 	}
-	if !s.plays.take(u.ID) {
+	return ""
+}
+
+func (s *server) watch(w http.ResponseWriter, r *http.Request, u *account) {
+	if !s.plays.take(u.ID) { // (the page tries again by itself)
 		fail(w, http.StatusTooManyRequests, "Too many links. Wait a minute.")
 		return
 	}
-	if mine, _ := s.games.place(g, u.ID); mine >= 0 || same(s.games.judge(g), u.ID) { // (who plays sees the game as a player)
-		fail(w, http.StatusForbidden, "You play in this game, so you can't watch it.")
-		return
-	}
+	g := s.games.get(r.PathValue("id"))
 	edition, _ := strconv.Atoi(r.URL.Query().Get("edition"))
-	room := g.playing()
-	switch {
-	case !g.Settings.Watch:
-		fail(w, http.StatusForbidden, notWatchable[strings.IndexByte(notWatchable, ' ')+1:])
-		return
-	case edition != s.games.edition(g):
-		fail(w, http.StatusConflict, "The game was updated. Load the page again.")
-		return
-	case room == nil || room.count() == 0: // (a watcher alone does not open a game)
-		fail(w, http.StatusConflict, notPlayed[strings.IndexByte(notPlayed, ' ')+1:])
+	why := notThere
+	if g != nil {
+		why = s.watchRefusal(g, u)
+		if why == "" && edition != s.games.edition(g) {
+			why = notNow
+		}
+	}
+	room := (*room)(nil)
+	if why == "" {
+		if room = g.playing(); room == nil { // (it ended just now)
+			why = notPlayed
+		}
+	}
+	if why != "" { // (said on the link: a browser can't read why a link was not made, and the page would wait for ever)
+		if socket, no := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{keyWord}, OriginPatterns: s.pages}); no == nil {
+			defer socket.CloseNow()
+			late, done := context.WithTimeout(context.Background(), 10*time.Second)
+			defer done()
+			o := newOutbox()
+			o.put(kindOrder, 0, []byte("unwatchable "+why))
+			socket.Write(late, websocket.MessageBinary, o.take())
+			socket.Close(websocket.StatusNormalClosure, "")
+		}
 		return
 	}
 	socket, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{keyWord}, OriginPatterns: s.pages})

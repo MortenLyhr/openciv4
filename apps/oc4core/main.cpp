@@ -4441,6 +4441,10 @@ namespace
 				{ "full", { "This game has as many watchers as it can take.", "Cette partie a autant de spectateurs qu'elle peut en prendre." } },
 				{ "nobody", { "Nobody is playing this game now.", "Personne ne joue cette partie en ce moment." } },
 				{ "away", { "The players have voted you out of watching this game.", "Les joueurs ont vot\u00e9 pour que tu ne regardes plus cette partie." } },
+				{ "player", { "You play in this game, so you can't watch it.", "Tu joues dans cette partie, tu ne peux donc pas la regarder." } },
+				{ "password", { "Give the game's password in the lobby first.", "Donne d'abord le mot de passe de la partie dans le salon." } },
+				{ "gone", { "This game is not here any more.", "Cette partie n'est plus l\u00e0." } },
+				{ "updated", { "The game was updated. Load the page again.", "La partie a \u00e9t\u00e9 mise \u00e0 jour. Recharge la page." } },
 			};
 			const auto known = why.find(word);
 			throw std::runtime_error("multiplayer: refused\n" + (known != why.end() ? std::string(french ? known->second.second : known->second.first) : no.empty() ? error : no.substr(no.find(' ') + 1)));

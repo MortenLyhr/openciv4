@@ -494,7 +494,11 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/play/{id}/referee", s.limited(s.tries, s.referee))
 	mux.HandleFunc("GET /api/v1/watch/{id}", s.signed(s.watch))
 	mux.HandleFunc("POST /api/v1/games/{id}/watch", player(func(w http.ResponseWriter, r *http.Request, u *account, g *game, in request) { // (the password, for a watcher)
-		answer(w, g.Settings.Watch)
+		if why := s.watchRefusal(g, u); why != "" { // (the lobby says it, before the page goes to the game)
+			fail(w, http.StatusForbidden, why[strings.IndexByte(why, ' ')+1:])
+			return
+		}
+		answer(w, true)
 	}))
 	across := http.NewCrossOriginProtection()
 	for _, p := range s.pages {
