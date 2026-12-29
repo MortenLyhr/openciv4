@@ -287,3 +287,45 @@ func TestWatchChance(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// No player sees the whole map: who has watched a game since it began takes no seat in it, and who has had a seat watches it no more.
+func TestWatchedNoSeat(t *testing.T) {
+	a := &games{}
+	g := &game{ID: "W", Started: true, Seats: make([]seat, 3), Settings: settings{Watch: true}}
+	a.watches(g, "w")
+	if err := a.sit(g, "w", 1, "Watcher", "", ""); err == nil {
+		t.Fatal("one who watched took a seat")
+	}
+	if err := a.sit(g, "p", 1, "Player", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if !a.hasSeated(g, "p") || a.hasSeated(g, "w") {
+		t.Fatal("who has had a seat")
+	}
+	g.Seats[1] = seat{} // (stood up: still had one)
+	if !a.hasSeated(g, "p") {
+		t.Fatal("forgot")
+	}
+	x, _, _, _ := watched(t) // (one who joins as a watcher is written down)
+	seen := []string{}
+	x.onWatch = func(account string) { seen = append(seen, account) }
+	x.watcher("v")
+	if !slices.Equal(seen, []string{"v"}) {
+		t.Fatal(seen)
+	}
+}
+
+// A blocked account's links without a seat end too.
+func TestCutWatcher(t *testing.T) {
+	x, _, _, _ := watched(t)
+	x.game.room = x.room
+	w, v := x.watcher("w"), x.watcher("v")
+	s := &guest{standby: true, account: "w", out: newOutbox()}
+	s.end = func() { x.ended[s] = true }
+	x.standing = map[string]*guest{"w": s}
+	a := &games{all: []*game{x.game}}
+	a.cut("w")
+	if !x.ended[w] || x.ended[v] || !x.ended[s] || x.watchers() != 1 {
+		t.Fatal(x.ended[w], x.ended[v], x.ended[s], x.watchers())
+	}
+}

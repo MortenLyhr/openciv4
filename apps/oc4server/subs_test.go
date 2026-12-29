@@ -212,3 +212,29 @@ func TestSubstituteWays(t *testing.T) {
 	anna.wants(at+"/standby", `{}`, 409) // (nobody plays)
 	bo.wants(at+"/standby", `{}`, 403)   // (no place)
 }
+
+// A vote said before anybody stands by is no fault, and does not stop the room.
+func TestSubstituteVoteBeforeAnyStandsBy(t *testing.T) {
+	x, ref, a, _, _, _ := refereed(t)
+	x.leave(ref)
+	x.mu.Lock()
+	x.look(time.Now().Add(hostAway + time.Second))
+	x.mu.Unlock()
+	x.says(a, "substitute wait")
+	x.says(a, "substitute 1")
+}
+
+// Two who stand in line never have the same name: whoever made the game accepts and frees them by the name shown.
+func TestSubstituteNamesDiffer(t *testing.T) {
+	a := &games{}
+	g := &game{ID: "S", Settings: settings{Referee: true}}
+	if err := a.substitutes(g, "s1", "Cleo"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.substitutes(g, "s2", "cleo"); err == nil {
+		t.Fatal("the same name twice")
+	}
+	if err := a.substitutes(g, "s1", "Cleo"); err != nil { // (their own name again)
+		t.Fatal(err)
+	}
+}

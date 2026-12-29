@@ -75,6 +75,9 @@ func (r *room) joinWatcher(g *guest) bool {
 	g.channels, g.heard = map[uint32]*pair{}, time.Now()
 	g.reaches, g.often = newLimiter(5, time.Second), newLimiter(200, 10*time.Millisecond)
 	r.watching[g.seat] = g
+	if r.onWatch != nil {
+		r.onWatch(g.account)
+	}
 	r.countWatchers()
 	r.tellWatchers()
 	return true
@@ -321,7 +324,7 @@ func (s *server) watchRefusal(g *game, u *account) string {
 	switch mine, _ := s.games.place(g, u.ID); {
 	case !s.games.entered(g, u):
 		return notEntered
-	case mine >= 0 || same(s.games.judge(g), u.ID): // (who plays sees the game as a player)
+	case mine >= 0 || same(s.games.judge(g), u.ID) || s.games.hasSeated(g, u.ID): // (who plays, or has played since it began, sees it as a player)
 		return notPlayer
 	case !g.Settings.Watch:
 		return notWatchable
@@ -372,6 +375,21 @@ func (s *server) watch(w http.ResponseWriter, r *http.Request, u *account) {
 	ctx, cancel := context.WithCancel(context.Background())
 	room.serve(ctx, cancel, socket, &guest{watcher: true, account: u.ID, name: u.Name}, func() bool {
 		mine, _ := s.games.place(g, u.ID)
-		return mine < 0 && !s.accounts.blocked(u.ID)
+		return mine < 0 && !s.accounts.blocked(u.ID) && !s.games.hasSeated(g, u.ID)
 	})
+}
+
+// (who has watched the game since it began takes no seat in it: games.sit)
+func (a *games) watches(g *game, account string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !slices.ContainsFunc(g.watched, func(who string) bool { return same(who, account) }) {
+		g.watched = append(g.watched, account)
+	}
+}
+
+func (a *games) hasSeated(g *game, account string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.ContainsFunc(g.seated, func(who string) bool { return same(who, account) })
 }

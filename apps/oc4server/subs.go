@@ -47,6 +47,8 @@ func (a *games) substitutes(g *game, player, name string) error {
 		return errors.New("You are this game's referee.")
 	case at < 0 && len(g.Subs) >= subsMost:
 		return errors.New("This game has as many substitute referees as it can take.")
+	case slices.ContainsFunc(g.Subs, func(s substitute) bool { return !same(s.Account, player) && strings.EqualFold(s.Name, name) }):
+		return errors.New("Another substitute referee here has that name.") // (whoever made the game accepts, and frees, by the name shown)
 	}
 	if at >= 0 {
 		g.Subs[at].Name = name
@@ -276,15 +278,15 @@ func (r *room) subVote(g *guest, rest string) bool {
 	if g.stands != "playing" || r.refGone.IsZero() || r.subs == nil {
 		return true // (a vote said late is no fault)
 	}
+	if r.subVotes == nil {
+		r.subVotes = map[int]string{}
+	}
 	if rest == "wait" {
 		r.subVotes[g.seat] = "wait"
 	} else if place, err := strconv.Atoi(rest); err == nil {
 		subs := r.subs()
 		if place < 1 || place > len(subs) || r.standing[subs[place-1].Account] == nil {
 			return true
-		}
-		if r.subVotes == nil {
-			r.subVotes = map[int]string{}
 		}
 		r.subVotes[g.seat] = subs[place-1].Account
 	} else {

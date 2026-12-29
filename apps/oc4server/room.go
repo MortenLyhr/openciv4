@@ -77,6 +77,7 @@ type room struct {
 	toldSubs    map[int]string      // (what each player was told last)
 	subs        func() []substitute // (the game's line of them)
 	promote     func(account string) bool
+	onWatch     func(account string) // (one more has watched the game: watch.go)
 }
 
 const (
@@ -893,8 +894,9 @@ func (r *room) serve(ctx context.Context, cancel context.CancelFunc, socket *web
 			g.order("beat")
 			r.mu.Lock()
 			asleep := time.Since(g.heard) > silent
+			again := (g.watcher || g.standby) && !g.refused // (a link without a seat that is not being told why it ends)
 			r.mu.Unlock()
-			if asleep {
+			if asleep || again && !still() { // (a watcher who has had a seat, or is blocked; one who stands by and is out of line)
 				cancel()
 				return
 			}

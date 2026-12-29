@@ -89,6 +89,9 @@ type game struct {
 	Played     []string     // (of a hidden game: who has had a seat in it since it began. They are not its referee afterwards)
 	Subs       []substitute // (subs.go: who stands by to be the referee, first first)
 	Lock       []byte       // (of a hidden game: the key its saves are locked with here)
+	// (in memory only, of a game that has begun: who has watched it, and who has had a seat in it. Who has watched takes no seat in it
+	// after, and who has had a seat watches it no more: no player is to see the whole map. Forgotten when the server starts again)
+	watched, seated []string
 	Seed       int
 	Made       time.Time
 	Lists      lists // (what it can be made with, as its maker's own game says)
@@ -226,6 +229,7 @@ func (a *games) open(g *game, edition int) (*room, error) {
 		g.room.drop = func(turn int) { a.dropSave(g, turn) }
 		g.room.subs = func() []substitute { return a.subsReady(g) }
 		g.room.promote = func(account string) bool { return a.promote(g, account) }
+		g.room.onWatch = func(account string) { a.watches(g, account) }
 		if was, is := a.handed.take(g.ID); is { // (once: a room made later than this begins as any other)
 			g.room.host, g.room.hosting, g.room.resumed = was.Host, was.Hosting, true
 		}
@@ -357,6 +361,9 @@ func (a *games) sit(g *game, player string, number int, name, civ, leader string
 	if slices.Contains(g.Knew, player) {
 		return errors.New("You have been this game's referee and seen all of it, so you cannot play in it.")
 	}
+	if g.Started && slices.ContainsFunc(g.watched, func(who string) bool { return same(who, player) }) {
+		return errors.New("You have watched this game and seen all of it, so you cannot play in it.")
+	}
 	if g.Seats[number].Owner != "" && number != mine {
 		return errors.New("Somebody else has just taken this seat.")
 	}
@@ -388,6 +395,9 @@ func (a *games) sit(g *game, player string, number int, name, civ, leader string
 
 // Of a hidden game that has begun, who has had a seat in it. (Before, there is no world yet that anybody could know.)
 func (g *game) plays(player string) { // (games.mu held)
+	if g.Started && player != "" && !slices.Contains(g.seated, player) { // (any game: watch.go)
+		g.seated = append(g.seated, player)
+	}
 	if g.Settings.Secret && g.Started && player != "" && !slices.Contains(g.Played, player) {
 		g.Played = append(g.Played, player)
 	}
@@ -472,8 +482,17 @@ func (a *games) letIn(g *game, u *account) {
 func (a *games) cut(player string) {
 	at := map[*room]int{}
 	judged := []*game{} // (theirs as the referee: the place and the key of their program go with them)
+	rooms := []*room{}  // (where they may watch, or stand by)
 	a.mu.Lock()
 	for _, g := range a.all {
+		if r := g.playing(); r != nil {
+			rooms = append(rooms, r)
+		}
+		if n := len(g.Subs); n > 0 {
+			if g.Subs = slices.DeleteFunc(g.Subs, func(s substitute) bool { return same(s.Account, player) }); len(g.Subs) != n {
+				a.keep(g) // (a blocked account is not chosen as the referee)
+			}
+		}
 		number := g.seatOf(player)
 		if g.Judge != "" && same(g.Judge, player) {
 			number = refereeSeat
@@ -492,6 +511,21 @@ func (a *games) cut(player string) {
 			r.refuse(o, "You are not this game's referee any more.")
 		} else if o != nil {
 			o.end()
+		}
+		r.mu.Unlock()
+	}
+	for _, r := range rooms {
+		r.mu.Lock()
+		for _, o := range r.watching {
+			if same(o.account, player) {
+				r.unwatch(o, "")
+				o.end()
+			}
+		}
+		for account, o := range r.standing {
+			if same(account, player) {
+				o.end()
+			}
 		}
 		r.mu.Unlock()
 	}
