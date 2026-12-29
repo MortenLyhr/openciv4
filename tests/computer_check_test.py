@@ -86,9 +86,12 @@ def main():
 		check(host.scale == 50 and host.ini[5] == 30, "to the host: map %s, cap %s" % (host.scale, host.ini[5]))
 		check(p['graphic'][GRAPHIC['GRAPHICOPTION_SINGLE_UNIT_GRAPHICS']], "Medium's preset: single unit graphics")
 		check({'graphicsLevel=1', 'renderScale=1', 'maxFrameRate=30'} <= po.profileLines(folder), "saved")
+		# (our own rule: no graphics card of its own, High Detail Terrain off; on the host too)
+		check(not options._UserProfile().getGraphicOption(GRAPHIC['GRAPHICOPTION_HIRES_TERRAIN']), "integrated: High Detail Terrain off")
+		check('graphic.10=0' in po.profileLines(folder), "saved off")
 		check(not said, "nothing said before a game")
 		options.gameStarted()
-		check(len(said) == 1 and u'Medium graphics, the map at 1/2, at most 30 frames a second' in said[0], "the first game says so: %s" % said)
+		check(len(said) == 1 and u'Medium graphics, the map at 1/2, at most 30 frames a second, High Detail Terrain off' in said[0], "the first game says so: %s" % said)
 		options.gameStarted()
 		check(len(said) == 1, "once")
 		ctrl = po.optionsScreen(options)
@@ -99,12 +102,14 @@ def main():
 
 		# The player changes them; a later start keeps theirs, whatever the card.
 		options._UserProfile().setGraphicsLevel(0)
+		options._UserProfile().setGraphicOption(GRAPHIC['GRAPHICOPTION_HIRES_TERRAIN'], True) # (turned back on)
 		options._call(ctrl._byName[options.RENDER_SCALE_DROPDOWN], (0, 'renderScale'))
 		host, options, said = start(folder)
 		check(not options._computer['firstStart'], "profile.ini there: not the first start")
 		options.computerSeen('llvmpipe (LLVM 15.0.4, 256 bits)', '', '', False, 2, 1280)
 		p = options._profile
 		check(p['graphicsLevel'] == 0 and p['renderScale'] == 0, "the player's kept: %s" % ((p['graphicsLevel'], p['renderScale']),))
+		check(options._UserProfile().getGraphicOption(GRAPHIC['GRAPHICOPTION_HIRES_TERRAIN']), "High Detail Terrain on again, as the player set it")
 		options.gameStarted()
 		check(not said, "nothing said")
 		# Use These on the tab: the recommendation for this card.
@@ -114,6 +119,13 @@ def main():
 			"Use These: %s" % ((p['graphicsLevel'], p['renderScale'], p['maxFrameRate'], host.scale),))
 		check(p['graphic'][GRAPHIC['GRAPHICOPTION_LOWRES_TEXTURES']] and host.half[0] == 11, "Low's preset: low resolution textures, %s" % (host.half,))
 		check(ctrl._byName[options.RENDER_SCALE_DROPDOWN].value == 2, "the tab shows it")
+		check(not options._UserProfile().getGraphicOption(GRAPHIC['GRAPHICOPTION_HIRES_TERRAIN']), "no card: Use These turns High Detail Terrain off")
+		# A card of its own: High Detail Terrain stays as it is
+		options._UserProfile().setGraphicOption(GRAPHIC['GRAPHICOPTION_HIRES_TERRAIN'], True)
+		options.computerSeen('NVIDIA GeForce RTX 3060', '', '', False, 8, 1920)
+		options._call(ctrl._byName['Oc4UseRecommended'], ('Oc4UseRecommended',))
+		check(options._computer['kind'] == 'dedicated' and options._UserProfile().getGraphicOption(GRAPHIC['GRAPHICOPTION_HIRES_TERRAIN']), "dedicated: High Detail Terrain on")
+		check(u'High Detail Terrain' not in options._recommendedText(), "and not in its recommendation")
 	finally:
 		shutil.rmtree(folder, ignore_errors=True)
 	if po.failures:

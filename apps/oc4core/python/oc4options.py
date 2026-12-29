@@ -977,6 +977,13 @@ def _recommend(kind, threads, screenWidth):
 	return (0, 0, 0, 0)
 
 
+def _terrainOff(kind):
+	"""High Detail Terrain off in the recommendation: for a computer with no graphics card of its own
+	(drawn by the processor, or the processor's own graphics). Our own rule (the user's choice,
+	2026-12-30): with it off the ground's mesh has a 16th of the points (docs/high-detail-terrain-plan.md)."""
+	return kind in ('software', 'integrated')
+
+
 def _recommendedText():
 	r = _computer['recommended']
 	if not r:
@@ -985,6 +992,8 @@ def _recommendedText():
 	parts = [u'%s graphics' % _LEVEL_NAMES[level], u'the map at %s' % _RENDER_SCALE_NAMES[scale]]
 	if cap:
 		parts.append(u'at most %d frames a second' % cap)
+	if _terrainOff(_computer['kind']):
+		parts.append(u'High Detail Terrain off')
 	return u', '.join(parts)
 
 
@@ -1009,6 +1018,11 @@ def _useRecommended():
 		return
 	level, scale, aa, cap = r
 	_UserProfile().setGraphicsLevel(level)
+	if _terrainOff(_computer['kind']):
+		try:
+			_profile['graphic'][_graphicOption('HIRES_TERRAIN')] = False
+		except Exception:
+			pass
 	_profile['renderScale'] = scale
 	_profile['antiAliasing'] = aa
 	_profile['maxFrameRate'] = cap
