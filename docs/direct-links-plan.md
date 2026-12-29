@@ -109,3 +109,46 @@ ships in; the translations are already in `tools/wasm/words.js`:
 "Multiplayer: every player now chooses whether their browser may connect directly to the host, which is faster. You are told if it
 cannot, and the game then goes on through the server. Multiplayer statistics in the game's menu show how everybody is connected."
 (the exact words: the entry in words.js)
+
+## Joined with 0.11.1 and 0.11.2 (2026-12-29)
+
+Merged `next/0.11.1` (`e564086e5`) and then `next/0.11.2` (`2c8c62600`); one conflict, in `tools/wasm/words.js`, both sides kept.
+This ships as 0.12.0: the What is new line above goes into `tools/server/releases.json` under that version.
+
+Run on the merge of 0.11.2 (`9a42c6404`), hidden Edge, `tools/mp/server-tests/direct*.sh`:
+
+| What | Result |
+|---|---|
+| `tools/fix-check.sh` | build ok, 45 of 45 tests, checksum 513F4000, no debug code, shaders in step |
+| Go tests of the server | ok |
+| The example (A, B on; C on but blocked; D off), C as host | 29 ok, 0 bad |
+| A referee's page as host (3 browsers) | 12 ok, 0 bad: every player linked directly to it, nobody told of a fallen link |
+| Statistics window, the tick off and on in a running game | 9 ok, 0 bad |
+| Both tabs hidden 5.5 minutes, direct link (`host.sh … hide`, `HIDE_WHO=ab LONG=330`), two runs | the link stayed both times (1 made, 0 fallen); in sync; the same turn in one run, 171 and 169 read while playing in the other |
+
+Run on the merge of 0.11.1 (`5ef6aa36b` and `be8d1c84d`; 0.11.2 after it changes only the page's start and full screen):
+
+| What | Result |
+|---|---|
+| The example, each of the four as host | 26, 26, 29, 29 ok, 0 bad |
+| A referee's page as host | all ok |
+| Page 0.9.4 with this server | 9 ok, 0 bad, linked directly |
+| Page 0.10.0 with this server | 9 ok, 0 bad, linked directly |
+| Old cases: everybody, vote (change of host), novote, restart (server update in a game), blink, cut, hidden | 16, 18, 14, 14, 12, 14, 12 ok, 0 bad |
+| The huge turn-320 save (790 KB state) over a direct link, 2 players, one run | state taken, 0 fallen links, in sync |
+
+The link that dropped when every tab was hidden (seen by the performance session on 0.11.1, dropped once or twice in 5.5 minutes):
+it did not drop here in two runs. What differs is that a send now leaves at once by a message to the links' thread (`wake()`),
+not only on that thread's 4 ms timer, which a hidden page's browser slows down. The test's line "the game goes on as fast" is
+still BAD (46 / 41 / 36 turns in 45 s in front, just hidden, hidden long); 0.11.1 without this branch has the same dip
+(43 / 31 / 37, the performance session's table).
+
+The log now says why a direct link ended: `direct link: closed`, `direct link: failed`, `direct link: not sent: …`.
+
+Nothing here belongs upstream by itself: bssth/openciv4 has no `Door.h`, `WebLink.cpp`, lobby scripts or server, and every change
+hangs on those.
+
+Not tested: real networks (two homes, a phone's network), Firefox, Safari; statistics in the game room (not built); how long a
+link takes to be made; the text Copy puts on the clipboard (the hidden page's clipboard cannot be read; the button's "Copied"
+is seen); a referee's Node program in the example; the spectators' broken links on the huge save were not seen again here
+(one run), their cause is open.
