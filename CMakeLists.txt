@@ -410,6 +410,10 @@ if(EMSCRIPTEN)
 	target_link_options(oc4core PRIVATE -lnodefs.js "--pre-js=${PROJECT_SOURCE_DIR}/tools/wasm/node-mounts.js" --profiling-funcs
 		-sENVIRONMENT=node -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB -sMAXIMUM_MEMORY=${OC4_WASM_NODE_MEMORY} -sSTACK_SIZE=8MB -sPTHREAD_POOL_SIZE=${OC4_WASM_NODE_THREADS} -sPROXY_TO_PTHREAD=1 -sDEFAULT_PTHREAD_STACK_SIZE=2MB -sEXIT_RUNTIME=1
 		-sFORCE_FILESYSTEM=1)
+	# (and the Python library beside it, bin/python: without it the referee's program starts no game)
+	add_custom_command(TARGET oc4core POST_BUILD COMMAND ${CMAKE_COMMAND} "-DSOURCE=${OC4_CPYTHON27_SOURCE_DIR}"
+		"-DSOCKET=${PROJECT_SOURCE_DIR}/tools/wasm/python27/lib/_socket.py" "-DTO=$<TARGET_FILE_DIR:oc4core>/python"
+		-P "${PROJECT_SOURCE_DIR}/tools/wasm/python27/copy-lib.cmake")
 	if(TARGET CvGameCoreDLL_linked)
 		# (the engine's objects are the same; only the core differs)
 		add_executable(oc4core_mod $<TARGET_OBJECTS:oc4core>)
