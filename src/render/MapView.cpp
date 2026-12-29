@@ -15,6 +15,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <cstring>
 #include <deque>
@@ -22,6 +23,8 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <numbers>
 #include <queue>
 #include <stdexcept>
@@ -870,10 +873,18 @@ float4 PSWater(WaterOut i) : SV_Target
 		std::vector<int32_t> featureKey; // per plot: feature and variety
 		std::vector<uint64_t> decorKey;  // per plot: improvement, bonus, route
 		std::shared_ptr<GpuBuffer> vb, ib;
-		uint32_t indexCount = 0;
+		// The ground and the water are drawn in blocks of kBlock x kBlock plots, those in view only:
+		// one draw of a whole huge map is 15 million indices, several times a frame.
+		struct Block
+		{
+			uint32_t first = 0, count = 0; // of the index buffer
+			Vec3 centre{};
+			float radius = 0;
+		};
+		static constexpr int kBlock = 8;
+		std::vector<Block> groundBlocks, waterBlocks;
 		// The water plane: over the tiles with water at a corner, at the water's level.
 		std::shared_ptr<GpuBuffer> waterVb, waterIb;
-		uint32_t waterIndexCount = 0;
 		std::shared_ptr<GpuImage> waterTex;
 		SDL_GPUShader* waterVS = nullptr;
 		SDL_GPUShader* waterPS = nullptr;
@@ -912,6 +923,15 @@ float4 PSWater(WaterOut i) : SV_Target
 		std::map<std::string, std::shared_ptr<const nif::File>> kfCache;
 		std::vector<Instance> features, decor, cities, units;
 		std::vector<std::pair<Vec3, float>> layoutCuts; // laid-out pieces' clearings: where, radius (world units)
+		// `decor` is the rivers' pieces, then each plot's in the plots' order, then the bridges; `features` each corner's
+		// pieces in the corners' order, then each plot's own. How many each has, so that a change on a few plots builds
+		// only those again and keeps the rest as it is (setMap: built in parts).
+		size_t decorRivers = 0;
+		bool fuzzing = false; // (the tests' changes of the map are being shown: setMap)
+		std::vector<uint32_t> decorCount;                             // by plot
+		std::vector<std::vector<std::pair<Vec3, float>>> plotCuts;    // by plot: its part of layoutCuts
+		std::vector<uint8_t> featureCount;                            // by corner, then by plot
+		std::vector<uint8_t> featureFresh;                            // by piece of `features`: placed anew, its trees not cut yet
 		// Each city's pieces by its plot, kept while what it shows stays the same (cleared with the terrain or the art).
 		struct CityLayout
 		{
@@ -2103,6 +2123,58 @@ float4 PSWater(WaterOut i) : SV_Target
 		// part(0) to part(count - 1), shared out between the processor's cores: each may write only what is its own.
 		static void sharedOut(size_t count, const std::function<void(size_t)>& part)
 		{
+#ifdef __EMSCRIPTEN__
+			// In a browser a new thread may start only once the page's own thread is free, and that is the one waiting here.
+			// So a few helpers are kept for good, and only parts that somebody has begun are waited for.
+			struct Work
+			{
+				std::function<void(size_t)> part; // (called only for a number below `count`: the caller is still here then)
+				size_t count = 0;
+				std::atomic<size_t> next = 0, done = 0;
+				void run()
+				{
+					for (size_t i; (i = next++) < count; ++done)
+						part(i);
+				}
+			};
+			struct Helpers
+			{
+				std::mutex mutex;
+				std::condition_variable wake;
+				std::shared_ptr<Work> work;
+				size_t number = 0; // of the work given out
+				Helpers()
+				{
+					for (size_t n = std::min(std::max(std::thread::hardware_concurrency(), 1u), 5u); n > 1; --n)
+						std::thread([this] {
+							for (size_t seen = 0;;)
+							{
+								std::shared_ptr<Work> mine;
+								{
+									std::unique_lock lock(mutex);
+									wake.wait(lock, [&] { return number != seen; });
+									seen = number;
+									mine = work;
+								}
+								mine->run();
+							}
+						}).detach();
+				}
+			};
+			static Helpers& helpers = *new Helpers; // (never taken down: its threads go with the page)
+			const auto work = std::make_shared<Work>();
+			work->part = part;
+			work->count = count;
+			{
+				std::lock_guard lock(helpers.mutex);
+				helpers.work = work;
+				++helpers.number;
+			}
+			helpers.wake.notify_all();
+			work->run();
+			while (work->done < count)
+				std::this_thread::yield();
+#else
 			std::atomic<size_t> next = 0;
 			const auto work = [&] {
 				for (size_t i; (i = next++) < count;)
@@ -2112,6 +2184,34 @@ float4 PSWater(WaterOut i) : SV_Target
 			for (size_t n = std::min<size_t>({ std::max(std::thread::hardware_concurrency(), 1u), 8, count }); n > 1; --n)
 				others.emplace_back(work);
 			work();
+#endif
+		}
+
+		static void addBlock(std::vector<Block>& blocks, uint32_t first, size_t end, Vec3 low, Vec3 high)
+		{
+			const Vec3 half{ (high.x - low.x) / 2, (high.y - low.y) / 2, (high.z - low.z) / 2 };
+			blocks.push_back({ first, uint32_t(end) - first, { low.x + half.x, low.y + half.y, low.z + half.z }, length(half) });
+		}
+
+		// The blocks in view of the map's copy at dx, those that follow each other in one draw.
+		static void drawBlocks(SDL_GPURenderPass* pass, const Frustum& frustum, const std::vector<Block>& blocks, float dx)
+		{
+			uint32_t first = 0, count = 0;
+			for (const Block& b : blocks)
+			{
+				if (!frustum.sphere({ b.centre.x + dx, b.centre.y, b.centre.z }, b.radius))
+					continue;
+				if (count && b.first != first + count)
+				{
+					SDL_DrawGPUIndexedPrimitives(pass, count, 1, first, 0, 0);
+					count = 0;
+				}
+				if (!count)
+					first = b.first;
+				count += b.count;
+			}
+			if (count)
+				SDL_DrawGPUIndexedPrimitives(pass, count, 1, first, 0, 0);
 		}
 
 		void buildTerrain()
@@ -2144,13 +2244,28 @@ float4 PSWater(WaterOut i) : SV_Target
 				}
 			std::vector<uint32_t> indices;
 			indices.reserve(size_t(gridW - 1) * (gridH - 1) * 6);
-			for (int j = 0; j + 1 < gridH; ++j)
-				for (int i = 0; i + 1 < gridW; ++i)
+			groundBlocks.clear();
+			constexpr int side = kBlock * kSub;
+			for (int j0 = 0; j0 + 1 < gridH; j0 += side)
+				for (int i0 = 0; i0 + 1 < gridW; i0 += side)
 				{
-					const uint32_t a = uint32_t(j * gridW + i), b = a + 1, c = a + 1 + uint32_t(gridW), d = a + uint32_t(gridW);
-					indices.insert(indices.end(), { a, b, c, a, c, d });
+					const int i1 = std::min(i0 + side, gridW - 1), j1 = std::min(j0 + side, gridH - 1);
+					const uint32_t first = uint32_t(indices.size());
+					for (int j = j0; j < j1; ++j)
+						for (int i = i0; i < i1; ++i)
+						{
+							const uint32_t a = uint32_t(j * gridW + i), b = a + 1, c = a + 1 + uint32_t(gridW), d = a + uint32_t(gridW);
+							indices.insert(indices.end(), { a, b, c, a, c, d });
+						}
+					float low = heights[size_t(j0) * gridW + i0], high = low;
+					for (int j = j0; j <= j1; ++j)
+						for (int i = i0; i <= i1; ++i)
+						{
+							low = std::min(low, heights[size_t(j) * gridW + i]);
+							high = std::max(high, heights[size_t(j) * gridW + i]);
+						}
+					addBlock(groundBlocks, first, indices.size(), { float(i0) * step, float(j0) * step, low }, { float(i1) * step, float(j1) * step, high });
 				}
-			indexCount = uint32_t(indices.size());
 
 			// The heights again as a texture: models laid on the ground (roads) follow them.
 			const std::span<const uint8_t> heightBytes(reinterpret_cast<const uint8_t*>(heights.data()), heights.size() * 4);
@@ -2167,7 +2282,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		{
 			waterVb.reset();
 			waterIb.reset();
-			waterIndexCount = 0;
+			waterBlocks.clear();
 			const int W = map.width, H = map.height;
 			const float step = S() / kSub;
 			const auto water = [&](int x, int y) {
@@ -2177,27 +2292,36 @@ float4 PSWater(WaterOut i) : SV_Target
 			std::vector<WaterVertex> vertices;
 			std::vector<uint32_t> indices;
 			// (tiles from the south-west corner's plot centre: -1 .. W-1, the map's edge included)
-			for (int ty = -1; ty < H; ++ty)
-				for (int tx = -1; tx < W; ++tx)
+			const auto tile = [&](int tx, int ty) {
+				if (!(water(tx, ty) || water(tx + 1, ty) || water(tx, ty + 1) || water(tx + 1, ty + 1)))
+					return;
+				const float x0 = std::max((float(tx) + 0.5f) * S(), 0.0f), x1 = std::min((float(tx) + 1.5f) * S(), worldW());
+				const float y0 = std::max((float(ty) + 0.5f) * S(), 0.0f), y1 = std::min((float(ty) + 1.5f) * S(), worldH());
+				const int nx = std::max(1, int(std::lround((x1 - x0) / step))), ny = std::max(1, int(std::lround((y1 - y0) / step)));
+				const uint32_t first = uint32_t(vertices.size());
+				for (int j = 0; j <= ny; ++j)
+					for (int i = 0; i <= nx; ++i)
+					{
+						const float x = x0 + (x1 - x0) * float(i) / float(nx), y = y0 + (y1 - y0) * float(j) / float(ny);
+						vertices.push_back({ { x, y, kWaterLevel }, 0, 0 }); // (the depths below)
+					}
+				for (int j = 0; j < ny; ++j)
+					for (int i = 0; i < nx; ++i)
+					{
+						const uint32_t a = first + uint32_t(j * (nx + 1) + i), b = a + 1, c = b + uint32_t(nx + 1), d = a + uint32_t(nx + 1);
+						indices.insert(indices.end(), { a, b, c, a, c, d });
+					}
+			};
+			for (int by = -1; by < H; by += kBlock)
+				for (int bx = -1; bx < W; bx += kBlock)
 				{
-					if (!(water(tx, ty) || water(tx + 1, ty) || water(tx, ty + 1) || water(tx + 1, ty + 1)))
-						continue;
-					const float x0 = std::max((float(tx) + 0.5f) * S(), 0.0f), x1 = std::min((float(tx) + 1.5f) * S(), worldW());
-					const float y0 = std::max((float(ty) + 0.5f) * S(), 0.0f), y1 = std::min((float(ty) + 1.5f) * S(), worldH());
-					const int nx = std::max(1, int(std::lround((x1 - x0) / step))), ny = std::max(1, int(std::lround((y1 - y0) / step)));
-					const uint32_t first = uint32_t(vertices.size());
-					for (int j = 0; j <= ny; ++j)
-						for (int i = 0; i <= nx; ++i)
-						{
-							const float x = x0 + (x1 - x0) * float(i) / float(nx), y = y0 + (y1 - y0) * float(j) / float(ny);
-							vertices.push_back({ { x, y, kWaterLevel }, 0, 0 }); // (the depths below)
-						}
-					for (int j = 0; j < ny; ++j)
-						for (int i = 0; i < nx; ++i)
-						{
-							const uint32_t a = first + uint32_t(j * (nx + 1) + i), b = a + 1, c = b + uint32_t(nx + 1), d = a + uint32_t(nx + 1);
-							indices.insert(indices.end(), { a, b, c, a, c, d });
-						}
+					const uint32_t first = uint32_t(indices.size());
+					for (int ty = by; ty < std::min(by + kBlock, H); ++ty)
+						for (int tx = bx; tx < std::min(bx + kBlock, W); ++tx)
+							tile(tx, ty);
+					if (indices.size() > first)
+						addBlock(waterBlocks, first, indices.size(), { (float(bx) + 0.5f) * S(), (float(by) + 0.5f) * S(), kWaterLevel },
+							{ (float(bx + kBlock) + 0.5f) * S(), (float(by + kBlock) + 0.5f) * S(), kWaterLevel });
 				}
 			if (indices.empty())
 				return;
@@ -2210,7 +2334,6 @@ float4 PSWater(WaterOut i) : SV_Target
 					v = { v.position, kWaterLevel - level, std::max(level - terrainHeight(v.position.x, v.position.y), 0.0f) };
 				}
 			});
-			waterIndexCount = uint32_t(indices.size());
 			waterVb = renderer.createBuffer(SDL_GPU_BUFFERUSAGE_VERTEX, vertices.data(), uint32_t(vertices.size() * sizeof(WaterVertex)));
 			waterIb = renderer.createBuffer(SDL_GPU_BUFFERUSAGE_INDEX, indices.data(), uint32_t(indices.size() * 4));
 		}
@@ -2777,10 +2900,45 @@ float4 PSWater(WaterOut i) : SV_Target
 			return slot->ok ? slot.get() : &lm;
 		}
 
-		void buildFeatures()
+		// (dirtyCorners, dirtyPlots: only those corners' and plots' pieces placed anew, the others kept as they are, their
+		// trees cut already; none: all of them)
+		void buildFeatures(const std::vector<uint8_t>* dirtyCorners = nullptr, const std::vector<uint8_t>* dirtyPlots = nullptr)
 		{
-			features.clear();
 			const int W = map.width, H = map.height;
+			const int cornersAcross = map.wrapX ? W : W + 1, cornersUp = map.wrapY ? H : H + 1;
+			const size_t cornerCount = size_t(cornersAcross) * size_t(cornersUp), buckets = cornerCount + size_t(W) * size_t(H);
+			const bool partly = dirtyCorners && dirtyPlots && featureCount.size() == buckets && dirtyCorners->size() == cornerCount &&
+				dirtyPlots->size() == size_t(W) * size_t(H);
+			std::vector<Instance> old;
+			std::vector<uint8_t> oldCount;
+			if (partly)
+			{
+				old = std::move(features);
+				oldCount = featureCount;
+			}
+			features.clear();
+			featureFresh.clear();
+			featureCount.assign(buckets, 0);
+			size_t oldAt = 0;
+			// A bucket's pieces: the ones it had, or (returns true) to be placed now.
+			const auto kept = [&](size_t bucket, bool dirty) {
+				if (!partly)
+					return false;
+				const size_t n = oldCount[bucket];
+				if (!dirty)
+				{
+					for (size_t i = 0; i < n; ++i)
+						features.push_back(std::move(old[oldAt + i]));
+					featureFresh.resize(features.size(), 0);
+					featureCount[bucket] = uint8_t(n);
+				}
+				oldAt += n;
+				return !dirty;
+			};
+			const auto placed = [&](size_t bucket, size_t before) {
+				featureCount[bucket] = uint8_t(features.size() - before);
+				featureFresh.resize(features.size(), 1);
+			};
 			const auto featureArt = [&](int f) -> const FeatureArt* { return f >= 0 && size_t(f) < map.features.size() ? &map.features[size_t(f)] : nullptr; };
 			const auto findPiece = [](const std::vector<FeatureArt::Piece>& pieces, int mask) -> const FeatureArt::Piece* {
 				for (const auto& p : pieces)
@@ -2828,10 +2986,14 @@ float4 PSWater(WaterOut i) : SV_Target
 				const FeatureArt* art = featureArt(p->feature);
 				return art && art->tiling == FeatureArt::Tiling::Trees && p->water ? -1 : p->feature;
 			};
-			const int cornersX = map.wrapX ? W : W + 1, cornersY = map.wrapY ? H : H + 1;
+			const int cornersX = cornersAcross, cornersY = cornersUp;
 			for (int cy = 0; cy < cornersY; ++cy)
 				for (int cx = 0; cx < cornersX; ++cx)
 				{
+					const size_t bucket = size_t(cx) + size_t(cy) * size_t(cornersX);
+					if (kept(bucket, partly && (*dirtyCorners)[bucket]))
+						continue;
+					const size_t before = features.size();
 					const PlotView* around[4] = { map.plot(cx - 1, cy), map.plot(cx, cy), map.plot(cx, cy - 1), map.plot(cx - 1, cy - 1) };
 					const int bits[4] = { kNorthWest, kNorthEast, kSouthEast, kSouthWest };
 					int done[4] = { -1, -1, -1, -1 };
@@ -2853,11 +3015,16 @@ float4 PSWater(WaterOut i) : SV_Target
 						if (const auto* piece = findPiece(art->varieties[variety], mask))
 							add(*art, *piece, { float(cx) * S(), float(cy) * S(), kOnGround }, hash(cx, cy, f));
 					}
+					placed(bucket, before);
 				}
 			// The others stand in their plot.
 			for (int y = 0; y < H; ++y)
 				for (int x = 0; x < W; ++x)
 				{
+					const size_t bucket = cornerCount + size_t(x) + size_t(y) * size_t(W);
+					if (kept(bucket, partly && (*dirtyPlots)[bucket - cornerCount]))
+						continue;
+					const size_t before = features.size();
 					const PlotView& p = map.plots[size_t(x) + size_t(y) * W];
 					const FeatureArt* art = featureArt(p.feature);
 					if (!art || art->tiling == FeatureArt::Tiling::Trees || art->tiling == FeatureArt::Tiling::HalfTiling || art->varieties.empty())
@@ -2870,6 +3037,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					// there: an oasis's pool and sand over the sea, not under it on the sea floor)
 					if (piece)
 						add(*art, *piece, { (float(x) + 0.5f) * S(), (float(y) + 0.5f) * S(), p.water ? 0.0f : kOnGround }, hash(x, y, p.feature));
+					placed(bucket, before);
 				}
 		}
 
@@ -3207,14 +3375,59 @@ float4 PSWater(WaterOut i) : SV_Target
 				}
 		}
 
-		void buildDecor()
+		// (dirty: only those plots' pieces placed anew, the rivers' and the other plots' kept as they are; none: all of them.
+		// A plot's pieces go by the plot and by the roads and rivers of the plots round it: setMap marks those too.)
+		void buildDecor(const std::vector<uint8_t>* dirty = nullptr)
 		{
-			decor.clear();
-			layoutCuts.clear();
-			addRivers();
+			const size_t plots = size_t(map.width) * size_t(map.height);
+			const bool partly = dirty && dirty->size() == plots && decorCount.size() == plots && plotCuts.size() == plots;
+			std::vector<Instance> old;
+			size_t oldAt = decorRivers;
+			if (partly)
+			{
+				old = std::move(decor);
+				decor.clear();
+				decor.reserve(old.size() + 64);
+				for (size_t i = 0; i < decorRivers; ++i)
+					decor.push_back(std::move(old[i]));
+			}
+			else
+			{
+				decor.clear();
+				decorCount.assign(plots, 0);
+				plotCuts.assign(plots, {});
+				addRivers();
+				decorRivers = decor.size();
+			}
 			for (int y = 0; y < map.height; ++y)
 				for (int x = 0; x < map.width; ++x)
 				{
+					const size_t index = size_t(x) + size_t(y) * size_t(map.width);
+					if (partly)
+					{
+						const size_t n = decorCount[index];
+						if (!(*dirty)[index])
+						{
+							for (size_t i = 0; i < n; ++i)
+								decor.push_back(std::move(old[oldAt + i]));
+							oldAt += n;
+							continue;
+						}
+						oldAt += n;
+					}
+					const size_t before = decor.size();
+					layoutCuts.clear(); // (this plot's, kept in plotCuts)
+					const struct Kept
+					{
+						Impl& m;
+						size_t index, before;
+						~Kept()
+						{
+							m.decorCount[index] = uint32_t(m.decor.size() - before);
+							m.plotCuts[index] = std::move(m.layoutCuts);
+							m.layoutCuts.clear();
+						}
+					} keep{ *this, index, before };
 					const PlotView& p = map.plots[size_t(x) + size_t(y) * size_t(map.width)];
 					const Vec3 center{ (float(x) + 0.5f) * S(), (float(y) + 0.5f) * S(), 0 };
 					if (p.route >= 0)
@@ -3253,13 +3466,16 @@ float4 PSWater(WaterOut i) : SV_Target
 						std::ranges::any_of(map.plotLayouts[size_t(p.layout)], &PlotPiece::partOfBonus);
 					if (p.bonus >= 0 && size_t(p.bonus) < map.bonuses.size() && !laidOut)
 					{
-						const size_t before = decor.size();
+						const size_t first = decor.size();
 						addDecor(map.bonuses[size_t(p.bonus)], center, 0, hash(x, y, 8), p.bonusState, !p.water);
-						for (size_t i = before; i < decor.size(); ++i)
+						for (size_t i = first; i < decor.size(); ++i)
 							decor[i].bonus = true;
 					}
 				}
 			addBridges();
+			layoutCuts.clear();
+			for (const auto& cuts : plotCuts)
+				layoutCuts.insert(layoutCuts.end(), cuts.begin(), cuts.end());
 		}
 
 		// Trees inside the tree cut spheres of the improvements, resources, roads and rivers go:
@@ -3466,8 +3682,12 @@ float4 PSWater(WaterOut i) : SV_Target
 					}
 				return false;
 			};
-			for (Instance& f : features)
+			for (size_t piece = 0; piece < features.size(); ++piece)
 			{
+				// (a piece kept from the build before has its trees cut already)
+				if (piece < featureFresh.size() && !featureFresh[piece])
+					continue;
+				Instance& f = features[piece];
 				const LoadedModel& lm = *f.model;
 				// (a tree's shadow goes with its tree, not by where the shadow itself lies: the pieces'
 				// "Shadow" / "Shadows" mesh numbers its shadows as the "Trees" mesh its trees, each
@@ -3521,6 +3741,62 @@ float4 PSWater(WaterOut i) : SV_Target
 				if (changed)
 					f.visible = std::move(visible);
 			}
+		}
+
+		// For the tests (OC4_CHECK_MAP_PARTS=1 in the environment, not in the browser): what was built in parts, against the
+		// whole built anew. Every difference is told on stderr, and the whole's result is kept.
+		void checkParts()
+		{
+#ifndef __EMSCRIPTEN__
+			static const bool on = std::getenv("OC4_CHECK_MAP_PARTS") != nullptr;
+			static size_t checks = 0, differences = 0;
+			if (!on)
+				return;
+			const std::vector<Instance> partDecor = std::move(decor), partFeatures = std::move(features);
+			const auto partCuts = std::move(layoutCuts);
+			const auto partDecorCount = decorCount;
+			const auto partFeatureCount = featureCount;
+			decor.clear(), features.clear(), layoutCuts.clear();
+			buildDecor();
+			buildFeatures();
+			cutTrees();
+			const auto same = [](const Instance& a, const Instance& b) {
+				const auto bytes = [](const auto& x, const auto& y) {
+					return x.size() == y.size() && (x.empty() || std::memcmp(x.data(), y.data(), x.size() * sizeof(x[0])) == 0);
+				};
+				if (a.model != b.model || std::memcmp(&a.place, &b.place, sizeof(Affine)) != 0 || !bytes(a.world, b.world) || !bytes(a.visible, b.visible) ||
+					a.materials.size() != b.materials.size() || std::memcmp(&a.center, &b.center, sizeof(Vec3)) != 0 || a.radius != b.radius ||
+					a.animated != b.animated || a.phase != b.phase || a.onGround != b.onGround || a.route != b.route || a.clearsPatch != b.clearsPatch ||
+					a.bonus != b.bonus || a.laid != b.laid || a.sequence != b.sequence || a.yaw != b.yaw || a.scale != b.scale)
+					return false;
+				for (size_t i = 0; i < a.materials.size(); ++i)
+					if (a.materials[i].treesCut != b.materials[i].treesCut || a.materials[i].lightingMode != b.materials[i].lightingMode ||
+						a.materials[i].vertexColorMode != b.materials[i].vertexColorMode ||
+						std::memcmp(&a.materials[i].emissive, &b.materials[i].emissive, sizeof(a.materials[i].emissive)) != 0)
+						return false;
+				return true;
+			};
+			const auto compare = [&](const char* what, const std::vector<Instance>& part, const std::vector<Instance>& whole) {
+				size_t wrong = part.size() == whole.size() ? 0 : 1;
+				for (size_t i = 0; i < part.size() && i < whole.size(); ++i)
+					if (!same(part[i], whole[i]))
+					{
+						if (!wrong++)
+							std::fprintf(stderr, "[map parts] %s: piece %zu of %zu differs (at %.0f, %.0f)\n", what, i, whole.size(), whole[i].center.x, whole[i].center.y);
+					}
+				if (wrong)
+					std::fprintf(stderr, "[map parts] %s: %zu pieces differ (%zu built in parts, %zu whole)\n", what, wrong, part.size(), whole.size());
+				return wrong;
+			};
+			size_t wrong = compare("decor", partDecor, decor) + compare("features", partFeatures, features);
+			if (partCuts.size() != layoutCuts.size() || (!partCuts.empty() && std::memcmp(partCuts.data(), layoutCuts.data(), partCuts.size() * sizeof(partCuts[0])) != 0))
+				++wrong, std::fprintf(stderr, "[map parts] the clearings differ\n");
+			if (partDecorCount != decorCount || partFeatureCount != featureCount)
+				++wrong, std::fprintf(stderr, "[map parts] the counts differ\n");
+			differences += wrong ? 1 : 0;
+			if (++checks % 20 == 1 || wrong)
+				std::fprintf(stderr, "[map parts] %zu checks, %zu with differences (%zu decor pieces, %zu feature pieces)\n", checks, differences, decor.size(), features.size());
+#endif
 		}
 
 		Vec3 teamColor(int owner) const
@@ -4882,6 +5158,41 @@ float4 PSWater(WaterOut i) : SV_Target
 						}
 				}
 		}
+		// The light on the map's models, from its file: a directional light, shining along its node's x
+		// axis (Gamebryo's), and an ambient one.
+		void readSunLight()
+		{
+			const auto loc = map.sunLight.empty() ? std::nullopt : assets.locate(map.sunLight);
+			if (!loc)
+				return;
+			try
+			{
+				const nif::File file = nif::parseFile(assets.read(*loc));
+				const scene::Model nodes = scene::buildModel(file);
+				const auto world = nodes.worldTransforms(nodes.bindLocals());
+				ViewLight sun{ {}, {}, {} };
+				bool found = false;
+				for (size_t i = 0; i < nodes.nodes.size() && i < world.size(); ++i)
+					if (const auto* light = file.get<nif::NiLight>(nodes.nodes[i].block); light && light->switchState)
+					{
+						const auto by = [&](const nif::Color3& c) { return Vec3{ c.r, c.g, c.b } * light->dimmer; };
+						sun.ambient = sun.ambient + by(light->ambient);
+						if (file.typeOf(nodes.nodes[i].block) == "NiDirectionalLight" && !found)
+						{
+							const auto& r = world[i].rotation.m;
+							sun.direction = { r[0][0], r[1][0], r[2][0] };
+							sun.color = by(light->diffuse);
+							found = true;
+						}
+					}
+				if (found)
+					renderer.setSunLight(sun);
+			}
+			catch (const std::exception& e)
+			{
+				problem(std::format("{}: {}", map.sunLight, e.what()));
+			}
+		}
 
 		void drawFlags(const Frustum& frustum)
 		{
@@ -4992,7 +5303,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				tc.offset[0] = dx;
 				SDL_PushGPUVertexUniformData(renderer.commands(), 1, &tc, sizeof(tc));
 				SDL_PushGPUFragmentUniformData(renderer.commands(), 1, &tc, sizeof(tc));
-				SDL_DrawGPUIndexedPrimitives(pass, indexCount, 1, 0, 0, 0);
+				drawBlocks(pass, frustum, groundBlocks, dx);
 			}
 		}
 
@@ -5059,7 +5370,7 @@ float4 PSWater(WaterOut i) : SV_Target
 				wc.offset[0] = dx;
 				SDL_PushGPUVertexUniformData(renderer.commands(), 1, &wc, sizeof(wc));
 				SDL_PushGPUFragmentUniformData(renderer.commands(), 1, &wc, sizeof(wc));
-				SDL_DrawGPUIndexedPrimitives(pass, waterIndexCount, 1, 0, 0, 0);
+				drawBlocks(pass, frustum, waterBlocks, dx);
 			}
 		}
 
@@ -5743,7 +6054,7 @@ float4 PSWater(WaterOut i) : SV_Target
 					span = std::max(span, p.stop > p.start ? std::min((p.stop - p.start) / p.frequency, 10.0f) : p.loop ? 3.0f : 0.0f);
 			b.until = time + std::max(span / b.rate, std::min(0.5f, span));
 			// (then gone at once, its particles too: in the original a burning wreck 10 s after it was
-			// set off, a city's fire 3.3 s, and the smokestack's smoke,
+			// set off, a city's fire 3.3 s, a great person's light 2.7 s, and the smokestack's smoke,
 			// whose emitter goes round in 13.3 s, at 16.3 to 16.9 s: its longest controller, the smoke
 			// texture's turning, is 16.667)
 			if (span > 0)
@@ -5786,8 +6097,8 @@ float4 PSWater(WaterOut i) : SV_Target
 				{
 					const size_t before = bursts.size();
 					addBurst(effectModel(art->nif), at * placement({}, 0, art->scale > 0 ? art->scale : 1), art->rate);
-					if (bursts.size() > before)
-						bursts.back().cut = k.cut;
+					if (bursts.size() > before && k.cut >= 0)
+						bursts.back().cut = bursts.back().cut < 0 ? k.cut : std::min(bursts.back().cut, k.cut);
 				}
 			}
 		}
@@ -6259,6 +6570,46 @@ float4 PSWater(WaterOut i) : SV_Target
 	{
 		if (snapshot.width <= 0 || snapshot.height <= 0 || snapshot.plots.size() != size_t(snapshot.width) * size_t(snapshot.height))
 			return;
+#ifndef __EMSCRIPTEN__
+		// For the tests (OC4_CHECK_MAP_PARTS=fuzz): roads, improvements and forests taken away and put back on plots picked by
+		// chance, a few more each time, so that the check of the parts (checkParts) sees every kind of change and its reach.
+		if (static const bool fuzz = std::getenv("OC4_CHECK_MAP_PARTS") && std::string_view(std::getenv("OC4_CHECK_MAP_PARTS")) == "fuzz"; fuzz && !m->fuzzing)
+		{
+			static std::map<size_t, int> changes; // by plot: what is changed there (bits: 1 no road, 2 a road, 4 no improvement, 8 no feature, 16 the next plot's feature)
+			static uint32_t seed = 12345;
+			const auto chance = [&] { seed = seed * 1664525u + 1013904223u; return seed >> 8; };
+			for (int k = 0; k < 6; ++k)
+				changes[chance() % snapshot.plots.size()] = int(chance() % 32);
+			if (changes.size() > 200)
+				changes.erase(changes.begin());
+			MapSnapshot copy = snapshot;
+			int16_t road = -1;
+			for (const PlotView& q : copy.plots)
+				if (q.route >= 0)
+					road = q.route;
+			for (const auto& [at, what] : changes)
+			{
+				PlotView& q = copy.plots[at];
+				if (q.water || q.peak)
+					continue;
+				if (what & 1)
+					q.route = -1;
+				else if (what & 2)
+					q.route = road;
+				if (what & 4)
+					q.improvement = -1, q.layout = -1, q.improvementState = 0;
+				if (what & 8)
+					q.feature = -1;
+				else if (what & 16)
+					if (const PlotView& next = snapshot.plots[(at + 1) % snapshot.plots.size()]; !next.water)
+						q.feature = next.feature, q.featureVariety = next.featureVariety;
+			}
+			m->fuzzing = true;
+			setMap(copy);
+			m->fuzzing = false;
+			return;
+		}
+#endif
 		const bool newArt = snapshot.artGeneration != m->artGeneration;
 		const bool resized = !m->hasMap || snapshot.width != m->map.width || snapshot.height != m->map.height || snapshot.wrapX != m->map.wrapX ||
 			snapshot.wrapY != m->map.wrapY || snapshot.plotSize != m->map.plotSize;
@@ -6283,6 +6634,55 @@ float4 PSWater(WaterOut i) : SV_Target
 		const bool reshaped = resized || shape != m->shape;
 		const bool refeatured = reshaped || newArt || featureKey != m->featureKey;
 		const bool redecorated = reshaped || newArt || decorKey != m->decorKey;
+		// A change on a few plots (a farm built, a plot worked or left, a forest cut, a road): only what stands there and
+		// round it is built again, not the whole map's improvements and trees. On the huge map the whole took 88 ms each
+		// time, four times a second while the computer players moved.
+		//  - a plot's improvement, resource and road pieces go by the plot and by the roads of the eight plots round it
+		//    (addRoute; rivers and water are the terrain's, which builds everything): the changed plots and those round them;
+		//  - a tree goes where a clearing reaches it: clearings lie within a plot of the piece they belong to, a tree is
+		//    looked for in the clearings of the nine plots round it and stands within a plot of its piece's corner, and a
+		//    changed road can change the next plot's piece: five plots in all, kTreeReach with one to spare.
+		static constexpr int kTreeReach = 6;
+		const size_t plots = snapshot.plots.size();
+		const int cornersX = snapshot.wrapX ? snapshot.width : snapshot.width + 1, cornersY = snapshot.wrapY ? snapshot.height : snapshot.height + 1;
+		std::vector<uint8_t> dirtyDecor, dirtyCorners, dirtyPlots;
+		bool partly = (refeatured || redecorated) && !reshaped && !newArt && m->hasMap && m->decorKey.size() == plots && m->featureKey.size() == plots &&
+			m->decorCount.size() == plots && m->featureCount.size() == size_t(cornersX) * size_t(cornersY) + plots;
+		if (partly)
+		{
+			dirtyDecor.assign(plots, 0);
+			dirtyCorners.assign(size_t(cornersX) * size_t(cornersY), 0);
+			dirtyPlots.assign(plots, 0);
+			size_t changed = 0;
+			// (marks the plots, or the corners, up to `reach` from the plot; a corner's plots are the four round it)
+			const auto mark = [&](std::vector<uint8_t>& out, int across, int up, int x, int y, int reach, int more) {
+				for (int dy = -reach; dy <= reach + more; ++dy)
+					for (int dx = -reach; dx <= reach + more; ++dx)
+					{
+						int px = x + dx, py = y + dy;
+						if (snapshot.wrapX)
+							px = (px % snapshot.width + snapshot.width) % snapshot.width;
+						if (snapshot.wrapY)
+							py = (py % snapshot.height + snapshot.height) % snapshot.height;
+						if (px >= 0 && py >= 0 && px < across && py < up)
+							out[size_t(px) + size_t(py) * size_t(across)] = 1;
+					}
+			};
+			for (size_t i = 0; i < plots && partly; ++i)
+			{
+				const bool decorChanged = decorKey[i] != m->decorKey[i];
+				if (!decorChanged && featureKey[i] == m->featureKey[i])
+					continue;
+				// (much of the map at once: the whole is as quick)
+				if (++changed > plots / 16)
+					partly = false;
+				const int x = int(i % size_t(snapshot.width)), y = int(i / size_t(snapshot.width));
+				if (decorChanged)
+					mark(dirtyDecor, snapshot.width, snapshot.height, x, y, 1, 0);
+				mark(dirtyCorners, cornersX, cornersY, x, y, kTreeReach, 1);
+				mark(dirtyPlots, snapshot.width, snapshot.height, x, y, kTreeReach, 0);
+			}
+		}
 
 		m->map = snapshot;
 		if (newArt || reshaped)
@@ -6292,6 +6692,7 @@ float4 PSWater(WaterOut i) : SV_Target
 			m->buildAtlas();
 			m->buildDecals();
 			m->buildWaterArt();
+			m->readSunLight();
 			m->artGeneration = snapshot.artGeneration;
 		}
 		if (reshaped)
@@ -6306,14 +6707,16 @@ float4 PSWater(WaterOut i) : SV_Target
 		if (redecorated)
 		{
 			m->decorKey = std::move(decorKey);
-			m->buildDecor();
+			m->buildDecor(partly ? &dirtyDecor : nullptr);
 		}
 		m->updateBorders();
 		if (refeatured || redecorated)
 		{
 			m->featureKey = std::move(featureKey);
-			m->buildFeatures();
+			m->buildFeatures(partly ? &dirtyCorners : nullptr, partly ? &dirtyPlots : nullptr);
 			m->cutTrees();
+			if (partly)
+				m->checkParts();
 		}
 		m->buildCities();
 		m->buildUnits();
@@ -6625,6 +7028,8 @@ float4 PSWater(WaterOut i) : SV_Target
 		// plots are all fogged, seen on Windows)
 		if (borders && !m->groundCircles.empty())
 		{
+			// (what waits to be blended first, in the fog: resources on land never seen would show)
+			m->renderer.drawBlendedNow();
 			m->renderer.setFog(nullptr, m->S(), uint32_t(m->map.width), uint32_t(m->map.height), m->map.wrapX, m->map.wrapY);
 			m->drawGroundCircles(frustum);
 			m->renderer.drawBlendedNow();

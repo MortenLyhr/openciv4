@@ -8,6 +8,7 @@
 #include "FAStar.h"
 #include "GreatWall.h"
 #include "Interface.h"
+#include "OrderCheck.h"
 #include "PythonHost.h"
 #include "Text.h"
 #include "Xml.h"
@@ -75,6 +76,9 @@ namespace oc4::host
 		SharedAutoSaveSettings autoSave;
 		// At most this many frames a second (the ini's SetMaxFrameRate; 0: as many as the display shows).
 		std::atomic<int> maxFrameRate = 0;
+		// Map resolution (the options' OpenCiv4 tab): the map drawn at this per cent of the window's
+		// width and height (100, 50, 25), the interface at the window's own (MapWindow::setRenderScale).
+		std::atomic<int> renderScale = 100;
 		// The game's replay, asked for by the replay screen at the game's end (the original's
 		// CvScreensInterface.showReplay calls CyGame::saveReplay): the game core's CvReplayInfo,
 		// in its own bytes (CvReplayInfo::write), as a file in this folder. The Hall of Fame reads
@@ -186,7 +190,16 @@ namespace oc4::host
 			const auto same = std::find_if(marks.begin(), marks.end(), [&m](const PlotMark& o) {
 				return o.x == m.x && o.y == m.y && o.layer == m.layer && o.border == m.border && o.core == m.core;
 			});
-			if (same != marks.end())
+			// (a coloured plot of PLOT_STYLE_NONE is no picture: it takes away what the plot had in
+			// that layer and draws nothing. BUG's dot map erases a dot so on Windows, eraseDot in its
+			// CvStrategyOverlay.py: addColoredPlotAlt(x, y, PLOT_STYLE_NONE, layer, "COLOR_BLACK", a);
+			// drawn as a circle, it left a black ring the size of a plot, a tester's report of 0.11.0)
+			if (!m.border && m.style == PLOT_STYLE_NONE)
+			{
+				if (same != marks.end())
+					marks.erase(same);
+			}
+			else if (same != marks.end())
 				*same = m;
 			else
 				marks.push_back(m);
@@ -427,6 +440,8 @@ namespace oc4::host
 		void resetProfilePlayerOptions() { m_playerOptions.fill(0); }
 		void pumpMessages();
 		// Multiplayer (Net): a frame's command run, and a player who left made an AI player.
+		// What the numbers in an order may be (OrderCheck), known once the game's data is read.
+		void setOrderLimits(const OrderLimits& limits) { m_orderLimits = limits; }
 		void runCommand(const std::vector<std::byte>& command);
 		void sendMakeAI(PlayerTypes ePlayer);
 
@@ -587,6 +602,7 @@ namespace oc4::host
 		void setGameInitializing(bool initializing) { m_gameInitializing = initializing; }
 
 	private:
+		OrderLimits m_orderLimits;
 		bool m_done = false;
 		const AssetResolver& m_assets;
 		PythonHost& m_python;

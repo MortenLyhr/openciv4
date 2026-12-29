@@ -268,8 +268,8 @@ namespace oc4::host
 		// player's Chat Log as "Julius Caesar> hi" and on the screen as "[Julius Caesar to all]:  hi",
 		// both in the sender's colour; the recipients by the target: all humans, the sender's team's,
 		// or that player, the sender too, as ChatTargetTypes has them)
-		if (from < 0 || from >= GC.getMAX_PLAYERS() || text.empty())
-			return;
+		if (from < 0 || from >= GC.getMAX_PLAYERS() || text.empty() || target >= GC.getMAX_PLAYERS() || target < CHATTARGET_TEAM)
+			return; // (the target is another game's word: a player, all or the team)
 		const CvPlayerAI& sender = CvPlayerAI::getPlayerNonInl(from);
 		for (int p = 0; p < GC.getMAX_PLAYERS(); ++p)
 		{
@@ -591,7 +591,12 @@ namespace oc4::host
 			return head ? head->getGroup() : nullptr;
 		if (!m_selectionGroup)
 		{
-			m_selectionGroup = std::make_shared<CvSelectionGroupAI>();
+			// (room to spare: the constructor is the mod's, and its class can be larger than the one here, as Chronicles of Mankind's is)
+			constexpr size_t kRoom = sizeof(CvSelectionGroupAI) + 4096;
+			m_selectionGroup = std::shared_ptr<CvSelectionGroupAI>(new (::operator new(kRoom)) CvSelectionGroupAI, [](CvSelectionGroupAI* group) {
+				group->~CvSelectionGroupAI();
+				::operator delete(group);
+			});
 			m_selectionGroup->init(FFreeList::INVALID_INDEX, NO_PLAYER);
 		}
 		CvSelectionGroup& list = *m_selectionGroup;
@@ -1379,6 +1384,7 @@ namespace oc4::host
 		{
 			std::lock_guard lock(m_shownMutex);
 			m_shown.clear();
+			m_places.clear();
 			m_waiting.clear();
 		}
 		m_minimapBase.clear();

@@ -35,6 +35,10 @@
 
 #include <DirectXMath.h>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten/emscripten.h>
+#endif
+
 #include <algorithm>
 #include <atomic>
 #include <thread>
@@ -295,6 +299,7 @@ namespace oc4::render
 		bool busy = false; // the game runs on another thread: nothing asked of it
 		bool edgeScroll = false;
 		int maxFrameRate = 0; // (0: no cap)
+		int renderScale = 100; // (the map's per cent of the window's width and height)
 		std::chrono::steady_clock::time_point nextFrame{};
 		std::function<bool(int, int, int)> uiWheel; // the screens' (a table or list scrolled)
 		bool downOnPopup = false;
@@ -1398,8 +1403,8 @@ namespace oc4::render
 			{
 				if (k == key::Back)
 					popup.character(L'\b');
-				// (until Tab starts the keyboard's choice the arrows pan the map under it, as the
-				// original's do: handleHeldKeys)
+				// (they choose at once among buttons, as in the original's game menu; in a popup without any,
+				// the arrows pan the map under it until Tab starts the choice: handleHeldKeys)
 				if (isArrow(k) && !popup.keyboardChoice())
 					return;
 				popup.key(k == key::Tab && shift ? key::Up : k);
@@ -1928,13 +1933,15 @@ namespace oc4::render
 					m.used = true;
 					continue;
 				}
-				if (it.kind != UiItem::Kind::Model || it.texture.empty())
+				if (it.kind != UiItem::Kind::Model || (it.texture.empty() && !it.modelMenu))
 					continue;
 				Shown& m = models[modelKey(it)];
 				if (!m.view)
 				{
 					m.view = std::make_unique<ModelView>(*renderer, resolver, it.texture, it.texture2, it.modelTilt, it.modelTurn, it.modelScale, it.modelAnimated,
-						it.modelLayers, nullptr, it.modelScene, false, it.modelSceneView, it.modelClip);
+						it.modelLayers, nullptr, it.modelScene, it.modelMenu, it.modelSceneView, it.modelClip);
+					if (it.modelMenu)
+						m.view->fillWidth();
 					if (m.view && !it.modelShadow.empty())
 						m.view->setShadow(resolver, it.modelShadow, it.modelShadowNode, it.modelShadowScale);
 				}
@@ -2129,6 +2136,7 @@ namespace oc4::render
 			// the team's map is centred)
 			// (a movie playing with the Movie Quality low: no map behind it, black, as the original)
 			const bool mapShown = !(lowMovieQuality && !movies.empty());
+			renderer->setSceneScale(renderScale / 100.0f);
 			renderer->beginFrame(camera, Vec3{ 0, 0, 0 });
 			view->options.cityScreen = cityView;
 			view->options.yields = cityView || layers.yields;
@@ -3226,9 +3234,9 @@ namespace oc4::render
 			{
 				screenPixelsFor = { s.version, mapVersion };
 				const bool sameMap = W == map.width && H == map.height;
-				screenPixels = s.terrain && sameMap ? view->territoryMinimap(s.territory, s.wholeMap) : std::vector<uint8_t>();
+				screenPixels = s.terrain && sameMap && !s.picture ? view->territoryMinimap(s.territory, s.wholeMap) : std::vector<uint8_t>();
 				screenPixels.resize(size_t(W) * H * 4, 0);
-				if (!s.terrain || !sameMap)
+				if (!s.picture && (!s.terrain || !sameMap))
 					for (size_t i = 3; i < screenPixels.size(); i += 4)
 						screenPixels[i] = 255;
 				for (size_t i = 0; i < s.colors.size() && i < size_t(W) * H; ++i)
@@ -3245,7 +3253,9 @@ namespace oc4::render
 					}
 			}
 			overlay->rect(x0, y0, x1, y1, { 0, 0, 0 }, 1);
-			if (const auto& ground = minimapGround[s.wholeMap].target.color; ground && s.terrain && W == map.width && H == map.height)
+			if (s.picture)
+				overlay->image(2, *s.picture, s.pictureSize, s.pictureSize, s.pictureVersion, x0, y0, x1, y1);
+			else if (const auto& ground = minimapGround[s.wholeMap].target.color; ground && s.terrain && W == map.width && H == map.height)
 				overlay->bitmap(ground.get(), x0, y0, x1, y1, 1);
 			overlay->image(1, screenPixels, uint32_t(W), uint32_t(H), (s.version << 24) ^ mapVersion, x0, y0, x1, y1);
 			// (the flashing plots: each its own square, from nothing to its whole colour and back in
@@ -3315,7 +3325,12 @@ namespace oc4::render
 				const auto period = std::chrono::nanoseconds(1'000'000'000LL / maxFrameRate);
 				const auto done = std::chrono::steady_clock::now();
 				if (done < nextFrame)
+#ifdef __EMSCRIPTEN__
+					// (the page's own thread cannot sleep: it would only wait busily)
+					emscripten_sleep(unsigned(std::chrono::ceil<std::chrono::milliseconds>(nextFrame - done).count()));
+#else
 					std::this_thread::sleep_until(nextFrame);
+#endif
 				nextFrame = std::max(nextFrame, done - period) + period;
 			}
 		}
@@ -3796,6 +3811,7 @@ namespace oc4::render
 	}
 	void MapWindow::setEdgeScroll(bool on) { m->edgeScroll = on; }
 	void MapWindow::setMaxFrameRate(int fps) { m->maxFrameRate = std::clamp(fps, 0, 1000); }
+	void MapWindow::setRenderScale(int percent) { m->renderScale = std::clamp(percent, 25, 100); }
 	void MapWindow::setSoundHandler(std::function<void(const std::string& tag, float x, float y)> handler)
 	{
 		if (m->view)

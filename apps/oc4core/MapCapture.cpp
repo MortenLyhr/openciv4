@@ -1,5 +1,6 @@
 #include "MapCapture.h"
 
+#include "GameCoreImports.h"
 #include "GameFont.h"
 #include "Interface.h"
 #include "Xml.h"
@@ -1565,6 +1566,8 @@ namespace oc4::host
 		if (const CvArtInfoMisc* clouds = ARTFILEMGR.getMiscArtInfo("ART_GLOBEVIEW_CLOUDS"); clouds && clouds->getPath())
 			if (const auto image = m_assets.locate(clouds->getPath()))
 				s.cloudTexture = image->key;
+		if (const CvArtInfoInterface* art = ARTFILEMGR.getInterfaceArtInfo("LIGHTING_SUNLIGHT"); art && art->getPath())
+			s.sunLight = art->getPath();
 		// (the models are these entries' paths: their NIF is "None")
 		for (const auto& [tag, to] : { std::pair{ "ART_GLOBEVIEW_WORLD_CAP", &s.capModel }, { "ART_GLOBEVIEW_NIGHTSKY", &s.nightSkyModel } })
 			if (const CvArtInfoMisc* art = ARTFILEMGR.getMiscArtInfo(tag))
@@ -2112,7 +2115,7 @@ namespace oc4::host
 		// (the mouse on the city's bar: its growth, production and buildings, and how to select it, as
 		// the original's, seen on Windows; only for a city one may look into, one's own or one the spies
 		// see, CvCity::canBeSelected. Another's bar gives its plot's help: testgames/shots/pn50-feedback2/h1, h3)
-		if (CvCity* city = cityBar ? plot->getPlotCity() : nullptr; city && city->canBeSelected())
+		if (CvCity* city = cityBar ? plot->getPlotCity() : nullptr; city && city->canBeSelected() && hasCityBarHelp())
 		{
 			GAMETEXT.setCityBarHelp(help, city);
 			return gameMarkup(help.getCString());

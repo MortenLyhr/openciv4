@@ -125,7 +125,7 @@ class _Widget(object):
 		'bars', 'lists', 'columns', 'rows', 'headers', 'iconw', 'iconh', 'items', 'selected', 'color', 'size', 'defw', 'defh', 'points',
 		'offset', 'extent', 'picked', 'hoffset', 'hextent', 'cells', 'sort', 'inset', 'maxChars',
 		'allowed', 'minimum', 'maximum', 'value', 'upright', 'fill', 'grow', 'grid', 'helpWidget',
-		'selectable', 'rowHeight', 'hoverLight', 'wrap', 'below', 'bar', 'own', 'view', 'tree')
+		'selectable', 'rowHeight', 'hoverLight', 'wrap', 'below', 'bar', 'own', 'view', 'tree', 'graph')
 
 	def __init__(self, name, kind):
 		self.name = name
@@ -136,7 +136,7 @@ class _Widget(object):
 		self.parent = None
 		self.mode = 'abs'      # abs / rel (to the parent) / flow (in the parent's layout)
 		self.tree = None       # a table's rows' own (height, indent, a group's box open or not), the trade table's
-		self.wrap = False      # a list box's long lines wrapped, each row as tall as its text (the host's own: oc4turnlog)
+		self.wrap = True       # a list box's long lines wrapped, each row as tall as its text (the original's, seen on Windows: testgames/shots/pn50-menu-screens/sliders.png)
 		self.rowHeight = 0     # a list box's rows, 0 for the usual
 		self.x = self.y = self.w = self.h = 0
 		self.z = 0.0
@@ -213,6 +213,7 @@ class _Screen(object):
 		self.closeOnEscape = True
 		self.shownAt = 0       # when it was last shown (_shownSeq): the newest is on top
 		self.group = 0         # setScreenGroup: the Civilopedia's 1 (see _closeOthers)
+		self.under = False     # (the opening menu: the Hall of Fame and the Civilopedia open over it)
 		self.passInput = False # (showScreen's bPassInput: the map under it still takes clicks and keys)
 		self.worldOff = False  # (enableWorldSounds(False): the map's sounds off while it is up)
 		self.bgHidden = False  # (hide("Background"): the whole screen hidden, its widgets kept)
@@ -281,6 +282,34 @@ class _Screen(object):
 _mmVersion = [0]
 
 
+class _Graph(object):
+	"""A graph widget's layers: each its colour over all under its line, a later one over the ones before."""
+	serial = 0
+
+	def __init__(self):
+		self.layers, self.order = {}, [] # layer -> [RGBA packed, {x: y}]
+		self.labelX = self.labelY = u''
+		self.range = (0.0, 1.0)
+		self.stale, self.version, self.shown = False, 0, []
+
+	def drawn(self):
+		"""(version, [(RGBA, [(x, y) from 0 to 1])]): over the whole width, from the first x to the last. Drawn again only
+		once two are there (seen in the original on Windows: a replay started over keeps the graph it had for its first turn)."""
+		if self.stale:
+			self.stale = False
+			xs = set()
+			for i in self.order:
+				xs.update(self.layers[i][1])
+			if len(xs) >= 2:
+				x0, x1 = min(xs), max(xs)
+				y0, y1 = self.range
+				tall = (y1 - y0) or 1.0
+				self.shown = [(self.layers[i][0], [((x - x0) / (x1 - x0), (y - y0) / tall) for x, y in sorted(self.layers[i][1].items())]) for i in self.order]
+				_Graph.serial += 1
+				self.version = _Graph.serial
+		return self.version, self.shown
+
+
 class _Minimap(object):
 	"""A screen's own minimap (the military advisor's, the replay's): the owners' colours over
 	the terrain that strong, the plots coloured ((x, y) -> RGBA packed, r lowest) and flashing
@@ -291,6 +320,7 @@ class _Minimap(object):
 		self.colors = {}
 		self.flash = {}
 		self.size = None
+		self.replay = None
 		self.touch()
 
 	def touch(self):
@@ -327,7 +357,7 @@ def _minimapHidden():
 
 def minimapOverlay(version):
 	"""The shown screen's own minimap, when it changed since that version: (version, width,
-	height, the game's map, territory, [(x, y, RGBA)], [(x, y, RGBA)], the whole map (a replay's));
+	height, the game's map, territory, [(x, y, RGBA)], [(x, y, RGBA)], the whole map (a replay's), the replay);
 	None if unchanged, () for none (sizes 0: the game's map)."""
 	for s in sorted(_screens.values(), key=lambda s: (-s.shownAt, -s.id)):
 		if s.shown and not s.main and s.minimap is not None and s.mm is not None:
@@ -342,7 +372,7 @@ def minimapOverlay(version):
 			if same and hasattr(m, 'getViewportXFromMapX'):
 				vx, vy = m.getViewportXFromMapX, m.getViewportYFromMapY
 			return (mm.version, w, h, same, mm.territory, [(vx(x), vy(y), c) for (x, y), c in mm.colors.items()],
-				[(vx(x), vy(y), f[0]) for (x, y), f in mm.flash.items()], mm.size is not None)
+				[(vx(x), vy(y), f[0]) for (x, y), f in mm.flash.items()], mm.size is not None, mm.replay)
 	return () if version != 0 else None
 
 
@@ -1477,7 +1507,11 @@ class CyGInterfaceScreen(object):
 
 	def setEditBoxTextColor(self, *args): pass
 
-	def addSlider(self, szName, iX, iY, iWidth, iHeight, iDefault, iMin, iMax, eWidgetType=-1, iData1=-1, iData2=-1, bIsVertical=False):
+	def addSlider(self, szName, iX, iY, iWidth, iHeight, iDefault, iMin, iMax, eWidgetType=-1, iData1=-1, iData2=-1, bIsVertical=False, own=False):
+		if not bIsVertical and not own:
+			# (as high as its grip whatever the script asks for, its middle 14 down: seen in the original on Windows with
+			# sliders 15 and 40 high, testgames/shots/pn50-menu-screens/sliders.png; own: the host's, as high as they say)
+			iHeight = 28
 		w = self._s.add(szName, 'slider')
 		w.x, w.y, w.w, w.h, w.size = int(iX), int(iY), int(iWidth), int(iHeight), int(iDefault)
 		w.minimum, w.maximum, w.value, w.upright, w.fill = int(iMin), int(iMax), int(iDefault), bool(bIsVertical), ''
@@ -1489,6 +1523,40 @@ class CyGInterfaceScreen(object):
 		w = self._s.get(szName)
 		if w is not None:
 			_set(w, 'fill', _str(szFill))
+
+	# ---------------------------------------------------------------- graphs (the replay's score)
+
+	def addGraphWidget(self, szName, szAttachTo, szFile, iX, iY, fZ, iWidth, iHeight, eWidgetType=-1, iData1=-1, iData2=-1):
+		w = self._image('graph', szName, szAttachTo, szFile, iX, iY, iWidth, iHeight, eWidgetType, iData1, iData2, 'abs')
+		w.graph = _Graph()
+
+	def _graph(self, szName):
+		w = self._s.get(szName)
+		if w is None or w.kind != 'graph':
+			return _Graph()
+		w.graph.stale = True
+		_changed()
+		return w.graph
+
+	def addGraphLayer(self, szName, iLayer, iColor):
+		g = self._graph(szName)
+		if _int(iLayer) not in g.layers:
+			g.order.append(_int(iLayer))
+		g.layers[_int(iLayer)] = [_packColor(_int(iColor), 1.0) or 0xFFFFFFFF, g.layers.get(_int(iLayer), [0, {}])[1]]
+
+	def addGraphData(self, szName, fX, fY, iLayer):
+		layer = self._graph(szName).layers.get(_int(iLayer))
+		if layer is not None:
+			layer[1][float(fX)] = float(fY)
+
+	def clearGraphData(self, szName, iLayer):
+		layer = self._graph(szName).layers.get(_int(iLayer))
+		if layer is not None:
+			layer[1] = {}
+
+	def setGraphLabelX(self, szName, szLabel): self._graph(szName).labelX = _text(szLabel)
+	def setGraphLabelY(self, szName, szLabel): self._graph(szName).labelY = _text(szLabel)
+	def setGraphYDataRange(self, szName, fMin, fMax): self._graph(szName).range = (float(fMin), float(fMax))
 
 	# ---------------------------------------------------------------- lines
 
@@ -1565,8 +1633,9 @@ class CyGInterfaceScreen(object):
 		mm = self._mm()
 		try:
 			mm.size = (int(replayInfo.getMapWidth()), int(replayInfo.getMapHeight()))
+			mm.replay = replayInfo
 		except Exception:
-			mm.size = None
+			mm.size = mm.replay = None
 		mm.touch()
 
 	def setMinimapNoRender(self, *args): pass
@@ -2201,13 +2270,14 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 		pad = pad[1] + pad[2]
 		heights = [max(rowHeight, _textHeight(item[0], 4096, 3) + pad) if u'<font=' in item[0] and not w.rowHeight else rowHeight for item in items]
 		room = 0
-		if w.wrap:
+		if w.wrap and width > 0 and not w.rowHeight:
 			# (a row a line taller for each line its text wraps to, at the cell's width less its
 			# room at the sides, 4 and 4)
 			line = _textHeight(u'<font=3>Ag</font>', 4096)
 			for room in (0, _barOf(w)[1]):
 				# (and beside its scroll bar once it has one)
-				heights = [rowHeight + max(0, _textHeight(u'<font=3>' + item[0] + u'</font>', width - room - 12) - line) for item in items]
+				heights = [max(rowHeight, _textHeight(item[0], width - room - 12, 3) + pad) if u'<font=' in item[0] else
+					rowHeight + max(0, _textHeight(u'<font=3>' + item[0] + u'</font>', width - room - 12) - line) for item in items]
 				if not height or sum(heights) <= height:
 					break
 		w.extent = sum(heights)
@@ -2235,7 +2305,7 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 			if not height or (cy + rh > y and cy < y + height):
 				out.append((base + (-200 - i,), 'row', x, cy, x + width, cy + rh, box, style, u'', '', '', 0, i & 1 | (32 if w.selectable is False else 0), i == max(w.selected, 0) and w.selectable is not False, True, 0, None,
 					-1, -1, -1, False, w.z, w.seq))
-				out.append((base + (i,), 'cell', x, cy, x + width - room, cy + rh, box, style, item[0], '', '', 3, item[4] | (_CELL_WRAP if w.wrap else 0),
+				out.append((base + (i,), 'cell', x, cy, x + width - room, cy + rh, box, style, item[0], '', '', 3, item[4] | (_CELL_WRAP if w.wrap and not w.rowHeight else 0),
 					w.selected == i, True, 0, None, item[1], item[2], item[3], False, w.z, w.seq))
 			cy += rh
 		return
@@ -2271,6 +2341,11 @@ def _display_widget(s, w, ox, oy, clip, flow, out, cell=None):
 		dx, dy = 0.5 * (x1 - x0) / length, 0.5 * (y1 - y0) / length
 		out.append((base + (-1,), 'line', ox + x0 + 0.5 - dx, oy + y0 + 0.5 - dy, ox + x1 + 0.5 + dx, oy + y1 + 0.5 + dy, clip, '', u'', '', '', 0, 0, False, True, 4, w.color, -1, -1, -1, False,
 			z, seq))
+		return
+	if kind == 'graph':
+		version, layers = w.graph.drawn()
+		out.append((base + (-1,), 'graph', x, y, x + width, y + height, clip, '', w.graph.labelX, '', '', 1, 0, False, True, w.hittest, None, w.wt, w.d1, w.d2, w.opt,
+			w.z, w.seq, version, layers, w.graph.labelY))
 		return
 	if kind == 'slider':
 		# (the theme's slider: its grip as far along it as its stop; it follows the mouse, sliderTo)
@@ -2564,7 +2639,7 @@ def windowDrags(screen, key, x, y, w, h, bar, smallest, call):
 			('rb', x + w - _GRIP_W, y + h - _GRIP_H, _GRIP_W, _GRIP_H)]
 	for sides, px, py, pw, ph in parts:
 		name = 'OC4Drag_%s_%s' % (sides, key)
-		screen.addSlider(name, px, py, pw, ph, 0, 0, 1)
+		screen.addSlider(name, px, py, pw, ph, 0, 0, 1, own=True)
 		screen.setSliderFill(name, 'drag')
 
 
@@ -2912,7 +2987,7 @@ def _closeOthers(s):
 	if s.main or s.id == _DIPLO or s.passInput:
 		return
 	for o in list(_screens.values()):
-		if o is s or not o.shown or o.main or o.id == _DIPLO or o.passInput or o.group < s.group:
+		if o is s or not o.shown or o.main or o.under or o.id == _DIPLO or o.passInput or o.group < s.group:
 			continue
 		hide(o.id)
 		try:
