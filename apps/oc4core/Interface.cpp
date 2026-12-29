@@ -1245,8 +1245,42 @@ namespace oc4::host
 		return battles;
 	}
 
+	namespace
+	{
+		std::atomic<bool> g_fightCameraAttack{ false }, g_fightCameraDefence{ false }, g_fightMayHold{ false };
+		std::atomic<std::chrono::steady_clock::rep> g_fightHoldUntil{ 0 };
+	}
+
+	void Entities::setFightCamera(bool attack, bool defence, bool mayHold)
+	{
+		g_fightCameraAttack = attack, g_fightCameraDefence = defence, g_fightMayHold = mayHold;
+		if (!mayHold || (!attack && !defence))
+			g_fightHoldUntil = 0;
+	}
+
+	bool Entities::fightCameraAttack() { return g_fightCameraAttack; }
+	bool Entities::fightCameraDefence() { return g_fightCameraDefence; }
+	bool Entities::fightMayHold() { return g_fightMayHold; }
+
+	void Entities::holdFight(std::chrono::milliseconds wait)
+	{
+		if (!g_fightMayHold)
+			return;
+		const auto until = (std::chrono::steady_clock::now() + wait).time_since_epoch().count();
+		if (until > g_fightHoldUntil)
+			g_fightHoldUntil = until;
+	}
+
+	bool Entities::fightHeld()
+	{
+		const auto until = g_fightHoldUntil.load();
+		return until && std::chrono::steady_clock::now().time_since_epoch().count() < until;
+	}
+
 	bool Entities::battleWait()
 	{
+		if (fightHeld())
+			return true;
 		const auto now = std::chrono::steady_clock::now();
 		std::lock_guard lock(g_battleMutex);
 		std::erase_if(g_battles, [&](const Battle& b) { return now > battleEnd(b); });
@@ -1468,7 +1502,7 @@ namespace oc4::host
 		{
 			lookAtPointX = float(city->getX()) + 0.5f + kRight;
 			lookAtPointY = float(city->getY()) + 0.5f + kUp;
-			lookAtBattleZoom = false;
+			lookAtBattleZoom = lookAtFight = false;
 			lookAtJumpDistance = kDistance;
 		}
 	}
@@ -1569,7 +1603,7 @@ namespace oc4::host
 	Interface::Aside Interface::aside()
 	{
 		Aside a{ lookAtX, lookAtY, m_endTurnCounter, m_cycleSelectionCounter, lookAtPointX, lookAtPointY, lookAtJumpDistance, lookAtBattleZoom, releaseCamera, m_endTurnMessage, m_forcePopup,
-			m_hasMovedUnit, m_combatFocus, m_cityScreen, m_interfaceMode, m_show, {} };
+			m_hasMovedUnit, m_combatFocus, m_cityScreen, m_interfaceMode, m_show, {}, lookAtFight, m_heldFight };
 		for (CLLNode<IDInfo>* n = m_cities.head(); n; n = m_cities.next(n))
 			a.cities.push_back(n->m_data);
 		return a;
@@ -1581,6 +1615,7 @@ namespace oc4::host
 		lookAtJumpDistance = before.lookAtJumpDistance, lookAtBattleZoom = before.lookAtBattleZoom, releaseCamera = before.releaseCamera;
 		m_endTurnCounter = before.endTurnCounter, m_cycleSelectionCounter = before.cycleSelectionCounter, m_endTurnMessage = before.endTurnMessage, m_forcePopup = before.forcePopup;
 		m_hasMovedUnit = before.hasMovedUnit, m_combatFocus = before.combatFocus, m_interfaceMode = before.mode, m_show = before.show;
+		lookAtFight = before.lookAtFight, m_heldFight = before.heldFight;
 		m_focusAttacker.reset();
 		if (m_selection.getLength() > 0) // (who watches selects no units)
 			clearSelectionList();
@@ -1660,8 +1695,9 @@ namespace oc4::host
 		m_cityScreen = false;
 		lookAtX = lookAtY = -1;
 		lookAtPointX = lookAtPointY = -1;
-		lookAtBattleZoom = false;
+		lookAtBattleZoom = lookAtFight = false;
 		lookAtBattleDirX = 0;
+		m_heldFight = false;
 		releaseCamera = false;
 		mouseX = mouseY = -1;
 		mouseLeft = mouseRight = mouseOverMap = false;
@@ -2003,6 +2039,79 @@ namespace oc4::host
 		// is shown or not: the selected unit then attacks)
 		if (const CvUnit* head = getHeadSelectedUnit(); bNewValue && head && head->getOwner() == GC.getGame().getActivePlayer() && head->isAttacking())
 			m_focusAttacker = head->getIDInfo();
+		if (bNewValue)
+			lookAtQuickFight();
+		else if (std::exchange(m_heldFight, false))
+			Entities::holdFight(m_fightTravel + kFightHoldAfter);
+	}
+
+	void Interface::lookAtQuickFight()
+	{
+		// OpenCiv4's options (the OpenCiv4 tab: Pan the camera to your attacks / to attacks on you).
+		// With Quick Combat on the game core shows a fight nowhere: CvUnit::updateCombat looks at it
+		// only when isCombatVisible, and resolves a quick one in the same call (bFinish), the focus
+		// given here and taken back at once. Here the camera travels to the same point it would
+		// (half way from the attacker's plot towards the defender's), keeping its distance, and the
+		// game waits until it is there and a moment more, so the fight's end is seen.
+		// (The fights this sees: CvUnit::setCombatUnit gives the focus only to an attack by the active
+		// player, or on the active player's units outside simultaneous turns.)
+		const bool attack = Entities::fightCameraAttack(), defence = Entities::fightCameraDefence();
+		if (!attack && !defence)
+			return;
+		const PlayerTypes me = GC.getGame().getActivePlayer();
+		const CvUnit* attacker = nullptr;
+		// (the unit given the focus: the attacker, its defender set just before)
+		for (int i = 0; i < MAX_PLAYERS && !attacker; ++i)
+		{
+			CvPlayerAI& player = CvPlayerAI::getPlayerNonInl(PlayerTypes(i));
+			if (!player.isAlive())
+				continue;
+			int loop = 0;
+			for (CvUnit* u = player.firstUnit(&loop); u; u = player.nextUnit(&loop))
+				if (u->isCombatFocus() && u->isAttacking() && u->getCombatUnit())
+				{
+					attacker = u;
+					break;
+				}
+		}
+		if (!attacker)
+			return;
+		const CvUnit* defender = attacker->getCombatUnit();
+		const bool mine = attacker->getOwner() == me;
+		if (!(mine ? attack : defence && defender->getOwner() == me))
+			return;
+		// (as CvUnit::isCombatVisible, the SDK's: a fight shown as a battle gets the game core's own
+		// camera, CAMERALOOKAT_BATTLE or Combat Zoom's)
+		const bool shown = !attacker->getUnitInfo().isQuickCombat() && !defender->getUnitInfo().isQuickCombat() &&
+			(attacker->isHuman() ? !GET_PLAYER(attacker->getOwner()).isOption(PLAYEROPTION_QUICK_ATTACK)
+				: defender->isHuman() && !GET_PLAYER(defender->getOwner()).isOption(PLAYEROPTION_QUICK_DEFENSE));
+		if (shown)
+			return;
+		CvPlot* from = attacker->plot();
+		CvPlot* to = defender->plot();
+		if (!from || !to)
+			return;
+		// (CvUnit::updateCombat's point: from the attacker's plot half a plot towards the attack)
+		static constexpr int dirX[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, dirY[8] = { 1, 1, 0, -1, -1, -1, 0, 1 };
+		const DirectionTypes d = directionXY(from, to);
+		if (d < 0 || d >= 8)
+			return;
+		NiPoint3 point = from->getPoint();
+		const float half = float(GC.getPLOT_SIZE()) / 2;
+		point.x += half * dirX[d], point.y += half * dirY[d];
+		lookAtPointX = lookAtPointY = -1;
+		lookAt(point, CAMERALOOKAT_BATTLE, NiPoint3(float(dirX[d]), float(dirY[d]), 0));
+		if (lookAtPointX < 0)
+			return;
+		lookAtFight = true;
+		if (!Entities::fightMayHold())
+			return;
+		// (the camera's way there, about 0.4 s as the original's pan to a battle, seen in Wine film
+		// cb01; none when it looks within a plot of it already, as for the next unit of a stack attack)
+		const bool there = cameraX >= 0 && std::abs(float(cameraX) + 0.5f - lookAtPointX) <= 1 && std::abs(float(cameraY) + 0.5f - lookAtPointY) <= 1;
+		m_fightTravel = there ? std::chrono::milliseconds(0) : kFightTravel;
+		Entities::holdFight(m_fightTravel + kFightHoldAfter);
+		m_heldFight = true;
 	}
 
 	void Interface::lookAt(NiPoint3 pt3Target, CameraLookAtTypes eType, NiPoint3 attackDirection)
@@ -2022,6 +2131,7 @@ namespace oc4::host
 		if (eType == CAMERALOOKAT_BATTLE || eType == CAMERALOOKAT_BATTLE_ZOOM_IN)
 		{
 			lookAtPointX = x, lookAtPointY = y;
+			lookAtFight = false;
 			lookAtBattleZoom = eType == CAMERALOOKAT_BATTLE_ZOOM_IN;
 			lookAtBattleDirX = attackDirection.x;
 			return;
