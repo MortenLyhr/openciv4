@@ -70,6 +70,8 @@ namespace oc4::render
 		// say. Its pixels times the colour. The picture is taken to stay the same under its key.
 		void imageMesh(uint64_t key, const std::vector<uint8_t>& bgra, uint32_t width, uint32_t height, const std::vector<std::array<float, 2>>& points,
 			int n, float sx0, float sy0, float sx1, float sy1, Color tint, float alpha = 1);
+		// Text read upwards: (x, y) is where it starts, x its letters' top side.
+		void textUp(std::wstring_view text, float x, float y, float size, Color color, float alpha = 1);
 		// y is the top of the text; returns its width.
 		float text(std::wstring_view text, float x, float y, float size, Color color, float alpha = 1, bool bold = false, Align align = Align::Left,
 			bool shadow = true);

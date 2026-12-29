@@ -11,6 +11,14 @@
 #include <SDL3/SDL_init.h>
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
+
+// Until the browser takes the next frame. A hidden page is given none: a timer ends the wait there, and the game (and who plays along) goes on.
+EM_ASYNC_JS(void, waitForScreen, (), {
+	await new Promise(go => {
+		const late = setTimeout(go, document.hidden ? 0 : 100);
+		requestAnimationFrame(() => { clearTimeout(late); setTimeout(go); });
+	});
+});
 #endif
 
 #include <algorithm>
@@ -396,7 +404,7 @@ float4 PSMain(PSIn i, bool front : SV_IsFrontFace) : SV_Target
 		c.rgb += leaderEnv.Sample(baseSampler, uvXform(baseUv, i.uv)).rgb;
 	if ((flags & 2) && !passes(alphaFunc, round(c.a * 255.0), alphaRef))
 		discard;
-	c.rgb *= fogAt((flags & 33554432) ? fogPoint.xy : i.world.xy) * distanceFog(i.world);
+	c.rgb *= fogAt((flags & 33554432) ? fogPoint.xy : i.flat) * distanceFog(i.world);
 	if (flags & 1024)
 		c.a = 1; // (opaque in a picture: its texture's alpha is no coverage, or the page showed through the vine's trunk)
 	if (flags & 8192)
@@ -678,7 +686,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 	{
 		using namespace DirectX;
 		// (y + 2 * (centreUp - 0.5) * w: a shift on the screen that does not change with depth)
-		return XMMatrixPerspectiveFovRH(fovY, aspect, nearZ, farZ) * XMMatrixSet(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 2 * (centreUp - 0.5f), 0, 1);
+		return XMMatrixPerspectiveFovRH(fovY, this->aspect > 0 ? this->aspect : aspect, nearZ, farZ) * XMMatrixSet(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 2 * (centreUp - 0.5f), 0, 1);
 	}
 
 	Renderer::Renderer(SDL_Window* window, uint32_t width, uint32_t height) : m_window(window), m_width(width), m_height(height)
@@ -709,12 +717,14 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		if (!m_device)
 			fail("SDL_CreateGPUDevice");
 		if (const char* driver = SDL_GetGPUDeviceDriver(m_device); driver && std::string_view(driver) == "direct3d12")
-			m_rowAlign = 256;
+			m_rowAlign = 256, m_samplerHeap = true;
 #ifdef OC4_SPIRV_SHADERS
 		std::printf("  GPU driver: %s\n", SDL_GetGPUDeviceDriver(m_device));
 #endif
 		if (m_window && !SDL_ClaimWindowForGPUDevice(m_device, m_window))
 			fail("SDL_ClaimWindowForGPUDevice");
+		// (Firefox has no such format, 162 on Windows: asking for one ended the program before its first picture)
+		m_wideRgba16 = !SDL_GPUTextureSupportsFormat(m_device, toSdl(TextureFormat::RGBA16), SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_SAMPLER);
 		if (!SDL_GPUTextureSupportsFormat(m_device, m_depthFormat, SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET))
 			m_depthFormat = SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT;
 		createTargets();
@@ -1113,7 +1123,9 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 	bool Renderer::reserveSamplers(uint32_t count)
 	{
 		constexpr uint32_t kSamplerHeap = 2048; // (SDL's D3D12 SAMPLER_GPU_DESCRIPTOR_COUNT)
-		if (m_samplersUsed + count < kSamplerHeap)
+		// (only that backend has the heap: elsewhere a new command buffer and pass every 256 models was work for
+		// nothing, in the browser a twentieth of the main thread's time for a picture)
+		if (!m_samplerHeap || m_samplersUsed + count < kSamplerHeap)
 		{
 			m_samplersUsed += count;
 			return false;
@@ -1324,6 +1336,9 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		ci.height = height;
 		ci.layer_count_or_depth = layers;
 		ci.num_levels = mips;
+		const bool wide = format == TextureFormat::RGBA16 && m_wideRgba16;
+		if (wide)
+			ci.format = SDL_GPU_TEXTUREFORMAT_R32G32B32A32_FLOAT;
 		SDL_GPUTexture* texture = SDL_CreateGPUTexture(m_device, &ci);
 		if (!texture)
 			return nullptr;
@@ -1342,8 +1357,8 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		{
 			const uint32_t mip = uint32_t(i % mips);
 			const uint32_t w = std::max(width >> mip, 1u), h = std::max(height >> mip, 1u);
-			if (const Rows rows = rowsOf(ci.format, w, h); subresources[i].size() >= size_t(rows.bytes) * rows.count)
-				upload(texture, uint32_t(i / mips), mip, 0, 0, w, h, ci.format, subresources[i].data());
+			if (const Rows rows = rowsOf(toSdl(format), w, h); subresources[i].size() >= size_t(rows.bytes) * rows.count)
+				updateTexture(*image, uint32_t(i / mips), mip, 0, 0, w, h, subresources[i].data());
 		}
 		return image;
 	}
@@ -1352,6 +1367,15 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 	{
 		if (width == 0 || height == 0)
 			return;
+		if (image.format == TextureFormat::RGBA16 && m_wideRgba16)
+		{
+			// (the shaders read the same numbers: v / 65535 comes back as v in a float)
+			const uint16_t* const from = static_cast<const uint16_t*>(pixels);
+			std::vector<float> wide(size_t(width) * height * 4);
+			std::transform(from, from + wide.size(), wide.begin(), [](uint16_t v) { return float(v) / 65535.0f; });
+			upload(image.texture, layer, mip, x, y, width, height, SDL_GPU_TEXTUREFORMAT_R32G32B32A32_FLOAT, wide.data());
+			return;
+		}
 		upload(image.texture, layer, mip, x, y, width, height, toSdl(image.format), pixels);
 	}
 
@@ -1745,18 +1769,16 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		FrameConstants fc{};
 		XMStoreFloat4x4(&fc.viewProj, XMMatrixTranspose(view * proj));
 		std::memcpy(m_viewProj, &fc.viewProj, sizeof(m_viewProj));
-		// The map's light: the original's sun (LIGHTING_SUNLIGHT, Art/Terrain/Lights/SunLight.nif:
-		// from (0.643, -0.246, 0.725), white, ambient (0.247, 0.235, 0.302); the same numbers are
-		// the defaults of ComputeCiv4Lighting.fx's f3SunLight* globals).
-		const Vec3 light = normalize(Vec3{ -0.643f, 0.246f, -0.725f });
+		// The map's light on its models: the original's sun (setSunLight).
+		const Vec3 light = normalize(m_sun.direction);
 		fc.lightDir = { light.x, light.y, light.z };
-		fc.lightColor = { 1.0f, 1.0f, 1.0f };
-		fc.ambientLight = { 0.247f, 0.235f, 0.302f };
+		fc.lightColor = { m_sun.color.x, m_sun.color.y, m_sun.color.z };
+		fc.ambientLight = { m_sun.ambient.x, m_sun.ambient.y, m_sun.ambient.z };
 		writeUnitLight(fc);
 		fc.eyePos = { eye.x, eye.y, eye.z };
 		fc.wasVisible = m_wasVisible;
 		// (none on the globe: its far side and limb are as bright as its middle, seen in Wine)
-		fc.fogDistance = globe() ? 0 : camera.distance;
+		fc.fogDistance = globe() || !m_distanceFog ? 0 : camera.distance;
 		fc.globe = { m_globe[0], m_globe[1], m_globe[2], m_globe[3] };
 		fc.globeMap = { m_globeMap[0], m_globeMap[1], m_globeMap[2], m_globeMap[3] };
 		fc.groundGrid = m_ground ? XMFLOAT4{ 1.0f / m_groundCell, float(m_groundColumns), float(m_groundRows), m_groundWrap } : XMFLOAT4{ 0, 0, 0, 0 };
@@ -1764,6 +1786,18 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		std::memcpy(m_frame, &fc, sizeof(fc));
 		if (m_pass)
 			pushFrameConstants();
+	}
+
+	void Renderer::bendWithGlobe(bool on)
+	{
+		// (nor is it in the fog of war, or darker the farther away it is)
+		const float morph = m_globeMap[2];
+		const GpuImage* fog = m_fog;
+		const bool distanceFog = m_distanceFog;
+		if (!on)
+			m_globeMap[2] = 0, m_fog = nullptr, m_distanceFog = false;
+		uploadFrameConstants();
+		m_globeMap[2] = morph, m_fog = fog, m_distanceFog = distanceFog;
 	}
 
 	void Renderer::setFog(const GpuImage* plots, float plotSize, uint32_t columns, uint32_t rows, bool wrapX, bool wrapY)
@@ -2082,7 +2116,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		m_particleDraws.clear();
 	}
 
-	void Renderer::makeTarget(OffscreenTarget& t, uint32_t width, uint32_t height)
+	void Renderer::makeTarget(OffscreenTarget& t, uint32_t width, uint32_t height, uint32_t levels)
 	{
 		if (!t.color || t.width != width || t.height != height)
 		{
@@ -2094,13 +2128,14 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 			ci.width = width;
 			ci.height = height;
 			ci.layer_count_or_depth = 1;
-			ci.num_levels = 1;
+			ci.num_levels = levels;
 			SDL_GPUTexture* color = SDL_CreateGPUTexture(m_device, &ci);
 			if (!color)
 				fail("SDL_CreateGPUTexture(view)");
 			t.color = std::make_shared<GpuImage>(m_device, color);
-			t.color->width = width, t.color->height = height;
+			t.color->width = width, t.color->height = height, t.color->mips = levels;
 			ci.format = m_depthFormat;
+			ci.num_levels = 1;
 			ci.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
 			SDL_GPUTexture* depth = SDL_CreateGPUTexture(m_device, &ci);
 			if (!depth)
@@ -2137,6 +2172,28 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		m_camera = m_frameCamera;
 		m_target = mainTarget();
 		uploadFrameConstants();
+	}
+
+	void Renderer::reduce(const OffscreenTarget& from, OffscreenTarget& to, uint32_t width, uint32_t height, uint32_t levels)
+	{
+		endPass();
+		makeTarget(to, width, height, levels);
+		SDL_GPUBlitInfo blit{};
+		blit.source.texture = from.color->texture;
+		blit.source.w = from.width, blit.source.h = from.height;
+		blit.destination.texture = to.color->texture;
+		blit.destination.w = width, blit.destination.h = height;
+		blit.load_op = SDL_GPU_LOADOP_DONT_CARE;
+		blit.filter = SDL_GPU_FILTER_LINEAR;
+		SDL_BlitGPUTexture(commands(), &blit);
+		if (levels > 1)
+			SDL_GenerateMipmapsForGPUTexture(commands(), to.color->texture);
+	}
+
+	void Renderer::setPicture(GpuModel& model, const OffscreenTarget& target)
+	{
+		for (auto& mesh : model.m_meshes)
+			mesh.texture = target.color.get();
 	}
 
 	void Renderer::beginView(OffscreenTarget& t, uint32_t width, uint32_t height, std::span<const float, 16> viewProj, Vec3 eye, const ViewLight& light,
@@ -2349,9 +2406,10 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 			}
 		}
 #ifdef __EMSCRIPTEN__
-		// The browser shows the frame (and delivers input) only once the page's code returns to it: suspended here through JSPI.
+		// The browser shows the frame (and delivers input) only once the page's code returns to it: suspended here through JSPI,
+		// until the screen takes the next one.
 		if (m_window)
-			emscripten_sleep(0);
+			waitForScreen();
 #endif
 	}
 
