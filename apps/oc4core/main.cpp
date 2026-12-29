@@ -54,6 +54,7 @@
 // script and lets the AI play N turns.
 
 #include "AutoEndTurn.h"
+#include "WindowsArgs.h"
 #include "AutoSaveStem.h"
 #include "CrashHandler.h"
 #include "EngineClasses.h"
@@ -2634,7 +2635,7 @@ namespace
 		const std::wstring exe = program.wstring();
 		std::wstring line = L"\"" + exe + L"\"";
 		for (const std::wstring& a : args)
-			line += L" \"" + a + L"\"";
+			line += L" " + host::quotedForWindows(a);
 		STARTUPINFOW si{ sizeof(si) };
 		PROCESS_INFORMATION pi{};
 		std::wprintf(L"\nstarting again: %s\n", line.c_str());
