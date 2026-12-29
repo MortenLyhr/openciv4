@@ -30,8 +30,8 @@ or 11, 64-bit, with a Direct3D 12 graphics card.
 
 **In the browser** (experimental): [bssth.github.io/openciv4](https://bssth.github.io/openciv4/),
 in a recent Chrome or Edge on a computer. The page asks for the folder the game is installed in and
-copies what it needs of it (about 2 GB) into the browser's storage, once; nothing is sent anywhere. Saved games
-stay in the browser too: clearing the site's data removes them. No movies, mods or multiplayer there yet.
+copies what it needs of it (about 2.5 GB, with the movies) into the browser's storage, once; nothing is sent anywhere. Saved games
+stay in the browser too: clearing the site's data removes them. No mods or multiplayer there yet.
 
 Packages for Windows, macOS and Linux that update themselves (`oc4core --update`) are made by
 `.github/workflows/release.yml` with [Velopack](https://velopack.io): see
@@ -156,7 +156,8 @@ or Steam download). Saves and settings go to `~/Documents/My Games` as on Window
 (`OC4_DOCUMENTS=<folder>` puts them elsewhere). The shaders' Metal versions are generated from
 the HLSL and checked in (`src/render/MslShaders.inc`); after changing a shader, run
 `python3 tools/shaders/gen_msl.py` (needs `glslang` and `spirv-cross` from Homebrew). CI runs
-it and `gen_spirv.py` with `--check`, which fails when a checked-in file is out of date.
+it, `gen_spirv.py` and `gen_wgsl.py` with `--check`, which fails when a checked-in file is out
+of date.
 
 The macOS game core plays the same games as the Windows x64 one: AI games from the same seed
 give the same sync checksums turn by turn.
@@ -203,13 +204,16 @@ The game for the browser, drawing through WebGPU, with [Emscripten](https://emsc
 
 ```sh
 python3 tools/setup_linux.py --sources-only
+tools/wasm/build-ffmpeg.sh external/ffmpeg-8.0 external/ffmpeg-wasm
 emcmake cmake -S . -B build/wasm -G Ninja -DCMAKE_BUILD_TYPE=Release -DOC4_LTO=OFF \
+  -DOC4_FFMPEG_DIR=$PWD/external/ffmpeg-wasm \
   -DOC4_CPYTHON27_SOURCE_DIR=$PWD/external/Python-2.7.18
 cmake --build build/wasm --target openciv4
 python3 tools/wasm/serve.py build/wasm/bin 8700
 ```
 
-The page is then `http://localhost:8700/`. `.github/workflows/web.yml` builds it the
+The FFmpeg lines are for the movies, and can be left out. The page is then
+`http://localhost:8700/`. `.github/workflows/web.yml` builds it the
 same way and puts master's on GitHub Pages. After changing a shader run
 `python3 tools/shaders/gen_wgsl.py` (needs `glslang` and `naga`).
 
@@ -346,4 +350,5 @@ Civ4 SDK headers, and loads assets from the user's own installation.
 openciv4 is under the MIT License ([LICENSE](LICENSE)). The game core in `gamecore` is the
 Firaxis SDK's code under its own terms. The release packages carry Python 2.7 (PSF License),
 FFmpeg (LGPL) and the Visual C++ runtime, with their licenses. The browser version carries Python 2.7
-too; its licenses are in the site's `licenses/`.
+and FFmpeg 8.0 (LGPL 2.1, https://ffmpeg.org/releases/ffmpeg-8.0.tar.xz, built by
+`tools/wasm/build-ffmpeg.sh`) too; its licenses are in the site's `licenses/`.

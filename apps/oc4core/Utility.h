@@ -89,6 +89,9 @@ namespace oc4::host
 		std::atomic<int> maxFrameRate = 0;
 		// The browser version, its page hidden: every picture drawn all the same (off: one a second, MapWindow::setDrawHidden).
 		std::atomic<bool> drawHidden = false;
+		// Map resolution (the options' OpenCiv4 tab): the map drawn at this per cent of the window's
+		// width and height (100, 50, 25), the interface at the window's own (MapWindow::setRenderScale).
+		std::atomic<int> renderScale = 100;
 		// The game's replay, asked for by the replay screen at the game's end (the original's
 		// CvScreensInterface.showReplay calls CyGame::saveReplay): the game core's CvReplayInfo,
 		// in its own bytes (CvReplayInfo::write), as a file in this folder. The Hall of Fame reads

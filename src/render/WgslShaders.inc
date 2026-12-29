@@ -61,17 +61,17 @@ struct VertexOutput {
     @location(6) member_7: vec2<f32>,
 }
 
-@group(1) @binding(0)
+@group(1) @binding(0) 
 var<uniform> unnamed: Frame;
-@group(0) @binding(0)
+@group(0) @binding(0) 
 var groundHeights: texture_2d<f32>;
-@group(0) @binding(16)
+@group(0) @binding(16) 
 var groundSampler: sampler;
-@group(1) @binding(1)
+@group(1) @binding(1) 
 var<uniform> unnamed_1: Object;
-@group(1) @binding(2)
+@group(1) @binding(2) 
 var<uniform> unnamed_2: Bones;
-@group(1) @binding(3)
+@group(1) @binding(3) 
 var<uniform> unnamed_3: FixedLights;
 var<private> i_u002e_pos_1: vec3<f32>;
 var<private> i_u002e_nrm_1: vec3<f32>;
@@ -184,7 +184,7 @@ fn VSMain_1() {
     if ((_e296 & 256u) != 0u) {
         let _e299 = local;
         local_1 = _e299.xy;
-        switch i32(0u) {
+        switch bitcast<i32>(0u) {
             default: {
                 let _e304 = unnamed.groundGrid[1u];
                 if (_e304 <= 0f) {
@@ -213,7 +213,7 @@ fn VSMain_1() {
     }
     let _e343 = local;
     local_2 = _e343;
-    switch i32(0u) {
+    switch bitcast<i32>(0u) {
         default: {
             let _e348 = unnamed.globe[2u];
             let _e352 = unnamed.globeMap[2u];
@@ -354,7 +354,7 @@ fn VSMain_1() {
         }
         let _e693 = phi_1557_;
         let _e695 = unnamed_1.flags;
-        let _e698 = ((_e695 >> u32(2i)) & 3u);
+        let _e698 = ((_e695 >> bitcast<u32>(2i)) & 3u);
         let _e702 = unnamed_1.matEmissive;
         let _e709 = unnamed_1.matAmbient;
         let _e716 = unnamed_1.matDiffuse;
@@ -369,7 +369,7 @@ fn VSMain_1() {
         let _e737 = u32(round((_e734 * 255f)));
         let _e742 = unnamed_1.treesCut;
         phi_1363_ = _e486;
-        if (((_e737 >= 1u) && (_e737 <= 32u)) && (((_e742 >> u32((_e737 - 1u))) & 1u) != 0u)) {
+        if (((_e737 >= 1u) && (_e737 <= 32u)) && (((_e742 >> bitcast<u32>((_e737 - 1u))) & 1u) != 0u)) {
             phi_1363_ = vec4<f32>(0f, 0f, -1f, 1f);
         }
         let _e750 = phi_1363_;
@@ -387,7 +387,7 @@ fn VSMain_1() {
     return;
 }
 
-@vertex
+@vertex 
 fn VSMain(@location(0) i_u002e_pos: vec3<f32>, @location(1) i_u002e_nrm: vec3<f32>, @location(2) i_u002e_uv: vec2<f32>, @location(3) i_u002e_col: vec4<f32>, @location(4) i_u002e_boneIdx: vec4<u32>, @location(5) i_u002e_boneW: vec4<f32>) -> VertexOutput {
     i_u002e_pos_1 = i_u002e_pos;
     i_u002e_nrm_1 = i_u002e_nrm;
@@ -448,27 +448,27 @@ struct Object {
     envAxes: array<vec4<f32>, 2>,
 }
 
-@group(3) @binding(0)
+@group(3) @binding(0) 
 var<uniform> unnamed: Frame;
-@group(2) @binding(2)
+@group(2) @binding(2) 
 var fogPlots: texture_2d<f32>;
-@group(3) @binding(1)
+@group(3) @binding(1) 
 var<uniform> unnamed_1: Object;
-@group(2) @binding(4)
+@group(2) @binding(4) 
 var leaderNormals: texture_2d<f32>;
-@group(2) @binding(16)
+@group(2) @binding(16) 
 var baseSampler: sampler;
-@group(2) @binding(5)
+@group(2) @binding(5) 
 var leaderSpecular: texture_2d<f32>;
-@group(2) @binding(3)
+@group(2) @binding(3) 
 var leaderEnv: texture_2d<f32>;
-@group(2) @binding(6)
+@group(2) @binding(6) 
 var leaderEnvMask: texture_2d<f32>;
-@group(2) @binding(0)
+@group(2) @binding(0) 
 var baseMap: texture_2d<f32>;
-@group(2) @binding(1)
+@group(2) @binding(1) 
 var decalMap: texture_2d<f32>;
-@group(2) @binding(17)
+@group(2) @binding(17) 
 var decalSampler: sampler;
 var<private> i_u002e_nrm_1: vec3<f32>;
 var<private> i_u002e_uv_1: vec2<f32>;
@@ -533,7 +533,7 @@ fn PSMain_1() {
     let _e134 = i_u002e_lit_1;
     let _e135 = i_u002e_env_1;
     let _e136 = front_1;
-    switch i32(0u) {
+    switch bitcast<i32>(0u) {
         default: {
             let _e139 = unnamed_1.flags;
             let _e144 = unnamed.groundGrid[1u];
@@ -573,7 +573,7 @@ fn PSMain_1() {
             let _e226 = unnamed_1.matEmissive;
             let _e230 = unnamed_1.matDiffuse[3u];
             let _e232 = unnamed_1.flags;
-            let _e235 = ((_e232 >> u32(2i)) & 3u);
+            let _e235 = ((_e232 >> bitcast<u32>(2i)) & 3u);
             if (_e235 == 1u) {
                 phi_3425_ = _e230;
                 phi_3421_ = _e224;
@@ -702,7 +702,7 @@ fn PSMain_1() {
                 let _e529 = round((_e527 * 255f));
                 let _e531 = unnamed_1.alphaFunc;
                 let _e533 = unnamed_1.alphaRef;
-                switch i32(_e531) {
+                switch bitcast<i32>(_e531) {
                     case 0: {
                         phi_3448_ = true;
                         break;
@@ -890,7 +890,7 @@ fn PSMain_1() {
             let _e867 = round((_e865 * 255f));
             let _e869 = unnamed_1.alphaFunc;
             let _e871 = unnamed_1.alphaRef;
-            switch i32(_e869) {
+            switch bitcast<i32>(_e869) {
                 case 0: {
                     phi_3430_ = true;
                     break;
@@ -930,7 +930,7 @@ fn PSMain_1() {
             }
             let _e884 = unnamed_1.flags;
             let _e888 = unnamed_1.fogPoint;
-            switch i32(0u) {
+            switch bitcast<i32>(0u) {
                 default: {
                     let _e895 = unnamed.fogGrid[0u];
                     if (_e895 <= 0f) {
@@ -1029,11 +1029,11 @@ fn PSMain_1() {
                 }
             }
             let _e1172 = phi_3432_;
-            switch i32(0u) {
+            switch bitcast<i32>(0u) {
                 default: {
                     let _e1175 = unnamed.fogDistance;
                     if (_e1175 <= 0f) {
-                        switch i32(0u) {
+                        switch bitcast<i32>(0u) {
                             default: {
                                 let _e1180 = unnamed.globe[2u];
                                 let _e1184 = unnamed.globeMap[2u];
@@ -1082,7 +1082,7 @@ fn PSMain_1() {
                     }
                     let _e1293 = unnamed.eyePos;
                     let _e1297 = unnamed.fogDistance;
-                    switch i32(0u) {
+                    switch bitcast<i32>(0u) {
                         default: {
                             let _e1305 = unnamed.globe[2u];
                             let _e1309 = unnamed.globeMap[2u];
@@ -1159,7 +1159,7 @@ fn PSMain_1() {
     return;
 }
 
-@fragment
+@fragment 
 fn PSMain(@location(0) i_u002e_nrm: vec3<f32>, @location(1) i_u002e_uv: vec2<f32>, @location(2) i_u002e_col: vec4<f32>, @location(3) i_u002e_world: vec3<f32>, @location(4) i_u002e_flat: vec2<f32>, @location(5) i_u002e_lit: vec3<f32>, @location(6) i_u002e_env: vec2<f32>, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     i_u002e_nrm_1 = i_u002e_nrm;
     i_u002e_uv_1 = i_u002e_uv;
@@ -1187,7 +1187,7 @@ struct VertexOutput {
     @location(1) member_2: vec4<f32>,
 }
 
-@group(1) @binding(1)
+@group(1) @binding(1) 
 var<uniform> unnamed: Overlay;
 var<private> v_u002e_pos_1: vec2<f32>;
 var<private> v_u002e_uv_1: vec2<f32>;
@@ -1209,7 +1209,7 @@ fn VSOverlay_1() {
     return;
 }
 
-@vertex
+@vertex 
 fn VSOverlay(@location(0) v_u002e_pos: vec2<f32>, @location(1) v_u002e_uv: vec2<f32>, @location(2) v_u002e_color: vec4<f32>) -> VertexOutput {
     v_u002e_pos_1 = v_u002e_pos;
     v_u002e_uv_1 = v_u002e_uv;
@@ -1228,11 +1228,11 @@ struct Overlay {
     pad: f32,
 }
 
-@group(2) @binding(0)
+@group(2) @binding(0) 
 var picture: texture_2d<f32>;
-@group(2) @binding(16)
+@group(2) @binding(16) 
 var linearClamp: sampler;
-@group(3) @binding(1)
+@group(3) @binding(1) 
 var<uniform> unnamed: Overlay;
 var<private> p_u002e_uv_1: vec2<f32>;
 var<private> p_u002e_color_1: vec4<f32>;
@@ -1251,7 +1251,7 @@ fn PSOverlay_1() {
     return;
 }
 
-@fragment
+@fragment 
 fn PSOverlay(@location(0) p_u002e_uv: vec2<f32>, @location(1) p_u002e_color: vec4<f32>) -> @location(0) vec4<f32> {
     p_u002e_uv_1 = p_u002e_uv;
     p_u002e_color_1 = p_u002e_color;
@@ -1274,7 +1274,7 @@ fn VSPost_1() {
     var local: vec2<f32>;
 
     let _e11 = id_1;
-    let _e18 = vec2<f32>(f32(((_e11 << u32(1i)) & 2u)), f32((_e11 & 2u)));
+    let _e18 = vec2<f32>(f32(((_e11 << bitcast<u32>(1i)) & 2u)), f32((_e11 & 2u)));
     local = _e18;
     let _e20 = local[0u];
     let _e24 = local[1u];
@@ -1283,7 +1283,7 @@ fn VSPost_1() {
     return;
 }
 
-@vertex
+@vertex 
 fn VSPost(@builtin(vertex_index) id: u32) -> VertexOutput {
     id_1 = id;
     VSPost_1();
@@ -1298,11 +1298,11 @@ struct Bloom {
     channelMix: vec4<f32>,
 }
 
-@group(2) @binding(0)
+@group(2) @binding(0) 
 var picture: texture_2d<f32>;
-@group(2) @binding(16)
+@group(2) @binding(16) 
 var pictureSampler: sampler;
-@group(3) @binding(0)
+@group(3) @binding(0) 
 var<uniform> unnamed: Bloom;
 var<private> p_u002e_uv_1: vec2<f32>;
 var<private> u0040_entryPointOutput: vec4<f32>;
@@ -1318,7 +1318,7 @@ fn PSHighPass_1() {
     return;
 }
 
-@fragment
+@fragment 
 fn PSHighPass(@location(0) p_u002e_uv: vec2<f32>) -> @location(0) vec4<f32> {
     p_u002e_uv_1 = p_u002e_uv;
     PSHighPass_1();
@@ -1327,9 +1327,9 @@ fn PSHighPass(@location(0) p_u002e_uv: vec2<f32>) -> @location(0) vec4<f32> {
 }
 )wgsl" },
 { "post.hlsl", "PSBlurH", R"wgsl(diagnostic(off, derivative_uniformity);
-@group(2) @binding(0)
+@group(2) @binding(0) 
 var picture: texture_2d<f32>;
-@group(2) @binding(16)
+@group(2) @binding(16) 
 var pictureSampler: sampler;
 var<private> p_u002e_uv_1: vec2<f32>;
 var<private> u0040_entryPointOutput: vec4<f32>;
@@ -1374,7 +1374,7 @@ fn PSBlurH_1() {
     return;
 }
 
-@fragment
+@fragment 
 fn PSBlurH(@location(0) p_u002e_uv: vec2<f32>) -> @location(0) vec4<f32> {
     p_u002e_uv_1 = p_u002e_uv;
     PSBlurH_1();
@@ -1388,15 +1388,15 @@ struct Bloom {
     channelMix: vec4<f32>,
 }
 
-@group(2) @binding(1)
+@group(2) @binding(1) 
 var blurred: texture_2d<f32>;
-@group(2) @binding(17)
+@group(2) @binding(17) 
 var blurredSampler: sampler;
-@group(2) @binding(0)
+@group(2) @binding(0) 
 var picture: texture_2d<f32>;
-@group(2) @binding(16)
+@group(2) @binding(16) 
 var pictureSampler: sampler;
-@group(3) @binding(0)
+@group(3) @binding(0) 
 var<uniform> unnamed: Bloom;
 var<private> p_u002e_uv_1: vec2<f32>;
 var<private> u0040_entryPointOutput: vec4<f32>;
@@ -1439,7 +1439,7 @@ fn PSBlurVRecombine_1() {
     return;
 }
 
-@fragment
+@fragment 
 fn PSBlurVRecombine(@location(0) p_u002e_uv: vec2<f32>) -> @location(0) vec4<f32> {
     p_u002e_uv_1 = p_u002e_uv;
     PSBlurVRecombine_1();
@@ -1498,9 +1498,9 @@ struct VertexOutput {
     @location(3) member_4: f32,
 }
 
-@group(1) @binding(0)
+@group(1) @binding(0) 
 var<uniform> unnamed: Frame;
-@group(1) @binding(1)
+@group(1) @binding(1) 
 var<uniform> unnamed_1: Terrain;
 var<private> i_u002e_pos_1: vec3<f32>;
 var<private> i_u002e_nrm_1: vec3<f32>;
@@ -1519,7 +1519,7 @@ fn VSTerrain_1() {
     let _e25 = unnamed_1.worldOffset;
     let _e26 = (_e22 + _e25);
     local = _e26;
-    switch i32(0u) {
+    switch bitcast<i32>(0u) {
         default: {
             let _e30 = unnamed.globe[2u];
             let _e34 = unnamed.globeMap[2u];
@@ -1570,7 +1570,7 @@ fn VSTerrain_1() {
     return;
 }
 
-@vertex
+@vertex 
 fn VSTerrain(@location(0) i_u002e_pos: vec3<f32>, @location(1) i_u002e_nrm: vec3<f32>) -> VertexOutput {
     i_u002e_pos_1 = i_u002e_pos;
     i_u002e_nrm_1 = i_u002e_nrm;
@@ -1626,25 +1626,25 @@ struct Terrain {
     gridLines: array<vec4<f32>, 64>,
 }
 
-@group(3) @binding(0)
+@group(3) @binding(0) 
 var<uniform> unnamed: Frame;
-@group(3) @binding(1)
+@group(3) @binding(1) 
 var<uniform> unnamed_1: Terrain;
-@group(2) @binding(0)
+@group(2) @binding(0) 
 var plots: texture_2d<f32>;
-@group(2) @binding(1)
+@group(2) @binding(1) 
 var atlas: texture_2d_array<f32>;
-@group(2) @binding(17)
+@group(2) @binding(17) 
 var atlasSampler: sampler;
-@group(2) @binding(4)
+@group(2) @binding(4) 
 var cells: texture_2d<f32>;
-@group(2) @binding(3)
+@group(2) @binding(3) 
 var details: texture_2d_array<f32>;
-@group(2) @binding(19)
+@group(2) @binding(19) 
 var detailSampler: sampler;
-@group(2) @binding(2)
+@group(2) @binding(2) 
 var decals: texture_2d_array<f32>;
-@group(2) @binding(18)
+@group(2) @binding(18) 
 var decalSampler: sampler;
 var<private> i_u002e_world_1: vec3<f32>;
 var<private> i_u002e_nrm_1: vec3<f32>;
@@ -1738,7 +1738,7 @@ fn PSTerrain_1() {
     let _e137 = i_u002e_world_1;
     let _e138 = i_u002e_nrm_1;
     let _e139 = i_u002e_drawn_1;
-    switch i32(0u) {
+    switch bitcast<i32>(0u) {
         default: {
             let _e143 = unnamed_1.plotSize;
             let _e145 = (_e137.xy / vec2(_e143));
@@ -1769,12 +1769,12 @@ fn PSTerrain_1() {
             let _e189 = local_16[0u];
             let _e191 = local_17[0u];
             let _e194 = unnamed_1.mapSize[0u];
-            local_17[0u] = select(clamp(_e191, 0i, (_e194 - 1i)), _e189, (_e185 != i32(0u)));
+            local_17[0u] = select(clamp(_e191, 0i, (_e194 - 1i)), _e189, (_e185 != bitcast<i32>(0u)));
             let _e200 = unnamed_1.wrapY;
             let _e204 = local_16[1u];
             let _e206 = local_17[1u];
             let _e209 = unnamed_1.mapSize[1u];
-            local_17[1u] = select(clamp(_e206, 0i, (_e209 - 1i)), _e204, (_e200 != i32(0u)));
+            local_17[1u] = select(clamp(_e206, 0i, (_e209 - 1i)), _e204, (_e200 != bitcast<i32>(0u)));
             let _e214 = local_17;
             let _e219 = textureLoad(plots, vec3<i32>(_e214.x, _e214.y, 0i).xy, 0i);
             local_23 = vec4<u32>(round((_e219 * 65535f)));
@@ -1785,7 +1785,7 @@ fn PSTerrain_1() {
             let _e236 = unnamed.wasVisible;
             local_25[0i] = vec2<f32>(clamp((_e226 / max(_e228, 0.0001f)), 0f, 1f), clamp(((_e226 - _e233) / max((1f - _e236), 0.0001f)), 0f, 1f));
             let _e244 = local_23[3u];
-            local_26[0i] = (_e244 >> u32(8i));
+            local_26[0i] = (_e244 >> bitcast<u32>(8i));
             local_24 = array<vec2<i32>, 4>(vec2<i32>(0i, 1i), vec2<i32>(1i, 1i), vec2<i32>(1i, 0i), vec2<i32>(0i, 0i));
             let _e249 = local_24[1i];
             let _e250 = (_e148 + _e249);
@@ -1797,12 +1797,12 @@ fn PSTerrain_1() {
             let _e266 = local_16[0u];
             let _e268 = local_17[0u];
             let _e271 = unnamed_1.mapSize[0u];
-            local_17[0u] = select(clamp(_e268, 0i, (_e271 - 1i)), _e266, (_e262 != i32(0u)));
+            local_17[0u] = select(clamp(_e268, 0i, (_e271 - 1i)), _e266, (_e262 != bitcast<i32>(0u)));
             let _e277 = unnamed_1.wrapY;
             let _e281 = local_16[1u];
             let _e283 = local_17[1u];
             let _e286 = unnamed_1.mapSize[1u];
-            local_17[1u] = select(clamp(_e283, 0i, (_e286 - 1i)), _e281, (_e277 != i32(0u)));
+            local_17[1u] = select(clamp(_e283, 0i, (_e286 - 1i)), _e281, (_e277 != bitcast<i32>(0u)));
             let _e291 = local_17;
             let _e296 = textureLoad(plots, vec3<i32>(_e291.x, _e291.y, 0i).xy, 0i);
             local_23 = vec4<u32>(round((_e296 * 65535f)));
@@ -1813,7 +1813,7 @@ fn PSTerrain_1() {
             let _e313 = unnamed.wasVisible;
             local_25[1i] = vec2<f32>(clamp((_e303 / max(_e305, 0.0001f)), 0f, 1f), clamp(((_e303 - _e310) / max((1f - _e313), 0.0001f)), 0f, 1f));
             let _e321 = local_23[3u];
-            local_26[1i] = (_e321 >> u32(8i));
+            local_26[1i] = (_e321 >> bitcast<u32>(8i));
             local_24 = array<vec2<i32>, 4>(vec2<i32>(0i, 1i), vec2<i32>(1i, 1i), vec2<i32>(1i, 0i), vec2<i32>(0i, 0i));
             let _e326 = local_24[2i];
             let _e327 = (_e148 + _e326);
@@ -1825,12 +1825,12 @@ fn PSTerrain_1() {
             let _e343 = local_16[0u];
             let _e345 = local_17[0u];
             let _e348 = unnamed_1.mapSize[0u];
-            local_17[0u] = select(clamp(_e345, 0i, (_e348 - 1i)), _e343, (_e339 != i32(0u)));
+            local_17[0u] = select(clamp(_e345, 0i, (_e348 - 1i)), _e343, (_e339 != bitcast<i32>(0u)));
             let _e354 = unnamed_1.wrapY;
             let _e358 = local_16[1u];
             let _e360 = local_17[1u];
             let _e363 = unnamed_1.mapSize[1u];
-            local_17[1u] = select(clamp(_e360, 0i, (_e363 - 1i)), _e358, (_e354 != i32(0u)));
+            local_17[1u] = select(clamp(_e360, 0i, (_e363 - 1i)), _e358, (_e354 != bitcast<i32>(0u)));
             let _e368 = local_17;
             let _e373 = textureLoad(plots, vec3<i32>(_e368.x, _e368.y, 0i).xy, 0i);
             local_23 = vec4<u32>(round((_e373 * 65535f)));
@@ -1841,7 +1841,7 @@ fn PSTerrain_1() {
             let _e390 = unnamed.wasVisible;
             local_25[2i] = vec2<f32>(clamp((_e380 / max(_e382, 0.0001f)), 0f, 1f), clamp(((_e380 - _e387) / max((1f - _e390), 0.0001f)), 0f, 1f));
             let _e398 = local_23[3u];
-            local_26[2i] = (_e398 >> u32(8i));
+            local_26[2i] = (_e398 >> bitcast<u32>(8i));
             local_24 = array<vec2<i32>, 4>(vec2<i32>(0i, 1i), vec2<i32>(1i, 1i), vec2<i32>(1i, 0i), vec2<i32>(0i, 0i));
             let _e403 = local_24[3i];
             let _e404 = (_e148 + _e403);
@@ -1853,12 +1853,12 @@ fn PSTerrain_1() {
             let _e420 = local_16[0u];
             let _e422 = local_17[0u];
             let _e425 = unnamed_1.mapSize[0u];
-            local_17[0u] = select(clamp(_e422, 0i, (_e425 - 1i)), _e420, (_e416 != i32(0u)));
+            local_17[0u] = select(clamp(_e422, 0i, (_e425 - 1i)), _e420, (_e416 != bitcast<i32>(0u)));
             let _e431 = unnamed_1.wrapY;
             let _e435 = local_16[1u];
             let _e437 = local_17[1u];
             let _e440 = unnamed_1.mapSize[1u];
-            local_17[1u] = select(clamp(_e437, 0i, (_e440 - 1i)), _e435, (_e431 != i32(0u)));
+            local_17[1u] = select(clamp(_e437, 0i, (_e440 - 1i)), _e435, (_e431 != bitcast<i32>(0u)));
             let _e445 = local_17;
             let _e450 = textureLoad(plots, vec3<i32>(_e445.x, _e445.y, 0i).xy, 0i);
             local_23 = vec4<u32>(round((_e450 * 65535f)));
@@ -1869,7 +1869,7 @@ fn PSTerrain_1() {
             let _e467 = unnamed.wasVisible;
             local_25[3i] = vec2<f32>(clamp((_e457 / max(_e459, 0.0001f)), 0f, 1f), clamp(((_e457 - _e464) / max((1f - _e467), 0.0001f)), 0f, 1f));
             let _e475 = local_23[3u];
-            local_26[3i] = (_e475 >> u32(8i));
+            local_26[3i] = (_e475 >> bitcast<u32>(8i));
             let _e480 = unnamed_1.showFog;
             let _e484 = local_25[0i][0u];
             let _e487 = local_25[1i][0u];
@@ -1922,7 +1922,7 @@ fn PSTerrain_1() {
                         break;
                     }
                     let _e558 = (_e556 & 16383u);
-                    let _e560 = (_e556 >> u32(14i));
+                    let _e560 = (_e556 >> bitcast<u32>(14i));
                     local_31 = vec2<f32>(_e152, (1f - _e154));
                     local_32 = vec2<f32>(_e160, -(_e162));
                     local_33 = vec2<f32>(_e166, -(_e168));
@@ -1964,12 +1964,12 @@ fn PSTerrain_1() {
                     let _e612 = local_33;
                     let _e618 = textureSampleGrad(atlas, atlasSampler, vec2<f32>(_e610.x, _e610.y), i32(_e610.z), _e611, _e612);
                     local_30 = _e618;
-                    let _e624 = vec3<f32>(_e543.x, _e543.y, f32((_e558 >> u32(5i))));
+                    let _e624 = vec3<f32>(_e543.x, _e543.y, f32((_e558 >> bitcast<u32>(5i))));
                     let _e630 = textureSample(details, detailSampler, vec2<f32>(_e624.x, _e624.y), i32(_e624.z));
                     let _e631 = _e630.xyz;
                     let _e636 = local_30[3u];
                     let _e643 = local_30[3u];
-                    let _e653 = unnamed_1.gridLines[min((_e558 >> u32(5i)), 63u)];
+                    let _e653 = unnamed_1.gridLines[min((_e558 >> bitcast<u32>(5i)), 63u)];
                     local_34 = _e653;
                     let _e657 = local_34[1u];
                     let _e659 = mix(_e618.xyz, _e653.xxx, vec3(_e657));
@@ -2062,12 +2062,12 @@ fn PSTerrain_1() {
                 let _e835 = local_14[0u];
                 let _e837 = local_15[0u];
                 let _e840 = unnamed_1.mapSize[0u];
-                local_15[0u] = select(clamp(_e837, 0i, (_e840 - 1i)), _e835, (_e831 != i32(0u)));
+                local_15[0u] = select(clamp(_e837, 0i, (_e840 - 1i)), _e835, (_e831 != bitcast<i32>(0u)));
                 let _e846 = unnamed_1.wrapY;
                 let _e850 = local_14[1u];
                 let _e852 = local_15[1u];
                 let _e855 = unnamed_1.mapSize[1u];
-                local_15[1u] = select(clamp(_e852, 0i, (_e855 - 1i)), _e850, (_e846 != i32(0u)));
+                local_15[1u] = select(clamp(_e852, 0i, (_e855 - 1i)), _e850, (_e846 != bitcast<i32>(0u)));
                 let _e860 = local_15;
                 let _e865 = textureLoad(plots, vec3<i32>(_e860.x, _e860.y, 0i).xy, 0i);
                 phi_3093_ = 2f;
@@ -2098,12 +2098,12 @@ fn PSTerrain_1() {
                 let _e929 = local_14[0u];
                 let _e931 = local_15[0u];
                 let _e934 = unnamed_1.mapSize[0u];
-                local_15[0u] = select(clamp(_e931, 0i, (_e934 - 1i)), _e929, (_e925 != i32(0u)));
+                local_15[0u] = select(clamp(_e931, 0i, (_e934 - 1i)), _e929, (_e925 != bitcast<i32>(0u)));
                 let _e940 = unnamed_1.wrapY;
                 let _e944 = local_14[1u];
                 let _e946 = local_15[1u];
                 let _e949 = unnamed_1.mapSize[1u];
-                local_15[1u] = select(clamp(_e946, 0i, (_e949 - 1i)), _e944, (_e940 != i32(0u)));
+                local_15[1u] = select(clamp(_e946, 0i, (_e949 - 1i)), _e944, (_e940 != bitcast<i32>(0u)));
                 let _e954 = local_15;
                 let _e959 = textureLoad(plots, vec3<i32>(_e954.x, _e954.y, 0i).xy, 0i);
                 phi_3849_ = _e912;
@@ -2134,12 +2134,12 @@ fn PSTerrain_1() {
                 let _e1023 = local_14[0u];
                 let _e1025 = local_15[0u];
                 let _e1028 = unnamed_1.mapSize[0u];
-                local_15[0u] = select(clamp(_e1025, 0i, (_e1028 - 1i)), _e1023, (_e1019 != i32(0u)));
+                local_15[0u] = select(clamp(_e1025, 0i, (_e1028 - 1i)), _e1023, (_e1019 != bitcast<i32>(0u)));
                 let _e1034 = unnamed_1.wrapY;
                 let _e1038 = local_14[1u];
                 let _e1040 = local_15[1u];
                 let _e1043 = unnamed_1.mapSize[1u];
-                local_15[1u] = select(clamp(_e1040, 0i, (_e1043 - 1i)), _e1038, (_e1034 != i32(0u)));
+                local_15[1u] = select(clamp(_e1040, 0i, (_e1043 - 1i)), _e1038, (_e1034 != bitcast<i32>(0u)));
                 let _e1048 = local_15;
                 let _e1053 = textureLoad(plots, vec3<i32>(_e1048.x, _e1048.y, 0i).xy, 0i);
                 phi_3998_ = _e1006;
@@ -2170,12 +2170,12 @@ fn PSTerrain_1() {
                 let _e1117 = local_14[0u];
                 let _e1119 = local_15[0u];
                 let _e1122 = unnamed_1.mapSize[0u];
-                local_15[0u] = select(clamp(_e1119, 0i, (_e1122 - 1i)), _e1117, (_e1113 != i32(0u)));
+                local_15[0u] = select(clamp(_e1119, 0i, (_e1122 - 1i)), _e1117, (_e1113 != bitcast<i32>(0u)));
                 let _e1128 = unnamed_1.wrapY;
                 let _e1132 = local_14[1u];
                 let _e1134 = local_15[1u];
                 let _e1137 = unnamed_1.mapSize[1u];
-                local_15[1u] = select(clamp(_e1134, 0i, (_e1137 - 1i)), _e1132, (_e1128 != i32(0u)));
+                local_15[1u] = select(clamp(_e1134, 0i, (_e1137 - 1i)), _e1132, (_e1128 != bitcast<i32>(0u)));
                 let _e1142 = local_15;
                 let _e1147 = textureLoad(plots, vec3<i32>(_e1142.x, _e1142.y, 0i).xy, 0i);
                 phi_4147_ = _e1100;
@@ -2205,12 +2205,12 @@ fn PSTerrain_1() {
                 let _e1210 = local_14[0u];
                 let _e1212 = local_15[0u];
                 let _e1215 = unnamed_1.mapSize[0u];
-                local_15[0u] = select(clamp(_e1212, 0i, (_e1215 - 1i)), _e1210, (_e1206 != i32(0u)));
+                local_15[0u] = select(clamp(_e1212, 0i, (_e1215 - 1i)), _e1210, (_e1206 != bitcast<i32>(0u)));
                 let _e1221 = unnamed_1.wrapY;
                 let _e1225 = local_14[1u];
                 let _e1227 = local_15[1u];
                 let _e1230 = unnamed_1.mapSize[1u];
-                local_15[1u] = select(clamp(_e1227, 0i, (_e1230 - 1i)), _e1225, (_e1221 != i32(0u)));
+                local_15[1u] = select(clamp(_e1227, 0i, (_e1230 - 1i)), _e1225, (_e1221 != bitcast<i32>(0u)));
                 let _e1235 = local_15;
                 let _e1240 = textureLoad(plots, vec3<i32>(_e1235.x, _e1235.y, 0i).xy, 0i);
                 phi_4296_ = _e1194;
@@ -2241,12 +2241,12 @@ fn PSTerrain_1() {
                 let _e1304 = local_14[0u];
                 let _e1306 = local_15[0u];
                 let _e1309 = unnamed_1.mapSize[0u];
-                local_15[0u] = select(clamp(_e1306, 0i, (_e1309 - 1i)), _e1304, (_e1300 != i32(0u)));
+                local_15[0u] = select(clamp(_e1306, 0i, (_e1309 - 1i)), _e1304, (_e1300 != bitcast<i32>(0u)));
                 let _e1315 = unnamed_1.wrapY;
                 let _e1319 = local_14[1u];
                 let _e1321 = local_15[1u];
                 let _e1324 = unnamed_1.mapSize[1u];
-                local_15[1u] = select(clamp(_e1321, 0i, (_e1324 - 1i)), _e1319, (_e1315 != i32(0u)));
+                local_15[1u] = select(clamp(_e1321, 0i, (_e1324 - 1i)), _e1319, (_e1315 != bitcast<i32>(0u)));
                 let _e1329 = local_15;
                 let _e1334 = textureLoad(plots, vec3<i32>(_e1329.x, _e1329.y, 0i).xy, 0i);
                 phi_4445_ = _e1287;
@@ -2277,12 +2277,12 @@ fn PSTerrain_1() {
                 let _e1398 = local_14[0u];
                 let _e1400 = local_15[0u];
                 let _e1403 = unnamed_1.mapSize[0u];
-                local_15[0u] = select(clamp(_e1400, 0i, (_e1403 - 1i)), _e1398, (_e1394 != i32(0u)));
+                local_15[0u] = select(clamp(_e1400, 0i, (_e1403 - 1i)), _e1398, (_e1394 != bitcast<i32>(0u)));
                 let _e1409 = unnamed_1.wrapY;
                 let _e1413 = local_14[1u];
                 let _e1415 = local_15[1u];
                 let _e1418 = unnamed_1.mapSize[1u];
-                local_15[1u] = select(clamp(_e1415, 0i, (_e1418 - 1i)), _e1413, (_e1409 != i32(0u)));
+                local_15[1u] = select(clamp(_e1415, 0i, (_e1418 - 1i)), _e1413, (_e1409 != bitcast<i32>(0u)));
                 let _e1423 = local_15;
                 let _e1428 = textureLoad(plots, vec3<i32>(_e1423.x, _e1423.y, 0i).xy, 0i);
                 phi_4594_ = _e1381;
@@ -2313,12 +2313,12 @@ fn PSTerrain_1() {
                 let _e1492 = local_14[0u];
                 let _e1494 = local_15[0u];
                 let _e1497 = unnamed_1.mapSize[0u];
-                local_15[0u] = select(clamp(_e1494, 0i, (_e1497 - 1i)), _e1492, (_e1488 != i32(0u)));
+                local_15[0u] = select(clamp(_e1494, 0i, (_e1497 - 1i)), _e1492, (_e1488 != bitcast<i32>(0u)));
                 let _e1503 = unnamed_1.wrapY;
                 let _e1507 = local_14[1u];
                 let _e1509 = local_15[1u];
                 let _e1512 = unnamed_1.mapSize[1u];
-                local_15[1u] = select(clamp(_e1509, 0i, (_e1512 - 1i)), _e1507, (_e1503 != i32(0u)));
+                local_15[1u] = select(clamp(_e1509, 0i, (_e1512 - 1i)), _e1507, (_e1503 != bitcast<i32>(0u)));
                 let _e1517 = local_15;
                 let _e1522 = textureLoad(plots, vec3<i32>(_e1517.x, _e1517.y, 0i).xy, 0i);
                 phi_4743_ = _e1475;
@@ -2349,12 +2349,12 @@ fn PSTerrain_1() {
                 let _e1586 = local_14[0u];
                 let _e1588 = local_15[0u];
                 let _e1591 = unnamed_1.mapSize[0u];
-                local_15[0u] = select(clamp(_e1588, 0i, (_e1591 - 1i)), _e1586, (_e1582 != i32(0u)));
+                local_15[0u] = select(clamp(_e1588, 0i, (_e1591 - 1i)), _e1586, (_e1582 != bitcast<i32>(0u)));
                 let _e1597 = unnamed_1.wrapY;
                 let _e1601 = local_14[1u];
                 let _e1603 = local_15[1u];
                 let _e1606 = unnamed_1.mapSize[1u];
-                local_15[1u] = select(clamp(_e1603, 0i, (_e1606 - 1i)), _e1601, (_e1597 != i32(0u)));
+                local_15[1u] = select(clamp(_e1603, 0i, (_e1606 - 1i)), _e1601, (_e1597 != bitcast<i32>(0u)));
                 let _e1611 = local_15;
                 let _e1616 = textureLoad(plots, vec3<i32>(_e1611.x, _e1611.y, 0i).xy, 0i);
                 phi_4892_ = _e1569;
@@ -2386,7 +2386,7 @@ fn PSTerrain_1() {
                 local_11 = (vec2<f32>(_e1686) * 3f);
                 local_12 = _e1679;
                 let _e1690 = unnamed_1.wrapX;
-                if (_e1690 != i32(0u)) {
+                if (_e1690 != bitcast<i32>(0u)) {
                     let _e1694 = local_11[0u];
                     let _e1696 = local_12[0u];
                     let _e1698 = local_11[0u];
@@ -2394,7 +2394,7 @@ fn PSTerrain_1() {
                     local_12[0u] = (_e1703 - (_e1694 * floor((_e1696 / _e1698))));
                 }
                 let _e1707 = unnamed_1.wrapY;
-                if (_e1707 != i32(0u)) {
+                if (_e1707 != bitcast<i32>(0u)) {
                     let _e1711 = local_11[1u];
                     let _e1713 = local_12[1u];
                     let _e1715 = local_11[1u];
@@ -2404,11 +2404,11 @@ fn PSTerrain_1() {
                 let _e1724 = local_12[0u];
                 let _e1728 = local_12[1u];
                 let _e1731 = ((u32(_e1724) * 2654435761u) ^ (u32(_e1728) * 2246822519u));
-                let _e1735 = ((_e1731 ^ (_e1731 >> u32(15i))) * 739982445u);
-                local_13[0i] = (f32(((_e1735 ^ (_e1735 >> u32(12i))) & 65535u)) * 0.000015259022f);
+                let _e1735 = ((_e1731 ^ (_e1731 >> bitcast<u32>(15i))) * 739982445u);
+                local_13[0i] = (f32(((_e1735 ^ (_e1735 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
                 local_12 = (_e1679 + vec2<f32>(1f, 0f));
                 let _e1745 = unnamed_1.wrapX;
-                if (_e1745 != i32(0u)) {
+                if (_e1745 != bitcast<i32>(0u)) {
                     let _e1749 = local_11[0u];
                     let _e1751 = local_12[0u];
                     let _e1753 = local_11[0u];
@@ -2416,7 +2416,7 @@ fn PSTerrain_1() {
                     local_12[0u] = (_e1758 - (_e1749 * floor((_e1751 / _e1753))));
                 }
                 let _e1762 = unnamed_1.wrapY;
-                if (_e1762 != i32(0u)) {
+                if (_e1762 != bitcast<i32>(0u)) {
                     let _e1766 = local_11[1u];
                     let _e1768 = local_12[1u];
                     let _e1770 = local_11[1u];
@@ -2426,11 +2426,11 @@ fn PSTerrain_1() {
                 let _e1779 = local_12[0u];
                 let _e1783 = local_12[1u];
                 let _e1786 = ((u32(_e1779) * 2654435761u) ^ (u32(_e1783) * 2246822519u));
-                let _e1790 = ((_e1786 ^ (_e1786 >> u32(15i))) * 739982445u);
-                local_13[1i] = (f32(((_e1790 ^ (_e1790 >> u32(12i))) & 65535u)) * 0.000015259022f);
+                let _e1790 = ((_e1786 ^ (_e1786 >> bitcast<u32>(15i))) * 739982445u);
+                local_13[1i] = (f32(((_e1790 ^ (_e1790 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
                 local_12 = (_e1679 + vec2<f32>(0f, 1f));
                 let _e1800 = unnamed_1.wrapX;
-                if (_e1800 != i32(0u)) {
+                if (_e1800 != bitcast<i32>(0u)) {
                     let _e1804 = local_11[0u];
                     let _e1806 = local_12[0u];
                     let _e1808 = local_11[0u];
@@ -2438,7 +2438,7 @@ fn PSTerrain_1() {
                     local_12[0u] = (_e1813 - (_e1804 * floor((_e1806 / _e1808))));
                 }
                 let _e1817 = unnamed_1.wrapY;
-                if (_e1817 != i32(0u)) {
+                if (_e1817 != bitcast<i32>(0u)) {
                     let _e1821 = local_11[1u];
                     let _e1823 = local_12[1u];
                     let _e1825 = local_11[1u];
@@ -2448,11 +2448,11 @@ fn PSTerrain_1() {
                 let _e1834 = local_12[0u];
                 let _e1838 = local_12[1u];
                 let _e1841 = ((u32(_e1834) * 2654435761u) ^ (u32(_e1838) * 2246822519u));
-                let _e1845 = ((_e1841 ^ (_e1841 >> u32(15i))) * 739982445u);
-                local_13[2i] = (f32(((_e1845 ^ (_e1845 >> u32(12i))) & 65535u)) * 0.000015259022f);
+                let _e1845 = ((_e1841 ^ (_e1841 >> bitcast<u32>(15i))) * 739982445u);
+                local_13[2i] = (f32(((_e1845 ^ (_e1845 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
                 local_12 = (_e1679 + vec2<f32>(1f, 1f));
                 let _e1855 = unnamed_1.wrapX;
-                if (_e1855 != i32(0u)) {
+                if (_e1855 != bitcast<i32>(0u)) {
                     let _e1859 = local_11[0u];
                     let _e1861 = local_12[0u];
                     let _e1863 = local_11[0u];
@@ -2460,7 +2460,7 @@ fn PSTerrain_1() {
                     local_12[0u] = (_e1868 - (_e1859 * floor((_e1861 / _e1863))));
                 }
                 let _e1872 = unnamed_1.wrapY;
-                if (_e1872 != i32(0u)) {
+                if (_e1872 != bitcast<i32>(0u)) {
                     let _e1876 = local_11[1u];
                     let _e1878 = local_12[1u];
                     let _e1880 = local_11[1u];
@@ -2470,8 +2470,8 @@ fn PSTerrain_1() {
                 let _e1889 = local_12[0u];
                 let _e1893 = local_12[1u];
                 let _e1896 = ((u32(_e1889) * 2654435761u) ^ (u32(_e1893) * 2246822519u));
-                let _e1900 = ((_e1896 ^ (_e1896 >> u32(15i))) * 739982445u);
-                local_13[3i] = (f32(((_e1900 ^ (_e1900 >> u32(12i))) & 65535u)) * 0.000015259022f);
+                let _e1900 = ((_e1896 ^ (_e1896 >> bitcast<u32>(15i))) * 739982445u);
+                local_13[3i] = (f32(((_e1900 ^ (_e1900 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
                 let _e1909 = local_13[0i];
                 let _e1911 = local_13[1i];
                 let _e1913 = local_10[0u];
@@ -2487,7 +2487,7 @@ fn PSTerrain_1() {
                 local_7 = (vec2<f32>(_e1934) * 7f);
                 local_8 = _e1927;
                 let _e1938 = unnamed_1.wrapX;
-                if (_e1938 != i32(0u)) {
+                if (_e1938 != bitcast<i32>(0u)) {
                     let _e1942 = local_7[0u];
                     let _e1944 = local_8[0u];
                     let _e1946 = local_7[0u];
@@ -2495,7 +2495,7 @@ fn PSTerrain_1() {
                     local_8[0u] = (_e1951 - (_e1942 * floor((_e1944 / _e1946))));
                 }
                 let _e1955 = unnamed_1.wrapY;
-                if (_e1955 != i32(0u)) {
+                if (_e1955 != bitcast<i32>(0u)) {
                     let _e1959 = local_7[1u];
                     let _e1961 = local_8[1u];
                     let _e1963 = local_7[1u];
@@ -2505,11 +2505,11 @@ fn PSTerrain_1() {
                 let _e1972 = local_8[0u];
                 let _e1976 = local_8[1u];
                 let _e1979 = ((u32(_e1972) * 2654435761u) ^ (u32(_e1976) * 2246822519u));
-                let _e1983 = ((_e1979 ^ (_e1979 >> u32(15i))) * 739982445u);
-                local_9[0i] = (f32(((_e1983 ^ (_e1983 >> u32(12i))) & 65535u)) * 0.000015259022f);
+                let _e1983 = ((_e1979 ^ (_e1979 >> bitcast<u32>(15i))) * 739982445u);
+                local_9[0i] = (f32(((_e1983 ^ (_e1983 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
                 local_8 = (_e1927 + vec2<f32>(1f, 0f));
                 let _e1993 = unnamed_1.wrapX;
-                if (_e1993 != i32(0u)) {
+                if (_e1993 != bitcast<i32>(0u)) {
                     let _e1997 = local_7[0u];
                     let _e1999 = local_8[0u];
                     let _e2001 = local_7[0u];
@@ -2517,7 +2517,7 @@ fn PSTerrain_1() {
                     local_8[0u] = (_e2006 - (_e1997 * floor((_e1999 / _e2001))));
                 }
                 let _e2010 = unnamed_1.wrapY;
-                if (_e2010 != i32(0u)) {
+                if (_e2010 != bitcast<i32>(0u)) {
                     let _e2014 = local_7[1u];
                     let _e2016 = local_8[1u];
                     let _e2018 = local_7[1u];
@@ -2527,11 +2527,11 @@ fn PSTerrain_1() {
                 let _e2027 = local_8[0u];
                 let _e2031 = local_8[1u];
                 let _e2034 = ((u32(_e2027) * 2654435761u) ^ (u32(_e2031) * 2246822519u));
-                let _e2038 = ((_e2034 ^ (_e2034 >> u32(15i))) * 739982445u);
-                local_9[1i] = (f32(((_e2038 ^ (_e2038 >> u32(12i))) & 65535u)) * 0.000015259022f);
+                let _e2038 = ((_e2034 ^ (_e2034 >> bitcast<u32>(15i))) * 739982445u);
+                local_9[1i] = (f32(((_e2038 ^ (_e2038 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
                 local_8 = (_e1927 + vec2<f32>(0f, 1f));
                 let _e2048 = unnamed_1.wrapX;
-                if (_e2048 != i32(0u)) {
+                if (_e2048 != bitcast<i32>(0u)) {
                     let _e2052 = local_7[0u];
                     let _e2054 = local_8[0u];
                     let _e2056 = local_7[0u];
@@ -2539,7 +2539,7 @@ fn PSTerrain_1() {
                     local_8[0u] = (_e2061 - (_e2052 * floor((_e2054 / _e2056))));
                 }
                 let _e2065 = unnamed_1.wrapY;
-                if (_e2065 != i32(0u)) {
+                if (_e2065 != bitcast<i32>(0u)) {
                     let _e2069 = local_7[1u];
                     let _e2071 = local_8[1u];
                     let _e2073 = local_7[1u];
@@ -2549,11 +2549,11 @@ fn PSTerrain_1() {
                 let _e2082 = local_8[0u];
                 let _e2086 = local_8[1u];
                 let _e2089 = ((u32(_e2082) * 2654435761u) ^ (u32(_e2086) * 2246822519u));
-                let _e2093 = ((_e2089 ^ (_e2089 >> u32(15i))) * 739982445u);
-                local_9[2i] = (f32(((_e2093 ^ (_e2093 >> u32(12i))) & 65535u)) * 0.000015259022f);
+                let _e2093 = ((_e2089 ^ (_e2089 >> bitcast<u32>(15i))) * 739982445u);
+                local_9[2i] = (f32(((_e2093 ^ (_e2093 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
                 local_8 = (_e1927 + vec2<f32>(1f, 1f));
                 let _e2103 = unnamed_1.wrapX;
-                if (_e2103 != i32(0u)) {
+                if (_e2103 != bitcast<i32>(0u)) {
                     let _e2107 = local_7[0u];
                     let _e2109 = local_8[0u];
                     let _e2111 = local_7[0u];
@@ -2561,7 +2561,7 @@ fn PSTerrain_1() {
                     local_8[0u] = (_e2116 - (_e2107 * floor((_e2109 / _e2111))));
                 }
                 let _e2120 = unnamed_1.wrapY;
-                if (_e2120 != i32(0u)) {
+                if (_e2120 != bitcast<i32>(0u)) {
                     let _e2124 = local_7[1u];
                     let _e2126 = local_8[1u];
                     let _e2128 = local_7[1u];
@@ -2571,8 +2571,8 @@ fn PSTerrain_1() {
                 let _e2137 = local_8[0u];
                 let _e2141 = local_8[1u];
                 let _e2144 = ((u32(_e2137) * 2654435761u) ^ (u32(_e2141) * 2246822519u));
-                let _e2148 = ((_e2144 ^ (_e2144 >> u32(15i))) * 739982445u);
-                local_9[3i] = (f32(((_e2148 ^ (_e2148 >> u32(12i))) & 65535u)) * 0.000015259022f);
+                let _e2148 = ((_e2144 ^ (_e2144 >> bitcast<u32>(15i))) * 739982445u);
+                local_9[3i] = (f32(((_e2148 ^ (_e2148 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
                 let _e2157 = local_9[0i];
                 let _e2159 = local_9[1i];
                 let _e2161 = local_6[0u];
@@ -2588,7 +2588,7 @@ fn PSTerrain_1() {
                 local_3 = (vec2<f32>(_e2183) * 17f);
                 local_4 = _e2176;
                 let _e2187 = unnamed_1.wrapX;
-                if (_e2187 != i32(0u)) {
+                if (_e2187 != bitcast<i32>(0u)) {
                     let _e2191 = local_3[0u];
                     let _e2193 = local_4[0u];
                     let _e2195 = local_3[0u];
@@ -2596,7 +2596,7 @@ fn PSTerrain_1() {
                     local_4[0u] = (_e2200 - (_e2191 * floor((_e2193 / _e2195))));
                 }
                 let _e2204 = unnamed_1.wrapY;
-                if (_e2204 != i32(0u)) {
+                if (_e2204 != bitcast<i32>(0u)) {
                     let _e2208 = local_3[1u];
                     let _e2210 = local_4[1u];
                     let _e2212 = local_3[1u];
@@ -2606,11 +2606,11 @@ fn PSTerrain_1() {
                 let _e2221 = local_4[0u];
                 let _e2225 = local_4[1u];
                 let _e2228 = ((u32(_e2221) * 2654435761u) ^ (u32(_e2225) * 2246822519u));
-                let _e2232 = ((_e2228 ^ (_e2228 >> u32(15i))) * 739982445u);
-                local_5[0i] = (f32(((_e2232 ^ (_e2232 >> u32(12i))) & 65535u)) * 0.000015259022f);
+                let _e2232 = ((_e2228 ^ (_e2228 >> bitcast<u32>(15i))) * 739982445u);
+                local_5[0i] = (f32(((_e2232 ^ (_e2232 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
                 local_4 = (_e2176 + vec2<f32>(1f, 0f));
                 let _e2242 = unnamed_1.wrapX;
-                if (_e2242 != i32(0u)) {
+                if (_e2242 != bitcast<i32>(0u)) {
                     let _e2246 = local_3[0u];
                     let _e2248 = local_4[0u];
                     let _e2250 = local_3[0u];
@@ -2618,7 +2618,7 @@ fn PSTerrain_1() {
                     local_4[0u] = (_e2255 - (_e2246 * floor((_e2248 / _e2250))));
                 }
                 let _e2259 = unnamed_1.wrapY;
-                if (_e2259 != i32(0u)) {
+                if (_e2259 != bitcast<i32>(0u)) {
                     let _e2263 = local_3[1u];
                     let _e2265 = local_4[1u];
                     let _e2267 = local_3[1u];
@@ -2628,11 +2628,11 @@ fn PSTerrain_1() {
                 let _e2276 = local_4[0u];
                 let _e2280 = local_4[1u];
                 let _e2283 = ((u32(_e2276) * 2654435761u) ^ (u32(_e2280) * 2246822519u));
-                let _e2287 = ((_e2283 ^ (_e2283 >> u32(15i))) * 739982445u);
-                local_5[1i] = (f32(((_e2287 ^ (_e2287 >> u32(12i))) & 65535u)) * 0.000015259022f);
+                let _e2287 = ((_e2283 ^ (_e2283 >> bitcast<u32>(15i))) * 739982445u);
+                local_5[1i] = (f32(((_e2287 ^ (_e2287 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
                 local_4 = (_e2176 + vec2<f32>(0f, 1f));
                 let _e2297 = unnamed_1.wrapX;
-                if (_e2297 != i32(0u)) {
+                if (_e2297 != bitcast<i32>(0u)) {
                     let _e2301 = local_3[0u];
                     let _e2303 = local_4[0u];
                     let _e2305 = local_3[0u];
@@ -2640,7 +2640,7 @@ fn PSTerrain_1() {
                     local_4[0u] = (_e2310 - (_e2301 * floor((_e2303 / _e2305))));
                 }
                 let _e2314 = unnamed_1.wrapY;
-                if (_e2314 != i32(0u)) {
+                if (_e2314 != bitcast<i32>(0u)) {
                     let _e2318 = local_3[1u];
                     let _e2320 = local_4[1u];
                     let _e2322 = local_3[1u];
@@ -2650,11 +2650,11 @@ fn PSTerrain_1() {
                 let _e2331 = local_4[0u];
                 let _e2335 = local_4[1u];
                 let _e2338 = ((u32(_e2331) * 2654435761u) ^ (u32(_e2335) * 2246822519u));
-                let _e2342 = ((_e2338 ^ (_e2338 >> u32(15i))) * 739982445u);
-                local_5[2i] = (f32(((_e2342 ^ (_e2342 >> u32(12i))) & 65535u)) * 0.000015259022f);
+                let _e2342 = ((_e2338 ^ (_e2338 >> bitcast<u32>(15i))) * 739982445u);
+                local_5[2i] = (f32(((_e2342 ^ (_e2342 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
                 local_4 = (_e2176 + vec2<f32>(1f, 1f));
                 let _e2352 = unnamed_1.wrapX;
-                if (_e2352 != i32(0u)) {
+                if (_e2352 != bitcast<i32>(0u)) {
                     let _e2356 = local_3[0u];
                     let _e2358 = local_4[0u];
                     let _e2360 = local_3[0u];
@@ -2662,7 +2662,7 @@ fn PSTerrain_1() {
                     local_4[0u] = (_e2365 - (_e2356 * floor((_e2358 / _e2360))));
                 }
                 let _e2369 = unnamed_1.wrapY;
-                if (_e2369 != i32(0u)) {
+                if (_e2369 != bitcast<i32>(0u)) {
                     let _e2373 = local_3[1u];
                     let _e2375 = local_4[1u];
                     let _e2377 = local_3[1u];
@@ -2672,8 +2672,8 @@ fn PSTerrain_1() {
                 let _e2386 = local_4[0u];
                 let _e2390 = local_4[1u];
                 let _e2393 = ((u32(_e2386) * 2654435761u) ^ (u32(_e2390) * 2246822519u));
-                let _e2397 = ((_e2393 ^ (_e2393 >> u32(15i))) * 739982445u);
-                local_5[3i] = (f32(((_e2397 ^ (_e2397 >> u32(12i))) & 65535u)) * 0.000015259022f);
+                let _e2397 = ((_e2393 ^ (_e2393 >> bitcast<u32>(15i))) * 739982445u);
+                local_5[3i] = (f32(((_e2397 ^ (_e2397 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
                 let _e2406 = local_5[0i];
                 let _e2408 = local_5[1i];
                 let _e2410 = local_2[0u];
@@ -2704,11 +2704,11 @@ fn PSTerrain_1() {
                 phi_3083_ = (_e2447 * (_e2473 * mix(_e2475, 1f, _e2477)));
             }
             let _e2482 = phi_3083_;
-            switch i32(0u) {
+            switch bitcast<i32>(0u) {
                 default: {
                     let _e2485 = unnamed.fogDistance;
                     if (_e2485 <= 0f) {
-                        switch i32(0u) {
+                        switch bitcast<i32>(0u) {
                             default: {
                                 let _e2490 = unnamed.globe[2u];
                                 let _e2494 = unnamed.globeMap[2u];
@@ -2757,7 +2757,7 @@ fn PSTerrain_1() {
                     }
                     let _e2603 = unnamed.eyePos;
                     let _e2607 = unnamed.fogDistance;
-                    switch i32(0u) {
+                    switch bitcast<i32>(0u) {
                         default: {
                             let _e2615 = unnamed.globe[2u];
                             let _e2619 = unnamed.globeMap[2u];
@@ -2816,7 +2816,7 @@ fn PSTerrain_1() {
     return;
 }
 
-@fragment
+@fragment 
 fn PSTerrain(@location(0) i_u002e_world: vec3<f32>, @location(1) i_u002e_nrm: vec3<f32>, @location(2) i_u002e_drawn: vec3<f32>) -> @location(0) vec4<f32> {
     i_u002e_world_1 = i_u002e_world;
     i_u002e_nrm_1 = i_u002e_nrm;
@@ -2877,9 +2877,9 @@ struct VertexOutput {
     @location(3) member_4: f32,
 }
 
-@group(1) @binding(0)
+@group(1) @binding(0) 
 var<uniform> unnamed: Frame;
-@group(1) @binding(1)
+@group(1) @binding(1) 
 var<uniform> unnamed_1: Terrain;
 var<private> i_u002e_pos_1: vec3<f32>;
 var<private> i_u002e_nrm_1: vec3<f32>;
@@ -2902,7 +2902,7 @@ fn VSBorder_1() {
     let _e43 = unnamed_1.worldOffset;
     let _e44 = (_e41 + _e43);
     local = _e44;
-    switch i32(0u) {
+    switch bitcast<i32>(0u) {
         default: {
             let _e48 = unnamed.globe[2u];
             let _e52 = unnamed.globeMap[2u];
@@ -2958,7 +2958,7 @@ fn VSBorder_1() {
     return;
 }
 
-@vertex
+@vertex 
 fn VSBorder(@location(0) i_u002e_pos: vec3<f32>, @location(1) i_u002e_nrm: vec3<f32>) -> VertexOutput {
     i_u002e_pos_1 = i_u002e_pos;
     i_u002e_nrm_1 = i_u002e_nrm;
@@ -3014,17 +3014,17 @@ struct Terrain {
     gridLines: array<vec4<f32>, 64>,
 }
 
-@group(3) @binding(0)
+@group(3) @binding(0) 
 var<uniform> unnamed: Frame;
-@group(3) @binding(1)
+@group(3) @binding(1) 
 var<uniform> unnamed_1: Terrain;
-@group(2) @binding(0)
+@group(2) @binding(0) 
 var plots: texture_2d<f32>;
-@group(2) @binding(5)
+@group(2) @binding(5) 
 var borders: texture_2d<f32>;
-@group(2) @binding(6)
+@group(2) @binding(6) 
 var borderArt: texture_2d_array<f32>;
-@group(2) @binding(22)
+@group(2) @binding(22) 
 var borderArtSampler: sampler;
 var<private> i_u002e_world_1: vec3<f32>;
 var<private> i_u002e_drawn_1: vec3<f32>;
@@ -3068,7 +3068,7 @@ fn PSBorder_1() {
     }
     let _e85 = unnamed_1.plotSize;
     let _e87 = (_e73.xy / vec2(_e85));
-    switch i32(0u) {
+    switch bitcast<i32>(0u) {
         default: {
             let _e90 = floor((_e87 + vec2<f32>(0.5f, 0.5f)));
             let _e91 = (_e87 - _e90);
@@ -3077,19 +3077,19 @@ fn PSBorder_1() {
             let _e94 = unnamed_1.mapSize;
             let _e96 = unnamed_1.wrapX;
             let _e101 = unnamed_1.wrapY;
-            let _e106 = (_e94 + vec2<i32>(select(1i, 0i, (_e96 != i32(0u))), select(1i, 0i, (_e101 != i32(0u)))));
+            let _e106 = (_e94 + vec2<i32>(select(1i, 0i, (_e96 != bitcast<i32>(0u))), select(1i, 0i, (_e101 != bitcast<i32>(0u)))));
             local_9 = _e106;
             local_10 = (_e92 - vec2<i32>((vec2<f32>(_e106) * floor(((vec2<f32>(_e92) + vec2<f32>(0.5f, 0.5f)) / vec2<f32>(_e106))))));
             let _e117 = unnamed_1.wrapX;
             let _e121 = local_10[0u];
             let _e123 = local_8[0u];
             let _e125 = local_9[0u];
-            local_8[0u] = select(clamp(_e123, 0i, (_e125 - 1i)), _e121, (_e117 != i32(0u)));
+            local_8[0u] = select(clamp(_e123, 0i, (_e125 - 1i)), _e121, (_e117 != bitcast<i32>(0u)));
             let _e131 = unnamed_1.wrapY;
             let _e135 = local_10[1u];
             let _e137 = local_8[1u];
             let _e139 = local_9[1u];
-            local_8[1u] = select(clamp(_e137, 0i, (_e139 - 1i)), _e135, (_e131 != i32(0u)));
+            local_8[1u] = select(clamp(_e137, 0i, (_e139 - 1i)), _e135, (_e131 != bitcast<i32>(0u)));
             let _e145 = local_8[0u];
             let _e148 = local_8[1u];
             let _e151 = textureLoad(borders, vec3<i32>((_e145 * 4i), _e148, 0i).xy, 0i);
@@ -3287,12 +3287,12 @@ fn PSBorder_1() {
         let _e560 = local_2[0u];
         let _e562 = local_3[0u];
         let _e565 = unnamed_1.mapSize[0u];
-        local_3[0u] = select(clamp(_e562, 0i, (_e565 - 1i)), _e560, (_e556 != i32(0u)));
+        local_3[0u] = select(clamp(_e562, 0i, (_e565 - 1i)), _e560, (_e556 != bitcast<i32>(0u)));
         let _e571 = unnamed_1.wrapY;
         let _e575 = local_2[1u];
         let _e577 = local_3[1u];
         let _e580 = unnamed_1.mapSize[1u];
-        local_3[1u] = select(clamp(_e577, 0i, (_e580 - 1i)), _e575, (_e571 != i32(0u)));
+        local_3[1u] = select(clamp(_e577, 0i, (_e580 - 1i)), _e575, (_e571 != bitcast<i32>(0u)));
         let _e585 = local_3;
         let _e590 = textureLoad(plots, vec3<i32>(_e585.x, _e585.y, 0i).xy, 0i);
         let _e596 = (f32(vec4<u32>(round((_e590 * 65535f))).z) * 0.000015259022f);
@@ -3311,12 +3311,12 @@ fn PSBorder_1() {
         let _e631 = local_2[0u];
         let _e633 = local_3[0u];
         let _e636 = unnamed_1.mapSize[0u];
-        local_3[0u] = select(clamp(_e633, 0i, (_e636 - 1i)), _e631, (_e627 != i32(0u)));
+        local_3[0u] = select(clamp(_e633, 0i, (_e636 - 1i)), _e631, (_e627 != bitcast<i32>(0u)));
         let _e642 = unnamed_1.wrapY;
         let _e646 = local_2[1u];
         let _e648 = local_3[1u];
         let _e651 = unnamed_1.mapSize[1u];
-        local_3[1u] = select(clamp(_e648, 0i, (_e651 - 1i)), _e646, (_e642 != i32(0u)));
+        local_3[1u] = select(clamp(_e648, 0i, (_e651 - 1i)), _e646, (_e642 != bitcast<i32>(0u)));
         let _e656 = local_3;
         let _e661 = textureLoad(plots, vec3<i32>(_e656.x, _e656.y, 0i).xy, 0i);
         let _e667 = (f32(vec4<u32>(round((_e661 * 65535f))).z) * 0.000015259022f);
@@ -3335,12 +3335,12 @@ fn PSBorder_1() {
         let _e702 = local_2[0u];
         let _e704 = local_3[0u];
         let _e707 = unnamed_1.mapSize[0u];
-        local_3[0u] = select(clamp(_e704, 0i, (_e707 - 1i)), _e702, (_e698 != i32(0u)));
+        local_3[0u] = select(clamp(_e704, 0i, (_e707 - 1i)), _e702, (_e698 != bitcast<i32>(0u)));
         let _e713 = unnamed_1.wrapY;
         let _e717 = local_2[1u];
         let _e719 = local_3[1u];
         let _e722 = unnamed_1.mapSize[1u];
-        local_3[1u] = select(clamp(_e719, 0i, (_e722 - 1i)), _e717, (_e713 != i32(0u)));
+        local_3[1u] = select(clamp(_e719, 0i, (_e722 - 1i)), _e717, (_e713 != bitcast<i32>(0u)));
         let _e727 = local_3;
         let _e732 = textureLoad(plots, vec3<i32>(_e727.x, _e727.y, 0i).xy, 0i);
         let _e738 = (f32(vec4<u32>(round((_e732 * 65535f))).z) * 0.000015259022f);
@@ -3359,12 +3359,12 @@ fn PSBorder_1() {
         let _e773 = local_2[0u];
         let _e775 = local_3[0u];
         let _e778 = unnamed_1.mapSize[0u];
-        local_3[0u] = select(clamp(_e775, 0i, (_e778 - 1i)), _e773, (_e769 != i32(0u)));
+        local_3[0u] = select(clamp(_e775, 0i, (_e778 - 1i)), _e773, (_e769 != bitcast<i32>(0u)));
         let _e784 = unnamed_1.wrapY;
         let _e788 = local_2[1u];
         let _e790 = local_3[1u];
         let _e793 = unnamed_1.mapSize[1u];
-        local_3[1u] = select(clamp(_e790, 0i, (_e793 - 1i)), _e788, (_e784 != i32(0u)));
+        local_3[1u] = select(clamp(_e790, 0i, (_e793 - 1i)), _e788, (_e784 != bitcast<i32>(0u)));
         let _e798 = local_3;
         let _e803 = textureLoad(plots, vec3<i32>(_e798.x, _e798.y, 0i).xy, 0i);
         let _e809 = (f32(vec4<u32>(round((_e803 * 65535f))).z) * 0.000015259022f);
@@ -3390,11 +3390,11 @@ fn PSBorder_1() {
         local_13[2u] = _e856.z;
     }
     let _e863 = local_13;
-    switch i32(0u) {
+    switch bitcast<i32>(0u) {
         default: {
             let _e867 = unnamed.fogDistance;
             if (_e867 <= 0f) {
-                switch i32(0u) {
+                switch bitcast<i32>(0u) {
                     default: {
                         let _e872 = unnamed.globe[2u];
                         let _e876 = unnamed.globeMap[2u];
@@ -3443,7 +3443,7 @@ fn PSBorder_1() {
             }
             let _e985 = unnamed.eyePos;
             let _e989 = unnamed.fogDistance;
-            switch i32(0u) {
+            switch bitcast<i32>(0u) {
                 default: {
                     let _e997 = unnamed.globe[2u];
                     let _e1001 = unnamed.globeMap[2u];
@@ -3498,7 +3498,7 @@ fn PSBorder_1() {
     return;
 }
 
-@fragment
+@fragment 
 fn PSBorder(@location(0) i_u002e_world: vec3<f32>, @location(2) i_u002e_drawn: vec3<f32>, @location(3) i_u002e_under: f32) -> @location(0) vec4<f32> {
     i_u002e_world_1 = i_u002e_world;
     i_u002e_drawn_1 = i_u002e_drawn;
@@ -3558,9 +3558,9 @@ struct VertexOutput {
     @location(5) member_6: vec3<f32>,
 }
 
-@group(1) @binding(0)
+@group(1) @binding(0) 
 var<uniform> unnamed: Frame;
-@group(1) @binding(1)
+@group(1) @binding(1) 
 var<uniform> unnamed_1: Water;
 var<private> i_u002e_pos_1: vec3<f32>;
 var<private> i_u002e_depth_1: f32;
@@ -3583,7 +3583,7 @@ fn VSWater_1() {
     let _e30 = unnamed_1.waterOffset;
     let _e31 = (_e26 + _e30);
     local = _e31;
-    switch i32(0u) {
+    switch bitcast<i32>(0u) {
         default: {
             let _e35 = unnamed.globe[2u];
             let _e39 = unnamed.globeMap[2u];
@@ -3643,7 +3643,7 @@ fn VSWater_1() {
     return;
 }
 
-@vertex
+@vertex 
 fn VSWater(@location(0) i_u002e_pos: vec3<f32>, @location(1) i_u002e_depth: f32, @location(2) i_u002e_bed: f32) -> VertexOutput {
     i_u002e_pos_1 = i_u002e_pos;
     i_u002e_depth_1 = i_u002e_depth;
@@ -3699,15 +3699,15 @@ struct Water {
     waterShoreWidth: f32,
 }
 
-@group(3) @binding(0)
+@group(3) @binding(0) 
 var<uniform> unnamed: Frame;
-@group(3) @binding(1)
+@group(3) @binding(1) 
 var<uniform> unnamed_1: Water;
-@group(2) @binding(1)
+@group(2) @binding(1) 
 var waterPlots: texture_2d<f32>;
-@group(2) @binding(0)
+@group(2) @binding(0) 
 var waterTex: texture_2d<f32>;
-@group(2) @binding(16)
+@group(2) @binding(16) 
 var waterSampler: sampler;
 var<private> i_u002e_uv1_1: vec2<f32>;
 var<private> i_u002e_uv2_1: vec2<f32>;
@@ -3759,7 +3759,7 @@ fn PSWater_1() {
     local_15 = (vec2<f32>(_e105) * 1.5f);
     local_16 = _e98;
     let _e109 = unnamed_1.waterWrapX;
-    if (_e109 != i32(0u)) {
+    if (_e109 != bitcast<i32>(0u)) {
         let _e113 = local_15[0u];
         let _e115 = local_16[0u];
         let _e117 = local_15[0u];
@@ -3767,7 +3767,7 @@ fn PSWater_1() {
         local_16[0u] = (_e122 - (_e113 * floor((_e115 / _e117))));
     }
     let _e126 = unnamed_1.waterWrapY;
-    if (_e126 != i32(0u)) {
+    if (_e126 != bitcast<i32>(0u)) {
         let _e130 = local_15[1u];
         let _e132 = local_16[1u];
         let _e134 = local_15[1u];
@@ -3777,11 +3777,11 @@ fn PSWater_1() {
     let _e143 = local_16[0u];
     let _e147 = local_16[1u];
     let _e150 = ((u32(_e143) * 2654435761u) ^ (u32(_e147) * 2246822519u));
-    let _e154 = ((_e150 ^ (_e150 >> u32(15i))) * 739982445u);
-    local_17[0i] = (f32(((_e154 ^ (_e154 >> u32(12i))) & 65535u)) * 0.000015259022f);
+    let _e154 = ((_e150 ^ (_e150 >> bitcast<u32>(15i))) * 739982445u);
+    local_17[0i] = (f32(((_e154 ^ (_e154 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
     local_16 = (_e98 + vec2<f32>(1f, 0f));
     let _e164 = unnamed_1.waterWrapX;
-    if (_e164 != i32(0u)) {
+    if (_e164 != bitcast<i32>(0u)) {
         let _e168 = local_15[0u];
         let _e170 = local_16[0u];
         let _e172 = local_15[0u];
@@ -3789,7 +3789,7 @@ fn PSWater_1() {
         local_16[0u] = (_e177 - (_e168 * floor((_e170 / _e172))));
     }
     let _e181 = unnamed_1.waterWrapY;
-    if (_e181 != i32(0u)) {
+    if (_e181 != bitcast<i32>(0u)) {
         let _e185 = local_15[1u];
         let _e187 = local_16[1u];
         let _e189 = local_15[1u];
@@ -3799,11 +3799,11 @@ fn PSWater_1() {
     let _e198 = local_16[0u];
     let _e202 = local_16[1u];
     let _e205 = ((u32(_e198) * 2654435761u) ^ (u32(_e202) * 2246822519u));
-    let _e209 = ((_e205 ^ (_e205 >> u32(15i))) * 739982445u);
-    local_17[1i] = (f32(((_e209 ^ (_e209 >> u32(12i))) & 65535u)) * 0.000015259022f);
+    let _e209 = ((_e205 ^ (_e205 >> bitcast<u32>(15i))) * 739982445u);
+    local_17[1i] = (f32(((_e209 ^ (_e209 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
     local_16 = (_e98 + vec2<f32>(0f, 1f));
     let _e219 = unnamed_1.waterWrapX;
-    if (_e219 != i32(0u)) {
+    if (_e219 != bitcast<i32>(0u)) {
         let _e223 = local_15[0u];
         let _e225 = local_16[0u];
         let _e227 = local_15[0u];
@@ -3811,7 +3811,7 @@ fn PSWater_1() {
         local_16[0u] = (_e232 - (_e223 * floor((_e225 / _e227))));
     }
     let _e236 = unnamed_1.waterWrapY;
-    if (_e236 != i32(0u)) {
+    if (_e236 != bitcast<i32>(0u)) {
         let _e240 = local_15[1u];
         let _e242 = local_16[1u];
         let _e244 = local_15[1u];
@@ -3821,11 +3821,11 @@ fn PSWater_1() {
     let _e253 = local_16[0u];
     let _e257 = local_16[1u];
     let _e260 = ((u32(_e253) * 2654435761u) ^ (u32(_e257) * 2246822519u));
-    let _e264 = ((_e260 ^ (_e260 >> u32(15i))) * 739982445u);
-    local_17[2i] = (f32(((_e264 ^ (_e264 >> u32(12i))) & 65535u)) * 0.000015259022f);
+    let _e264 = ((_e260 ^ (_e260 >> bitcast<u32>(15i))) * 739982445u);
+    local_17[2i] = (f32(((_e264 ^ (_e264 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
     local_16 = (_e98 + vec2<f32>(1f, 1f));
     let _e274 = unnamed_1.waterWrapX;
-    if (_e274 != i32(0u)) {
+    if (_e274 != bitcast<i32>(0u)) {
         let _e278 = local_15[0u];
         let _e280 = local_16[0u];
         let _e282 = local_15[0u];
@@ -3833,7 +3833,7 @@ fn PSWater_1() {
         local_16[0u] = (_e287 - (_e278 * floor((_e280 / _e282))));
     }
     let _e291 = unnamed_1.waterWrapY;
-    if (_e291 != i32(0u)) {
+    if (_e291 != bitcast<i32>(0u)) {
         let _e295 = local_15[1u];
         let _e297 = local_16[1u];
         let _e299 = local_15[1u];
@@ -3843,8 +3843,8 @@ fn PSWater_1() {
     let _e308 = local_16[0u];
     let _e312 = local_16[1u];
     let _e315 = ((u32(_e308) * 2654435761u) ^ (u32(_e312) * 2246822519u));
-    let _e319 = ((_e315 ^ (_e315 >> u32(15i))) * 739982445u);
-    local_17[3i] = (f32(((_e319 ^ (_e319 >> u32(12i))) & 65535u)) * 0.000015259022f);
+    let _e319 = ((_e315 ^ (_e315 >> bitcast<u32>(15i))) * 739982445u);
+    local_17[3i] = (f32(((_e319 ^ (_e319 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
     let _e328 = local_17[0i];
     let _e330 = local_17[1i];
     let _e332 = local_14[0u];
@@ -3860,7 +3860,7 @@ fn PSWater_1() {
     local_11 = (vec2<f32>(_e353) * 4f);
     local_12 = _e346;
     let _e357 = unnamed_1.waterWrapX;
-    if (_e357 != i32(0u)) {
+    if (_e357 != bitcast<i32>(0u)) {
         let _e361 = local_11[0u];
         let _e363 = local_12[0u];
         let _e365 = local_11[0u];
@@ -3868,7 +3868,7 @@ fn PSWater_1() {
         local_12[0u] = (_e370 - (_e361 * floor((_e363 / _e365))));
     }
     let _e374 = unnamed_1.waterWrapY;
-    if (_e374 != i32(0u)) {
+    if (_e374 != bitcast<i32>(0u)) {
         let _e378 = local_11[1u];
         let _e380 = local_12[1u];
         let _e382 = local_11[1u];
@@ -3878,11 +3878,11 @@ fn PSWater_1() {
     let _e391 = local_12[0u];
     let _e395 = local_12[1u];
     let _e398 = ((u32(_e391) * 2654435761u) ^ (u32(_e395) * 2246822519u));
-    let _e402 = ((_e398 ^ (_e398 >> u32(15i))) * 739982445u);
-    local_13[0i] = (f32(((_e402 ^ (_e402 >> u32(12i))) & 65535u)) * 0.000015259022f);
+    let _e402 = ((_e398 ^ (_e398 >> bitcast<u32>(15i))) * 739982445u);
+    local_13[0i] = (f32(((_e402 ^ (_e402 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
     local_12 = (_e346 + vec2<f32>(1f, 0f));
     let _e412 = unnamed_1.waterWrapX;
-    if (_e412 != i32(0u)) {
+    if (_e412 != bitcast<i32>(0u)) {
         let _e416 = local_11[0u];
         let _e418 = local_12[0u];
         let _e420 = local_11[0u];
@@ -3890,7 +3890,7 @@ fn PSWater_1() {
         local_12[0u] = (_e425 - (_e416 * floor((_e418 / _e420))));
     }
     let _e429 = unnamed_1.waterWrapY;
-    if (_e429 != i32(0u)) {
+    if (_e429 != bitcast<i32>(0u)) {
         let _e433 = local_11[1u];
         let _e435 = local_12[1u];
         let _e437 = local_11[1u];
@@ -3900,11 +3900,11 @@ fn PSWater_1() {
     let _e446 = local_12[0u];
     let _e450 = local_12[1u];
     let _e453 = ((u32(_e446) * 2654435761u) ^ (u32(_e450) * 2246822519u));
-    let _e457 = ((_e453 ^ (_e453 >> u32(15i))) * 739982445u);
-    local_13[1i] = (f32(((_e457 ^ (_e457 >> u32(12i))) & 65535u)) * 0.000015259022f);
+    let _e457 = ((_e453 ^ (_e453 >> bitcast<u32>(15i))) * 739982445u);
+    local_13[1i] = (f32(((_e457 ^ (_e457 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
     local_12 = (_e346 + vec2<f32>(0f, 1f));
     let _e467 = unnamed_1.waterWrapX;
-    if (_e467 != i32(0u)) {
+    if (_e467 != bitcast<i32>(0u)) {
         let _e471 = local_11[0u];
         let _e473 = local_12[0u];
         let _e475 = local_11[0u];
@@ -3912,7 +3912,7 @@ fn PSWater_1() {
         local_12[0u] = (_e480 - (_e471 * floor((_e473 / _e475))));
     }
     let _e484 = unnamed_1.waterWrapY;
-    if (_e484 != i32(0u)) {
+    if (_e484 != bitcast<i32>(0u)) {
         let _e488 = local_11[1u];
         let _e490 = local_12[1u];
         let _e492 = local_11[1u];
@@ -3922,11 +3922,11 @@ fn PSWater_1() {
     let _e501 = local_12[0u];
     let _e505 = local_12[1u];
     let _e508 = ((u32(_e501) * 2654435761u) ^ (u32(_e505) * 2246822519u));
-    let _e512 = ((_e508 ^ (_e508 >> u32(15i))) * 739982445u);
-    local_13[2i] = (f32(((_e512 ^ (_e512 >> u32(12i))) & 65535u)) * 0.000015259022f);
+    let _e512 = ((_e508 ^ (_e508 >> bitcast<u32>(15i))) * 739982445u);
+    local_13[2i] = (f32(((_e512 ^ (_e512 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
     local_12 = (_e346 + vec2<f32>(1f, 1f));
     let _e522 = unnamed_1.waterWrapX;
-    if (_e522 != i32(0u)) {
+    if (_e522 != bitcast<i32>(0u)) {
         let _e526 = local_11[0u];
         let _e528 = local_12[0u];
         let _e530 = local_11[0u];
@@ -3934,7 +3934,7 @@ fn PSWater_1() {
         local_12[0u] = (_e535 - (_e526 * floor((_e528 / _e530))));
     }
     let _e539 = unnamed_1.waterWrapY;
-    if (_e539 != i32(0u)) {
+    if (_e539 != bitcast<i32>(0u)) {
         let _e543 = local_11[1u];
         let _e545 = local_12[1u];
         let _e547 = local_11[1u];
@@ -3944,8 +3944,8 @@ fn PSWater_1() {
     let _e556 = local_12[0u];
     let _e560 = local_12[1u];
     let _e563 = ((u32(_e556) * 2654435761u) ^ (u32(_e560) * 2246822519u));
-    let _e567 = ((_e563 ^ (_e563 >> u32(15i))) * 739982445u);
-    local_13[3i] = (f32(((_e567 ^ (_e567 >> u32(12i))) & 65535u)) * 0.000015259022f);
+    let _e567 = ((_e563 ^ (_e563 >> bitcast<u32>(15i))) * 739982445u);
+    local_13[3i] = (f32(((_e567 ^ (_e567 >> bitcast<u32>(12i))) & 65535u)) * 0.000015259022f);
     let _e576 = local_13[0i];
     let _e578 = local_13[1i];
     let _e580 = local_10[0u];
@@ -3983,12 +3983,12 @@ fn PSWater_1() {
         let _e655 = local_8[0u];
         let _e657 = local_9[0u];
         let _e660 = unnamed_1.waterMapSize[0u];
-        local_9[0u] = select(clamp(_e657, 0i, (_e660 - 1i)), _e655, (_e651 != i32(0u)));
+        local_9[0u] = select(clamp(_e657, 0i, (_e660 - 1i)), _e655, (_e651 != bitcast<i32>(0u)));
         let _e666 = unnamed_1.waterWrapY;
         let _e670 = local_8[1u];
         let _e672 = local_9[1u];
         let _e675 = unnamed_1.waterMapSize[1u];
-        local_9[1u] = select(clamp(_e672, 0i, (_e675 - 1i)), _e670, (_e666 != i32(0u)));
+        local_9[1u] = select(clamp(_e672, 0i, (_e675 - 1i)), _e670, (_e666 != bitcast<i32>(0u)));
         let _e680 = local_9;
         let _e685 = textureLoad(waterPlots, vec3<i32>(_e680.x, _e680.y, 0i).xy, 0i);
         let _e688 = unnamed.wasVisible;
@@ -4003,12 +4003,12 @@ fn PSWater_1() {
         let _e718 = local_6[0u];
         let _e720 = local_7[0u];
         let _e723 = unnamed_1.waterMapSize[0u];
-        local_7[0u] = select(clamp(_e720, 0i, (_e723 - 1i)), _e718, (_e714 != i32(0u)));
+        local_7[0u] = select(clamp(_e720, 0i, (_e723 - 1i)), _e718, (_e714 != bitcast<i32>(0u)));
         let _e729 = unnamed_1.waterWrapY;
         let _e733 = local_6[1u];
         let _e735 = local_7[1u];
         let _e738 = unnamed_1.waterMapSize[1u];
-        local_7[1u] = select(clamp(_e735, 0i, (_e738 - 1i)), _e733, (_e729 != i32(0u)));
+        local_7[1u] = select(clamp(_e735, 0i, (_e738 - 1i)), _e733, (_e729 != bitcast<i32>(0u)));
         let _e743 = local_7;
         let _e748 = textureLoad(waterPlots, vec3<i32>(_e743.x, _e743.y, 0i).xy, 0i);
         let _e751 = unnamed.wasVisible;
@@ -4024,12 +4024,12 @@ fn PSWater_1() {
         let _e785 = local_4[0u];
         let _e787 = local_5[0u];
         let _e790 = unnamed_1.waterMapSize[0u];
-        local_5[0u] = select(clamp(_e787, 0i, (_e790 - 1i)), _e785, (_e781 != i32(0u)));
+        local_5[0u] = select(clamp(_e787, 0i, (_e790 - 1i)), _e785, (_e781 != bitcast<i32>(0u)));
         let _e796 = unnamed_1.waterWrapY;
         let _e800 = local_4[1u];
         let _e802 = local_5[1u];
         let _e805 = unnamed_1.waterMapSize[1u];
-        local_5[1u] = select(clamp(_e802, 0i, (_e805 - 1i)), _e800, (_e796 != i32(0u)));
+        local_5[1u] = select(clamp(_e802, 0i, (_e805 - 1i)), _e800, (_e796 != bitcast<i32>(0u)));
         let _e810 = local_5;
         let _e815 = textureLoad(waterPlots, vec3<i32>(_e810.x, _e810.y, 0i).xy, 0i);
         let _e818 = unnamed.wasVisible;
@@ -4044,12 +4044,12 @@ fn PSWater_1() {
         let _e848 = local_2[0u];
         let _e850 = local_3[0u];
         let _e853 = unnamed_1.waterMapSize[0u];
-        local_3[0u] = select(clamp(_e850, 0i, (_e853 - 1i)), _e848, (_e844 != i32(0u)));
+        local_3[0u] = select(clamp(_e850, 0i, (_e853 - 1i)), _e848, (_e844 != bitcast<i32>(0u)));
         let _e859 = unnamed_1.waterWrapY;
         let _e863 = local_2[1u];
         let _e865 = local_3[1u];
         let _e868 = unnamed_1.waterMapSize[1u];
-        local_3[1u] = select(clamp(_e865, 0i, (_e868 - 1i)), _e863, (_e859 != i32(0u)));
+        local_3[1u] = select(clamp(_e865, 0i, (_e868 - 1i)), _e863, (_e859 != bitcast<i32>(0u)));
         let _e873 = local_3;
         let _e878 = textureLoad(waterPlots, vec3<i32>(_e873.x, _e873.y, 0i).xy, 0i);
         let _e881 = unnamed.wasVisible;
@@ -4064,11 +4064,11 @@ fn PSWater_1() {
         phi_1985_ = (_e630 * (_e904 * mix(_e906, 1f, _e908)));
     }
     let _e913 = phi_1985_;
-    switch i32(0u) {
+    switch bitcast<i32>(0u) {
         default: {
             let _e917 = unnamed.fogDistance;
             if (_e917 <= 0f) {
-                switch i32(0u) {
+                switch bitcast<i32>(0u) {
                     default: {
                         let _e922 = unnamed.globe[2u];
                         let _e926 = unnamed.globeMap[2u];
@@ -4117,7 +4117,7 @@ fn PSWater_1() {
             }
             let _e1035 = unnamed.eyePos;
             let _e1039 = unnamed.fogDistance;
-            switch i32(0u) {
+            switch bitcast<i32>(0u) {
                 default: {
                     let _e1047 = unnamed.globe[2u];
                     let _e1051 = unnamed.globeMap[2u];
@@ -4172,7 +4172,7 @@ fn PSWater_1() {
     return;
 }
 
-@fragment
+@fragment 
 fn PSWater(@location(0) i_u002e_uv1_: vec2<f32>, @location(1) i_u002e_uv2_: vec2<f32>, @location(2) i_u002e_plot: vec2<f32>, @location(3) i_u002e_depth: f32, @location(4) i_u002e_bed: f32, @location(5) i_u002e_drawn: vec3<f32>) -> @location(0) vec4<f32> {
     i_u002e_uv1_1 = i_u002e_uv1_;
     i_u002e_uv2_1 = i_u002e_uv2_;

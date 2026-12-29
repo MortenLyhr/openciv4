@@ -794,7 +794,69 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 			fail("SDL_CreateGPUTexture(depth)");
 		m_depth = std::make_shared<GpuImage>(m_device, depth);
 		m_target = { m_color->texture, m_depth->texture, m_width, m_height };
+		createSceneTargets();
 		createSampleTargets();
+	}
+
+	void Renderer::createSceneTargets()
+	{
+		m_sceneColor.reset();
+		m_sceneDepth.reset();
+		m_sceneWidth = m_width, m_sceneHeight = m_height;
+		if (m_sceneScale >= 1)
+			return;
+		const uint32_t w = std::max(1u, uint32_t(std::lround(float(m_width) * m_sceneScale))), h = std::max(1u, uint32_t(std::lround(float(m_height) * m_sceneScale)));
+		SDL_GPUTextureCreateInfo ci{};
+		ci.type = SDL_GPU_TEXTURETYPE_2D;
+		ci.format = colorFormat();
+		ci.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+		ci.width = w;
+		ci.height = h;
+		ci.layer_count_or_depth = 1;
+		ci.num_levels = 1;
+		SDL_GPUTexture* color = SDL_CreateGPUTexture(m_device, &ci);
+		ci.format = m_depthFormat;
+		ci.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
+		SDL_GPUTexture* depth = color ? SDL_CreateGPUTexture(m_device, &ci) : nullptr;
+		if (!color || !depth)
+		{
+			if (color)
+				SDL_ReleaseGPUTexture(m_device, color);
+			m_sceneScale = 1; // (none: drawn at the window's size)
+			return;
+		}
+		m_sceneColor = std::make_shared<GpuImage>(m_device, color);
+		m_sceneColor->width = w, m_sceneColor->height = h;
+		m_sceneDepth = std::make_shared<GpuImage>(m_device, depth);
+		m_sceneWidth = w, m_sceneHeight = h;
+	}
+
+	Renderer::Target Renderer::mainTarget() const
+	{
+		if (m_inScene && m_sceneColor)
+			return { m_sceneColor->texture, m_sceneDepth->texture, m_sceneWidth, m_sceneHeight };
+		return { m_color->texture, m_depth->texture, m_width, m_height };
+	}
+
+	void Renderer::endScene()
+	{
+		if (!m_inScene)
+			return;
+		if (m_clearColor || m_clearDepth)
+			pass();
+		m_inScene = false;
+		if (!m_sceneColor)
+			return; // (drawn into the window's target already)
+		endPass();
+		SDL_GPUBlitInfo blit{};
+		blit.source = { m_sceneColor->texture, 0, 0, 0, 0, m_sceneWidth, m_sceneHeight };
+		blit.destination = { m_color->texture, 0, 0, 0, 0, m_width, m_height };
+		blit.load_op = SDL_GPU_LOADOP_DONT_CARE;
+		blit.filter = SDL_GPU_FILTER_LINEAR;
+		SDL_BlitGPUTexture(commands(), &blit);
+		m_target = { m_color->texture, m_depth->texture, m_width, m_height };
+		m_clearColor = false;
+		m_clearDepth = true;
 	}
 
 	SDL_GPUSampleCount Renderer::sampleCount(uint32_t samples)
@@ -819,8 +881,8 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		ci.type = SDL_GPU_TEXTURETYPE_2D;
 		ci.format = colorFormat();
 		ci.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
-		ci.width = m_width;
-		ci.height = m_height;
+		ci.width = m_sceneColor ? m_sceneWidth : m_width; // (render scale: the map's target's size)
+		ci.height = m_sceneColor ? m_sceneHeight : m_height;
 		ci.layer_count_or_depth = 1;
 		ci.num_levels = 1;
 		ci.sample_count = sampleCount(m_samples);
@@ -836,7 +898,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 			return;
 		}
 		m_msColor = std::make_shared<GpuImage>(m_device, color);
-		m_msColor->width = m_width, m_msColor->height = m_height;
+		m_msColor->width = ci.width, m_msColor->height = ci.height;
 		m_msDepth = std::make_shared<GpuImage>(m_device, depth);
 	}
 
@@ -845,12 +907,14 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		if (width == 0 || height == 0 || (width == m_width && height == m_height))
 			return;
 		endPass();
-		const bool main = m_target.color == m_color->texture;
+		const bool main = m_target.color == m_color->texture || m_target.color == sceneColor();
 		m_width = width;
 		m_height = height;
 		createTargets();
 		if (!main)
 			m_target = {};
+		else
+			m_target = mainTarget();
 	}
 
 	SDL_GPUShader* Renderer::compile(std::string_view source, const char* name, const char* entry, SDL_GPUShaderStage stage, uint32_t samplers,
@@ -1627,17 +1691,25 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 			m_lowRes = m_lowResWanted;
 			makeSamplers();
 		}
+		if (m_sceneScaleWanted != m_sceneScale && !m_inView)
+		{
+			endPass();
+			m_sceneScale = m_sceneScaleWanted;
+			createSceneTargets();
+			createSampleTargets();
+		}
 		if (m_samplesWanted != m_samplesAsked && !m_inView)
 		{
 			// (as many as asked for, or the device's most)
 			m_samplesAsked = m_samples = m_samplesWanted;
 			createSampleTargets();
 		}
+		m_inScene = true;
 		m_camera = camera;
 		m_deferred.clear();
 		m_deferredWorlds.clear();
 		m_deferredMaterials.clear();
-		m_target = { m_color->texture, m_depth->texture, m_width, m_height };
+		m_target = mainTarget();
 		m_clearColor = m_clearDepth = true;
 		m_clear[0] = clearColor.x, m_clear[1] = clearColor.y, m_clear[2] = clearColor.z, m_clear[3] = 1;
 		uploadFrameConstants();
@@ -2060,7 +2132,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		pass(); // (an inset with nothing drawn is still cleared)
 		endPass();
 		m_camera = m_frameCamera;
-		m_target = { m_color->texture, m_depth->texture, m_width, m_height };
+		m_target = mainTarget();
 		uploadFrameConstants();
 	}
 
@@ -2134,7 +2206,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		endPass();
 		m_inView = false;
 		m_fixedLit = false;
-		m_target = { m_color->texture, m_depth->texture, m_width, m_height };
+		m_target = mainTarget();
 		uploadFrameConstants();
 	}
 
@@ -2214,6 +2286,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		const uint32_t bytes = uint32_t(vertices.size_bytes());
 		if (!m_overlayVb || m_overlayVb->size < bytes)
 			m_overlayVb = createBuffer(SDL_GPU_BUFFERUSAGE_VERTEX, nullptr, std::max(bytes * 2, 256u * 1024));
+		endScene(); // (the interface at the window's own pixels)
 		upload(m_overlayVb->buffer, 0, vertices.data(), bytes);
 		pass();
 		PipelineKey key;
@@ -2259,6 +2332,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 
 	void Renderer::present()
 	{
+		endScene();
 		if (m_clearColor || m_clearDepth)
 			pass();
 		endPass();
@@ -2306,6 +2380,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 
 	std::vector<uint8_t> Renderer::readback(uint32_t& width, uint32_t& height)
 	{
+		endScene();
 		if (m_clearColor || m_clearDepth)
 			pass();
 		endPass();
