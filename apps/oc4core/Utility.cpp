@@ -290,7 +290,10 @@ namespace oc4::host
 			Net::get().submit(std::move(w.b));
 			return;
 		}
-		CvPlayerAI::getPlayerNonInl(active).handleDiploEvent(eDiploEvent, eWhoTradingWith, iData1, iData2);
+		// (the leader's event, about the player: CvPlayer::handleDiploEvent keeps the leader's memory of
+		// "ePlayer", and it is the leader who is told what to research)
+		if (eWhoTradingWith >= 0 && eWhoTradingWith < GC.getMAX_PLAYERS() && eWhoTradingWith != active)
+			CvPlayerAI::getPlayerNonInl(eWhoTradingWith).handleDiploEvent(eDiploEvent, active, iData1, iData2);
 	}
 
 	void Utility::sendImplementDealMessage(PlayerTypes eOtherWho, CLinkList<TradeData>* pOurList, CLinkList<TradeData>* pTheirList)
@@ -405,9 +408,10 @@ namespace oc4::host
 			break;
 		case Command::DiploEvent:
 		{
+			// (the leader's event, about the player who sends it: as sendDiploEvent)
 			const int who = r.i32(), event = r.i32(), d1 = r.i32(), d2 = r.i32();
-			if (player >= 0 && player < GC.getMAX_PLAYERS())
-				CvPlayerAI::getPlayerNonInl(player).handleDiploEvent(DiploEventTypes(event), PlayerTypes(who), d1, d2);
+			if (player >= 0 && player < GC.getMAX_PLAYERS() && who >= 0 && who < GC.getMAX_PLAYERS() && who != player)
+				CvPlayerAI::getPlayerNonInl(PlayerTypes(who)).handleDiploEvent(DiploEventTypes(event), player, d1, d2);
 			break;
 		}
 		case Command::Deal:
