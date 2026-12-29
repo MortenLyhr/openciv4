@@ -154,5 +154,40 @@ version, lines, rings, hover = t.marks()
 check('the marks hold the three edges, with arrows', len(lines) == 3 and all(l[9] for l in lines))
 check('the edge under the mouse shows what a click would build', len(hover) == 1 and hover[0][10])
 
+# 10. Undo: Ctrl+Z takes back the last stroke whole, Ctrl+Y does it again; a click is a stroke too.
+t = fresh()
+drag(t, [(3.0, 4.9), (3.0, 2.1)])
+drag(t, [(3.0, 3.9), (3.0, 3.1)], right=True)
+t.click(1.5, 1.05, False)
+check('undo takes back the click', t.undo() and not p(1, 1).n and p(2, 4).w and not p(2, 3).w)
+check('undo takes back the removal', t.undo() and p(2, 3).w and p(2, 3).ns == C.CARDINALDIRECTION_SOUTH)
+check('undo takes back the whole drawn stroke', t.undo() and sum(q.w + q.n for q in THE_MAP[0].p.values()) == 0)
+check('nothing more to undo', not t.undo())
+check('redo does the stroke again, with its flow', t.undo(True) and [p(2, y).ns for y in (4, 3, 2)] == [C.CARDINALDIRECTION_SOUTH] * 3)
+drag(t, [(4.0, 4.8), (4.0, 4.2)])
+check('a new stroke forgets what was undone', not t.undo(True))
+q = p(0, 0); q.w, q.ns = True, C.NO_CARDINALDIRECTION
+t.click(1.0, 0.5, True)
+check('...taken away', not q.w)
+t.undo()
+check('...and back, with no way', q.w and q.ns == C.NO_CARDINALDIRECTION)
+
+# 11. A map wrapping east to west: the edge between the last column and the first.
+class WrapMap(Map):
+	def isWrapX(self): return True
+THE_MAP[0] = WrapMap()
+t = oc4rivers.Tool(oc4rivers.Rivers(oc4rivers._Map()))
+drag(t, [(0.0, 0.9), (0.0, 0.1)])     # (rows y = 0 and 2 are land at both ends; y = 1 has the sea in the east)
+check('on a wrapping map the line x = 0 is the east edge of the last column', p(W - 1, 0).w and p(W - 1, 0).ns == C.CARDINALDIRECTION_SOUTH)
+drag(t, [(W - 0.0, 2.9), (W - 0.0, 2.1)])
+check('and x = width is the same line', p(W - 1, 2).w)
+drag(t, [(0.0, 1.9), (0.0, 1.1)])
+check('across the wrap, beside the sea is still refused', not p(W - 1, 1).w)
+t.click(0.5, 0.0, False)
+check('the south edge... on the map\'s south border is no edge (no plot below)', not p(0, 0).n)
+e, d, along = t.r.under(0.02, 4.5)
+check('the edge under a point by x = 0 is (v, 0, 4)', e == ('v', 0, 4))
+check('a corner on the wrapping line is no map edge', not t.r.border((0, 3)))
+
 print('%d failed' % len(fails))
 sys.exit(1 if fails else 0)
