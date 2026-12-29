@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Load a Mod mock-ups</title>
+<style>
+/* Mock-ups only, 1280x720. Colours taken from today's screen (today.webp): panel blue, the selected line's gold 255,229,121, the by-line 203,212,236. */
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1280px;height:720px;overflow:hidden;position:relative;background:#6d6f8a;font-family:"Times New Roman",Georgia,serif;color:#fff}
+.sky{position:absolute;inset:0;background:radial-gradient(ellipse 520px 260px at 980px 330px,rgba(255,236,200,.95),rgba(255,236,200,0)),radial-gradient(ellipse 700px 300px at 300px 520px,rgba(240,190,170,.8),rgba(240,190,170,0)),radial-gradient(ellipse 900px 240px at 640px 160px,rgba(120,125,160,.9),rgba(120,125,160,0)),linear-gradient(180deg,#7f86a8 0%,#c9a6a2 45%,#e9c3a6 70%,#b88a84 100%)}
+.dome{position:absolute;left:-30px;top:200px;width:120px;height:520px;background:url(today.webp) no-repeat;background-size:1950px auto;background-position:0 -420px;filter:blur(1px);opacity:.95}
+.top{position:absolute;left:0;top:0;width:1280px;height:62px;background:url(today.webp) no-repeat;background-size:1280px auto;background-position:0 0;box-shadow:0 3px 8px rgba(0,0,0,.35)}
+.top h1{position:absolute;inset:0;text-align:center;font:600 34px/62px Georgia,serif;color:#6b3a12;letter-spacing:4px;text-shadow:0 1px 0 #f3dcae}
+.panel{position:absolute;border-radius:14px;background:linear-gradient(180deg,#4f64a6 0%,#3c4f8c 45%,#33457c 100%);border:1px solid rgba(160,180,240,.55);box-shadow:0 4px 0 rgba(10,15,40,.55),0 8px 18px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.25)}
+.panel.dark{background:linear-gradient(180deg,#2c3c70 0%,#34477f 100%)}
+.head{text-align:center;font:bold 21px Georgia,serif;letter-spacing:.5px;text-shadow:0 2px 2px #000;margin-top:14px}
+.line{text-align:center;font-size:27px;letter-spacing:1px;text-transform:uppercase;text-shadow:0 2px 3px #000;line-height:46px}
+.gold{color:#ffe579}
+.by{color:#cbd4ec}
+.small{font-size:16px;text-shadow:0 1px 2px #000}
+.mid{font-size:18px;text-shadow:0 1px 2px #000}
+.tick{color:#8fa6ff;font-family:Arial;font-weight:bold}
+.arrows{color:#8fa6ff;opacity:.8;font-family:Arial;letter-spacing:-4px}
+.btn{position:absolute;height:40px;border-radius:6px;background:linear-gradient(180deg,#f2deb0 0%,#c9a96a 55%,#a98949 100%);border:1px solid #5d4720;box-shadow:0 2px 3px rgba(0,0,0,.5),inset 0 1px 0 #fff6dd;color:#2b1d07;font:bold 19px/38px Georgia,serif;text-align:center}
+.btn.blue{background:linear-gradient(180deg,#6f86c8,#3d518f);color:#fff;border-color:#1d2852;text-shadow:0 1px 2px #000}
+.check{display:inline-block;width:20px;height:20px;border-radius:4px;border:1px solid #cbd4ec;vertical-align:-3px;margin-right:9px;background:rgba(20,30,70,.4)}
+.check.on{background:#f0d98f;border-color:#fff3c8;color:#203060;font:bold 16px/18px Arial;text-align:center}
+.sep{height:1px;background:linear-gradient(90deg,transparent,rgba(200,215,255,.6),transparent);margin:6px 24px}
+.group{font:bold 15px Georgia,serif;letter-spacing:2px;color:#cbd4ec;text-transform:uppercase;text-align:left;padding:8px 26px 2px}
+.tag{font:bold 13px Georgia;letter-spacing:1px;color:#203060;background:#ffe579;border-radius:3px;padding:1px 6px;vertical-align:4px;margin-left:8px;text-shadow:none}
+.label{position:absolute;right:14px;bottom:10px;font:bold 15px Arial;color:#fff;background:rgba(0,0,0,.6);padding:4px 9px;border-radius:4px}
+.row{padding:5px 26px}
+.row .n{font-size:22px;text-transform:uppercase;letter-spacing:1px;text-shadow:0 2px 3px #000}
+.row .d{font-size:15px;color:#dfe5f7;text-shadow:0 1px 2px #000;margin-top:-1px}
+.row.sel{background:linear-gradient(90deg,rgba(255,229,121,0),rgba(255,229,121,.16),rgba(255,229,121,0))}
+.row.sel .n{color:#ffe579}
+.sub{margin:4px 0 0 4px;font-size:15px}
+.bar{position:absolute;left:0;right:0;bottom:0;height:44px;background:linear-gradient(180deg,rgba(0,0,0,0),rgba(0,0,0,.45))}
+.back{position:absolute;left:34px;bottom:12px;font:24px Georgia;letter-spacing:1px;text-shadow:0 2px 3px #000}
+</style></head><body>
+<div class="sky"></div>
+<div class="top"><h1>LOAD A MOD</h1></div>
+<div class="bar"></div><div class="back">GO BACK</div>
+<div id="v"></div>
+<script>
+const v=(location.hash||'#a').slice(1);
+const M={
+ none:['None','The game as it shipped.'],
+ bug:['BUG','More on screen: alerts, timers, scores. Same rules.'],
+ bull:['BULL','BUG\'s game core: more help text. Same rules.'],
+ bb:['BUG + BULL','Both together.'],
+ adv:['AdvCiv','A smarter AI and many rule fixes.'],
+ nw:['Next War','Into the future: new techs and units.'],
+ goo:['Gods of Old','Ancient Middle East, with the gods.'],
+};
+const addOn=on=>`<div class="sub"><span class="check ${on?'on':''}">${on?'✓':''}</span><b>Better Start</b> <span class="by">(MortenLyhr)</span><div class="small" style="margin:2px 0 0 31px;color:#dfe5f7">Better land around your starting place.</div></div>`;
+const V={
+/* A: one list, a line under each mod, add-ons inside BUG's entries */
+a:()=>`
+<div class="panel" style="left:340px;top:84px;width:600px;height:500px;padding-top:10px">
+ ${['none','bug','bull','bb','adv','nw','goo'].map(k=>`
+  <div class="row ${k=='bb'?'sel':''}" style="text-align:center">
+   <div class="n">${k=='bb'?'<span class="tick">✓</span> ':''}${M[k][0]}${k=='bb'?'<span class="tag">LOADED</span>':''}</div>
+   <div class="d">${M[k][1]}</div>
+   ${k=='bb'?`<div style="display:inline-block;text-align:left;margin-top:4px;padding:6px 14px;border-radius:8px;background:rgba(10,20,60,.35)">${addOn(true)}</div>`:''}
+  </div>`).join('')}
+ <div class="sep"></div>
+ <div class="line" style="font-size:21px;line-height:36px">More from your game…</div>
+</div>
+<div class="label">A · One list with a line under each mod</div>`,
+/* B: list chooses, details panel shows, a button loads */
+b:()=>`
+<div class="panel" style="left:60px;top:84px;width:430px;height:572px;padding-top:16px">
+ ${['none','bug','bull','bb','adv','nw','goo'].map(k=>`<div class="line ${k=='bug'?'gold':''}" style="line-height:58px">${k=='bug'?'<span class="arrows">››&nbsp;&nbsp;</span>':''}${k=='bb'?'<span class="tick">✓</span> ':''}${M[k][0]}${k=='bug'?'<span class="arrows">&nbsp;&nbsp;‹‹</span>':''}</div>`).join('')}
+ <div class="sep"></div>
+ <div class="line" style="font-size:20px;line-height:44px">More from your game…</div>
+</div>
+<div class="panel dark" style="left:520px;top:84px;width:700px;height:572px">
+ <div class="head" style="font-size:30px;margin-top:22px">BUG</div>
+ <div class="mid by" style="text-align:center;margin-top:4px">BTS Unaltered Gameplay · by the BUG team</div>
+ <div class="sep" style="margin:16px 40px"></div>
+ <div class="mid" style="padding:0 44px;line-height:1.45">More on the screen and nothing else changed: alerts when a city grows or a deal is open, turn timers, the scores of every civilization, and many small helps in the city screen.<br><br>The rules are the game's own, so games against others stay fair.</div>
+ <div style="margin:24px 44px 0;padding:14px 18px;border-radius:10px;background:rgba(10,20,60,.35)">
+  <div style="font:bold 18px Georgia;margin-bottom:8px">Add-ons <span class="small by" style="font-weight:normal">· tick as many as you like · games you play alone</span></div>
+  ${addOn(false)}
+ </div>
+ <div class="small by" style="position:absolute;left:44px;bottom:30px">Loaded now: <b style="color:#fff">BUG + BULL</b></div>
+ <div class="btn" style="right:40px;bottom:20px;width:220px">Load BUG</div>
+</div>
+<div class="label">B · A list to choose, a details panel, a Load button</div>`,
+/* C: grouped by where the mod comes from */
+c:()=>`
+<div class="panel" style="left:240px;top:84px;width:800px;height:470px">
+ <div class="group" style="padding-top:18px">With your game</div>
+ ${['none','nw','goo'].map(k=>`<div class="row" style="display:flex;align-items:baseline;gap:16px"><div class="n" style="width:200px">${M[k][0]}</div><div class="d">${M[k][1]}</div></div>`).join('')}
+ <div class="row" style="display:flex;align-items:baseline;gap:16px;opacity:.75"><div class="n" style="width:200px;font-size:18px">+ More…</div><div class="d">Afterworld, Barbarian, Rhye's and Fall… from your game's folder</div></div>
+ <div class="sep" style="margin:10px 26px"></div>
+ <div class="group">From the community</div>
+ ${['bug','bull','bb','adv'].map(k=>`<div class="row ${k=='bb'?'sel':''}" style="display:flex;align-items:baseline;gap:16px"><div class="n" style="width:200px">${k=='bb'?'<span class="tick">✓</span> ':''}${M[k][0]}</div><div class="d" style="flex:1">${M[k][1]}${k=='bb'?'<span class="tag">LOADED</span>':''}</div></div>
+   ${k=='bb'?`<div style="margin:0 26px 4px 242px">${addOn(true)}</div>`:''}`).join('')}
+</div>
+<div class="label">C · Grouped: with your game / from the community</div>`,
+/* D: today's screen, mended */
+d:()=>`
+<div class="panel" style="left:70px;top:84px;width:520px;height:520px;padding-top:12px">
+ ${['none','bug','bull','bb','adv','nw','goo'].map(k=>`<div class="line ${k=='goo'?'gold':''}" style="line-height:66px">${k=='goo'?'<span class="arrows">››&nbsp;&nbsp;</span>':''}${k=='bb'?'<span class="tick">✓</span> ':''}${M[k][0]}${k=='goo'?'<span class="arrows">&nbsp;&nbsp;‹‹</span>':''}</div>`).join('')}
+</div>
+<div class="btn blue" style="left:150px;top:620px;width:360px">More from your game…</div>
+<div class="panel dark" style="left:620px;top:84px;width:590px;height:200px">
+ <div class="head">BUG + BULL is loaded</div>
+ <div class="small by" style="text-align:center;margin-top:6px">Add-ons for it: tick as many as you like. Games you play alone.</div>
+ <div style="margin:22px 34px 0">${addOn(true)}
+  <div style="margin:10px 0 0 31px;display:inline-block;width:150px;height:30px;border-radius:5px;background:linear-gradient(180deg,#e8d3a3,#b99a5c);color:#2b1d07;font:18px/30px Georgia;padding-left:10px">Strong ▾</div></div>
+</div>
+<div class="small by" style="position:absolute;left:640px;top:300px;width:560px;text-shadow:0 1px 3px #000">With NONE, BULL, ADVCIV and the others this panel is not shown.</div>
+<div class="label">D · Today's screen, mended</div>`,
+};
+document.getElementById('v').innerHTML=V[v]();
+</script></body></html>

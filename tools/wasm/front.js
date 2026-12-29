@@ -4,13 +4,15 @@ const oc4Front = {
 	LINKS: {
 		engine: 'https://github.com/bssth/openciv4', core: 'https://github.com/bssth/openciv4-dll', people: 'https://github.com/bssth/openciv4/graphs/contributors',
 		thread: 'https://forums.civfanatics.com/threads/openciv4-clean-room-x64-engine-reimplementation.705223/', coffee: 'https://ko-fi.com/V7V51ZQ1RH',
-		mine: 'https://github.com/MortenLyhr/openciv4', bull64: 'https://github.com/MortenLyhr/BULL-x64', marble: 'https://github.com/MortenLyhr/blue-marble-civ4', betterstart: 'https://github.com/MortenLyhr/BetterStart',
+		mine: 'https://github.com/MortenLyhr/openciv4', issues: 'https://github.com/MortenLyhr/openciv4/issues', bull64: 'https://github.com/MortenLyhr/BULL-x64', marble: 'https://github.com/MortenLyhr/blue-marble-civ4', betterstart: 'https://github.com/MortenLyhr/BetterStart',
 		steam: 'https://store.steampowered.com/sub/4323', gog: 'https://www.gog.com/en/game/sid_meiers_civilization_iv_the_complete_edition', // (both: the Complete Edition)
 		innoextract: 'https://constexpr.org/innoextract/',
 		bug: 'https://sourceforge.net/projects/civ4bug/', bull: 'https://sourceforge.net/projects/civ4bull/',
 		sdl: 'https://www.libsdl.org', python: 'https://www.python.org', pybind: 'https://github.com/pybind/pybind11', freetype: 'https://freetype.org', zlib: 'https://zlib.net',
 		drlibs: 'https://github.com/mackron/dr_libs', emscripten: 'https://emscripten.org', ffmpeg: 'https://ffmpeg.org',
 	},
+	// The mods and add-ons whose licence we found (the credits say which). Any other the page has is named there as one without.
+	LICENSED: ['BUG Mod', 'BULL', 'BUG + BULL', 'Better Start'],
 	$: selector => document.querySelector(selector),
 	dressed: null,
 
@@ -106,8 +108,16 @@ const oc4Front = {
 		}));
 	},
 
+	// The mods on the page (not those from the player's own copy of the game) whose licence we did not find.
+	unlicensed() {
+		const { mods = [], addOns = [] } = oc4Page.ownPacks ?? {}, names = [...mods, ...addOns].filter(m => !this.LICENSED.includes(m.name)).map(m => m.label ?? m.name), line = this.$('#unlicensed');
+		line.hidden = !names.length;
+		line.textContent = oc4Words.say(`We have not found a licence for: ${names.join(', ')}.`);
+	},
+
 	// The version in the bar, and the page about what each one brought.
 	news() {
+		this.unlicensed();
 		const { version, releases = [] } = oc4Page.versions ?? {}, button = this.$('#version');
 		button.hidden = !version;
 		button.textContent = version ?? '';

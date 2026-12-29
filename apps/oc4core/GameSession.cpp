@@ -372,7 +372,8 @@ namespace oc4::host
 		// saves it wrote of both, Windows 11, 2026-12-24. Here the ones the game was asked for, by default the same)
 		const int era = next();
 		ic.setEra(static_cast<EraTypes>(era >= 0 ? era : infoTypeOrStandard(s.era, NewGameSettings{}.era, "STANDARD_ERA")));
-		const int speed = next();
+		const int fileSpeed = next(), chosenSpeed = s.scenarioSpeed.empty() ? -1 : GC.getInfoTypeForString(s.scenarioSpeed.c_str());
+		const int speed = chosenSpeed >= 0 ? chosenSpeed : fileSpeed;
 		ic.setGameSpeed(static_cast<GameSpeedTypes>(speed >= 0 ? speed : infoTypeOrStandard(s.gameSpeed, NewGameSettings{}.gameSpeed, "STANDARD_GAMESPEED")));
 		ic.setCalendar(static_cast<CalendarTypes>(next()));
 		for (int o = 0; o < GC.getNumGameOptionInfos(); ++o)
@@ -454,7 +455,9 @@ namespace oc4::host
 			ic.setCiv(id, static_cast<CivilizationTypes>(civ));
 			ic.setPlayableCiv(id, p[size_t(i * 9 + 1)].cast<bool>());
 			ic.setLeader(id, static_cast<LeaderHeadTypes>(leader));
-			const int handicap = p[size_t(i * 9 + 3)].cast<int>();
+			// (the player's own is the one chosen on the scenario page, if any; the others keep the file's)
+			const int chosen = i == human && !s.scenarioHandicap.empty() ? GC.getInfoTypeForString(s.scenarioHandicap.c_str()) : -1;
+			const int handicap = chosen >= 0 ? chosen : p[size_t(i * 9 + 3)].cast<int>();
 			ic.setHandicap(id, static_cast<HandicapTypes>(handicap >= 0 ? handicap : GC.getDefineINT("AI_HANDICAP")));
 			// (no team in the file, as in a_RoadChecker: one of its own, as in a new game)
 			const int team = p[size_t(i * 9 + 4)].cast<int>();

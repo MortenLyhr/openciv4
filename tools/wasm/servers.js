@@ -20,6 +20,12 @@ const oc4Servers = {
 	away: 0,      // since when the server has not answered (0: it answers)
 
 	keyAt: at => 'oc4-key ' + at,
+	// Direct links to the host's page in a game: the player's own choice, on until they say no. The lobby is told with the link to a game.
+	direct: () => localStorage.getItem('oc4-direct') !== '0',
+	chose({ direct }) {
+		if (typeof direct === 'boolean')
+			localStorage.setItem('oc4-direct', direct ? '1' : '0');
+	},
 	host: at => new URL(at).host,
 	key() { return localStorage.getItem(this.keyAt(this.at)); },
 	added: () => JSON.parse(localStorage.getItem('oc4-servers') ?? '[]'),
@@ -105,7 +111,8 @@ const oc4Servers = {
 	},
 
 	// The mods are the page's own: a server has none, it only knows what a game is played with (the same files, or the game would differ).
-	mods() { return [{ name: '', label: 'Beyond the Sword', sum: '', page: '' }, ...oc4Mods.packs?.mods ?? []]; },
+	// (alone: not offered. With AdvCiv's core only who gives an order is checked, not whether the rules allow it.)
+	mods() { return [{ name: '', label: 'Beyond the Sword', sum: '', page: '' }, ...(oc4Mods.packs?.mods ?? []).filter(m => !m.alone)]; },
 	// The programs on the site, the newest first (tools/server/page.mjs); without versions there is this one.
 	programs() {
 		const page = parent.oc4Page;
@@ -194,17 +201,26 @@ const oc4Servers = {
 		async name({ name }) { await this.ask('api/v1/name', { Name: name }); await this.go(this.at); },
 		async askleave() { await this.ask('api/v1/ask', {}); await this.go(this.at); },
 		leaders({ id }) { return this.ask(`api/v1/games/${id}/leaders`); },
-		async make({ game }) {
-			const mod = this.mods().find(m => m.name === game.Mod);
-			if (!mod) // (one that came with the game: start.js, GAMES)
+		async make(what) {
+			this.chose(what);
+			const { game } = what, mod = this.mods().find(m => m.name === game.Mod);
+			if (!mod) // (one that came with the game, start.js, GAMES, or is marked alone)
 				throw new Error(`${game.Mod} is only for games you play alone. Load another mod or none in the main menu.`);
 			const id = await this.ask('api/v1/games', { ...game, Mod: mod.name, ModSum: mod.sum ?? '', ModLabel: mod.label, ModCore: !!mod.page, Rules: parent.oc4Page.versions?.rules ?? '', Version: parent.oc4Page.own });
 			await this.look();
 			return id;
 		},
-		async sit({ id, seat }) { await this.ask(`api/v1/games/${id}/sit`, seat); this.about.me.name = seat.Name; await this.look(); },
+		async sit(what) {
+			const { id, seat } = what;
+			this.chose(what);
+			await this.ask(`api/v1/games/${id}/sit`, seat); this.about.me.name = seat.Name; await this.look();
+		},
 		async stand({ id, seat }) { await this.ask(`api/v1/games/${id}/stand`, { Seat: seat }); await this.look(); },
-		async judge({ id, name, password }) { await this.ask(`api/v1/games/${id}/referee/sit`, { Name: name, Password: password }); this.about.me.name = name; await this.look(); },
+		async judge(what) {
+			const { id, name, password } = what;
+			this.chose(what);
+			await this.ask(`api/v1/games/${id}/referee/sit`, { Name: name, Password: password }); this.about.me.name = name; await this.look();
+		},
 		async accept({ id, name }) { await this.ask(`api/v1/games/${id}/referee/accept`, { Name: name }); await this.look(); },
 		async unjudge({ id }) { await this.ask(`api/v1/games/${id}/referee/stand`, {}); await this.look(); },
 		async start({ id }) { await this.ask(`api/v1/games/${id}/start`, {}); await this.look(); },
@@ -236,7 +252,7 @@ const oc4Servers = {
 			if (game.referee?.mine) // (it hosts the game, and shows it)
 				await Module['startAgain'](['--play', '--referee', link, ...(mod ? ['--mod', '/mods/' + mod] : []), ...(fit.version === own ? [] : ['--of-version', fit.version])]);
 			else if (mod === this.loaded() && fit.version === own)
-				this.play = `${link} ${this.key()}`;
+				this.play = `${link}${link.includes('?') ? '&' : '?'}direct=${this.direct() ? 1 : 0} ${this.key()}`; // (as shell.html does for a page that starts with the game)
 			else // (the program of that version, with that mod: start.js)
 				await Module['startAgain'](['--play', '--relay', link, ...(mod ? ['--mod', '/mods/' + mod] : []), ...(fit.version === own ? [] : ['--of-version', fit.version])]);
 		},
@@ -309,6 +325,7 @@ const oc4Servers = {
 			away: this.away && this.state === 'in' ? Math.max(1, Math.round((Date.now() - this.away) / 1000)) : 0,
 			own: !this.first || this.at === this.first[0], // (the page's own server; another one is somebody's)
 			privacy: !!oc4Mods.packs?.privacy && this.at === this.first?.[0], // (the page's own is about its first server)
+			direct: this.direct(),
 		});
 	},
 };

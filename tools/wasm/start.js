@@ -12,8 +12,11 @@ const oc4Page = {
 	fetched: new Map(), // the packs' files
 	// Mods that came with the game and play on its own game core (the others need scenarios, or a game core of their own): they are read from the
 	// player's files, so the page has nothing of them. Only for games alone: a server's players could have other files of the same name.
-	GAMES: ['Next War', 'Gods of Old'],
+	// (then the scenarios that play on the game's own core. Without the two big ones, Afterworld and Age of Ice, 0.25 GB more)
+	GAMES: ['Next War', 'Gods of Old', 'Broken Star', 'Charlemagne', 'Crossroads of the World', 'Defense', 'MesoAmerica'],
 	gamesMods: null,    // those of them that were copied (copied)
+	more: null,         // what else the player's game has, not looked for yet: { mods: their names, movies } (copied); the menu offers it (oc4menu.py, _morePage)
+	from: '',           // the menu's page the game's folder was asked for from (askFolder)
 	main: document.querySelector('main'),
 	$: selector => document.querySelector(selector),
 
@@ -151,7 +154,14 @@ const oc4Page = {
 		const frame = this.frame = document.createElement('iframe');
 		frame.allow = 'autoplay; fullscreen; clipboard-write; clipboard-read; gamepad; cross-origin-isolated';
 		frame.src = `${this.program.folder}${mod?.page ?? ''}openciv4.html`; // (a mod is played on the page that has its game core)
-		frame.onload = () => frame.contentWindow.focus();
+		frame.onload = () => {
+			frame.contentWindow.focus();
+			for (const name of ['pointerdown', 'keydown']) {
+				frame.contentWindow.addEventListener(name, this.pressed, true);
+				if (this.appFull)
+					frame.contentWindow.addEventListener(name, this.appFull, true);
+			}
+		};
 		document.body.append(frame);
 	},
 
@@ -395,16 +405,26 @@ const oc4Page = {
 
 	// ---------------------------------------------------------------- the greeting
 
-	// 'ready', 'no movies' or 'no mods' (copied before they came along; a game without them is ready), '' none.
+	// Whether the game is here, playable. An older copy may lack the movies and the mods, which came along later.
 	async copied() {
 		this.gamesMods = [];
+		this.more = null;
 		try {
 			const index = await (await navigator.storage.getDirectory()).getFileHandle('civ4.json'), text = await (await index.getFile()).text();
 			this.gamesMods = this.GAMES.filter(name => text.toLowerCase().includes(`"beyond the sword/mods/${name.toLowerCase()}/assets/`));
-			return !/\.bik"/i.test(text) ? 'no movies' : this.gamesMods.length || localStorage.getItem('oc4GamesMods') === 'none' ? 'ready' : 'no mods';
+			const looked = localStorage.getItem('oc4GamesMods'); // (which were looked for the last time the folder was chosen; the movies always were by then)
+			if (!['none', this.GAMES.join()].includes(looked))
+				this.more = { mods: this.GAMES.filter(name => !this.gamesMods.includes(name)), movies: looked === null && !/\.bik"/i.test(text) };
+			return true;
 		} catch {
-			return '';
+			return false;
 		}
+	},
+
+	// The game's folder once more, for what is not here of it: asked in the menu, right at the click, and back to that page of it after.
+	askFolder(page) {
+		this.from = page;
+		this.$('#files').click();
 	},
 
 	// Asked before the files are copied. (Firefox without a window has WebGPU but no card; no answer in five seconds: the start will say.)
@@ -426,23 +446,22 @@ const oc4Page = {
 	// (where: the version and the mod it happened in)
 	async greet(why, where = '') {
 		await (this.looked ??= this.lookForCard());
-		const cannot = this.cannot(), said = this.$('#said'), state = await this.copied(), text = this.$('#game .text');
+		const cannot = this.cannot(), said = this.$('#said'), here = await this.copied();
 		oc4Front.said = [why, where];
 		said.textContent = oc4Words.say(cannot || why || '') + (where && !cannot ? ` (${where})` : '');
 		said.hidden = !said.textContent;
-		text.textContent = oc4Words.say(state === 'ready' ? 'Ready: its files are in this browser, and are sent nowhere.' : state === 'no mods' ? 'Ready. Two mods came with your game, Next War and Gods of Old: choose the folder again to add them (about 50 MB).' :
-			state ? 'Ready, but without the movies. Choose the folder again to add them (0.4 GB more).' :
-			'Choose the folder the game is installed in. Its files are copied into this browser once (about 3 GB), and are sent nowhere.');
-		this.$('#game').hidden = !cannot && state === 'ready';
-		this.$('#game label').hidden = !!cannot || state === 'ready';
-		this.$('#game label span').textContent = oc4Words.say(state ? 'Choose it again…' : 'Choose the game\'s folder…');
+		// (once the game is here nothing is said of its folder)
+		this.$('#game .text').textContent = oc4Words.say('Choose the folder the game is installed in. Its files are copied into this browser once (about 3 GB), and are sent nowhere.');
+		this.$('#game').hidden = here;
+		this.$('#game label').hidden = !!cannot;
+		this.$('#game label span').textContent = oc4Words.say('Choose the game\'s folder…');
 		const invited = !!sessionStorage.getItem('oc4-invite');
 		this.$('#join').hidden = !invited;
 		this.$('#join span').textContent = oc4Words.say('Join the game');
 		this.$('#play span').textContent = oc4Words.say(invited ? 'Main menu' : 'Play');
 		for (const button of [this.$('#join'), this.$('#play')])
-			button.disabled = !!cannot || !state;
-		if (state)
+			button.disabled = !!cannot || !here;
+		if (here)
 			await oc4Front.dress();
 		this.main.hidden = false;
 		oc4Front.open();
@@ -466,6 +485,17 @@ const oc4Page = {
 	},
 
 	async copy(all) {
+		const back = this.from;
+		this.from = '';
+		if (this.frame) { // (asked for in the menu, whose program reads the files that are written now)
+			sessionStorage.removeItem('oc4-now');
+			await this.clear();
+			oc4Notice.gone();
+			document.title = 'OpenCiv4';
+			this.$('#swap').className = '';
+			this.main.hidden = false;
+			oc4Front.open();
+		}
 		const text = this.$('#game .text'), tell = (words, part) => { text.textContent = oc4Words.say(words); this.$('#bar').style.transform = `scaleX(${part ?? 0})`; };
 		// (the game's folder, or one above it)
 		const game = all.map(f => /^(.*?\/)Warlords\/Assets\//i.exec(f.webkitRelativePath)?.[1]).find(Boolean) ?? '';
@@ -473,7 +503,8 @@ const oc4Page = {
 		if (!['Assets/', 'Warlords/Assets/', 'Beyond the Sword/Assets/'].every(folder => files.some(([path]) => path.startsWith(folder))))
 			return this.greet(`You chose “${all[0]?.webkitRelativePath.split('/')[0] ?? ''}” with ${all.length} files. That is not it: Assets, Warlords/Assets and Beyond the Sword/Assets are not all in it.`);
 		this.$('#said').hidden = this.$('#game label').hidden = this.$('#play').disabled = this.$('#join').disabled = true;
-		this.$('#copying').hidden = false;
+		this.$('#game').hidden = this.$('#copying').hidden = false;
+		this.$('#game').classList.toggle('more', !!back); // (who chooses it again has the game already)
 		let why = '';
 		try {
 			// A File's size is slow to ask for the first time (and to send unasked), and it holds the page up.
@@ -503,12 +534,16 @@ const oc4Page = {
 				};
 				worker.postMessage({ files, total, add: true });
 			}).finally(() => worker.terminate());
-			localStorage.setItem('oc4GamesMods', files.some(([path]) => /^Beyond the Sword\/Mods\//i.test(path)) ? '' : 'none');
+			localStorage.setItem('oc4GamesMods', files.some(([path]) => /^Beyond the Sword\/Mods\//i.test(path)) ? this.GAMES.join() : 'none'); // (which were looked for: more of them are offered again)
 		} catch (e) {
 			why = `The game's files could not be copied: ${e.message}.`;
 		}
 		this.$('#copying').hidden = true;
-		await this.greet(why);
+		if (!back || why)
+			return this.greet(why);
+		await this.copied();
+		this.$('#game').hidden = true;
+		await this.start(['--menu', '--menu-page', back]);
 	},
 
 	async begin() {
@@ -528,13 +563,93 @@ const oc4Page = {
 			return navigator.serviceWorker.register('isolation.js').then(() => navigator.serviceWorker.ready).then(() => location.reload(), e => this.greet(e.message));
 		const input = this.$('#game input');
 		input.onclick = () => { this.$('#game .text').textContent = oc4Words.say('Reading the folder…'); }; // (the browser lists all of it before it hands it over)
-		input.oncancel = () => this.greet();
+		input.oncancel = () => this.frame ? this.frame.focus() : this.greet();
 		input.onchange = () => this.copy([...input.files]).finally(() => { input.value = ''; });
 		this.$('#play').onclick = () => this.go(false);
 		this.$('#join').onclick = () => this.go(true);
 		addEventListener('pagehide', ({ persisted }) => persisted || this.sound.close());
 		// (the page is what is full screen, so that it stays so from one program to the next: shell.html)
-		document.onfullscreenchange = () => this.frame?.contentDocument?.getElementById('canvas')?.dispatchEvent(new Event('fullscreenchange', { bubbles: true }));
+		// In full screen Esc is the game's (it closes its screens), where the browser has the Keyboard Lock (Edge, Chrome): holding Esc down leaves
+		// full screen then, as the browser says. Elsewhere Esc leaves full screen, as before.
+		document.onfullscreenchange = () => {
+			this.frame?.contentDocument?.getElementById('canvas')?.dispatchEvent(new Event('fullscreenchange', { bubbles: true }));
+			if (document.fullscreenElement)
+				navigator.keyboard?.lock?.(['Escape']).catch(() => {});
+			else
+				navigator.keyboard?.unlock?.();
+			if (!this.app)
+				return;
+			if (document.fullscreenElement)
+				return localStorage.setItem('oc4AppWindow', '');
+			// Left: by the player (the game's Full screen, Esc held, the window's own button or menu, F11), kept for the next start; or by the
+			// browser, which leaves full screen by itself for a question of its own (a folder or file to choose, a permission), opened by a press
+			// on the page just before: then the next press goes full screen again. (Firefox drops full screen for its questions, bugzilla.mozilla.org/
+			// 1522120; Chromium is not documented, and is thought to: the user's Edge app on a Mac kept its window's bar in a game, 2026-12-28.
+			// Before, any way out was kept, and the app stayed in its window for good.)
+			const soon = performance.now() - this.lastPress < 2000;
+			if (!soon || this.lastPress === this.escPress || window.oc4LeftByGame > performance.now() - 2000)
+				localStorage.setItem('oc4AppWindow', '1');
+			else
+				this.armFull();
+		};
+		// Installed as an app (manifest.webmanifest): it goes full screen at the first press of a button or a key, as a browser only allows full
+		// screen after one; once the player has left full screen there, the app opens in its window from then on (the game's Full screen brings it back): below.
+		this.app = ['fullscreen', 'standalone'].some(mode => matchMedia(`(display-mode: ${mode})`).matches);
+		// The menu's Install as an app: in Edge and Chrome only while the browser says it can install the page (beforeinstallprompt: not once it is
+		// installed), and then the browser's own question; in Safari on a Mac (16.4 on, Add to Dock) a page that says how. Never inside the app, nor in Firefox.
+		const install = this.$('#install');
+		if (!this.app) {
+			addEventListener('beforeinstallprompt', e => {
+				e.preventDefault(); // (the browser's own icon in the address bar stays)
+				this.installing = e;
+				install.hidden = false;
+			});
+			addEventListener('appinstalled', () => { install.hidden = true; this.installing = null; });
+			install.onclick = async () => {
+				if (!this.installing)
+					return oc4Front.open('app');
+				const asked = this.installing;
+				this.installing = null;
+				install.hidden = true; // (installed, or not now: the line comes back when the browser fires the event again)
+				await asked.prompt();
+			};
+			const safari = /^((?!chrome|chromium|crios|edg|firefox|fxios|android).)*safari/i.test(navigator.userAgent) && !/Mobile/.test(navigator.userAgent);
+			install.hidden = !safari;
+		}
+		// (the presses on the page and in the game's frame, for the above: when the last was, and whether it was Esc)
+		this.lastPress = this.escPress = -1e9;
+		this.pressed = e => {
+			this.lastPress = performance.now(); // (the page's clock, for the frame's presses too)
+			if (e.key === 'Escape')
+				this.escPress = this.lastPress;
+		};
+		for (const name of ['pointerdown', 'keydown'])
+			addEventListener(name, this.pressed, true);
+		// The first press goes full screen: a press the browser lets ask for it (not Shift, Ctrl, Alt or Cmd alone, which it does not count),
+		// on the page or in the game's frame; on till the page is full screen.
+		this.armFull = () => {
+			if (this.appFull || document.fullscreenElement || !document.fullscreenEnabled)
+				return;
+			const full = e => {
+				if (e.type === 'keydown' && ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Fn'].includes(e.key))
+					return;
+				if (document.fullscreenElement)
+					return this.disarmFull();
+				document.documentElement.requestFullscreen().then(() => this.disarmFull(), () => {});
+			};
+			this.appFull = full; // (the game's frame, once there, hears it too: start)
+			for (const where of [window, this.frame?.contentWindow])
+				for (const name of ['pointerdown', 'keydown'])
+					where?.addEventListener(name, full, true);
+		};
+		this.disarmFull = () => {
+			for (const where of [window, this.frame?.contentWindow])
+				for (const name of ['pointerdown', 'keydown'])
+					where?.removeEventListener(name, this.appFull, true);
+			this.appFull = null;
+		};
+		if (this.app && !localStorage.getItem('oc4AppWindow'))
+			this.armFull();
 		setInterval(() => {
 			const title = this.frame?.contentDocument?.title;
 			if (title && title !== document.title)

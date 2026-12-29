@@ -12,11 +12,5 @@
 		"Terre migliori intorno alla tua partenza: cibo, colline, foreste e un fiume.",
 		"Mejores tierras alrededor de tu inicio: comida, colinas, bosque y un río."
 	],
-	"levels": [
-		["1", ["Light", "Léger", "Leicht", "Leggero", "Ligero"]],
-		["2", ["Normal", "Normal", "Normal", "Normale", "Normal"]],
-		["3", ["Strong", "Fort", "Stark", "Forte", "Fuerte"]]
-	],
-	"level": "2",
-	"settings": ["BetterStart.ini", "BetterStart", { "Enabled": "True", "Ask At Start": "False", "Level": "%s" }]
+	"settings": ["BetterStart.ini", "BetterStart", { "Enabled": "True", "Ask At Start": "True", "Level": "0" }]
 }

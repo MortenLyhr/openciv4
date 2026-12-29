@@ -5,6 +5,7 @@
 #include "Updates.h"
 
 #include "Asked.h"
+#include "Door.h"
 #include "GameFont.h"
 #include "Interface.h"
 #include "MapCapture.h"
@@ -56,6 +57,7 @@
 #include <utility>
 
 #ifdef __EMSCRIPTEN__
+#include <emscripten.h>
 #include <emscripten/em_js.h>
 EM_JS_DEPS(oc4_servers_words, "free,$UTF8ToString,$stringToNewUTF8");
 // (words to the servers' part of the page, empty: none; what there is now, if it has changed since it was last asked: to be freed)
@@ -72,6 +74,7 @@ EM_JS(char*, oc4_art, (const char* word), {
 	const now = Module['oc4Art']?.(UTF8ToString(word)) ?? '';
 	return now && stringToNewUTF8(now);
 });
+EM_JS(void, oc4_game_folder, (const char* page), { Module['oc4GameFolder']?.(UTF8ToString(page)); });
 EM_JS(char*, oc4_add_ons, (const char* words), {
 	const now = Module['oc4AddOns']?.(UTF8ToString(words)) ?? '';
 	return now && stringToNewUTF8(now);
@@ -431,6 +434,51 @@ namespace oc4::host
 			return out;
 		});
 		host.def("net_host", [] { return Net::get().active() && Net::get().isHost(); }); // (oc4net)
+		// (a multiplayer game's links, for the player's statistics: asked only while that page is open. No address is in it.)
+		host.def("net_stats", [] {
+			py::dict out;
+			Net& net = Net::get();
+			out["active"] = net.active();
+			out["host"] = net.hostSeat();
+			out["hosting"] = net.active() && net.isHost();
+			out["away"] = net.away();
+			out["apart"] = net.apartNow();
+			const Net::OrderTime order = net.orderTime();
+			out["order"] = order.last;
+			out["orderUsual"] = order.usual;
+			py::list pings;
+			for (const Net::Ping& p : net.active() ? net.pings() : std::vector<Net::Ping>())
+				pings.append(py::make_tuple(p.seat, p.ms));
+			out["pings"] = pings;
+			Door* const door = Door::get();
+			out["server"] = door != nullptr && door->relayed();
+			if (door && door->relayed())
+			{
+				const Door::Links links = door->links();
+				const Door::Lobby lobby = door->lobby();
+				out["choice"] = links.choice;
+				out["able"] = links.able;
+				out["direct"] = links.direct;
+				out["trying"] = links.trying;
+				out["failed"] = links.failed;
+				out["sentServer"] = links.sentServer;
+				out["gotServer"] = links.gotServer;
+				out["sentDirect"] = links.sentDirect;
+				out["gotDirect"] = links.gotDirect;
+				out["made"] = links.made;
+				out["told"] = links.told;
+				out["serverAway"] = lobby.away;
+			}
+			return out;
+		});
+		// (the player's choice of direct links, changed in the game; the browser remembers it: tools/wasm/servers.js)
+		host.def("net_direct", [](bool on) {
+			if (Door* const door = Door::get(); door && door->relayed())
+				door->choose(on);
+#ifdef __EMSCRIPTEN__
+			MAIN_THREAD_ASYNC_EM_ASM({ try { localStorage.setItem('oc4-direct', $0 ? '1' : '0'); } catch {} }, int(on));
+#endif
+		});
 		host.def("turnlog_chat", [&ui](int target, py::object text) {
 			if (Told::looking())
 				return;
@@ -487,6 +535,8 @@ namespace oc4::host
 			std::free(now);
 			return said;
 		});
+		// (the player's game folder once more, for what the browser has not got of it: tools/wasm/start.js, python/oc4menu.py)
+		host.def("game_folder", [](const std::string& page) { oc4_game_folder(page.c_str()); });
 		// (the saves as files, out of the browser and into it: tools/wasm/saves.js; how many came in)
 		host.def("save_files", [](bool open) { return oc4_files(open); });
 		// (a new version of the page: its notice, over the menu's first page only)
@@ -819,6 +869,9 @@ namespace oc4::host
 			utility.engine().autoSave.set({ std::max(0, autoSaveInterval), std::max(1, autoSavesKept), openciv4AutoSaves });
 			utility.engine().maxFrameRate = std::max(0, maxFrameRate);
 		});
+		// What saves work (the options' OpenCiv4 tab, oc4options' _SPEED_FLAGS): each as before when its box is ticked.
+		host.def("set_speed_options", [&utility](bool drawHidden) { utility.engine().drawHidden = drawHidden; });
+		host.def("set_render_scale", [&utility](int percent) { utility.engine().renderScale = std::clamp(percent, 25, 100); });
 		// The option Cheat mode (the ini's CheatCode = chipotle): the cheat level, when it is switched
 		// (Game Details' own Allow Debug Tools may have set it otherwise since).
 		host.def("set_cheat_mode", [&utility](bool on) {
@@ -1404,7 +1457,7 @@ if _walls:
 	{
 		try
 		{
-			py::module_::import("oc4net").attr("close")();
+			py::module_::import("oc4net").attr("closeForGame")();
 		}
 		catch (py::error_already_set& e)
 		{
@@ -1468,6 +1521,8 @@ if _walls:
 			{
 				choice.kind = MenuChoice::Kind::Mod;
 				choice.mod = t[1].cast<std::string>();
+				if (py::len(t) > 2)
+					choice.menuPage = t[2].cast<std::string>();
 			}
 			else if (kind == "join")
 			{
@@ -1494,6 +1549,8 @@ if _walls:
 				text("era", choice.game.era);
 				text("speed", choice.game.gameSpeed);
 				text("handicap", choice.game.handicap);
+				text("scenarioHandicap", choice.game.scenarioHandicap);
+				text("scenarioSpeed", choice.game.scenarioSpeed);
 				text("civ", choice.game.civilization);
 				text("leader", choice.game.leader);
 				if (d.contains("seed"))
@@ -1641,6 +1698,8 @@ if _walls:
 			}
 		}
 		window.setMaxFrameRate(m_utility.engine().maxFrameRate);
+		window.setDrawHidden(m_utility.engine().drawHidden);
+		window.setRenderScale(m_utility.engine().renderScale);
 		g_mapView = m_menu ? nullptr : &window.mapView();
 		if (!m_menu) // (the main menu has no map to scroll)
 			window.setEdgeScroll(m_utility.edgeScroll());
@@ -2512,7 +2571,7 @@ if _walls:
 			}
 			// (one's own leader, with no one it is shown for (data2 -1): takes no click, as the foreign
 			// advisor's in Wine; its help is there. With a data2 of a player it does)
-			if (it.widget == WIDGET_LEADERHEAD && it.data2 < 0 && !right && it.data1 == int(GC.getGameINLINE().getActivePlayer()))
+			if (it.widget == WIDGET_LEADERHEAD && it.data2 < 0 && !right && it.data1 == int(GC.getGame().getActivePlayer()))
 				return;
 			// (a check box turns first: what its action's script then sets it to holds, the military
 			// advisor's leaders)

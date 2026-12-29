@@ -26,6 +26,7 @@ for (const name of ['--before', '--also', '--check'])
 	if (words.includes(name))
 		[, options[name]] = words.splice(words.indexOf(name), 2);
 const said = name => words.includes(name) && !!words.splice(words.indexOf(name), 1), again = said('--again'), askServers = said('--servers'), json = file => JSON.parse(readFileSync(file, 'utf8'));
+const PARTS = ['', 'mod/', 'mod2/']; // (the programs of a version: the game's own core, BULL's, AdvCiv's)
 const PROGRAM = /^(openciv4\.(html|js|wasm)|civ4-files-worker\.js|page\.js)$/, OWN = ['version.js', 'start.js', 'front.js', 'notice.js', 'words.js', 'saves-folder.js'], list = releases(), keeps = promised(list, options['--also']?.split(','));
 
 // The versions a page has, the newest first, each with its files. (0.9.0 had its program beside the page.)
@@ -34,11 +35,11 @@ function programs(folder) {
 		return [];
 	const { version, rules, mods, programs } = json(join(folder, 'versions.json'));
 	return (programs ?? [{ version, folder: '', data: 'openciv4.data', rules, mods, packs: json(join(folder, 'packs/packs.json')) }]).map(p => ({ ...p, files: [
-		...['', 'mod/'].flatMap(part => existsSync(join(folder, p.folder, part)) ? readdirSync(join(folder, p.folder, part)).filter(n => PROGRAM.test(n)).map(n => p.folder + part + n) : []),
+		...PARTS.flatMap(part => existsSync(join(folder, p.folder, part)) ? readdirSync(join(folder, p.folder, part)).filter(n => PROGRAM.test(n)).map(n => p.folder + part + n) : []),
 		...(p.folder ? OWN.filter(n => existsSync(join(folder, p.folder, n))).map(n => p.folder + n) : []), p.data, ...[...[...p.packs.mods, ...p.packs.addOns ?? []].map(m => m.pack), p.packs.art].flatMap(pack => pack?.parts ?? []).map(n => 'packs/' + n)] }));
 }
 // (a: the one there; an older page had fewer files in the folder)
-const same = (a, b) => ['openciv4.wasm', 'openciv4.js', 'mod/openciv4.wasm', 'mod/openciv4.js', ...['page.js', 'mod/page.js', ...OWN.slice(1)].filter(n => existsSync(join(a, n)))].every(n => existsSync(join(a, n)) === existsSync(join(b, n)) && (!existsSync(join(a, n)) || sumOf(join(a, n)) === sumOf(join(b, n))));
+const same = (a, b) => [...PARTS.flatMap(part => [part + 'openciv4.wasm', part + 'openciv4.js']), ...[...PARTS.map(part => part + 'page.js'), ...OWN.slice(1)].filter(n => existsSync(join(a, n)))].every(n => existsSync(join(a, n)) === existsSync(join(b, n)) && (!existsSync(join(a, n)) || sumOf(join(a, n)) === sumOf(join(b, n))));
 
 if (options['--check']) {
 	const folder = options['--check'], there = programs(folder), wrong = there[0] && /^[\d.]+$/.test(there[0].version) ? [] : [`it is ${there[0]?.version || 'no version'}: give it a number (releases.mjs)`];
@@ -68,12 +69,15 @@ rmSync(out, { recursive: true, force: true });
 const copy = (from, to) => { mkdirSync(dirname(to), { recursive: true }); cpSync(from, to); };
 for (const name of ['index.html', 'isolation.js']) // (isolation.js speaks for the whole site, so it has to be beside the page)
 	copy(join(bin, name), join(out, name));
+// (OpenCiv4 as an app: its manifest and icons, the same for every version, so they stay where they are; its scope, /, has every version's folder)
+if (existsSync(join(bin, 'app')))
+	cpSync(join(bin, 'app'), join(out, 'app'), { recursive: true });
 
 // This version's program. (What is written into its page goes into a file: _headers would have to name each version's.)
 const program = join(out, 'program');
 for (const name of OWN.slice(1))
 	copy(join(bin, name), join(program, name));
-for (const folder of ['', 'mod'])
+for (const folder of PARTS)
 	for (const name of existsSync(join(bin, folder)) ? readdirSync(join(bin, folder)).filter(n => PROGRAM.test(n)) : []) {
 		copy(join(bin, folder, name), join(program, folder, name));
 		if (name === 'openciv4.html') {
@@ -86,8 +90,8 @@ for (const folder of ['', 'mod'])
 	}
 const data = `shared/python-${sumOf(join(bin, 'openciv4.data')).slice(0, 10)}.data`;
 copy(join(bin, 'openciv4.data'), join(out, data));
-if (existsSync(join(bin, 'mod/openciv4.data')) && sumOf(join(bin, 'mod/openciv4.data')) !== sumOf(join(bin, 'openciv4.data')))
-	throw new Error('the two programs have other openciv4.data');
+if (PARTS.some(part => existsSync(join(bin, part, 'openciv4.data')) && sumOf(join(bin, part, 'openciv4.data')) !== sumOf(join(bin, 'openciv4.data'))))
+	throw new Error('the programs have other openciv4.data');
 
 const packs = json(join(bin, 'packs/packs.json'));
 for (const mod of packs.mods) {
@@ -157,6 +161,8 @@ writeFileSync(join(out, '_headers'), `/*
   Strict-Transport-Security: max-age=31536000
   Cache-Control: no-cache
   Content-Security-Policy: ${policy}
+/app/manifest.webmanifest
+  Content-Type: application/manifest+json
 ${[...new Set(['/shared/*', ...taken.filter(p => !p.data.startsWith('shared/')).map(p => '/' + p.data)])].map(path => `${path}\n  Content-Type: application/wasm\n`).join('')}`); // (a type Cloudflare sends packed small)
 const files = readdirSync(out, { recursive: true }).map(n => join(out, n)).filter(f => statSync(f).isFile());
 const sizes = new Map(files.map(f => [f, statSync(f).size])), big = files.filter(f => sizes.get(f) > 25 * 2 ** 20).map(f => basename(f));

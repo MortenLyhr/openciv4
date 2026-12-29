@@ -1,7 +1,7 @@
 // In the browser: the mods packed beside the page (tools/wasm/pack_mods.py), and an art pack. The menu's Load a Mod chooses one
 // (start.js keeps which); a saved game or a server's game is started with its own. A mod's files are fetched when it is played, to /mods/<name>; what it writes into its
 // UserSettings is kept in the browser's storage. Without packs/packs.json there is only the game.
-Module['oc4Page'] ??= ''; // (which page this is: "mod/" the one with a mod's game core linked in)
+Module['oc4Page'] ??= ''; // (which page this is: "mod/" and "mod2/" have a mod's game core linked in)
 const oc4Mods = {
 	get root() { return new URL('.', parent.location.href).href; }, // (this program may be an older version's, in a folder of its own; the threads' workers, which run this file too, have no page around them)
 	packs: null, // packs.json
@@ -49,6 +49,10 @@ Module['oc4Mods'] = async args => {
 	ENV.OC4_RELEASE = parent.oc4Page.version; // (the menu's corner)
 	if (packs.art)
 		ENV.OC4_ART = '1';
+	// (what else the player's own game has for this browser, for oc4menu.py's _morePage: the mods' names, and the movies)
+	const { more } = parent.oc4Page;
+	if (more)
+		ENV.OC4_MORE = [...more.mods, ...(more.movies ? ['*movies'] : [])].join('\t');
 	if (localStorage.getItem('oc4Language'))
 		ENV.OC4_LANGUAGE = localStorage.getItem('oc4Language'); // (oc4options.py)
 	// The game lists the folders with Assets in them; only the one played gets its files.
@@ -102,13 +106,18 @@ Module['oc4Mods'] = async args => {
 	};
 };
 
-// The menu's page of add-ons (oc4menu.py): which are ticked, once words say so; what it answers: { list: those the loaded mod takes, on }.
+// The player's game folder once more, from that page of the menu.
+Module['oc4GameFolder'] = page => parent.oc4Page.askFolder(page);
+
+// The menu's add-ons (oc4menu.py): which are ticked, once words say so; what it answers: { list, on, mods: the mods that take them, here: whether
+// the loaded one does }.
 Module['oc4AddOns'] = words => {
 	if (words)
 		localStorage.setItem('oc4AddOns', words);
 	const { packs, ticked } = parent.oc4Page, at = Module['arguments'].indexOf('--mod');
 	const mod = at >= 0 && packs.mods.find(m => Module['arguments'][at + 1] === '/mods/' + m.name);
-	return JSON.stringify({ list: mod?.addOns ? (packs.addOns ?? []).map(({ name, by, about, levels, level }) => ({ name, by, about, levels, level })) : [], on: ticked() });
+	return JSON.stringify({ list: (packs.addOns ?? []).map(({ name, by, about, levels, level }) => ({ name, by, about, levels, level })), on: ticked(),
+		mods: packs.mods.filter(m => m.addOns).map(m => m.label), here: !!mod?.addOns });
 };
 // Whether this program has other add-ons than one started for that ('--menu', '--load') would (main.cpp).
 Module['oc4OtherAddOns'] = what => {

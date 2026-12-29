@@ -173,7 +173,7 @@ namespace oc4::render
 		int m_hover = -1, m_pressed = -1;
 		bool m_keyHover = false; // m_hover is the keyboard's
 		// With the opening menu's lines up one thing is always lit: what the mouse or the keys were on last, at first the
-		// first line (-1: no such lines).
+		// first line, or the ticked one (-1: no such lines).
 		void light();
 		int m_lit = -1;
 		Item m_litItem;

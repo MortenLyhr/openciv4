@@ -252,7 +252,8 @@ namespace oc4::render
 		for (size_t i = 0; i < m_items.size(); ++i)
 		{
 			const Item& it = m_items[i];
-			if (first < 0 && it.style == "__menuLine")
+			// (at first the first line, or the ticked one: the language or the mod that is on now)
+			if (it.style == "__menuLine" && (first < 0 || it.state && !m_items[size_t(first)].state))
 				first = int(i);
 			if (it.interactive && it.kind == m_litItem.kind && it.text == m_litItem.text && it.x0 == m_litItem.x0 && it.y0 == m_litItem.y0)
 				same = int(i);
@@ -263,8 +264,12 @@ namespace oc4::render
 			return;
 		}
 		m_lit = m_hover >= 0 ? m_hover : same >= 0 ? same : first;
-		m_litItem = m_items[size_t(m_lit)];
-		m_pageLit[m_page] = m_litItem;
+		// (only a line is remembered: once the mouse leaves a tick box or a button the last line is lit again)
+		if (m_items[size_t(m_lit)].style == "__menuLine")
+		{
+			m_litItem = m_items[size_t(m_lit)];
+			m_pageLit[m_page] = m_litItem;
+		}
 	}
 
 	bool UiLayer::chooseLitLine()

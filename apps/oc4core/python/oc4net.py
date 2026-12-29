@@ -70,6 +70,8 @@ def words(which):
 		'back': _own(u'The server answers again. The game goes on as before.', u'Le serveur r\xe9pond de nouveau. La partie continue comme avant.'),
 		'update-alone': _own(u'The server is being updated. Play on: your turns are saved there again in a moment.',
 			u'Le serveur est mis \xe0 jour. Continue \xe0 jouer : tes tours y seront de nouveau sauvegard\xe9s dans un instant.'),
+		'fell': _own(u'No direct connection to the host. The game goes on through the server.', u'Pas de connexion directe avec l\'h\xf4te. La partie continue par le serveur.'),
+		'stats-item': _own(u'Multiplayer statistics...', u'Statistiques multijoueur...'),
 		'away-alone': _own(u'The server does not answer. Play on: your turns are saved there again when it is back.',
 			u'Le serveur ne r\xe9pond pas. Continue \xe0 jouer : tes tours y seront de nouveau sauvegard\xe9s \xe0 son retour.'),
 	}.get(which, u'').encode('utf-8')
@@ -125,6 +127,10 @@ def _content():
 	stop = _t('TXT_KEY_DROP_VOTE_QUIT_DESC') or u'Save the current game and continue later'
 	if kind == 'server':
 		return _server(seats)
+	if kind == 'stats':
+		return _statsContent()
+	if kind == 'suggest':
+		return _suggestContent(seats)
 	if kind == 'board': # players are gone: the votes needed, then (seat, loading, seconds left, votes) of each
 		rows = _rows()
 		lines = [_awaited([r[0] for r in rows]), _own(u'The game stands still. What you order now is done when it goes on.',
@@ -230,6 +236,19 @@ def close():
 		oc4screens._changed()
 
 
+def closeForGame():
+	"""The game's own windows are over (a link made again, a vote ended). The statistics stay while a game is played: the player
+	opened them, and changing the tick there makes the link anew."""
+	if _state['kind'] == 'stats':
+		try:
+			import oc4host
+			if oc4host.net_stats().get('active'):
+				return
+		except Exception:
+			pass
+	close()
+
+
 def takeChoice():
 	c = _state['choice']
 	_state['choice'] = None
@@ -269,7 +288,7 @@ def relayout():
 	screen.showScreen(_cpe.PopupStates.POPUPSTATE_IMMEDIATE, False)
 	screen.setCloseOnEscape(False)
 	general, font = _cpe.WidgetTypes.WIDGET_GENERAL, _cpe.FontTypes.GAME_FONT
-	w = min(760, W - 40)
+	w = min(_state['kind'] == 'stats' and 900 or 760, W - 40)
 	h = 78 + 26 * len(lines) + 50 * len(buttons) + (16 if buttons else 0)
 	x, y = (W - w) / 2, _state['kind'] in ('board', 'movevote') and 130 or max(60, (H - h) / 2 - 40) # (above it what the players say)
 	screen.addPanel('NetBack', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
@@ -299,6 +318,9 @@ def handleInput(args):
 	buttons = _content()[2]
 	if 0 <= ident < len(buttons):
 		choice = buttons[ident][0]
+		if choice.startswith('stats'):
+			_statsChoice(choice)
+			return 1
 		if choice:
 			_state['choice'] = choice
 		if choice.startswith('vote:'):
@@ -357,6 +379,11 @@ def players(mainId, rows, paused):
 	screen = oc4screens.CyGInterfaceScreen('MainInterface', int(mainId))
 	me = _cpe.CyGlobalContext().getGame().getActivePlayer()
 	turn = [r[0] for r in rows if r[4]]
+	if _state['kind'] == 'stats': # (its numbers anew, once a second, only while it is open)
+		_stat['beat'] += 1
+		if _stat['beat'] % 4 == 0:
+			_state['dirty'] = True
+			oc4screens._changed()
 	oc4screens.netPaused[0] = paused
 	oc4screens.netWaitsForMe[0] = len(rows) > 1 and turn == [me]
 	try:
@@ -401,6 +428,104 @@ def players(mainId, rows, paused):
 	if wait:
 		screen.setLabel(put('OC4NetWait'), 'Background', u'<font=2>' + _coloured(wait, colour) + u'</font>', 1 << 2, x + w / 2, at + 1, -0.3, font, general, -1, -1)
 	return said.encode('utf-8')
+
+
+# ---------------------------------------------------------------- how the players are linked (the game menu's item)
+
+_stat = {'copied': False, 'beat': 0}
+
+
+def _size(n):
+	if n >= 1 << 20:
+		return u'%.1f MB' % (n / 1048576.0)
+	return u'%d KB' % ((n + 1023) / 1024)
+
+
+def _how(code):
+	return {'d': _own(u'direct', u'directe'), 't': _own(u'through the server (looking for a direct way)', u'par le serveur (recherche d\'un chemin direct)'), 'b': _own(u'through the server (no direct way was found)', u'par le serveur (aucun chemin direct trouv\xe9)'), 'o': _own(u'through the server (direct connection is off)', u'par le serveur (connexion directe d\xe9sactiv\xe9e)'), 'h': _own(u'through the server (the host has direct connection off)', u'par le serveur (l\'h\xf4te a d\xe9sactiv\xe9 la connexion directe)'), 'g': _own(u'through the server (as this game was made)', u'par le serveur (r\xe9glage de cette partie)'), 'p': _own(u'through the server (a program, not a browser)', u'par le serveur (un programme, pas un navigateur)'), 'w': _own(u'not linked yet', u'pas encore reli\xe9')}.get(code, code)
+
+
+def _told(text):
+	"""The lobby's word of everybody: (seat, how, ms to the server, able) of each."""
+	rows = []
+	for word in text.split():
+		parts = word.split(':')
+		try:
+			rows.append((int(parts[0]), parts[1], int(parts[2]), parts[3]))
+		except (ValueError, IndexError):
+			pass
+	return rows
+
+
+def _statLines():
+	"""What the statistics page says, a line each. No address of anybody is known here."""
+	import oc4host
+	s = oc4host.net_stats()
+	me = _cpe.CyGlobalContext().getGame().getActivePlayer()
+	pings = dict(s.get('pings') or [])
+	rows = _told(s.get('told') or u'')
+	host = ([r[0] for r in rows if r[1].startswith('H')] or [s.get('host', -1)])[0]
+
+	def who(seat):
+		return seat == 99 and _own(u'Referee', u'Arbitre') or seat == me and _own(u'You', u'Toi') or _names([seat])
+
+	def ms(n):
+		return n >= 0 and u'%d ms' % n or u'...'
+	lines = [host == 99 and _own(u'A referee hosts the game.', u'Un arbitre h\xe9berge la partie.') or host == me and _own(u'You host the game.', u'Tu h\xe9berges la partie.') or host >= 0 and _own(u'%s hosts the game.', u'%s h\xe9berge la partie.') % _names([host]) or u'']
+	if s.get('server'):
+		lines.append((s.get('serverAway') and _own(u'The server does not answer right now. Link made again: %d times.', u'Le serveur ne r\xe9pond pas en ce moment. Lien refait : %d fois.') or _own(u'The server answers. Link made again: %d times.', u'Le serveur r\xe9pond. Lien refait : %d fois.')) % max(0, s.get('made', 1) - 1))
+	if not rows: # (no lobby that tells of the links: the players by what the host measures)
+		rows = [(seat, seat == host and 'H' or '', -1, '-') for seat in sorted(pings)]
+	for seat, how, server, able in rows:
+		parts = []
+		if seat != host and seat in pings:
+			parts.append(_own(u'%s to the host', u'%s jusqu\'\xe0 l\'h\xf4te') % ms(pings.get(seat, -1)))
+		if server >= 0:
+			parts.append(_own(u'%s to the server', u'%s jusqu\'au serveur') % ms(server))
+		name = who(seat) + (seat == host and u' (%s)' % _own(u'host', u'h\xf4te') or u'')
+		lines.append(u'%s: %s' % (name, u', '.join((not how.startswith('H') and how and [_how(how)] or []) + parts)))
+	if s.get('server') and s.get('choice') == 1 and s.get('able', -1) >= 0:
+		lines.append((_own(u'Your browser or network does not allow direct connections.', u'Ton navigateur ou ton r\xe9seau ne permet pas les connexions directes.'), _own(u'Your browser can connect directly only inside your own network.', u'Ton navigateur ne peut se connecter directement que dans ton propre r\xe9seau.'), _own(u'Your browser can connect directly.', u'Ton navigateur peut se connecter directement.'))[s['able']])
+	if s.get('order', -1) >= 0 and not s.get('hosting'):
+		lines.append(_own(u'Your orders come back after %d ms (usually %d ms).', u'Tes ordres reviennent apr\xe8s %d ms (d\'habitude %d ms).') % (s['order'], s.get('orderUsual', s['order'])))
+	if s.get('server'):
+		lines.append(_own(u'Through the server: %s sent, %s received. Direct: %s sent, %s received.', u'Par le serveur : %s envoy\xe9s, %s re\xe7us. Direct : %s envoy\xe9s, %s re\xe7us.') % (_size(s.get('sentServer', 0)), _size(s.get('gotServer', 0)), _size(s.get('sentDirect', 0)), _size(s.get('gotDirect', 0))))
+	lines.append(s.get('apart') and _own(u'This game differs from the host\'s and is being repaired.', u'Cette partie diff\xe8re de celle de l\'h\xf4te et est en cours de r\xe9paration.') or _own(u'The games are in sync.', u'Les parties sont synchronis\xe9es.'))
+	return [l for l in lines if l], s
+
+
+def _statsContent():
+	lines, s = _statLines()
+	buttons = []
+	if s.get('server') and s.get('choice', -1) >= 0:
+		buttons.append(('statsdirect', s['choice'] and _own(u'Direct connection: on. Turn off', u'Connexion directe : activ\xe9e. D\xe9sactiver') or _own(u'Direct connection: off. Turn on', u'Connexion directe : d\xe9sactiv\xe9e. Activer')))
+	buttons += [('statscopy', _stat['copied'] and _own(u'Copied', u'Copi\xe9') or _own(u'Copy', u'Copier')), ('statsclose', _own(u'Close', u'Fermer'))]
+	return _own(u'Multiplayer statistics', u'Statistiques multijoueur'), lines, buttons
+
+
+def _statsChoice(choice):
+	"""The page's own buttons: nothing of them is the host program's to hear."""
+	import oc4host
+	if choice == 'statsclose':
+		_stat['copied'] = False
+		close()
+	elif choice == 'statscopy':
+		title, lines, buttons = _statsContent()
+		oc4host.copy_text((u'OpenCiv4, ' + title + u'\n' + u'\n'.join(lines)).encode('utf-8'))
+		_stat['copied'] = True
+	elif choice == 'statsdirect':
+		oc4host.net_direct(oc4host.net_stats().get('choice') != 1)
+	_state['dirty'] = True
+	oc4screens._changed()
+
+
+def _suggestContent(seats):
+	import oc4host
+	to, could = seats[0], seats[1:]
+	me = _cpe.CyGlobalContext().getGame().getActivePlayer()
+	host = oc4host.net_stats().get('host', -1)
+	lines = [host == me and _own(u'You host the game, and no direct connection can be made to you.', u'Tu h\xe9berges la partie, et aucune connexion directe n\'est possible avec toi.') or _own(u'No direct connection can be made to %s, who hosts the game.', u'Aucune connexion directe n\'est possible avec %s, qui h\xe9berge la partie.') % _names([host]), _own(u'These players could connect directly: %s.', u'Ces joueurs pourraient se connecter directement : %s.') % _names(could), _own(u'The game could be faster with another host. The players vote; nothing changes without it.', u'La partie pourrait \xeatre plus rapide avec un autre h\xf4te. Les joueurs votent ; rien ne change sans vote.')]
+	return _own(u'A better host?', u'Un meilleur h\xf4te ?'), lines, [('move:%d' % to, to == me and _own(u'Ask for a vote: I host the game', u'Demander un vote : j\'h\xe9berge la partie') or _own(u'Ask for a vote: %s hosts the game', u'Demander un vote : %s h\xe9berge la partie') % _names([to])), ('moveclose', _own(u'Not now', u'Pas maintenant'))]
 
 
 oc4screens.beforeDisplay.append(relayout)

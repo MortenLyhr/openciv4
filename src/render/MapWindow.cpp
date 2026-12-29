@@ -307,7 +307,11 @@ namespace oc4::render
 		bool busy = false; // the game runs on another thread: nothing asked of it
 		bool edgeScroll = false;
 		int maxFrameRate = 0; // (0: no cap)
+		int renderScale = 100; // (the map's per cent of the window's width and height)
 		std::chrono::steady_clock::time_point nextFrame{};
+		bool drawHidden = false; // (a page nobody sees draws as fast as it can, as before the option)
+		int framesDrawn = 0;
+		std::chrono::steady_clock::time_point lastDrawn{};
 		std::function<bool(int, int, int)> uiWheel; // the screens' (a table or list scrolled)
 		bool downOnPopup = false;
 		UiLayer ui;
@@ -1882,11 +1886,25 @@ namespace oc4::render
 					move += right * -1;
 			}
 			// The mouse at the window's edge scrolls the map that way, as the original's does.
-			if (float fx = 0, fy = 0; edgeScroll && mouseX >= 0 && !popup.active() && SDL_GetMouseFocus() == window)
+			if (edgeScroll && !popup.active())
 			{
-				SDL_GetMouseState(&fx, &fy);
+				EdgeScrollMove e;
 				const float density = SDL_GetWindowPixelDensity(window);
-				const EdgeScrollMove e = edgeScrollMove(true, int(fx * density), int(fy * density), int(renderer->width()), int(renderer->height()));
+				if (float fx = 0, fy = 0; mouseX >= 0 && SDL_GetMouseFocus() == window)
+				{
+					SDL_GetMouseState(&fx, &fy);
+#ifdef __EMSCRIPTEN__
+					const int band = int(std::lround(kEdgeScrollBandWeb * density));
+#else
+					const int band = kEdgeScrollBand;
+#endif
+					e = edgeScrollMove(true, int(fx * density), int(fy * density), int(renderer->width()), int(renderer->height()), band);
+				}
+#ifdef __EMSCRIPTEN__
+				// (left across an edge: on that way until it comes back, or a button or a key is pressed: shell.html)
+				else
+					e = edgeScrollOut(MAIN_THREAD_EM_ASM_INT({ return Module.oc4EdgeOut ?? 4; }));
+#endif
 				if (e.y)
 					move += forward * float(e.y);
 				if (e.x)
@@ -2159,6 +2177,7 @@ namespace oc4::render
 			// the team's map is centred)
 			// (a movie playing with the Movie Quality low: no map behind it, black, as the original)
 			const bool mapShown = !(lowMovieQuality && !movies.empty());
+			renderer->setSceneScale(renderScale / 100.0f);
 			renderer->beginFrame(camera, Vec3{ 0, 0, 0 });
 			view->options.cityScreen = cityView;
 			view->options.yields = cityView || layers.yields;
@@ -3340,6 +3359,20 @@ namespace oc4::render
 				h.head->update(dt);
 			for (auto& [key, m] : models)
 				m.view->update(dt);
+#ifdef __EMSCRIPTEN__
+			// A page nobody sees (its tab behind another, its window minimised): the browser shows none of its pictures, and
+			// the wait for the screen ends at once there, so it drew them as fast as it could: 1.7 processor cores for a new
+			// game, against 0.3 when shown (docs/performance-plan.md). One picture a second now, and the game goes on at a
+			// 60 Hz screen's pace: its updates above, the animations a battle waits for among them, and the caller's (a
+			// player who hosts the others plays on). (the first pictures are drawn in any case: the page waits for them)
+			if (window && !drawHidden && framesDrawn >= 3 && now - lastDrawn < std::chrono::seconds(1) && EM_ASM_INT({ return typeof document !== 'undefined' && document.hidden ? 1 : 0; }))
+			{
+				emscripten_sleep(16); // (the page's timers are a worker's while it is hidden, tools/wasm/shell.html: not slowed down)
+				return;
+			}
+			lastDrawn = now;
+			++framesDrawn;
+#endif
 			render();
 			renderer->present();
 			// (a frame cap: the next frame no sooner than its share of the second after this one)
@@ -3830,6 +3863,8 @@ namespace oc4::render
 	}
 	void MapWindow::setEdgeScroll(bool on) { m->edgeScroll = on; }
 	void MapWindow::setMaxFrameRate(int fps) { m->maxFrameRate = std::clamp(fps, 0, 1000); }
+	void MapWindow::setDrawHidden(bool on) { m->drawHidden = on; }
+	void MapWindow::setRenderScale(int percent) { m->renderScale = std::clamp(percent, 25, 100); }
 	void MapWindow::setSoundHandler(std::function<void(const std::string& tag, float x, float y)> handler)
 	{
 		if (m->view)

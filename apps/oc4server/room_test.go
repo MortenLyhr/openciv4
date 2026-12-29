@@ -397,10 +397,222 @@ func TestDirect(t *testing.T) {
 	x.hears(b, "8 1 ")
 	x.says(a, "indirect 1")
 	x.hear(a, kindClosed, 1, nil)
+	x.says(b, "indirect 1") // (both pages say it: once)
 	x.says(b, "reach")
-	x.hears(b, "5 1 ", "3 2 ")
+	x.hears(b, "5 1 ", "3 2 ") // (in vain once: through the server from now on, as before 0.11.0)
+	a.out.heard()
 	if x.hear(b, kindOrder, 0, []byte("signal 2 "+strings.Repeat("a", 17<<10))) {
 		t.Fatal("too much")
+	}
+	x.says(b, `signal 2 {"d":1}`)
+	x.hears(a) // (and no words of a way that nobody was told to look for)
+}
+
+// Each player's own choice: a way is looked for only between two who both said yes, and nothing about one reaches or leaves a page
+// whose player said no.
+func TestDirectChoice(t *testing.T) {
+	for _, c := range []struct {
+		host, player string // ("": a page before 0.11.0)
+		through      bool
+		direct       bool
+		how          string
+	}{
+		{"1", "1", false, true, "t"}, {"", "", false, true, "t"}, {"", "1", false, true, "t"}, {"1", "", false, true, "t"},
+		{"0", "1", false, false, "h"}, {"1", "0", false, false, "o"}, {"0", "0", false, false, "o"}, {"", "0", false, false, "o"}, {"0", "", false, false, "h"},
+		{"1", "1", true, false, "g"}, {"", "", true, false, "g"},
+	} {
+		x := sitDown(t, 2)
+		x.stun, x.game.Settings.Through = "stun:x", c.through
+		a, b := x.comes(0, "none"), x.comes(1, "none")
+		a.direct, b.direct = c.host, c.player
+		x.says(a, "stand hosting 1")
+		x.says(b, "reach")
+		x.look(time.Now())
+		heard := strings.Join(append(a.out.heard(), b.out.heard()...), "\n")
+		if strings.Contains(heard, "direct ") != c.direct {
+			t.Fatalf("%+v: %q", c, heard)
+		}
+		x.says(b, `signal 1 {"c":"203.0.113.7"}`)
+		x.says(a, `signal 1 {"c":"198.51.100.9"}`)
+		x.hear(a, kindSwitch, 1, nil)
+		told := strings.Join(append(a.out.heard(), b.out.heard()...), "\n")
+		if strings.Contains(told, "signal") != c.direct || strings.Contains(told, "8 1 ") != c.direct {
+			t.Fatalf("%+v: %q", c, told)
+		}
+		if how := x.how(a, b); c.direct && how != "d" || !c.direct && how != c.how {
+			t.Fatalf("%+v: %s", c, how)
+		}
+		if strings.Contains(heard+told+x.said, "203.0.113") != c.direct || strings.Contains(x.said, "203.0.113") {
+			t.Fatalf("%+v: an address", c)
+		}
+	}
+}
+
+// The referee: its page may link like a player's, its program never, and nobody hears of a try.
+func TestDirectReferee(t *testing.T) {
+	for _, page := range []bool{true, false} {
+		x := sitDown(t, 2)
+		x.stun, x.game.Settings.Through, x.game.Settings.Referee = "stun:x", false, true
+		r, b := x.comes(refereeSeat, "none"), x.comes(0, "none")
+		b.direct = "1"
+		if page {
+			r.direct = "1"
+		}
+		x.says(r, "stand hosting 1")
+		x.says(b, "reach")
+		x.look(time.Now())
+		if heard := strings.Join(b.out.heard(), " "); strings.Contains(heard, "direct ") != page || !strings.Contains(heard, map[bool]string{true: "0:t:", false: "0:p:"}[page]) {
+			t.Fatal(page, heard)
+		}
+		x.upAt = time.Now().Add(-time.Hour)
+		x.says(b, "stand playing")
+		x.says(b, "able 2")
+		x.look(time.Now())
+		if heard := strings.Join(b.out.heard(), " "); strings.Contains(heard, "suggest") {
+			t.Fatal(heard)
+		}
+	}
+}
+
+// The choice changed in the game: yes is tried on the link that is there.
+func TestDirectChanged(t *testing.T) {
+	x := sitDown(t, 2)
+	x.stun, x.game.Settings.Through = "stun:x", false
+	a, b := x.comes(0, "none"), x.comes(1, "none")
+	a.direct, b.direct = "1", "0"
+	x.says(a, "stand hosting 1")
+	x.says(b, "reach")
+	a.out.heard()
+	x.hears(b, "role 1 0 1", "links 0:H1:0:- 1:o:0:-", "3 1 ")
+	x.says(b, "direct 1")
+	x.hears(b, "direct 1 1 stun:x", "links 0:H1:0:- 1:t:0:-")
+	x.hear(b, kindSwitch, 1, nil)
+	x.says(b, "direct 0")
+	x.says(b, "indirect 1")
+	x.hear(b, kindClosed, 1, nil)
+	x.says(b, "reach")
+	x.says(b, "direct 1") // (what failed before the choice is tried anew)
+	b.out.heard()
+	if x.fails[[2]int{0, 1}] != 0 || x.how(a, b) != "t" {
+		t.Fatal(x.fails, x.how(a, b))
+	}
+	if x.hear(b, kindOrder, 0, []byte("direct yes")) || x.hear(b, kindOrder, 0, []byte("able 9")) {
+		t.Fatal("taken")
+	}
+}
+
+// Another host is suggested: the user's example. A and B have direct links on, C has them on but is blocked, D has them off.
+func TestSuggest(t *testing.T) {
+	sit := func(host int, referee bool) (*table, []*guest) {
+		x := sitDown(t, 4)
+		x.stun, x.game.Settings.Through, x.game.Settings.Referee = "stun:x", false, referee
+		all := []*guest{}
+		for seat, c := range []struct{ direct, able string }{{"1", "2"}, {"1", "2"}, {"1", "0"}, {"0", ""}} {
+			g := &guest{seat: seat, name: fmt.Sprint("p", seat), out: newOutbox(), direct: c.direct, end: func() {}}
+			x.join(g)
+			x.says(g, "stand none")
+			if c.able != "" {
+				x.says(g, "able "+c.able)
+			}
+			all = append(all, g)
+		}
+		if !referee {
+			x.host = host
+			x.hosting = 1
+			x.says(all[host], "stand hosting 1")
+		}
+		for seat, g := range all {
+			if seat != host && !referee {
+				x.says(g, "stand playing")
+				x.says(g, "reach")
+			}
+		}
+		return x, all
+	}
+	asked := func(x *table, all []*guest) string {
+		x.look(time.Now())
+		out := ""
+		for _, g := range all {
+			for _, line := range g.out.heard() {
+				if strings.HasPrefix(line, "suggest") {
+					out += fmt.Sprintf("%d: %s; ", g.seat, line)
+				}
+			}
+		}
+		return out
+	}
+	fail := func(x *table, host *guest) { // (what was tried with this host did not come about)
+		for n, p := range host.channels {
+			if p.tried && !p.direct {
+				x.says(host, fmt.Sprint("indirect ", n))
+			}
+		}
+	}
+	// A hosts: B is linked directly, C and D are not. Nobody is asked.
+	x, all := sit(0, false)
+	for n, p := range all[0].channels {
+		if p.player == all[1] {
+			x.hear(all[0], kindSwitch, n, nil)
+		}
+	}
+	fail(x, all[0])
+	x.upAt = time.Now().Add(-time.Minute)
+	if got := asked(x, all); got != "" {
+		t.Fatal(got)
+	}
+	if how := x.how(all[0], all[1]) + x.how(all[0], all[2]) + x.how(all[0], all[3]); how != "dbo" {
+		t.Fatal(how)
+	}
+	// C hosts, whose page finds no way out: A and B could link, and are asked once, with everybody else.
+	x, all = sit(2, false)
+	if got := asked(x, all); got != "" {
+		t.Fatal("before the tries are over: ", got)
+	}
+	fail(x, all[2])
+	if got := asked(x, all); got != "" {
+		t.Fatal("too early: ", got)
+	}
+	x.upAt = time.Now().Add(-time.Minute)
+	if got := asked(x, all); got != "0: suggest 0 0,1; 1: suggest 0 0,1; 2: suggest 0 0,1; 3: suggest 0 0,1; " {
+		t.Fatal(got)
+	}
+	if got := asked(x, all); got != "" {
+		t.Fatal("twice: ", got)
+	}
+	// D hosts, who has it off: the same, and the one with the better line to the server is named.
+	x, all = sit(3, false)
+	all[0].ping, all[1].ping = 80*time.Millisecond, 20*time.Millisecond
+	x.upAt = time.Now().Add(-time.Minute)
+	if got := asked(x, all); !strings.HasPrefix(got, "0: suggest 1 0,1; ") {
+		t.Fatal(got)
+	}
+	// ... but nobody whose own line is worse than the host's.
+	x, all = sit(3, false)
+	all[0].ping, all[1].ping = 80*time.Millisecond, 90*time.Millisecond
+	x.upAt = time.Now().Add(-time.Minute)
+	if got := asked(x, all); got != "" {
+		t.Fatal(got)
+	}
+	// B hosts: A is linked. Nobody is asked. Then only one other could: nobody is asked either.
+	x, all = sit(1, false)
+	for n := range all[1].channels {
+		x.hear(all[1], kindSwitch, n, nil)
+	}
+	x.upAt = time.Now().Add(-time.Minute)
+	if got := asked(x, all); got != "" {
+		t.Fatal(got)
+	}
+	x, all = sit(3, false)
+	x.says(all[1], "direct 0")
+	x.upAt = time.Now().Add(-time.Minute)
+	if got := asked(x, all); got != "" {
+		t.Fatal(got)
+	}
+	// Where only a referee may host, never.
+	x, all = sit(0, true)
+	x.upAt = time.Now().Add(-time.Minute)
+	if got := asked(x, all); got != "" {
+		t.Fatal(got)
 	}
 }
 

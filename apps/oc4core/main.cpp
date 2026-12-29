@@ -1669,6 +1669,17 @@ namespace
 			if (board.empty() && voteShown.empty())
 				screens.showNetDialog("movepick", couldHost());
 		};
+		// (how the players are linked: oc4net.py's 'stats')
+		ui.menuExtra2 = [&]() -> std::wstring {
+			if (hostLost || !host::Net::get().active())
+				return {};
+			return wideOf(screens.netWords("stats-item"));
+		};
+		ui.onMenuExtra2 = [&] {
+			if (board.empty() && voteShown.empty())
+				screens.showNetDialog("stats");
+		};
+		std::vector<int> suggested; // (the lobby's: another player could be the better host; shown when no other window is)
 		int hostKnown = host::Net::get().hostSeat(), hostPort = opt.hostPort;
 		Clock::time_point returnKept{}, playingTold{};
 		auto pausedSince = host::LostPlayers::Time{};
@@ -1728,6 +1739,8 @@ namespace
 				utility.gameInterface().onExitToMainMenu = {};
 				utility.gameInterface().menuExtra = {};
 				utility.gameInterface().onMenuExtra = {};
+				utility.gameInterface().menuExtra2 = {};
+				utility.gameInterface().onMenuExtra2 = {};
 			}
 		} forgetSession{ utility };
 		// (development: OC4_SHOT_EVERY=s with --screenshot saves a frame each s seconds beside it, <name>_<n>.png)
@@ -2016,12 +2029,31 @@ namespace
 							awayShown = true;
 							screens.showNetDialog("waitref");
 						}
+						else if (order->starts_with("suggest "))
+						{
+							// ("suggest <seat> <seat>,<seat>...": who could host instead, and who could then be linked directly)
+							suggested = { std::atoi(order->c_str() + 8) };
+							if (const size_t at = order->find(' ', 8); at != order->npos)
+							{
+								std::istringstream seats(order->substr(at + 1));
+								for (std::string seat; std::getline(seats, seat, ',');)
+									suggested.push_back(std::atoi(seat.c_str()));
+							}
+						}
 						else if (*order == "end")
 						{
 							hostLost = true;
 							net.stop();
 							screens.showNetDialog("hostquit");
 						}
+					// (asked once by the lobby; the vote itself is the game's own, and nothing changes without it)
+					if (!suggested.empty() && board.empty() && voteShown.empty() && !awayShown && !hostLost && !net.moving() && !net.away())
+					{
+						std::printf("  multiplayer: the lobby asks whether seat %d should host\n", suggested.front());
+						screens.showNetDialog("suggest", std::exchange(suggested, {}));
+					}
+					if (lobby->takeFell())
+						tell(CvWString(wideOf(screens.netWords("fell")).c_str()));
 					if (hosting && !session.broken())
 					{
 						if (game.getGameTurn() != savedTurn || (saveOwed && !lobby->lobby().away))
@@ -2042,6 +2074,8 @@ namespace
 						net.letGo();
 					}
 				}
+				if (net.active() && !net.isHost())
+					net.watchOrders(); // (how long a player's orders take to come back, for their statistics)
 				// (where to find this game again after a crash, the host's program too: PlayedBefore::last)
 				if (net.active() && !lobby && !leave && Clock::now() - returnKept > std::chrono::seconds(1))
 				{
@@ -4822,7 +4856,18 @@ int wmain(int argc, wchar_t** argv)
 						for (const auto& e : fs::directory_iterator(dir, ec))
 							if (e.is_regular_file() && lowerAscii(utf8Path(e.path().extension())) == ".py" && seen.insert(lowerAscii(utf8Path(e.path().stem()))).second)
 								maps.push_back(utf8Path(e.path().stem()));
+							else if (e.is_regular_file() && gDLL->isDescFileName(utf8Path(e.path().filename()).c_str())) // (scenarios, with their path, by which the menu knows them)
+								maps.push_back(utf8Path(e.path()));
 					}
+					// (the other mods' scenarios too, as the original lists them: "Mods\Name\<TAB>path")
+					for (const KnownMod& m : availableMods(btsDir))
+						if (!m.mod.empty() && m.folder != modFolder)
+						{
+							std::error_code ec;
+							for (const auto& e : fs::directory_iterator((m.mod.is_absolute() ? m.mod : btsDir / m.mod) / "PublicMaps", ec))
+								if (e.is_regular_file() && gDLL->isDescFileName(utf8Path(e.path().filename()).c_str()))
+									maps.push_back(m.folder + '\t' + utf8Path(e.path()));
+						}
 					const std::string& title = gameTitle;
 					rememberMod({ modFolder, opt.mod.value_or(fs::path()), thisProgram() });
 					std::vector<std::string> otherMods = modLines(btsDir, modFolder);
@@ -4950,10 +4995,13 @@ int wmain(int argc, wchar_t** argv)
 							// (start.js: the menu's from now on, however it is come back to)
 							EM_ASM({ localStorage.setItem('oc4Mod', UTF8ToString($0)); }, wanted.mod.filename().string().c_str());
 #endif
-							if (startAgain(opt, wanted, { L"--menu" }))
+							std::vector<std::wstring> then{ L"--menu" };
+							if (!choice->menuPage.empty())
+								then.insert(then.end(), { L"--menu-page", fs::path(choice->menuPage).wstring() });
+							if (startAgain(opt, wanted, then))
 								return 0;
 							message = "The mod was not loaded: you did not allow it.";
-							menuOpt.menuPage = "mods";
+							menuOpt.menuPage = choice->menuPage.empty() ? "mods" : "scenarios";
 							played.view = played.play = false;
 							continue;
 						}

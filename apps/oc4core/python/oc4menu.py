@@ -7,6 +7,7 @@
 ## the host reads what was chosen with takeChoice().
 
 import os
+import re
 import time
 import CvPythonExtensions as _cpe
 import oc4screens
@@ -17,6 +18,7 @@ _state = {
 	'page': 'main',
 	'title': u'',
 	'maps': [],    # map script module names
+	'scenarios': [], 'scenarioList': None, 'scenario': 0, 'side': 0, 'level': -1, 'speed': -1, 'offered': {}, 'restart': False, 'scrolled': 0, # the scenarios' files, what they say of themselves (_readScenario), the one chosen and its side
 	'folders': [], # (folder, label): where saves are looked for
 	'saves': [],   # (path, name, label, modified) of the load page, newest first
 	'mods': [],    # (folder, note) of the other mods: in the Mods folders or played here, as saves name them ('Mods\Name\'; '': the game without one); note '32': only a 32-bit game core
@@ -24,9 +26,10 @@ _state = {
 	'known': None, # what the starter says of the mods there are (_knownMods), None: not yet
 	'installable': [], # (section, label, from, state, the folder it saves in) of those it can install; state 'installed', 'update' or 'ready'
 	'modRow': 0,   # the mods page's row
+	'modLook': 0,  # the browser's Load a Mod: the mod whose details are shown (a number in _mods())
 	'saveFiles': None, # how many saves came in as files, when the load page was drawn (the browser version)
 	'artShown': None, 'artAsk': None, # the Blue Marble page: how the pack stands, the parts that wait for it
-	'before': 'main', # the page the add-ons' one was opened from
+	'before': 'main', # the page More from your game was opened from
 	'updating': u'', # what the notice of a newer release says in its place, once it was chosen
 	'asking': None, # what to do with the starter's answer, while it is awaited
 	'choice': None,
@@ -77,7 +80,10 @@ def show(title, maps, folders, message='', page='', mods=()):
 	played) on the page given ('new', 'custom', 'load' or 'multi'; else the load page), saying it.
 	The page 'wait' is a multiplayer game's waiting room (setWaiting)."""
 	_state['title'] = _u(title)
-	_state['maps'] = sorted([_u(m) for m in maps], key=lambda m: m.lower())
+	isScenario = lambda m: m.lower().endswith(('.civbeyondswordwbsave', '.civwarlordswbsave', '.civ4worldbuildersave'))
+	_state['maps'] = sorted([_u(m) for m in maps if not isScenario(m)], key=lambda m: m.lower())
+	_state['scenarios'] = [m for m in maps if isScenario(m)] # (their paths, utf-8; read when the page is first opened: _scenarios)
+	_state['scenarioList'], _state['scenario'], _state['side'], _state['level'], _state['speed'], _state['restart'] = None, 0, 0, -1, -1, False
 	_state['folders'] = [(_u(f), _u(l)) for f, l in folders]
 	_state['mods'] = [tuple(m.split('\t', 1)) if '\t' in m else (m, '') for m in mods]
 	_state['warned'] = None
@@ -87,7 +93,10 @@ def show(title, maps, folders, message='', page='', mods=()):
 	_state['choice'] = None
 	_state['lists'] = {}
 	_state['message'] = _u(message)
-	_state['page'] = page if page in ('new', 'custom', 'load', 'mods', 'install', 'multi', 'wait') or page == 'art' and _artPack() else 'load' if message else 'main'
+	if page.startswith('scenarioat'): # (a mod loaded for one of its scenarios: on with that one)
+		at = [i for i, s in enumerate(_scenarios()) if _placeOf(s['path'], None) == page]
+		page, _state['scenario'] = 'scenarios', at and at[0] or 0
+	_state['page'] = page if page in ('new', 'custom', 'load', 'mods', 'install', 'multi', 'wait', 'scenarios') or page == 'art' and _artPack() else 'load' if message else 'main'
 	_state['up'] = True
 	if _state['page'] in ('mods', 'install'):
 		_askMods()
@@ -138,7 +147,7 @@ def close():
 
 def takeChoice():
 	"""None while the player chooses; then ('new', {settings}), ('load', utf-8 path, humans to host for or 0),
-	('join', address), ('mod', its folder) or ('exit',).
+	('join', address), ('mod', its folder[, the page its menu opens on]) or ('exit',).
 	A new game's settings may also hold 'players' (a count), 'options' ({'GAMEOPTION_...': on}),
 	'victories' (['VICTORY_...'], those on), 'mapOptions' ({option: value}), 'slots'
 	({slot: {'status': 'human'|'ai'|'closed', 'civ', 'leader', 'team'}}) and 'advancedStartPoints';
@@ -234,13 +243,17 @@ def escape():
 		return True
 	if _state['page'] == 'art' and _state['artShown']['loading'] is not None:
 		return True # (the menu is there again when the pictures are)
-	if _state['page'] == 'addons':
-		_state['page'] = _state['before']
+	if _state['page'] in ('modinfo', 'more'):
+		_state['page'] = _state['page'] == 'modinfo' and 'mods' or _state['before']
 		_draw()
 		return True
 	if _state['page'] == 'wait':
 		# (the waiting room's way out is its Cancel)
 		_state['choice'] = ('exit',)
+		return True
+	if _state['page'] == 'scenarios' and _state['restart']:
+		_state['restart'] = False
+		_draw()
 		return True
 	if _state['page'] != 'main':
 		_keepPicks()
@@ -258,8 +271,11 @@ def _draw():
 		import oc4host
 		oc4host.menu_page(_state['page'] == 'main')
 	screen = _screen()
-	table = screen._s.get('MenuModList')
+	table = screen._s.get('MenuModList') or screen._s.get('MenuScenarioList')
 	scrolled = table is not None and table.offset or 0
+	if _state['page'] == 'scenarios' and table is None: # (back from the question)
+		scrolled = _state['scrolled']
+	_state['scrolled'] = _state['page'] == 'scenarios' and scrolled or 0
 	if _state['page'] in ('custom', 'multi'):
 		offsets = _state.setdefault('customOffsets', {})
 		for name in ('CGRoster', 'CGSettingsPanel', 'CGOptionsPanel', 'CGVictoriesPanel', 'LBServers', 'LBGames', 'LBSeats', 'LBSettings'):
@@ -299,8 +315,8 @@ def _draw():
 	screen.setLabel('MenuVersion', 'Background', u'<font=1>' + _versionText() + u'</font>', 1 << 1, W - 12, H - 32, 0,
 		_cpe.FontTypes.SMALL_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
 	{'main': _mainPage, 'new': _newPage, 'load': _loadPage, 'multi': _multiPage, 'mods': _modsPage, 'install': _installPage,
-		'wait': _waitPage, 'art': _artPage, 'addons': _addOnsPage, 'language': _languagePage}[_state['page']](screen, W, H)
-	table = screen._s.get('MenuModList')
+		'wait': _waitPage, 'art': _artPage, 'modinfo': _modInfoPage, 'language': _languagePage, 'scenarios': _scenarioPage, 'more': _morePage}[_state['page']](screen, W, H)
+	table = screen._s.get('MenuModList') or screen._s.get('MenuScenarioList')
 	if table is not None:
 		table.offset = scrolled # (the list stays where it was as another row is chosen)
 
@@ -373,6 +389,9 @@ def _mainPage(screen, W, H):
 		lines.append(('MenuReturn', _own(u'Return to the game', u'Retourner dans la partie')))
 	lines.append(('MenuNew', _t('TXT_KEY_MAIN_MENU_PLAY_NOW', u'Play Now!')))
 	lines.append(('MenuLoad', _t('TXT_KEY_MAIN_MENU_LOAD_GAME', u'Load Game')))
+	# (before Custom Game, as in the original's Single Player menu: seen on Windows 11, 2026-12-28)
+	if _state['scenarios']:
+		lines.append(('MenuScenarios', _t('TXT_KEY_MAIN_MENU_SCENARIO', u'Play a Scenario')))
 	lines.append(('MenuCustom', _t('TXT_KEY_MAIN_MENU_CUSTOM_GAME', u'Custom Game')))
 	lines.append(('MenuMulti', _t('TXT_KEY_MAIN_MENU_MULTIPLAYER', u'Multiplayer')))
 	lines.append(('MenuFame', _t('TXT_KEY_MAIN_MENU_HALL_OF_FAME', u'View Hall of Fame')))
@@ -416,8 +435,8 @@ def _titleFoot(W, H):
 	return int(0.2252 * wide - min((0.75 * wide - H) / 2, 0.09375 * wide))
 
 
-def _lines(screen, W, H, lines, way, out):
-	"""The panel with these lines ((name, text)), and the way out in the bar; where the panel ends."""
+def _lines(screen, W, H, lines, way, out, left=None):
+	"""The panel with these lines ((name, text)), and the way out in the bar; where the panel ends. Left: its place across, else the window's middle."""
 	# (as wide and as high as the original's where there is room; its place is ours, asked for by a player: the window's
 	# middle, lower where it would cover the title. The original has it at 412 of 900, but five lines at most)
 	head, foot = _titleFoot(W, H) + 10, H - BAR - 12
@@ -427,7 +446,7 @@ def _lines(screen, W, H, lines, way, out):
 		head = 12
 		step = min(45, max((foot - head - 23) // len(lines), 20))
 	w, h = min(432, W - 24), step * len(lines) + 23
-	x, y = (W - w) / 2, max(min(max((H - h) / 2, head), foot - h), 5)
+	x, y = left is None and (W - w) / 2 or left, max(min(max((H - h) / 2, head), foot - h), 5)
 	screen.addOwnPanel('MenuMainPanel', u'', u'', True, False, x - 5, y - 4, w + 10, h + 9, _cpe.PanelStyles.PANEL_STYLE_MAIN)
 	screen._s.get('MenuMainPanel').pstyle = '__mainStart'
 	for i, (name, text) in enumerate(lines):
@@ -451,13 +470,127 @@ def _languagePage(screen, W, H):
 
 
 def _pageModsPage(screen, W, H):
-	"""Load a Mod in the browser: the page's own mods, a click loads one. The menu is that mod's then and new games are played with it, until
-	another is loaded, in the next visits too."""
-	_lines(screen, W, H, [('MenuPageMod%d' % i, name) for i, (name, folder) in enumerate(_mods())], 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'))
-	for i, (name, folder) in enumerate(_mods()):
+	"""Load a Mod in the browser: the page's own mods in the menu's lines, and beside them what the one clicked is, its add-ons for BUG if it
+	takes them, and a button that loads it. The menu is that mod's then and new games are played with it, until another is loaded, in the next
+	visits too. Where the window is too narrow for both, a click on a line opens its details on a page of their own (_modInfoPage)."""
+	mods, wide = _mods(), _modsWide(W)
+	lines = [('MenuPageMod%d' % i, name) for i, (name, folder) in enumerate(mods)]
+	if _more():
+		lines.append(('MenuMore', _own(u'More from your game', u'Encore de ton jeu')))
+	lw = min(432, W - 24)
+	dw = wide and min(720, W - lw - 10 - 24 - 48) or 0
+	_lines(screen, W, H, lines, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), wide and (W - lw - 10 - 24 - dw) / 2 + 5 or None)
+	for i, (name, folder) in enumerate(mods):
 		if folder == _loadedMod():
-			now = screen._s.get('MenuPageMod%d' % i)
-			now.state = True
+			screen._s.get('MenuPageMod%d' % i).state = True # (the tick: the loaded one. The yellow line is the one looked at)
+	if wide: # (level with the lines where there is room)
+		panel = screen._s.get('MenuMainPanel')
+		_modDetails(screen, panel.x + panel.w + 24, *_modDetailsPlace(W, H, dw, panel.y)[1:])
+
+
+def _modsWide(W):
+	"""Whether the window has room for the details beside the lines."""
+	return W >= 432 + 10 + 24 + 440 + 48
+
+
+def _modInfoPage(screen, W, H):
+	"""A mod's details on a page of their own, where the window has no room for them beside the lines."""
+	_modDetails(screen, *_modDetailsPlace(W, H, min(720, W - 24)))
+	screen.setText('MenuBack', 'Background', u'<font=4>' + _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back').upper() + u'</font>', 1 << 0, 51, H - 36, 0,
+		_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+
+
+def _modDetailsPlace(W, H, w, y=None):
+	"""(x, y, w, h) of the details (x for the page of their own): from y, else under the title, and higher where they would be less than 400
+	high (the add-ons for BUG and the Load button need that); at most 560 high."""
+	foot = H - BAR - 12
+	if y is None or foot - y < 400:
+		y = max(min(y is None and 9999 or y, foot - 400), _titleFoot(W, H) + 10, 12)
+	return (W - w) / 2, y, w, max(min(foot - y, 560), 380)
+
+
+# What each of the page's mods is, by its label: who made it and a line on it (openciv4's own words; the German, Italian and Spanish are in oc4words).
+_MOD_ABOUT = {
+	u'': (u'', (u'Beyond the Sword as it came, with no mod.', u'Beyond the Sword tel quel, sans mod.')),
+	u'BUG': (u'the BUG team', (u'More on the screen: alerts, turn timers, every civilization\'s score and many small helps. The rules stay the game\'s own, so its saves are like the plain game\'s.',
+		u'Plus d\'informations \xe0 l\'\xe9cran : alertes, chronos de tour, le score de chaque civilisation et beaucoup de petites aides. Les r\xe8gles restent celles du jeu.')),
+	u'BULL': (u'the BUG team', (u'BUG\'s game core: more in the help text of units, buildings and deals. The rules stay the game\'s own.',
+		u'Le c\u0153ur de jeu de BUG : plus de d\xe9tails dans l\'aide des unit\xe9s, des b\xe2timents et des accords. Les r\xe8gles restent celles du jeu.')),
+	u'BUG + BULL': (u'the BUG team', (u'BUG and its game core together: the most help on the screen. The rules stay the game\'s own.',
+		u'BUG et son c\u0153ur de jeu ensemble : le plus d\'aide \xe0 l\'\xe9cran. Les r\xe8gles restent celles du jeu.')),
+	u'AdvCiv': (u'f1rpo', (u'Advanced Civ: a smarter AI and many changes to the rules. Its games are not the plain game\'s.',
+		u'Advanced Civ : une IA plus fine et beaucoup de changements aux r\xe8gles. Ses parties ne sont pas celles du jeu de base.')),
+	u'Next War': (u'Firaxis', (u'Into the future: new technologies, units and wonders after the modern age.',
+		u'Vers le futur : nouvelles technologies, unit\xe9s et merveilles apr\xe8s l\'\xe8re moderne.')),
+	u'Gods of Old': (u'Firaxis', (u'The ancient Middle East, where the gods take part.', u'L\'Orient ancien, o\xf9 les dieux prennent part.')),
+}
+
+
+def _modAbout(name, folder):
+	"""(by, the line on it) of one of the page's mods, by its label; one not known here came with the player's own game."""
+	if not folder:
+		name = u''
+	by, words = _MOD_ABOUT.get(name, (u'', None))
+	if words is None:
+		return u'', _own(u'It came with your game.', u'Il est fourni avec ton jeu.')
+	return by, _own(*words)
+
+
+def _modDetails(screen, x, y, w, h):
+	"""The details of the mod looked at: its name, who made it, what it is, its add-ons for BUG if it takes them, and the button that loads it."""
+	mods = _mods()
+	_state['modLook'] = look = max(0, min(_state['modLook'], len(mods) - 1))
+	name, folder = mods[look]
+	by, about = _modAbout(name, folder)
+	loaded = folder == _loadedMod()
+	screen.addOwnPanel('MenuModInfoPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	screen.setLabel('MenuModInfoName', 'Background', u'<font=4b>' + name + u'</font>', 1 << 2, x + w / 2, y + 16, 0,
+		_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+	at = y + 54
+	if by:
+		_label(screen, 'MenuModInfoBy', u'<color=203,212,236>' + _own(u'by %s', u'par %s') % by + u'</color>', x + w / 2, at, 2, 1 << 2)
+		at += 26
+	screen.addMultilineText('MenuModInfoAbout', u'<font=3>' + about + u'</font>', x + 30, at + 8, w - 60, 64, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 0)
+	at += 76
+	addOns = _addOns()
+	if addOns and name in addOns['mods']:
+		_addOnsBlock(screen, addOns, x + 24, at, w - 48)
+	if loaded:
+		_label(screen, 'MenuModInfoLoaded', u'<color=255,229,121>' + _own(u'This mod is loaded.', u'Ce mod est charg\xe9.') + u'</color>', x + 30, y + h - 48, 3)
+		return
+	now = _loadedModName()
+	_label(screen, 'MenuModInfoLoaded', u'<color=203,212,236>' + (now and _own(u'Loaded now: %s', u'Charg\xe9 : %s') % now or
+		_own(u'No mod is loaded now.', u'Aucun mod n\'est charg\xe9.')) + u'</color>', x + 30, y + h - 46, 2)
+	text = folder and _own(u'Load %s', u'Charger %s') % name or _own(u'Play without a Mod', u'Jouer sans mod')
+	bw = min(max(oc4screens._textWidth(text, int(_cpe.FontTypes.GAME_FONT)) + 60, 200), w / 2)
+	_button(screen, 'MenuModLoad', _shortened(text, bw - 30), x + w - 30 - bw, y + h - 60, bw)
+
+
+def _more():
+	"""What else came with the player's own game that this browser has not got yet (tools/wasm/start.js, copied): the mods' names and whether
+	the movies too; None where there is nothing, and outside the browser."""
+	names = [n for n in _u(os.environ.get('OC4_MORE', '')).split(u'\t') if n]
+	return names and ([n for n in names if n != u'*movies'], u'*movies' in names) or None
+
+
+def _morePage(screen, W, H):
+	"""The game's folder is asked for here only, where its mods are wanted; one choosing takes everything the browser can use."""
+	mods, movies = _more() or ([], False)
+	w, h = min(620, W - 24), movies and 370 or 300
+	x, y = (W - w) / 2, (H - h) / 2
+	screen.addOwnPanel('MenuMorePanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	screen.setLabel('MenuMoreHeader', 'Background', u'<font=3b>' + _own(u'More from your game', u'Encore de ton jeu') + u'</font>', 1 << 2, W / 2, y + 18, 0,
+		_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+	text = []
+	if mods:
+		text.append(_own(u'These mods and their scenarios came with your game: %s.', u'Ces mods et leurs sc\xe9narios sont fournis avec ton jeu : %s.') % u', '.join(mods))
+	if movies:
+		text.append(_own(u'The movies are not here yet either.', u'Les films ne sont pas encore l\xe0 non plus.'))
+	text.append(_own(u'To add everything at once, choose the folder your game is installed in. What is missing is copied into this browser (about %d MB) and sent nowhere.',
+		u"Pour tout ajouter d'un coup, choisis le dossier o\xf9 ton jeu est install\xe9. Ce qui manque est copi\xe9 dans ce navigateur (environ %d Mo) et envoy\xe9 nulle part.") % (120 + (movies and 400 or 0)))
+	screen.addMultilineText('MenuMoreText', u'<font=3>' + u'\n\n'.join(text) + u'</font>', x + 30, y + 60, w - 60, h - 140, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 0)
+	_button(screen, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), x + 30, y + h - 64, 200)
+	_button(screen, 'MenuMoreFolder', _own(u'Choose the folder...', u'Choisir le dossier...'), x + w - 270, y + h - 64, 240)
 
 
 def _updateAvailable():
@@ -1021,7 +1154,7 @@ def _define(name, infoType, fallback):
 
 def _newPage(screen, W, H):
 	gc = _gc()
-	addOns = _addOns()
+	addOns = _addOnsPlayed()
 	w, h = 700, addOns and 610 or 560
 	x, y = (W - w) / 2, (H - h) / 2
 	screen.addOwnPanel('MenuNewPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
@@ -1059,11 +1192,195 @@ def _newPage(screen, W, H):
 		ry += 50
 	if addOns:
 		_label(screen, 'MenuAddOnsLabel', _own(u'Add-ons', u'Modules'), x + 30, ry + 4)
-		_button(screen, 'MenuAddOns', _shortened(_addOnsText(addOns), 280), x + w - 340, ry, 310, 32)
+		_label(screen, 'MenuAddOnsOn', _shortened(addOns, 300), x + w - 332, ry + 4)
 	if _state['message']:
 		_label(screen, 'MenuNewMessage', u'<color=255,96,96>' + _state['message'] + u'</color>', W / 2, y + h - 100, 2, 1 << 2)
 	_button(screen, 'MenuLaunch', _t('TXT_KEY_MAIN_MENU_LAUNCH', u'Launch!'), x + w - 230, y + h - 64, 200)
 	_button(screen, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), x + 30, y + h - 64, 200)
+
+
+def _typeOf(name):
+	return _gc().getInfoTypeForString(name) if name and name != 'NONE' else -1
+
+
+def _placeOf(path, folder):
+	"""The page that opens a mod's menu on its scenario at path: which of its files, as a letter (the starter lets only letters
+	through). folder: as show() was given it, None for the loaded mod's."""
+	names = sorted([p for f, p in map(_scenarioFile, _state['scenarios']) if f == folder and os.path.dirname(p) == os.path.dirname(path)], key=lambda p: p.lower())
+	return 'scenarioat' + chr(ord('a') + min(names.index(path), 25))
+
+
+def _scenarioFile(line):
+	"""(the folder of a mod that is not loaded, or None, the path)."""
+	folder, tab, path = line.rpartition('\t')
+	return tab and folder or None, path
+
+
+def _readScenario(line):
+	"""What a WorldBuilder save says of itself, from its beginning only (the map after it is most of the file): None for one that is a mod
+	and no scenario ("Random=1": CvWBInterface.isRandomMap) or that cannot be read."""
+	folder, path = _scenarioFile(line)
+	game, players, forced, now = {}, [], [], None
+	try:
+		f = open(path, 'rb')
+		try:
+			for line in f:
+				line = line.strip()
+				if line == 'BeginPlot':
+					break
+				if line in ('BeginGame', 'BeginMap'):
+					now = game
+				elif line == 'BeginPlayer':
+					now = {}
+					players.append(now)
+				elif line.startswith('End') or line.startswith('Begin'):
+					now = None
+				elif now is not None and '=' in line:
+					key, value = line.split('=', 1)
+					if key == 'ForceControl':
+						forced.append(value.strip())
+					now.setdefault(key.strip(), value.strip())
+		finally:
+			f.close()
+	except (IOError, OSError):
+		return None
+	if game.get('Random', '0') not in ('0', ''):
+		return None
+	mod = game.get('ModPath', '')
+	if mod and not folder and '/mods/' not in path.replace('\\', '/').lower():
+		return None # (in the first game's folder, but for a mod that is not loaded: American Revolution, Desert War, ...)
+	def text(s):
+		return s.startswith('TXT_KEY_') and _t(s, _u(s)) or s.decode('latin-1')
+	gc = _gc()
+	sides, named = [], False
+	for p in players:
+		civ, leader, handicap = [_typeOf(p.get(k)) for k in ('CivType', 'LeaderType', 'Handicap')]
+		if civ < 0:
+			if (p.get('CivType') or 'NONE') != 'NONE' and not folder:
+				return None # (a civilization the loaded mod does not have)
+			continue
+		named = True
+		if p.get('PlayableCiv', '0') != '1':
+			continue
+		who = text(p.get('LeaderName', '')) or leader >= 0 and gc.getLeaderHeadInfo(leader).getDescription() or u''
+		land = text(p.get('CivDesc', '')) or gc.getCivilizationInfo(civ).getDescription()
+		sides.append((who and u'%s - %s' % (who, land) or land, p['CivType'], handicap, civ, leader))
+	# (the first game's own with "(Civ4)" after them; the map's size, then what it is about; the level and the speed open unless the
+	# file forces them: all seen in the original, Windows 11, 2026-12-28)
+	name, kind = os.path.splitext(os.path.basename(path))
+	first, size = kind.lower() == '.civ4worldbuildersave', _typeOf(game.get('world size'))
+	about = [size >= 0 and _cpe.CyTranslator().getText('TXT_KEY_WB_SIZE_TAG', (gc.getWorldInfo(size).getDescription(),)) or u'', text(game.get('Description', ''))]
+	if folder: # (its sides are known once the mod is loaded)
+		sides, named = [], False
+	return {'path': path, 'folder': folder, 'name': _u(name) + (first and u' (Civ4)' or u''), 'first': first, 'about': u'\n'.join([a for a in about if a]),
+		'sides': sides, 'named': named, 'mod': mod, 'speed': _typeOf(game.get('Speed')), 'forced': forced}
+
+
+def _scenarios():
+	if _state['scenarioList'] is None:
+		# (the first game's test maps, a_AnimationTest, AllGrass_Tiny_41x41, ..., which not every copy of it has: left out, our choice.
+		# Beyond the Sword's own, a_CivSpecificUnits, is in the original's list)
+		found = [_readScenario(p) for p in _state['scenarios'] if not (p.lower().endswith('.civ4worldbuildersave') and os.path.basename(p).startswith(('a_', 'AllGrass_')))]
+		found = [s for s in found if s and (s['sides'] or not s['named'])]
+		# (a mod with scenarios of its own shows only them, as in the original with Charlemagne loaded; else the first game's, Beyond
+		# the Sword's, then the mods', in the original's order)
+		_state['scenarioList'] = sorted([s for s in found if s['mod'] and not s['folder']] or found, key=lambda s: (not s['first'], (s['folder'] or '').lower(), s['name'].lower()))
+	return _state['scenarioList']
+
+
+def _aboutSide(civ, leader):
+	"""A leader's traits, and the units and buildings only that civilization has, as the original's page says them."""
+	texts = _cpe.CyGameTextMgr()
+	lines = [texts.parseLeaderTraits(leader, civ, True, False), texts.parseCivInfos(civ, True)]
+	return re.sub(u'<[^>]*>', u'', u'\n'.join([line.strip() for line in lines]))
+
+
+def _scenarioPage(screen, W, H):
+	"""The scenarios of the game and the loaded mod, what the one chosen is about, whom to play and how hard. The original has the same
+	on four pages (Select a Map, Select a Civilization, Your Details, Game Snapshot: Windows 11, 2026-12-28), without the names to type."""
+	if _state['restart']: # (alone: a list's scroll bar is drawn over any panel)
+		_restartQuestion(screen, W, H, _scenarios()[_state['scenario']])
+		return
+	w, h = min(860, W - 24), min(580, H - 100)
+	x, y = (W - w) / 2, (H - h) / 2
+	screen.addOwnPanel('MenuScenarioPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	screen.setLabel('MenuScenarioHeader', 'Background', u'<font=3b>' + _t('TXT_KEY_MAIN_MENU_SELECT_A_MAP', u'Select a Map') + u'</font>',
+		1 << 2, W / 2, y + 18, 0, _cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
+	listed, left = _scenarios(), 270
+	screen.addTableControlGFC('MenuScenarioList', 1, x + 24, y + 56, left, h - 140, False, True, 24, 24, _cpe.TableStyles.TABLE_STYLE_STANDARD)
+	screen.setTableColumnHeader('MenuScenarioList', 0, u'', left)
+	for s in listed:
+		row = screen.appendTableRow('MenuScenarioList')
+		screen.setTableText('MenuScenarioList', 0, row, s['name'], '', _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 0)
+	_button(screen, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), x + 30, y + h - 64, 200)
+	if _more() and _more()[0]:
+		_button(screen, 'MenuMore', _own(u'More from your game', u'Encore de ton jeu'), x + w / 2 - 130, y + h - 64, 260)
+	if not listed:
+		return
+	gc, s, side = _gc(), listed[_state['scenario']], _state['side']
+	screen.selectRow('MenuScenarioList', _state['scenario'], True)
+	rx, rw = x + left + 48, w - left - 72
+	if s['folder']:
+		# (its mod first: the original asks after the choice of the map, starts again and goes on with the sides)
+		screen.addMultilineText('MenuScenarioAbout', u'<font=2>' + s['about'] + u'</font>', rx, y + 56, rw, h - 140, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 0)
+		_button(screen, 'MenuScenarioMod', _t('TXT_KEY_MAIN_MENU_OK', u'OK'), x + w - 230, y + h - 64, 200)
+		return
+	screen.addMultilineText('MenuScenarioAbout', u'<font=2>' + s['about'] + u'</font>', rx, y + 56, rw, h - 400, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 0)
+	_label(screen, 'MenuSideLabel', _t('TXT_KEY_MAIN_MENU_SELECT_A_CIV', u'Select a Civilization'), rx, y + h - 334)
+	level, about = -1, None
+	if s['sides']:
+		sides = [name for name, civ, handicap, c, l in s['sides']]
+		level, about = s['sides'][side][2], s['sides'][side][3:]
+	else: # (a map without players of its own, as Europe: those of a new game)
+		sides = [_t('TXT_KEY_MAIN_MENU_RANDOM', u'Random')] + [u'%s - %s' % (n, gc.getCivilizationInfo(civ).getDescription()) for n, c, l, civ in _leaders()]
+		if side > 0:
+			about = _leaders()[side - 1][3], _leaders()[side - 1][2]
+	_pullDown(screen, 'MenuSide', rx, y + h - 308, rw, [(name, i) for i, name in enumerate(sides)], side)
+	if about and about[1] >= 0:
+		screen.addDDSGFC('MenuSideLeader', gc.getLeaderHeadInfo(about[1]).getButton(), rx + 2, y + h - 264, 64, 64)
+		screen.addMultilineText('MenuSideAbout', u'<font=2>' + _aboutSide(*about) + u'</font>', rx + 76, y + h - 268, rw - 76, 114, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 0)
+	half, standard = (rw - 16) / 2, _define('STANDARD_HANDICAP', 'HANDICAP_NOBLE', 0)
+	for i, (name, title, fallback, force, count, info, now) in enumerate((
+			('MenuScenarioLevel', 'TXT_KEY_MAIN_MENU_SELECT_DIFFICULTY_TITLE', u'DIFFICULTY', 'FORCECONTROL_HANDICAP', gc.getNumHandicapInfos(), gc.getHandicapInfo,
+				[k for k in (_state['level'], level, standard) if k >= 0][0]),
+			('MenuScenarioSpeed', 'TXT_KEY_MAIN_MENU_SELECT_GAME_SPEED_TITLE', u'GAME SPEED', 'FORCECONTROL_SPEED', gc.getNumGameSpeedInfos(), gc.getGameSpeedInfo,
+				[k for k in (_state['speed'], s['speed'], _define('STANDARD_GAMESPEED', 'GAMESPEED_NORMAL', 0)) if k >= 0][0]))):
+		_label(screen, name + 'Label', _t(title, fallback), rx + i * (half + 16), y + h - 146)
+		# (one the file forces is the only one there: greyed in the original)
+		_state['offered'][name] = _pullDown(screen, name, rx + i * (half + 16), y + h - 120, half,
+			[(text, k) for text, k, default in _infos(count, info, 0) if force not in s['forced'] or k == now], now)
+	_button(screen, 'MenuScenarioGo', _t('TXT_KEY_MAIN_MENU_LAUNCH', u'Launch!'), x + w - 230, y + h - 64, 200)
+
+
+def _restartQuestion(screen, W, H, s):
+	"""The original's question, in its words and its place, the window's middle."""
+	text = _cpe.CyTranslator().getText('TXT_KEY_MAIN_MENU_MOD_RESTART', (_u(s['folder']),))
+	if '32' in dict(_state['mods']).get(s['folder'], '') and not _hasStarter(): # (as Load a Mod says it; the starter asks in a window of its own)
+		text += u'\n\n%s has only the original\'s 32-bit game core: it plays on the game\'s own core and may not work.' % _modName(s['folder'])
+	w, h = min(560, W - 40), u'\n\n' in text and 210 or 150
+	x, y = (W - w) / 2, (H - h) / 2
+	screen.addOwnPanel('MenuRestartPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	screen.addMultilineText('MenuRestartText', u'<font=3>' + text + u'</font>', x + 20, y + 24, w - 40, h - 90, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 0)
+	_button(screen, 'MenuRestartYes', _t('TXT_KEY_MAIN_MENU_OK', u'OK'), x + w / 2 - 170, y + h - 58, 160)
+	_button(screen, 'MenuRestartNo', _t('TXT_KEY_POPUP_CANCEL', u'Cancel'), x + w / 2 + 10, y + h - 58, 160)
+
+
+def _chosen(name):
+	"""The level or speed chosen on the scenario page."""
+	return _state['offered'][name][max(_screen().getSelectedPullDownID(name), 0)][1]
+
+
+def _launchScenario():
+	gc, s, side = _gc(), _scenarios()[_state['scenario']], _state['side']
+	level = gc.getHandicapInfo(_chosen('MenuScenarioLevel')).getType()
+	settings = {'map': s['path'], 'seed': int(time.time() * 1000) & 0x7fffffff, 'host': 0, 'addOns': [], 'handicap': level, 'scenarioHandicap': level,
+		'scenarioSpeed': gc.getGameSpeedInfo(_chosen('MenuScenarioSpeed')).getType()}
+	if s['sides']:
+		settings['civ'] = s['sides'][side][1]
+	elif side > 0: # (0: random)
+		n, c, l, civ = _leaders()[side - 1]
+		settings['civ'], settings['leader'] = gc.getCivilizationInfo(civ).getType(), gc.getLeaderHeadInfo(l).getType()
+	_state['choice'] = ('new', settings)
 
 
 def _saves():
@@ -1123,15 +1440,21 @@ def _saveFiles(open=False):
 # ---------------------------------------------------------------- BUG's add-ons (the browser version's)
 
 def _addOns(on=None):
-	"""BUG's add-ons the browser's page has for the loaded mod (tools/wasm/mods.js): {'list': [...], 'on': {name: level}}, with these ticked from now
-	on when they are given; None where there are none. They are played alone only, so what hosts a game does not show them."""
-	if not _loadedMod() or _state.get('host'):
+	"""BUG's add-ons the browser's page has (tools/wasm/mods.js): {'list': [...], 'on': {name: level}, 'mods': [the mods that take them], 'here':
+	whether the loaded one does}, with these ticked from now on when they are given; None where there are none."""
+	if not _mods():
 		return None
 	import json
 	import oc4host
 	said = oc4host.add_ons(on is not None and json.dumps(on) or '')
 	said = said and json.loads(said)
 	return said and said['list'] and said or None
+
+
+def _addOnsPlayed():
+	"""What a new game is played with, in words; u'' for none. They are played alone only, so what hosts a game does not show them."""
+	addOns = not _state.get('host') and _addOns()
+	return addOns and addOns['here'] and _addOnsText(addOns) or u''
 
 
 def _inTongue(texts):
@@ -1154,7 +1477,7 @@ def _addOnsText(addOns):
 		if a['name'] in addOns['on']:
 			level = dict([(l, _inTongue(n)) for l, n in a.get('levels') or ()]).get(_addOnLevel(addOns, a))
 			names.append(level and u'%s (%s)' % (a['name'], level) or a['name'])
-	return u', '.join(names) or _own(u'None', u'Aucun')
+	return u', '.join(names)
 
 
 def _shortened(text, width):
@@ -1169,30 +1492,33 @@ def _shortened(text, width):
 
 def _chosenAddOns():
 	"""For the new game's settings: those ticked, 'name=level'."""
-	addOns = _addOns()
-	return addOns and [(u'%s=%s' % (a['name'], _addOnLevel(addOns, a))).encode('utf-8') for a in addOns['list'] if a['name'] in addOns['on']] or []
+	addOns = not _state.get('host') and _addOns()
+	return addOns and addOns['here'] and [(u'%s=%s' % (a['name'], _addOnLevel(addOns, a))).encode('utf-8') for a in addOns['list'] if a['name'] in addOns['on']] or []
 
 
-def _addOnsPage(screen, W, H):
-	addOns = _addOns() or {'list': [], 'on': {}}
-	w, h = 700, 196 + 62 * len(addOns['list'])
-	x, y = (W - w) / 2, (H - h) / 2
-	screen.addOwnPanel('MenuAddOnsPanel', u'', u'', True, False, x, y, w, h, _cpe.PanelStyles.PANEL_STYLE_MAIN)
-	screen.setLabel('MenuAddOnsHeader', 'Background', u'<font=3b>' + _own(u'Add-ons', u'Modules') + u'</font>', 1 << 2, W / 2, y + 18, 0,
-		_cpe.FontTypes.TITLE_FONT, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1)
-	_label(screen, 'MenuAddOnsAbout', _own(u'Small additions to %s, by its players. Tick as many as you like.', u'De petits ajouts \xe0 %s, par ses joueurs. Coche tous ceux que tu veux.') % _loadedModName(),
-		W / 2, y + 52, 2, 1 << 2)
+def _addOnsBlock(screen, addOns, x, y, w):
+	"""BUG's add-ons, in the details of a mod that takes them: each with a tick and its level, several at once. They are the same for
+	every mod that takes them (BUG and BUG + BULL), so the note under them names those."""
+	# (a row is 66 high, 104 with room for its level's pull-down: so a tick alone leaves no empty room)
+	tops = [0]
+	for a in addOns['list']:
+		tops.append(tops[-1] + (104 if a.get('levels') else 66))
+	screen.addOwnPanel('MenuAddOnsPanel', u'', u'', True, False, x, y, w, 78 + tops[-1], _cpe.PanelStyles.PANEL_STYLE_MAIN)
+	screen._s.get('MenuAddOnsPanel').pstyle = '__mainStart'
+	_label(screen, 'MenuAddOnsHeader', u'<font=3b>' + _own(u'Add-ons for BUG', u'Modules pour BUG') + u'</font> <color=203,212,236>' +
+		_own(u'Tick as many as you like.', u'Coche tous ceux que tu veux.') + u'</color>', x + 18, y + 10, 2)
 	for i, a in enumerate(addOns['list']):
-		ry = y + 92 + 62 * i
-		screen.addCheckBoxGFC('MenuAddOn%d' % i, '', '', x + 40, ry, 20, 20, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, _cpe.ButtonStyles.BUTTON_STYLE_LABEL)
+		ry, on = y + 42 + tops[i], a['name'] in addOns['on']
+		screen.addCheckBoxGFC('MenuAddOn%d' % i, '', '', x + 18, ry, 20, 20, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, _cpe.ButtonStyles.BUTTON_STYLE_LABEL)
 		screen.setStyle('MenuAddOn%d' % i, '__setupCheck')
-		screen.setState('MenuAddOn%d' % i, a['name'] in addOns['on'])
-		_label(screen, 'MenuAddOnName%d' % i, u'%s <color=203,212,236>(%s)</color>' % (a['name'], a['by']), x + 70, ry + 1, '2b')
-		_label(screen, 'MenuAddOnAbout%d' % i, _inTongue(a['about']), x + 70, ry + 24)
-		if a.get('levels') and a['name'] in addOns['on']:
-			_pullDown(screen, 'MenuAddOnLevel%d' % i, x + w - 170, ry - 6, 140, [(_inTongue(name), level) for level, name in a['levels']], _addOnLevel(addOns, a))
-	_label(screen, 'MenuAddOnsNote', _own(u'For games you play alone. They stay ticked until you change it.', u'Pour les parties en solo. Ils restent coch\xe9s jusqu\'\xe0 ce que tu changes.'), W / 2, y + h - 94, 2, 1 << 2)
-	_button(screen, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), W / 2 - 100, y + h - 64, 200)
+		screen.setState('MenuAddOn%d' % i, on)
+		_label(screen, 'MenuAddOnName%d' % i, u'%s <color=203,212,236>(%s)</color>' % (a['name'], a['by']), x + 48, ry + 1, '2b')
+		screen.addMultilineText('MenuAddOnAbout%d' % i, u'<font=2>' + _inTongue(a['about']) + u'</font>', x + 44, ry + 24, w - 64, 40, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 0)
+		if a.get('levels') and on:
+			# (room for a longer level, such as one that asks when the game starts)
+			_pullDown(screen, 'MenuAddOnLevel%d' % i, x + 48, ry + 62, min(280, w - 70), [(_inTongue(name), level) for level, name in a['levels']], _addOnLevel(addOns, a))
+	_label(screen, 'MenuAddOnsNote', u'<color=203,212,236>' + _own(u'Played with %s, in games you play alone.', u'Avec %s, dans les parties en solo.') % _own(u' or ', u' ou ').join(addOns['mods']) + u'</color>',
+		x + 18, y + 48 + tops[-1], 2)
 
 
 def _addOnsInput(notify, function, id):
@@ -1779,10 +2105,9 @@ def _customPage(screen, W, H):
 	_setupPanel(screen, 'CGActions', '__setupPanel', x, fy, w, 46)
 	_button(screen, 'MenuBack', _t('TXT_KEY_MAIN_MENU_GO_BACK', u'Go Back'), x + 7, fy + 6, 116, 34)
 	screen.setStyle('MenuBack', '__setupField')
-	addOns = _addOns()
+	addOns = _addOnsPlayed()
 	if addOns:
-		_button(screen, 'MenuAddOns', _shortened(u'%s: %s' % (_own(u'Add-ons', u'Modules'), _addOnsText(addOns)), 416), x + 133, fy + 6, 440, 34)
-		screen.setStyle('MenuAddOns', '__setupField')
+		_label(screen, 'MenuAddOnsOn', _shortened(u'%s: %s' % (_own(u'Add-ons', u'Modules'), addOns), 416), x + 145, fy + 14)
 	_button(screen, 'MenuCustomLaunch', _t('TXT_KEY_MAIN_MENU_LAUNCH', u'Launch!'), x + w - 149, fy + 6, 142, 34)
 	screen.setStyle('MenuCustomLaunch', '__setupPrimary')
 	if _state['message']:
@@ -2009,13 +2334,34 @@ def handleInput(args):
 			_customChanged(function, args[3])
 			return 1
 		return 0
+	if _state['restart'] and _state['page'] == 'scenarios': # (the question first)
+		if notify == 0 and function == 'MenuRestartYes':
+			s = _scenarios()[_state['scenario']]
+			_state['choice'] = ('mod', _u(s['folder']).encode('utf-8'), _placeOf(s['path'], s['folder']))
+		elif notify == 0 and function == 'MenuRestartNo':
+			_state['restart'] = False
+			_draw()
+		return 1
+	if notify == 11 and function == 'MenuScenarioList':
+		if 0 <= data < len(_scenarios()) and data != _state['scenario']:
+			_state['scenario'], _state['side'], _state['level'], _state['speed'] = data, 0, -1, -1
+			_draw()
+		return 1
+	if notify == 11 and function == 'MenuSide':
+		side = _screen().getSelectedPullDownID('MenuSide')
+		if side >= 0 and side != _state['side']:
+			# (each side has a level of its own in the file; the speed stays)
+			_state['side'], _state['speed'] = side, _chosen('MenuScenarioSpeed')
+			_state['level'] = _scenarios()[_state['scenario']]['sides'] and -1 or _chosen('MenuScenarioLevel')
+			_draw()
+		return 1
 	if notify == 11 and function == 'MenuModList' and _hasStarter() and _state['known'] is not None:
 		# (another mod's row: what is told below the list)
 		if 0 <= data < len(_modRows()) and data != _state['modRow']:
 			_state['modRow'] = data
 			_draw()
 		return 1
-	if _state['page'] == 'addons' and function != 'MenuBack':
+	if function in ('MenuAddOn', 'MenuAddOnLevel'):
 		return _addOnsInput(notify, function, args[3])
 	if notify != 0: # (NOTIFY_CLICKED; a pull down's or a table's choice needs nothing now)
 		return 0
@@ -2026,13 +2372,21 @@ def handleInput(args):
 		return _artInput(function, args[3])
 	if function == 'MenuNew':
 		_state['page'] = 'new'
-	elif function == 'MenuAddOns':
-		_keepPicks()
-		_keepCustom()
-		_state['message'] = u''
-		_state['before'], _state['page'] = _state['page'], 'addons'
+	elif function == 'MenuMore':
+		_state['before'], _state['page'] = _state['page'], 'more'
+	elif function == 'MenuMoreFolder':
+		import oc4host
+		oc4host.game_folder(_state['before'])
+		return 1
 	elif function == 'MenuArt':
 		_state['page'], _state['artAsk'] = 'art', None
+	elif function == 'MenuScenarios':
+		_state['page'] = 'scenarios'
+	elif function == 'MenuScenarioMod':
+		_state['restart'] = True
+	elif function == 'MenuScenarioGo':
+		_launchScenario()
+		return 1
 	elif function == 'MenuCustom':
 		_state['message'] = u''
 		_state['page'] = 'custom'
@@ -2078,13 +2432,16 @@ def handleInput(args):
 	elif function in ('MenuMods', 'MenuTabLoad', 'MenuTabInstall'):
 		_state['page'] = function == 'MenuTabInstall' and 'install' or 'mods'
 		_state['message'] = u''
+		_state['modLook'] = ([i for i, (name, folder) in enumerate(_mods() or []) if folder == _loadedMod()] or [0])[0]
 		if not _mods():
 			_askMods()
-	elif function == 'MenuPageMod': # (its number apart)
-		folder = _mods()[args[3]][1]
-		if folder == _loadedMod():
-			_state['page'] = 'main'
-		else:
+	elif function == 'MenuPageMod': # (its number apart: its details are shown, beside or on a page of their own)
+		_state['modLook'] = args[3]
+		if not _modsWide(screen.getXResolution()):
+			_state['page'] = 'modinfo'
+	elif function == 'MenuModLoad':
+		folder = _mods()[_state['modLook']][1]
+		if folder != _loadedMod():
 			_state['choice'] = ('mod', folder.encode('utf-8'))
 			return 1
 	elif function == 'MenuInstallGo':
@@ -2159,7 +2516,7 @@ def handleInput(args):
 		_state['message'] = u''
 		_keepPicks()
 		_keepCustom()
-		_state['page'] = _state['page'] == 'addons' and _state['before'] or 'main'
+		_state['page'] = _state['page'] == 'modinfo' and 'mods' or _state['page'] == 'more' and _state['before'] or 'main'
 	elif function == 'MenuLaunch':
 		_launch()
 		return 1

@@ -32,6 +32,10 @@ def start(folder):
 	host.set_ini_options = lambda *args: setattr(host, 'ini', args)
 	host.cheats = None
 	host.set_cheat_mode = lambda on: setattr(host, 'cheats', on)
+	host.speed = None
+	host.set_speed_options = lambda *args: setattr(host, 'speed', args)
+	host.scale = None
+	host.set_render_scale = lambda percent: setattr(host, 'scale', percent)
 	defines = {'FIELD_OF_VIEW': 42.0}
 	context = sys.modules['CvPythonExtensions'].CyGlobalContext
 	context.getDefineFLOAT = lambda self, name: defines.get(name, 0.0)
@@ -62,7 +66,10 @@ def main():
 		check(host.ini == (False, False, 4, 5, False, 0), "defaults to the host: %s" % (host.ini,))
 		check(defines['FIELD_OF_VIEW'] == 42.0, "the XML's field of view kept")
 		check(host.cheats is False, "no cheat mode until chosen: %s" % host.cheats)
+		check(host.speed == (False,), "what saves work is on until chosen otherwise: %s" % (host.speed,))
+		check(host.scale == 100, "the map at full resolution until chosen: %s" % host.scale)
 		ctrl = po.optionsScreen(options)
+		check(ctrl._byName[options.RENDER_SCALE_DROPDOWN].items == (u'Full', u'1/2', u'1/4'), "map resolution's choices")
 		edits = sorted(n.name for n in ctrl._nodes.values() if n.kind == 'edit')
 		check(edits == sorted('Oc4Edit' + k for k in ('autoSaveInterval', 'autoSavesKept', 'fieldOfView', 'maxFrameRate')), "number boxes: %s" % edits)
 		check(ctrl._byName['Oc4EditautoSaveInterval'].text == u'4', "the interval box shows 4")
@@ -73,6 +80,12 @@ def main():
 		po.click(options, ctrl, options.OPENCIV4_AUTOSAVES_CHECKBOX)
 		po.click(options, ctrl, options.CHEAT_MODE_CHECKBOX)
 		check(host.cheats is True, "cheat mode chosen, to the host: %s" % host.cheats)
+		po.click(options, ctrl, options.DRAW_HIDDEN_CHECKBOX)
+		check(host.speed == (True,), "every frame drawn while hidden, to the host: %s" % (host.speed,))
+		check('drawHidden=1' in po.profileLines(folder), "and in profile.ini at once")
+		options._call(ctrl._byName[options.RENDER_SCALE_DROPDOWN], (1, 'renderScale'))
+		check(host.scale == 50, "map resolution 1/2, to the host: %s" % host.scale)
+		check('renderScale=1' in po.profileLines(folder), "and in profile.ini at once")
 		typed(options, ctrl, 'autoSaveInterval', u'1')
 		typed(options, ctrl, 'autoSavesKept', u'10')
 		typed(options, ctrl, 'fieldOfView', u'60')
@@ -87,6 +100,10 @@ def main():
 		host, options, defines = start(folder)
 		check(host.ini == (True, True, 1, 10, True, 30), "after a restart: %s" % (host.ini,))
 		check(host.cheats is True, "cheat mode after a restart: %s" % host.cheats)
+		check(host.speed == (True,), "what saves work, after a restart: %s" % (host.speed,))
+		check(host.scale == 50, "map resolution after a restart: %s" % host.scale)
+		ctrl = po.optionsScreen(options)
+		check(ctrl._byName[options.RENDER_SCALE_DROPDOWN].value == 1, "the drop-down shows 1/2")
 		check(defines['FIELD_OF_VIEW'] == 60.0, "after a restart, the field of view: %s" % defines['FIELD_OF_VIEW'])
 
 		# The language: English at first; a choice on the Game tab is kept, and the host has it at
@@ -112,6 +129,11 @@ def main():
 		typed(options, ctrl, 'fieldOfView', u'0')
 		check(host.ini[2] == 0, "an empty interval: none (%s)" % (host.ini,))
 		check(defines['FIELD_OF_VIEW'] == 42.0, "field of view 0: the XML's again (%s)" % defines['FIELD_OF_VIEW'])
+
+		# Restore Defaults on the tab: the map at full resolution again, the drop-down too.
+		options.handleOc4Reset(None)
+		check(host.scale == 100 and 'renderScale=0' in po.profileLines(folder), "Restore Defaults: full again (%s)" % host.scale)
+		check(ctrl._byName[options.RENDER_SCALE_DROPDOWN].value == 0, "the drop-down shows Full")
 	finally:
 		shutil.rmtree(folder, ignore_errors=True)
 

@@ -118,11 +118,41 @@ Module['preRun'] = [].concat(Module['preRun'] || [], async () => {
 	worker.postMessage({ shared: civ4Files.shared });
 });
 
-// The program is left for good: its threads end with it (WebWaits.cpp says why they have to be told).
+// main() waits for the page through JSPI (the next frame, a pause, the graphics card), its call stack put aside meanwhile. A browser keeps a stack that
+// was put aside until it has gone on to its end, and with it all of the program's memory: a wait that is open when the program is left has to end.
+const civ4Waits = new Set(); // (how to end each that is open)
+let civ4Gone = null; // the program is left: what its waits end with
+if (typeof document !== 'undefined' && WebAssembly.Suspending) { // (the threads never wait this way)
+	const Suspending = WebAssembly.Suspending;
+	WebAssembly.Suspending = function (work) {
+		return new Suspending((...args) => {
+			if (civ4Gone)
+				throw civ4Gone;
+			const answer = work(...args);
+			return typeof answer?.then !== 'function' ? answer : new Promise((go, end) => {
+				civ4Waits.add(end);
+				answer.then(go, end).finally(() => civ4Waits.delete(end));
+			});
+		});
+	};
+}
+
+// The program is left for good: its threads end with it (WebWaits.cpp says why they have to be told), and main() ends where it waits. By a trap of
+// WebAssembly's own: another error would run the destructors of all that main() has, and they wait for threads that are gone.
 addEventListener('pagehide', ({ persisted }) => {
-	if (!persisted && typeof _oc4_left !== 'undefined')
-		Atomics.store(HEAP32, _oc4_left() >>> 2, 1);
+	if (persisted || typeof _oc4_left === 'undefined')
+		return;
+	Atomics.store(HEAP32, _oc4_left() >>> 2, 1);
+	civ4Left = true; // (main()'s end is not the player's news)
+	try {
+		___trap();
+	} catch (trap) {
+		civ4Gone = trap;
+	}
+	for (const end of civ4Waits)
+		end(civ4Gone);
 });
+addEventListener('unhandledrejection', e => civ4Gone && e.reason === civ4Gone && e.preventDefault());
 
 // The folders kept in the browser's storage.
 function civ4Stores() {
