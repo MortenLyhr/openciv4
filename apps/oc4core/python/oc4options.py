@@ -266,6 +266,7 @@ def _load():
 	path = _path()
 	if not path:
 		return
+	_computer['firstStart'] = not os.path.isfile(path)
 	legacy = _read(path, _isGlobal, True)
 	name = _profile.get('UserProfile') or legacy.get('name') or _DEFAULT_NAME
 	_profile['name'] = name
@@ -777,6 +778,12 @@ def gameStarted():
 	"""The host: a game has started (GlobalDefines.xml read); the profile's field of view now."""
 	_gameStarted[0] = True
 	_applyFieldOfView()
+	if _computer['note']:
+		note, _computer['note'] = _computer['note'], u''
+		try:
+			_cpe.CyInterface().addImmediateMessage(note, '')
+		except Exception:
+			pass
 
 
 def _applyFieldOfView():
@@ -913,6 +920,129 @@ def handleTextureChosen(args):
 	ctrl = _state['ctrl']
 	if ctrl is not None:
 		ctrl.setValue('GraphicOptionCheckbox_%d' % _lowResIndex(), _lowResOn())
+	return 1
+
+
+# ---------------------------------------------------------------- the computer's check
+
+# What the graphics card and the screen are (the host's computerSeen, once the window has its card),
+# the settings recommended for them, and whether this is OpenCiv4's first start here (no profile.ini
+# yet): then they are taken, and the first game says so.
+_computer = {'firstStart': False, 'seen': False, 'kind': 'unknown', 'name': u'', 'threads': 0, 'screenWidth': 0,
+	'recommended': None, 'note': u''}
+RECOMMEND_LABEL = 'Oc4ComputerLabel'
+_KIND_NAMES = {'software': u'drawn by the processor, no graphics card', 'integrated': u'integrated graphics',
+	'dedicated': u'a graphics card of its own', 'unknown': u'the browser does not say which card'}
+_LEVEL_NAMES = (u'High', u'Medium', u'Low')
+
+
+def _gpuKind(name, vendor, architecture, fallback):
+	"""software, integrated, dedicated or unknown, by what the card says of itself. Our own rule: SDL's
+	names (its SDL_PROP_GPU_DEVICE_NAME_STRING list) and WebGPU's vendors and architectures, read as
+	names, not measured; a name it does not know is 'unknown'."""
+	n, v, a = (name or '').lower(), (vendor or '').lower(), (architecture or '').lower()
+	words = n.replace('(', ' ').replace(')', ' ').split()
+	if fallback or any(w in n for w in ('llvmpipe', 'swiftshader', 'softpipe', 'microsoft basic render', 'basic display')):
+		return 'software'
+	if v == 'apple' or 'apple' in words:
+		return 'dedicated' # (Apple's own chips share the memory, but draw as a card of their own does)
+	if v == 'nvidia' or any(w in n for w in ('nvidia', 'geforce', 'quadro', 'rtx')):
+		return 'dedicated'
+	if 'arc' in words or (v == 'intel' and a.startswith('xe-hp')):
+		return 'dedicated' # (Intel's Arc cards)
+	if v == 'intel' or 'intel' in words:
+		return 'integrated'
+	if v in ('qualcomm', 'arm', 'imagination', 'apple-m') or any(w in n for w in ('adreno', 'mali', 'powervr')):
+		return 'integrated'
+	if v == 'amd' or 'amd' in words or 'radeon' in words:
+		if 'rx' in words or any(w in n for w in (' pro w', 'firepro', 'vega 56', 'vega 64', 'radeon vii', 'r9 ')):
+			return 'dedicated'
+		if 'graphics' in words: # ("AMD Radeon(TM) Graphics", "Radeon Vega 8 Graphics": the processor's own)
+			return 'integrated'
+	return 'unknown'
+
+
+def _recommend(kind, threads, screenWidth):
+	"""The settings for such a computer: (Graphics Level 0 High, 1 Medium, 2 Low; Map resolution's
+	index; anti-aliasing's index; the frame cap, 0 none). Our own rule (docs/potato-graphics-plan.md):
+	a weak card or few threads lower the level; a large screen without a known strong card draws the
+	map at half, which on the PN50's card at 3840 wide took 30.7 to 56.4 frames a second."""
+	few = 0 < threads <= 4
+	if kind == 'software':
+		return (2, 2, 0, 30)
+	if kind == 'integrated' or few:
+		return (1, 1 if screenWidth > 1920 else 0, 0, 30 if few else 0)
+	if kind == 'unknown':
+		return (0, 1 if screenWidth > 2560 else 0, 0, 0)
+	return (0, 0, 0, 0)
+
+
+def _recommendedText():
+	r = _computer['recommended']
+	if not r:
+		return u''
+	level, scale, aa, cap = r
+	parts = [u'%s graphics' % _LEVEL_NAMES[level], u'the map at %s' % _RENDER_SCALE_NAMES[scale]]
+	if cap:
+		parts.append(u'at most %d frames a second' % cap)
+	return u', '.join(parts)
+
+
+def _computerText():
+	"""The tab's line: what was seen, and what is recommended."""
+	if not _computer['seen']:
+		return u'This computer: not checked yet.'
+	card = _computer['name'] or u'graphics card'
+	bits = [u'%s (%s)' % (card, _KIND_NAMES[_computer['kind']])]
+	if _computer['threads']:
+		bits.append(u'%d threads' % _computer['threads'])
+	if _computer['screenWidth']:
+		bits.append(u'a screen %d pixels wide' % _computer['screenWidth'])
+	return u'This computer: %s. Recommended: %s.' % (u', '.join(bits), _recommendedText())
+
+
+def _useRecommended():
+	"""The recommended settings, taken: Graphics Level's preset (as the Graphics tab sets it), then the
+	map's resolution, the anti-aliasing and the frame cap."""
+	r = _computer['recommended']
+	if not r:
+		return
+	level, scale, aa, cap = r
+	_UserProfile().setGraphicsLevel(level)
+	_profile['renderScale'] = scale
+	_profile['antiAliasing'] = aa
+	_profile['maxFrameRate'] = cap
+	_save()
+	_applyGraphics()
+
+
+def computerSeen(name, vendor, architecture, fallback, threads, screenWidth, scripted=False):
+	"""The host, once the window has its graphics card: what it and the screen are. On the first start
+	the recommended settings are taken, and the first game says so; not in a scripted run (its pictures
+	stay the same on every computer)."""
+	try:
+		u = lambda s: s.decode('utf-8', 'replace') if isinstance(s, bytes) and not isinstance(s, type(u'')) else s
+		desc = u(name) or u' '.join(x for x in (u(vendor), u(architecture)) if x)
+		_computer.update(seen=True, name=desc, threads=int(threads), screenWidth=int(screenWidth),
+			kind=_gpuKind(u(name), u(vendor), u(architecture), bool(fallback)))
+		_computer['recommended'] = _recommend(_computer['kind'], _computer['threads'], _computer['screenWidth'])
+		if _computer['firstStart'] and not scripted:
+			_computer['firstStart'] = False
+			_useRecommended()
+			_computer['note'] = u'OpenCiv4 chose settings for this computer: %s. Options, Graphics and OpenCiv4 tabs, to change them.' % _recommendedText()
+	except Exception:
+		pass
+
+
+def handleUseRecommended(args):
+	"""The OpenCiv4 tab's Use These button."""
+	_useRecommended()
+	ctrl = _state['ctrl']
+	if ctrl is not None:
+		ctrl.setValue(RENDER_SCALE_DROPDOWN, _profile['renderScale'])
+		ctrl.setText('Oc4EditmaxFrameRate', str(_profile['maxFrameRate']))
+		for g in _TEXTURE_GROUPS:
+			ctrl.setValue('Oc4Texture' + g[0], _profile[g[0]])
 	return 1
 
 
@@ -1542,6 +1672,12 @@ class CyGTabCtrl(object):
 				('maxFrameRate', u'At most', u'frames a second (0: no limit)',
 					u'Fewer frames save battery (the ini\'s SetMaxFrameRate).')):
 			self._attachNumber(parent, key, before, after, tip)
+		self.attachHBox(parent, 'Oc4RowComputer')
+		self.attachLabel('Oc4RowComputer', RECOMMEND_LABEL, _computerText())
+		if _computer['recommended']:
+			self.attachButton('Oc4RowComputer', 'Oc4UseRecommended', u'Use These', 'oc4options', 'handleUseRecommended', 'Oc4UseRecommended')
+			self.setToolTip('Oc4UseRecommended', u'Sets the Graphics tab\'s Graphics Level and the anti-aliasing, the map\'s resolution '
+				u'and the frame cap as recommended. OpenCiv4 does this by itself the first time it starts on a computer.')
 		self.attachHBox(parent, 'Oc4RowRenderScale')
 		self.attachLabel('Oc4RowRenderScale', 'Oc4RowRenderScaleBefore', u'Map resolution')
 		self.attachDropDown('Oc4RowRenderScale', RENDER_SCALE_DROPDOWN, u'', _RENDER_SCALE_NAMES, 'oc4options', 'handleRenderScaleChosen',

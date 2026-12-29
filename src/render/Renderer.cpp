@@ -9,6 +9,7 @@
 #endif
 
 #include <SDL3/SDL_init.h>
+#include <SDL3/SDL_cpuinfo.h>
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
 
@@ -729,6 +730,41 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 			m_depthFormat = SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT;
 		createTargets();
 		createPipelines();
+	}
+
+
+	GpuFacts Renderer::gpuFacts() const
+	{
+		GpuFacts f;
+#ifdef __EMSCRIPTEN__
+		// (the page's, on its own thread; the text is the heap's, which every thread shares)
+		char* text = reinterpret_cast<char*>(intptr_t(MAIN_THREAD_EM_ASM_INT({
+			const g = Module['oc4Gpu'] || {};
+			return stringToNewUTF8([g.vendor || '', g.architecture || '', g.description || '', g.fallback ? '1' : '0',
+				String(Math.round(screen.width * (globalThis.devicePixelRatio || 1))), String(navigator.hardwareConcurrency || 0)].join('\n'));
+		})));
+		std::vector<std::string> parts;
+		for (std::string_view rest = text ? text : ""; ; )
+		{
+			const size_t at = rest.find('\n');
+			parts.emplace_back(rest.substr(0, at));
+			if (at == std::string_view::npos)
+				break;
+			rest.remove_prefix(at + 1);
+		}
+		std::free(text);
+		parts.resize(6);
+		f.vendor = parts[0], f.architecture = parts[1], f.name = parts[2], f.fallback = parts[3] == "1";
+		f.screenWidth = std::atoi(parts[4].c_str()), f.threads = std::atoi(parts[5].c_str());
+#else
+		if (const char* name = SDL_GetStringProperty(SDL_GetGPUDeviceProperties(m_device), SDL_PROP_GPU_DEVICE_NAME_STRING, nullptr))
+			f.name = name;
+		const SDL_DisplayID display = m_window ? SDL_GetDisplayForWindow(m_window) : SDL_GetPrimaryDisplay();
+		if (const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(display))
+			f.screenWidth = int(std::lround(mode->w * (mode->pixel_density > 0 ? mode->pixel_density : 1.0f)));
+		f.threads = SDL_GetNumLogicalCPUCores();
+#endif
+		return f;
 	}
 
 	Renderer::~Renderer()

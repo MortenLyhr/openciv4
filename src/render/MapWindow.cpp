@@ -3960,6 +3960,7 @@ namespace oc4::render
 	void MapWindow::setMaxFrameRate(int fps) { m->maxFrameRate = std::clamp(fps, 0, 1000); }
 	void MapWindow::setDrawHidden(bool on) { m->drawHidden = on; }
 	void MapWindow::setRenderScale(int percent) { m->renderScale = std::clamp(percent, 25, 100); }
+	GpuFacts MapWindow::gpuFacts() const { return m->renderer->gpuFacts(); }
 	void MapWindow::setHalfTextures(uint32_t groups, const std::string& picture, const std::string& line)
 	{
 		m->halfWanted = groups;

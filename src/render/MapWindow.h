@@ -19,6 +19,7 @@
 
 #include "core/AssetResolver.h"
 #include "render/ButtonArt.h"
+#include "render/GpuFacts.h"
 #include "render/MapSnapshot.h"
 
 #include <array>
@@ -241,6 +242,8 @@ namespace oc4::render
 		// Map resolution: the map drawn at this per cent of the window's width and height and
 		// stretched over it (Renderer::setSceneScale); the interface keeps the window's pixels.
 		void setRenderScale(int percent);
+		// What the graphics card and the screen are (Renderer::gpuFacts).
+		GpuFacts gpuFacts() const;
 		// Low Resolution Textures: these groups' textures at half size (Renderer::TextureGroup bits).
 		// A change loads the textures again at once, a part each frame, behind this picture (the
 		// game's loading screen's) with this line (UTF-8) and a progress bar.
