@@ -539,10 +539,12 @@ namespace oc4::host
 		int m_endTurnCounter = 0, m_cycleSelectionCounter = 0;
 		bool m_combatFocus = false;
 		std::optional<IDInfo> m_focusAttacker;
-		// A quick fight the camera went to (Entities::holdFight): once it is over, the game waits
-		// until the camera is there and a moment more, so its end is seen; how long the camera takes.
+		// A fight given the focus (noteQuickFight) and not yet shown: its point, in plots, and how many
+		// missions were shown when it began (Entities::shownMissions).
 		bool m_heldFight = false;
-		std::chrono::milliseconds m_fightTravel{ 0 };
+		float m_fightX = -1, m_fightY = -1;
+		unsigned m_fightMissions = 0;
+		void noteQuickFight();
 		void lookAtQuickFight();
 		std::optional<IDInfo> m_lastSelectedId; // (while the game is replaced under the interface)
 
@@ -701,6 +703,8 @@ namespace oc4::host
 		// on an attacker (fightHeld) too, while the camera is on a quick fight.
 		static void holdFight(std::chrono::milliseconds wait);
 		static bool fightHeld();
+		// How many missions (battles, surrenders) were shown so far: a fight with none shown is a quick one.
+		static unsigned shownMissions();
 		// The game is over: the walks, battles, actions and foundings it was showing go.
 		static void endGame();
 
