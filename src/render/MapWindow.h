@@ -19,6 +19,7 @@
 
 #include "core/AssetResolver.h"
 #include "render/ButtonArt.h"
+#include "render/GpuFacts.h"
 #include "render/MapSnapshot.h"
 
 #include <array>
@@ -241,6 +242,12 @@ namespace oc4::render
 		// Map resolution: the map drawn at this per cent of the window's width and height and
 		// stretched over it (Renderer::setSceneScale); the interface keeps the window's pixels.
 		void setRenderScale(int percent);
+		// What the graphics card and the screen are (Renderer::gpuFacts).
+		GpuFacts gpuFacts() const;
+		// Low Resolution Textures: these groups' textures at half size (Renderer::TextureGroup bits).
+		// A change loads the textures again at once, a part each frame, behind this picture (the
+		// game's loading screen's) with this line (UTF-8) and a progress bar.
+		void setHalfTextures(uint32_t groups, const std::string& picture, const std::string& line);
 		// The map's view, for the debug mode's windows.
 		MapView& mapView();
 		// Each terrain's colour on the minimap (BGRA8), by terrain type; empty before the first map.
@@ -372,7 +379,6 @@ namespace oc4::render
 		{
 			bool healthBars = false, frozen = false, effects = true, fullscreen = false;
 			bool globeBuildings = false; // the cities' models in the globe view
-			bool lowResTextures = false; // textures from their half size level
 			bool lowMovieQuality = false; // no map drawn behind a playing movie
 			int samples = 0; // anti-aliasing: the map's samples a pixel (0, 2, 4, 8)
 		};

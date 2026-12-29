@@ -9,6 +9,7 @@
 #endif
 
 #include <SDL3/SDL_init.h>
+#include <SDL3/SDL_cpuinfo.h>
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
 
@@ -731,6 +732,41 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		createPipelines();
 	}
 
+
+	GpuFacts Renderer::gpuFacts() const
+	{
+		GpuFacts f;
+#ifdef __EMSCRIPTEN__
+		// (the page's, on its own thread; the text is the heap's, which every thread shares)
+		char* text = reinterpret_cast<char*>(intptr_t(MAIN_THREAD_EM_ASM_INT({
+			const g = Module['oc4Gpu'] || {};
+			return stringToNewUTF8([g.vendor || '', g.architecture || '', g.description || '', g.fallback ? '1' : '0',
+				String(Math.round(screen.width * (globalThis.devicePixelRatio || 1))), String(navigator.hardwareConcurrency || 0)].join('\n'));
+		})));
+		std::vector<std::string> parts;
+		for (std::string_view rest = text ? text : ""; ; )
+		{
+			const size_t at = rest.find('\n');
+			parts.emplace_back(rest.substr(0, at));
+			if (at == std::string_view::npos)
+				break;
+			rest.remove_prefix(at + 1);
+		}
+		std::free(text);
+		parts.resize(6);
+		f.vendor = parts[0], f.architecture = parts[1], f.name = parts[2], f.fallback = parts[3] == "1";
+		f.screenWidth = std::atoi(parts[4].c_str()), f.threads = std::atoi(parts[5].c_str());
+#else
+		if (const char* name = SDL_GetStringProperty(SDL_GetGPUDeviceProperties(m_device), SDL_PROP_GPU_DEVICE_NAME_STRING, nullptr))
+			f.name = name;
+		const SDL_DisplayID display = m_window ? SDL_GetDisplayForWindow(m_window) : SDL_GetPrimaryDisplay();
+		if (const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(display))
+			f.screenWidth = int(std::lround(mode->w * (mode->pixel_density > 0 ? mode->pixel_density : 1.0f)));
+		f.threads = SDL_GetNumLogicalCPUCores();
+#endif
+		return f;
+	}
+
 	Renderer::~Renderer()
 	{
 		if (m_cmd)
@@ -1344,6 +1380,12 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 			return nullptr;
 		auto image = std::make_shared<GpuImage>(m_device, texture);
 		image->width = width, image->height = height, image->layers = layers, image->mips = mips, image->format = format;
+		for (uint32_t mip = 0; mip < mips; ++mip)
+		{
+			const Rows rows = rowsOf(toSdl(format), std::max(width >> mip, 1u), std::max(height >> mip, 1u));
+			image->bytes += uint64_t(rows.bytes) * rows.count * layers;
+		}
+		GpuImage::s_bytes += image->bytes;
 		if (subresources.empty())
 			return image;
 		const size_t count = std::min(subresources.size(), size_t(layers) * mips);
@@ -1412,7 +1454,8 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 					const auto d = img.mipData(i);
 					levels.emplace_back(reinterpret_cast<const uint8_t*>(d.data()), d.size());
 				}
-				image = createTexture(img.width, img.height, 1, uint32_t(img.mips.size()), toFormat(img.format), levels);
+				const uint32_t drop = (m_halfTextures & textureGroup(loc.key)) ? 1 : 0;
+				image = createSmallerTexture(drop, img.width, img.height, 1, uint32_t(img.mips.size()), toFormat(img.format), levels);
 				if (image && !levels.empty())
 					image->opaque = allOpaque(img.format, levels[0]);
 			}
@@ -1421,6 +1464,43 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		{
 		}
 		return image;
+	}
+
+	Renderer::TextureGroup Renderer::textureGroup(std::string_view key)
+	{
+		// (where the game keeps its art: CIV4ArtDefines_*.xml's paths)
+		if (key.starts_with("art/leaderheads/"))
+			return kLeaderTextures;
+		if (key.starts_with("art/terrain/") && !key.starts_with("art/terrain/features/"))
+			return kTerrainTextures;
+		return kUnitTextures;
+	}
+
+	std::vector<std::string> Renderer::textureKeys(uint32_t groups) const
+	{
+		std::vector<std::string> keys;
+		for (const auto& [key, image] : m_textures)
+			if (image && (groups & textureGroup(key)))
+				keys.push_back(key);
+		return keys;
+	}
+
+	std::shared_ptr<GpuImage> Renderer::createSmallerTexture(uint32_t drop, uint32_t width, uint32_t height, uint32_t layers, uint32_t mips,
+		TextureFormat format, std::span<const std::span<const uint8_t>> subresources, bool array)
+	{
+		const bool bc = format == TextureFormat::BC1 || format == TextureFormat::BC2 || format == TextureFormat::BC3;
+		uint32_t n = 0;
+		while (n < drop && n + 1 < mips && (width >> (n + 1)) >= 1 && (height >> (n + 1)) >= 1 &&
+			(!bc || ((width >> (n + 1)) % 4 == 0 && (height >> (n + 1)) % 4 == 0)))
+			++n;
+		if (n == 0 || subresources.size() < size_t(layers) * mips)
+			return createTexture(width, height, layers, mips, format, subresources, array);
+		std::vector<std::span<const uint8_t>> kept;
+		kept.reserve(size_t(layers) * (mips - n));
+		for (uint32_t l = 0; l < layers; ++l)
+			for (uint32_t m = n; m < mips; ++m)
+				kept.push_back(subresources[size_t(l) * mips + m]);
+		return createTexture(width >> n, height >> n, layers, mips - n, format, kept, array);
 	}
 
 	void Renderer::reloadTextures(const AssetResolver& assets, const std::vector<std::string>& keys)
@@ -1443,6 +1523,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 			std::swap(image.mips, fresh->mips);
 			std::swap(image.format, fresh->format);
 			std::swap(image.opaque, fresh->opaque);
+			std::swap(image.bytes, fresh->bytes);
 		}
 	}
 
@@ -1671,7 +1752,6 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 			sd.address_mode_u = (clamp & 2) ? SDL_GPU_SAMPLERADDRESSMODE_REPEAT : SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
 			sd.address_mode_v = (clamp & 1) ? SDL_GPU_SAMPLERADDRESSMODE_REPEAT : SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
 			sd.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
-			sd.min_lod = minLod(); // (low resolution textures: from the half size level)
 			sd.max_lod = 1000;
 			if (!(m_trilinearSamplers[clamp] = SDL_CreateGPUSampler(m_device, &sd)))
 				fail("SDL_CreateGPUSampler");
@@ -1686,11 +1766,6 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 	void Renderer::beginFrame(const Camera& camera, Vec3 clearColor)
 	{
 		endPass();
-		if (m_lowResWanted != m_lowRes)
-		{
-			m_lowRes = m_lowResWanted;
-			makeSamplers();
-		}
 		if (m_sceneScaleWanted != m_sceneScale && !m_inView)
 		{
 			endPass();

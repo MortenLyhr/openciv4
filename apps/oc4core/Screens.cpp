@@ -872,6 +872,9 @@ namespace oc4::host
 		// What saves work (the options' OpenCiv4 tab, oc4options' _SPEED_FLAGS): each as before when its box is ticked.
 		host.def("set_speed_options", [&utility](bool drawHidden) { utility.engine().drawHidden = drawHidden; });
 		host.def("set_render_scale", [&utility](int percent) { utility.engine().renderScale = std::clamp(percent, 25, 100); });
+		host.def("set_half_textures", [&utility](int groups, const std::string& picture, const std::string& line) {
+			utility.engine().setHalfTextures({ uint32_t(groups) & 15u, picture, line });
+		});
 		// The option Cheat mode (the ini's CheatCode = chipotle): the cheat level, when it is switched
 		// (Game Details' own Allow Debug Tools may have set it otherwise since).
 		host.def("set_cheat_mode", [&utility](bool on) {
@@ -1700,6 +1703,28 @@ if _walls:
 		window.setMaxFrameRate(m_utility.engine().maxFrameRate);
 		window.setDrawHidden(m_utility.engine().drawHidden);
 		window.setRenderScale(m_utility.engine().renderScale);
+		// (once, now that the window has its graphics card: what it is, for the options' recommendation,
+		// which a first start takes)
+		if (static bool told = false; !told)
+		{
+			told = true;
+			const auto f = window.gpuFacts();
+			std::printf("  graphics card: %s%s%s%s, %d threads, a screen %d pixels wide\n", f.name.c_str(), f.vendor.c_str(),
+				f.architecture.empty() ? "" : " ", f.architecture.c_str(), f.threads, f.screenWidth);
+			try
+			{
+				py::module_::import("oc4options").attr("computerSeen")(f.name, f.vendor, f.architecture, f.fallback, f.threads, f.screenWidth,
+					m_utility.engine().scripted.load());
+			}
+			catch (py::error_already_set& e)
+			{
+				printPythonError(e);
+			}
+		}
+		{
+			const auto half = m_utility.engine().halfTextures();
+			window.setHalfTextures(half.groups, half.picture, half.line);
+		}
 		g_mapView = m_menu ? nullptr : &window.mapView();
 		if (!m_menu) // (the main menu has no map to scroll)
 			window.setEdgeScroll(m_utility.edgeScroll());
