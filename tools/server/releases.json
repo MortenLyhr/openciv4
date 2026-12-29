@@ -1,7 +1,7 @@
 [
 	{
 		"version": "0.11.3",
-		"date": "2026-12-28",
+		"date": "2026-12-29",
 		"rules": "2677de81d019d5b5",
 		"mods": {
 			"BUG Mod": "38048ccc513217521eaf",
@@ -11,7 +11,8 @@
 		},
 		"art": "32598c5aa8f5df017c81",
 		"new": [
-			"Load a Mod says what each mod is. A click shows it, and a button loads it. The add-ons for BUG are shown with BUG and BUG + BULL."
+			"Load a Mod says what each mod is. A click shows it, and a button loads it. The add-ons for BUG are shown with BUG and BUG + BULL.",
+			"Memory is freed when you start or load a game while another is running."
 		]
 	},
 	{
