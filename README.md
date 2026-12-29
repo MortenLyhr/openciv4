@@ -139,7 +139,8 @@ or Steam download). Saves and settings go to `~/Documents/My Games` as on Window
 (`OC4_DOCUMENTS=<folder>` puts them elsewhere). The shaders' Metal versions are generated from
 the HLSL and checked in (`src/render/MslShaders.inc`); after changing a shader, run
 `python3 tools/shaders/gen_msl.py` (needs `glslang` and `spirv-cross` from Homebrew). CI runs
-it and `gen_spirv.py` with `--check`, which fails when a checked-in file is out of date.
+it, `gen_spirv.py` and `gen_wgsl.py` with `--check`, which fails when a checked-in file is out
+of date.
 
 The macOS game core plays the same games as the Windows x64 one: AI games from the same seed
 give the same sync checksums turn by turn.
@@ -252,6 +253,24 @@ for one run. `OC4_PLAY_LOG=1` prints "idle, ended by itself" for each such turn.
 in the engine (`apps/oc4core/AutoEndTurn.h`, called from the play loop), not the game core, so the
 game's rules, AI and saves are untouched; it sends the same end-turn control as Enter. Tested by
 `tests/auto_end_turn_test.cpp`.
+
+The AI can play for you while you watch, in a single player game. Ctrl+Shift+X in your own turn asks
+for how many turns (0: until you take over) and hands your civilization to the AI; it comes back at
+the start of the turn after the last one, or at once with Ctrl+Shift+X again. With "AI" in the Custom
+Game's first slot (`--slot 0=ai` with `--play`) every player is an AI and you watch from turn 0; such
+a game starts paused. While you watch, the End Turn button (or Enter) plays one turn, and three round
+buttons stand on its left: Pause, Play, and an eye that opens the window "Watching the AI". That one
+plays as fast as it can (else a turn takes at least a second), shows the whole map, takes over, and has
+"See the game as": the map, research, cities, advisors and scoreboard as that civilization's own player
+sees them. What the buttons do is written over them as the watching begins, until the first turn. A double click on a city opens
+its screen (what it builds, its Great People, its culture). All of it is read only: orders given
+there go nowhere. The game waits while a city, an advisor or the game's menu is up; popups, movies and
+pages the game would open by itself are left out. A save made meanwhile is an ordinary save of your
+civilization in the original's format: that you were watching is not in it. If your civilization is
+destroyed, the one you look at then takes its place. A victory ends the watching with the original's
+last screens. The turns are counted in `apps/oc4core/Watch.h` (tested by `tests/watch_test.cpp`), the
+player's slot and the view are `Utility::startWatching` and `viewAs`, the buttons and the
+window are `apps/oc4core/python/oc4watch.py`.
 
 The mouse at the window's edge scrolls the map, as in the original; "Scroll the map at the screen
 edge" on the options' OpenCiv4 tab turns it off (on by default). It is kept in profile.ini as

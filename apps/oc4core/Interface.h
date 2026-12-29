@@ -202,6 +202,8 @@ namespace oc4::host
 		bool isDiploOrPopupWaiting() override { return isPopupUp() || isPopupQueued() || (diplomacyWaiting && diplomacyWaiting()); }
 		// A talk is up or waits (the host's diplomacy).
 		std::function<bool()> diplomacyWaiting;
+		// The player retires or opens the WorldBuilder from the game's menu: the AI that played for them (Watch.h) stops first.
+		std::function<void()> beforeRetire;
 		std::function<void(CvDiploParameters*, PlayerTypes)> diplomacyAsked; // (a talk the player asked for)
 		// The player's contact with a leader (CvPlayer::contact): the talk waits in the player's
 		// queue for the screen, as the AI's do.

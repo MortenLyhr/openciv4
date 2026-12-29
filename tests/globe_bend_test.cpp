@@ -30,7 +30,7 @@ namespace
 int main()
 {
 	// A sphere of radius 1000 under the point looked at (500, 300), the map's middle row there too.
-	const GlobeShape globe{ 500, 300, 1000, 6283.1853f, 300, 1 };
+	const GlobeShape globe{ 500, 300, 1000, 6283.1853f, 300, 1, 1000, 1 };
 	const GlobeShape flat{};
 
 	// No globe: the flat map's point.
@@ -50,7 +50,7 @@ int main()
 	check(near(globeBend(globe, { 500 + quarter, 300, 10 }), { 1510, 300, -1000 }), "height outward on the side");
 
 	// Looked at north of the middle row: the middle row's point below it tips away south.
-	const GlobeShape north{ 500, 300 + quarter, 1000, 6283.1853f, 300, 1 };
+	const GlobeShape north{ 500, 300 + quarter, 1000, 6283.1853f, 300, 1, 1000, 1 };
 	check(near(globeBend(north, { 500, 300 + quarter, 0 }), { 500, 300 + quarter, 0 }), "north centre unmoved");
 	check(near(globeBend(north, { 500, 300, 0 }), { 500, 300 + quarter - 1000, -1000 }), "middle row a quarter south");
 
@@ -67,6 +67,14 @@ int main()
 	check(globeFacing(globe, { 500 + 400, 300 + 300, 0 }, eye), "near point faces the eye");
 	check(!globeFacing(globe, { 500 + 2 * quarter * 0.9f, 300, 0 }, eye), "far side hidden");
 	check(!globeFacing(globe, { 500 + quarter, 300, 0 }, eye), "limb at a quarter hidden from a finite eye");
+
+	// Taller than a ball (its curve from south to north a circle twice its radius at the equator), the
+	// map half as wide again: a sixth of the way up that circle the globe is thinner by 2000 - 1000.
+	const GlobeShape tall{ 500, 300, 1000, 6283.1853f, 300, 1, 2000, 1.5f };
+	const float sixth = 3.14159265f / 3 * 2000;
+	check(near(globeBend(tall, { 500 + quarter / 1.5f, 300, 0 }), { 1500, 300, -1000 }), "tall: a quarter east is nearer on the map");
+	check(std::abs(globeBend(tall, { 500, 300 + sixth, 0 }).y - (300 + 2000 * 0.8660254f)) < 0.1f, "tall: north along its curve");
+	check(std::abs(globeBend(tall, { 500, 300 + sixth, 0 }).z + 1000) < 0.1f, "tall: at its axis there");
 
 	if (failures == 0)
 		std::printf("globe_bend: all checks passed\n");

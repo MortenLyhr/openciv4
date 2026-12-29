@@ -8,8 +8,10 @@
 #include "FAStar.h"
 #include "GreatWall.h"
 #include "Interface.h"
+#include "OrderCheck.h"
 #include "PythonHost.h"
 #include "Text.h"
+#include "Watch.h"
 #include "Xml.h"
 #include "generated/IFaceStubs.h"
 
@@ -64,6 +66,13 @@ namespace oc4::host
 				onAutoSave(bInitial);
 		}
 		std::function<void(bool initial)> onAutoSave;
+		// (the end of CvGame::doTurn, before its autosave: the new turn begun, none of its units moved)
+		void DoTurn() override
+		{
+			if (onNewTurn)
+				onNewTurn();
+		}
+		std::function<void()> onNewTurn;
 		// A save a script names the file of (CyGame.saveGame: BUG's own saves).
 		void SaveGame(CvString& szFilename, SaveGameTypes) override
 		{
@@ -75,6 +84,9 @@ namespace oc4::host
 		SharedAutoSaveSettings autoSave;
 		// At most this many frames a second (the ini's SetMaxFrameRate; 0: as many as the display shows).
 		std::atomic<int> maxFrameRate = 0;
+		// Map resolution (the options' OpenCiv4 tab): the map drawn at this per cent of the window's
+		// width and height (100, 50, 25), the interface at the window's own (MapWindow::setRenderScale).
+		std::atomic<int> renderScale = 100;
 		// The game's replay, asked for by the replay screen at the game's end (the original's
 		// CvScreensInterface.showReplay calls CyGame::saveReplay): the game core's CvReplayInfo,
 		// in its own bytes (CvReplayInfo::write), as a file in this folder. The Hall of Fame reads
@@ -186,7 +198,16 @@ namespace oc4::host
 			const auto same = std::find_if(marks.begin(), marks.end(), [&m](const PlotMark& o) {
 				return o.x == m.x && o.y == m.y && o.layer == m.layer && o.border == m.border && o.core == m.core;
 			});
-			if (same != marks.end())
+			// (a coloured plot of PLOT_STYLE_NONE is no picture: it takes away what the plot had in
+			// that layer and draws nothing. BUG's dot map erases a dot so on Windows, eraseDot in its
+			// CvStrategyOverlay.py: addColoredPlotAlt(x, y, PLOT_STYLE_NONE, layer, "COLOR_BLACK", a);
+			// drawn as a circle, it left a black ring the size of a plot, a tester's report of 0.11.0)
+			if (!m.border && m.style == PLOT_STYLE_NONE)
+			{
+				if (same != marks.end())
+					marks.erase(same);
+			}
+			else if (same != marks.end())
 				*same = m;
 			else
 				marks.push_back(m);
@@ -313,7 +334,12 @@ namespace oc4::host
 		// single player only), or the option Cheat mode (CivilizationIV.ini's CheatCode = chipotle, with
 		// which it is 1 from the start in the original); the game core shows its debug help while it is
 		// above 0. None in a game with others, whatever is chosen.
-		int getChtLvl() override { return m_chtLvl > 0 && GC.getGamePointer() && !GC.getGame().isGameMultiPlayer() ? m_chtLvl : 0; }
+		int getChtLvl() override
+		{
+			// (the whole map shown to who watches is the game core's debug mode, which wants a level above 0)
+			const int level = m_wholeMap ? std::max(m_chtLvl, 1) : m_chtLvl;
+			return level > 0 && GC.getGamePointer() && !GC.getGame().isGameMultiPlayer() ? level : 0;
+		}
 		void setChtLvl(int iLevel) override { m_chtLvl = iLevel; }
 		// The passwords the game core keeps hashed (CvInitCore's admin and civ passwords): a plain
 		// MD5 in lowercase hex here. (Whether the original's is the same is not known: a password
@@ -334,7 +360,51 @@ namespace oc4::host
 		int getCurrentLanguage() const override { return m_language; }
 		void setCurrentLanguage(int iNewLanguage) override;
 		bool isModularXMLLoading() const override { return false; }
-		bool GetAutorun() override { return false; }
+		// True while the game moves with the AI in the player's place: the game core then goes on
+		// without a human alive and after a victory (CvGame::update, setWinner, testVictory).
+		bool GetAutorun() override { return m_watch.on() && m_updating; }
+
+		// The AI plays the player's civilization while the player watches (Watch.h): its slot is a
+		// computer player's meanwhile, all the game core asks (CvInitCore::getHuman). In single
+		// player games only. canWatch: whether it can begin now; why gets the reason if not.
+		bool canWatch(const char** why = nullptr);
+		bool startWatching(int turns); // (0: until stopWatching)
+		void stopWatching();
+		// A new game whose player is an AI from the start (its slot is one already).
+		void watchNewGame();
+		Watch& watch() { return m_watch; }
+		const Watch& watch() const { return m_watch; }
+		// A civilization that is gone is no longer looked at, and the player's place (what a save is of, and what
+		// they take over) goes to the one they look at then.
+		void watchLiving();
+		// After a game update: a game won or lost meanwhile ends as it does for a player, with the
+		// original's last screens and its "one more turn".
+		void watchEnd();
+		// The game as another civilization's player sees it: its map, research, cities and advisors. The
+		// interface shows the game core's active player, so that is the one changed; the game itself
+		// does not ask it. Read only, as the player's orders go nowhere meanwhile (ordersHeld).
+		bool viewAs(PlayerTypes player);
+		// The player's own civilization, whoever is being watched.
+		PlayerTypes seat() const { return m_watch.on() ? m_seat : GC.getGame().getActivePlayer(); }
+		// The whole map, with everything on it, for who watches; gone when they take over.
+		void setWholeMap(bool on);
+		bool wholeMap() const { return m_wholeMap; }
+		void setUpdating(bool updating) { m_updating = updating; }
+		// The slot the player's own again, and they the active player, while it lives, for a save: it is then the save of any
+		// other game, in which the player plays.
+		class PlayersSlot
+		{
+		public:
+			explicit PlayersSlot(Utility& utility);
+			~PlayersSlot();
+			PlayersSlot(const PlayersSlot&) = delete;
+			PlayersSlot& operator=(const PlayersSlot&) = delete;
+
+		private:
+			void restore(PlayerTypes active, SlotStatus status);
+			PlayerTypes m_player = NO_PLAYER, m_viewed = NO_PLAYER;
+			SlotStatus m_status = SS_COMPUTER;
+		};
 		void callUpdater() override {}
 		void openSlot(PlayerTypes) override {}
 		// Length of a turn slice; the DLL scales mission animations with it.
@@ -427,6 +497,8 @@ namespace oc4::host
 		void resetProfilePlayerOptions() { m_playerOptions.fill(0); }
 		void pumpMessages();
 		// Multiplayer (Net): a frame's command run, and a player who left made an AI player.
+		// What the numbers in an order may be (OrderCheck), known once the game's data is read.
+		void setOrderLimits(const OrderLimits& limits) { m_orderLimits = limits; }
 		void runCommand(const std::vector<std::byte>& command);
 		void sendMakeAI(PlayerTypes ePlayer);
 
@@ -587,6 +659,7 @@ namespace oc4::host
 		void setGameInitializing(bool initializing) { m_gameInitializing = initializing; }
 
 	private:
+		OrderLimits m_orderLimits;
 		bool m_done = false;
 		const AssetResolver& m_assets;
 		PythonHost& m_python;
@@ -616,6 +689,13 @@ namespace oc4::host
 		std::string m_modFolder, m_modName;
 		int m_language = 0;
 		int m_chtLvl = 0;
+		Watch m_watch;
+		PlayerTypes m_seat = NO_PLAYER; // (the player's, while the AI plays it)
+		bool m_wholeMap = false, m_debugForWatch = false;
+		bool m_wonBefore = false; // (the game went on after its end already when the watching began)
+		std::atomic<bool> m_updating = false; // (a game update runs, GameSession::update)
+		// What the player orders while the AI plays for them goes nowhere.
+		bool ordersHeld() const { return m_watch.on() && !m_updating; }
 		std::string m_md5; // (md5String's answer, until the next)
 		bool m_gameActive = false, m_gameInitializing = false;
 		bool m_shift = false, m_ctrl = false, m_alt = false;

@@ -45,7 +45,14 @@ const civ4Files = {
 	node_ops: {
 		getattr: node => ({ dev: 1, ino: node.id, mode: node.mode, nlink: 1, uid: 0, gid: 0, rdev: 0, size: node.size,
 			atime: new Date(0), mtime: new Date(0), ctime: new Date(0), blksize: 4096, blocks: Math.ceil(node.size / 4096) }),
-		lookup() { throw new FS.ErrnoError(44); }, // ENOENT
+		// The game's files name each other in any case, as on Windows: a name not there as written is found without its case.
+		lookup(parent, name) {
+			parent.byLower ??= new Map(Object.entries(parent.contents).map(([n, node]) => [n.toLowerCase(), node]));
+			const node = parent.byLower.get(name.toLowerCase());
+			if (!node)
+				throw new FS.ErrnoError(44); // ENOENT
+			return node;
+		},
 		readdir: node => ['.', '..', ...Object.keys(node.contents)],
 	},
 
@@ -145,10 +152,11 @@ Module['preRun'] = [].concat(Module['preRun'] || [], () => {
 			// IDBFS stores what changes by itself, and takes the files it reads here for changes: it would store the first ones
 			// while the others are still to come, and so delete those from the storage. Nothing is stored until all are read.
 			civ4Stores().forEach(m => { m.idbPersistState = 'reading'; });
-			FS.syncfs(true, e => {
+			FS.syncfs(true, async e => {
 				civ4Stores().forEach(m => { m.idbPersistState = 0; });
 				if (e)
 					console.error('saved games:', e);
+				await Module['oc4Folder'].start();
 				removeRunDependency('civ4');
 			});
 		}
