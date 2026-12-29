@@ -378,7 +378,7 @@ if(WIN32)
 	target_sources(oc4core PRIVATE "${CMAKE_BINARY_DIR}/label.rc")
 endif()
 # The scripts in python/ are compiled into the engine as byte arrays.
-foreach(_py IN ITEMS oc4letters:kOc4LettersPy oc4engine:kOc4EnginePy oc4screens:kOc4ScreensPy oc4words:kOc4WordsPy oc4menu:kOc4MenuPy oc4turnlog:kOc4TurnLogPy oc4options:kOc4OptionsPy oc4net:kOc4NetPy oc4lobby:kOc4LobbyPy oc4safe:kOc4SafePy oc4grant:kOc4GrantPy oc4wb:kOc4WbPy oc4wbsave:kOc4WbSavePy oc4flyout:kOc4FlyoutPy oc4debug:kOc4DebugPy oc4watch:kOc4WatchPy oc4winreg:kOc4WinregPy oc4referee:kOc4RefereePy)
+foreach(_py IN ITEMS oc4letters:kOc4LettersPy oc4engine:kOc4EnginePy oc4screens:kOc4ScreensPy oc4words:kOc4WordsPy oc4menu:kOc4MenuPy oc4turnlog:kOc4TurnLogPy oc4options:kOc4OptionsPy oc4net:kOc4NetPy oc4lobby:kOc4LobbyPy oc4safe:kOc4SafePy oc4grant:kOc4GrantPy oc4wb:kOc4WbPy oc4rivers:kOc4RiversPy oc4wbsave:kOc4WbSavePy oc4flyout:kOc4FlyoutPy oc4debug:kOc4DebugPy oc4watch:kOc4WatchPy oc4winreg:kOc4WinregPy oc4referee:kOc4RefereePy)
 	string(REPLACE ":" ";" _py "${_py}")
 	list(GET _py 0 _py_name)
 	list(GET _py 1 _py_symbol)
@@ -750,6 +750,7 @@ set_target_properties(auto_saves_test PROPERTIES FOLDER "tests")
 # Letters the game's scripts have no room for (needs a Python 2.7 program beside the library).
 if(OC4_PYTHON27_EXE)
 	add_test(NAME letters COMMAND "${OC4_PYTHON27_EXE}" "${PROJECT_SOURCE_DIR}/tests/letters_test.py" "${PROJECT_SOURCE_DIR}/apps/oc4core/python")
+	add_test(NAME wb_rivers COMMAND "${OC4_PYTHON27_EXE}" "${PROJECT_SOURCE_DIR}/tests/wb_rivers_test.py" "${PROJECT_SOURCE_DIR}/apps/oc4core/python")
 	add_test(NAME wb_save_names COMMAND "${OC4_PYTHON27_EXE}" "${PROJECT_SOURCE_DIR}/tests/wb_save_names_test.py" "${PROJECT_SOURCE_DIR}/apps/oc4core/python")
 endif()
 
