@@ -60,6 +60,7 @@ namespace oc4::host
 			kQuestion = 22,   // a player of a hidden game to the referee: a question (its number, the words)
 			kTruth = 23, // ... and the answer (the same)
 			kPings = 20,  // the host to everyone: how long a message takes to each, and who is waited for (Net::Ping)
+			kWatchSum = 24, // the host to a watcher: its checksum of a frame (the watcher's game that has another one leaves, and comes again)
 		};
 
 		// A link that says nothing for this long is gone, though its socket is still open: a
@@ -326,6 +327,7 @@ namespace oc4::host
 		int wanted = -1; // (the host's: the seat the player asks for again)
 		uint64_t key = 0; // (... the key it has for it, and whether it has the game still)
 		bool hasGame = false;
+		bool watcher = false; // (Net::Watcher's)
 		enum class At { Door, Loading, Ready, Playing }; // (Playing: it gets the frames)
 		std::atomic<At> at = At::Door;
 		std::mutex sending;
@@ -389,6 +391,122 @@ namespace oc4::host
 			payload.assign(all.begin() + 1, all.end());
 			return true;
 		}
+	};
+
+	// A watcher's link (Net.h): what is sent to it waits in its own queue, and its own thread sends it, so nothing of the game
+	// waits for it. Another thread hears it: it may say only that it is ready, that it has run a frame, and that it is still there.
+	struct Net::Watcher
+	{
+		enum class At { Loading, Ready, Playing };
+		explicit Watcher(std::unique_ptr<Link> l) : link(std::move(l)) {}
+		~Watcher() { closeLink(link->socket); }
+		std::unique_ptr<Link> link;
+		std::atomic<At> at = At::Loading;
+		uint32_t from = 0; // (the frame it begins with: its first, a heal; m_mutex)
+		bool started = false;
+		static constexpr size_t kQueueMost = 16u << 20; // (more waiting: it is too slow, and comes again)
+		static constexpr size_t kHandedMost = 1u << 20;  // (what may wait in the browser for it)
+
+		bool over() const { return m_over; }
+		void put(uint8_t type, const Bytes& payload)
+		{
+			std::lock_guard lock(m_mu);
+			if (m_over)
+				return;
+			Bytes b;
+			b.reserve(payload.size() + 5);
+			put32(b, uint32_t(payload.size() + 1));
+			b.push_back(std::byte(type));
+			b.insert(b.end(), payload.begin(), payload.end());
+			m_size += b.size();
+			m_queue.push_back(std::move(b));
+			if (m_size > kQueueMost)
+			{
+				std::printf("  multiplayer: a watcher is too far behind and is let go\n");
+				m_over = true;
+				m_queue.clear();
+			}
+			m_changed.notify_all();
+		}
+		void end()
+		{
+			{
+				std::lock_guard lock(m_mu);
+				m_over = true;
+				m_queue.clear();
+				m_changed.notify_all();
+			}
+			link->alive = false;
+			shutLink(link->socket, SD_BOTH);
+		}
+		static void start(const std::shared_ptr<Watcher>& w)
+		{
+			w->started = true;
+			std::thread([w] { w->sendLoop(); }).detach();
+			std::thread([w] { w->hearLoop(); }).detach();
+		}
+
+	private:
+		void sendLoop()
+		{
+			for (;;)
+			{
+				Bytes b;
+				{
+					std::unique_lock lock(m_mu);
+					m_changed.wait_for(lock, kPingEvery, [&] { return m_over || !m_queue.empty(); });
+					if (m_over)
+						break;
+					if (!m_queue.empty())
+					{
+						b = std::move(m_queue.front());
+						m_queue.pop_front();
+						m_size -= b.size();
+					}
+				}
+				// (what has not gone out yet: no more is handed on while much waits, so a slow watcher's bytes pile up in its own
+				// queue, which lets it go at kQueueMost, and not in the browser)
+				for (Door* door = Door::get(); door && !b.empty() && door->waiting(uint32_t(link->socket)) > kHandedMost && !over();)
+				{
+					std::this_thread::sleep_for(std::chrono::milliseconds(20));
+					std::lock_guard lock(m_mu);
+					if (m_size + b.size() > kQueueMost)
+					{
+						std::printf("  multiplayer: a watcher takes too little and is let go\n");
+						m_over = true;
+					}
+				}
+				if (over())
+					break;
+				std::lock_guard sending(link->sending);
+				if (b.empty() ? !link->sendNow(kPing, {}) : !sendAll(link->socket, reinterpret_cast<const char*>(b.data()), b.size()))
+					break;
+			}
+			end();
+		}
+		void hearLoop()
+		{
+			uint8_t type = 0;
+			Bytes payload;
+			while (!over() && link->receive(type, payload, 1024))
+				if (type == kReady)
+				{
+					At loading = At::Loading;
+					at.compare_exchange_strong(loading, At::Ready);
+				}
+				else if (type != kAck && type != kPing) // (an order, a vote, a word: a watcher has no say)
+				{
+					std::printf("  multiplayer: a watcher sent what is not a watcher's (kind %d): let go\n", int(type));
+					break;
+				}
+			end();
+		}
+
+		std::mutex m_mu;
+		std::condition_variable m_changed;
+		std::deque<Bytes> m_queue;
+		size_t m_size = 0;
+		std::atomic<bool> m_over = false;
 	};
 
 	Net& Net::get()
@@ -602,11 +720,20 @@ namespace oc4::host
 					continue;
 				}
 				m_knocks.push_back({ uintptr_t(c), std::chrono::steady_clock::now() + kHelloTime, door->from(c) });
-				if (Knock& came = m_knocks.back(); door->relayed()) // (whose link this is, the lobby says: "seat name")
+				if (m_knocks.back().from.starts_with("watch ")) // (its hello comes only once the direct link is made)
+					m_knocks.back().until += std::chrono::seconds(25);
+				if (Knock& came = m_knocks.back(); door->relayed()) // (whose link this is, the lobby says: "seat name", or "watch n name")
 				{
-					const size_t end = came.from.find(' ');
-					came.seat = std::atoi(came.from.c_str());
-					came.name = end == came.from.npos ? std::string() : came.from.substr(end + 1);
+					std::string from = came.from;
+					if (from.starts_with("watch "))
+					{
+						came.watcher = true;
+						from = from.substr(from.find(' ', 6) == from.npos ? from.size() : from.find(' ', 6));
+						from = "-1" + from;
+					}
+					const size_t end = from.find(' ');
+					came.seat = std::atoi(from.c_str());
+					came.name = end == from.npos ? std::string() : from.substr(end + 1);
 				}
 			}
 		while (!Door::get() && readable(SOCKET(m_listener)))
@@ -681,6 +808,7 @@ namespace oc4::host
 			}
 			link->given = knocked.seat;
 			link->name = knocked.name;
+			link->watcher = knocked.watcher;
 			// (who it is to this game: the seat it says it had, else by the games it has been in)
 			Cursor c{ hello };
 			link->wanted = int(c.u32());
@@ -894,10 +1022,10 @@ namespace oc4::host
 			door->setMost(size_t(kGameMax) + (1u << 20));
 			door->forget();
 			const auto until = std::chrono::steady_clock::now() + (tries > 1 ? std::chrono::minutes(10) : std::chrono::seconds(20));
-			for (uint32_t asked = 0; !m_cancelJoin && std::chrono::steady_clock::now() < until && door->refused().empty() && !door->role().mine();)
+			for (uint32_t asked = 0, again = ~0u; !m_cancelJoin && std::chrono::steady_clock::now() < until && door->refused().empty() && !door->role().mine();)
 			{
-				if (const uint32_t link = door->link(); link != 0 && link != asked && door->tell("reach"))
-					asked = link;
+				if (const uint32_t link = door->link(); link != 0 && (link != asked || again != door->watchAgain()) && door->tell("reach"))
+					asked = link, again = door->watchAgain(); // (a watcher's: asked again when the server says that another hosts)
 				if (const uint32_t c = door->reached(500, m_cancelJoin))
 					return uintptr_t(c);
 			}
@@ -1950,7 +2078,8 @@ namespace oc4::host
 		{
 			if (m_stateFirst)
 				m_links.front()->send(kReady, {});
-			m_seeker = std::thread([this] { seekLoop(); });
+			if (!m_watcher) // (a watcher follows no other host: it comes again)
+				m_seeker = std::thread([this] { seekLoop(); });
 			return;
 		}
 		for (auto& link : m_links)
@@ -1992,6 +2121,15 @@ namespace oc4::host
 			if (link->reader.joinable())
 				link->reader.join();
 		m_links.clear();
+		{
+			std::lock_guard lock(m_mutex);
+			for (const auto& w : m_watchers)
+				w->end();
+			m_watchers.clear();
+			m_hostSums.clear();
+			m_ownSums.clear();
+			m_outOfStep = false;
+		}
 		m_away = m_gathering = m_moved = false;
 		m_moveStage = 0;
 		m_moveJobs.clear();
@@ -2242,6 +2380,18 @@ namespace oc4::host
 			}
 			else if (type == kPiece && !m_host)
 				pieceFromHost(payload);
+			else if (type == kWatchSum && !m_host && m_watcher)
+			{
+				const uint32_t frame = c.u32(), sum = c.u32();
+				std::lock_guard lock(m_mutex);
+				if (!c.ok)
+					break;
+				m_hostSums[frame] = sum;
+				if (const auto at = m_ownSums.find(frame); at != m_ownSums.end() && at->second != sum)
+					m_outOfStep = true;
+				while (m_hostSums.size() > 16)
+					m_hostSums.erase(m_hostSums.begin());
+			}
 			else if (type == kState && !m_host)
 			{
 				const uint32_t frame = c.u32();
@@ -2480,6 +2630,13 @@ namespace oc4::host
 				}
 				m_stalled.reset();
 				f.number = m_nextFrame++;
+				for (const auto& w : m_watchers)
+					if (w->at == Watcher::At::Ready)
+					{
+						w->at = Watcher::At::Playing;
+						w->from = f.number;
+						f.watchState = true;
+					}
 				f.between = between;
 				// (the game goes on with the new host: from now on it counts, whoever may come)
 				if (m_gathering.exchange(false))
@@ -2533,6 +2690,39 @@ namespace oc4::host
 				put32(b, f.from[i].second);
 			}
 			broadcast(kFrame, b);
+			{
+				// (watchers get every order, also of a hidden game's, which has none: hides() refuses them; who begins with this frame
+				// gets it as a heal, so its game takes the host's state after it)
+				std::lock_guard lock(m_mutex);
+				if (!m_watchers.empty())
+				{
+					Bytes all;
+					put32(all, f.number);
+					put32(all, uint32_t(f.commands.size()) + (f.watchState ? 1 : 0));
+					for (size_t i = 0; i < f.commands.size(); ++i)
+					{
+						put32(all, uint32_t(f.commands[i].size()));
+						all.insert(all.end(), f.commands[i].begin(), f.commands[i].end());
+						put32(all, uint32_t(f.from[i].first));
+						put32(all, f.from[i].second);
+					}
+					Bytes first = all;
+					if (f.watchState)
+					{
+						put32(first, 1);
+						first.push_back(std::byte(kHealOrder));
+						put32(first, uint32_t(-1));
+						put32(first, 0);
+					}
+					Bytes rest;
+					put32(rest, f.number);
+					put32(rest, uint32_t(f.commands.size()));
+					rest.insert(rest.end(), all.begin() + 8, all.end());
+					for (const auto& w : m_watchers)
+						if (w->at == Watcher::At::Playing)
+							w->put(kFrame, w->from == f.number ? first : rest);
+				}
+			}
 			deliver(std::move(f));
 		}
 	}
@@ -2565,6 +2755,8 @@ namespace oc4::host
 
 	void Net::submit(Bytes command)
 	{
+		if (m_watcher) // (no say: the host would end the link)
+			return;
 		if (uint32_t none = 0; !m_host)
 			m_orderAt.compare_exchange_strong(none, nowMs() | 1);
 		stamp("gives kind %d message %d", command.empty() ? -1 : int(command[0]), command.size() >= 9 ? int(command[5]) + 256 * int(command[6]) : -1);
@@ -2617,6 +2809,8 @@ namespace oc4::host
 		put32(b, frame);
 		b.insert(b.end(), state.begin(), state.end());
 		broadcast(kState, b);
+		std::lock_guard lock(m_mutex);
+		feedWatchers(kState, b, frame);
 	}
 
 	bool Net::hides()
@@ -2666,6 +2860,13 @@ namespace oc4::host
 		Link* host = links().empty() ? nullptr : links().front();
 		if (m_host || !host || !host->alive)
 			return 0;
+		if (m_watcher) // (a watcher has no say, and its host lets it go for asking: it has the whole game, so nothing is to be asked)
+		{
+			static bool told = false;
+			if (!std::exchange(told, true))
+				std::printf("ERROR: a watcher would ask the referee (%d, hidden %d)\n", question.empty() ? -1 : int(question[0]), int(hides()));
+			return 0;
+		}
 		uint32_t number = 0;
 		{
 			std::lock_guard lock(m_mutex);
@@ -2973,11 +3174,25 @@ namespace oc4::host
 			if (has)
 			{
 				chain(uint32_t(checksum));
-				if (relayed() && m_chainTurn != std::exchange(m_toldTurn, m_chainTurn))
+				if (relayed() && !m_watcher && m_chainTurn != std::exchange(m_toldTurn, m_chainTurn)) // (a watcher says nothing but what watch.go lets it)
 					Door::get()->tell(std::format("check {} {} {:016x}", m_chainTurn, frame, m_chain));
 			}
 			if (m_host && has)
+			{
 				m_checksums.push_back({ frame, false, uint32_t(checksum) });
+				Bytes b;
+				put32(b, frame);
+				put32(b, uint32_t(checksum));
+				feedWatchers(kWatchSum, b, frame);
+			}
+			if (m_watcher && has && !m_host) // (the host's may come before or after)
+			{
+				m_ownSums[frame] = uint32_t(checksum);
+				if (const auto at = m_hostSums.find(frame); at != m_hostSums.end() && at->second != uint32_t(checksum))
+					m_outOfStep = true;
+				while (m_ownSums.size() > 16)
+					m_ownSums.erase(m_ownSums.begin());
+			}
 			if (m_host)
 				compareChecksums();
 			if (m_checksums.size() > 64)
@@ -3031,6 +3246,25 @@ namespace oc4::host
 		std::unique_ptr<Link> link = knock();
 		if (!link)
 			return std::nullopt;
+		if (link->watcher)
+		{
+			std::lock_guard lock(m_mutex);
+			std::erase_if(m_watchers, [](const auto& w) { return w->over(); });
+			if (m_watchers.size() >= kWatchersMost || hides())
+			{
+				Bytes b;
+				putText(b, "full");
+				link->send(kRefuse, b);
+				shutLink(link->socket, kNoMore);
+				closeLink(link->socket);
+				return std::nullopt;
+			}
+			const std::string name = link->name;
+			std::printf("  multiplayer: a watcher came\n");
+			std::fflush(stdout);
+			m_watchers.push_back(std::make_shared<Watcher>(std::move(link)));
+			return Came{ -1, true, name, true };
+		}
 		const uint64_t mark = link->key != 0 ? markOf(link->key) : 0;
 		// (one whose game has gone on with a newer host, or this very player)
 		if ((link->epoch > m_epoch && !relayed()) || (mark != 0 && mark == markOf(m_key)))
@@ -3292,5 +3526,41 @@ namespace oc4::host
 			alive += link->alive ? 1 : 0;
 		return m_host ? std::format("multiplayer host, {} other player{}, {} checks in sync", alive, alive == 1 ? "" : "s", m_matched)
 					  : std::string("multiplayer");
+	}
+
+	void Net::welcomeWatchers(const std::vector<int>& humans, const Bytes& save)
+	{
+		std::lock_guard lock(m_mutex);
+		for (const auto& w : m_watchers)
+			if (!w->started && !w->over())
+			{
+				w->put(kWelcome, welcomeText(-1, humans, save, m_options, 0, true, m_patience, 0, m_epoch));
+				Watcher::start(w);
+			}
+	}
+
+	void Net::sendWatchState(uint32_t frame, const Bytes& state)
+	{
+		Bytes b;
+		b.reserve(state.size() + 4);
+		put32(b, frame);
+		b.insert(b.end(), state.begin(), state.end());
+		std::lock_guard lock(m_mutex);
+		for (const auto& w : m_watchers)
+			if (w->at == Watcher::At::Playing && w->from == frame)
+				w->put(kState, b);
+	}
+
+	void Net::feedWatchers(uint8_t type, const Bytes& payload, uint32_t after)
+	{
+		for (const auto& w : m_watchers)
+			if (w->at == Watcher::At::Playing && w->from < after)
+				w->put(type, payload);
+	}
+
+	size_t Net::watchers() const
+	{
+		std::lock_guard lock(m_mutex);
+		return size_t(std::ranges::count_if(m_watchers, [](const auto& w) { return !w->over(); }));
 	}
 }

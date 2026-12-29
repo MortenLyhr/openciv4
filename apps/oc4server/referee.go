@@ -37,6 +37,7 @@ func (a *games) judges(g *game, player, name string) error {
 		return errors.New("This game has a referee.")
 	}
 	g.Judge, g.JudgeName = player, name
+	g.Subs = slices.DeleteFunc(g.Subs, func(s substitute) bool { return same(s.Account, player) }) // (the place itself now)
 	a.keep(g)
 	return nil
 }

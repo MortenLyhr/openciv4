@@ -130,6 +130,7 @@
 extern char** environ;
 #endif
 
+#include <array>
 #include <cctype>
 #include <cstdlib>
 #include <chrono>
@@ -1852,6 +1853,7 @@ namespace
 				if (p != int(game.getActivePlayer()) && !retired.contains(p) && CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(p)).isAlive())
 					lost.lost(p, host::LostPlayers::Time::clock::now());
 			lobby->stand("hosting " + std::to_string(lobby->role().hosting)); // (first: only a host's save is taken)
+			lobby->tell(std::string("watchable ") + (host::Net::hides() ? "0" : "1")); // (this host can show the game to watchers: watch.go)
 			giveSave();
 		}
 		while (!leave && window.pump() && (opt.viewSeconds <= 0 || std::chrono::duration<double>(Clock::now() - start).count() < opt.viewSeconds))
@@ -2067,10 +2069,15 @@ namespace
 							awayShown = true;
 							screens.showNetDialog("newhost", shown);
 						}
-						else if (*order == "waits" && !net.isHost())
+						else if ((*order == "waits" || *order == "substitutes") && !net.isHost())
 						{
 							awayShown = true;
-							screens.showNetDialog("waitref");
+							screens.showNetDialog("waitref"); // (with who stands by, and the votes: python/oc4net.py)
+						}
+						else if (order->starts_with("substituted ") && !net.isHost())
+						{
+							awayShown = true;
+							screens.showNetDialog("waitref", { 1 }); // (a substitute is the referee now: their page hosts in a moment)
 						}
 						else if (order->starts_with("suggest "))
 						{
@@ -2298,11 +2305,13 @@ namespace
 							lost.lost(seat, now);
 							healLost = healLost || (healsShown > 0 && Clock::now() - healedAt < std::chrono::seconds(5));
 						}
-					if (came)
+					if (came && !came->watcher)
 						lost.loading(came->seat, now);
-					if (came && !came->name.empty())
+					if (came && !came->watcher && !came->name.empty())
 						cameNames[came->seat] = came->name;
-					if (came && came->needsGame)
+					if (came && came->watcher) // (docs/spectator-plan.md: the game as it is, then a frame of its own; nobody else is healed)
+						net.welcomeWatchers(humansNow(), session.stateBytes());
+					else if (came && came->needsGame)
 					{
 						std::vector<int> humans = humansNow();
 						if (std::ranges::find(humans, came->seat) == humans.end())
@@ -2534,6 +2543,8 @@ namespace
 						const std::string choice = screens.takeNetChoice();
 						if (choice.starts_with("newhost:") && lobby)
 							lobby->tell("vote " + choice.substr(8));
+						else if (choice.starts_with("substitute:") && lobby) // (the referee gone: who is to be the referee, or "wait". subs.go)
+							lobby->tell("substitute " + choice.substr(11));
 						else if (choice.starts_with("vote:") && net.active())
 							net.vote(std::atoi(choice.c_str() + 5));
 						else if (choice.starts_with("move:") && net.active())
@@ -3689,7 +3700,7 @@ namespace
 					sounds.setTerritoryMusic(territoryMusicHere());
 				}
 				std::string state = game.getGameState() == GAMESTATE_OVER ? "the game is over" : !player.isAlive() ? "you have been defeated"
-					: hosting ? "you are the referee" : utility.watch().on() ? (utility.watch().paused() ? "the AI plays: paused" : "the AI plays") : !player.isTurnActive() ? "the other civilizations move" : ui.isEndTurnMessage() ? "press Enter to end the turn" : "your turn";
+					: host::Net::get().watcher() ? "you are watching" : hosting ? "you are the referee" : utility.watch().on() ? (utility.watch().paused() ? "the AI plays: paused" : "the AI plays") : !player.isTurnActive() ? "the other civilizations move" : ui.isEndTurnMessage() ? "press Enter to end the turn" : "your turn";
 				if (const InterfaceModeTypes mode = ui.getInterfaceMode(); mode != INTERFACEMODE_SELECTION && mode != NO_INTERFACEMODE)
 					state = host::gameText(GC.getInterfaceModeInfo(mode).getDescription()) + ": click the plot (right click, Esc: cancel)";
 				if (const host::Net& net = host::Net::get(); net.active())
@@ -4491,8 +4502,12 @@ namespace
 	// A server's game (Options::relay): waits until the lobby has said who hosts it. This player does (`hosts`): `played` is then
 	// what the game is begun from, its settings or the save the server has. Another does: joined, as soon as their game is there,
 	// or until they are gone and this player is to host after all. False: the player cancelled.
-	bool fromLobby(Options& played, WaitingRoom* room, bool french, bool& hosts, host::Net::Welcome& welcome)
+	bool fromLobby(Options& played, WaitingRoom* room, int language, bool& hosts, host::Net::Welcome& welcome)
 	{
+		const bool french = language == 1;
+		// (the watcher's and substitute's words in the game's five languages, in the order of the game's text XML: English, French,
+		// German, Italian, Spanish)
+		const auto say = [language](const std::array<const char*, 5>& words) { return words[language >= 0 && language < 5 ? language : 0]; };
 		host::Door& door = host::Door::relay(played.relay);
 		host::Net& net = host::Net::get();
 		const auto wait = [&](const std::string& text) {
@@ -4502,6 +4517,139 @@ namespace
 			std::this_thread::sleep_for(std::chrono::milliseconds(16));
 			return on;
 		};
+		if (door.standingBy()) // (a substitute referee: sees nothing, and waits until the players choose them. docs/spectator-plan.md)
+		{
+			for (;;)
+			{
+				if (const std::string no = door.refused(); !no.empty())
+					throw std::runtime_error("multiplayer: refused\n" + no);
+				if (door.chosen()) // (the referee now: this page starts again as the referee's, and hosts from the turn's save)
+				{
+					std::string link = played.relay.substr(0, played.relay.find(' ')); // (as servers.js starts a referee's page: its own link, no key)
+					link.replace(link.find("/api/v1/standby/"), 16, "/api/v1/play/");
+					std::printf("  multiplayer: chosen as the referee\n");
+					g_relaunch = std::vector<std::wstring>{ L"--play", L"--referee", fs::path(link).wstring() };
+					return false;
+				}
+				if (!wait(say({ "You stand by as a substitute referee. The game is not shown. Keep this page open: if the referee is gone, the players may choose you.",
+								  "Tu es arbitre rempla\u00e7ant. La partie n'est pas montr\u00e9e. Garde cette page ouverte : si l'arbitre part, les joueurs peuvent te choisir.",
+								  "Du stehst als Ersatz-Schiedsrichter bereit. Das Spiel wird nicht gezeigt. Lass diese Seite offen: Ist der Schiedsrichter weg, k\u00f6nnen die Spieler dich w\u00e4hlen.",
+								  "Sei in attesa come arbitro sostituto. La partita non viene mostrata. Tieni aperta questa pagina: se l'arbitro se ne va, i giocatori possono sceglierti.",
+								  "Est\u00e1s en espera como \u00e1rbitro suplente. La partida no se muestra. Deja esta p\u00e1gina abierta: si el \u00e1rbitro se va, los jugadores pueden elegirte." })))
+					return false;
+			}
+		}
+		if (door.watching()) // (docs/spectator-plan.md: no seat and no say, linked only directly to whoever hosts)
+		{
+			net.setWatcher(true);
+			std::atomic<int> stage = 0; // (1 linked, 2 welcomed, -1 not)
+			std::string error;
+			std::thread joining([&] {
+				try
+				{
+					net.join("lobby", -1, 0);
+					stage = 1;
+					welcome = net.awaitWelcome();
+					stage = 2;
+				}
+				catch (const std::exception& e)
+				{
+					error = e.what();
+					stage = -1;
+				}
+			});
+			bool cancelled = false;
+			while (stage >= 0 && stage < 2 && !cancelled)
+				cancelled = !wait(stage == 1 ? say({ "Linked directly. The game is on its way\u2026", "Li\u00e9 directement. La partie arrive\u2026",
+												   "Direkt verbunden. Das Spiel ist unterwegs\u2026", "Collegato direttamente. La partita sta arrivando\u2026",
+												   "Conectado directamente. La partida est\u00e1 en camino\u2026" })
+											 : say({ "Looking for a direct link to the host\u2026", "Recherche d'un lien direct avec l'h\u00f4te\u2026",
+												   "Suche nach einer direkten Verbindung zum Host\u2026", "Ricerca di un collegamento diretto con l'host\u2026",
+												   "Buscando un enlace directo con el anfitri\u00f3n\u2026" }));
+			if (cancelled)
+				net.cancelJoin();
+			joining.join();
+			if (stage == 2 && !cancelled)
+			{
+				hosts = false;
+				played.join = "lobby";
+				return true;
+			}
+			net.stop();
+			if (cancelled)
+				return false;
+			const std::string no = door.refused(); // ("<word> <why>": watch.go)
+			const std::string word = no.substr(0, no.find(' '));
+			static const std::map<std::string, std::array<const char*, 5>> why{
+				{ "off", { "This game can't be watched: whoever made it did not allow it.",
+						"Cette partie ne peut pas \u00eatre regard\u00e9e : son auteur ne l'a pas permis.",
+						"Diesem Spiel kann man nicht zuschauen: Wer es erstellt hat, hat es nicht erlaubt.",
+						"Questa partita non si pu\u00f2 guardare: chi l'ha creata non lo ha permesso.",
+						"Esta partida no se puede mirar: quien la cre\u00f3 no lo permiti\u00f3." } },
+				{ "hidden", { "A game with a referee can't be watched.",
+						"Une partie avec un arbitre ne peut pas \u00eatre regard\u00e9e.",
+						"Einem Spiel mit Schiedsrichter kann man nicht zuschauen.",
+						"Una partita con un arbitro non si pu\u00f2 guardare.",
+						"Una partida con \u00e1rbitro no se puede mirar." } },
+				{ "through", { "This game goes through the server, and watching needs a direct link to the host.",
+						"Cette partie passe par le serveur, et regarder demande un lien direct avec l'h\u00f4te.",
+						"Dieses Spiel l\u00e4uft \u00fcber den Server, und Zuschauen braucht eine direkte Verbindung zum Host.",
+						"Questa partita passa dal server, e per guardare serve un collegamento diretto con l'host.",
+						"Esta partida pasa por el servidor, y mirar necesita un enlace directo con el anfitri\u00f3n." } },
+				{ "host", { "The player who hosts now can't be watched: their link goes through the server, or their version can't. Watching needs a direct link to the host.",
+						"Le joueur qui h\u00e9berge ne peut pas \u00eatre regard\u00e9 : son lien passe par le serveur, ou sa version ne le peut pas. Regarder demande un lien direct avec l'h\u00f4te.",
+						"Der Spieler, der gerade hostet, kann nicht angeschaut werden: Seine Verbindung l\u00e4uft \u00fcber den Server, oder seine Version kann es nicht. Zuschauen braucht eine direkte Verbindung zum Host.",
+						"Il giocatore che ospita ora non pu\u00f2 essere guardato: il suo collegamento passa dal server, o la sua versione non pu\u00f2. Per guardare serve un collegamento diretto con l'host.",
+						"No se puede mirar al jugador que aloja ahora: su enlace pasa por el servidor, o su versi\u00f3n no puede. Mirar necesita un enlace directo con el anfitri\u00f3n." } },
+				{ "direct", { "No direct link to the host could be made from your network. Watching needs one.",
+						"Aucun lien direct avec l'h\u00f4te n'a pu \u00eatre fait depuis ton r\u00e9seau. Regarder en demande un.",
+						"Von deinem Netz aus lie\u00df sich keine direkte Verbindung zum Host herstellen. Zuschauen braucht eine.",
+						"Dalla tua rete non \u00e8 stato possibile creare un collegamento diretto con l'host. Per guardare ne serve uno.",
+						"Desde tu red no se pudo crear un enlace directo con el anfitri\u00f3n. Mirar necesita uno." } },
+				{ "full", { "This game has as many watchers as it can take.",
+						"Cette partie a autant de spectateurs qu'elle peut en prendre.",
+						"Dieses Spiel hat so viele Zuschauer, wie es aufnehmen kann.",
+						"Questa partita ha tutti gli spettatori che pu\u00f2 accogliere.",
+						"Esta partida tiene todos los espectadores que puede admitir." } },
+				{ "nobody", { "Nobody is playing this game now.",
+						"Personne ne joue cette partie en ce moment.",
+						"Gerade spielt niemand dieses Spiel.",
+						"Nessuno sta giocando questa partita ora.",
+						"Ahora nadie est\u00e1 jugando esta partida." } },
+				{ "away", { "The players have voted you out of watching this game.",
+						"Les joueurs ont vot\u00e9 pour que tu ne regardes plus cette partie.",
+						"Die Spieler haben abgestimmt, dass du diesem Spiel nicht mehr zuschaust.",
+						"I giocatori hanno votato perch\u00e9 tu non guardi pi\u00f9 questa partita.",
+						"Los jugadores han votado que ya no mires esta partida." } },
+				{ "player", { "You play in this game, so you can't watch it.",
+						"Tu joues dans cette partie, tu ne peux donc pas la regarder.",
+						"Du spielst in diesem Spiel mit, daher kannst du ihm nicht zuschauen.",
+						"Giochi in questa partita, quindi non puoi guardarla.",
+						"Juegas en esta partida, as\u00ed que no puedes mirarla." } },
+				{ "seated", { "You have had a seat in this game, so you can't watch it.",
+						"Tu as eu une place dans cette partie, tu ne peux donc pas la regarder.",
+						"Du hattest einen Platz in diesem Spiel, daher kannst du ihm nicht zuschauen.",
+						"Hai avuto un posto in questa partita, quindi non puoi guardarla.",
+						"Has tenido un puesto en esta partida, as\u00ed que no puedes mirarla." } },
+				{ "password", { "Give the game's password in the lobby first.",
+						"Donne d'abord le mot de passe de la partie dans le salon.",
+						"Gib zuerst in der Lobby das Passwort des Spiels ein.",
+						"Inserisci prima nella lobby la password della partita.",
+						"Primero escribe en la sala la contrase\u00f1a de la partida." } },
+				{ "gone", { "This game is not here any more.",
+						"Cette partie n'est plus l\u00e0.",
+						"Dieses Spiel gibt es nicht mehr.",
+						"Questa partita non c'\u00e8 pi\u00f9.",
+						"Esta partida ya no est\u00e1." } },
+				{ "updated", { "The game was updated. Load the page again.",
+						"La partie a \u00e9t\u00e9 mise \u00e0 jour. Recharge la page.",
+						"Das Spiel wurde aktualisiert. Lade die Seite neu.",
+						"La partita \u00e8 stata aggiornata. Ricarica la pagina.",
+						"La partida se ha actualizado. Vuelve a cargar la p\u00e1gina." } },
+			};
+			const auto known = why.find(word);
+			throw std::runtime_error("multiplayer: refused\n" + (known != why.end() ? std::string(say(known->second)) : no.empty() ? error : no.substr(no.find(' ') + 1)));
+		}
 		for (;;)
 		{
 			while (!door.awaitRole(std::chrono::seconds(0)))
@@ -5182,7 +5330,7 @@ int wmain(int argc, wchar_t** argv)
 					bool on = false;
 					try
 					{
-						on = fromLobby(played, room ? &*room : nullptr, utility.getCurrentLanguage() == 1, relayHost, joined);
+						on = fromLobby(played, room ? &*room : nullptr, utility.getCurrentLanguage(), relayHost, joined);
 					}
 					catch (const std::exception& e)
 					{
@@ -5196,7 +5344,8 @@ int wmain(int argc, wchar_t** argv)
 #ifdef __EMSCRIPTEN__
 						EM_ASM({ sessionStorage.setItem('oc4-trouble', UTF8ToString($0)); }, why.c_str()); // (servers.js says it)
 #endif
-						g_relaunch = std::vector<std::wstring>{ L"--menu", L"--menu-page", L"multi" };
+						if (!g_relaunch) // (else a substitute referee who is the referee now: fromLobby)
+							g_relaunch = std::vector<std::wstring>{ L"--menu", L"--menu-page", L"multi" };
 						break;
 					}
 					haveJoined = !relayHost;
@@ -5562,7 +5711,8 @@ int wmain(int argc, wchar_t** argv)
 				else if (!played.join.empty())
 				{
 					session.setupMultiplayer(joined.humans, joined.seat);
-					playedBefore().remember(GC.getInitCore().getMapRandSeed(), joined.seat);
+					if (!host::Net::get().watcher())
+						playedBefore().remember(GC.getInitCore().getMapRandSeed(), joined.seat);
 					if (played.relay.empty())
 						playedBefore().joined({ played.join, joined.seat, joined.key, modFolder });
 					host::Net::get().setGame(GC.getInitCore().getMapRandSeed());
@@ -5616,7 +5766,40 @@ int wmain(int argc, wchar_t** argv)
 					// (the window stays for the games after this one)
 					if (!menuWindow)
 						openWindow();
-					runMapView(played, assets, session, utility, &*menuWindow);
+					if (host::Net& net = host::Net::get(); net.watcher()) // (docs/spectator-plan.md: shown as the referee's, with the frames run between)
+					{
+						int as = 0;
+						while (as + 1 < GC.getMAX_CIV_PLAYERS() && !CvPlayerAI::getPlayerNonInl(static_cast<PlayerTypes>(as)).isAlive())
+							++as;
+						utility.beginRefereeing(static_cast<PlayerTypes>(as));
+						bool apart = false; // (its game is not the host's any more, or the host is gone: it comes again, and skips to now)
+						const host::HostingStep watching = [&] {
+							if (net.outOfStep() || !net.active() || net.away() || session.broken())
+							{
+								apart = true;
+								return host::Hosting::Over;
+							}
+							const host::Utility::Hosts now(utility);
+							const size_t waiting = net.framesWaiting();
+							session.update();
+							return waiting == 0 ? host::Hosting::Idle : host::Hosting::On;
+						};
+						runMapView(played, assets, session, utility, &*menuWindow, &watching);
+						utility.endRefereeing();
+						if (apart)
+						{
+							std::printf("  multiplayer: watching again (%s)\n", net.outOfStep() ? "not in step with the host" : "the host is gone");
+							g_relaunch = std::vector<std::wstring>{ L"--play", L"--relay", fs::path(played.relay).wstring() };
+						}
+						else // (Stop watching: python/oc4watch.py. The link ends, the lobby lets them go)
+						{
+							std::printf("  multiplayer: stopped watching\n");
+							net.stop();
+							g_relaunch = std::vector<std::wstring>{ L"--menu" };
+						}
+					}
+					else
+						runMapView(played, assets, session, utility, &*menuWindow);
 				}
 				if (!g_next)
 					break;

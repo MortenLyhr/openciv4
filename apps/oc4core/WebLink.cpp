@@ -30,6 +30,7 @@ namespace
 
 	std::mutex g_directMutex;
 	std::map<uint32_t, std::vector<char>> g_directOut;
+	std::map<uint32_t, size_t> g_directBuffered; // (what the browser still holds of each, as last seen: directWaiting)
 	void (*g_directHandler)(uint32_t, oc4::host::weblink::DirectEvent, const char*, size_t) = nullptr;
 	void (*g_ableAnswer)(int) = nullptr;
 	std::atomic<bool> g_runs = false, g_woken = false;
@@ -222,6 +223,10 @@ EM_JS(void, oc4_weblink_run, (), {
 	});
 	setInterval(() => _oc4_weblink_pump(), 4);
 });
+EM_JS(double, oc4_channel_buffered, (uint32_t id), {
+	const channel = globalThis.oc4Channels.get(id);
+	return channel ? channel.bufferedAmount : -1;
+});
 EM_JS(void, oc4_channel_send, (uint32_t id, const char* data, size_t size), {
 	const channel = globalThis.oc4Channels.get(id);
 	try {
@@ -297,6 +302,12 @@ extern "C"
 		}
 		for (const auto& [id, bytes] : direct)
 			oc4_channel_send(id, bytes.data(), bytes.size());
+		std::lock_guard lock(g_directMutex);
+		for (auto at = g_directBuffered.begin(); at != g_directBuffered.end();)
+			if (const double held = oc4_channel_buffered(at->first); held < 0)
+				at = g_directBuffered.erase(at);
+			else
+				(at++)->second = size_t(held);
 	}
 }
 
@@ -414,7 +425,16 @@ namespace oc4::host::weblink
 		std::lock_guard lock(g_directMutex);
 		auto& out = g_directOut[id];
 		out.insert(out.end(), data, data + size);
+		g_directBuffered.try_emplace(id, 0);
 		wake();
+	}
+
+	size_t directWaiting(uint32_t id)
+	{
+		std::lock_guard lock(g_directMutex);
+		const auto out = g_directOut.find(id);
+		const auto held = g_directBuffered.find(id);
+		return (out == g_directOut.end() ? 0 : out->second.size()) + (held == g_directBuffered.end() ? 0 : held->second);
 	}
 
 	void directShut(uint32_t id)
@@ -450,6 +470,7 @@ namespace oc4::host::weblink
 	void direct(uint32_t, bool, const std::string&) {}
 	void directSignal(uint32_t, const std::string&) {}
 	void directSend(uint32_t, const char*, size_t) {}
+	size_t directWaiting(uint32_t) { return 0; }
 	void directShut(uint32_t) {}
 	void directAble(const std::string&, void (*)(int)) {}
 }

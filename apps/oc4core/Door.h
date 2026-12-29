@@ -105,6 +105,12 @@ namespace oc4::host
 			return *s_relay;
 		}
 		bool relayed() const { return !m_address.empty(); }
+		// (this page watches a game: its one channel, to the host, goes only directly. docs/spectator-plan.md)
+		bool watching() const { return m_address.find("/api/v1/watch/") != std::string::npos; }
+		uint32_t watchAgain() const { return m_watchAgain; } // (counts the server's "watch again")
+		// (a substitute referee's page, which stands by: subs.go. `chosen`: the players have made them the referee)
+		bool standingBy() const { return m_address.find("/api/v1/standby/") != std::string::npos; }
+		bool chosen() const { return m_chosen; }
 
 		// What the lobby has said of the game. Each time another player is to host, `hosting` counts up: what comes from an
 		// earlier host counts for nothing. `begin`: for the first host, what to make the game of, or its save.
@@ -182,12 +188,14 @@ namespace oc4::host
 			uint64_t sentServer = 0, gotServer = 0, sentDirect = 0, gotDirect = 0; // bytes
 			uint32_t made = 0;                      // (the links to the lobby so far: one more than the times it was made again)
 			std::string told;                       // (the lobby's word of everybody: "<seat>:<how>:<ms to the server>:<able> ...")
+			std::string watchers;                   // (who watches: "<seat>:<votes to send away>:<of>:<name> ...", watch.go)
+			std::string substitutes;                // (the referee gone: "<seconds> <needed> <mine> wait:<votes> <n>:<votes>:<name> ...", subs.go)
 		};
 		Links links()
 		{
 			std::lock_guard lock(m_mutex);
 			Links now{ .choice = m_choice, .able = m_able, .sentServer = m_sentServer, .gotServer = m_gotServer, .sentDirect = m_sentDirect, .gotDirect = m_gotDirect,
-				.made = m_links, .told = m_linksTold };
+				.made = m_links, .told = m_linksTold, .watchers = m_watchersTold, .substitutes = m_subsTold };
 			for (const auto& [number, c] : m_channels)
 				if (c.ended)
 					continue;
@@ -340,12 +348,22 @@ namespace oc4::host
 						return false;
 					direct = at->second.out ? at->second.direct : 0;
 				}
+				bool kept = false;
+				{
+					std::lock_guard lock(m_mutex);
+					if (const auto at = m_channels.find(channel); !direct && at != m_channels.end() && at->second.directOnly) // (a watcher's: nothing of it goes through the server)
+					{
+						at->second.pending.insert(at->second.pending.end(), data, data + n);
+						at->second.ended = at->second.pending.size() > m_most;
+						kept = true;
+					}
+				}
 				if (direct)
 				{
 					weblink::directSend(direct, data, n);
 					m_sentDirect += n;
 				}
-				else if (!put(Data, channel, data, n))
+				else if (!kept && !put(Data, channel, data, n))
 					return false;
 				data += n;
 				size -= n;
@@ -387,6 +405,22 @@ namespace oc4::host
 			return n == 0 && at->second.ended ? -1 : int(n);
 		}
 
+		// What waits to go out on a channel (a watcher's, directly: Net::Watcher sends no more while much waits).
+		size_t waiting(uint32_t channel)
+		{
+			uint32_t direct = 0;
+			size_t held = 0;
+			{
+				std::lock_guard lock(m_mutex);
+				const auto at = m_channels.find(channel);
+				if (at == m_channels.end())
+					return 0;
+				direct = at->second.out ? at->second.direct : 0;
+				held = at->second.pending.size();
+			}
+			return held + (direct ? weblink::directWaiting(direct) : 0);
+		}
+
 		void shut(uint32_t channel)
 		{
 			{
@@ -413,6 +447,8 @@ namespace oc4::host
 			bool out = false, in = false, lost = false;
 			std::vector<char> early; // (came directly before that word)
 			MessageCheck check;
+			bool directOnly = false;   // (a watcher's channel: watch.go in the server never passes its data on)
+			std::vector<char> pending; // (what waits for the direct way to open)
 		};
 		static constexpr size_t kMost = 64 << 10;
 
@@ -473,11 +509,12 @@ namespace oc4::host
 					// (one who came, with its address, or one the game had reached)
 					m_channels[channel] = {};
 					m_channels[channel].from.assign(data.begin(), data.end());
+					m_channels[channel].directOnly = link && (watching() || m_channels[channel].from.starts_with("watch "));
 					(data.empty() ? m_reached : m_came).push_back(channel);
 				}
 				else if (head[0] == Data)
 				{
-					if (const auto at = m_channels.find(channel); at != m_channels.end() && !at->second.ended && !at->second.in)
+					if (const auto at = m_channels.find(channel); at != m_channels.end() && !at->second.ended && !at->second.in && !at->second.directOnly)
 						take(at->second, data.data(), data.size());
 				}
 				else if (link && head[0] == Switched)
@@ -533,7 +570,8 @@ namespace oc4::host
 			if (what == Event::Open)
 				whole.lock(); // (nothing is said between the word and the change)
 			uint32_t channel = 0;
-			bool over = false;
+			bool over = false, only = false;
+			std::vector<char> pending;
 			{
 				std::lock_guard lock(m_mutex);
 				const auto at = std::ranges::find_if(m_channels, [&](const auto& c) { return c.second.direct == id; });
@@ -544,7 +582,10 @@ namespace oc4::host
 				if (what == Event::Data)
 					m_gotDirect += size;
 				if (what == Event::Open)
+				{
 					c.out = true;
+					pending = std::exchange(c.pending, {});
+				}
 				else if (what == Event::Data && c.in)
 					take(c, data, size);
 				else if (what == Event::Data && c.early.size() + size <= m_most)
@@ -552,16 +593,19 @@ namespace oc4::host
 				else if (what == Event::Ended)
 				{
 					c.lost = true;
-					c.ended = c.ended || c.in || c.out; // (made anew through the lobby)
+					c.ended = c.ended || c.in || c.out || c.directOnly; // (made anew through the lobby; a watcher's never)
 					over = c.ended;
 					if (c.from.empty() && m_choice == 1) // (a player's own link to the host, which they wanted direct)
 						m_fell = true;
 				}
+				only = c.directOnly;
 			}
 			if (what == Event::Open)
 			{
 				put(Switched, channel, nullptr, 0);
-				std::printf("  multiplayer: linked directly\n");
+				for (size_t at = 0; at < pending.size(); at += kMost)
+					weblink::directSend(id, pending.data() + at, (std::min)(kMost, pending.size() - at));
+				std::printf("  multiplayer: linked directly%s\n", only ? " (a watcher)" : "");
 			}
 			else if (what == Event::Signal)
 				tell("signal " + std::to_string(channel) + ' ' + std::string(data, size));
@@ -640,6 +684,21 @@ namespace oc4::host
 					m_linksTold = line.substr(6);
 				else if (line.starts_with("refused "))
 					m_refused = line.substr(8);
+				else if (line.starts_with("unwatchable ")) // (watch.go: a word, then why, which the page says in its own words)
+					m_refused = line.substr(12);
+				else if (line == "watch again")
+					++m_watchAgain;
+				else if (watching() && (line.starts_with("watchers") || line.starts_with("role ")))
+					;
+				else if (standingBy() && line != "beat" && line != "update") // (it hears of nothing else)
+					m_chosen = m_chosen.load() || line == "referee";
+				else if (line == "substitutes" || line.starts_with("substitutes ")) // (the referee is gone: who stands by, and the votes. subs.go)
+				{
+					m_subsTold = line.size() > 12 ? line.substr(12) : std::string();
+					m_orders.push_back("substitutes");
+				}
+				else if (line == "watchers" || line.starts_with("watchers "))
+					m_watchersTold = line.size() > 9 ? line.substr(9) : std::string();
 				else if (line == "beat") // (said back: a page the browser has put to sleep keeps its link, but does not answer)
 					put(Order, 0, "beat", 4);
 				else if (line == "update") // (the lobby stops to be started again: the link breaks in a moment, and is made again)
@@ -717,9 +776,11 @@ namespace oc4::host
 		uint32_t m_directs = 0;
 		int m_choice = -1, m_able = -1; // (m_mutex)
 		bool m_knows = false, m_trying = false;
-		std::string m_stun, m_linksTold;
+		std::string m_stun, m_linksTold, m_watchersTold, m_subsTold;
 		std::atomic<bool> m_fell = false, m_fellSaid = false;
 		std::atomic<uint64_t> m_sentServer = 0, m_gotServer = 0, m_sentDirect = 0, m_gotDirect = 0;
+		std::atomic<uint32_t> m_watchAgain = 0;
+		std::atomic<bool> m_chosen = false;
 		std::condition_variable m_changed;
 		std::map<uint32_t, Channel> m_channels;
 		std::deque<uint32_t> m_came, m_reached;

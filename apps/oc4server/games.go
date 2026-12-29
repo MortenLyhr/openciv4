@@ -30,6 +30,7 @@ type settings struct {
 	Through                                           bool   // (all goes through the server: the players do not learn each other's address)
 	Referee                                           bool   // (nobody but the referee may host)
 	Secret                                            bool   // (a hidden game: the referee, which it always has, shows each player only what they may know)
+	Watch                                             bool   // (others may watch it, linked directly to the host: watch.go)
 	ModSum, ModLabel                                  string // (of the mod's files on the page it was made on: who joins needs the same ones; what it is called there)
 	ModCore                                           bool   // (it has a game core of its own)
 	// The rules' mark of the program it was made with (tools/rules-mark.cmake), and that version's number: a page starts the version that fits.
@@ -84,12 +85,17 @@ type game struct {
 	Referee    string   // the key of its referee's program, hashed (empty: none has been given)
 	Judge      string   // the account that is its referee (none: nobody, or whoever has that key)
 	JudgeName  string
-	Knew       []string // (of a hidden game: who has been accepted as its referee, and so may have seen all of it. They get no seat)
-	Played     []string // (of a hidden game: who has had a seat in it since it began. They are not its referee afterwards)
-	Lock       []byte   // (of a hidden game: the key its saves are locked with here)
+	Knew       []string     // (of a hidden game: who has been accepted as its referee, and so may have seen all of it. They get no seat)
+	Played     []string     // (of a hidden game: who has had a seat in it since it began. They are not its referee afterwards)
+	Subs       []substitute // (subs.go: who stands by to be the referee, first first)
+	Lock       []byte       // (of a hidden game: the key its saves are locked with here)
 	Seed       int
 	Made       time.Time
 	Lists      lists // (what it can be made with, as its maker's own game says)
+
+	// (in memory only, of a game that has begun: who has watched it, and who has had a seat in it. Who has watched takes no seat in it
+	// after, and who has had a seat watches it no more: no player is to see the whole map. Forgotten when the server starts again)
+	watched, seated []string
 
 	mu     sync.Mutex
 	room   *room // (none: nobody is in it)
@@ -222,6 +228,9 @@ func (a *games) open(g *game, edition int) (*room, error) {
 		g.room.made = func() (string, []byte) { return a.beginning(g) }
 		g.room.keep = func(turn int, save []byte) error { return a.keepSave(g, turn, save) }
 		g.room.drop = func(turn int) { a.dropSave(g, turn) }
+		g.room.subs = func() []substitute { return a.subsReady(g) }
+		g.room.promote = func(account string) bool { return a.promote(g, account) }
+		g.room.onWatch = func(account string) { a.watches(g, account) }
 		if was, is := a.handed.take(g.ID); is { // (once: a room made later than this begins as any other)
 			g.room.host, g.room.hosting, g.room.resumed = was.Host, was.Hosting, true
 		}
@@ -283,6 +292,7 @@ func (a *games) create(in settings, from lists, maker *account) (*game, error) {
 		return nil, errors.New("Choose the times from the lists.")
 	}
 	in.Referee = in.Referee || in.Secret
+	in.Watch = in.Watch && !in.Referee && !in.Through // (watchers of hidden games are to be substitute referees: not yet)
 	var seed [4]byte
 	rand.Read(seed[:])
 	g := &game{ID: random()[:10], Maker: maker.ID, Seats: make([]seat, in.Seats), Seed: int(binary.LittleEndian.Uint32(seed[:])>>1) + 1, Made: time.Now(), Lists: from}
@@ -352,6 +362,9 @@ func (a *games) sit(g *game, player string, number int, name, civ, leader string
 	if slices.Contains(g.Knew, player) {
 		return errors.New("You have been this game's referee and seen all of it, so you cannot play in it.")
 	}
+	if g.Started && slices.ContainsFunc(g.watched, func(who string) bool { return same(who, player) }) {
+		return errors.New("You have watched this game and seen all of it, so you cannot play in it.")
+	}
 	if g.Seats[number].Owner != "" && number != mine {
 		return errors.New("Somebody else has just taken this seat.")
 	}
@@ -375,6 +388,7 @@ func (a *games) sit(g *game, player string, number int, name, civ, leader string
 		g.Seats[mine] = seat{}
 	}
 	g.Seats[number] = seat{Owner: player, Name: name, Civ: civ, Leader: leader}
+	g.Subs = slices.DeleteFunc(g.Subs, func(s substitute) bool { return same(s.Account, player) }) // (who plays stands by for nothing)
 	g.plays(player)
 	a.keep(g)
 	return nil
@@ -382,6 +396,9 @@ func (a *games) sit(g *game, player string, number int, name, civ, leader string
 
 // Of a hidden game that has begun, who has had a seat in it. (Before, there is no world yet that anybody could know.)
 func (g *game) plays(player string) { // (games.mu held)
+	if g.Started && player != "" && !slices.Contains(g.seated, player) { // (any game: watch.go)
+		g.seated = append(g.seated, player)
+	}
 	if g.Settings.Secret && g.Started && player != "" && !slices.Contains(g.Played, player) {
 		g.Played = append(g.Played, player)
 	}
@@ -466,8 +483,17 @@ func (a *games) letIn(g *game, u *account) {
 func (a *games) cut(player string) {
 	at := map[*room]int{}
 	judged := []*game{} // (theirs as the referee: the place and the key of their program go with them)
+	rooms := []*room{}  // (where they may watch, or stand by)
 	a.mu.Lock()
 	for _, g := range a.all {
+		if r := g.playing(); r != nil {
+			rooms = append(rooms, r)
+		}
+		if n := len(g.Subs); n > 0 {
+			if g.Subs = slices.DeleteFunc(g.Subs, func(s substitute) bool { return same(s.Account, player) }); len(g.Subs) != n {
+				a.keep(g) // (a blocked account is not chosen as the referee)
+			}
+		}
 		number := g.seatOf(player)
 		if g.Judge != "" && same(g.Judge, player) {
 			number = refereeSeat
@@ -486,6 +512,21 @@ func (a *games) cut(player string) {
 			r.refuse(o, "You are not this game's referee any more.")
 		} else if o != nil {
 			o.end()
+		}
+		r.mu.Unlock()
+	}
+	for _, r := range rooms {
+		r.mu.Lock()
+		for _, o := range r.watching {
+			if same(o.account, player) {
+				r.unwatch(o, "")
+				o.end()
+			}
+		}
+		for account, o := range r.standing {
+			if same(account, player) {
+				o.end()
+			}
 		}
 		r.mu.Unlock()
 	}
@@ -569,9 +610,10 @@ func (a *games) list(u *account, asked string) []map[string]any {
 		g.mu.Lock()
 		if about, is := judge.(map[string]any); is {
 			about["here"] = g.room != nil && g.room.refereed()
+			about["substitutes"], about["substitutesMost"] = subsShown(g, u), subsMost
 		}
 		out = append(out, map[string]any{"referee": judge, "id": g.ID, "settings": g.Settings, "started": g.Started, "seats": seats, "runs": g.runs(u),
-			"made": u.ID == g.Maker, "locked": g.Hash != nil && !in, "size": called(g.Lists.Sizes, g.Settings.Size), "speed": called(g.Lists.Speeds, g.Settings.Speed), "difficulty": called(g.Lists.Difficulties, g.Settings.Difficulty), "running": g.room != nil && g.room.count() > 0, "status": g.status.to(g.Settings.Secret, mine), "updates": g.runs(u)})
+			"made": u.ID == g.Maker, "locked": g.Hash != nil && !in, "size": called(g.Lists.Sizes, g.Settings.Size), "speed": called(g.Lists.Speeds, g.Settings.Speed), "difficulty": called(g.Lists.Difficulties, g.Settings.Difficulty), "running": g.room != nil && g.room.count() > 0, "watching": watchingOf(g.room), "watchHost": watchChanceOf(g.room), "status": g.status.to(g.Settings.Secret, mine), "updates": g.runs(u)})
 		g.mu.Unlock()
 	}
 	return out
@@ -654,3 +696,10 @@ func hashed(password string, salt []byte) []byte {
 func random() string { return rand.Text() }
 
 func same(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
+
+func watchingOf(r *room) int { // (g.mu held)
+	if r == nil {
+		return 0
+	}
+	return r.watchers()
+}

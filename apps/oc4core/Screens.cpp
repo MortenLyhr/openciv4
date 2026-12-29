@@ -467,6 +467,9 @@ namespace oc4::host
 				out["gotDirect"] = links.gotDirect;
 				out["made"] = links.made;
 				out["told"] = links.told;
+				out["watchers"] = links.watchers;
+				out["substitutes"] = links.substitutes;
+				out["watching"] = door->watching();
 				out["serverAway"] = lobby.away;
 			}
 			return out;
@@ -478,6 +481,11 @@ namespace oc4::host
 #ifdef __EMSCRIPTEN__
 			MAIN_THREAD_ASYNC_EM_ASM({ try { localStorage.setItem('oc4-direct', $0 ? '1' : '0'); } catch {} }, int(on));
 #endif
+		});
+		// (a vote to send a watcher away: the server counts them, watch.go)
+		host.def("net_kick", [](int seat) {
+			if (Door* const door = Door::get(); door && door->relayed() && !door->watching())
+				door->tell("kick " + std::to_string(seat));
 		});
 		host.def("turnlog_chat", [&ui](int target, py::object text) {
 			if (Told::looking())
@@ -988,6 +996,7 @@ namespace oc4::host
 		});
 		host.def("referee_menu", [&ui] { return ui.refereeMenu.exchange(false); });
 		host.def("referee_stop", [&ui] { ui.refereeStops = true; });
+		host.def("net_watcher", [] { return Net::get().watcher(); }); // (one who only watches a game played elsewhere: watch.go)
 		host.def("watch_moving", [&utility] { return utility.GetAutorun(); }); // (the AI's moves run right now)
 		host.def("watch_problem", [&utility]() -> py::object {
 			const char* why = "";
