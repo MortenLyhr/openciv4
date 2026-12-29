@@ -1402,8 +1402,8 @@ namespace oc4::render
 			{
 				if (k == key::Back)
 					popup.character(L'\b');
-				// (until Tab starts the keyboard's choice the arrows pan the map under it, as the
-				// original's do: handleHeldKeys)
+				// (they choose at once among buttons, as in the original's game menu; in a popup without any,
+				// the arrows pan the map under it until Tab starts the choice: handleHeldKeys)
 				if (isArrow(k) && !popup.keyboardChoice())
 					return;
 				popup.key(k == key::Tab && shift ? key::Up : k);
