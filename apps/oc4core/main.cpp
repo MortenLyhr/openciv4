@@ -3167,6 +3167,7 @@ int wmain(int argc, wchar_t** argv)
 		{
 			host::GameSession session(utility, python);
 			session.setModFolder(modFolder);
+			session.setModGameCore(modDir && gameCore.parent_path() == *modDir / "Assets");
 			if (opt.randLog)
 				GC.getLogging() = GC.getRandLogging() = true;
 			stage("engine init (pathfinders, Init event)", [&] {
