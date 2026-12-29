@@ -378,6 +378,8 @@ namespace oc4::render
 			bool highDetailTerrain = true; // the ground's mesh a height every 1/16 plot (off: every 1/4)
 		};
 		void setGraphics(Graphics graphics);
+		// Only High Detail Terrain, of the graphics: before a map is set, so that it is built once.
+		void setHighDetailTerrain(bool on);
 		// The parts of the art pack that are on (AssetResolver::setArtParts), changed at once.
 		void setArtParts(uint32_t parts);
 		// Full screen or windowed (the profile's option; the menu's too, not only a game's).

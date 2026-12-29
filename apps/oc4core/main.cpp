@@ -3558,6 +3558,7 @@ namespace
 					capture.setGreatWall(std::move(chains));
 				}
 				// (in the WorldBuilder no unit shows as selected, as the original's)
+				window.setHighDetailTerrain(utility.highDetailTerrain(GC.getInfoTypeForString("GRAPHICOPTION_HIRES_TERRAIN", true))); // (before the map: else built twice)
 				window.setMap(capture.capture(ui.worldBuilder() ? nullptr : &ui));
 				if (sounds.started())
 				{
@@ -4457,6 +4458,7 @@ namespace
 		const double captureMs = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
 		const auto focus = opt.lookX >= 0 ? std::pair{ opt.lookX, opt.lookY } : capture.focus();
 		const auto t1 = Clock::now();
+		window.setHighDetailTerrain(utility.highDetailTerrain(GC.getInfoTypeForString("GRAPHICOPTION_HIRES_TERRAIN", true))); // (before the map: else built twice)
 		window.setMap(first, focus.first, focus.second, true);
 		if (focus.first >= 0)
 			window.lookAt(focus.first, focus.second, opt.lookDistance);
