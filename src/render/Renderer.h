@@ -384,6 +384,10 @@ float distanceFog(float3 p)
 		const float* viewProjection() const { return m_viewProj; }
 		// Cached by asset key; null when missing or unsupported (recorded in stats).
 		const GpuImage* texture(const AssetResolver& assets, const AssetLocation& location, RenderStats* stats = nullptr);
+		// These assets (keys) are to be read again (their files changed, or how they are loaded): the
+		// textures made of them get the new pictures, for every model that has them too. One that
+		// cannot be read stays as it was.
+		void reloadTextures(const AssetResolver& assets, const std::vector<std::string>& keys);
 		const GpuImage* texture(const AssetResolver& assets, const AssetLocation& model, const std::string& name, RenderStats* stats);
 
 	private:
@@ -484,6 +488,7 @@ float distanceFog(float3 p)
 		float m_wasVisible = 0.43f;
 		uint32_t m_fogColumns = 0, m_fogRows = 0, m_fogWrap = 0;
 		std::map<std::string, std::shared_ptr<GpuImage>> m_textures; // by asset key
+		std::shared_ptr<GpuImage> loadImage(const AssetResolver& assets, const AssetLocation& location);
 
 		Camera m_camera, m_frameCamera; // (m_frameCamera: the frame's, kept while an inset draws)
 		float m_frame[64]{}; // the frame constants pushed with each pass

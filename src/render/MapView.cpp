@@ -6143,6 +6143,24 @@ float4 PSWater(WaterOut i) : SV_Target
 						inst.plot = p->first + p->second * snapshot.width;
 	}
 
+	void MapView::reloadArt(const std::vector<std::string>& keys)
+	{
+		if (keys.empty())
+			return;
+		if (!m->hasMap)
+		{
+			m->artGeneration = ~0ull; // (the next game's map builds it all)
+			return;
+		}
+		const auto any = [&](std::string_view under) { return std::ranges::any_of(keys, [&](const std::string& k) { return k.starts_with(under); }); };
+		if (any("art/terrain/textures/"))
+			m->buildAtlas();
+		if (any("art/terrain/features/"))
+			m->buildDecals();
+		if (any("art/terrain/water/"))
+			m->buildWaterArt();
+	}
+
 	bool MapView::empty() const { return !m->hasMap; }
 	void MapView::clear()
 	{
