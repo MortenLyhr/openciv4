@@ -1720,7 +1720,12 @@ def _place(screen, n, x, y, w, h):
 			w_.state = bool(n.value)
 		text = n.text if not n.disabled else _GREY + n.text + u'</color>'
 		screen.setText(name + 'L', 'Background', _FONT + text + u'</font>', 1 << 0, x + _BOX_TEXT - 2, y + 2, 0, font, general, -1, -1)
-		screen.setLabelFor(name + 'L', name) # (a click on the text turns the box)
+		# (a click on the text turns the box, and so does one anywhere in the control's row, to its
+		# right edge: the original's Options screen on Windows, testgames/shots/pn50-checkbox-text)
+		screen.setLabelFor(name + 'L', name)
+		w_ = screen._s.get(name + 'L')
+		if w_ is not None:
+			w_.w = max(0, w - _BOX_TEXT)
 		for part in (name, name + 'L'):
 			w_ = screen._s.get(part)
 			if w_ is not None:
