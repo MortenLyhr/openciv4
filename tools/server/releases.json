@@ -12,7 +12,9 @@
 		"art": "32598c5aa8f5df017c81",
 		"new": [
 			"Multiplayer: every player now chooses whether their browser may connect directly to the host, which is faster. You are told if it cannot, and the game then goes on through the server. Multiplayer statistics in the game's menu show how everybody is connected.",
-			"The game does a little less work for each picture in the browser."
+			"The game does a little less work for each picture in the browser.",
+			"Options, OpenCiv4 tab: Map resolution draws the map at Full, 1/2 or 1/4 of the window's size, which is faster on a weak graphics card. The interface stays sharp.",
+			"The front page says that openciv4.org is an unofficial fork of OpenCiv4, with a link to bssth's official project."
 		]
 	},
 	{

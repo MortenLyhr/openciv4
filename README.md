@@ -1,3 +1,5 @@
+This is MortenLyhr's unofficial fork of OpenCiv4, which runs openciv4.org. The official project is https://github.com/bssth/openciv4.
+
 # OpenCiv4
 
 [![build](https://github.com/bssth/openciv4/actions/workflows/build.yml/badge.svg)](https://github.com/bssth/openciv4/actions/workflows/build.yml)
