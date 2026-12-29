@@ -89,12 +89,13 @@ type game struct {
 	Played     []string     // (of a hidden game: who has had a seat in it since it began. They are not its referee afterwards)
 	Subs       []substitute // (subs.go: who stands by to be the referee, first first)
 	Lock       []byte       // (of a hidden game: the key its saves are locked with here)
-	// (in memory only, of a game that has begun: who has watched it, and who has had a seat in it. Who has watched takes no seat in it
-	// after, and who has had a seat watches it no more: no player is to see the whole map. Forgotten when the server starts again)
-	watched, seated []string
 	Seed       int
 	Made       time.Time
 	Lists      lists // (what it can be made with, as its maker's own game says)
+
+	// (in memory only, of a game that has begun: who has watched it, and who has had a seat in it. Who has watched takes no seat in it
+	// after, and who has had a seat watches it no more: no player is to see the whole map. Forgotten when the server starts again)
+	watched, seated []string
 
 	mu     sync.Mutex
 	room   *room // (none: nobody is in it)
