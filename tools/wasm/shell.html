@@ -84,6 +84,10 @@ const status = document.getElementById('status');
 function argumentsHere() {
 	const args = here ? [...parent.oc4Page.arguments] : [], i = args.findIndex(a => a === '--relay' || a === '--referee') + 1;
 	if (i) {
+		// (the player's choice of direct links to the host's page, said to the lobby with the link: servers.js; a browser without WebRTC has none)
+		const direct = typeof RTCPeerConnection !== 'undefined' && localStorage.getItem('oc4-direct') !== '0', link = new URL(args[i]);
+		link.searchParams.set('direct', direct ? 1 : 0);
+		args[i] = link.href;
 		const key = localStorage.getItem('oc4-key ' + new URL(args[i]).origin.replace(/^ws/, 'http'));
 		if (key)
 			args[i] += ' ' + key;

@@ -1879,15 +1879,20 @@ namespace oc4::host
 			closePopup(); // (the DLL found nothing to ask)
 			return;
 		}
-		if (type == BUTTONPOPUP_MAIN_MENU && menuExtra)
-			if (const std::wstring text = menuExtra(); !text.empty())
+		const auto extra = [&](const std::function<std::wstring()>& says, int id) {
+			if (type != BUTTONPOPUP_MAIN_MENU || !says)
+				return;
+			if (const std::wstring text = says(); !text.empty())
 			{
 				auto last = m_popup->items.end();
 				while (last != m_popup->items.begin() && std::prev(last)->kind != Popup::Item::Kind::Button)
 					--last;
 				m_popup->items.insert(last == m_popup->items.begin() ? last : std::prev(last),
-					Popup::Item{ .kind = Popup::Item::Kind::Button, .text = text, .id = kMenuExtra, .flags = DLL_FONT_CENTER_JUSTIFY });
+					Popup::Item{ .kind = Popup::Item::Kind::Button, .text = text, .id = id, .flags = DLL_FONT_CENTER_JUSTIFY });
 			}
+		};
+		extra(menuExtra2, kMenuExtra + 1);
+		extra(menuExtra, kMenuExtra);
 		popups.OnFocus(popup, *m_popup->info);
 		if (m_popup->cancelled)
 			closePopup();
@@ -1904,11 +1909,12 @@ namespace oc4::host
 		PopupAnswer a; // (OK: button 0)
 		if (const Popup::Item* clicked = at(item, Kind::Button))
 		{
-			if (clicked->id == kMenuExtra && p.info && p.info->getButtonPopupType() == BUTTONPOPUP_MAIN_MENU)
+			if ((clicked->id == kMenuExtra || clicked->id == kMenuExtra + 1) && p.info && p.info->getButtonPopupType() == BUTTONPOPUP_MAIN_MENU)
 			{
+				const auto does = clicked->id == kMenuExtra ? onMenuExtra : onMenuExtra2; // (a copy: the popup, and with it the item, is gone)
 				closePopup();
-				if (onMenuExtra)
-					onMenuExtra();
+				if (does)
+					does();
 				return;
 			}
 			a.button = clicked->id;

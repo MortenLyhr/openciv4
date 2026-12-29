@@ -412,6 +412,8 @@ namespace oc4::host
 		// A button of ours in the game's menu, before its last one: what it says ("" none), and what it does.
 		std::function<std::wstring()> menuExtra;
 		std::function<void()> onMenuExtra;
+		std::function<std::wstring()> menuExtra2; // (and one more, before it)
+		std::function<void()> onMenuExtra2;
 		void exitingToMainMenu(const char* szLoadFile) override
 		{
 			if (Told::looking())

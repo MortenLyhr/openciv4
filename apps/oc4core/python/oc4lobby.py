@@ -26,6 +26,20 @@ _L = {
 	'account': False, # the account is to be shown once its server has answered
 }
 _GOLD = u'<color=229,207,161>%s</color>'
+
+
+# Direct links to the host's page are each player's own choice, kept by the browser (tools/wasm/servers.js, 'oc4-direct'): asked
+# wherever a game is made and a seat or the referee's place is taken.
+def _directLabel():
+	return _own(u'Direct connection (faster when possible)', u'Connexion directe (plus rapide si possible)')
+
+
+def _directNote():
+	return _own(u"The host and you can then see each other's internet address.", u"L'h\xf4te et toi pouvez alors voir l'adresse internet l'un de l'autre.")
+
+
+def _directNow():
+	return bool((_L['now'] or {}).get('direct', True))
 _GREY = u'<color=188,200,230>%s</color>'
 
 
@@ -600,7 +614,7 @@ def _sitPage(screen, W, H):
 		rows.append(('password', _t('TXT_KEY_MAIN_MENU_PASSWORD', u'Password')))
 	if not game['started'] and not judges:
 		rows += [('civ', _own(u'Civilization', u'Civilisation')), ('leader', _t('TXT_KEY_PITBOSS_LEADER', u'Leader'))]
-	h = 160 + 40 * len(rows) + (judges and 90 or 0)
+	h = 160 + 40 * len(rows) + (judges and 90 or 0) + 58
 	x, y, w = _dialog(screen, W, H, _plain(game['settings']['Name']), h)
 	random = _t('TXT_KEY_MAIN_MENU_RANDOM', u'Random')
 	for i, (key, label) in enumerate(rows):
@@ -618,6 +632,12 @@ def _sitPage(screen, W, H):
 			u"L'arbitre h\xe9berge la partie et ne joue pas. Qui a cr\xe9\xe9 la partie t'accepte d'abord. Qui a \xe9t\xe9 l'arbitre d'une partie cach\xe9e ne peut pas y jouer. Les autres attendent quand cette page est ferm\xe9e.")
 			or _own(u'The referee hosts the game and does not play. The others wait whenever this page is closed.',
 			u"L'arbitre h\xe9berge la partie et ne joue pas. Les autres attendent quand cette page est ferm\xe9e."), x + 20, y + 60 + 40 * len(rows), w - 40, 80)
+	ty = y + 62 + 40 * len(rows) + (judges and 90 or 0)
+	screen.addCheckBoxGFC('LBtickSitdirect', '', '', x + 20, ty, 17, 17, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, _cpe.ButtonStyles.BUTTON_STYLE_LABEL)
+	screen.setStyle('LBtickSitdirect', '__setupCheck')
+	screen.setState('LBtickSitdirect', sit.get('direct', True))
+	_label(screen, 'LBSitDirectLabel', _directLabel(), x + 45, ty + 1)
+	_label(screen, 'LBSitDirectNote', _GREY % _directNote(), x + 45, ty + 23, 1)
 	_end(screen, x, y, w, h, judges and _own(u'Be the Referee', u"\xcatre l'arbitre") or _t('TXT_KEY_MAIN_MENU_JOIN_GAME', u'Join Game'))
 
 
@@ -657,7 +677,7 @@ def _openSit(number):
 
 	def go(civs):
 		_L['sit'] = {'number': number, 'name': was.get('name') or me['name'] or u'', 'password': u'', 'civ': was.get('civ') or u'', 'leader': was.get('leader') or u'',
-			'civs': civs or []}
+			'civs': civs or [], 'direct': _directNow()}
 		_L['page'] = 'sit'
 	if game['started'] or number < 0:
 		go([])
@@ -676,10 +696,10 @@ def _accountPage(screen, W, H):
 	screen.addMultilineText('LBKeeps', _own(
 		u'What this server keeps about you: your player number at Steam or Discord, your name at Discord, your name in games, when you were last here, the games you are in with '
 		u'their saves, and copies of the games you save when you play alone. Never your password or your e-mail. It sees your internet address while you use it and keeps no list '
-		u'of them. In a multiplayer game the other players\' browsers may see it too, unless the game goes only through the server. Its daily copies are gone after a week.',
+		u'of them. In a multiplayer game the host\'s browser and yours may see each other\'s, if both of you have "Direct connection" on. Its daily copies are gone after a week.',
 		u"Ce que ce serveur garde de toi : ton num\xe9ro de joueur sur Steam ou Discord, ton nom sur Discord, ton nom dans les parties, ta derni\xe8re visite, tes parties avec leurs "
 		u"sauvegardes, et des copies des parties que tu sauvegardes en jouant seul. Jamais ton mot de passe ni ton e-mail. Il voit ton adresse internet pendant que tu l'utilises et "
-		u"n'en garde pas de liste. Dans une partie \xe0 plusieurs, les navigateurs des autres joueurs peuvent la voir aussi, sauf si la partie passe seulement par le serveur. Ses copies "
+		u"n'en garde pas de liste. Dans une partie \xe0 plusieurs, le navigateur de l'h\xf4te et le tien peuvent voir l'adresse l'un de l'autre, si vous avez tous les deux activ\xe9 \xab Connexion directe \xbb. Ses copies "
 		u"quotidiennes disparaissent apr\xe8s une semaine."), x + 20, y + 100, w - 40, 170)
 	# (each has its place: when Discord is added, Delete My Account is not suddenly where the pointer is)
 	for place, name, text, shown in ((0, 'LBAddSteam', _own(u'Add Steam', u'Ajouter Steam'), not me['steam']), (0, 'LBAddDiscord', _own(u'Add Discord', u'Ajouter Discord'), now['discord'] and not me['discord']),
@@ -696,7 +716,7 @@ def _accountPage(screen, W, H):
 # ---------------------------------------------------------------- hosting a game: the custom game page, with the seats for people instead of the players' list
 
 _WAITS = (2, 5, 15, 60, 0)
-_MAKE = {'name': u'', 'password': u'', 'seats': 2, 'civs': 0, 'timer': -1, 'wait': 5, 'hidden': False, 'through': False, 'referee': False, 'secret': False}
+_MAKE = {'name': u'', 'password': u'', 'seats': 2, 'civs': 0, 'timer': -1, 'wait': 5, 'hidden': False, 'direct': True, 'referee': False, 'secret': False}
 
 
 def _makePage(screen, W, H):
@@ -721,7 +741,7 @@ def _makePage(screen, W, H):
 			_edit(screen, name, cx + lw, cy, cell - lw, make[name[2:]], name == 'LBname' and 60 or 100, name == 'LBpassword')
 		else:
 			_choice(screen, name, cx + lw, cy, cell - lw, choices, name == 'CGhandicap' and c['handicap'] or make[name[2:]])
-	ticks = (('hidden', _own(u'Not in the list, only by its link', u'Hors de la liste, seulement par son lien')), ('through', _own(u'Play only through the server', u'Passer seulement par le serveur')),
+	ticks = (('hidden', _own(u'Not in the list, only by its link', u'Hors de la liste, seulement par son lien')), ('direct', _directLabel()),
 		('referee', _own(u'Only a referee may host', u'Seul un arbitre peut h\xe9berger')),
 		('secret', _own(u'Hidden game (first version): only a referee knows it all', u'Partie cach\xe9e (premi\xe8re version) : seul un arbitre sait tout')))
 	if not _L['now']['me'].get('secret'): # (a server from before hidden games would make an ordinary one of it, and say nothing)
@@ -732,6 +752,8 @@ def _makePage(screen, W, H):
 		screen.setStyle('LBtick' + key, '__setupCheck')
 		screen.setState('LBtick' + key, make[key])
 		_label(screen, 'LBtickLabel%d' % i, label, cx + 25, cy + 1)
+		if key == 'direct': # (under it, where no other tick is)
+			_label(screen, 'LBtickDirectNote', _GREY % _directNote(), cx + 25, cy + 27, 1)
 
 	random = _t('TXT_KEY_MAIN_MENU_RANDOM', u'Random')
 	btop = top + 142 + gap
@@ -767,12 +789,14 @@ def _keep():
 			_L['sit'][key] = typed('LBSit' + key)
 		if screen._s.get('LBSitciv') is not None:
 			_L['sit']['civ'], _L['sit']['leader'] = picked('LBSitciv') or u'', picked('LBSitleader') or u''
+		if screen._s.get('LBtickSitdirect') is not None:
+			_L['sit']['direct'] = bool(screen.getCheckBoxState('LBtickSitdirect'))
 	elif page == 'make' and screen._s.get('LBname') is not None:
 		make = _L['make']
 		make['name'], make['password'] = typed('LBname'), typed('LBpassword')
 		for key in ('seats', 'civs', 'timer', 'wait'):
 			make[key] = picked('LB' + key)
-		for key in ('hidden', 'through', 'referee', 'secret'):
+		for key in ('hidden', 'direct', 'referee', 'secret'):
 			make[key] = screen._s.get('LBtick' + key) is not None and bool(screen.getCheckBoxState('LBtick' + key))
 		make['referee'] = make['referee'] or make['secret'] # (only a referee can keep it hidden)
 		oc4menu._keepCustom()
@@ -782,6 +806,7 @@ def _openMake():
 	c = oc4menu._custom()
 	if _L['make'] is None:
 		_L['make'] = dict(_MAKE)
+		_L['make']['direct'] = _directNow()
 		_L['make']['civs'] = max(2, min(18, oc4menu._defaultPlayers(c['size'])))
 	me = _L['now']['me']
 	if not _L['make']['name'] and me['name']:
@@ -818,20 +843,22 @@ def _make():
 		_say(problem)
 		return
 	game = {'Mod': oc4menu._loadedMod().rstrip(u'\\').split(u'\\')[-1], 'Name': make['name'].strip(), 'Password': make['password'], 'Seats': make['seats'], 'Civs': make['civs'], 'Timer': make['timer'], 'Wait': make['wait'],
-		'Hidden': make['hidden'], 'Through': make['through'], 'Referee': make['referee'], 'Secret': make['secret'], 'Lists': _lists()}
+		'Hidden': make['hidden'], 'Referee': make['referee'], 'Secret': make['secret'], 'Lists': _lists()}
 	s = oc4menu._customSettings(c)
 	game.update({'Map': c['map'], 'Size': s['size'], 'Speed': s['speed'], 'Difficulty': s['handicap'], 'Climate': s.get('climate', ''), 'Sea': s.get('sea', ''), 'Era': s.get('era', ''), 'Options': s['options'], 'Victories': s['victories'] or ['NONE'],
 		'MapOptions': dict([('%d' % k, v) for k, v in s['mapOptions'].items()]), 'StartPoints': s.get('advancedStartPoints', 0)})
 	oc4menu._writeCustomFile(c)
 
+	direct = bool(make['direct'])
+
 	def made(id):
 		_L['make'] = None
 		_enterRoom(id)
 		if _L['now']['me']['name']: # (who hosts it sits in it, as in the original)
-			_order('sit', id=id, seat={'Seat': 0, 'Name': _L['now']['me']['name'], 'Civ': '', 'Leader': ''})
+			_order('sit', id=id, seat={'Seat': 0, 'Name': _L['now']['me']['name'], 'Civ': '', 'Leader': ''}, direct=direct)
 		elif not make['referee']:
 			_L['first'] = True # (somebody new here: asked for a name, once the room is known)
-	_order('make', made, game=game)
+	_order('make', made, game=game, direct=direct)
 
 
 # ---------------------------------------------------------------- input
@@ -869,9 +896,9 @@ def _yes():
 		def seated(what):
 			_L['page'] = 'room'
 		if sit['number'] < 0:
-			_order('judge', seated, id=_L['game'], name=u' '.join(sit['name'].split()), password=sit['password'])
+			_order('judge', seated, id=_L['game'], name=u' '.join(sit['name'].split()), password=sit['password'], direct=bool(sit.get('direct', True)))
 			return
-		_order('sit', seated, id=_L['game'], seat={'Seat': sit['number'], 'Name': u' '.join(sit['name'].split()), 'Password': sit['password'], 'Civ': sit['civ'], 'Leader': sit['leader']})
+		_order('sit', seated, id=_L['game'], seat={'Seat': sit['number'], 'Name': u' '.join(sit['name'].split()), 'Password': sit['password'], 'Civ': sit['civ'], 'Leader': sit['leader']}, direct=bool(sit.get('direct', True)))
 
 
 def _launch():
