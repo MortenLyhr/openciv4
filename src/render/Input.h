@@ -29,6 +29,7 @@ namespace oc4::render
 	bool keyHeld(unsigned key);
 	bool mouseHeld(bool left);
 	extern bool padHeld[2]; // (a gamepad's buttons held as the mouse's: left, right; PadMap.h)
+	extern bool scriptHeld[2]; // (a scripted game's buttons held: MapWindow::mouseButton, a drag in --keys)
 
 	// The key's code above of an SDL keycode; 0 none. With its scancode, the punctuation keys go by
 	// their place (KeyMap.h's keyOfPlace), letters and digits by what they type.

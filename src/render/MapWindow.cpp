@@ -891,6 +891,21 @@ namespace oc4::render
 			return mouseX >= 0 && !(padMode == PadMode::Cursor && padPlotX >= 0) && view->cityBarAt(float(mouseX), float(mouseY)).has_value();
 		}
 
+		// The point of the ground under that pixel, in plots (MapWindow::hoveredPoint).
+		std::optional<std::array<float, 2>> pointUnder(int x, int y) const
+		{
+			if (view->empty() || x < 0)
+				return std::nullopt;
+			const auto g = groundAt(x, y, camera.target.z);
+			if (!g || !view->plotAt(*g))
+				return std::nullopt;
+			const float s = plot(), w = float(view->map().width);
+			float fx = g->x / s;
+			if (view->map().wrapX)
+				fx = std::fmod(std::fmod(fx, w) + w, w);
+			return std::array<float, 2>{ fx, g->y / s };
+		}
+
 		std::pair<int, int> plotUnder(int x, int y) const
 		{
 			if (view->empty())
@@ -1739,6 +1754,8 @@ namespace oc4::render
 				{
 					clicks.push_back({ p.first, p.second, !downLeft, mods.shift, mods.ctrl, mods.alt, figure.has_value() });
 					clicks.back().twice = buttonClicks >= 2;
+					if (const auto at = pointUnder(x, y))
+						clicks.back().fx = (*at)[0], clicks.back().fy = (*at)[1];
 					clicks.back().onCityBar = onBar;
 					if (downLeft && buttonClicks < 2)
 						firstClick = clicks.back();
@@ -2209,6 +2226,7 @@ namespace oc4::render
 				if (!cityView)
 					drawPlaces(messagePlaces, true);
 				drawPath();
+				drawGroundLines();
 			}
 			if (ui.active())
 			{
@@ -2866,6 +2884,96 @@ namespace oc4::render
 		// way they go; at each turn's end a ring laid on the ground, turning, with the number of
 		// turns over it and an arrow along the way on. The last ring red for an attack; a red ring
 		// alone where they cannot go; a green ring without a number at the end of a worker's road (Route To).
+		// The lines and rings laid on the ground (setGroundLines): each a few points along it, at the
+		// ground's height, the copy nearest the camera on a wrapping map.
+		std::map<int, std::pair<std::vector<MapWindow::GroundLine>, std::vector<MapWindow::GroundRing>>> groundLines;
+		void drawGroundLines()
+		{
+			if (groundLines.empty())
+				return;
+			const XMMATRIX vp = viewProjection();
+			const float size = plot(), worldW = view->worldSize().x;
+			const bool wrap = view->map().wrapX && worldW > 0;
+			const float sw = overlay->screenWidth(), sh = overlay->screenHeight();
+			const auto project = [&](float px, float py, std::array<float, 2>& out) {
+				const float wx = px * size, wy = py * size;
+				XMFLOAT4 c;
+				XMStoreFloat4(&c, XMVector4Transform(XMVectorSet(wx, wy, view->groundHeight(wx, wy) + 2, 1), vp));
+				if (c.w <= 0)
+					return false;
+				out = { (c.x / c.w * 0.5f + 0.5f) * sw, (0.5f - c.y / c.w * 0.5f) * sh };
+				return true;
+			};
+			// (the copy of a point nearest the camera, in plots)
+			const auto near = [&](float px) {
+				if (!wrap)
+					return 0.0f;
+				const float w = worldW / size, cx = camera.target.x / size;
+				return std::round((cx - px) / w) * w;
+			};
+			const auto stroke = [&](float x0, float y0, float x1, float y1, Color color, float alpha, float width) {
+				constexpr int n = 6;
+				std::vector<std::array<float, 2>> pts;
+				pts.reserve(n + 1);
+				for (int i = 0; i <= n; ++i)
+				{
+					std::array<float, 2> q;
+					if (!project(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, q))
+						return;
+					pts.push_back(q);
+				}
+				overlay->polyline(pts, color, alpha, width);
+			};
+			for (const auto& [group, marks] : groundLines)
+			{
+				for (const auto& l : marks.first)
+				{
+					const float dx = near((l.x0 + l.x1) / 2), x0 = l.x0 + dx, x1 = l.x1 + dx;
+					if (l.dashed)
+					{
+						constexpr int pieces = 4;
+						for (int i = 0; i < pieces; ++i)
+						{
+							const float a = (i + 0.15f) / pieces, b = (i + 0.85f) / pieces;
+							stroke(x0 + (x1 - x0) * a, l.y0 + (l.y1 - l.y0) * a, x0 + (x1 - x0) * b, l.y0 + (l.y1 - l.y0) * b, l.color, l.alpha, l.width);
+						}
+					}
+					else
+						stroke(x0, l.y0, x1, l.y1, l.color, l.alpha, l.width);
+					if (l.arrow)
+					{
+						const float len = std::hypot(x1 - x0, l.y1 - l.y0);
+						if (len <= 0)
+							continue;
+						const float ux = (x1 - x0) / len, uy = (l.y1 - l.y0) / len, s = 0.12f;
+						const float mx = (x0 + x1) / 2, my = (l.y0 + l.y1) / 2;
+						std::array<float, 2> a, b, c;
+						if (project(mx - ux * s - uy * s, my - uy * s + ux * s, a) && project(mx + ux * s * 0.6f, my + uy * s * 0.6f, b) && project(mx - ux * s + uy * s, my - uy * s - ux * s, c))
+							overlay->polyline({ a, b, c }, l.color, l.alpha, std::max(1.5f, l.width * 0.7f));
+					}
+				}
+				for (const auto& r : marks.second)
+				{
+					const float dx = near(r.x);
+					constexpr int n = 20;
+					std::vector<std::array<float, 2>> pts;
+					for (int i = 0; i <= n; ++i)
+					{
+						const float t = float(i) / n * 2 * std::numbers::pi_v<float>;
+						std::array<float, 2> q;
+						if (!project(r.x + dx + std::cos(t) * r.radius, r.y + std::sin(t) * r.radius, q))
+						{
+							pts.clear();
+							break;
+						}
+						pts.push_back(q);
+					}
+					if (!pts.empty())
+						overlay->polyline(pts, r.color, r.alpha, r.width);
+				}
+			}
+		}
+
 		void drawPath()
 		{
 			if ((!pathing && !goingTo && !padShowsPath() && !path.mission) || path.points.empty())
@@ -3606,6 +3714,19 @@ namespace oc4::render
 		m->updateTitle();
 	}
 	std::pair<int, int> MapWindow::hoveredPlot() const { return m->hoveredPlot(); }
+	std::optional<std::array<float, 2>> MapWindow::hoveredPoint() const
+	{
+		if (m->padMode == PadMode::Cursor && m->padPlotX >= 0)
+			return std::nullopt; // (the gamepad's plot cursor points at plots, not at their edges)
+		return m->pointUnder(m->mouseX, m->mouseY);
+	}
+	void MapWindow::setGroundLines(int group, std::vector<GroundLine> lines, std::vector<GroundRing> rings)
+	{
+		if (lines.empty() && rings.empty())
+			m->groundLines.erase(group);
+		else
+			m->groundLines[group] = { std::move(lines), std::move(rings) };
+	}
 	void MapWindow::setPlotHelp(std::function<std::string(int x, int y, bool cityBar)> help) { m->plotHelp = std::move(help); }
 	void MapWindow::setPlaying(bool playing)
 	{
@@ -3830,6 +3951,12 @@ namespace oc4::render
 	{
 		m->onMouseMove(x, y);
 		m->onButton(left && down, down, x, y); // (as SDL's: a button let go says not which)
+		// (held until let go, as the mouse's for those who ask whether it is: the WorldBuilder's
+		// brushes and its river, which act while it is held)
+		if (down)
+			scriptHeld[left ? 0 : 1] = true;
+		else
+			scriptHeld[0] = scriptHeld[1] = false;
 	}
 
 	std::optional<MapWindow::PlotClick> MapWindow::clickAt(int x, int y, bool right) const
