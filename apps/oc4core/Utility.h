@@ -460,6 +460,12 @@ namespace oc4::host
 		// The other civilizations' shown moves at about half the time (OpenCiv4's own option, off).
 		bool quickEnemyMoves() const { return m_quickEnemyMoves; }
 		void setQuickEnemyMoves(bool on) { m_quickEnemyMoves = on; }
+		// The camera pans to a quick fight (Quick Combat on: the original shows it nowhere) when the
+		// player attacks, and when the player is attacked (OpenCiv4's own options, both off).
+		bool fightCameraAttack() const { return m_fightCameraAttack; }
+		bool fightCameraDefence() const { return m_fightCameraDefence; }
+		void setFightCameraAttack(bool on) { m_fightCameraAttack = on; }
+		void setFightCameraDefence(bool on) { m_fightCameraDefence = on; }
 		// The option Mac keys (render/KeyMap.h; the options' Mac keys tab): on by default on macOS.
 		bool macKeys() const { return m_macKeys; }
 		void setMacKeys(bool on) { m_macKeys = on; }
@@ -680,6 +686,7 @@ namespace oc4::host
 #endif
 		render::EdgeScrollOption m_edgeScroll;
 		bool m_keepAttacker = false;
+		bool m_fightCameraAttack = false, m_fightCameraDefence = false;
 		bool m_leftDragPan = false;
 		std::array<std::atomic<int8_t>, 64> m_graphicOptions{}; // 0 the XML's default, 1 off, 2 on (set by the window's thread, read by the game's)
 		AudioScripts m_audio{ m_assets };

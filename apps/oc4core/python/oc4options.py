@@ -83,7 +83,7 @@ def _fresh():
 		'clock': False, 'hours24': False,
 		'graphicsLevel': 0, 'renderQuality': 0, 'globeView': 0, 'movieQuality': 0, 'mainMenu': 0, 'antiAliasing': 0, 'uiScale': 0,
 		'speakers': '', 'musicPath': '', 'voice': False, 'captureVolume': 67, 'playbackVolume': 67,
-		'wasdPan': False, 'leftDragPan': False, 'autoEndTurn': False, 'edgeScroll': True, 'cityOneClick': False, 'keepAttacker': False, 'quickEnemyMoves': False,
+		'wasdPan': False, 'leftDragPan': False, 'autoEndTurn': False, 'edgeScroll': True, 'cityOneClick': False, 'keepAttacker': False, 'quickEnemyMoves': False, 'fightCameraAttack': False, 'fightCameraDefence': False,
 		'macKeys': sys.platform == 'darwin', # (the option Mac keys: on by default on macOS)
 		'grid': False, 'map': False, 'yields': False, 'scores': True,
 		'language': 0,
@@ -183,7 +183,7 @@ _DEFAULTS_ON = (0, 1, 2)
 # the minimap's toggles). profile.ini keeps the rest, the same whichever profile is loaded:
 # UserProfile=<name> and OpenCiv4's own options (the keys in _GLOBAL; the ini's settings too). A
 # profile.ini from before (every option in it) is the profile "openciv4"'s first file.
-_GLOBAL = ('UserProfile', 'wasdPan', 'leftDragPan', 'autoEndTurn', 'edgeScroll', 'cityOneClick', 'keepAttacker', 'quickEnemyMoves', 'macKeys', 'language') + _INI_FLAGS + tuple(k for k, v in _INI_NUMBERS) + ('renderScale',)
+_GLOBAL = ('UserProfile', 'wasdPan', 'leftDragPan', 'autoEndTurn', 'edgeScroll', 'cityOneClick', 'keepAttacker', 'quickEnemyMoves', 'fightCameraAttack', 'fightCameraDefence', 'macKeys', 'language') + _INI_FLAGS + tuple(k for k, v in _INI_NUMBERS) + ('renderScale',)
 _DEFAULT_NAME = 'openciv4'
 _BAD = '\\/:*?"<>|'
 
@@ -279,7 +279,7 @@ def _read(path, which, others=False):
 					_profile['nosound'][parts[1]] = value == '1'
 				elif parts[0] in ('graphic', 'player'):
 					_profile[parts[0]][int(parts[1])] = value == '1'
-				elif parts[0] in ('clock', 'hours24', 'voice', 'wasdPan', 'leftDragPan', 'autoEndTurn', 'edgeScroll', 'cityOneClick', 'keepAttacker', 'quickEnemyMoves', 'macKeys') + _TOGGLES:
+				elif parts[0] in ('clock', 'hours24', 'voice', 'wasdPan', 'leftDragPan', 'autoEndTurn', 'edgeScroll', 'cityOneClick', 'keepAttacker', 'quickEnemyMoves', 'fightCameraAttack', 'fightCameraDefence', 'macKeys') + _TOGGLES:
 					_profile[parts[0]] = value == '1'
 				elif parts[0] in ('graphicsLevel', 'renderQuality', 'globeView', 'movieQuality', 'mainMenu', 'antiAliasing', 'uiScale', 'captureVolume', 'playbackVolume'):
 					_profile[parts[0]] = int(value)
@@ -338,7 +338,7 @@ def _lines():
 	lines = []
 	for key in ('name', 'speakers', 'musicPath'):
 		lines.append('%s=%s' % (key, _profile[key]))
-	for key in ('clock', 'hours24', 'voice', 'wasdPan', 'leftDragPan', 'autoEndTurn', 'edgeScroll', 'cityOneClick', 'keepAttacker', 'quickEnemyMoves', 'macKeys') + _TOGGLES:
+	for key in ('clock', 'hours24', 'voice', 'wasdPan', 'leftDragPan', 'autoEndTurn', 'edgeScroll', 'cityOneClick', 'keepAttacker', 'quickEnemyMoves', 'fightCameraAttack', 'fightCameraDefence', 'macKeys') + _TOGGLES:
 		lines.append('%s=%d' % (key, 1 if _profile[key] else 0))
 	for key in ('graphicsLevel', 'renderQuality', 'globeView', 'movieQuality', 'mainMenu', 'antiAliasing', 'uiScale', 'captureVolume', 'playbackVolume'):
 		lines.append('%s=%d' % (key, _profile[key]))
@@ -377,6 +377,10 @@ def _applyGraphics():
 			pass
 	try:
 		oc4host.set_quick_enemy_moves(_profile['quickEnemyMoves'])
+	except Exception:
+		pass
+	try:
+		oc4host.set_fight_camera(_profile['fightCameraAttack'], _profile['fightCameraDefence'])
 	except Exception:
 		pass
 	try:
@@ -592,6 +596,73 @@ def _quickEnemyMovesOn():
 		return _profile['quickEnemyMoves']
 
 
+# The camera pans to a quick fight (openciv4's own options, both off as in the original: with Quick
+# Combat on, CvUnit::updateCombat looks at no fight): one for your attacks, one for attacks on you,
+# the user's choice 2026-12-29 (Interface::lookAtQuickFight). Their words in the five languages of
+# the Game tab's Language (English, French, German, Italian, Spanish), each with its tooltip; the
+# original's names of the two Quick Combat options as its CIV4GameTextInfos.xml has them.
+FIGHT_CAMERA_ATTACK_CHECKBOX = 'Oc4FightCameraAttackCheckBox'
+FIGHT_CAMERA_DEFENCE_CHECKBOX = 'Oc4FightCameraDefenceCheckBox'
+_FIGHT_CAMERA_WORDS = {
+	'attack': (
+	(u'With Quick Combat (Offense), pan the camera to the fight',
+		u'When your unit attacks with Quick Combat (Offense) on, the camera moves to the fight without zooming in, and stays half a second after it so you see who won. Off, as in the original game, the camera does not go to quick fights.'),
+	(u'Avec Combat rapide (Attaque), centrer la cam\u00e9ra sur le combat',
+		u'Quand votre unit\u00e9 attaque avec Combat rapide (Attaque), la cam\u00e9ra se d\u00e9place sur le combat sans zoomer et y reste une demi-seconde pour que vous voyiez le vainqueur. D\u00e9sactiv\u00e9, comme dans le jeu original, la cam\u00e9ra ne va pas aux combats rapides.'),
+	(u'Bei Schneller Kampf (Offensive) die Kamera zum Kampf schwenken',
+		u'Wenn Ihre Einheit mit Schneller Kampf (Offensive) angreift, schwenkt die Kamera ohne Zoom zum Kampf und bleibt eine halbe Sekunde dort, damit Sie den Sieger sehen. Aus, wie im Originalspiel, geht die Kamera nicht zu schnellen K\u00e4mpfen.'),
+	(u'Con Combattimento rapido (Offensivo), sposta la visuale sul combattimento',
+		u'Quando la tua unit\u00e0 attacca con Combattimento rapido (Offensivo), la visuale si sposta sul combattimento senza zoom e ci resta mezzo secondo, cos\u00ec vedi chi ha vinto. Disattivato, come nel gioco originale, la visuale non va ai combattimenti rapidi.'),
+	(u'Con Combate r\u00e1pido (ataque), centrar la c\u00e1mara en el combate',
+		u'Cuando tu unidad ataca con Combate r\u00e1pido (ataque), la c\u00e1mara se mueve al combate sin acercarse y se queda medio segundo para que veas qui\u00e9n gan\u00f3. Desactivado, como en el juego original, la c\u00e1mara no va a los combates r\u00e1pidos.'),
+	),
+	'defence': (
+	(u'With Quick Combat (Defense), pan the camera to the fight',
+		u'When another civilization attacks your units with Quick Combat (Defense) on, the camera moves to the fight without zooming in, and its turn waits half a second so you see who won. In multiplayer nothing waits. Off, as in the original game, the camera does not go to quick fights.'),
+	(u'Avec Combat rapide (D\u00e9fense), centrer la cam\u00e9ra sur le combat',
+		u'Quand une autre civilisation attaque vos unit\u00e9s avec Combat rapide (D\u00e9fense), la cam\u00e9ra se d\u00e9place sur le combat sans zoomer et son tour attend une demi-seconde pour que vous voyiez le vainqueur. En multijoueur, rien n\'attend. D\u00e9sactiv\u00e9, comme dans le jeu original, la cam\u00e9ra ne va pas aux combats rapides.'),
+	(u'Bei Schneller Kampf (Defensive) die Kamera zum Kampf schwenken',
+		u'Wenn eine andere Zivilisation Ihre Einheiten mit Schneller Kampf (Defensive) angreift, schwenkt die Kamera ohne Zoom zum Kampf, und ihr Zug wartet eine halbe Sekunde, damit Sie den Sieger sehen. Im Mehrspielermodus wartet nichts. Aus, wie im Originalspiel, geht die Kamera nicht zu schnellen K\u00e4mpfen.'),
+	(u'Con Combattimento rapido (Difensivo), sposta la visuale sul combattimento',
+		u'Quando un\'altra civilt\u00e0 attacca le tue unit\u00e0 con Combattimento rapido (Difensivo), la visuale si sposta sul combattimento senza zoom e il suo turno attende mezzo secondo, cos\u00ec vedi chi ha vinto. In multigiocatore non si attende nulla. Disattivato, come nel gioco originale, la visuale non va ai combattimenti rapidi.'),
+	(u'Con Combate r\u00e1pido (defensa), centrar la c\u00e1mara en el combate',
+		u'Cuando otra civilizaci\u00f3n ataca tus unidades con Combate r\u00e1pido (defensa), la c\u00e1mara se mueve al combate sin acercarse y su turno espera medio segundo para que veas qui\u00e9n gan\u00f3. En multijugador no se espera nada. Desactivado, como en el juego original, la c\u00e1mara no va a los combates r\u00e1pidos.'),
+	),
+}
+
+
+def _fightCameraWords(kind):
+	words = _FIGHT_CAMERA_WORDS[kind]
+	return words[min(max(int(_profile.get('language', 0)), 0), len(words) - 1)]
+
+
+def _setFightCamera():
+	try:
+		oc4host.set_fight_camera(_profile['fightCameraAttack'], _profile['fightCameraDefence'])
+	except Exception:
+		pass
+
+
+def handleFightCameraAttackClicked(args):
+	_profile['fightCameraAttack'] = bool(args[0])
+	_save()
+	_setFightCamera()
+	return 1
+
+
+def handleFightCameraDefenceClicked(args):
+	_profile['fightCameraDefence'] = bool(args[0])
+	_save()
+	_setFightCamera()
+	return 1
+
+
+def _fightCameraOn(index, key):
+	try:
+		return bool(oc4host.fight_camera()[index])
+	except Exception:
+		return _profile[key]
+
 # Mac keys (openciv4's own option, on by default on macOS): the game's keys macOS takes first or a Mac
 # keyboard has not, moved to keys a Mac sends (src/render/KeyMap.h). Its tab, Mac keys, shows only on
 # macOS: the check box, and those keys with what to press instead.
@@ -699,6 +770,7 @@ def _applyFieldOfView():
 # (Oc4Edit<key>), which Restore Defaults on that tab sets back to a new profile's.
 _OC4_TAB_CHECKBOXES = ((WASD_PAN_CHECKBOX, 'wasdPan'), (LEFT_DRAG_PAN_CHECKBOX, 'leftDragPan'), (AUTO_END_TURN_CHECKBOX, 'autoEndTurn'), (EDGE_SCROLL_CHECKBOX, 'edgeScroll'),
 	(CITY_ONE_CLICK_CHECKBOX, 'cityOneClick'), (KEEP_ATTACKER_CHECKBOX, 'keepAttacker'), (QUICK_ENEMY_MOVES_CHECKBOX, 'quickEnemyMoves'),
+	(FIGHT_CAMERA_ATTACK_CHECKBOX, 'fightCameraAttack'), (FIGHT_CAMERA_DEFENCE_CHECKBOX, 'fightCameraDefence'),
 	(NO_TECH_SPLASH_CHECKBOX, 'noTechSplash'), (NO_EVENT_MESSAGES_CHECKBOX, 'noEventMessages'), (OPENCIV4_AUTOSAVES_CHECKBOX, 'openciv4AutoSaves'),
 	(CHEAT_MODE_CHECKBOX, 'cheatMode'))
 
@@ -1255,6 +1327,11 @@ class CyGTabCtrl(object):
 		self.setToolTip(QUICK_ENEMY_MOVES_CHECKBOX, u'With Show Enemy Moves or Show Friendly Moves on, the other civilizations\' '
 			u'units move about twice as fast. The camera still goes to each unit and stays a moment after it arrives. '
 			u'The original has no such option: its Quick Moves speeds up only your own units.')
+		for name, kind, handler, index, key in ((FIGHT_CAMERA_ATTACK_CHECKBOX, 'attack', 'handleFightCameraAttackClicked', 0, 'fightCameraAttack'),
+				(FIGHT_CAMERA_DEFENCE_CHECKBOX, 'defence', 'handleFightCameraDefenceClicked', 1, 'fightCameraDefence')):
+			label, tip = _fightCameraWords(kind)
+			self.attachCheckBox(parent, name, label, 'oc4options', handler, name, _fightCameraOn(index, key))
+			self.setToolTip(name, tip)
 		self._attachIniOptions(parent)
 		if sys.platform == 'darwin':
 			self._attachMacKeysTab()

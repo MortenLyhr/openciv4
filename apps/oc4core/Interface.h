@@ -98,6 +98,12 @@ namespace oc4::host
 		// No Combat Zoom off): close in, turned towards the attack (its east-west share); then let go
 		// at the battle's end (releaseLockedCamera).
 		bool lookAtBattleZoom = false;
+		// ... or a quick fight's point (OpenCiv4's options to look at fights with Quick Combat on):
+		// the camera travels there and stays, no zoom and no way back (Window::centerOnPoint).
+		bool lookAtFight = false;
+		// How long the camera takes to a quick fight, and how long the game then waits on it (the
+		// user's choice, 2026-12-29: half a second to see who won).
+		static constexpr std::chrono::milliseconds kFightTravel{ 400 }, kFightHoldAfter{ 500 };
 		// ... and jumping there at this eye distance (plots; -1: none): a wonder's or religion's
 		// movie screen looking at its city (lookAtCityBuilding).
 		float lookAtJumpDistance = -1;
@@ -503,6 +509,11 @@ namespace oc4::host
 		int m_endTurnCounter = 0, m_cycleSelectionCounter = 0;
 		bool m_combatFocus = false;
 		std::optional<IDInfo> m_focusAttacker;
+		// A quick fight the camera went to (Entities::holdFight): once it is over, the game waits
+		// until the camera is there and a moment more, so its end is seen; how long the camera takes.
+		bool m_heldFight = false;
+		std::chrono::milliseconds m_fightTravel{ 0 };
+		void lookAtQuickFight();
 
 		Popup* popupOf(CvPopup* pPopup) { return reinterpret_cast<Popup*>(pPopup); }
 		void closePopup();
@@ -634,6 +645,17 @@ namespace oc4::host
 		static bool battleWait();
 		// OpenCiv4's option Quick enemy moves (the main loop's): the others' walks in half the time.
 		static void setQuickShownMoves(bool on);
+		// OpenCiv4's options to look at quick fights (Utility::fightCameraAttack, fightCameraDefence;
+		// the main loop's): mayHold false where nothing may wait (a game over the network, a referee
+		// who hosts), so only the camera goes there.
+		static void setFightCamera(bool attack, bool defence, bool mayHold);
+		static bool fightCameraAttack();
+		static bool fightCameraDefence();
+		static bool fightMayHold();
+		// The game core's updates wait this long (battleWait true), and the next unit or the camera
+		// on an attacker (fightHeld) too, while the camera is on a quick fight.
+		static void holdFight(std::chrono::milliseconds wait);
+		static bool fightHeld();
 		// The game is over: the walks, battles, actions and foundings it was showing go.
 		static void endGame();
 
