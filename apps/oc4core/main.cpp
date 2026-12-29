@@ -2074,6 +2074,8 @@ namespace
 						net.letGo();
 					}
 				}
+				if (net.active() && !net.isHost())
+					net.watchOrders(); // (how long a player's orders take to come back, for their statistics)
 				// (where to find this game again after a crash, the host's program too: PlayedBefore::last)
 				if (net.active() && !lobby && !leave && Clock::now() - returnKept > std::chrono::seconds(1))
 				{

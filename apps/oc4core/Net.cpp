@@ -2551,24 +2551,9 @@ namespace oc4::host
 		m_lastFrame = frame.number;
 		if (!m_host)
 			for (const auto& [seat, serial] : frame.from)
-			{
 				for (Member& m : m_roster)
 					if (m.seat == seat)
 						m.serial = serial;
-				if (seat == m_seat) // (this player's own order is back)
-					while (!m_orderTimes.empty() && int32_t(serial - m_orderTimes.front().first) >= 0)
-					{
-						if (m_orderTimes.front().first == serial)
-						{
-							const int took = int(nowMs() - m_orderTimes.front().second);
-							m_orderTook = took;
-							m_orderUsual = m_orderUsual < 0 ? took : (m_orderUsual * 7 + took + 4) / 8;
-							if (serial % 64 == 0) // (in the log now and then, for a report of a slow game)
-								std::printf("  multiplayer: an order came back after %d ms, usually %d ms\n", took, int(m_orderUsual));
-						}
-						m_orderTimes.pop_front();
-					}
-			}
 		m_frames.push_back(std::move(frame));
 	}
 
@@ -2608,9 +2593,6 @@ namespace oc4::host
 				m_sent.push_back({ m_serial, b });
 				if (m_sent.size() > kSentKept)
 					m_sent.pop_front();
-				m_orderTimes.push_back({ m_serial, nowMs() });
-				if (m_orderTimes.size() > 64)
-					m_orderTimes.pop_front();
 			}
 			if (!m_away)
 				host.sendNow(kSubmit, b);

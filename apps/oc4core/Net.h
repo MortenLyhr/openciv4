@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <deque>
 #include <filesystem>
 #include <functional>
@@ -217,6 +218,40 @@ namespace oc4::host
 			int last = -1, usual = -1;
 		};
 		OrderTime orderTime() const { return { m_orderTook, m_orderUsual }; }
+		// Looks whether an order was given or has come back since the last call (the game's loop calls it every round,
+		// so the times are right to within a round). Here and not where orders are sent and taken: that file is part of
+		// the rules' mark, and this is no rule.
+		void watchOrders()
+		{
+			const uint32_t now = uint32_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+			std::lock_guard lock(m_mutex);
+			if (m_host)
+				return;
+			if (int32_t(m_serial - m_orderSeen) < 0 || m_serial - m_orderSeen > 64) // (another game, or a long time unwatched)
+				m_orderTimes.clear();
+			else
+				for (uint32_t serial = m_orderSeen + 1; int32_t(m_serial - serial) >= 0; ++serial)
+					m_orderTimes.push_back({ serial, now });
+			m_orderSeen = m_serial;
+			while (m_orderTimes.size() > 64)
+				m_orderTimes.pop_front();
+			uint32_t back = 0;
+			for (const Member& m : m_roster)
+				if (m.seat == m_seat)
+					back = m.serial;
+			while (!m_orderTimes.empty() && int32_t(back - m_orderTimes.front().first) >= 0)
+			{
+				if (m_orderTimes.front().first == back)
+				{
+					const int took = int(now - m_orderTimes.front().second);
+					m_orderTook = took;
+					m_orderUsual = m_orderUsual < 0 ? took : (m_orderUsual * 7 + took + 4) / 8;
+					if (back % 64 == 0) // (in the log now and then, for a report of a slow game)
+						std::printf("  multiplayer: an order came back after %d ms, usually %d ms\n", took, int(m_orderUsual));
+				}
+				m_orderTimes.pop_front();
+			}
+		}
 		bool apartNow() const { return m_apart; } // (this game is not the host's any more, and is being made so again)
 		void setReportFolder(std::filesystem::path folder) { m_reportFolder = std::move(folder); }
 		// How a piece is called, and where in the game core something was written (set once, before start()).
@@ -462,7 +497,8 @@ namespace oc4::host
 		uint32_t m_ownFramed = 0;                // the host's: its own last order in a frame
 		uint32_t m_lastFrame = ~0u;              // the last that came or was made
 		std::atomic<uint32_t> m_orderAt = 0;     // (spike: sinceOrder)
-		std::deque<std::pair<uint32_t, uint32_t>> m_orderTimes; // a player's orders on their way: the number, when given (m_mutex)
+		std::deque<std::pair<uint32_t, uint32_t>> m_orderTimes; // a player's orders on their way: the number, when seen given (m_mutex; watchOrders)
+		uint32_t m_orderSeen = 0;                // the last order watchOrders has seen given
 		std::atomic<int> m_orderTook = -1, m_orderUsual = -1;
 		bool m_stateFirst = false;               // a player's: nothing is run before the host's state has come
 		uint32_t m_serial = 0;                   // a player's: its orders counted, and the last ones kept for a link made again
