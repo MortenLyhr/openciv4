@@ -295,6 +295,7 @@ namespace oc4::render
 		bool busy = false; // the game runs on another thread: nothing asked of it
 		bool edgeScroll = false;
 		int maxFrameRate = 0; // (0: no cap)
+		int renderScale = 100; // (the map's per cent of the window's width and height)
 		std::chrono::steady_clock::time_point nextFrame{};
 		std::function<bool(int, int, int)> uiWheel; // the screens' (a table or list scrolled)
 		bool downOnPopup = false;
@@ -2127,6 +2128,7 @@ namespace oc4::render
 			// the team's map is centred)
 			// (a movie playing with the Movie Quality low: no map behind it, black, as the original)
 			const bool mapShown = !(lowMovieQuality && !movies.empty());
+			renderer->setSceneScale(renderScale / 100.0f);
 			renderer->beginFrame(camera, Vec3{ 0, 0, 0 });
 			view->options.cityScreen = cityView;
 			view->options.yields = cityView || layers.yields;
@@ -3794,6 +3796,7 @@ namespace oc4::render
 	}
 	void MapWindow::setEdgeScroll(bool on) { m->edgeScroll = on; }
 	void MapWindow::setMaxFrameRate(int fps) { m->maxFrameRate = std::clamp(fps, 0, 1000); }
+	void MapWindow::setRenderScale(int percent) { m->renderScale = std::clamp(percent, 25, 100); }
 	void MapWindow::setSoundHandler(std::function<void(const std::string& tag, float x, float y)> handler)
 	{
 		if (m->view)

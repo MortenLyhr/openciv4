@@ -370,7 +370,15 @@ float distanceFog(float3 p)
 		void setSamples(uint32_t samples) { m_samplesWanted = std::max(1u, samples); }
 		uint32_t samples() const { return m_samples; }
 		// The samples of the pass drawn now (a pipeline for it must have as many).
-		uint32_t passSamples() const { return (!m_target.color || m_target.color == m_color->texture) ? m_samples : 1; }
+		uint32_t passSamples() const { return (!m_target.color || m_target.color == sceneColor()) ? m_samples : 1; }
+		// Render scale (the option Map resolution): the map drawn into a target this part of the window's
+		// size (1, 0.5, 0.25), stretched over the window before the interface, which keeps the window's
+		// own pixels. From the next beginFrame. 1: drawn straight into the window's target, as before.
+		void setSceneScale(float scale) { m_sceneScaleWanted = scale >= 0.99f ? 1.0f : std::max(0.125f, scale); }
+		float sceneScale() const { return m_sceneScale; }
+		// The map's picture is done: stretched over the window's target (beginFrame's scale), and what is
+		// drawn next goes there. Called by itself before the interface, readback and present.
+		void endScene();
 		static SDL_GPUSampleCount sampleCount(uint32_t samples);
 		// Row-major view-projection of the current frame (p_clip = M * p).
 		const float* viewProjection() const { return m_viewProj; }
@@ -430,6 +438,14 @@ float distanceFog(float3 p)
 		std::shared_ptr<GpuImage> m_color, m_depth;
 		std::shared_ptr<GpuImage> m_msColor, m_msDepth; // (anti-aliasing: the main target's samples, resolved into m_color)
 		uint32_t m_samples = 1, m_samplesWanted = 1, m_samplesAsked = 1;
+		// (render scale: the map's own smaller target, none at 1; m_inScene between beginFrame and endScene)
+		std::shared_ptr<GpuImage> m_sceneColor, m_sceneDepth;
+		uint32_t m_sceneWidth = 0, m_sceneHeight = 0;
+		float m_sceneScale = 1, m_sceneScaleWanted = 1;
+		bool m_inScene = false;
+		void createSceneTargets();
+		SDL_GPUTexture* sceneColor() const { return m_sceneColor ? m_sceneColor->texture : m_color->texture; }
+		Target mainTarget() const;
 
 		SDL_GPUCommandBuffer* m_cmd = nullptr;
 		std::deque<SDL_GPUFence*> m_unshown; // pictures sent to the graphics card for no window to show (present)

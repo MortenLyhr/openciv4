@@ -235,6 +235,9 @@ namespace oc4::render
 		void setEdgeScroll(bool on);
 		// At most this many frames a second (CivilizationIV.ini's SetMaxFrameRate; 0: no cap).
 		void setMaxFrameRate(int fps);
+		// Map resolution: the map drawn at this per cent of the window's width and height and
+		// stretched over it (Renderer::setSceneScale); the interface keeps the window's pixels.
+		void setRenderScale(int percent);
 		// The map's view, for the debug mode's windows.
 		MapView& mapView();
 		// Each terrain's colour on the minimap (BGRA8), by terrain type; empty before the first map.
