@@ -1698,7 +1698,6 @@ namespace oc4::host
 		lookAtBattleZoom = lookAtFight = false;
 		lookAtBattleDirX = 0;
 		m_heldFight = false;
-		m_lastFightX = m_lastFightY = -1;
 		releaseCamera = false;
 		mouseX = mouseY = -1;
 		mouseLeft = mouseRight = mouseOverMap = false;
@@ -2043,16 +2042,17 @@ namespace oc4::host
 		if (bNewValue)
 			lookAtQuickFight();
 		else if (std::exchange(m_heldFight, false))
-			Entities::holdFight(kFightHoldAfter);
+			Entities::holdFight(m_fightTravel + kFightHoldAfter);
 	}
 
 	void Interface::lookAtQuickFight()
 	{
 		// OpenCiv4's options (the OpenCiv4 tab: Pan the camera to your attacks / to attacks on you).
 		// With Quick Combat on the game core shows a fight nowhere: CvUnit::updateCombat looks at it
-		// only when isCombatVisible, and resolves it at the next update. Here the camera travels to
-		// the same point it would (half way from the attacker's plot to the defender's), keeping its
-		// distance, and the game waits until it is there, then a moment after the fight's end.
+		// only when isCombatVisible, and resolves a quick one in the same call (bFinish), the focus
+		// given here and taken back at once. Here the camera travels to the same point it would
+		// (half way from the attacker's plot towards the defender's), keeping its distance, and the
+		// game waits until it is there and a moment more, so the fight's end is seen.
 		// (The fights this sees: CvUnit::setCombatUnit gives the focus only to an attack by the active
 		// player, or on the active player's units outside simultaneous turns.)
 		const bool attack = Entities::fightCameraAttack(), defence = Entities::fightCameraDefence();
@@ -2107,10 +2107,10 @@ namespace oc4::host
 		if (!Entities::fightMayHold())
 			return;
 		// (the camera's way there, about 0.4 s as the original's pan to a battle, seen in Wine film
-		// cb01; none when it is already there, as for the next unit of a stack attack)
-		const bool there = std::abs(lookAtPointX - m_lastFightX) < 0.25f && std::abs(lookAtPointY - m_lastFightY) < 0.25f;
-		m_lastFightX = lookAtPointX, m_lastFightY = lookAtPointY;
-		Entities::holdFight(there ? std::chrono::milliseconds(0) : kFightHoldBefore);
+		// cb01; none when it looks within a plot of it already, as for the next unit of a stack attack)
+		const bool there = cameraX >= 0 && std::abs(float(cameraX) + 0.5f - lookAtPointX) <= 1 && std::abs(float(cameraY) + 0.5f - lookAtPointY) <= 1;
+		m_fightTravel = there ? std::chrono::milliseconds(0) : kFightTravel;
+		Entities::holdFight(m_fightTravel + kFightHoldAfter);
 		m_heldFight = true;
 	}
 

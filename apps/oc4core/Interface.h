@@ -104,9 +104,9 @@ namespace oc4::host
 		// ... or a quick fight's point (OpenCiv4's options to look at fights with Quick Combat on):
 		// the camera travels there and stays, no zoom and no way back (Window::centerOnPoint).
 		bool lookAtFight = false;
-		// How long the game waits for the camera on its way to a quick fight, and after the fight
-		// (the user's choice, 2026-12-29: half a second to see who won).
-		static constexpr std::chrono::milliseconds kFightHoldBefore{ 400 }, kFightHoldAfter{ 500 };
+		// How long the camera takes to a quick fight, and how long the game then waits on it (the
+		// user's choice, 2026-12-29: half a second to see who won).
+		static constexpr std::chrono::milliseconds kFightTravel{ 400 }, kFightHoldAfter{ 500 };
 		// ... and jumping there at this eye distance (plots; -1: none): a wonder's or religion's
 		// movie screen looking at its city (lookAtCityBuilding).
 		float lookAtJumpDistance = -1;
@@ -539,10 +539,10 @@ namespace oc4::host
 		int m_endTurnCounter = 0, m_cycleSelectionCounter = 0;
 		bool m_combatFocus = false;
 		std::optional<IDInfo> m_focusAttacker;
-		// A quick fight the camera went to and the game waits for (Entities::holdFight): once it is
-		// over, the game waits a moment more so its end is seen. Where the last one was, in plots.
+		// A quick fight the camera went to (Entities::holdFight): once it is over, the game waits
+		// until the camera is there and a moment more, so its end is seen; how long the camera takes.
 		bool m_heldFight = false;
-		float m_lastFightX = -1, m_lastFightY = -1;
+		std::chrono::milliseconds m_fightTravel{ 0 };
 		void lookAtQuickFight();
 		std::optional<IDInfo> m_lastSelectedId; // (while the game is replaced under the interface)
 
