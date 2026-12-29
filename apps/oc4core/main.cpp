@@ -1525,6 +1525,7 @@ namespace
 		// it was and stays live (the camera moves, the figures move), and nothing here touches
 		// the game.
 		host::TurnWorker worker;
+		const render::MapSnapshot* mapTaken = nullptr; // (captured this frame, for the window: below)
 		// (the others' next game update while a move of theirs is shown: shownMoveOn)
 		Clock::time_point nextShownMoveUpdate{};
 		// A game played by hand is saved as the original saves it, or openciv4's own way
@@ -1532,6 +1533,7 @@ namespace
 		// (multiplayer: every player's own, every turn, in the same frame of all games; only written to the disk beside it)
 		// (no turn waits for the write: host::NewestWrite; a turn whose write is overtaken by a newer one gets no file)
 		host::NewestWrite sharedWrites;
+		std::future<void> autoWritten; // (an autosave packed and written: onAutoSave)
 		const auto shared = [&] {
 			if (host::Net::get().shown()) // (the referee keeps that game)
 				return;
@@ -1574,7 +1576,7 @@ namespace
 					shared();
 			};
 		if (opt.viewSeconds <= 0 && !hosting)
-			utility.engine().onAutoSave = [&session, &game, &ui, &utility, &shared, &engine = utility.engine()](bool initial) {
+			utility.engine().onAutoSave = [&session, &game, &ui, &utility, &shared, &autoWritten, &engine = utility.engine()](bool initial) {
 				if (host::Net::get().active())
 					return shared();
 				const host::Utility::PlayersSlot slot(utility); // (named after the player's civilization)
@@ -1589,9 +1591,28 @@ namespace
 					std::printf("  autosave skipped: no Documents folder\n");
 					return;
 				}
-				const auto save = [&](const fs::path& folder, const fs::path& path) {
+				const auto save = [&](const fs::path& folder, const fs::path& path, std::function<void()> after = {}) {
 					fs::create_directories(folder);
-					session.saveGame(path);
+					// (the game's state taken here, on the game's thread; packed and written on a thread of their own, as
+					// the shared game's saves are: the packing is most of a save's time, 0.1 to 0.3 s on a late huge map
+					// in the browser, measured. SaveFile::write renames a whole file into place, so a save loaded
+					// meanwhile is the last one. The last one is waited for first.)
+					if (autoWritten.valid())
+						autoWritten.wait();
+					auto taken = std::make_shared<const host::SaveFile>(session.gameToSave());
+					autoWritten = std::async(std::launch::async, [taken, path, after = std::move(after)] {
+						try
+						{
+							taken->write(path);
+							if (after)
+								after();
+						}
+						catch (const std::exception& e)
+						{
+							std::printf("  autosave failed: %s\n", e.what());
+							std::fflush(stdout);
+						}
+					});
 					std::printf("  autosaved turn %d: %s\n", turn, utf8Path(path).c_str());
 					// (seen in Wine: "Autosaving..." among the event messages at the top whenever an
 					// autosave is written, the first one included; TXT_KEY_AUTOSAVING)
@@ -1607,9 +1628,10 @@ namespace
 						const fs::path folder = documents / L"My Games" / L"openciv4" / L"Saves" / L"auto";
 						const std::wstring stem = host::autoSaveStem(game);
 						const fs::path path = folder / host::openciv4AutoSaveName(stem, how, turn);
-						save(folder, path);
-						if (host::openciv4KeepsForGood(how, turn))
-							fs::copy_file(path, folder / std::format(L"{}_turn{}.CivBeyondSwordSave", stem, turn), fs::copy_options::overwrite_existing);
+						save(folder, path, [path, kept = host::openciv4KeepsForGood(how, turn) ? folder / std::format(L"{}_turn{}.CivBeyondSwordSave", stem, turn) : fs::path()] {
+							if (!kept.empty())
+								fs::copy_file(path, kept, fs::copy_options::overwrite_existing);
+						});
 						return;
 					}
 					const fs::path folder = documents / L"My Games" / L"Beyond the Sword" / L"Saves" / L"single" / L"auto";
@@ -3655,7 +3677,8 @@ namespace
 					capture.setGreatWall(std::move(chains));
 				}
 				// (in the WorldBuilder no unit shows as selected, as the original's)
-				window.setMap(capture.capture(ui.worldBuilder() ? nullptr : &ui));
+				// (handed to the window below, once the others' next slice has started: it reads only this copy)
+				mapTaken = &capture.capture(ui.worldBuilder() ? nullptr : &ui);
 				if (sounds.started())
 				{
 					sounds.setSoundscape(host::Sounds::worldSounds() ? soundscapeHere() : -1);
@@ -3681,9 +3704,9 @@ namespace
 				captured = now;
 			}
 			hear(false);
-			window.frame(std::min(std::chrono::duration<float>(now - last).count(), 0.1f));
-			if (captured == now && std::exchange(host::timesShown, false))
-				host::stamp("drawn");
+			const float frameSeconds = std::min(std::chrono::duration<float>(now - last).count(), 0.1f);
+			// (a multiplayer state shown: stamped once drawn, below; taken here, before the others' slice can set it again)
+			const bool newShown = captured == now && std::exchange(host::timesShown, false);
 			last = now;
 			// Not our turn: the others move, a tenth of a second of the game at a time (or one of
 			// its updates, however long), then the map is captured again.
@@ -3722,6 +3745,15 @@ namespace
 					});
 				}
 			}
+			// The map's new copy and the picture: after the others' slice has started, so that the game goes on meanwhile
+			// on its own thread. Both read only what was captured, as the window does above while the worker is busy.
+			// (on a late huge map the copy and the picture take long beside the slice, most on a weak computer:
+			// measured, the computer players' turns 7 to 36 % shorter in the browser, 10 % in the Mac program)
+			if (const render::MapSnapshot* taken = std::exchange(mapTaken, nullptr))
+				window.setMap(*taken);
+			window.frame(frameSeconds);
+			if (newShown)
+				host::stamp("drawn");
 		}
 		// (the shared game goes on another day: PlayedBefore::playing)
 		if (sharedGoes)
