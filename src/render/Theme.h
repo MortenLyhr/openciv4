@@ -185,6 +185,8 @@ namespace oc4::render
 		// The bitmap's brightness as the alpha of the colour (a glow drawn in black and white,
 		// laid over what is under it in a colour: the multi list's pulse).
 		Bitmap glow(const Bitmap& bitmap, Color colour);
+		// A picture of the theme's folder no style names ("Civ4/arrow_ani_l_01.tga"), whole; empty without it.
+		Bitmap picture(const std::string& path);
 		// Font size 1..4 (the markup's <font=n>); the theme's, else the nearest it has.
 		Font font(int size, bool bold = false, bool italic = false) const;
 

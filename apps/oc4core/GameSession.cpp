@@ -176,14 +176,14 @@ namespace oc4::host
 	void GameSession::setupPlayers(const NewGameSettings& s)
 	{
 		CvInitCore& ic = GC.getInitCore();
-		// Players: 0 is the (watching) human, the rest AI with distinct playable civs; the
+		// Players: 0 is the human (an AI player too when the human only watches), the rest AI with distinct playable civs; the
 		// slots asked for differ from that (closed, a civilization, leader or team of their own).
 		for (const auto& [slot, set] : s.slots)
 		{
 			if (slot < 0 || slot >= maxCivPlayers())
 				throw std::runtime_error(std::format("slot {} is not one of 0 to {}", slot, maxCivPlayers() - 1));
-			if ((slot == 0) != (set.status == SlotSetting::Status::Human))
-				throw std::runtime_error(std::format("slot {}: the human plays slot 0, the others are AI or closed", slot));
+			if (slot == 0 ? set.status == SlotSetting::Status::Closed : set.status == SlotSetting::Status::Human)
+				throw std::runtime_error(std::format("slot {}: slot 0 is the human's (or an AI's, to watch), the others are AI or closed", slot));
 			if (set.team >= maxCivPlayers())
 				throw std::runtime_error(std::format("slot {}: team {} is not one of 0 to {}", slot, set.team, maxCivPlayers() - 1));
 		}
@@ -280,7 +280,7 @@ namespace oc4::host
 			const int chosenLeader = leaderName.empty() ? -1 : infoType(leaderName);
 			if (set && !set->leader.empty() && std::ranges::find(leaders, chosenLeader) == leaders.end())
 				throw std::runtime_error(std::format("slot {}: {} does not lead {}", p, set->leader, civInfo.getType()));
-			ic.setSlotStatus(id, p == 0 ? SS_TAKEN : SS_COMPUTER);
+			ic.setSlotStatus(id, p == 0 && !watches(s) ? SS_TAKEN : SS_COMPUTER);
 			ic.setCiv(id, civ);
 			const bool chosen = chosenLeader >= 0 && std::ranges::find(leaders, chosenLeader) != leaders.end();
 			int leader = chosenLeader;
@@ -576,6 +576,8 @@ namespace oc4::host
 		m_utility.engine().resetGreatWalls({}, false);
 		m_utility.engine().resetFogOfWar(); // (the fog of war's stack of the game before, its debug mode's, gone)
 		setupInitCore(settings);
+		if (watches(settings))
+			m_utility.watchNewGame();
 		CvInitCore& ic = GC.getInitCore();
 		CvGame& game = GC.getGame();
 
@@ -721,11 +723,17 @@ namespace oc4::host
 			return;
 		}
 		m_utility.pumpMessages();
+		m_utility.setUpdating(true);
 		GC.getGame().update();
+		m_utility.setUpdating(false);
+		m_utility.watchEnd();
 	}
 
 	void GameSession::setupMultiplayer(const std::vector<int>& humans, int seat)
 	{
+		// (the seat is what the host said: CvGame::setActivePlayer looks it up with no check)
+		if (seat < int(NO_PLAYER) || seat >= GC.getMAX_CIV_PLAYERS()) // (no seat: a game that only hosts)
+			throw std::runtime_error("multiplayer: the host gave a seat the game does not have");
 		CvInitCore& ic = GC.getInitCore();
 		ic.setType(GAME_MP_LOAD);
 		const bool oneByOne = !ic.getMPOption(MPOPTION_SIMULTANEOUS_TURNS); // (a single player's save, a new game's too)
@@ -742,6 +750,45 @@ namespace oc4::host
 		GC.getGame().setActivePlayer(static_cast<PlayerTypes>(seat));
 		// (the mods' scripts draw from Python's random module too: the same numbers in every game)
 		m_python.run(std::format("import random\nrandom.seed({})\n", ic.getSyncRandSeed() ^ unsigned(GC.getGame().getGameTurn())));
+		// What the others' orders are checked with, the same in every game.
+		OrderLimits limits;
+		limits.players = GC.getMAX_PLAYERS();
+		limits.teams = GC.getMAX_TEAMS();
+		limits.width = GC.getMap().getGridWidth();
+		limits.height = GC.getMap().getGridHeight();
+		limits.knownMessages = !m_modGameCore;
+		{
+			const py::object gc = py::module_::import("CvPythonExtensions").attr("CyGlobalContext")();
+			const auto count = [&](const char* name) { return py::hasattr(gc, name) ? gc.attr(name)().cast<int>() : -1; };
+			limits.techs = count("getNumTechInfos");
+			limits.units = count("getNumUnitInfos");
+			limits.buildings = count("getNumBuildingInfos");
+			limits.projects = count("getNumProjectInfos");
+			limits.processes = count("getNumProcessInfos");
+			limits.religions = count("getNumReligionInfos");
+			limits.corporations = count("getNumCorporationInfos");
+			limits.victories = count("getNumVictoryInfos");
+			limits.events = count("getNumEventInfos");
+			limits.specialists = count("getNumSpecialistInfos");
+			limits.hurries = count("getNumHurryInfos");
+			limits.emphasizes = count("getNumEmphasizeInfos");
+			limits.promotions = count("getNumPromotionInfos");
+			limits.automates = count("getNumAutomateInfos");
+			limits.builds = count("getNumBuildInfos");
+			limits.espionageMissions = count("getNumEspionageMissionInfos");
+			limits.civics = count("getNumCivicInfos");
+			limits.civicOptions = count("getNumCivicOptionInfos");
+			limits.bonuses = count("getNumBonusInfos");
+			limits.options = count("getNumPlayerOptionInfos");
+			limits.improvements = count("getNumImprovementInfos");
+			limits.routes = count("getNumRouteInfos");
+		}
+		m_utility.setOrderLimits(limits);
+		Net::get().setOrderCheck([limits](int from, const Net::Bytes& order) -> std::string_view {
+			if (!order.empty() && Command(uint8_t(order[0])) == Command::MakeAI)
+				return "only the host's to give";
+			return OrderCheck::problem(order, from, limits);
+		});
 		// A single player's game goes round the players one by one (CvPlayer::setTurnActive), and in its save the round is
 		// at the host. With all turns at once nobody would come after them: the friends, and the computer players, would
 		// miss this turn, the very first in a new game. So they get it now, beside the host's, as they would have got it in
@@ -778,8 +825,9 @@ namespace oc4::host
 		// Through Python, as autoplay scripts do: mods that let each player autoplay (AND2
 		// and its relatives) changed the DLL function to take the player first, and the
 		// Python binding follows the DLL's own signature.
+		// (not when the player watches a game of AI players: nobody has to be taken out of it)
 		const std::string active = std::to_string(ic.getActivePlayer()), count = std::to_string(turns);
-		if (!m_python.run("import CvPythonExtensions\n"
+		if (!m_utility.watch().on() && !m_python.run("import CvPythonExtensions\n"
 						  "_game = CvPythonExtensions.CyGame()\n"
 						  "try:\n"
 						  "    _game.setAIAutoPlay(" + count + ")\n"
@@ -803,7 +851,9 @@ namespace oc4::host
 	{
 		CvGame& game = GC.getGame();
 		m_utility.pumpMessages();
+		m_utility.setUpdating(true);
 		game.update();
+		m_utility.setUpdating(false);
 		++m_autoPlay.updates;
 		if (game.getGameTurn() == m_autoPlay.turn)
 		{
@@ -849,6 +899,8 @@ namespace oc4::host
 
 		SaveFile save;
 		save.modFolder = m_modFolder;
+		// (saved while the AI plays for the player: the save of any other game, the player's)
+		const Utility::PlayersSlot slot(m_utility);
 		MemoryStream init;
 		GC.getInitCore().write(&init);
 		save.initCore = std::move(init.data());
