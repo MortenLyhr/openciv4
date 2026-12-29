@@ -923,7 +923,11 @@ func (r *room) serve(ctx context.Context, cancel context.CancelFunc, socket *web
 			return
 		}
 		if !r.hear(g, head[0], binary.LittleEndian.Uint32(head[1:]), data) {
-			log.Printf("game %s: seat %d sent something that is not the game's: the link is ended", r.game.ID, g.seat)
+			who := fmt.Sprintf("seat %d", g.seat)
+			if g.watcher || g.standby { // (no seat: what they are)
+				who = map[bool]string{true: "a watcher", false: "a substitute referee"}[g.watcher]
+			}
+			log.Printf("game %s: %s sent something that is not the game's (%s): the link is ended", r.game.ID, who, whatNot(head[0], data))
 			return
 		}
 	}
@@ -1153,4 +1157,16 @@ func written(file string, b []byte) error {
 		return err
 	}
 	return os.Rename(file+".part", file)
+}
+
+// What a piece was that ended a link, for the log: its kind, and an order's first word only (signals carry addresses).
+func whatNot(kind byte, data []byte) string {
+	if kind != kindOrder {
+		return fmt.Sprintf("kind %d, %d bytes", kind, len(data))
+	}
+	word, _, _ := strings.Cut(string(data), " ")
+	if len(word) > 16 || strings.IndexFunc(word, func(c rune) bool { return c < 'a' || c > 'z' }) >= 0 {
+		word = "?"
+	}
+	return fmt.Sprintf("order %q, %d bytes", word, len(data))
 }

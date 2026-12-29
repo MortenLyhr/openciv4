@@ -73,12 +73,14 @@ func TestWatcherHasNoSay(t *testing.T) {
 		if x.hear(v, kindOrder, 0, []byte(said)) {
 			t.Fatal(said, "taken")
 		}
+		x.leaveWatcher(v) // (room for the next: more than a game takes are told it is full, and not listened to)
 	}
 	for _, kind := range []byte{kindData, kindOpened, 9} {
 		v := x.watcher(fmt.Sprint("k", kind))
 		if x.hear(v, kind, 0, message(3, "an order")) {
 			t.Fatal(kind, "taken")
 		}
+		x.leaveWatcher(v)
 	}
 	if x.host != 0 || x.count() != 3 || x.game.status != nil || x.save != nil {
 		t.Fatal("the game changed", x.host, x.count())
@@ -132,7 +134,11 @@ func TestWatchersAtMost(t *testing.T) {
 	for i := range watchersMost {
 		x.watcher(fmt.Sprint(i))
 	}
-	x.hears(x.watcher("one too many"), "unwatchable "+notRoom)
+	late := x.watcher("one too many")
+	x.hears(late, "unwatchable "+notRoom)
+	if !x.hear(late, kindOrder, 0, []byte("stand none")) { // (its link stays until it has heard why)
+		t.Fatal("the link of one told the game is full ended at once")
+	}
 	x.watcher("0") // (the same account again: takes over)
 	if x.watchers() != watchersMost {
 		t.Fatal(x.watchers())

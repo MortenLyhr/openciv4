@@ -233,6 +233,7 @@ func (r *room) substitute(now time.Time) {
 				w := r.standing[s.Account]
 				delete(r.standing, s.Account)
 				r.stood()
+				w.refused = true // (what its page still says, as it goes on as the referee's, is not listened to)
 				w.order("referee")
 				w.out.last()
 				for _, g := range r.here {

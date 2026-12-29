@@ -84,6 +84,9 @@ func TestSubstituteChosen(t *testing.T) {
 	if got := s2.out.heard(); !slices.Contains(got, "referee") {
 		t.Fatal(got)
 	}
+	if !x.hear(s2, kindOrder, 0, []byte("leave")) { // (its page goes on as the referee's: what the old link says is let be)
+		t.Fatal("the chosen one's link ended for what it said")
+	}
 	if got := lastOf(a, "substituted"); got != "substituted Sub\u00a0Two" {
 		t.Fatal(got)
 	}

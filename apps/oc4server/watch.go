@@ -50,6 +50,7 @@ func (r *room) joinWatcher(g *guest) bool {
 		return false
 	}
 	if why := r.watchable(g); why != "" {
+		g.refused = true // (what it still says is not listened to, and the link stays until it has heard why)
 		g.order("unwatchable " + why)
 		g.out.last()
 		return true // (they are told; the link ends after it)
@@ -64,6 +65,7 @@ func (r *room) joinWatcher(g *guest) bool {
 		}
 	}
 	if len(r.watching) >= watchersMost {
+		g.refused = true
 		g.order("unwatchable " + notRoom)
 		g.out.last()
 		return true
