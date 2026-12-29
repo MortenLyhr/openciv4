@@ -713,6 +713,9 @@ namespace oc4::host
 			utility.engine().maxFrameRate = std::max(0, maxFrameRate);
 		});
 		host.def("set_render_scale", [&utility](int percent) { utility.engine().renderScale = std::clamp(percent, 25, 100); });
+		host.def("set_half_textures", [&utility](int groups, const std::string& picture, const std::string& line) {
+			utility.engine().setHalfTextures({ uint32_t(groups) & 15u, picture, line });
+		});
 		// The option Cheat mode (the ini's CheatCode = chipotle): the cheat level, when it is switched
 		// (Game Details' own Allow Debug Tools may have set it otherwise since).
 		host.def("set_cheat_mode", [&utility](bool on) {
@@ -1405,6 +1408,10 @@ if _walls:
 		}
 		window.setMaxFrameRate(m_utility.engine().maxFrameRate);
 		window.setRenderScale(m_utility.engine().renderScale);
+		{
+			const auto half = m_utility.engine().halfTextures();
+			window.setHalfTextures(half.groups, half.picture, half.line);
+		}
 		g_mapView = m_menu ? nullptr : &window.mapView();
 		if (!m_menu) // (the main menu has no map to scroll)
 			window.setEdgeScroll(m_utility.edgeScroll());

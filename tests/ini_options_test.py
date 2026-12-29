@@ -34,6 +34,8 @@ def start(folder):
 	host.set_cheat_mode = lambda on: setattr(host, 'cheats', on)
 	host.scale = None
 	host.set_render_scale = lambda percent: setattr(host, 'scale', percent)
+	host.half = None
+	host.set_half_textures = lambda groups, picture, line: setattr(host, 'half', (groups, line))
 	defines = {'FIELD_OF_VIEW': 42.0}
 	context = sys.modules['CvPythonExtensions'].CyGlobalContext
 	context.getDefineFLOAT = lambda self, name: defines.get(name, 0.0)
@@ -123,10 +125,36 @@ def main():
 		check(host.ini[2] == 0, "an empty interval: none (%s)" % (host.ini,))
 		check(defines['FIELD_OF_VIEW'] == 42.0, "field of view 0: the XML's again (%s)" % defines['FIELD_OF_VIEW'])
 
+		# Textures at half size: each group's drop-down, and the Graphics tab's Low Resolution
+		# Textures, which is its three groups (terrain 1, units 2, leaders 8; the interface 4 apart).
+		check(host.half[0] == 0, "textures at full size until chosen: %s" % (host.half,))
+		check([ctrl._byName['Oc4Texture' + k].items for k in ('halfTerrain', 'halfInterface')] == [(u'Full', u'1/2')] * 2, "the texture choices")
+		lowres = options._lowResIndex()
+		pick = lambda key, i: options._call(ctrl._byName['Oc4Texture' + key], (i, key))
+		pick('halfTerrain', 1)
+		check(host.half == (1, 'Loading textures at half size...'), "terrain at half size, with the loading line: %s" % (host.half,))
+		check(not options._lowResOn(), "Low Resolution Textures not ticked by one group")
+		pick('halfInterface', 1)
+		pick('halfUnits', 1)
+		check(not options._lowResOn() and host.half[0] == 7, "nor by three that are not its own: %s" % (host.half,))
+		pick('halfLeaders', 1)
+		check(options._lowResOn() and host.half[0] == 15, "ticked when its three are half: %s" % (host.half,))
+		check({'halfTerrain=1', 'halfUnits=1', 'halfInterface=1', 'halfLeaders=1'} <= po.profileLines(folder), "in profile.ini at once")
+		options._UserProfile().setGraphicOption(lowres, False)
+		check(host.half == (4, 'Loading textures at full size...'), "unticked: its three full again, the interface kept: %s" % (host.half,))
+		options._UserProfile().setGraphicOption(lowres, True)
+		check(host.half[0] == 15, "ticked: its three half: %s" % (host.half,))
+		pick('halfUnits', 0)
+		check(not options._lowResOn() and host.half[0] == 13, "one of its three by hand: unticked: %s" % (host.half,))
+		host, options, defines = start(folder)
+		check(host.half[0] == 13 and not options._lowResOn(), "after a restart: %s" % (host.half,))
+		ctrl = po.optionsScreen(options)
+
 		# Restore Defaults on the tab: the map at full resolution again, the drop-down too.
 		options.handleOc4Reset(None)
 		check(host.scale == 100 and 'renderScale=0' in po.profileLines(folder), "Restore Defaults: full again (%s)" % host.scale)
 		check(ctrl._byName[options.RENDER_SCALE_DROPDOWN].value == 0, "the drop-down shows Full")
+		check(host.half[0] == 0 and ctrl._byName['Oc4TexturehalfTerrain'].value == 0, "... and the textures at full size: %s" % (host.half,))
 	finally:
 		shutil.rmtree(folder, ignore_errors=True)
 

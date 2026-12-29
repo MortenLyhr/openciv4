@@ -296,6 +296,16 @@ namespace oc4::render
 		bool edgeScroll = false;
 		int maxFrameRate = 0; // (0: no cap)
 		int renderScale = 100; // (the map's per cent of the window's width and height)
+		// Low Resolution Textures: the groups wanted at half size, and the textures being loaded again.
+		uint32_t halfWanted = 0;
+		std::string reloadPicture, reloadLine;
+		struct TextureReload
+		{
+			bool active = false;
+			uint32_t changed = 0;
+			std::vector<std::string> keys;
+			size_t done = 0;
+		} reload;
 		std::chrono::steady_clock::time_point nextFrame{};
 		std::function<bool(int, int, int)> uiWheel; // the screens' (a table or list scrolled)
 		bool downOnPopup = false;
@@ -2116,9 +2126,93 @@ namespace oc4::render
 			return true;
 		}
 
+		// Low Resolution Textures changed: the renderer loads what comes from now on at the new size,
+		// and what it has is loaded again, kReloadStep textures a frame, behind the loading screen.
+		// True while that screen is drawn in place of the map.
+		static constexpr size_t kReloadStep = 24;
+		bool reloadTextures()
+		{
+			if (!reload.active && renderer->halfTextures() != halfWanted)
+			{
+				reload = { true, renderer->halfTextures() ^ halfWanted, {}, 0 };
+				renderer->setHalfTextures(halfWanted);
+				reload.keys = renderer->textureKeys(reload.changed);
+				// (nothing loaded yet, at the program's start: nothing to show)
+				if (reload.keys.empty())
+				{
+					if (reload.changed & Renderer::kTerrainTextures)
+						view->reloadArt({ "art/terrain/textures/", "art/terrain/features/", "art/terrain/water/" });
+					reload.active = false;
+				}
+			}
+			if (!reload.active)
+				return false;
+			const size_t end = std::min(reload.keys.size(), reload.done + kReloadStep);
+			if (end > reload.done)
+			{
+				const std::vector<std::string> part(reload.keys.begin() + ptrdiff_t(reload.done), reload.keys.begin() + ptrdiff_t(end));
+				renderer->reloadTextures(resolver, part);
+				reload.done = end;
+			}
+			else
+			{
+				// (last, the ground's textures, which the map view makes of the terrain's art)
+				if (reload.changed & Renderer::kTerrainTextures)
+					view->reloadArt({ "art/terrain/textures/", "art/terrain/features/", "art/terrain/water/" });
+				reload.active = false;
+				std::printf("  textures at half size %x: %zu loaded again\n", halfWanted, reload.keys.size());
+			}
+			drawReloadScreen(reload.keys.empty() ? 1.0f : float(reload.done) / float(reload.keys.size() + 1));
+			return true;
+		}
+
+		// The game's loading screen (its picture over the window, 4:3, as the menu draws it), the line
+		// and a progress bar in the theme's look.
+		void drawReloadScreen(float progress)
+		{
+			renderer->setSceneScale(1);
+			renderer->beginFrame(camera, Vec3{ 0, 0, 0 });
+			renderer->pass();
+			renderer->endFrame();
+			if (!overlay->begin())
+				return;
+			const float W = overlay->screenWidth(), H = overlay->screenHeight();
+			if (const Theme::Bitmap picture = reloadPicture.empty() ? Theme::Bitmap{} : theme.picture(reloadPicture))
+			{
+				const float scale = std::max(W / 1024.0f, H / 768.0f), w = 1024 * scale, h = 768 * scale;
+				Theme::draw(*overlay, picture, (W - w) / 2, (H - h) / 2, (W + w) / 2, (H + h) / 2);
+			}
+			const std::wstring line = widen(reloadLine);
+			const float size = 16, bw = std::min(480.0f, W * 0.6f), bx = (W - bw) / 2, by = H * 0.82f;
+			const float tw = overlay->width(line, size, true);
+			overlay->rect(bx - 16, by - 40, bx + bw + 16, by + 34, { 0.02f, 0.03f, 0.05f }, 0.6f, 6);
+			overlay->text(line, (W - tw) / 2, by - 30, size, { 1, 1, 1 }, 1, true);
+			const float fx = bx + bw * std::clamp(progress, 0.0f, 1.0f);
+			if (const Theme::Progress* p = theme.loaded() ? theme.progress("") : nullptr)
+			{
+				Theme::draw(*overlay, p->outer, bx, by, bx + bw, by + 20);
+				Theme::draw(*overlay, p->track, bx, by, bx + bw, by + 20);
+				if (p->fill.image && fx > bx)
+				{
+					overlay->clip(bx, by, fx, by + 20);
+					Theme::draw(*overlay, Theme::Skin{ p->fill }, bx, by, bx + bw, by + 20);
+					overlay->unclip();
+				}
+				Theme::draw(*overlay, p->rim, bx, by, bx + bw, by + 20);
+			}
+			else
+			{
+				overlay->rect(bx, by, bx + bw, by + 20, { 0, 0, 0 }, 0.55f, 2);
+				overlay->rect(bx, by, fx, by + 20, { 0.85f, 0.7f, 0.3f }, 1, 1);
+			}
+			overlay->end();
+		}
+
 		// The map, the cities' banners and the status lines.
 		void render()
 		{
+			if (reloadTextures())
+				return;
 			renderMinimapGround();
 			renderInsets();
 			const GlobeShape g = globeShape();
@@ -3682,7 +3776,6 @@ namespace oc4::render
 		m->lowMovieQuality = g.lowMovieQuality;
 		if (m->renderer)
 		{
-			m->renderer->setLowResTextures(g.lowResTextures);
 			m->renderer->setSamples(uint32_t(std::max(1, g.samples)));
 		}
 		setFullscreen(g.fullscreen);
@@ -3797,6 +3890,12 @@ namespace oc4::render
 	void MapWindow::setEdgeScroll(bool on) { m->edgeScroll = on; }
 	void MapWindow::setMaxFrameRate(int fps) { m->maxFrameRate = std::clamp(fps, 0, 1000); }
 	void MapWindow::setRenderScale(int percent) { m->renderScale = std::clamp(percent, 25, 100); }
+	void MapWindow::setHalfTextures(uint32_t groups, const std::string& picture, const std::string& line)
+	{
+		m->halfWanted = groups;
+		m->reloadPicture = picture;
+		m->reloadLine = line;
+	}
 	void MapWindow::setSoundHandler(std::function<void(const std::string& tag, float x, float y)> handler)
 	{
 		if (m->view)

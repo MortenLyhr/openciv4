@@ -1387,7 +1387,8 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 					const auto d = img.mipData(i);
 					levels.emplace_back(reinterpret_cast<const uint8_t*>(d.data()), d.size());
 				}
-				image = createTexture(img.width, img.height, 1, uint32_t(img.mips.size()), toFormat(img.format), levels);
+				const uint32_t drop = (m_halfTextures & textureGroup(loc.key)) ? 1 : 0;
+				image = createSmallerTexture(drop, img.width, img.height, 1, uint32_t(img.mips.size()), toFormat(img.format), levels);
 				if (image && !levels.empty())
 					image->opaque = allOpaque(img.format, levels[0]);
 			}
@@ -1396,6 +1397,43 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 		{
 		}
 		return image;
+	}
+
+	Renderer::TextureGroup Renderer::textureGroup(std::string_view key)
+	{
+		// (where the game keeps its art: CIV4ArtDefines_*.xml's paths)
+		if (key.starts_with("art/leaderheads/"))
+			return kLeaderTextures;
+		if (key.starts_with("art/terrain/") && !key.starts_with("art/terrain/features/"))
+			return kTerrainTextures;
+		return kUnitTextures;
+	}
+
+	std::vector<std::string> Renderer::textureKeys(uint32_t groups) const
+	{
+		std::vector<std::string> keys;
+		for (const auto& [key, image] : m_textures)
+			if (image && (groups & textureGroup(key)))
+				keys.push_back(key);
+		return keys;
+	}
+
+	std::shared_ptr<GpuImage> Renderer::createSmallerTexture(uint32_t drop, uint32_t width, uint32_t height, uint32_t layers, uint32_t mips,
+		TextureFormat format, std::span<const std::span<const uint8_t>> subresources, bool array)
+	{
+		const bool bc = format == TextureFormat::BC1 || format == TextureFormat::BC2 || format == TextureFormat::BC3;
+		uint32_t n = 0;
+		while (n < drop && n + 1 < mips && (width >> (n + 1)) >= 1 && (height >> (n + 1)) >= 1 &&
+			(!bc || ((width >> (n + 1)) % 4 == 0 && (height >> (n + 1)) % 4 == 0)))
+			++n;
+		if (n == 0 || subresources.size() < size_t(layers) * mips)
+			return createTexture(width, height, layers, mips, format, subresources, array);
+		std::vector<std::span<const uint8_t>> kept;
+		kept.reserve(size_t(layers) * (mips - n));
+		for (uint32_t l = 0; l < layers; ++l)
+			for (uint32_t m = n; m < mips; ++m)
+				kept.push_back(subresources[size_t(l) * mips + m]);
+		return createTexture(width >> n, height >> n, layers, mips - n, format, kept, array);
 	}
 
 	void Renderer::reloadTextures(const AssetResolver& assets, const std::vector<std::string>& keys)
@@ -1646,7 +1684,6 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 			sd.address_mode_u = (clamp & 2) ? SDL_GPU_SAMPLERADDRESSMODE_REPEAT : SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
 			sd.address_mode_v = (clamp & 1) ? SDL_GPU_SAMPLERADDRESSMODE_REPEAT : SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
 			sd.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
-			sd.min_lod = minLod(); // (low resolution textures: from the half size level)
 			sd.max_lod = 1000;
 			if (!(m_trilinearSamplers[clamp] = SDL_CreateGPUSampler(m_device, &sd)))
 				fail("SDL_CreateGPUSampler");
@@ -1661,11 +1698,6 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 	void Renderer::beginFrame(const Camera& camera, Vec3 clearColor)
 	{
 		endPass();
-		if (m_lowResWanted != m_lowRes)
-		{
-			m_lowRes = m_lowResWanted;
-			makeSamplers();
-		}
 		if (m_sceneScaleWanted != m_sceneScale && !m_inView)
 		{
 			endPass();

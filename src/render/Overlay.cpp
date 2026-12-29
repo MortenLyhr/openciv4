@@ -442,24 +442,54 @@ namespace oc4::render
 		imagePart(key, bgra, w, h, version, x0, y0, x1, y1, 0, 0, float(w), float(h), alpha);
 	}
 
+	namespace
+	{
+		// A BGRA picture at half its width and height, each pixel the mean of four.
+		std::vector<uint8_t> halved(const std::vector<uint8_t>& bgra, uint32_t w, uint32_t h)
+		{
+			const uint32_t hw = w / 2, hh = h / 2;
+			std::vector<uint8_t> out(size_t(hw) * hh * 4);
+			for (uint32_t y = 0; y < hh; ++y)
+				for (uint32_t x = 0; x < hw; ++x)
+					for (int c = 0; c < 4; ++c)
+					{
+						const size_t a = (size_t(y * 2) * w + x * 2) * 4 + c, b = a + size_t(w) * 4;
+						out[(size_t(y) * hw + x) * 4 + c] = uint8_t((bgra[a] + bgra[a + 4] + bgra[b] + bgra[b + 4] + 2) / 4);
+					}
+			return out;
+		}
+	}
+
 	const GpuImage* Overlay::upload(uint64_t key, const std::vector<uint8_t>& bgra, uint32_t w, uint32_t h, uint64_t version)
 	{
 		Bitmap& b = m_bitmaps[key];
+		// Low Resolution Textures: a picture of 256 x 256 pixels or more goes to the GPU at half the
+		// size (the draws' texture coordinates are fractions of the picture, so it is drawn the same
+		// size). One of 1024 wide or 768 high is a screen's (the loading screens' and menus' pictures
+		// are 1024 x 768): the leaders' group; the others the interface's. Smaller ones, the buttons
+		// and icons, stay as they are. (Our own rule: the original keeps its whole 2D interface.)
+		const uint32_t groups = m_renderer.halfTextures();
+		const bool half = std::min(w, h) >= 256 &&
+			(groups & ((w >= 1024 || h >= 768) ? Renderer::kLeaderTextures : Renderer::kInterfaceTextures)) != 0;
 		// (a picture the draws not yet made show is changed only after them)
-		if (!b.image || b.width != w || b.height != h)
+		if (!b.image || b.width != w || b.height != h || b.half != half)
 		{
 			if (b.batch == m_batch)
 				flush();
-			b.image = m_renderer.createImage(w, h, false, bgra.data());
+			b.image = half ? m_renderer.createImage(w / 2, h / 2, false, halved(bgra, w, h).data()) : m_renderer.createImage(w, h, false, bgra.data());
 			b.width = w;
 			b.height = h;
+			b.half = half;
 			b.version = version;
 		}
 		else if (b.version != version)
 		{
 			if (b.batch == m_batch)
 				flush();
-			m_renderer.updateImage(*b.image, 0, 0, w, h, bgra.data());
+			if (half)
+				m_renderer.updateImage(*b.image, 0, 0, w / 2, h / 2, halved(bgra, w, h).data());
+			else
+				m_renderer.updateImage(*b.image, 0, 0, w, h, bgra.data());
 			b.version = version;
 		}
 		if (!b.image)
