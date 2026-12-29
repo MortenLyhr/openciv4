@@ -148,6 +148,17 @@ The log now says why a direct link ended: `direct link: closed`, `direct link: f
 Nothing here belongs upstream by itself: bssth/openciv4 has no `Door.h`, `WebLink.cpp`, lobby scripts or server, and every change
 hangs on those.
 
+The versions tests on `a1121e4ad` (2026-12-29, hidden Edge):
+
+| What | Result |
+|---|---|
+| `tools/server/versions-test.mjs` (the site's pages of one version after another) | all ok |
+| `versions-game.sh`, a game across a change of rules, from page 0.9.4 | 27 ok, 0 bad |
+| `versions-game.sh` with `TEST=versions-update`, a game updated and back, from 0.9.4 | 35 ok, 0 bad |
+| the same from 0.10.0 | 35 ok, 0 bad |
+| `versions-mix.sh`, this branch's page with 0.11.2's server (`2c8c62600`) | 15 ok, 0 bad |
+| `versions-mix.sh`, the live 0.11.2 page with this branch's server | 15 ok, 0 bad |
+
 Not tested: real networks (two homes, a phone's network), Firefox, Safari; statistics in the game room (not built); how long a
 link takes to be made; the text Copy puts on the clipboard (the hidden page's clipboard cannot be read; the button's "Copied"
 is seen); a referee's Node program in the example; the spectators' broken links on the huge save were not seen again here
