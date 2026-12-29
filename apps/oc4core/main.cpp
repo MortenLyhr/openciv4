@@ -130,6 +130,7 @@
 extern char** environ;
 #endif
 
+#include <array>
 #include <cctype>
 #include <cstdlib>
 #include <chrono>
@@ -4364,8 +4365,12 @@ namespace
 	// A server's game (Options::relay): waits until the lobby has said who hosts it. This player does (`hosts`): `played` is then
 	// what the game is begun from, its settings or the save the server has. Another does: joined, as soon as their game is there,
 	// or until they are gone and this player is to host after all. False: the player cancelled.
-	bool fromLobby(Options& played, WaitingRoom* room, bool french, bool& hosts, host::Net::Welcome& welcome)
+	bool fromLobby(Options& played, WaitingRoom* room, int language, bool& hosts, host::Net::Welcome& welcome)
 	{
+		const bool french = language == 1;
+		// (the watcher's and substitute's words in the game's five languages, in the order of the game's text XML: English, French,
+		// German, Italian, Spanish)
+		const auto say = [language](const std::array<const char*, 5>& words) { return words[language >= 0 && language < 5 ? language : 0]; };
 		host::Door& door = host::Door::relay(played.relay);
 		host::Net& net = host::Net::get();
 		const auto wait = [&](const std::string& text) {
@@ -4389,8 +4394,11 @@ namespace
 					g_relaunch = std::vector<std::wstring>{ L"--play", L"--referee", fs::path(link).wstring() };
 					return false;
 				}
-				if (!wait(french ? "Tu es arbitre rempla\u00e7ant. La partie n'est pas montr\u00e9e. Garde cette page ouverte : si l'arbitre part, les joueurs peuvent te choisir."
-								 : "You stand by as a substitute referee. The game is not shown. Keep this page open: if the referee is gone, the players may choose you."))
+				if (!wait(say({ "You stand by as a substitute referee. The game is not shown. Keep this page open: if the referee is gone, the players may choose you.",
+								  "Tu es arbitre rempla\u00e7ant. La partie n'est pas montr\u00e9e. Garde cette page ouverte : si l'arbitre part, les joueurs peuvent te choisir.",
+								  "Du stehst als Ersatz-Schiedsrichter bereit. Das Spiel wird nicht gezeigt. Lass diese Seite offen: Ist der Schiedsrichter weg, k\u00f6nnen die Spieler dich w\u00e4hlen.",
+								  "Sei in attesa come arbitro sostituto. La partita non viene mostrata. Tieni aperta questa pagina: se l'arbitro se ne va, i giocatori possono sceglierti.",
+								  "Est\u00e1s en espera como \u00e1rbitro suplente. La partida no se muestra. Deja esta p\u00e1gina abierta: si el \u00e1rbitro se va, los jugadores pueden elegirte." })))
 					return false;
 			}
 		}
@@ -4415,8 +4423,12 @@ namespace
 			});
 			bool cancelled = false;
 			while (stage >= 0 && stage < 2 && !cancelled)
-				cancelled = !wait(stage == 1 ? (french ? "Li\u00e9 directement. La partie arrive\u2026" : "Linked directly. The game is on its way\u2026")
-											 : (french ? "Recherche d'un lien direct avec l'h\u00f4te\u2026" : "Looking for a direct link to the host\u2026"));
+				cancelled = !wait(stage == 1 ? say({ "Linked directly. The game is on its way\u2026", "Li\u00e9 directement. La partie arrive\u2026",
+												   "Direkt verbunden. Das Spiel ist unterwegs\u2026", "Collegato direttamente. La partita sta arrivando\u2026",
+												   "Conectado directamente. La partida est\u00e1 en camino\u2026" })
+											 : say({ "Looking for a direct link to the host\u2026", "Recherche d'un lien direct avec l'h\u00f4te\u2026",
+												   "Suche nach einer direkten Verbindung zum Host\u2026", "Ricerca di un collegamento diretto con l'host\u2026",
+												   "Buscando un enlace directo con el anfitri\u00f3n\u2026" }));
 			if (cancelled)
 				net.cancelJoin();
 			joining.join();
@@ -4431,23 +4443,70 @@ namespace
 				return false;
 			const std::string no = door.refused(); // ("<word> <why>": watch.go)
 			const std::string word = no.substr(0, no.find(' '));
-			static const std::map<std::string, std::pair<const char*, const char*>> why{
-				{ "off", { "This game can't be watched: whoever made it did not allow it.", "Cette partie ne peut pas \u00eatre regard\u00e9e : son auteur ne l'a pas permis." } },
-				{ "hidden", { "A game with a referee can't be watched.", "Une partie avec un arbitre ne peut pas \u00eatre regard\u00e9e." } },
-				{ "through", { "This game goes through the server, and watching needs a direct link to the host.", "Cette partie passe par le serveur, et regarder demande un lien direct avec l'h\u00f4te." } },
+			static const std::map<std::string, std::array<const char*, 5>> why{
+				{ "off", { "This game can't be watched: whoever made it did not allow it.",
+						"Cette partie ne peut pas \u00eatre regard\u00e9e : son auteur ne l'a pas permis.",
+						"Diesem Spiel kann man nicht zuschauen: Wer es erstellt hat, hat es nicht erlaubt.",
+						"Questa partita non si pu\u00f2 guardare: chi l'ha creata non lo ha permesso.",
+						"Esta partida no se puede mirar: quien la cre\u00f3 no lo permiti\u00f3." } },
+				{ "hidden", { "A game with a referee can't be watched.",
+						"Une partie avec un arbitre ne peut pas \u00eatre regard\u00e9e.",
+						"Einem Spiel mit Schiedsrichter kann man nicht zuschauen.",
+						"Una partita con un arbitro non si pu\u00f2 guardare.",
+						"Una partida con \u00e1rbitro no se puede mirar." } },
+				{ "through", { "This game goes through the server, and watching needs a direct link to the host.",
+						"Cette partie passe par le serveur, et regarder demande un lien direct avec l'h\u00f4te.",
+						"Dieses Spiel l\u00e4uft \u00fcber den Server, und Zuschauen braucht eine direkte Verbindung zum Host.",
+						"Questa partita passa dal server, e per guardare serve un collegamento diretto con l'host.",
+						"Esta partida pasa por el servidor, y mirar necesita un enlace directo con el anfitri\u00f3n." } },
 				{ "host", { "The player who hosts now can't be watched: their link goes through the server, or their version can't. Watching needs a direct link to the host.",
-							"Le joueur qui h\u00e9berge ne peut pas \u00eatre regard\u00e9 : son lien passe par le serveur, ou sa version ne le peut pas. Regarder demande un lien direct avec l'h\u00f4te." } },
-				{ "direct", { "No direct link to the host could be made from your network. Watching needs one.", "Aucun lien direct avec l'h\u00f4te n'a pu \u00eatre fait depuis ton r\u00e9seau. Regarder en demande un." } },
-				{ "full", { "This game has as many watchers as it can take.", "Cette partie a autant de spectateurs qu'elle peut en prendre." } },
-				{ "nobody", { "Nobody is playing this game now.", "Personne ne joue cette partie en ce moment." } },
-				{ "away", { "The players have voted you out of watching this game.", "Les joueurs ont vot\u00e9 pour que tu ne regardes plus cette partie." } },
-				{ "player", { "You play in this game, so you can't watch it.", "Tu joues dans cette partie, tu ne peux donc pas la regarder." } },
-				{ "password", { "Give the game's password in the lobby first.", "Donne d'abord le mot de passe de la partie dans le salon." } },
-				{ "gone", { "This game is not here any more.", "Cette partie n'est plus l\u00e0." } },
-				{ "updated", { "The game was updated. Load the page again.", "La partie a \u00e9t\u00e9 mise \u00e0 jour. Recharge la page." } },
+						"Le joueur qui h\u00e9berge ne peut pas \u00eatre regard\u00e9 : son lien passe par le serveur, ou sa version ne le peut pas. Regarder demande un lien direct avec l'h\u00f4te.",
+						"Der Spieler, der gerade hostet, kann nicht angeschaut werden: Seine Verbindung l\u00e4uft \u00fcber den Server, oder seine Version kann es nicht. Zuschauen braucht eine direkte Verbindung zum Host.",
+						"Il giocatore che ospita ora non pu\u00f2 essere guardato: il suo collegamento passa dal server, o la sua versione non pu\u00f2. Per guardare serve un collegamento diretto con l'host.",
+						"No se puede mirar al jugador que aloja ahora: su enlace pasa por el servidor, o su versi\u00f3n no puede. Mirar necesita un enlace directo con el anfitri\u00f3n." } },
+				{ "direct", { "No direct link to the host could be made from your network. Watching needs one.",
+						"Aucun lien direct avec l'h\u00f4te n'a pu \u00eatre fait depuis ton r\u00e9seau. Regarder en demande un.",
+						"Von deinem Netz aus lie\u00df sich keine direkte Verbindung zum Host herstellen. Zuschauen braucht eine.",
+						"Dalla tua rete non \u00e8 stato possibile creare un collegamento diretto con l'host. Per guardare ne serve uno.",
+						"Desde tu red no se pudo crear un enlace directo con el anfitri\u00f3n. Mirar necesita uno." } },
+				{ "full", { "This game has as many watchers as it can take.",
+						"Cette partie a autant de spectateurs qu'elle peut en prendre.",
+						"Dieses Spiel hat so viele Zuschauer, wie es aufnehmen kann.",
+						"Questa partita ha tutti gli spettatori che pu\u00f2 accogliere.",
+						"Esta partida tiene todos los espectadores que puede admitir." } },
+				{ "nobody", { "Nobody is playing this game now.",
+						"Personne ne joue cette partie en ce moment.",
+						"Gerade spielt niemand dieses Spiel.",
+						"Nessuno sta giocando questa partita ora.",
+						"Ahora nadie est\u00e1 jugando esta partida." } },
+				{ "away", { "The players have voted you out of watching this game.",
+						"Les joueurs ont vot\u00e9 pour que tu ne regardes plus cette partie.",
+						"Die Spieler haben abgestimmt, dass du diesem Spiel nicht mehr zuschaust.",
+						"I giocatori hanno votato perch\u00e9 tu non guardi pi\u00f9 questa partita.",
+						"Los jugadores han votado que ya no mires esta partida." } },
+				{ "player", { "You play in this game, so you can't watch it.",
+						"Tu joues dans cette partie, tu ne peux donc pas la regarder.",
+						"Du spielst in diesem Spiel mit, daher kannst du ihm nicht zuschauen.",
+						"Giochi in questa partita, quindi non puoi guardarla.",
+						"Juegas en esta partida, as\u00ed que no puedes mirarla." } },
+				{ "password", { "Give the game's password in the lobby first.",
+						"Donne d'abord le mot de passe de la partie dans le salon.",
+						"Gib zuerst in der Lobby das Passwort des Spiels ein.",
+						"Inserisci prima nella lobby la password della partita.",
+						"Primero escribe en la sala la contrase\u00f1a de la partida." } },
+				{ "gone", { "This game is not here any more.",
+						"Cette partie n'est plus l\u00e0.",
+						"Dieses Spiel gibt es nicht mehr.",
+						"Questa partita non c'\u00e8 pi\u00f9.",
+						"Esta partida ya no est\u00e1." } },
+				{ "updated", { "The game was updated. Load the page again.",
+						"La partie a \u00e9t\u00e9 mise \u00e0 jour. Recharge la page.",
+						"Das Spiel wurde aktualisiert. Lade die Seite neu.",
+						"La partita \u00e8 stata aggiornata. Ricarica la pagina.",
+						"La partida se ha actualizado. Vuelve a cargar la p\u00e1gina." } },
 			};
 			const auto known = why.find(word);
-			throw std::runtime_error("multiplayer: refused\n" + (known != why.end() ? std::string(french ? known->second.second : known->second.first) : no.empty() ? error : no.substr(no.find(' ') + 1)));
+			throw std::runtime_error("multiplayer: refused\n" + (known != why.end() ? std::string(say(known->second)) : no.empty() ? error : no.substr(no.find(' ') + 1)));
 		}
 		for (;;)
 		{
@@ -5128,7 +5187,7 @@ int wmain(int argc, wchar_t** argv)
 					bool on = false;
 					try
 					{
-						on = fromLobby(played, room ? &*room : nullptr, utility.getCurrentLanguage() == 1, relayHost, joined);
+						on = fromLobby(played, room ? &*room : nullptr, utility.getCurrentLanguage(), relayHost, joined);
 					}
 					catch (const std::exception& e)
 					{
