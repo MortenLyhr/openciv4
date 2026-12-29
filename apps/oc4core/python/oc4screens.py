@@ -125,12 +125,13 @@ class _Widget(object):
 		'bars', 'lists', 'columns', 'rows', 'headers', 'iconw', 'iconh', 'items', 'selected', 'color', 'size', 'defw', 'defh', 'points',
 		'offset', 'extent', 'picked', 'hoffset', 'hextent', 'cells', 'sort', 'inset', 'maxChars',
 		'allowed', 'minimum', 'maximum', 'value', 'upright', 'fill', 'grow', 'grid', 'helpWidget',
-		'selectable', 'rowHeight', 'hoverLight', 'password', 'wrap', 'below', 'bar', 'own', 'view', 'tree', 'graph')
+		'selectable', 'rowHeight', 'hoverLight', 'labelFor', 'password', 'wrap', 'below', 'bar', 'own', 'view', 'tree', 'graph')
 
 	def __init__(self, name, kind):
 		self.name = name
 		self.kind = kind
 		self.hoverLight = False # (lit under the mouse, the World Builder palette's pictures)
+		self.labelFor = None    # a check box's text: the box a click on it turns (setLabelFor)
 		self.view = False      # scroll panels: what they hold seen inside their margin (addScrollPanel)
 		self.own = False        # (one of the host's own windows' panels: drawn exactly where it is put)
 		self.parent = None
@@ -683,6 +684,14 @@ class CyGInterfaceScreen(object):
 		w = self._s.get(szName)
 		if w is not None:
 			_set(w, 'style', _str(szStyle))
+
+	def setLabelFor(self, szName, szCheckBox):
+		"""OpenCiv4's own, as HTML's <label for>: a click on the text or label szName is a click
+		on the check box szCheckBox of the same screen (its turn, its sound, its script's
+		NOTIFY_CLICKED). The text keeps its own tool tip; the empty room beside it takes no click."""
+		w = self._s.get(szName)
+		if w is not None:
+			_set(w, 'labelFor', _str(szCheckBox) or None)
 
 	def setHitTest(self, szName, hitTest):
 		w = self._s.get(szName)
@@ -2978,6 +2987,12 @@ def toggle(fileId, name):
 	if w is not None and w.kind == 'checkbox':
 		w.state = not w.state
 		_changed()
+
+
+def labelsFor():
+	"""The host: the texts that stand for a check box (setLabelFor), as ((file id, text's name), box's name)."""
+	return [((s.id, w.name), w.labelFor) for s in _screens.values() if s.main or s.shown
+		for w in s.widgets.values() if w.labelFor and w.shown]
 
 
 def isChecked(fileId, name):

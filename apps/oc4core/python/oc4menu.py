@@ -1513,6 +1513,7 @@ def _addOnsBlock(screen, addOns, x, y, w):
 		screen.setStyle('MenuAddOn%d' % i, '__setupCheck')
 		screen.setState('MenuAddOn%d' % i, on)
 		_label(screen, 'MenuAddOnName%d' % i, u'%s <color=203,212,236>(%s)</color>' % (a['name'], a['by']), x + 48, ry + 1, '2b')
+		screen.setLabelFor('MenuAddOnName%d' % i, 'MenuAddOn%d' % i)
 		screen.addMultilineText('MenuAddOnAbout%d' % i, u'<font=2>' + _inTongue(a['about']) + u'</font>', x + 44, ry + 24, w - 64, 40, _cpe.WidgetTypes.WIDGET_GENERAL, -1, -1, 1 << 0)
 		if a.get('levels') and on:
 			# (room for a longer level, such as one that asks when the game starts)
@@ -1573,6 +1574,7 @@ def _artPage(screen, W, H):
 		screen.setStyle('MenuArtPart%d' % i, '__setupCheck')
 		screen.setState('MenuArtPart%d' % i, key in on)
 		_label(screen, 'MenuArtText%d' % i, title, x + 70, ry + 2, 2, 1 << 0, help)
+		screen.setLabelFor('MenuArtText%d' % i, 'MenuArtPart%d' % i)
 	megabytes = pack['size'] / 1000000
 	if pack['loading'] is not None:
 		line = _own(u'Fetching the pictures: %d of %d MB', u'Chargement des images : %d sur %d Mo') % (megabytes * pack['loading'], megabytes)
@@ -2060,6 +2062,7 @@ def _setupChecks(screen, panel, prefix, entries, selected, width, columns):
 				end -= 1
 			shown = title[:end].rstrip() + u'\u2026'
 		screen.setTextAt(label, panel, u'<font=2>%s</font>' % shown, 1 << 0, cx + 25, cy + 5, 0)
+		screen.setLabelFor(label, name) # (a click on the text turns the box)
 		help = info.getHelp() if prefix == 'CGOption' else u''
 		screen._s.get(label).help = u'\n'.join(t for t in (title if shown != title else u'', help) if t)
 
@@ -2177,11 +2180,6 @@ def _customChanged(function, id):
 	c = _custom()
 	size = c['size']
 	anyBefore = _leadAnyCiv(c)
-	if function in ('CGVictoryLabel', 'CGOptionLabel'):
-		# (a click on the text turns its box)
-		name = (function == 'CGVictoryLabel' and 'CGVictory%d' or 'CGOption%d') % id
-		screen = _screen()
-		screen.setState(name, not screen.getCheckBoxState(name))
 	_keepCustom()
 	if function == 'CGStatus' and id == 0 and c['slots'][0]['civ'] not in [t for n, t in _civs(c['slots'][0]['status'] == 'human')]:
 		c['slots'][0]['civ'] = c['slots'][0]['leader'] = ''
@@ -2330,7 +2328,7 @@ def handleInput(args):
 		return _lobby().handleInput(args)
 	if _state['page'] == 'custom' and function.startswith('CG'):
 		# (a pull down chosen, NOTIFY_LISTBOX_ITEM_SELECTED; a check box or its text clicked)
-		if notify == 11 or (notify == 0 and function in ('CGVictory', 'CGOption', 'CGVictoryLabel', 'CGOptionLabel')):
+		if notify == 11 or (notify == 0 and function in ('CGVictory', 'CGOption')):
 			_customChanged(function, args[3])
 			return 1
 		return 0

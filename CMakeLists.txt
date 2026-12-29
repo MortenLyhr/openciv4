@@ -696,6 +696,8 @@ if(OC4_PYTHON27_EXE)
 	add_test(NAME safe_pickle COMMAND "${OC4_PYTHON27_EXE}" "${PROJECT_SOURCE_DIR}/tests/safe_pickle_test.py" "${PROJECT_SOURCE_DIR}/apps/oc4core/python/oc4safe.py")
 	# Locked in, a mod's settings in its own folder.
 	add_test(NAME own_settings COMMAND "${OC4_PYTHON27_EXE}" "${PROJECT_SOURCE_DIR}/tests/own_settings_test.py" "${PROJECT_SOURCE_DIR}/apps/oc4core/python/oc4grant.py")
+	# A check box's text that turns the box when clicked (setLabelFor, as HTML's <label for>).
+	add_test(NAME label_for COMMAND "${OC4_PYTHON27_EXE}" "${PROJECT_SOURCE_DIR}/tests/label_for_test.py" "${PROJECT_SOURCE_DIR}/apps/oc4core/python")
 endif()
 set_target_properties(order_check_test PROPERTIES FOLDER "tests")
 
