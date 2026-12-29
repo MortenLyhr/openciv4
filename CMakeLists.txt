@@ -769,6 +769,9 @@ if(Python3_Interpreter_FOUND)
 	# CivilizationIV.ini's settings on the OpenCiv4 tab, kept in the profile.
 	add_test(NAME ini_options COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/ini_options_test.py
 		${CMAKE_CURRENT_SOURCE_DIR}/apps/oc4core/python)
+	# The options' check of the computer: the graphics card's kind, the settings recommended, the first start.
+	add_test(NAME computer_check COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/computer_check_test.py
+		${CMAKE_CURRENT_SOURCE_DIR}/apps/oc4core/python)
 	# The Blue Marble tab, there only while that art pack is installed.
 	add_test(NAME art_options COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/art_options_test.py
 		${CMAKE_CURRENT_SOURCE_DIR}/apps/oc4core/python)

@@ -136,6 +136,11 @@ var Module = {
 			const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
 			if (!adapter)
 				throw new Error('no WebGPU adapter');
+			// What the graphics card is, for the options' recommendation (Renderer::gpuFacts): the browser gives
+			// the vendor and architecture, mostly not the model.
+			const info = adapter.info || {};
+			Module.oc4Gpu = { vendor: info.vendor || '', architecture: info.architecture || '', description: info.description || info.device || '',
+				fallback: !!(info.isFallbackAdapter ?? adapter.isFallbackAdapter) };
 			const optional = ['texture-compression-bc', 'float32-filterable', 'texture-formats-tier1', 'depth32float-stencil8'];
 			// The terrain's blend masks are 288 layers: more than the 256 a device has unasked.
 			const device = await adapter.requestDevice({

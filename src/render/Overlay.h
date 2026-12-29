@@ -160,6 +160,7 @@ namespace oc4::render
 			std::shared_ptr<GpuImage> image;
 			uint64_t version = ~0ull, used = 0, batch = ~0ull;
 			uint32_t width = 0, height = 0;
+			bool half = false; // (on the GPU at half the size: Low Resolution Textures)
 		};
 		// A glyph's place in the atlas and its bitmap's offset from the pen.
 		struct GlyphSlot

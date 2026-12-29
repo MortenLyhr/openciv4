@@ -73,6 +73,19 @@ _SPEED_FLAGS = ('drawHidden',)
 _RENDER_SCALES = (100, 50, 25)
 _RENDER_SCALE_NAMES = (u'Full', u'1/2', u'1/4')
 RENDER_SCALE_DROPDOWN = 'Oc4RenderScaleDropdown'
+# Textures at half size, a group each (profile.ini's keys, 1: half; the host's bits, render::Renderer's
+# TextureGroup), on the OpenCiv4 tab. The original's Low Resolution Textures (seen on Windows: the
+# terrain, water, units, buildings and the 3D leaders softer; its 2D interface not) is the three
+# _LOWRES_GROUPS: ticked, it sets them to half; it is ticked while all three are half.
+_TEXTURE_GROUPS = (
+	('halfTerrain', 1, u'Terrain and water', u'The ground, the water, roads and rivers.'),
+	('halfUnits', 2, u'Units and buildings', u'Units, cities\' buildings, wonders, improvements, trees and effects.'),
+	('halfInterface', 4, u'Interface', u'The interface\'s larger pictures: panels and backgrounds of 256 pixels or more. Buttons and icons stay sharp.'),
+	('halfLeaders', 8, u'Leaders and screens', u'The leaders\' 3D heads, and the menus\' and loading screens\' pictures.'),
+)
+_LOWRES_GROUPS = ('halfTerrain', 'halfUnits', 'halfLeaders')
+_TEXTURE_NAMES = (u'Full', u'1/2')
+_sentHalf = [0] # (the groups the host has: the loading screen's line says which way they go)
 
 
 # The parts of the art pack Blue Marble (ArtPacks.h, by the same names): what the player reads of each. Off
@@ -113,6 +126,8 @@ def _fresh():
 	for k, v in _INI_NUMBERS:
 		fresh[k] = v
 	fresh['renderScale'] = 0
+	for g in _TEXTURE_GROUPS:
+		fresh[g[0]] = 0
 	for k in _ART_KEYS:
 		fresh[k] = False
 	return fresh
@@ -205,7 +220,7 @@ _DEFAULTS_ON = (0, 1, 2)
 # the minimap's toggles). profile.ini keeps the rest, the same whichever profile is loaded:
 # UserProfile=<name> and OpenCiv4's own options (the keys in _GLOBAL; the ini's settings too). A
 # profile.ini from before (every option in it) is the profile "openciv4"'s first file.
-_GLOBAL = ('UserProfile', 'wasdPan', 'leftDragPan', 'autoEndTurn', 'edgeScroll', 'cityOneClick', 'keepAttacker', 'quickEnemyMoves', 'fightCameraAttack', 'fightCameraDefence', 'macKeys', 'language') + _INI_FLAGS + _SPEED_FLAGS + tuple(k for k, v in _INI_NUMBERS) + _ART_KEYS + ('renderScale',)
+_GLOBAL = ('UserProfile', 'wasdPan', 'leftDragPan', 'autoEndTurn', 'edgeScroll', 'cityOneClick', 'keepAttacker', 'quickEnemyMoves', 'fightCameraAttack', 'fightCameraDefence', 'macKeys', 'language') + _INI_FLAGS + _SPEED_FLAGS + tuple(k for k, v in _INI_NUMBERS) + _ART_KEYS + ('renderScale',) + tuple(g[0] for g in _TEXTURE_GROUPS)
 _DEFAULT_NAME = 'openciv4'
 _BAD = '\\/:*?"<>|'
 
@@ -251,6 +266,7 @@ def _load():
 	path = _path()
 	if not path:
 		return
+	_computer['firstStart'] = not os.path.isfile(path)
 	legacy = _read(path, _isGlobal, True)
 	name = _profile.get('UserProfile') or legacy.get('name') or _DEFAULT_NAME
 	_profile['name'] = name
@@ -309,6 +325,8 @@ def _read(path, which, others=False):
 					_profile[parts[0]] = value
 				elif parts[0] in _INI_FLAGS + _SPEED_FLAGS + _ART_KEYS:
 					_profile[parts[0]] = value == '1'
+				elif parts[0] in [g[0] for g in _TEXTURE_GROUPS]:
+					_profile[parts[0]] = 1 if value == '1' else 0
 				elif parts[0] == 'renderScale':
 					_profile['renderScale'] = max(0, min(len(_RENDER_SCALES) - 1, int(value)))
 				elif parts[0] == 'language' or parts[0] in dict(_INI_NUMBERS):
@@ -372,7 +390,7 @@ def _lines():
 			lines.append('%s.%d=%d' % (kind, i, 1 if on else 0))
 	for key in _INI_FLAGS + _SPEED_FLAGS + _ART_KEYS:
 		lines.append('%s=%d' % (key, 1 if _profile[key] else 0))
-	for key in ('language', 'renderScale') + tuple(k for k, v in _INI_NUMBERS):
+	for key in ('language', 'renderScale') + tuple(g[0] for g in _TEXTURE_GROUPS) + tuple(k for k, v in _INI_NUMBERS):
 		lines.append('%s=%d' % (key, _profile[key]))
 	return lines
 
@@ -820,6 +838,7 @@ def _applyIniOptions():
 		oc4host.set_render_scale(_RENDER_SCALES[_profile['renderScale']])
 	except Exception:
 		pass
+	_applyHalfTextures()
 	if _gameStarted[0]:
 		_applyFieldOfView()
 
@@ -831,6 +850,12 @@ def gameStarted():
 	"""The host: a game has started (GlobalDefines.xml read); the profile's field of view now."""
 	_gameStarted[0] = True
 	_applyFieldOfView()
+	if _computer['note']:
+		note, _computer['note'] = _computer['note'], u''
+		try:
+			_cpe.CyInterface().addImmediateMessage(note, '')
+		except Exception:
+			pass
 
 
 def _applyFieldOfView():
@@ -869,6 +894,9 @@ def handleOc4Reset(args):
 	for key, default in _INI_NUMBERS:
 		_profile[key] = fresh[key]
 	_profile['renderScale'] = fresh['renderScale']
+	for g in _TEXTURE_GROUPS:
+		_profile[g[0]] = fresh[g[0]]
+	_profile['graphic'][_lowResIndex()] = False
 	_save()
 	_applyGraphics()
 	ctrl = _state['ctrl']
@@ -878,6 +906,8 @@ def handleOc4Reset(args):
 		for key, default in _INI_NUMBERS:
 			ctrl.setText('Oc4Edit' + key, str(_profile[key]))
 		ctrl.setValue(RENDER_SCALE_DROPDOWN, _profile['renderScale'])
+		for g in _TEXTURE_GROUPS:
+			ctrl.setValue('Oc4Texture' + g[0], _profile[g[0]])
 	return 1
 
 
@@ -885,6 +915,207 @@ def handleIniFlagClicked(args):
 	"""One of the ini's check boxes (its argument the profile's key)."""
 	_profile[str(args[1])] = bool(args[0])
 	_applyIniOptions()
+	return 1
+
+
+def _lowResIndex():
+	try:
+		return _graphicOption('LOWRES_TEXTURES')
+	except Exception:
+		return 9 # (its place in CIV4GraphicOptionInfos.xml)
+
+
+def _lowResOn():
+	# (off when the profile has none: CIV4GraphicOptionInfos.xml's bDefault 0. The XML itself is not
+	# asked: this runs as the module loads, before the game core has read it)
+	return bool(_profile['graphic'].get(_lowResIndex(), False))
+
+
+def _followLowRes(before):
+	"""After the Graphics tab or its level changed Low Resolution Textures: its three groups with it."""
+	now = _lowResOn()
+	if now != before:
+		for key in _LOWRES_GROUPS:
+			_profile[key] = 1 if now else 0
+
+
+def _keepLowRes():
+	"""The check box ticked while its three groups are all half, and its three half while it is
+	ticked (a profile loaded with it ticked sets them)."""
+	allHalf = all(_profile[key] for key in _LOWRES_GROUPS)
+	if _lowResOn() and not allHalf:
+		for key in _LOWRES_GROUPS:
+			_profile[key] = 1
+	elif allHalf and not _lowResOn():
+		_profile['graphic'][_lowResIndex()] = True
+
+
+def _loadingPicture():
+	"""The game's loading screen's picture (as the main menu shows it: oc4menu._background), or ''."""
+	for tag in ('MAINMENU_LOAD_BTS', 'MAINMENU_LOAD'):
+		try:
+			info = _cpe.CyArtFileMgr().getInterfaceArtInfo(tag)
+			if info and info.getPath():
+				return str(info.getPath())
+		except Exception:
+			pass
+	return ''
+
+
+def _applyHalfTextures():
+	"""The texture groups at half size, to the host, with the loading screen's picture and line."""
+	try:
+		_keepLowRes()
+		mask = 0
+		for key, bit, name, tip in _TEXTURE_GROUPS:
+			if _profile[key]:
+				mask |= bit
+		if mask == _sentHalf[0]:
+			line = u''
+		elif mask & ~_sentHalf[0]:
+			line = u'Loading textures at half size...'
+		else:
+			line = u'Loading textures at full size...'
+		oc4host.set_half_textures(mask, _loadingPicture() if line else '', line)
+		_sentHalf[0] = mask
+	except Exception:
+		pass
+
+
+def handleTextureChosen(args):
+	"""One of the texture groups' drop-downs (its argument the profile's key): Full or 1/2. The
+	original's check box follows its three groups."""
+	key = str(args[1])
+	_profile[key] = 1 if int(args[0]) else 0
+	_profile['graphic'][_lowResIndex()] = all(_profile[k] for k in _LOWRES_GROUPS)
+	_save()
+	_applyGraphics()
+	ctrl = _state['ctrl']
+	if ctrl is not None:
+		ctrl.setValue('GraphicOptionCheckbox_%d' % _lowResIndex(), _lowResOn())
+	return 1
+
+
+# ---------------------------------------------------------------- the computer's check
+
+# What the graphics card and the screen are (the host's computerSeen, once the window has its card),
+# the settings recommended for them, and whether this is OpenCiv4's first start here (no profile.ini
+# yet): then they are taken, and the first game says so.
+_computer = {'firstStart': False, 'seen': False, 'kind': 'unknown', 'name': u'', 'threads': 0, 'screenWidth': 0,
+	'recommended': None, 'note': u''}
+RECOMMEND_LABEL = 'Oc4ComputerLabel'
+_KIND_NAMES = {'software': u'drawn by the processor, no graphics card', 'integrated': u'integrated graphics',
+	'dedicated': u'a graphics card of its own', 'unknown': u'the browser does not say which card'}
+_LEVEL_NAMES = (u'High', u'Medium', u'Low')
+
+
+def _gpuKind(name, vendor, architecture, fallback):
+	"""software, integrated, dedicated or unknown, by what the card says of itself. Our own rule: SDL's
+	names (its SDL_PROP_GPU_DEVICE_NAME_STRING list) and WebGPU's vendors and architectures, read as
+	names, not measured; a name it does not know is 'unknown'."""
+	n, v, a = (name or '').lower(), (vendor or '').lower(), (architecture or '').lower()
+	words = n.replace('(', ' ').replace(')', ' ').split()
+	if fallback or any(w in n for w in ('llvmpipe', 'swiftshader', 'softpipe', 'microsoft basic render', 'basic display')):
+		return 'software'
+	if v == 'apple' or 'apple' in words:
+		return 'dedicated' # (Apple's own chips share the memory, but draw as a card of their own does)
+	if v == 'nvidia' or any(w in n for w in ('nvidia', 'geforce', 'quadro', 'rtx')):
+		return 'dedicated'
+	if 'arc' in words or (v == 'intel' and a.startswith('xe-hp')):
+		return 'dedicated' # (Intel's Arc cards)
+	if v == 'intel' or 'intel' in words:
+		return 'integrated'
+	if v in ('qualcomm', 'arm', 'imagination', 'apple-m') or any(w in n for w in ('adreno', 'mali', 'powervr')):
+		return 'integrated'
+	if v == 'amd' or 'amd' in words or 'radeon' in words:
+		if 'rx' in words or any(w in n for w in (' pro w', 'firepro', 'vega 56', 'vega 64', 'radeon vii', 'r9 ')):
+			return 'dedicated'
+		if 'graphics' in words: # ("AMD Radeon(TM) Graphics", "Radeon Vega 8 Graphics": the processor's own)
+			return 'integrated'
+	return 'unknown'
+
+
+def _recommend(kind, threads, screenWidth):
+	"""The settings for such a computer: (Graphics Level 0 High, 1 Medium, 2 Low; Map resolution's
+	index; anti-aliasing's index; the frame cap, 0 none). Our own rule (docs/potato-graphics-plan.md):
+	a weak card or few threads lower the level; a large screen without a known strong card draws the
+	map at half, which on the PN50's card at 3840 wide took 30.7 to 56.4 frames a second."""
+	few = 0 < threads <= 4
+	if kind == 'software':
+		return (2, 2, 0, 30)
+	if kind == 'integrated' or few:
+		return (1, 1 if screenWidth > 1920 else 0, 0, 30 if few else 0)
+	if kind == 'unknown':
+		return (0, 1 if screenWidth > 2560 else 0, 0, 0)
+	return (0, 0, 0, 0)
+
+
+def _recommendedText():
+	r = _computer['recommended']
+	if not r:
+		return u''
+	level, scale, aa, cap = r
+	parts = [u'%s graphics' % _LEVEL_NAMES[level], u'the map at %s' % _RENDER_SCALE_NAMES[scale]]
+	if cap:
+		parts.append(u'at most %d frames a second' % cap)
+	return u', '.join(parts)
+
+
+def _computerText():
+	"""The tab's first line: what was seen."""
+	if not _computer['seen']:
+		return u'This computer: not checked yet.'
+	card = _computer['name'] or u'graphics card'
+	bits = [u'%s (%s)' % (card, _KIND_NAMES[_computer['kind']])]
+	if _computer['threads']:
+		bits.append(u'%d threads' % _computer['threads'])
+	if _computer['screenWidth']:
+		bits.append(u'a screen %d pixels wide' % _computer['screenWidth'])
+	return u'This computer: %s.' % u', '.join(bits)
+
+
+def _useRecommended():
+	"""The recommended settings, taken: Graphics Level's preset (as the Graphics tab sets it), then the
+	map's resolution, the anti-aliasing and the frame cap."""
+	r = _computer['recommended']
+	if not r:
+		return
+	level, scale, aa, cap = r
+	_UserProfile().setGraphicsLevel(level)
+	_profile['renderScale'] = scale
+	_profile['antiAliasing'] = aa
+	_profile['maxFrameRate'] = cap
+	_save()
+	_applyGraphics()
+
+
+def computerSeen(name, vendor, architecture, fallback, threads, screenWidth, scripted=False):
+	"""The host, once the window has its graphics card: what it and the screen are. On the first start
+	the recommended settings are taken, and the first game says so; not in a scripted run (its pictures
+	stay the same on every computer)."""
+	try:
+		u = lambda s: s.decode('utf-8', 'replace') if isinstance(s, bytes) and not isinstance(s, type(u'')) else s
+		desc = u(name) or u' '.join(x for x in (u(vendor), u(architecture)) if x)
+		_computer.update(seen=True, name=desc, threads=int(threads), screenWidth=int(screenWidth),
+			kind=_gpuKind(u(name), u(vendor), u(architecture), bool(fallback)))
+		_computer['recommended'] = _recommend(_computer['kind'], _computer['threads'], _computer['screenWidth'])
+		if _computer['firstStart'] and not scripted:
+			_computer['firstStart'] = False
+			_useRecommended()
+			_computer['note'] = u'OpenCiv4 chose settings for this computer: %s. Options, Graphics and OpenCiv4 tabs, to change them.' % _recommendedText()
+	except Exception:
+		pass
+
+
+def handleUseRecommended(args):
+	"""The OpenCiv4 tab's Use These button."""
+	_useRecommended()
+	ctrl = _state['ctrl']
+	if ctrl is not None:
+		ctrl.setValue(RENDER_SCALE_DROPDOWN, _profile['renderScale'])
+		ctrl.setText('Oc4EditmaxFrameRate', str(_profile['maxFrameRate']))
+		for g in _TEXTURE_GROUPS:
+			ctrl.setValue('Oc4Texture' + g[0], _profile[g[0]])
 	return 1
 
 
@@ -1116,10 +1347,16 @@ class _UserProfile(object):
 
 	# graphics
 	def getGraphicOption(self, i): return _profile['graphic'].get(int(i), _graphicDefault(i))
-	def setGraphicOption(self, i, b): _profile['graphic'][int(i)] = bool(b); _save(); _applyGraphics()
+	def setGraphicOption(self, i, b):
+		before = _lowResOn()
+		_profile['graphic'][int(i)] = bool(b)
+		_followLowRes(before)
+		_save()
+		_applyGraphics()
 	def getGraphicsLevel(self): return _profile['graphicsLevel']
 	def setGraphicsLevel(self, i):
 		# (the original's level is a preset of the others, as measured in it: see _LEVEL_PRESETS)
+		before = _lowResOn()
 		_profile['graphicsLevel'] = int(i)
 		preset = _LEVEL_PRESETS.get(int(i))
 		if preset:
@@ -1131,6 +1368,7 @@ class _UserProfile(object):
 			_profile['renderQuality'] = _profile['globeView'] = _profile['movieQuality'] = level
 			if aa is not None:
 				_profile['antiAliasing'] = aa
+		_followLowRes(before)
 		_save()
 		_applyGraphics()
 	def getRenderQualityLevel(self): return _profile['renderQuality']
@@ -1512,6 +1750,13 @@ class CyGTabCtrl(object):
 				('maxFrameRate', u'At most', u'frames a second (0: no limit)',
 					u'Fewer frames save battery (the ini\'s SetMaxFrameRate).')):
 			self._attachNumber(parent, key, before, after, tip)
+		self.attachLabel(parent, RECOMMEND_LABEL, _computerText())
+		if _computer['recommended']:
+			self.attachHBox(parent, 'Oc4RowComputer')
+			self.attachLabel('Oc4RowComputer', 'Oc4RecommendedLabel', u'Recommended: %s.' % _recommendedText())
+			self.attachButton('Oc4RowComputer', 'Oc4UseRecommended', u'Use These', 'oc4options', 'handleUseRecommended', 'Oc4UseRecommended')
+			self.setToolTip('Oc4UseRecommended', u'Sets the Graphics tab\'s Graphics Level and the anti-aliasing, the map\'s resolution '
+				u'and the frame cap as recommended. OpenCiv4 does this by itself the first time it starts on a computer.')
 		self.attachHBox(parent, 'Oc4RowRenderScale')
 		self.attachLabel('Oc4RowRenderScale', 'Oc4RowRenderScaleBefore', u'Map resolution')
 		self.attachDropDown('Oc4RowRenderScale', RENDER_SCALE_DROPDOWN, u'', _RENDER_SCALE_NAMES, 'oc4options', 'handleRenderScaleChosen',
@@ -1519,6 +1764,13 @@ class CyGTabCtrl(object):
 		self.setToolTip(RENDER_SCALE_DROPDOWN, u'The map is drawn with fewer pixels and stretched over the window, which helps a slow '
 			u'graphics card, most of all on a large screen. 1/2 is half the width and half the height. The interface and its '
 			u'text stay sharp, and the window or full screen keeps its size. Full: every pixel, as before.')
+		for key, bit, name, tip in _TEXTURE_GROUPS:
+			row = 'Oc4RowTexture' + key
+			self.attachHBox(parent, row)
+			self.attachLabel(row, row + 'Before', u'Textures, ' + name)
+			self.attachDropDown(row, 'Oc4Texture' + key, u'', _TEXTURE_NAMES, 'oc4options', 'handleTextureChosen', key, _profile[key])
+			self.setToolTip('Oc4Texture' + key, tip + u' 1/2: half the width and height, a quarter of the memory. They are '
+				u'loaded again at once. The Graphics tab\'s Low Resolution Textures sets the terrain, the units and the leaders together.')
 		self.attachCheckBox(parent, DRAW_HIDDEN_CHECKBOX, u'Draw every frame while the game is hidden', 'oc4options', 'handleIniFlagClicked',
 			'drawHidden', _profile['drawHidden'])
 		self.setToolTip(DRAW_HIDDEN_CHECKBOX, u'In the browser: while the game\'s tab is behind another or its window is minimised, it '
