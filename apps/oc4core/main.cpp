@@ -1104,7 +1104,8 @@ namespace
 			};
 			window.setGraphics({ option("GRAPHICOPTION_HEALTH_BARS"), option("GRAPHICOPTION_FROZEN_ANIMATIONS"), !option("GRAPHICOPTION_EFFECTS_DISABLED"),
 				utility.graphicOptionChosen(GC.getInfoTypeForString("GRAPHICOPTION_FULLSCREEN", true)), !option("GRAPHICOPTION_GLOBE_VIEW_BUILDINGS_DISABLED"),
-				utility.movieQuality() >= 2, utility.antiAliasing() });
+				utility.movieQuality() >= 2, utility.antiAliasing(),
+				utility.highDetailTerrain(GC.getInfoTypeForString("GRAPHICOPTION_HIRES_TERRAIN", true)) });
 			window.setArtParts(utility.artParts());
 		};
 		{
@@ -1526,6 +1527,7 @@ namespace
 		// the game.
 		host::TurnWorker worker;
 		const render::MapSnapshot* mapTaken = nullptr; // (captured this frame, for the window: below)
+		bool hdtTaken = true; // (High Detail Terrain, read with it)
 		// (the others' next game update while a move of theirs is shown: shownMoveOn)
 		Clock::time_point nextShownMoveUpdate{};
 		// A game played by hand is saved as the original saves it, or openciv4's own way
@@ -3677,7 +3679,9 @@ namespace
 					capture.setGreatWall(std::move(chains));
 				}
 				// (in the WorldBuilder no unit shows as selected, as the original's)
-				// (handed to the window below, once the others' next slice has started: it reads only this copy)
+				// (handed to the window below, once the others' next slice has started: it reads only this copy; High Detail
+				// Terrain read here, on the game's thread, and set there before the map: else built twice)
+				hdtTaken = utility.highDetailTerrain(GC.getInfoTypeForString("GRAPHICOPTION_HIRES_TERRAIN", true));
 				mapTaken = &capture.capture(ui.worldBuilder() ? nullptr : &ui);
 				if (sounds.started())
 				{
@@ -3750,7 +3754,10 @@ namespace
 			// (on a late huge map the copy and the picture take long beside the slice, most on a weak computer:
 			// measured, the computer players' turns 7 to 36 % shorter in the browser, 10 % in the Mac program)
 			if (const render::MapSnapshot* taken = std::exchange(mapTaken, nullptr))
+			{
+				window.setHighDetailTerrain(hdtTaken);
 				window.setMap(*taken);
+			}
 			window.frame(frameSeconds);
 			if (newShown)
 				host::stamp("drawn");
@@ -4586,6 +4593,7 @@ namespace
 		const double captureMs = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
 		const auto focus = opt.lookX >= 0 ? std::pair{ opt.lookX, opt.lookY } : capture.focus();
 		const auto t1 = Clock::now();
+		window.setHighDetailTerrain(utility.highDetailTerrain(GC.getInfoTypeForString("GRAPHICOPTION_HIRES_TERRAIN", true))); // (before the map: else built twice)
 		window.setMap(first, focus.first, focus.second, true);
 		if (focus.first >= 0)
 			window.lookAt(focus.first, focus.second, opt.lookDistance);

@@ -1050,6 +1050,13 @@ def _recommend(kind, threads, screenWidth):
 	return (0, 0, 0, 0)
 
 
+def _terrainOff(kind):
+	"""High Detail Terrain off in the recommendation: for a computer with no graphics card of its own
+	(drawn by the processor, or the processor's own graphics). Our own rule (the user's choice,
+	2026-12-30): with it off the ground's mesh has a 16th of the points (docs/high-detail-terrain-plan.md)."""
+	return kind in ('software', 'integrated')
+
+
 def _recommendedText():
 	r = _computer['recommended']
 	if not r:
@@ -1058,6 +1065,8 @@ def _recommendedText():
 	parts = [u'%s graphics' % _LEVEL_NAMES[level], u'the map at %s' % _RENDER_SCALE_NAMES[scale]]
 	if cap:
 		parts.append(u'at most %d frames a second' % cap)
+	if _terrainOff(_computer['kind']):
+		parts.append(u'High Detail Terrain off')
 	return u', '.join(parts)
 
 
@@ -1082,6 +1091,11 @@ def _useRecommended():
 		return
 	level, scale, aa, cap = r
 	_UserProfile().setGraphicsLevel(level)
+	if _terrainOff(_computer['kind']):
+		try:
+			_profile['graphic'][_graphicOption('HIRES_TERRAIN')] = False
+		except Exception:
+			pass
 	_profile['renderScale'] = scale
 	_profile['antiAliasing'] = aa
 	_profile['maxFrameRate'] = cap
@@ -1193,18 +1207,13 @@ _LEVEL_PRESETS = {
 
 # The original's options OpenCiv4 does not do, by their controls' names on the options screen
 # (CvOptionsScreen.py): Render Quality and Globe Quality, which made no difference in the original
-# either, and High Detail Terrain (the terrain's mesh detail; OpenCiv4 has one).
+# either. (High Detail Terrain is done: the ground's mesh, a height every 1/16 plot or every 1/4.)
 _AA_SAMPLES = (0, 2, 4, 8) # the anti-aliasing drop-down's choices (CvOptionsScreen: 0, 2, 4, 8, 16), as the renderer does them
 _NOT_DONE_TIP = u'OpenCiv4 does not implement this option.'
 
 
 def _notDone():
-	names = set(('GraphicsQualityLabel', 'RenderQualityDropdownBox', 'GlobeViewLabel', 'GlobeViewDropdownBox'))
-	try:
-		names.add('GraphicOptionCheckbox_%d' % _graphicOption('HIRES_TERRAIN'))
-	except Exception:
-		pass
-	return names
+	return set(('GraphicsQualityLabel', 'RenderQualityDropdownBox', 'GlobeViewLabel', 'GlobeViewDropdownBox'))
 
 
 def _graphicOption(name):
@@ -1213,10 +1222,14 @@ def _graphicOption(name):
 
 def _graphicDefault(i):
 	"""The XML's default (CIV4GraphicOptionInfos), but full screen: OpenCiv4 starts in a window
-	until it is chosen (the host's graphicOptionChosen)."""
+	until it is chosen (the host's graphicOptionChosen); and High Detail Terrain, on as the
+	original's High graphics level leaves it and as OpenCiv4 always drew the ground (our own
+	choice; the XML says off)."""
 	try:
 		if int(i) == int(_cpe.GraphicOptionTypes.GRAPHICOPTION_FULLSCREEN):
 			return False
+		if int(i) == int(_cpe.GraphicOptionTypes.GRAPHICOPTION_HIRES_TERRAIN):
+			return True
 		return bool(_cpe.CyGlobalContext().getGraphicOptionsInfoByIndex(int(i)).getDefault())
 	except Exception:
 		return False
