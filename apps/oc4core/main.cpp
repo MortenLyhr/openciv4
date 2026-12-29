@@ -948,6 +948,7 @@ namespace
 		window.setAutoEndTurn(utility.autoEndTurn());
 		if (opt.noEdgeScroll || opt.viewSeconds > 0) // (scripted runs: never)
 			utility.forceNoEdgeScroll();
+		utility.engine().scripted = opt.viewSeconds > 0;
 		window.setEdgeScroll(utility.edgeScroll());
 		window.setUiScale(utility.uiScale());
 		if (!opt.ownInterface && !screens.start(int(window.width()), int(window.height())))

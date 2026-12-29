@@ -1408,6 +1408,24 @@ if _walls:
 		}
 		window.setMaxFrameRate(m_utility.engine().maxFrameRate);
 		window.setRenderScale(m_utility.engine().renderScale);
+		// (once, now that the window has its graphics card: what it is, for the options' recommendation,
+		// which a first start takes)
+		if (static bool told = false; !told)
+		{
+			told = true;
+			const auto f = window.gpuFacts();
+			std::printf("  graphics card: %s%s%s%s, %d threads, a screen %d pixels wide\n", f.name.c_str(), f.vendor.c_str(),
+				f.architecture.empty() ? "" : " ", f.architecture.c_str(), f.threads, f.screenWidth);
+			try
+			{
+				py::module_::import("oc4options").attr("computerSeen")(f.name, f.vendor, f.architecture, f.fallback, f.threads, f.screenWidth,
+					m_utility.engine().scripted.load());
+			}
+			catch (py::error_already_set& e)
+			{
+				printPythonError(e);
+			}
+		}
 		{
 			const auto half = m_utility.engine().halfTextures();
 			window.setHalfTextures(half.groups, half.picture, half.line);

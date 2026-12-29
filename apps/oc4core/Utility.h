@@ -78,6 +78,9 @@ namespace oc4::host
 		// Map resolution (the options' OpenCiv4 tab): the map drawn at this per cent of the window's
 		// width and height (100, 50, 25), the interface at the window's own (MapWindow::setRenderScale).
 		std::atomic<int> renderScale = 100;
+		// A scripted run (--view-seconds): the first start's recommended settings are not taken, so its
+		// pictures do not change with the computer that takes them.
+		std::atomic<bool> scripted = false;
 		// Low Resolution Textures (the options): the texture groups at half size (render::Renderer::TextureGroup
 		// bits), and the loading screen's picture and line while they are loaded again (MapWindow::setHalfTextures).
 		struct HalfTextures

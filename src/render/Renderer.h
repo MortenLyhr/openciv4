@@ -8,6 +8,7 @@
 
 #include "core/AssetResolver.h"
 #include "render/GlobeBend.h"
+#include "render/GpuFacts.h"
 #include "scene/NifScene.h"
 
 #include <atomic>
@@ -367,6 +368,7 @@ float distanceFog(float3 p)
 			m_globeMap[0] = g.equator, m_globeMap[2] = g.morph;
 		}
 		bool globe() const { return m_globe[2] > 0 && m_globeMap[2] > 0; }
+		GpuFacts gpuFacts() const; // (GpuFacts.h)
 		uint32_t samplerGeneration() const { return m_samplerGeneration; } // (changes as the samplers are made again)
 		// Textures at half size (Low Resolution Textures, the options' OpenCiv4 tab): the groups whose
 		// textures are loaded from now on without their largest level, a quarter of the memory. What
