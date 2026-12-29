@@ -430,6 +430,7 @@ float distanceFog(float3 p)
 		SDL_Window* m_window = nullptr;
 		SDL_GPUDevice* m_device = nullptr;
 		uint32_t m_width = 0, m_height = 0;
+		bool m_wideRgba16 = false; // TextureFormat::RGBA16 kept as 32-bit floats: the device has no 16-bit unorm
 		SDL_GPUTextureFormat m_depthFormat = SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT;
 		std::shared_ptr<GpuImage> m_color, m_depth;
 		std::shared_ptr<GpuImage> m_msColor, m_msDepth; // (anti-aliasing: the main target's samples, resolved into m_color)
