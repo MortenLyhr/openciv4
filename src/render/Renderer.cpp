@@ -1329,6 +1329,12 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 			return nullptr;
 		auto image = std::make_shared<GpuImage>(m_device, texture);
 		image->width = width, image->height = height, image->layers = layers, image->mips = mips, image->format = format;
+		for (uint32_t mip = 0; mip < mips; ++mip)
+		{
+			const Rows rows = rowsOf(toSdl(format), std::max(width >> mip, 1u), std::max(height >> mip, 1u));
+			image->bytes += uint64_t(rows.bytes) * rows.count * layers;
+		}
+		GpuImage::s_bytes += image->bytes;
 		if (subresources.empty())
 			return image;
 		const size_t count = std::min(subresources.size(), size_t(layers) * mips);
@@ -1456,6 +1462,7 @@ float4 PSBlurVRecombine(Out p) : SV_Target
 			std::swap(image.mips, fresh->mips);
 			std::swap(image.format, fresh->format);
 			std::swap(image.opaque, fresh->opaque);
+			std::swap(image.bytes, fresh->bytes);
 		}
 	}
 

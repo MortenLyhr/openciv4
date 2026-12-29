@@ -763,8 +763,9 @@ def _lowResIndex():
 
 
 def _lowResOn():
-	i = _lowResIndex()
-	return bool(_profile['graphic'].get(i, _graphicDefault(i)))
+	# (off when the profile has none: CIV4GraphicOptionInfos.xml's bDefault 0. The XML itself is not
+	# asked: this runs as the module loads, before the game core has read it)
+	return bool(_profile['graphic'].get(_lowResIndex(), False))
 
 
 def _followLowRes(before):
