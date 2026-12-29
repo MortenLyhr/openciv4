@@ -393,11 +393,28 @@ float distanceFog(float3 p)
 		// What is drawn while this is off stands where it is put, not bent with the map (the sky
 		// round the globe). What is drawn later, sorted or blended, is not affected: draw opaque.
 		void bendWithGlobe(bool on);
-		// Low resolution textures (the game's graphic option): every texture with mipmaps drawn
-		// from its half size level (the samplers' lowest level 1); from the next beginFrame.
-		void setLowResTextures(bool on) { m_lowResWanted = on; }
-		float minLod() const { return m_lowRes ? 1.0f : 0.0f; }
-		uint32_t samplerGeneration() const { return m_samplerGeneration; } // (changes with minLod)
+		uint32_t samplerGeneration() const { return m_samplerGeneration; } // (changes as the samplers are made again)
+		// Textures at half size (Low Resolution Textures, the options' OpenCiv4 tab): the groups whose
+		// textures are loaded from now on without their largest level, a quarter of the memory. What
+		// is loaded already stays as it is: reloadTextures(textureKeys(changed)) loads it again.
+		enum TextureGroup : uint32_t
+		{
+			kTerrainTextures = 1, // the ground, water, roads and rivers (Art/Terrain, but its Features)
+			kUnitTextures = 2, // units, buildings, improvements, trees, effects: every other model's
+			kInterfaceTextures = 4, // the interface's pictures (Overlay)
+			kLeaderTextures = 8, // the 3D leaders (Art/LeaderHeads) and the screens' big pictures (Overlay)
+		};
+		// The group of a model's texture, by its asset key (lower case, '/').
+		static TextureGroup textureGroup(std::string_view key);
+		void setHalfTextures(uint32_t groups) { m_halfTextures = groups; }
+		uint32_t halfTextures() const { return m_halfTextures; }
+		// The keys of the textures loaded so far that are in these groups.
+		std::vector<std::string> textureKeys(uint32_t groups) const;
+		// A texture's subresources (as createTexture takes them) without the largest `drop` levels of
+		// each layer: the same texture at half (a quarter ...) the size. As many as can go: one level is
+		// kept, and a block-compressed one stays a multiple of 4.
+		std::shared_ptr<GpuImage> createSmallerTexture(uint32_t drop, uint32_t width, uint32_t height, uint32_t layers, uint32_t mips,
+			TextureFormat format, std::span<const std::span<const uint8_t>> subresources, bool array = false);
 		// Anti-aliasing (the game's option): the main target drawn with this many samples a pixel
 		// (1, 2, 4, 8: as many as the device can), resolved into it at the end of each pass; from
 		// the next beginFrame. The views (setView) are drawn with one.
@@ -506,7 +523,7 @@ float distanceFog(float3 p)
 		std::map<PipelineKey, SDL_GPUGraphicsPipeline*> m_pipelines;
 		SDL_GPUSampler* m_samplers[4]{}; // by scene::TexClamp
 		SDL_GPUSampler* m_trilinearSamplers[4]{}; // the same without anisotropy
-		bool m_lowRes = false, m_lowResWanted = false;
+		uint32_t m_halfTextures = 0; // (TextureGroup bits)
 		uint32_t m_samplerGeneration = 0;
 		void makeSamplers();
 		SDL_GPUSampler* m_linearClamp = nullptr;

@@ -73,6 +73,19 @@ _SPEED_FLAGS = ('drawHidden',)
 _RENDER_SCALES = (100, 50, 25)
 _RENDER_SCALE_NAMES = (u'Full', u'1/2', u'1/4')
 RENDER_SCALE_DROPDOWN = 'Oc4RenderScaleDropdown'
+# Textures at half size, a group each (profile.ini's keys, 1: half; the host's bits, render::Renderer's
+# TextureGroup), on the OpenCiv4 tab. The original's Low Resolution Textures (seen on Windows: the
+# terrain, water, units, buildings and the 3D leaders softer; its 2D interface not) is the three
+# _LOWRES_GROUPS: ticked, it sets them to half; it is ticked while all three are half.
+_TEXTURE_GROUPS = (
+	('halfTerrain', 1, u'Terrain and water', u'The ground, the water, roads and rivers.'),
+	('halfUnits', 2, u'Units and buildings', u'Units, cities\' buildings, wonders, improvements, trees and effects.'),
+	('halfInterface', 4, u'Interface', u'The interface\'s larger pictures: panels and backgrounds of 256 pixels or more. Buttons and icons stay sharp.'),
+	('halfLeaders', 8, u'Leaders and screens', u'The leaders\' 3D heads, and the menus\' and loading screens\' pictures.'),
+)
+_LOWRES_GROUPS = ('halfTerrain', 'halfUnits', 'halfLeaders')
+_TEXTURE_NAMES = (u'Full', u'1/2')
+_sentHalf = [0] # (the groups the host has: the loading screen's line says which way they go)
 
 
 # The parts of the art pack Blue Marble (ArtPacks.h, by the same names): what the player reads of each. Off
@@ -113,6 +126,8 @@ def _fresh():
 	for k, v in _INI_NUMBERS:
 		fresh[k] = v
 	fresh['renderScale'] = 0
+	for g in _TEXTURE_GROUPS:
+		fresh[g[0]] = 0
 	for k in _ART_KEYS:
 		fresh[k] = False
 	return fresh
@@ -205,7 +220,7 @@ _DEFAULTS_ON = (0, 1, 2)
 # the minimap's toggles). profile.ini keeps the rest, the same whichever profile is loaded:
 # UserProfile=<name> and OpenCiv4's own options (the keys in _GLOBAL; the ini's settings too). A
 # profile.ini from before (every option in it) is the profile "openciv4"'s first file.
-_GLOBAL = ('UserProfile', 'wasdPan', 'leftDragPan', 'autoEndTurn', 'edgeScroll', 'cityOneClick', 'keepAttacker', 'quickEnemyMoves', 'macKeys', 'language') + _INI_FLAGS + _SPEED_FLAGS + tuple(k for k, v in _INI_NUMBERS) + _ART_KEYS + ('renderScale',)
+_GLOBAL = ('UserProfile', 'wasdPan', 'leftDragPan', 'autoEndTurn', 'edgeScroll', 'cityOneClick', 'keepAttacker', 'quickEnemyMoves', 'macKeys', 'language') + _INI_FLAGS + _SPEED_FLAGS + tuple(k for k, v in _INI_NUMBERS) + _ART_KEYS + ('renderScale',) + tuple(g[0] for g in _TEXTURE_GROUPS)
 _DEFAULT_NAME = 'openciv4'
 _BAD = '\\/:*?"<>|'
 
@@ -309,6 +324,8 @@ def _read(path, which, others=False):
 					_profile[parts[0]] = value
 				elif parts[0] in _INI_FLAGS + _SPEED_FLAGS + _ART_KEYS:
 					_profile[parts[0]] = value == '1'
+				elif parts[0] in [g[0] for g in _TEXTURE_GROUPS]:
+					_profile[parts[0]] = 1 if value == '1' else 0
 				elif parts[0] == 'renderScale':
 					_profile['renderScale'] = max(0, min(len(_RENDER_SCALES) - 1, int(value)))
 				elif parts[0] == 'language' or parts[0] in dict(_INI_NUMBERS):
@@ -372,7 +389,7 @@ def _lines():
 			lines.append('%s.%d=%d' % (kind, i, 1 if on else 0))
 	for key in _INI_FLAGS + _SPEED_FLAGS + _ART_KEYS:
 		lines.append('%s=%d' % (key, 1 if _profile[key] else 0))
-	for key in ('language', 'renderScale') + tuple(k for k, v in _INI_NUMBERS):
+	for key in ('language', 'renderScale') + tuple(g[0] for g in _TEXTURE_GROUPS) + tuple(k for k, v in _INI_NUMBERS):
 		lines.append('%s=%d' % (key, _profile[key]))
 	return lines
 
@@ -748,6 +765,7 @@ def _applyIniOptions():
 		oc4host.set_render_scale(_RENDER_SCALES[_profile['renderScale']])
 	except Exception:
 		pass
+	_applyHalfTextures()
 	if _gameStarted[0]:
 		_applyFieldOfView()
 
@@ -796,6 +814,9 @@ def handleOc4Reset(args):
 	for key, default in _INI_NUMBERS:
 		_profile[key] = fresh[key]
 	_profile['renderScale'] = fresh['renderScale']
+	for g in _TEXTURE_GROUPS:
+		_profile[g[0]] = fresh[g[0]]
+	_profile['graphic'][_lowResIndex()] = False
 	_save()
 	_applyGraphics()
 	ctrl = _state['ctrl']
@@ -805,6 +826,8 @@ def handleOc4Reset(args):
 		for key, default in _INI_NUMBERS:
 			ctrl.setText('Oc4Edit' + key, str(_profile[key]))
 		ctrl.setValue(RENDER_SCALE_DROPDOWN, _profile['renderScale'])
+		for g in _TEXTURE_GROUPS:
+			ctrl.setValue('Oc4Texture' + g[0], _profile[g[0]])
 	return 1
 
 
@@ -812,6 +835,83 @@ def handleIniFlagClicked(args):
 	"""One of the ini's check boxes (its argument the profile's key)."""
 	_profile[str(args[1])] = bool(args[0])
 	_applyIniOptions()
+	return 1
+
+
+def _lowResIndex():
+	try:
+		return _graphicOption('LOWRES_TEXTURES')
+	except Exception:
+		return 9 # (its place in CIV4GraphicOptionInfos.xml)
+
+
+def _lowResOn():
+	i = _lowResIndex()
+	return bool(_profile['graphic'].get(i, _graphicDefault(i)))
+
+
+def _followLowRes(before):
+	"""After the Graphics tab or its level changed Low Resolution Textures: its three groups with it."""
+	now = _lowResOn()
+	if now != before:
+		for key in _LOWRES_GROUPS:
+			_profile[key] = 1 if now else 0
+
+
+def _keepLowRes():
+	"""The check box ticked while its three groups are all half, and its three half while it is
+	ticked (a profile loaded with it ticked sets them)."""
+	allHalf = all(_profile[key] for key in _LOWRES_GROUPS)
+	if _lowResOn() and not allHalf:
+		for key in _LOWRES_GROUPS:
+			_profile[key] = 1
+	elif allHalf and not _lowResOn():
+		_profile['graphic'][_lowResIndex()] = True
+
+
+def _loadingPicture():
+	"""The game's loading screen's picture (as the main menu shows it: oc4menu._background), or ''."""
+	for tag in ('MAINMENU_LOAD_BTS', 'MAINMENU_LOAD'):
+		try:
+			info = _cpe.CyArtFileMgr().getInterfaceArtInfo(tag)
+			if info and info.getPath():
+				return str(info.getPath())
+		except Exception:
+			pass
+	return ''
+
+
+def _applyHalfTextures():
+	"""The texture groups at half size, to the host, with the loading screen's picture and line."""
+	try:
+		_keepLowRes()
+		mask = 0
+		for key, bit, name, tip in _TEXTURE_GROUPS:
+			if _profile[key]:
+				mask |= bit
+		if mask == _sentHalf[0]:
+			line = u''
+		elif mask & ~_sentHalf[0]:
+			line = u'Loading textures at half size...'
+		else:
+			line = u'Loading textures at full size...'
+		oc4host.set_half_textures(mask, _loadingPicture() if line else '', line)
+		_sentHalf[0] = mask
+	except Exception:
+		pass
+
+
+def handleTextureChosen(args):
+	"""One of the texture groups' drop-downs (its argument the profile's key): Full or 1/2. The
+	original's check box follows its three groups."""
+	key = str(args[1])
+	_profile[key] = 1 if int(args[0]) else 0
+	_profile['graphic'][_lowResIndex()] = all(_profile[k] for k in _LOWRES_GROUPS)
+	_save()
+	_applyGraphics()
+	ctrl = _state['ctrl']
+	if ctrl is not None:
+		ctrl.setValue('GraphicOptionCheckbox_%d' % _lowResIndex(), _lowResOn())
 	return 1
 
 
@@ -1043,10 +1143,16 @@ class _UserProfile(object):
 
 	# graphics
 	def getGraphicOption(self, i): return _profile['graphic'].get(int(i), _graphicDefault(i))
-	def setGraphicOption(self, i, b): _profile['graphic'][int(i)] = bool(b); _save(); _applyGraphics()
+	def setGraphicOption(self, i, b):
+		before = _lowResOn()
+		_profile['graphic'][int(i)] = bool(b)
+		_followLowRes(before)
+		_save()
+		_applyGraphics()
 	def getGraphicsLevel(self): return _profile['graphicsLevel']
 	def setGraphicsLevel(self, i):
 		# (the original's level is a preset of the others, as measured in it: see _LEVEL_PRESETS)
+		before = _lowResOn()
 		_profile['graphicsLevel'] = int(i)
 		preset = _LEVEL_PRESETS.get(int(i))
 		if preset:
@@ -1058,6 +1164,7 @@ class _UserProfile(object):
 			_profile['renderQuality'] = _profile['globeView'] = _profile['movieQuality'] = level
 			if aa is not None:
 				_profile['antiAliasing'] = aa
+		_followLowRes(before)
 		_save()
 		_applyGraphics()
 	def getRenderQualityLevel(self): return _profile['renderQuality']
@@ -1441,6 +1548,13 @@ class CyGTabCtrl(object):
 		self.setToolTip(RENDER_SCALE_DROPDOWN, u'The map is drawn with fewer pixels and stretched over the window, which helps a slow '
 			u'graphics card, most of all on a large screen. 1/2 is half the width and half the height. The interface and its '
 			u'text stay sharp, and the window or full screen keeps its size. Full: every pixel, as before.')
+		for key, bit, name, tip in _TEXTURE_GROUPS:
+			row = 'Oc4RowTexture' + key
+			self.attachHBox(parent, row)
+			self.attachLabel(row, row + 'Before', u'Textures, ' + name)
+			self.attachDropDown(row, 'Oc4Texture' + key, u'', _TEXTURE_NAMES, 'oc4options', 'handleTextureChosen', key, _profile[key])
+			self.setToolTip('Oc4Texture' + key, tip + u' 1/2: half the width and height, a quarter of the memory. They are '
+				u'loaded again at once. The Graphics tab\'s Low Resolution Textures sets the terrain, the units and the leaders together.')
 		self.attachCheckBox(parent, DRAW_HIDDEN_CHECKBOX, u'Draw every frame while the game is hidden', 'oc4options', 'handleIniFlagClicked',
 			'drawHidden', _profile['drawHidden'])
 		self.setToolTip(DRAW_HIDDEN_CHECKBOX, u'In the browser: while the game\'s tab is behind another or its window is minimised, it '
