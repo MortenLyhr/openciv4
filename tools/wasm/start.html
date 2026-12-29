@@ -40,9 +40,6 @@
 		background: linear-gradient(#3f5597d9, #36457ecc 45%, #4a4a5ec4), linear-gradient(#36457e 0 0) 0 0 / 100% var(--solid, 0px) no-repeat; box-shadow: inset 0 1px 0 #a9b9e855, inset 0 0 18px #1a224488, 0 2px 8px #0005; }
 	/* (no glass over the title, whose letters would show between the lines) */
 	#menu, #page { top: var(--top); --solid: clamp(0px, 999 * (var(--head) - var(--top)), 100%); }
-	/* (openciv4.org is a fork: said at the top of the menu, so that it is on the screen whenever the front page is, also where the menu covers the title) */
-	#fork { margin: 0 22px 10px; padding: 0 0 9px; border-bottom: 1px solid #a9b9e844; font-size: 14px; line-height: 1.35; text-align: center; color: var(--quiet); }
-	#fork a, #credits .fork a { color: inherit; }
 	#menu { width: min(434px, calc(100% - 24px)); max-height: calc(100% - var(--foot) - 20px); overflow: auto; scrollbar-color: #8ca8f2 #0000;
 		--foot: calc(var(--bar) + 12px + var(--lift, 0px)); /* the window's middle, lower where it would cover the title: as oc4menu.py's _lines */
 		--top: max(8px, min(max(50vh - var(--high, 290px) / 2, var(--head) + 10px), 100vh - var(--foot) - var(--high, 290px))); }
@@ -183,7 +180,6 @@
 </div>
 <main hidden>
 	<div id="menu" class="glass">
-		<p id="fork" data-say>openciv4.org is an unofficial fork of OpenCiv4, not the official project. The official OpenCiv4 is [bssth's, on GitHub](engine).</p>
 		<section id="game">
 			<div id="first">
 				<p data-say>Beyond the Sword in your browser, alone or with friends. You need your own copy of the game.</p>
@@ -242,7 +238,6 @@ innoextract --gog --exclude-temp --output-dir ~/Games/"Civilization IV Complete"
 		</div>
 		<div id="news" hidden></div>
 		<div id="credits" hidden>
-			<p class="fork" data-say>openciv4.org is an unofficial fork of OpenCiv4, not the official project. The official OpenCiv4 is [bssth's, on GitHub](engine).</p>
 			<h3 data-say>The engine: bssth</h3>
 			<p class="thanks" data-say>bssth started OpenCiv4 and gave Civilization IV a new life. They wrote a new engine for it from the ground up, without looking inside the original program:
 				the map, the leaders, the interface and the sound of a game many of us have loved for twenty years. They also made its first browser version, and share all of it as open source.
