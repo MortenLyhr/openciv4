@@ -2584,7 +2584,8 @@ namespace
 					CvUnit* unit = CvPlayerAI::getPlayerNonInl(keptAttacker->unit.eOwner).getUnit(keptAttacker->unit.iID);
 					if (!utility.keepAttacker() || !unit || window.inputCount() != keptAttacker->inputs || ui.isDiploOrPopupWaiting())
 						keptAttacker.reset();
-					else if (!unit->isFighting() && !keptAttacker->looked)
+					// (a quick fight the camera went to: once the game has waited after it)
+					else if (!unit->isFighting() && !keptAttacker->looked && !host::Entities::fightHeld())
 					{
 						keptAttacker->looked = true;
 						if (opt.lookX < 0 || opt.viewSeconds <= 0 || std::getenv("OC4_FOLLOW_CAMERA"))
@@ -2602,7 +2603,8 @@ namespace
 					// the attacker; nor while a city's screen is up: the next unit would take the
 					// selection and close it, as when the turn's "what to build" popup is answered with
 					// Examine City. It comes once the screen is left, after the question the city asks again.)
-					if (ui.getCycleSelectionCounter() > 0 && !ui.isDiploOrPopupWaiting() && !keptAttacker && !ui.isCityScreenUp())
+					// (nor while the camera stays on a quick fight: OpenCiv4's options to look at them)
+					if (ui.getCycleSelectionCounter() > 0 && !ui.isDiploOrPopupWaiting() && !keptAttacker && !ui.isCityScreenUp() && !host::Entities::fightHeld())
 					{
 						ui.changeCycleSelectionCounter(-1);
 						if (ui.getCycleSelectionCounter() == 0)
@@ -3459,6 +3461,9 @@ namespace
 			// second and more in a big mod; one that takes longer than a frame leaves the window
 			// live until it is done, and this frame's rest waits for it)
 			const int turn = game.getGameTurn();
+			// (OpenCiv4's options to look at quick fights: the game waits for the camera, but never over
+			// the network, where every player's game would wait for this one)
+			host::Entities::setFightCamera(utility.fightCameraAttack(), utility.fightCameraDefence(), !host::Net::get().active() && !hosting);
 			// (a battle shown: the game goes on a battle slice at a time, as its animation)
 			// (not in the WorldBuilder, but in Advanced Start: what is bought there is carried out by the game)
 			if (mine(player) && !host::Entities::battleWait() && (!ui.worldBuilder() || ui.isInAdvancedStart()))
@@ -3523,11 +3528,19 @@ namespace
 						window.lookAtPoint(ui.lookAtPointX, ui.lookAtPointY, ui.lookAtJumpDistance);
 					else if (ui.lookAtBattleZoom)
 						window.enterBattleView(ui.lookAtPointX, ui.lookAtPointY, ui.lookAtBattleDirX);
+					else if (ui.lookAtFight)
+					{
+						window.centerOnPoint(ui.lookAtPointX, ui.lookAtPointY);
+						if (playLog)
+							std::printf("  quick fight shown: the camera to %.1f,%.1f at %.2fs\n", ui.lookAtPointX, ui.lookAtPointY,
+								std::chrono::duration<double>(Clock::now() - start).count());
+					}
 					else
 						window.panToBattle(ui.lookAtPointX, ui.lookAtPointY);
 				}
 				ui.lookAtPointX = ui.lookAtPointY = -1;
 				ui.lookAtJumpDistance = -1;
+				ui.lookAtFight = false;
 			}
 			if (std::exchange(ui.releaseCamera, false))
 				window.leaveBattleView();

@@ -638,6 +638,8 @@ namespace oc4::host
 		host.def("set_left_drag_pan", [&utility](bool on) { utility.setLeftDragPan(on); });
 		host.def("left_drag_pan", [&utility] { return utility.leftDragPan(); });
 		host.def("keep_attacker", [&utility] { return utility.keepAttacker(); });
+		host.def("set_fight_camera", [&utility](bool attack, bool defence) { utility.setFightCameraAttack(attack), utility.setFightCameraDefence(defence); });
+		host.def("fight_camera", [&utility] { return std::pair{ utility.fightCameraAttack(), utility.fightCameraDefence() }; });
 		host.def("ui_size_at", [](int percent) {
 			const float scale = render::uiScaleFor(percent, g_display.density, g_display.width, g_display.height);
 			return std::pair{ render::uiUnits(g_display.width, scale), render::uiUnits(g_display.height, scale) };
