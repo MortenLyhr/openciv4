@@ -906,7 +906,7 @@ def _recommendedText():
 
 
 def _computerText():
-	"""The tab's line: what was seen, and what is recommended."""
+	"""The tab's first line: what was seen."""
 	if not _computer['seen']:
 		return u'This computer: not checked yet.'
 	card = _computer['name'] or u'graphics card'
@@ -915,7 +915,7 @@ def _computerText():
 		bits.append(u'%d threads' % _computer['threads'])
 	if _computer['screenWidth']:
 		bits.append(u'a screen %d pixels wide' % _computer['screenWidth'])
-	return u'This computer: %s. Recommended: %s.' % (u', '.join(bits), _recommendedText())
+	return u'This computer: %s.' % u', '.join(bits)
 
 
 def _useRecommended():
@@ -1566,9 +1566,10 @@ class CyGTabCtrl(object):
 				('maxFrameRate', u'At most', u'frames a second (0: no limit)',
 					u'Fewer frames save battery (the ini\'s SetMaxFrameRate).')):
 			self._attachNumber(parent, key, before, after, tip)
-		self.attachHBox(parent, 'Oc4RowComputer')
-		self.attachLabel('Oc4RowComputer', RECOMMEND_LABEL, _computerText())
+		self.attachLabel(parent, RECOMMEND_LABEL, _computerText())
 		if _computer['recommended']:
+			self.attachHBox(parent, 'Oc4RowComputer')
+			self.attachLabel('Oc4RowComputer', 'Oc4RecommendedLabel', u'Recommended: %s.' % _recommendedText())
 			self.attachButton('Oc4RowComputer', 'Oc4UseRecommended', u'Use These', 'oc4options', 'handleUseRecommended', 'Oc4UseRecommended')
 			self.setToolTip('Oc4UseRecommended', u'Sets the Graphics tab\'s Graphics Level and the anti-aliasing, the map\'s resolution '
 				u'and the frame cap as recommended. OpenCiv4 does this by itself the first time it starts on a computer.')

@@ -93,8 +93,9 @@ def main():
 		check(len(said) == 1, "once")
 		ctrl = po.optionsScreen(options)
 		text = ctrl._byName[options.RECOMMEND_LABEL].text
-		check(u'Intel(R) UHD Graphics 620 (integrated graphics), 4 threads, a screen 2560 pixels wide' in text and
-			u'Recommended: Medium graphics' in text, "the tab's line: %s" % text)
+		check(u'Intel(R) UHD Graphics 620 (integrated graphics), 4 threads, a screen 2560 pixels wide' in text, "the tab's line: %s" % text)
+		text = ctrl._byName['Oc4RecommendedLabel'].text
+		check(text.startswith(u'Recommended: Medium graphics, the map at 1/2'), "the recommendation's line: %s" % text)
 
 		# The player changes them; a later start keeps theirs, whatever the card.
 		options._UserProfile().setGraphicsLevel(0)
