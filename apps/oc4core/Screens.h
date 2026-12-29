@@ -212,6 +212,8 @@ namespace oc4::host
 			int widget = -1, data1 = -1, data2 = -1;
 			bool option = false;
 			bool checkbox = false;
+			bool enabled = true;
+			std::string labelFor; // a check box's text (setLabelFor): the box a left click on it turns
 			float x0 = 0, y0 = 0, x1 = 0, y1 = 0; // (where it is drawn: a tooltip goes beside it)
 			std::string movie; // (a movie's file)
 		};

@@ -637,6 +637,7 @@ def _sitPage(screen, W, H):
 	screen.setStyle('LBtickSitdirect', '__setupCheck')
 	screen.setState('LBtickSitdirect', sit.get('direct', True))
 	_label(screen, 'LBSitDirectLabel', _directLabel(), x + 45, ty + 1)
+	screen.setLabelFor('LBSitDirectLabel', 'LBtickSitdirect')
 	_label(screen, 'LBSitDirectNote', _GREY % _directNote(), x + 45, ty + 23, 1)
 	_end(screen, x, y, w, h, judges and _own(u'Be the Referee', u"\xcatre l'arbitre") or _t('TXT_KEY_MAIN_MENU_JOIN_GAME', u'Join Game'))
 
@@ -752,6 +753,7 @@ def _makePage(screen, W, H):
 		screen.setStyle('LBtick' + key, '__setupCheck')
 		screen.setState('LBtick' + key, make[key])
 		_label(screen, 'LBtickLabel%d' % i, label, cx + 25, cy + 1)
+		screen.setLabelFor('LBtickLabel%d' % i, 'LBtick' + key)
 		if key == 'direct': # (under it, where no other tick is)
 			_label(screen, 'LBtickDirectNote', _GREY % _directNote(), cx + 25, cy + 27, 1)
 
@@ -943,7 +945,7 @@ def handleInput(args):
 		return 1
 	if notify != 0:
 		return 0
-	if function in ('CGVictory', 'CGOption', 'CGVictoryLabel', 'CGOptionLabel'):
+	if function in ('CGVictory', 'CGOption'):
 		_keep()
 		oc4menu._customChanged(function, id)
 		return 1
