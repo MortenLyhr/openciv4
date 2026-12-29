@@ -1337,6 +1337,21 @@ namespace
 		};
 		int pausedBy = -1; // (multiplayer: who has paused the game, -1 nobody)
 		const auto press = [&](const render::MapWindow::KeyPress& k) {
+			// (the WorldBuilder's river chosen: Ctrl+Z takes back its last stroke, Ctrl+Y or
+			// Ctrl+Shift+Z does it again; oc4rivers)
+			if (riverToolWas && k.ctrl && !k.alt && (k.key == 'Z' || (k.key == 'Y' && !k.shift)))
+			{
+				try
+				{
+					pybind11::module_::import("oc4rivers").attr("undo")(k.key == 'Y' || k.shift);
+				}
+				catch (pybind11::error_already_set& e)
+				{
+					std::fprintf(stderr, "[oc4core] river undo: %s\n", e.what());
+				}
+				riverMarks = -1;
+				return;
+			}
 			// The Pause key in a multiplayer game: the game paused for everyone (or going on), as the original's.
 			if (k.key == render::key::Pause && host::Net::get().active())
 			{
@@ -2978,7 +2993,7 @@ namespace
 				riverMarks = -1;
 				try
 				{
-					pybind11::module_::import("oc4rivers").attr("stop")();
+					pybind11::module_::import("oc4rivers").attr("stop")(true);
 				}
 				catch (pybind11::error_already_set&)
 				{

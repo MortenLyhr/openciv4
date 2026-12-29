@@ -6,7 +6,8 @@
 ## bend leaves bits of river on the plots beside it; a right click takes away both edges of one
 ## plot. Here, while that item is chosen, the mouse is on the edges themselves: held down, the
 ## left button puts a river on each edge it passes over, the right one takes them away. A click
-## does one edge. The edge under the mouse shows first, with the way it would flow.
+## does one edge. The edge under the mouse shows first, with the way it would flow. Ctrl+Z takes
+## back the last stroke (or click), Ctrl+Y or Ctrl+Shift+Z does it again.
 ##
 ## What is stored is what the game stores (CvPlot's setWOfRiver, setNOfRiver and their
 ## directions), so a map made with it is a map of the original's: its WorldBuilder save is the
@@ -113,6 +114,25 @@ class Rivers(object):
 			return None
 		d = int(p.getRiverWEDirection())
 		return 1 if d == int(_k('E')) else -1 if d == int(_k('W')) else 0
+
+	def raw(self, e):
+		"""What the plot holds for the edge, as it is: (flag, direction)."""
+		p = self.holder(e)
+		if p is None:
+			return None
+		if e[0] == 'v':
+			return (bool(p.isWOfRiver()), p.getRiverNSDirection())
+		return (bool(p.isNOfRiver()), p.getRiverWEDirection())
+
+	def put(self, e, raw):
+		"""Back as raw() had it."""
+		p = self.holder(e)
+		if p is None or raw is None:
+			return
+		if e[0] == 'v':
+			p.setWOfRiver(raw[0], raw[1])
+		else:
+			p.setNOfRiver(raw[0], raw[1])
 
 	def set(self, e, d):
 		"""d +1 / -1, or None to take it away."""
@@ -255,8 +275,10 @@ def _floor(v):
 class Tool(object):
 	"""The mouse on the map while the river is chosen (frame, click), and what it shows (marks)."""
 
-	def __init__(self, rivers):
+	def __init__(self, rivers, history=None):
 		self.r = rivers
+		# the strokes done and undone, each [(edge, before, after)]: Ctrl+Z, Ctrl+Y (kept while the WorldBuilder is up)
+		self.history = history if history is not None else {'done': [], 'undone': []}
 		self.last = None      # the pointer's point the frame before
 		self.stroke = None    # a button held: {'add', 'drag', 'pending', 'n'}
 		self.ended = False    # a stroke ended this frame (its click is not one of its own)
@@ -271,6 +293,7 @@ class Tool(object):
 
 	def _paint(self, e):
 		s = self.stroke
+		before = self.r.raw(e)
 		if s['add']:
 			if self.r.get(e) is not None or not self.r.ok(e):
 				return
@@ -280,7 +303,33 @@ class Tool(object):
 				return
 			self.r.set(e, None)
 		s['n'] += 1
+		s.setdefault('did', []).append((e, before, self.r.raw(e)))
 		self.changed()
+
+	def _keep(self):
+		"""The stroke just ended, one step of undo."""
+		did = self.stroke.get('did') if self.stroke else None
+		if did:
+			h = self.history
+			h['done'].append(did)
+			del h['done'][:-100]
+			h['undone'] = []
+
+	def undo(self, again=False):
+		"""Ctrl+Z: the last stroke taken back (again: Ctrl+Y, the last one undone done again).
+		Whether there was one."""
+		if self.stroke:
+			self._end()
+		h = self.history
+		src, dst = (h['undone'], h['done']) if again else (h['done'], h['undone'])
+		if not src:
+			return False
+		did = src.pop()
+		for e, before, after in (did if again else reversed(did)):
+			self.r.put(e, after if again else before)
+		dst.append(did)
+		self.changed()
+		return True
 
 	def frame(self, fx, fy, left, right):
 		"""Each frame: the point under the mouse in plots (fx < 0: off the map), the buttons held."""
@@ -329,6 +378,7 @@ class Tool(object):
 	def _end(self):
 		if self.stroke['pending'] is not None:
 			self._paint(self.stroke['pending'])
+		self._keep()
 		self.stroke = None
 		self.ended = True
 
@@ -344,6 +394,7 @@ class Tool(object):
 			return
 		self.stroke = {'add': not right, 'drag': 0, 'pending': None, 'n': 0}
 		self._paint(e)
+		self._keep()
 		self.stroke = None
 
 	def marks(self):
@@ -394,6 +445,7 @@ def _cross(r, e):
 
 # ---- the WorldBuilder ----
 _tool = [None]
+_history = {'done': [], 'undone': []}
 
 
 def chosen():
@@ -416,7 +468,7 @@ def chosen():
 
 def tool():
 	if _tool[0] is None:
-		_tool[0] = Tool(Rivers(_Map()))
+		_tool[0] = Tool(Rivers(_Map()), _history)
 		# (the original's own start plot, with its highlight, is not used)
 		try:
 			import CvScreensInterface
@@ -429,9 +481,17 @@ def tool():
 	return _tool[0]
 
 
-def stop():
-	"""The river no longer chosen, or the WorldBuilder closed: the next time starts afresh (the map may have changed)."""
+def stop(closed=False):
+	"""The river no longer chosen: the next time reads the map afresh (another tool may have changed
+	it). The WorldBuilder closed: its strokes are forgotten too."""
 	_tool[0] = None
+	if closed:
+		_history['done'], _history['undone'] = [], []
+
+
+def undo(again=False):
+	"""Ctrl+Z (again: Ctrl+Y or Ctrl+Shift+Z) while the river is chosen."""
+	return tool().undo(again)
 
 
 def frame(fx, fy, left, right):
