@@ -62,6 +62,10 @@ namespace oc4::render
 		// These assets (keys) are other files now (the renderer has their textures already): the
 		// ground, the sea and all that is made of their pictures, anew.
 		void reloadArt(const std::vector<std::string>& keys);
+		// High Detail Terrain (the game's graphic option): the ground's mesh with a height every
+		// 1/16 plot (on) or every 1/4 (off: a 16th of the points, as the original's without it). A
+		// change builds the map's ground, water and what stands on them anew, at once.
+		void setHighDetailTerrain(bool on);
 		// The game is over (back to the main menu): no map until the next game's setMap, which
 		// then builds everything anew; what was moving or burning on the old one is gone.
 		void clear();

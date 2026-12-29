@@ -132,7 +132,17 @@ float groundAt(float2 xy)
 		return 0;
 	if (groundGrid.w > 0)
 		xy.x -= floor(xy.x / groundGrid.w) * groundGrid.w;
-	return groundHeights.SampleLevel(groundSampler, (xy * groundGrid.x + 0.5) / groundGrid.yz, 0);
+	// (on the terrain's own two triangles a quad, split from its south-west to its north-east
+	// point as MapView's index buffer: a blend of the four points would lie above or below the
+	// drawn ground between them, by much on the coarse grid without High Detail Terrain)
+	const float2 g = clamp(xy * groundGrid.x, 0, groundGrid.yz - 1.001);
+	const int2 c = int2(floor(g));
+	const float2 f = g - float2(c);
+	// (each point read at its texel's centre, where the sampler's blend is that point alone)
+	const float2 t = (float2(c) + 0.5) / groundGrid.yz, d = 1 / groundGrid.yz;
+	const float h00 = groundHeights.SampleLevel(groundSampler, t, 0), h10 = groundHeights.SampleLevel(groundSampler, t + float2(d.x, 0), 0);
+	const float h01 = groundHeights.SampleLevel(groundSampler, t + float2(0, d.y), 0), h11 = groundHeights.SampleLevel(groundSampler, t + d, 0);
+	return f.x >= f.y ? h00 + f.x * (h10 - h00) + f.y * (h11 - h10) : h00 + f.y * (h01 - h00) + f.x * (h11 - h01);
 }
 
 // What the active team knows where a pixel is, blended between plot centres as on the terrain:
