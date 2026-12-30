@@ -43,6 +43,21 @@ namespace oc4::host
 		// sys.executable for scripts (BUG finds the game's folder from it); call before start().
 		void setExecutable(const std::filesystem::path& exe) { m_executable = exe.string(); }
 
+		// The civilization a referee's or a watcher's program shows (docs/spectator-plan.md): it runs the game with no active player
+		// (Utility::Hosts), and the scripts' events are given this one as theirs, as each player's program gives them its own.
+		// While one lives; without one, the first civilization alive.
+		class EventsAs
+		{
+		public:
+			explicit EventsAs(int player) : m_before(s_eventsAs) { s_eventsAs = player; }
+			~EventsAs() { s_eventsAs = m_before; }
+			EventsAs(const EventsAs&) = delete;
+			EventsAs& operator=(const EventsAs&) = delete;
+
+		private:
+			int m_before;
+		};
+
 		// CvPythonExtensions.CyPythonMgr().allowDefaultImpl() from scripts.
 		static void allowDefaultImpl() { s_usingDefaultImpl = true; }
 
@@ -100,5 +115,6 @@ namespace oc4::host
 		std::string m_home, m_executable;
 		bool m_started = false;
 		static inline bool s_usingDefaultImpl = false;
+		static inline int s_eventsAs = -1; // (EventsAs)
 	};
 }
