@@ -3013,7 +3013,7 @@ namespace
 					if (riverTool)
 					{
 						const auto at = ui.mouseOverMap ? window.hoveredPoint() : std::nullopt;
-						// (Shift held: the new river flows the other way; Shift, Ctrl or Alt and a click, the script's)
+						// (Shift, Ctrl or Alt and a click: the script's, its menu)
 						const auto mods = render::heldModifiers();
 						rivers.attr("frame")(at ? (*at)[0] : -1.0f, at ? (*at)[1] : -1.0f, ui.mouseLeft, ui.mouseRight, mods.shift, mods.ctrl || mods.alt);
 						changed = true;

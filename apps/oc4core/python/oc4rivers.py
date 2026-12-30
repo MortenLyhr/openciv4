@@ -16,12 +16,11 @@
 ## plots, ends where its corner touches water, and does not split. A stroke's new river flows
 ## one way as a whole: so that the river stays whole (into a river it meets, on from a mouth, up
 ## from a source), else to the water it touches (the sea before a lake), else downhill (the map
-## maker's own heights), else the way it was dragged. Shift held turns it round: while drawing,
-## the stroke; over an edge, its mark. (A Shift+click that does not move is the WorldBuilder's own,
-## its menu, as in the original, whose WorldBuilder has no other use of Shift with the river; so are
-## clicks with Ctrl or Alt.) A click on a river turns it round: the river through that edge, from
-## where it starts to where it ends, up the longer branch where two meet, so that a join stays a
-## join and no river flows two ways. Over a river, its mark shows what a click would make.
+## maker's own heights), else the way it was dragged. A click on a river turns it round: the
+## river through that edge, from where it starts to where it ends, up the longer branch where two
+## meet, so that a join stays a join and no river flows two ways. Over a river, its mark shows what
+## a click would make. (A click with Shift, Ctrl or Alt that does not move is the WorldBuilder's
+## own, its menu, as in the original; it lays and turns nothing.)
 ##
 ## Coordinates: the game's, y to the north. A corner (X, Y) is the plot (X - 1, Y)'s south-east
 ## corner. An edge is ('v', X, y), the line x = X from (X, y) to (X, y + 1), the east edge of plot
@@ -385,7 +384,7 @@ class Tool(object):
 		self.stroke = None    # a button held: {'add', 'drag', 'pending', 'n'}
 		self.ended = False    # a stroke ended this frame (its click is not one of its own)
 		self.hover = None     # the edge under the pointer
-		self.shift = False    # Shift held: the flow the other way
+		self.shift = False    # Shift held: a click is the WorldBuilder's own (its menu)
 		self.mods = False     # Ctrl or Alt held: a click is the WorldBuilder's own
 		self.turnMark = None  # (hover, version, the edges a click would turn)
 		self.version = 0      # of the marks of all rivers
@@ -417,7 +416,7 @@ class Tool(object):
 
 	def _orient(self):
 		"""The stroke's new river decided as a whole: each stretch of it with two ends flows one way,
-		as Rivers.orient says for its ends (Shift held: the other way). A stroke that forks or closes
+		as Rivers.orient says for its ends. A stroke that forks or closes
 		keeps each edge's own way."""
 		s = self.stroke
 		r = self.r
@@ -468,8 +467,6 @@ class Tool(object):
 			else:
 				drag = 1 if order[walk[0][0]] < order[walk[-1][0]] else -1
 			d = r.orient(a, b, part, drag)
-			if self.shift:
-				d = -d
 			for e, frm in walk:
 				way = 1 if r.corner(r.ends(e)[0]) == frm else -1
 				if d < 0:
@@ -506,14 +503,10 @@ class Tool(object):
 
 	def frame(self, fx, fy, left, right, shift=False, mods=False):
 		"""Each frame: the point under the mouse in plots (fx < 0: off the map), the buttons held,
-		Shift held (the new river flows the other way), Ctrl or Alt held (a click is the script's)."""
+		Shift, Ctrl or Alt held (a click is the script's)."""
 		self.ended = False
 		self.mods = bool(mods)
-		if bool(shift) != self.shift:
-			self.shift = bool(shift)
-			if self.stroke and self.stroke['add'] and self.stroke.get('added'):
-				self._orient()
-				self.changed()
+		self.shift = bool(shift)
 		on = fx >= 0
 		p = (fx, fy) if on else None
 		if self.stroke and not (left if self.stroke['add'] else right):
@@ -639,7 +632,7 @@ class Tool(object):
 			elif not taking:
 				if self.r.ok(e):
 					d = self.r.guess(e, self.stroke['drag'] if self.stroke else 0)
-					hover.append(_line(self.r, e, -d if self.shift else d, _BUILD, 1.0, 5, True, True))
+					hover.append(_line(self.r, e, d, _BUILD, 1.0, 5, True, True))
 				else:
 					hover.append(_line(self.r, e, 1, _NO, 0.8, 3, False, True))
 					hover.extend(_cross(self.r, e))

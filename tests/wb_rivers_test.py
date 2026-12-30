@@ -198,18 +198,10 @@ drag(t, [(5.9, 2.0), (3.1, 2.0)])
 check('drawn away from the sea, it flows to the sea', [p(x, 2).we for x in (3, 4, 5)] == [C.CARDINALDIRECTION_EAST] * 3)
 check('...ending there with no problems', t.r.problems() == [])
 
-# 13. Shift held while drawing: the other way.
+# 13. Shift held while drawing changes nothing (the flow is the tool's; a click on a river turns it).
 t = fresh()
 drag(t, [(5.9, 2.0), (3.1, 2.0)], shift=True)
-check('Shift held: it flows the other way', [p(x, 2).we for x in (3, 4, 5)] == [C.CARDINALDIRECTION_WEST] * 3)
-t = fresh()
-t.frame(5.9, 2.0, True, False)
-for i in range(1, 13):
-	t.frame(5.9 - 2.8 * i / 12.0, 2.0, True, False, i > 6)   # (Shift pressed half way: the whole stroke turns)
-t.frame(3.1, 2.0, False, False, True)
-check('Shift pressed during the stroke turns all of it', [p(x, 2).we for x in (3, 4, 5)] == [C.CARDINALDIRECTION_WEST] * 3)
-check('...and undo takes it back whole', t.undo() and sum(q.w + q.n for q in THE_MAP[0].p.values()) == 0)
-check('...redo puts it back as it was left', t.undo(True) and [p(x, 2).we for x in (3, 4, 5)] == [C.CARDINALDIRECTION_WEST] * 3)
+check('Shift held while drawing: the same flow', [p(x, 2).we for x in (3, 4, 5)] == [C.CARDINALDIRECTION_EAST] * 3)
 t = fresh()
 t.frame(4.5, 2.02, True, False, True)
 t.frame(4.5, 2.02, False, False, True)
@@ -219,7 +211,7 @@ t.frame(4.5, 2.02, False, False, False)
 plain = t.marks()[3][0]
 t.frame(4.5, 2.02, False, False, True)
 turned = t.marks()[3][0]
-check('Shift held over an edge: its mark shows the other way', plain[:4] == (turned[2], turned[3], turned[0], turned[1]))
+check('Shift held over an edge: the same mark', plain[:4] == turned[:4])
 
 # 14. A lake and the sea: along y = 1 from the sea (corner (6, 1)) to the lake (plot (0, 1)), drawn
 # towards the lake: it flows out of the lake, to the sea.
@@ -276,7 +268,9 @@ check('on the shorter arm: it and the river below', p(2, 4).ns == N and p(2, 3).
 check('...a join still', t.r.flow((3, 4)) == (2, 1))
 t = fresh()
 drag(t, [(3.0, 4.9), (3.0, 2.1)])
-drag(t, [(0.2, 4.0), (2.9, 4.0)], shift=True)   # Shift: out of the river, a split at (3, 4)
+for x in (0, 1, 2):
+	t.r.set(('h', x, 4), -1)              # out of the river, west: a split at (3, 4)
+t.changed()
 check('(a split)', t.r.flow((3, 4)) == (1, 2))
 press(t, 1.5, 4.0)
 check('a click on a branch out of a river turns only the branch: a join', [p(x, 4).we for x in (0, 1, 2)] == [E_] * 3 and p(2, 4).ns == S and t.r.flow((3, 4)) == (2, 1))
