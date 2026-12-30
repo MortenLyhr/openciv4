@@ -18,13 +18,13 @@ cpe.CardinalDirectionTypes = Enum(NO_CARDINALDIRECTION=-1, CARDINALDIRECTION_NOR
 	CARDINALDIRECTION_SOUTH=2, CARDINALDIRECTION_WEST=3)
 C = cpe.CardinalDirectionTypes
 
-# The map, north at the top: '~' ocean, 'h' hills, 'm' peak, '.' flat land.
+# The map, north at the top: '~' ocean, 'o' a lake, 'h' hills, 'm' peak, '.' flat land.
 ROWS = [
 	"......~~",
 	"......~~",
-	"..h...~~",
-	".mh.....",
-	"......~~",
+	"h.....~~",
+	"mh......",
+	"o.....~~",
 	"........"]
 H, W = len(ROWS), len(ROWS[0])
 
@@ -36,8 +36,9 @@ class Plot(object):
 		self.n = self.w = False
 		self.ns = self.we = C.NO_CARDINALDIRECTION
 	def isNone(self): return False
-	def isWater(self): return self.t == '~'
-	def getPlotType(self): return {'~': 3, 'h': 1, 'm': 0}.get(self.t, 2)
+	def isWater(self): return self.t in '~o'
+	def isLake(self): return self.t == 'o'
+	def getPlotType(self): return {'~': 3, 'o': 3, 'h': 1, 'm': 0}.get(self.t, 2)
 	def isWOfRiver(self): return self.w
 	def isNOfRiver(self): return self.n
 	def getRiverNSDirection(self): return self.ns
@@ -75,13 +76,13 @@ def fresh():
 	return oc4rivers.Tool(oc4rivers.Rivers(oc4rivers._Map()))
 
 
-def drag(t, points, right=False, steps=12):
+def drag(t, points, right=False, steps=12, shift=False):
 	"""The button held from the first point along the others, a frame every 1/steps of the way."""
-	t.frame(points[0][0], points[0][1], not right, right)
+	t.frame(points[0][0], points[0][1], not right, right, shift)
 	for (ax, ay), (bx, by) in zip(points, points[1:]):
 		for i in range(1, steps + 1):
-			t.frame(ax + (bx - ax) * i / float(steps), ay + (by - ay) * i / float(steps), not right, right)
-	t.frame(points[-1][0], points[-1][1], False, False)
+			t.frame(ax + (bx - ax) * i / float(steps), ay + (by - ay) * i / float(steps), not right, right, shift)
+	t.frame(points[-1][0], points[-1][1], False, False, shift)
 	t.click(points[-1][0], points[-1][1], right)   # (the window's click on release: not one more edge)
 
 
@@ -177,8 +178,9 @@ class WrapMap(Map):
 	def isWrapX(self): return True
 THE_MAP[0] = WrapMap()
 t = oc4rivers.Tool(oc4rivers.Rivers(oc4rivers._Map()))
-drag(t, [(0.0, 0.9), (0.0, 0.1)])     # (rows y = 0 and 2 are land at both ends; y = 1 has the sea in the east)
-check('on a wrapping map the line x = 0 is the east edge of the last column', p(W - 1, 0).w and p(W - 1, 0).ns == C.CARDINALDIRECTION_SOUTH)
+drag(t, [(0.0, 0.9), (0.0, 0.1)])     # (rows y = 0 and 2 are land at the east end; y = 1 has the sea in the east)
+check('on a wrapping map the line x = 0 is the east edge of the last column', p(W - 1, 0).w)
+check('...flowing north, to the sea across the wrap at its north end', p(W - 1, 0).ns == C.CARDINALDIRECTION_NORTH)
 drag(t, [(W - 0.0, 2.9), (W - 0.0, 2.1)])
 check('and x = width is the same line', p(W - 1, 2).w)
 drag(t, [(0.0, 1.9), (0.0, 1.1)])
@@ -188,6 +190,51 @@ check('the south edge... on the map\'s south border is no edge (no plot below)',
 e, d, along = t.r.under(0.02, 4.5)
 check('the edge under a point by x = 0 is (v, 0, 4)', e == ('v', 0, 4))
 check('a corner on the wrapping line is no map edge', not t.r.border((0, 3)))
+
+# 12. The whole stroke flows one way, to the water before the way it was drawn: along y = 2 from
+# the sea (corner (6, 2) touches it) westwards: it flows east, to the sea.
+t = fresh()
+drag(t, [(5.9, 2.0), (3.1, 2.0)])
+check('drawn away from the sea, it flows to the sea', [p(x, 2).we for x in (3, 4, 5)] == [C.CARDINALDIRECTION_EAST] * 3)
+check('...ending there with no problems', t.r.problems() == [])
+
+# 13. Shift held while drawing: the other way.
+t = fresh()
+drag(t, [(5.9, 2.0), (3.1, 2.0)], shift=True)
+check('Shift held: it flows the other way', [p(x, 2).we for x in (3, 4, 5)] == [C.CARDINALDIRECTION_WEST] * 3)
+t = fresh()
+t.frame(5.9, 2.0, True, False)
+for i in range(1, 13):
+	t.frame(5.9 - 2.8 * i / 12.0, 2.0, True, False, i > 6)   # (Shift pressed half way: the whole stroke turns)
+t.frame(3.1, 2.0, False, False, True)
+check('Shift pressed during the stroke turns all of it', [p(x, 2).we for x in (3, 4, 5)] == [C.CARDINALDIRECTION_WEST] * 3)
+check('...and undo takes it back whole', t.undo() and sum(q.w + q.n for q in THE_MAP[0].p.values()) == 0)
+check('...redo puts it back as it was left', t.undo(True) and [p(x, 2).we for x in (3, 4, 5)] == [C.CARDINALDIRECTION_WEST] * 3)
+t = fresh()
+t.frame(4.5, 2.02, True, False, True)
+t.frame(4.5, 2.02, False, False, True)
+check('Shift and a click that does not move: no river (the WorldBuilder\'s menu)', sum(q.w + q.n for q in THE_MAP[0].p.values()) == 0)
+t = fresh()
+t.frame(4.5, 2.02, False, False, False)
+plain = t.marks()[3][0]
+t.frame(4.5, 2.02, False, False, True)
+turned = t.marks()[3][0]
+check('Shift held over an edge: its mark shows the other way', plain[:4] == (turned[2], turned[3], turned[0], turned[1]))
+
+# 14. A lake and the sea: along y = 1 from the sea (corner (6, 1)) to the lake (plot (0, 1)), drawn
+# towards the lake: it flows out of the lake, to the sea.
+t = fresh()
+drag(t, [(5.9, 1.0), (1.1, 1.0)])
+check('between a lake and the sea, to the sea', [p(x, 1).we for x in range(1, 6)] == [C.CARDINALDIRECTION_EAST] * 5)
+t = fresh()
+drag(t, [(1.2, 2.0), (1.8, 2.0)])     # one edge, drawn east from the lake's corner (1, 2)
+check('one edge by a lake flows into it', p(1, 2).n and p(1, 2).we == C.CARDINALDIRECTION_WEST)
+
+# 15. Downhill: x = 2 from (2, 5) to (2, 3), whose corner touches the hills (1, 2); drawn down
+# towards the hills, it flows away from them, north.
+t = fresh()
+drag(t, [(2.0, 4.9), (2.0, 3.1)])
+check('it flows down from the hills', p(1, 3).ns == C.CARDINALDIRECTION_NORTH and p(1, 4).ns == C.CARDINALDIRECTION_NORTH)
 
 print('%d failed' % len(fails))
 sys.exit(1 if fails else 0)
