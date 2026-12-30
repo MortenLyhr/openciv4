@@ -386,6 +386,22 @@ del _oc4_text_open
 					return true;
 				}
 		}
+		// (a watcher's own program, docs/spectator-plan.md: it plays no turn and has no active player, so the scripts are not given
+		// the event of each update of the game, CvGame::update's "gameUpdate": BUG's checks for the start and end of the active
+		// player's turn, and its alerts after them, take that player for granted and failed on a watcher with BUG + BULL)
+		if (fxnArg && Net::get().watcher() && fxnName && std::string_view(fxnName) == "onEvent")
+		{
+			PyObject* args = static_cast<PyObject*>(fxnArg);
+			PyObject* list = PyTuple_Check(args) && PyTuple_Size(args) > 0 ? PyTuple_GetItem(args, 0) : nullptr;
+			PyObject* type = list && PyTuple_Check(list) && PyTuple_Size(list) > 0 ? PyTuple_GetItem(list, 0) : nullptr;
+			if (type && PyString_Check(type) && std::string_view(PyString_AsString(type)) == "gameUpdate")
+			{
+				if (result)
+					*result = 0;
+				Py_DECREF(args);
+				return true;
+			}
+		}
 		bool found = false;
 		PyObject* r = call(moduleName, fxnName, fxnArg, found);
 		if (!r)
