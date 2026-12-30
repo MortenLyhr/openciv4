@@ -522,6 +522,9 @@ if(Python3_Interpreter_FOUND)
 	# CivilizationIV.ini's settings on the OpenCiv4 tab, kept in the profile.
 	add_test(NAME ini_options COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/ini_options_test.py
 		${CMAKE_CURRENT_SOURCE_DIR}/apps/oc4core/python)
+	# Globe Quality on the Graphics tab: to the host at once, kept in the profile.
+	add_test(NAME globe_quality COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/globe_quality_test.py
+		${CMAKE_CURRENT_SOURCE_DIR}/apps/oc4core/python)
 	add_test(NAME options_other COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/options_other_test.py
 		${CMAKE_CURRENT_SOURCE_DIR}/apps/oc4core/python)
 endif()

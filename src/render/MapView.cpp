@@ -4916,6 +4916,12 @@ float4 PSWater(WaterOut i) : SV_Target
 		// about 20 northwards on a 150x100 map, finer on an 84x52 one, so the picture is 2048 x 2048
 		// whatever the map's size.
 		static constexpr uint32_t kFarSize = 2048, kFarLevels = 12;
+		// Globe Quality's size: 2048, 1024, 512 a side. Measured on the original (Beyond the Sword 3.19,
+		// on Windows), each level alone after a restart: the picture's texels 2.000 times as far apart at
+		// Medium and 4.01 times at Low as at High, on a 150 x 104 map; Medium's and Low's 2.0 apart on an
+		// 84 x 52 one too, so the same whatever the map's size, as at High.
+		static uint32_t farSize(int quality) { return kFarSize >> std::clamp(quality, 0, 2); }
+		static uint32_t farLevels(int quality) { return kFarLevels - uint32_t(std::clamp(quality, 0, 2)); }
 		OffscreenTarget farTarget;
 		uint64_t farKey = 0;
 		std::string farOf; // (the map's size the sheet was made for)
@@ -6875,7 +6881,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		if (!m->hasMap || m->farShown() <= 0)
 			return;
 		const uint64_t key = m->farGroundKey();
-		if (key == m->farKey && m->farTarget.color)
+		if (key == m->farKey && m->farTarget.color && m->farTarget.width == Impl::farSize(options.globeQuality))
 			return;
 		m->farKey = key;
 		Camera above = minimapCamera(true);
@@ -6883,10 +6889,12 @@ float4 PSWater(WaterOut i) : SV_Target
 		// (at the picture's own size: drawn larger and reduced, the rivers and roads come out sharper
 		// than the original's)
 		OffscreenTarget drawn;
-		m->renderer.beginInset(drawn, Impl::kFarSize, Impl::kFarSize, above, { 0, 0, 0 });
+		const uint32_t size = Impl::farSize(options.globeQuality), levels = Impl::farLevels(options.globeQuality);
+		m->renderer.beginInset(drawn, size, size, above, { 0, 0, 0 });
 		const Options kept = options;
 		const bool fog = m->fog;
 		options = {};
+		options.globeQuality = kept.globeQuality;
 		options.borders = options.cities = options.units = options.banners = options.flags = options.healthBars = options.effects = false;
 		options.fog = m->fog = false; // (laid over the sheet when it is drawn)
 		options.frozen = true;
@@ -6896,7 +6904,7 @@ float4 PSWater(WaterOut i) : SV_Target
 		options = kept;
 		m->fog = fog;
 		m->renderer.endInset();
-		m->renderer.reduce(drawn, m->farTarget, Impl::kFarSize, Impl::kFarSize, Impl::kFarLevels);
+		m->renderer.reduce(drawn, m->farTarget, size, size, levels);
 	}
 
 	Camera MapView::minimapCamera(bool whole) const

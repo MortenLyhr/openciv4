@@ -371,6 +371,7 @@ namespace oc4::render
 			bool lowResTextures = false; // textures from their half size level
 			bool lowMovieQuality = false; // no map drawn behind a playing movie
 			int samples = 0; // anti-aliasing: the map's samples a pixel (0, 2, 4, 8)
+			int globeQuality = 0; // Globe Quality: the far ground's picture (0 high .. 2 low)
 		};
 		void setGraphics(Graphics graphics);
 		// Full screen or windowed (the profile's option; the menu's too, not only a game's).

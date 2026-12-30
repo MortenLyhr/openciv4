@@ -439,6 +439,9 @@ namespace oc4::host
 		// The options screen's quality choices the window follows: the movies' (0 high .. 2 low)
 		// and the anti-aliasing's samples (0, 2, 4, 8).
 		int movieQuality() const { return m_movieQuality; }
+		// Globe Quality (0 high .. 2 low): the far ground's picture (MapView::Options::globeQuality).
+		int globeQuality() const { return m_globeQuality; }
+		void setGlobeQuality(int level) { m_globeQuality = level; }
 		int antiAliasing() const { return m_antiAliasing; }
 		void setGraphicLevels(int movieQuality, int samples) { m_movieQuality = movieQuality, m_antiAliasing = samples; }
 		// W A S D pan the map (the profile's, or --wasd-pan's for the session until the player
@@ -668,7 +671,7 @@ namespace oc4::host
 		std::vector<CvMessageData*> m_messages;
 		std::array<int8_t, 64> m_playerOptions{}; // the profile's: 0 the XML's default, 1 off, 2 on
 		int m_uiScale = 0, m_forcedUiScale = -1;
-		std::atomic<int> m_movieQuality = 0, m_antiAliasing = 0;
+		std::atomic<int> m_movieQuality = 0, m_antiAliasing = 0, m_globeQuality = 0;
 		bool m_wasdPan = false, m_forcedWasdPan = false;
 		bool m_cityOneClick = false;
 		bool m_autoEndTurn = false, m_forcedAutoEndTurn = false;

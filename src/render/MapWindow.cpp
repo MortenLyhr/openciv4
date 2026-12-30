@@ -3694,6 +3694,7 @@ namespace oc4::render
 		o.frozen = g.frozen;
 		o.effects = g.effects;
 		o.globeBuildings = g.globeBuildings;
+		o.globeQuality = g.globeQuality;
 		m->lowMovieQuality = g.lowMovieQuality;
 		if (m->renderer)
 		{
