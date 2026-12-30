@@ -61,6 +61,10 @@ namespace oc4::render
 		// The same over a point of the map, in plots (10.5: the middle of the plot 10): a battle's,
 		// between the attacker's plot and the defender's.
 		void centerOnPoint(float x, float y);
+		// Whether a point of the map (plots) is in view, a share `edge` of the map's part of the
+		// screen in from its sides; whether the camera is still on its way somewhere (centerOnPoint, a glide).
+		bool pointInView(float x, float y, float edge = 0) const;
+		bool travelling() const;
 		// A battle without Combat Zoom: over its point, and back at its end (leaveBattleView).
 		void panToBattle(float x, float y);
 		// Jumps over a point of the map (plots) at this eye distance (plots): no travel.
