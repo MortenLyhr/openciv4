@@ -776,6 +776,34 @@ namespace oc4::render
 		void centerOn(int x, int y) { centerOnPoint(float(x) + 0.5f, float(y) + 0.5f); }
 
 		// (a point of the map in plots: x 10.5 is the middle of the plot 10)
+		// Whether a point of the map (plots) is in view, a share `edge` of the map's part of the
+		// screen in from its sides (that part: below the top bar, above the bottom panel, 52 and
+		// 164 pixels at 1600x900 as the message bubbles').
+		bool pointInView(float x, float y, float edge) const
+		{
+			if (!view || !overlay)
+				return false;
+			const auto& map = view->map();
+			if (map.width <= 0)
+				return false;
+			float wx = x * plot(), wy = y * plot();
+			const Vec3 size = view->worldSize();
+			if (map.wrapX && size.x > 0)
+				while (std::abs(wx - camera.target.x) > size.x / 2)
+					wx += wx < camera.target.x ? size.x : -size.x;
+			if (map.wrapY && size.y > 0)
+				while (std::abs(wy - camera.target.y) > size.y / 2)
+					wy += wy < camera.target.y ? size.y : -size.y;
+			XMFLOAT4 c;
+			XMStoreFloat4(&c, XMVector4Transform(XMVectorSet(wx, wy, view->groundHeight(wx, wy), 1), viewProjection()));
+			if (c.w <= 0)
+				return false;
+			const float W = overlay->screenWidth(), H = overlay->screenHeight(), top = 52, bottom = H - 164;
+			const float px = (c.x / c.w * 0.5f + 0.5f) * W, py = (0.5f - c.y / c.w * 0.5f) * H;
+			const float mx = W * edge, my = (bottom - top) * edge;
+			return px >= mx && px <= W - mx && py >= top + my && py <= bottom - my;
+		}
+
 		void centerOnPoint(float x, float y)
 		{
 			beforeBattlePan.reset();
@@ -3783,6 +3811,8 @@ namespace oc4::render
 			m->padPlotX = x, m->padPlotY = y;
 	}
 	void MapWindow::centerOnPoint(float x, float y) { m->centerOnPoint(x, y); }
+	bool MapWindow::pointInView(float x, float y, float edge) const { return m->pointInView(x, y, edge); }
+	bool MapWindow::travelling() const { return m->travelTo.has_value() || m->glide.has_value(); }
 	void MapWindow::panToBattle(float x, float y) { m->panToBattle(x, y); }
 	void MapWindow::lookAtPoint(float x, float y, float distanceInPlots) { m->lookAtPoint(x, y, distanceInPlots); }
 	void MapWindow::enterBattleView(float x, float y, float dirX) { m->enterBattleView(x, y, dirX); }

@@ -139,7 +139,9 @@ extern char** environ;
 #include <cstdio>
 #include <cwctype>
 #include <filesystem>
+#include <deque>
 #include <functional>
+#include <mutex>
 #include <optional>
 #include <random>
 #include <set>
@@ -1256,6 +1258,54 @@ namespace
 			bool looked = false;
 		};
 		std::optional<KeptAttacker> keptAttacker;
+		// OpenCiv4's options to look at quick fights (the OpenCiv4 tab). The user's report, 2026-12-30:
+		// "dont start the combat before the map has moved and centered". The game core resolves a
+		// quick fight in the call that begins it (CvUnit::updateCombat), so the camera cannot get there
+		// first; what waits is the picture: the map is taken as each fight begins (Interface::
+		// quickFightBegins, on the game's thread), shown while the camera travels to the fight, and the
+		// fight's result only once it is there, for half a second. Several fights in a row (a stack
+		// attack, the AI's turn) one after the other. The game's updates wait meanwhile, but not over the
+		// network, where only the picture is behind.
+		struct FightShow
+		{
+			render::MapSnapshot before; // (the map as the fight began, its result not yet in)
+			float x = 0, y = 0;
+		};
+		std::mutex fightShowsMutex;
+		std::mutex mapTakenMutex; // (the capture's own copy, while the window reads it: mapTaken below)
+		std::deque<FightShow> fightShows;
+		enum class FightStage { None, Travel, Hold } fightStage = FightStage::None;
+		Clock::time_point fightStageAt{};
+		float fightX = 0, fightY = 0;
+		ui.quickFightBegins = [&](float x, float y) {
+			if (hosting)
+				return;
+			std::lock_guard taking(mapTakenMutex);
+			std::lock_guard lock(fightShowsMutex);
+			// (over the network the game goes on meanwhile: the picture at most two fights behind)
+			if (host::Net::get().active() && fightShows.size() >= 2)
+				fightShows.pop_front();
+			fightShows.push_back({ capture.capture(ui.worldBuilder() ? nullptr : &ui), x, y });
+			host::Entities::setFightShowing(true), host::Entities::setFightTravelling(true);
+		};
+		ui.quickFightWasBattle = [&] {
+			std::lock_guard lock(fightShowsMutex);
+			if (!fightShows.empty())
+				fightShows.pop_back();
+			if (fightShows.empty() && fightStage == FightStage::None)
+				host::Entities::setFightShowing(false);
+			if (fightShows.empty() && fightStage != FightStage::Travel)
+				host::Entities::setFightTravelling(false);
+		};
+		struct FightHooksOff
+		{
+			host::Interface& ui;
+			~FightHooksOff()
+			{
+				ui.quickFightBegins = nullptr, ui.quickFightWasBattle = nullptr;
+				host::Entities::setFightShowing(false), host::Entities::setFightTravelling(false);
+			}
+		} fightHooksOff{ ui };
 		host::AutoEndTurn autoEndTurn; // (the option: idle turns end by themselves)
 		const auto start = last;
 		long long frames = 0;
@@ -3650,19 +3700,59 @@ namespace
 						window.lookAtPoint(ui.lookAtPointX, ui.lookAtPointY, ui.lookAtJumpDistance);
 					else if (ui.lookAtBattleZoom)
 						window.enterBattleView(ui.lookAtPointX, ui.lookAtPointY, ui.lookAtBattleDirX);
-					else if (ui.lookAtFight)
-					{
-						window.centerOnPoint(ui.lookAtPointX, ui.lookAtPointY);
-						if (playLog)
-							std::printf("  quick fight shown: the camera to %.1f,%.1f at %.2fs\n", ui.lookAtPointX, ui.lookAtPointY,
-								std::chrono::duration<double>(Clock::now() - start).count());
-					}
 					else
 						window.panToBattle(ui.lookAtPointX, ui.lookAtPointY);
 				}
 				ui.lookAtPointX = ui.lookAtPointY = -1;
 				ui.lookAtJumpDistance = -1;
-				ui.lookAtFight = false;
+			}
+			// The quick fights told (FightShow), one at a time: the map as the fight began while the
+			// camera travels to it (none when it is well in view already: nothing waits then), then as
+			// it ended, for half a second.
+			{
+				std::lock_guard lock(fightShowsMutex);
+				const auto at = Clock::now();
+				const auto showResult = [&] {
+					window.setMap(fightShows.empty() ? capture.capture(ui.worldBuilder() ? nullptr : &ui) : fightShows.front().before);
+					fightStage = FightStage::Hold, fightStageAt = at;
+					host::Entities::setFightTravelling(false);
+					if (playLog)
+						std::printf("  quick fight shown: the camera to %.1f,%.1f at %.2fs\n", fightX, fightY, std::chrono::duration<double>(at - start).count());
+				};
+				if (fightStage == FightStage::None && !fightShows.empty())
+				{
+					fightX = fightShows.front().x, fightY = fightShows.front().y;
+					window.setMap(fightShows.front().before);
+					fightShows.pop_front();
+					const bool inView = window.pointInView(fightX, fightY, 0.2f);
+					if (playLog)
+						std::printf("  quick fight begins at %.1f,%.1f at %.2fs%s\n", fightX, fightY, std::chrono::duration<double>(at - start).count(),
+							inView ? ", in view" : "");
+					if (inView)
+						showResult();
+					else
+					{
+						if (opt.lookX < 0 || opt.viewSeconds <= 0 || std::getenv("OC4_FOLLOW_CAMERA"))
+							window.centerOnPoint(fightX, fightY);
+						fightStage = FightStage::Travel, fightStageAt = at;
+						host::Entities::setFightTravelling(true);
+					}
+				}
+				else if (fightStage == FightStage::Travel)
+				{
+					const render::MapWindow::Look look = window.look();
+					// (within half a plot: the camera's last ease the fight's result shows in, as the original's battle
+					// begins while its pan to it ends, about 0.45 s, seen on Windows, pn50-films-qc03)
+					const bool there = std::abs(look.x - fightX) < 0.5f && std::abs(look.y - fightY) < 0.5f;
+					if (there || !window.travelling() || at - fightStageAt >= host::Interface::kFightTravelAtMost)
+						showResult();
+				}
+				else if (fightStage == FightStage::Hold && at - fightStageAt >= host::Interface::kFightHoldAfter)
+				{
+					fightStage = FightStage::None;
+					if (fightShows.empty())
+						host::Entities::setFightShowing(false);
+				}
 			}
 			if (std::exchange(ui.releaseCamera, false))
 				window.leaveBattleView();
@@ -3695,7 +3785,9 @@ namespace
 				// (handed to the window below, once the others' next slice has started: it reads only this copy; High Detail
 				// Terrain read here, on the game's thread, and set there before the map: else built twice)
 				hdtTaken = utility.highDetailTerrain(GC.getInfoTypeForString("GRAPHICOPTION_HIRES_TERRAIN", true));
-				mapTaken = &capture.capture(ui.worldBuilder() ? nullptr : &ui);
+				// (while quick fights are shown: their pictures, above)
+				if (fightStage == FightStage::None && !host::Entities::fightHeld())
+					mapTaken = &capture.capture(ui.worldBuilder() ? nullptr : &ui);
 				if (sounds.started())
 				{
 					sounds.setSoundscape(host::Sounds::worldSounds() ? soundscapeHere() : -1);
@@ -3769,6 +3861,7 @@ namespace
 			if (const render::MapSnapshot* taken = std::exchange(mapTaken, nullptr))
 			{
 				window.setHighDetailTerrain(hdtTaken);
+				std::lock_guard taking(mapTakenMutex);
 				window.setMap(*taken);
 			}
 			window.frame(frameSeconds);

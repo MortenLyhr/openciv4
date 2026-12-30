@@ -384,6 +384,7 @@ namespace oc4::host
 		m_shown.clear();
 		m_places.clear();
 		m_waiting.clear();
+		m_forcedForFight.clear();
 	}
 
 	// (one with no colour has no picture on the map, only its line: addMessage with ColorTypes(-1) in
@@ -434,6 +435,13 @@ namespace oc4::host
 		Waiting message{ text, colour, std::move(place), seconds, sound };
 		std::lock_guard lock(m_shownMutex);
 		const auto now = std::chrono::steady_clock::now();
+		// (OpenCiv4's options to look at quick fights: while the camera is on its way to one, a forced
+		// line, the fight's own "... has destroyed ..." with its sound, waits for it, in shownMessages)
+		if (force && Entities::fightTravelling())
+		{
+			m_forcedForFight.push_back(std::move(message));
+			return;
+		}
 		if (force)
 		{
 			showLine(std::move(message), now);
@@ -512,13 +520,16 @@ namespace oc4::host
 		const auto now = std::chrono::steady_clock::now();
 		if (messagesCleared)
 			m_shown.clear();
+		if (!Entities::fightTravelling())
+			for (; !m_forcedForFight.empty(); m_forcedForFight.pop_front())
+				showLine(std::move(m_forcedForFight.front()), now);
 		if (screensHoldInput)
 			for (Waiting& w : m_waiting)
 				w.forScreen = false; // (its screen is up: it goes when the screen does)
 		// (the next screen queued, the religion's movie after the tech's window: still waiting, as in
 		// Wine's wine-films/fm-rl01, where the line is not shown between the two; one waiting for a
 		// screen that never came: after 3 s, as if it had)
-		if (!messagesStopped && !screenQueued && !m_waiting.empty() && now >= m_lastLine + m_stagger
+		if (!messagesStopped && !screenQueued && !Entities::fightTravelling() && !m_waiting.empty() && now >= m_lastLine + m_stagger
 			&& (!m_waiting.front().forScreen || now - m_waiting.front().since > std::chrono::seconds(3)))
 		{
 			Waiting next = std::move(m_waiting.front());
@@ -1097,13 +1108,18 @@ namespace oc4::host
 	namespace
 	{
 		std::atomic<unsigned> g_shownMissions{ 0 };
+		Interface* g_heldFightUi = nullptr; // (the game's thread only: Interface::noteQuickFight's while its fight is told)
 	}
 
 	unsigned Entities::shownMissions() { return g_shownMissions; }
 
 	void Entities::AddMission(const CvMissionDefinition* pDefinition)
 	{
-		++g_shownMissions; // (a battle or surrender shown: not a quick fight, Interface::noteQuickFight)
+		++g_shownMissions;
+		// (a battle or surrender shown: the fight told as it began was not a quick one; added in the
+		// same CvUnit::updateCombat call, before the main loop shows anything of it)
+		if (Interface* ui = g_heldFightUi)
+			ui->fightShownAsBattle();
 		struct Over
 		{
 			~Over() { Told::over(); }
@@ -1255,39 +1271,28 @@ namespace oc4::host
 
 	namespace
 	{
-		std::atomic<bool> g_fightCameraAttack{ false }, g_fightCameraDefence{ false }, g_fightMayHold{ false };
-		std::atomic<std::chrono::steady_clock::rep> g_fightHoldUntil{ 0 };
+		std::atomic<bool> g_fightCameraAttack{ false }, g_fightCameraDefence{ false }, g_fightMayHold{ false }, g_fightShowing{ false }, g_fightTravelling{ false };
 	}
 
 	void Entities::setFightCamera(bool attack, bool defence, bool mayHold)
 	{
 		g_fightCameraAttack = attack, g_fightCameraDefence = defence, g_fightMayHold = mayHold;
-		if (!mayHold || (!attack && !defence))
-			g_fightHoldUntil = 0;
 	}
 
 	bool Entities::fightCameraAttack() { return g_fightCameraAttack; }
 	bool Entities::fightCameraDefence() { return g_fightCameraDefence; }
 	bool Entities::fightMayHold() { return g_fightMayHold; }
 
-	void Entities::holdFight(std::chrono::milliseconds wait)
-	{
-		if (!g_fightMayHold)
-			return;
-		const auto until = (std::chrono::steady_clock::now() + wait).time_since_epoch().count();
-		if (until > g_fightHoldUntil)
-			g_fightHoldUntil = until;
-	}
-
-	bool Entities::fightHeld()
-	{
-		const auto until = g_fightHoldUntil.load();
-		return until && std::chrono::steady_clock::now().time_since_epoch().count() < until;
-	}
+	void Entities::setFightShowing(bool on) { g_fightShowing = on; }
+	void Entities::setFightTravelling(bool on) { g_fightTravelling = on; }
+	bool Entities::fightTravelling() { return g_fightTravelling; }
+	bool Entities::fightHeld() { return g_fightShowing; }
 
 	bool Entities::battleWait()
 	{
-		if (fightHeld())
+		// (never over the network: every player's game would wait for this one; there only the
+		// picture waits)
+		if (g_fightShowing && g_fightMayHold)
 			return true;
 		const auto now = std::chrono::steady_clock::now();
 		std::lock_guard lock(g_battleMutex);
@@ -1510,7 +1515,7 @@ namespace oc4::host
 		{
 			lookAtPointX = float(city->getX()) + 0.5f + kRight;
 			lookAtPointY = float(city->getY()) + 0.5f + kUp;
-			lookAtBattleZoom = lookAtFight = false;
+			lookAtBattleZoom = false;
 			lookAtJumpDistance = kDistance;
 		}
 	}
@@ -1611,7 +1616,7 @@ namespace oc4::host
 	Interface::Aside Interface::aside()
 	{
 		Aside a{ lookAtX, lookAtY, m_endTurnCounter, m_cycleSelectionCounter, lookAtPointX, lookAtPointY, lookAtJumpDistance, lookAtBattleZoom, releaseCamera, m_endTurnMessage, m_forcePopup,
-			m_hasMovedUnit, m_combatFocus, m_cityScreen, m_interfaceMode, m_show, {}, lookAtFight, m_heldFight };
+			m_hasMovedUnit, m_combatFocus, m_cityScreen, m_interfaceMode, m_show, {}, m_heldFight };
 		for (CLLNode<IDInfo>* n = m_cities.head(); n; n = m_cities.next(n))
 			a.cities.push_back(n->m_data);
 		return a;
@@ -1623,7 +1628,7 @@ namespace oc4::host
 		lookAtJumpDistance = before.lookAtJumpDistance, lookAtBattleZoom = before.lookAtBattleZoom, releaseCamera = before.releaseCamera;
 		m_endTurnCounter = before.endTurnCounter, m_cycleSelectionCounter = before.cycleSelectionCounter, m_endTurnMessage = before.endTurnMessage, m_forcePopup = before.forcePopup;
 		m_hasMovedUnit = before.hasMovedUnit, m_combatFocus = before.combatFocus, m_interfaceMode = before.mode, m_show = before.show;
-		lookAtFight = before.lookAtFight, m_heldFight = before.heldFight;
+		m_heldFight = before.heldFight;
 		m_focusAttacker.reset();
 		if (m_selection.getLength() > 0) // (who watches selects no units)
 			clearSelectionList();
@@ -1680,6 +1685,7 @@ namespace oc4::host
 			m_shown.clear();
 			m_places.clear();
 			m_waiting.clear();
+			m_forcedForFight.clear();
 		}
 		m_minimapBase.clear();
 		m_selection.clear();
@@ -1703,7 +1709,7 @@ namespace oc4::host
 		m_cityScreen = false;
 		lookAtX = lookAtY = -1;
 		lookAtPointX = lookAtPointY = -1;
-		lookAtBattleZoom = lookAtFight = false;
+		lookAtBattleZoom = false;
 		lookAtBattleDirX = 0;
 		m_heldFight = false;
 		releaseCamera = false;
@@ -2049,8 +2055,15 @@ namespace oc4::host
 			m_focusAttacker = head->getIDInfo();
 		if (bNewValue)
 			noteQuickFight();
-		else if (std::exchange(m_heldFight, false) && Entities::shownMissions() == m_fightMissions)
-			lookAtQuickFight();
+		else
+			m_heldFight = false, g_heldFightUi = nullptr;
+	}
+
+	void Interface::fightShownAsBattle()
+	{
+		if (std::exchange(m_heldFight, false) && quickFightWasBattle)
+			quickFightWasBattle();
+		g_heldFightUi = nullptr;
 	}
 
 	void Interface::noteQuickFight()
@@ -2058,10 +2071,12 @@ namespace oc4::host
 		// OpenCiv4's options (the OpenCiv4 tab: the camera to your quick fights / to quick fights
 		// against you). With Quick Combat on the game core shows a fight nowhere: CvUnit::updateCombat
 		// looks at it only when isCombatVisible, and resolves a quick one in the same call (bFinish):
-		// the focus is given (here) and taken back (lookAtQuickFight) at once, with no battle looked at
-		// (lookAt CAMERALOOKAT_BATTLE) nor shown (AddMission) between. A fight shown as a battle gets
-		// the game core's own camera, as before. (Told apart so, not by isCombatVisible's rule: the
-		// unit types' quick combat flag is inline in some mods' game cores, with no symbol to link.)
+		// the focus is given (here) and taken back (setCombatFocus(false)) at once, with no battle
+		// looked at (lookAt CAMERALOOKAT_BATTLE) nor shown (AddMission) between. So every fight is told
+		// here, as it begins and before its result (quickFightBegins), and one shown as a battle is
+		// told again once it is (quickFightWasBattle): it gets the game core's own camera, as before.
+		// (Told apart so, not by isCombatVisible's rule: the unit types' quick combat flag is inline in
+		// some mods' game cores, with no symbol to link.)
 		// The fights this sees: CvUnit::setCombatUnit gives the focus only to an attack by the active
 		// player, or on the active player's units outside simultaneous turns.
 		m_heldFight = false;
@@ -2116,23 +2131,10 @@ namespace oc4::host
 			y = std::fmod(y + h, h);
 		if (x < 0 || y < 0 || x >= w || y >= h)
 			return;
-		m_fightX = x, m_fightY = y;
-		m_fightMissions = Entities::shownMissions();
-		m_heldFight = true;
-	}
-
-	void Interface::lookAtQuickFight()
-	{
-		// (the fight noted, over without being shown: a quick one) The camera travels to its point,
-		// keeping its distance, and the game waits until it is there and a moment more, so the fight's
-		// end is seen.
-		lookAtPointX = m_fightX, lookAtPointY = m_fightY;
-		lookAtBattleZoom = false;
-		lookAtFight = true;
-		// (the camera's way there, about 0.4 s as the original's pan to a battle, seen in Wine film
-		// cb01; none when it looks within a plot of it already, as for the next unit of a stack attack)
-		const bool there = cameraX >= 0 && std::abs(float(cameraX) + 0.5f - m_fightX) <= 1 && std::abs(float(cameraY) + 0.5f - m_fightY) <= 1;
-		Entities::holdFight((there ? std::chrono::milliseconds(0) : kFightTravel) + kFightHoldAfter);
+		if (!quickFightBegins)
+			return;
+		m_heldFight = true, g_heldFightUi = this;
+		quickFightBegins(x, y);
 	}
 
 	void Interface::lookAt(NiPoint3 pt3Target, CameraLookAtTypes eType, NiPoint3 attackDirection)
@@ -2152,8 +2154,6 @@ namespace oc4::host
 		if (eType == CAMERALOOKAT_BATTLE || eType == CAMERALOOKAT_BATTLE_ZOOM_IN)
 		{
 			lookAtPointX = x, lookAtPointY = y;
-			lookAtFight = false;
-			m_heldFight = false; // (a fight shown as a battle: the game core's own camera)
 			lookAtBattleZoom = eType == CAMERALOOKAT_BATTLE_ZOOM_IN;
 			lookAtBattleDirX = attackDirection.x;
 			return;
