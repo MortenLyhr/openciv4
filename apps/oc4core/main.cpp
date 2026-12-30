@@ -1572,14 +1572,15 @@ namespace
 					std::printf("  autosave skipped: no Documents folder\n");
 					return;
 				}
+				// (the last one written first: what is in the folders, and the list of openciv4's own below, is then as it left them)
+				if (autoWritten.valid())
+					autoWritten.wait();
 				const auto save = [&](const fs::path& folder, const fs::path& path, std::function<void()> after = {}) {
 					fs::create_directories(folder);
 					// (the game's state taken here, on the game's thread; packed and written on a thread of their own, as
 					// the shared game's saves are: the packing is most of a save's time, 0.1 to 0.3 s on a late huge map
 					// in the browser, measured. SaveFile::write renames a whole file into place, so a save loaded
-					// meanwhile is the last one. The last one is waited for first.)
-					if (autoWritten.valid())
-						autoWritten.wait();
+					// meanwhile is the last one. What depends on the file written is done after it there.)
 					auto taken = std::make_shared<const host::SaveFile>(session.gameToSave());
 					autoWritten = std::async(std::launch::async, [taken, path, after = std::move(after)] {
 						try
@@ -1624,12 +1625,14 @@ namespace
 						year = py::module_::import("CvPythonExtensions").attr("CyGame")().attr("getGameTurnYear")().cast<int>();
 					}
 					// (the original's own autosaves are in this folder too: never deleted, never written over)
-					host::OwnAutoSaves own(documents / L"My Games" / L"openciv4" / L"autosaves.txt", folder);
-					const std::wstring name = own.freeName(host::autoSaveName(initial, year));
-					save(folder, folder / name);
-					own.add(name);
-					for (const fs::path& old : own.beyond(how.kept))
-						fs::remove(old);
+					// (on the list once written: its size and time are what tell openciv4's own from the original's)
+					auto own = std::make_shared<host::OwnAutoSaves>(documents / L"My Games" / L"openciv4" / L"autosaves.txt", folder);
+					const std::wstring name = own->freeName(host::autoSaveName(initial, year));
+					save(folder, folder / name, [own, name, kept = how.kept] {
+						own->add(name);
+						for (const fs::path& old : own->beyond(kept))
+							fs::remove(old);
+					});
 				}
 				catch (const std::exception& e)
 				{
