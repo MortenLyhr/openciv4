@@ -408,6 +408,7 @@ def _applyGraphics():
 	# (each on its own: a host without one of them, or one that fails, still gets the rest)
 	for call, args in (('set_ui_scale', (_profile['uiScale'],)),
 			('set_graphic_levels', (_profile['movieQuality'], _AA_SAMPLES[min(max(_profile['antiAliasing'], 0), len(_AA_SAMPLES) - 1)])),
+			('set_globe_quality', (min(max(_profile['globeView'], 0), 2),)),
 			('set_wasd_pan', (_profile['wasdPan'],)), ('set_auto_end_turn', (_profile['autoEndTurn'],)),
 			('set_edge_scroll', (_profile['edgeScroll'],)), ('set_city_one_click', (_profile['cityOneClick'],)),
 			('set_left_drag_pan', (_profile['leftDragPan'],)), ('set_keep_attacker', (_profile['keepAttacker'],))):
@@ -1206,14 +1207,15 @@ _LEVEL_PRESETS = {
 
 
 # The original's options OpenCiv4 does not do, by their controls' names on the options screen
-# (CvOptionsScreen.py): Render Quality and Globe Quality, which made no difference in the original
-# either. (High Detail Terrain is done: the ground's mesh, a height every 1/16 plot or every 1/4.)
+# (CvOptionsScreen.py): Render Quality, which made no visible difference in the original either
+# (each level alone, after a restart, on the PN50). (High Detail Terrain is done: the ground's mesh,
+# a height every 1/16 plot or every 1/4. Globe Quality is done: the far ground's picture, MapView.)
 _AA_SAMPLES = (0, 2, 4, 8) # the anti-aliasing drop-down's choices (CvOptionsScreen: 0, 2, 4, 8, 16), as the renderer does them
 _NOT_DONE_TIP = u'OpenCiv4 does not implement this option.'
 
 
 def _notDone():
-	return set(('GraphicsQualityLabel', 'RenderQualityDropdownBox', 'GlobeViewLabel', 'GlobeViewDropdownBox'))
+	return set(('GraphicsQualityLabel', 'RenderQualityDropdownBox'))
 
 
 def _graphicOption(name):
@@ -1386,9 +1388,10 @@ class _UserProfile(object):
 		_applyGraphics()
 	def getRenderQualityLevel(self): return _profile['renderQuality']
 	def setRenderQualityLevel(self, i): _profile['renderQuality'] = int(i)
-	# (the movies' and the anti-aliasing's take effect at once)
+	# (the globe's, the movies' and the anti-aliasing's take effect at once; the original's globe
+	# quality only after a restart)
 	def getGlobeViewRenderLevel(self): return _profile['globeView']
-	def setGlobeViewRenderLevel(self, i): _profile['globeView'] = int(i)
+	def setGlobeViewRenderLevel(self, i): _profile['globeView'] = int(i); _save(); _applyGraphics()
 	def getMovieQualityLevel(self): return _profile['movieQuality']
 	def setMovieQualityLevel(self, i): _profile['movieQuality'] = int(i); _save(); _applyGraphics()
 	def getMainMenu(self): return _profile['mainMenu']

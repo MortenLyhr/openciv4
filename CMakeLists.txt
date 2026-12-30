@@ -775,6 +775,9 @@ if(Python3_Interpreter_FOUND)
 	# The Blue Marble tab, there only while that art pack is installed.
 	add_test(NAME art_options COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/art_options_test.py
 		${CMAKE_CURRENT_SOURCE_DIR}/apps/oc4core/python)
+	# Globe Quality on the Graphics tab: to the host at once, kept in the profile.
+	add_test(NAME globe_quality COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/globe_quality_test.py
+		${CMAKE_CURRENT_SOURCE_DIR}/apps/oc4core/python)
 	add_test(NAME options_other COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/options_other_test.py
 		${CMAKE_CURRENT_SOURCE_DIR}/apps/oc4core/python)
 	# High Detail Terrain on the Graphics tab: on by default, not greyed, Graphics Level Low turns it off.

@@ -602,6 +602,7 @@ namespace oc4::host
 		host.def("set_language", [&utility](int language) { utility.setCurrentLanguage(language); });
 		host.def("set_ui_scale", [&utility](int percent) { utility.setUiScale(percent); });
 		host.def("set_graphic_levels", [&utility](int movieQuality, int samples) { utility.setGraphicLevels(movieQuality, samples); });
+		host.def("set_globe_quality", [&utility](int level) { utility.setGlobeQuality(std::clamp(level, 0, 2)); });
 		// W A S D panning: the profile's, as loaded; the player's, from the options' check box.
 		host.def("set_wasd_pan", [&utility](bool on) { utility.setWasdPan(on); });
 		host.def("choose_wasd_pan", [&utility](bool on) { utility.chooseWasdPan(on); });
