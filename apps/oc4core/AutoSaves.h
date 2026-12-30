@@ -14,7 +14,6 @@
 #include <format>
 #include <fstream>
 #include <functional>
-#include <future>
 #include <mutex>
 #include <string>
 #include <system_error>
@@ -93,61 +92,6 @@ namespace oc4::host
 			out.push_back(saves[i].second);
 		return out;
 	}
-
-	// Writes that nobody waits for, one at a time, the newest winning: a write handed in while another runs waits for
-	// it, and a third takes the waiting one's place (that one is never run). Never two at once, so two writes cannot
-	// touch the same file together. For the shared game's save of every turn: on a slow computer the browser took
-	// 0.3 to 0.5 s to store a turn's save, and the next turn stood still for it (seen on a 4500U with four games in
-	// Edge, 2026-12-29: docs/performance-plan.md). The destructor finishes what runs and what waits, so the last
-	// save handed in is on the disk when the game ends in order.
-	class NewestWrite
-	{
-	public:
-		NewestWrite() = default;
-		NewestWrite(const NewestWrite&) = delete;
-		NewestWrite& operator=(const NewestWrite&) = delete;
-		~NewestWrite()
-		{
-			if (m_done.valid())
-				m_done.wait();
-		}
-
-		// Returns whether a waiting write was replaced (it will not be run).
-		bool put(std::function<void()> write)
-		{
-			std::unique_lock lock(m_mutex);
-			if (m_running)
-			{
-				const bool replaced = bool(m_waiting);
-				m_waiting = std::move(write);
-				return replaced;
-			}
-			m_running = true;
-			lock.unlock();
-			if (m_done.valid())
-				m_done.wait(); // (it has let go of m_running: only its return is left)
-			m_done = std::async(std::launch::async, [this, write = std::move(write)]() mutable {
-				for (;;)
-				{
-					write();
-					std::lock_guard again(m_mutex);
-					if (!m_waiting)
-					{
-						m_running = false;
-						return;
-					}
-					write = std::exchange(m_waiting, nullptr);
-				}
-			});
-			return false;
-		}
-
-	private:
-		std::mutex m_mutex;
-		std::function<void()> m_waiting;
-		bool m_running = false;
-		std::future<void> m_done;
-	};
 
 	// The autosaves openciv4 itself wrote into the original's folder, which the original's own share
 	// by name: a list beside openciv4's profile (the save itself cannot say who wrote it: its form is

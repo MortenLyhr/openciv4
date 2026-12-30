@@ -6,8 +6,6 @@
 
 #include <cstdio>
 #include <fstream>
-#include <future>
-#include <vector>
 
 using namespace oc4::host;
 namespace fs = std::filesystem;
@@ -123,39 +121,6 @@ int main()
 	check(scriptSavePath("/J\xC3\xB6rg/Jo\xE3o") == fs::path("/J\xC3\xB6rg/Jo\xC3\xA3o"), "a Latin-1 name in a UTF-8 folder becomes UTF-8, the folder stays");
 	check(scriptSavePath("/a/b\xC3") == fs::path("/a/b\xC3\x83"), "a cut off letter is Latin-1");
 #endif
-
-	// Writes nobody waits for: one at a time, in order, the newest of those that wait wins, the last one is always run.
-	{
-		std::mutex m;
-		std::vector<int> ran;
-		int together = 0, most = 0;
-		std::promise<void> go;
-		std::shared_future<void> gate = go.get_future().share();
-		{
-			NewestWrite writes;
-			const auto job = [&](int n, bool held) {
-				return [&, n, held] {
-					{ std::lock_guard l(m); most = std::max(most, ++together); }
-					if (held)
-						gate.wait();
-					std::lock_guard l(m);
-					ran.push_back(n);
-					--together;
-				};
-			};
-			check(!writes.put(job(1, true)), "the first write starts");
-			check(!writes.put(job(2, false)), "a second waits for it");
-			check(writes.put(job(3, false)), "a third takes the waiting one's place");
-			check(writes.put(job(4, false)), "and a fourth the third's");
-			{ std::lock_guard l(m); check(ran.empty(), "handing in does not wait for a write"); }
-			go.set_value();
-		} // (the destructor finishes what runs and what waits)
-		check(ran == std::vector<int>{ 1, 4 }, "the running one and the newest are written, in that order");
-		check(most == 1, "never two writes at once");
-		NewestWrite again;
-		for (int i = 0; i < 200; ++i)
-			again.put([&] { std::lock_guard l(m); ran.push_back(100); });
-	}
 
 	if (failures)
 	{

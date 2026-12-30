@@ -1534,8 +1534,7 @@ namespace
 		// A game played by hand is saved as the original saves it, or openciv4's own way
 		// (AutoSaves.h, the options' OpenCiv4 tab); a scripted game is not.
 		// (multiplayer: every player's own, every turn, in the same frame of all games; only written to the disk beside it)
-		// (no turn waits for the write: host::NewestWrite; a turn whose write is overtaken by a newer one gets no file)
-		host::NewestWrite sharedWrites;
+		std::future<void> sharedWritten;
 		std::future<void> autoWritten; // (an autosave packed and written: onAutoSave)
 		const auto shared = [&] {
 			if (host::Net::get().shown()) // (the referee keeps that game)
@@ -1549,8 +1548,10 @@ namespace
 				const fs::path folder = documents / L"My Games" / L"Beyond the Sword" / L"Saves" / L"multi" / L"auto";
 				fs::create_directories(folder);
 				const std::wstring stem = host::autoSaveStem(game);
+				if (sharedWritten.valid())
+					sharedWritten.wait();
 				auto save = std::make_shared<const host::SaveFile>(session.gameToSave());
-				const bool overtook = sharedWrites.put([save, folder, stem, turn = game.getGameTurn()] {
+				sharedWritten = std::async(std::launch::async, [save, folder, stem, turn = game.getGameTurn()] {
 					try
 					{
 						save->write(folder / host::sharedSaveName(stem, turn));
@@ -1563,8 +1564,6 @@ namespace
 						std::fflush(stdout);
 					}
 				});
-				if (overtook)
-					std::printf("  shared game: the save of the turn before was not written yet, this one takes its place\n");
 				std::printf("  shared game saved: turn %d, %.0f ms\n", game.getGameTurn(), std::chrono::duration<double, std::milli>(Clock::now() - begin).count());
 			}
 			catch (const std::exception& e)
