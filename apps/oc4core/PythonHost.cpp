@@ -1,10 +1,14 @@
 ﻿#include "PythonHost.h"
 #include "Net.h"
+#include "CvGlobals.h"
+#include "CvInitCore.h"
+#include "CvPlayerAI.h"
 #include "Updates.h"
 
 #include "core/FileUtil.h"
 
 #include <cstdio>
+#include <optional>
 #include <stdexcept>
 
 // Exported by the game DLL (CvDLLPython.cpp).
@@ -386,22 +390,42 @@ del _oc4_text_open
 					return true;
 				}
 		}
-		// (a watcher's own program, docs/spectator-plan.md: it plays no turn and has no active player, so the scripts are not given
-		// the event of each update of the game, CvGame::update's "gameUpdate": BUG's checks for the start and end of the active
-		// player's turn, and its alerts after them, take that player for granted and failed on a watcher with BUG + BULL)
-		if (fxnArg && Net::get().watcher() && fxnName && std::string_view(fxnName) == "onEvent")
+		// (a multiplayer game run with no active player, by a referee's or a watcher's program, docs/spectator-plan.md: the scripts'
+		// events are given the civilization it shows as the active player, as each player's program gives them its own. A mod's
+		// scripts take one for granted there: BUG's checks for the start and end of the active player's turn, its alerts
+		// (Civ4lerts, MoreCiv4lerts), failed without one. Only for the call: the game itself runs on with none)
+		struct EventsSeeAs
 		{
-			PyObject* args = static_cast<PyObject*>(fxnArg);
-			PyObject* list = PyTuple_Check(args) && PyTuple_Size(args) > 0 ? PyTuple_GetItem(args, 0) : nullptr;
-			PyObject* type = list && PyTuple_Check(list) && PyTuple_Size(list) > 0 ? PyTuple_GetItem(list, 0) : nullptr;
-			if (type && PyString_Check(type) && std::string_view(PyString_AsString(type)) == "gameUpdate")
+			PlayerTypes as = NO_PLAYER;
+			SlotClaim claim = SLOTCLAIM_UNASSIGNED;
+			EventsSeeAs(int wanted)
 			{
-				if (result)
-					*result = 0;
-				Py_DECREF(args);
-				return true;
+				CvInitCore& ic = GC.getInitCore();
+				if (ic.getActivePlayer() != NO_PLAYER)
+					return;
+				for (int p = wanted >= 0 && wanted < GC.getMAX_CIV_PLAYERS() && CvPlayerAI::getPlayerNonInl(PlayerTypes(wanted)).isAlive() ? wanted : 0; p < GC.getMAX_CIV_PLAYERS() && as == NO_PLAYER; ++p)
+					if (CvPlayerAI::getPlayerNonInl(PlayerTypes(p)).isAlive())
+						as = PlayerTypes(p);
+				if (as == NO_PLAYER)
+					return;
+				claim = ic.getSlotClaim(as);
+				ic.setActivePlayer(as);
+				ic.setSlotClaim(as, claim);
 			}
-		}
+			~EventsSeeAs()
+			{
+				if (as == NO_PLAYER)
+					return;
+				CvInitCore& ic = GC.getInitCore();
+				ic.setActivePlayer(NO_PLAYER);
+				ic.setSlotClaim(as, claim);
+			}
+			EventsSeeAs(const EventsSeeAs&) = delete;
+			EventsSeeAs& operator=(const EventsSeeAs&) = delete;
+		};
+		std::optional<EventsSeeAs> seeAs;
+		if (Net::get().active() && fxnName && std::string_view(fxnName) == "onEvent")
+			seeAs.emplace(s_eventsAs);
 		bool found = false;
 		PyObject* r = call(moduleName, fxnName, fxnArg, found);
 		if (!r)

@@ -5485,6 +5485,7 @@ int wmain(int argc, wchar_t** argv)
 								const auto bytes = readWholeFile(script);
 								session.python().run(std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
 							}
+							const host::PythonHost::EventsAs events(GC.getGame().getActivePlayer()); // (the civilization shown: the scripts' active player)
 							const host::Utility::Hosts now(utility);
 							if (check && (GC.getGame().isDebugMode() || GC.getGame().getActivePlayer() != NO_PLAYER))
 								std::printf("ERROR: the referee's view is still on while the game goes on\n");
@@ -5781,6 +5782,7 @@ int wmain(int argc, wchar_t** argv)
 								apart = true;
 								return host::Hosting::Over;
 							}
+							const host::PythonHost::EventsAs events(GC.getGame().getActivePlayer()); // (the civilization shown: the scripts' active player)
 							const host::Utility::Hosts now(utility);
 							const size_t waiting = net.framesWaiting();
 							session.update();
