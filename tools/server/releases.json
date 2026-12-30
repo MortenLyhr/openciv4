@@ -1,5 +1,23 @@
 [
 	{
+		"version": "0.15.0",
+		"date": "2026-12-30",
+		"rules": "7c663e57251cc12a",
+		"server": "0.14.0",
+		"mods": {
+			"BUG Mod": "38048ccc513217521eaf",
+			"BULL": "245692c24bfc771156bf",
+			"BUG + BULL": "6af8b02744b52b6135f8",
+			"AdvCiv": "162096dda27c99c63f1c"
+		},
+		"art": "32598c5aa8f5df017c81",
+		"new": [
+			"The camera to quick fights (OpenCiv4 tab): the map now waits until the camera is over the fight, and only then shows who won. Several fights in a row are shown one after the other, on your turn and on the others'.",
+			"Options: Globe Quality can now be chosen, as in the original. It sets how sharp the map is in the globe view and zoomed far out: High, Medium or Low. It takes effect at once.",
+			"Better Start (an add-on for BUG) works again after Regenerate Map: the new map gets a better start too."
+		]
+	},
+	{
 		"version": "0.14.0",
 		"date": "2026-12-30",
 		"rules": "7c663e57251cc12a",
