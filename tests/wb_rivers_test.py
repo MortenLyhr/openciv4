@@ -236,5 +236,71 @@ t = fresh()
 drag(t, [(2.0, 4.9), (2.0, 3.1)])
 check('it flows down from the hills', p(1, 3).ns == C.CARDINALDIRECTION_NORTH and p(1, 4).ns == C.CARDINALDIRECTION_NORTH)
 
+# 16. A click on a river turns it round: the river through it, from where it starts to where it
+# ends, up the longer branch where two meet, so that a join stays a join.
+S, N, E_, W_ = C.CARDINALDIRECTION_SOUTH, C.CARDINALDIRECTION_NORTH, C.CARDINALDIRECTION_EAST, C.CARDINALDIRECTION_WEST
+def press(t, x, y, shift=False, mods=False):
+	t.frame(x, y, True, False, shift, mods)
+	t.frame(x + 0.01, y, True, False, shift, mods)    # (a hand's shake on the same edge)
+	t.frame(x + 0.01, y, False, False, shift, mods)
+	t.click(x, y, False)
+def count(): return sum(q.w + q.n for q in THE_MAP[0].p.values())
+t = fresh()
+drag(t, [(3.0, 4.9), (3.0, 2.1)])     # x = 3, flowing south
+press(t, 3.0, 3.5)
+check('a click on a river turns all of it', [p(2, y).ns for y in (4, 3, 2)] == [N] * 3 and count() == 3)
+check('...one step of undo', t.undo() and [p(2, y).ns for y in (4, 3, 2)] == [S] * 3)
+check('...and redo', t.undo(True) and [p(2, y).ns for y in (4, 3, 2)] == [N] * 3)
+t.undo()
+t.click(3.0, 2.5, False)
+check('a click no frame saw turns it too', [p(2, y).ns for y in (4, 3, 2)] == [N] * 3)
+t.undo()
+def joined():
+	t = fresh()
+	drag(t, [(3.0, 4.9), (3.0, 2.1)])     # x = 3 south: (3, 5) to (3, 2)
+	drag(t, [(0.2, 4.0), (2.9, 4.0)])     # y = 4 east into it at (3, 4): three edges, the longer branch
+	return t
+t = joined()
+check('(the join: the branch flows into the river)', [p(x, 4).we for x in (0, 1, 2)] == [E_] * 3 and t.r.flow((3, 4)) == (2, 1))
+press(t, 3.0, 2.5)                     # below the join
+check('below a join: it goes up the longer branch', [p(x, 4).we for x in (0, 1, 2)] == [W_] * 3 and p(2, 2).ns == N and p(2, 3).ns == N)
+check('...the shorter branch is left as it was, and the join stays a join', p(2, 4).ns == S and t.r.flow((3, 4)) == (2, 1))
+check('...no split, no water both ways', [w for w in t.r.problems() if w[0] == 'split'] == [])
+t = joined()
+press(t, 1.5, 4.0)                     # on the branch
+check('on a branch: the branch and the river below the join', [p(x, 4).we for x in (0, 1, 2)] == [W_] * 3 and p(2, 3).ns == N and p(2, 2).ns == N and p(2, 4).ns == S)
+check('...a join still', t.r.flow((3, 4)) == (2, 1))
+t = joined()
+press(t, 3.0, 4.5)                     # the short arm above the join
+check('on the shorter arm: it and the river below', p(2, 4).ns == N and p(2, 3).ns == N and p(2, 2).ns == N and [p(x, 4).we for x in (0, 1, 2)] == [E_] * 3)
+check('...a join still', t.r.flow((3, 4)) == (2, 1))
+t = fresh()
+drag(t, [(3.0, 4.9), (3.0, 2.1)])
+drag(t, [(0.2, 4.0), (2.9, 4.0)], shift=True)   # Shift: out of the river, a split at (3, 4)
+check('(a split)', t.r.flow((3, 4)) == (1, 2))
+press(t, 1.5, 4.0)
+check('a click on a branch out of a river turns only the branch: a join', [p(x, 4).we for x in (0, 1, 2)] == [E_] * 3 and p(2, 4).ns == S and t.r.flow((3, 4)) == (2, 1))
+t = fresh()
+drag(t, [(3.0, 4.9), (3.0, 2.1)])
+drag(t, [(3.0, 3.5), (3.0, 1.2)])     # a drag that starts on the river and goes on past it
+check('a drag that starts on a river turns nothing', [p(2, y).ns for y in (4, 3, 2)] == [S] * 3 and p(2, 1).w)
+t = fresh()
+drag(t, [(3.0, 4.9), (3.0, 2.1)])
+drag(t, [(3.0, 3.6), (3.0, 3.4)], right=True)
+check('the right button takes away, turns nothing', not p(2, 3).w and p(2, 4).ns == S and p(2, 2).ns == S)
+t = fresh()
+drag(t, [(3.0, 4.9), (3.0, 2.1)])
+press(t, 3.0, 3.5, shift=True)
+check('Shift and a click on a river: nothing (the menu)', [p(2, y).ns for y in (4, 3, 2)] == [S] * 3)
+press(t, 3.0, 3.5, mods=True)
+check('Ctrl or Alt and a click: nothing', [p(2, y).ns for y in (4, 3, 2)] == [S] * 3)
+press(t, 1.5, 2.02, mods=True)
+check('...and no new edge either', not p(1, 2).n)
+t.frame(3.0, 3.5, False, False)
+hv = t.marks()[3]
+check('over a river, its mark shows the river a click would turn, the other way', len(hv) == 3 and all(h[9] for h in hv) and all(h[3] > h[1] for h in hv))
+t.frame(3.0, 3.5, False, False, True)
+check('...with Shift, only that edge as it is (a click is the menu)', len(t.marks()[3]) == 1 and t.marks()[3][0][1] > t.marks()[3][0][3])
+
 print('%d failed' % len(fails))
 sys.exit(1 if fails else 0)
