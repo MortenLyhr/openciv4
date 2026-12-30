@@ -1108,7 +1108,7 @@ namespace
 			window.setGraphics({ option("GRAPHICOPTION_HEALTH_BARS"), option("GRAPHICOPTION_FROZEN_ANIMATIONS"), !option("GRAPHICOPTION_EFFECTS_DISABLED"),
 				utility.graphicOptionChosen(GC.getInfoTypeForString("GRAPHICOPTION_FULLSCREEN", true)), !option("GRAPHICOPTION_GLOBE_VIEW_BUILDINGS_DISABLED"),
 				utility.movieQuality() >= 2, utility.antiAliasing(),
-				utility.highDetailTerrain(GC.getInfoTypeForString("GRAPHICOPTION_HIRES_TERRAIN", true)) });
+				utility.highDetailTerrain(GC.getInfoTypeForString("GRAPHICOPTION_HIRES_TERRAIN", true)), utility.globeQuality() });
 			window.setArtParts(utility.artParts());
 		};
 		{

@@ -387,6 +387,7 @@ namespace oc4::render
 			bool lowMovieQuality = false; // no map drawn behind a playing movie
 			int samples = 0; // anti-aliasing: the map's samples a pixel (0, 2, 4, 8)
 			bool highDetailTerrain = true; // the ground's mesh a height every 1/16 plot (off: every 1/4)
+			int globeQuality = 0; // Globe Quality: the far ground's picture (0 high .. 2 low)
 		};
 		void setGraphics(Graphics graphics);
 		// Only High Detail Terrain, of the graphics: before a map is set, so that it is built once.
