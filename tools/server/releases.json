@@ -14,7 +14,8 @@
 		"new": [
 			"The camera to quick fights (OpenCiv4 tab): the map now waits until the camera is over the fight, and only then shows who won. Several fights in a row are shown one after the other, on your turn and on the others'.",
 			"Options: Globe Quality can now be chosen, as in the original. It sets how sharp the map is in the globe view and zoomed far out: High, Medium or Low. It takes effect at once.",
-			"Better Start (an add-on for BUG) works again after Regenerate Map: the new map gets a better start too."
+			"Better Start (an add-on for BUG) works again after Regenerate Map: the new map gets a better start too.",
+			"Watching a game with BUG + BULL no longer shows a script error when a city is founded."
 		]
 	},
 	{
