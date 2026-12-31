@@ -994,6 +994,8 @@ namespace
 		std::optional<std::pair<int, int>> pathShown; // where the way the window shows leads
 		std::optional<std::vector<IDInfo>> selectedBeforeClick; // (the units selected before the last left click on the map)
 		bool heldSeen[2] = {};       // (the mouse buttons a frame saw held, for the scripts' isLeftMouseDown, ...)
+		bool riverToolWas = false;   // the WorldBuilder's river chosen the frame before (oc4rivers)
+		int riverMarks = -1, riverFrames = 0; // (the version of its marks the window has; its frames)
 		std::tuple<int, int, int> highlighted{ -2, -2, -2 }; // (the plot the interface mode outlines, and the mode)
 		bool pickPress = false;      // (a press begun while a script picks a plot, still held)
 		std::pair<const void*, int> pathFrom{};        // (the unit it starts from and its plot: the gamepad's plot cursor shows it all the while)
@@ -1051,6 +1053,21 @@ namespace
 			return best;
 		};
 		const auto press = [&](const render::MapWindow::KeyPress& k) {
+			// (the WorldBuilder's river chosen: Ctrl+Z takes back its last stroke, Ctrl+Y or
+			// Ctrl+Shift+Z does it again; oc4rivers)
+			if (riverToolWas && k.ctrl && !k.alt && (k.key == 'Z' || (k.key == 'Y' && !k.shift)))
+			{
+				try
+				{
+					pybind11::module_::import("oc4rivers").attr("undo")(k.key == 'Y' || k.shift);
+				}
+				catch (pybind11::error_already_set& e)
+				{
+					std::fprintf(stderr, "[oc4core] river undo: %s\n", e.what());
+				}
+				riverMarks = -1;
+				return;
+			}
 			// (the screen on top hears it first, down and up: the Civilopedia's leaders move at 1 to 7)
 			const int heard = gameKey(k.key);
 			screens.character(heard, true, k.shift, k.ctrl, k.alt);
@@ -1834,6 +1851,20 @@ namespace
 				if (const CvCity* city = CvPlayerAI::getPlayerNonInl(n->m_data.eOwner).getCity(n->m_data.iID))
 					selectedCities.emplace_back(city->getX(), city->getY());
 			window.setSelectedCities(std::move(selectedCities));
+			if (!ui.worldBuilder() && std::exchange(riverToolWas, false))
+			{
+				// (the WorldBuilder closed with the river chosen: its marks go)
+				window.setGroundLines(0, {}, {});
+				window.setGroundLines(1, {}, {});
+				riverMarks = -1;
+				try
+				{
+					pybind11::module_::import("oc4rivers").attr("stop")(true);
+				}
+				catch (pybind11::error_already_set&)
+				{
+				}
+			}
 			if (ui.worldBuilder())
 			{
 				namespace py = pybind11;
@@ -1845,6 +1876,25 @@ namespace
 					ui.mouseOverMap = hx >= 0 && window.uiHovered() < 0;
 					ui.mouseLeft = ui.mouseOverMap && render::mouseHeld(true);
 					ui.mouseRight = ui.mouseOverMap && render::mouseHeld(false);
+					// The river chosen: the mouse is on the plots' edges, oc4rivers' (the script's own
+					// clicks with Shift, Ctrl or Alt, its menus and edit screens, as ever).
+					py::module_ rivers = py::module_::import("oc4rivers");
+					const bool riverTool = rivers.attr("chosen")().cast<bool>();
+					if (riverTool)
+					{
+						const auto at = ui.mouseOverMap ? window.hoveredPoint() : std::nullopt;
+						// (Shift, Ctrl or Alt and a click: the script's, its menu)
+						const auto mods = render::heldModifiers();
+						rivers.attr("frame")(at ? (*at)[0] : -1.0f, at ? (*at)[1] : -1.0f, ui.mouseLeft, ui.mouseRight, mods.shift, mods.ctrl || mods.alt);
+						changed = true;
+					}
+					else if (std::exchange(riverToolWas, false))
+					{
+						rivers.attr("stop")();
+						window.setGroundLines(0, {}, {});
+						window.setGroundLines(1, {}, {});
+						riverMarks = -1;
+					}
 					if (ui.mouseOverMap && (hx != ui.mouseX || hy != ui.mouseY || ui.mouseLeft || ui.mouseRight))
 					{
 						ui.mouseX = hx, ui.mouseY = hy;
@@ -1855,16 +1905,51 @@ namespace
 					{
 						ui.mouseX = click.x, ui.mouseY = click.y;
 						si.attr("mouseOverPlot")(py::make_tuple(wbScreen));
-						if (click.right)
+						if (riverTool && !click.shift && !click.ctrl && !click.alt)
+							rivers.attr("click")(click.fx, click.fy, click.right);
+						else if (click.right)
 							si.attr("rightMouseDown")(py::make_tuple(wbScreen));
 						else
 							si.attr("leftMouseDown")(py::make_tuple(wbScreen, click.shift, click.ctrl, click.alt));
 						changed = true;
 					}
 					clicks.clear();
+					if (riverTool)
+					{
+						// (the map read again now and then: another tool may have put water by a river)
+						if (!std::exchange(riverToolWas, true) || ++riverFrames % 120 == 0)
+							rivers.attr("refresh")();
+						const py::tuple m = rivers.attr("marks")();
+						const auto lines = [](const py::list& from) {
+							std::vector<render::MapWindow::GroundLine> out;
+							out.reserve(py::len(from));
+							for (const py::handle h : from)
+							{
+								const py::tuple t = py::reinterpret_borrow<py::tuple>(h);
+								out.push_back({ t[0].cast<float>(), t[1].cast<float>(), t[2].cast<float>(), t[3].cast<float>(),
+									{ t[4].cast<float>(), t[5].cast<float>(), t[6].cast<float>() }, t[7].cast<float>(), t[8].cast<float>(),
+									t[9].cast<bool>(), t[10].cast<bool>() });
+							}
+							return out;
+						};
+						if (const int version = m[0].cast<int>(); version != riverMarks)
+						{
+							riverMarks = version;
+							std::vector<render::MapWindow::GroundRing> rings;
+							for (const py::handle h : m[2].cast<py::list>())
+							{
+								const py::tuple t = py::reinterpret_borrow<py::tuple>(h);
+								rings.push_back({ t[0].cast<float>(), t[1].cast<float>(), t[2].cast<float>(),
+									{ t[3].cast<float>(), t[4].cast<float>(), t[5].cast<float>() }, t[6].cast<float>(), t[7].cast<float>() });
+							}
+							window.setGroundLines(0, lines(m[1].cast<py::list>()), std::move(rings));
+						}
+						window.setGroundLines(1, lines(m[3].cast<py::list>()), {});
+					}
 					utility.engine().clear(AREA_BORDER_LAYER_HIGHLIGHT_PLOT, true);
-					// (in green, as the original's and the script's own big brush, COLOR_GREEN)
-					if (const py::object h = si.attr("WorldBuilderGetHighlightPlot")(py::make_tuple(wbScreen)); py::len(h) >= 2)
+					// (in green, as the original's and the script's own big brush, COLOR_GREEN; none
+					// with the river, whose edge under the mouse shows instead)
+					if (const py::object h = si.attr("WorldBuilderGetHighlightPlot")(py::make_tuple(wbScreen)); !riverTool && py::len(h) >= 2)
 					{
 						const ColorTypes green = ColorTypes(GC.getInfoTypeForString("COLOR_GREEN"));
 						const NiColorA c = green >= 0 ? GC.getColorInfo(green).getColor() : NiColorA(0, 1, 0, 1);

@@ -129,10 +129,11 @@ namespace oc4::render
 	}
 
 	bool padHeld[2] = {}; // (MapWindow's onPadButton)
+	bool scriptHeld[2] = {}; // (MapWindow::mouseButton)
 
 	bool mouseHeld(bool left)
 	{
-		if (padHeld[left ? 0 : 1])
+		if (padHeld[left ? 0 : 1] || scriptHeld[left ? 0 : 1])
 			return true;
 		return (SDL_GetMouseState(nullptr, nullptr) & (left ? SDL_BUTTON_LMASK : SDL_BUTTON_RMASK)) != 0;
 	}

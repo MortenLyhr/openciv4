@@ -135,6 +135,7 @@ namespace oc4::render
 			bool clear = false;    // (the gamepad's B: no plot's click, the selection let go)
 			bool twice = false;    // the second click of a double click
 			bool onCityBar = false; // on a city's name bar (the plot is the city's)
+			float fx = -1, fy = -1; // the point of the ground clicked, in plots (hoveredPoint), -1 none
 		};
 		void setPlaying(bool playing);
 		std::vector<PlotClick> takeClicks();
@@ -514,6 +515,27 @@ namespace oc4::render
 		void setGameFontLayout(std::vector<ButtonArt::FontGroup> groups);
 		// The plot under the cursor, (-1, -1) if none.
 		std::pair<int, int> hoveredPlot() const;
+		// The point of the ground under the cursor, in plots (2.5 is the middle of plot 2), on the
+		// map; none off it. (The WorldBuilder's river tool: the edge of a plot the mouse is on.)
+		std::optional<std::array<float, 2>> hoveredPoint() const;
+		// Lines and rings laid on the ground, in plots (a plot's corner at whole numbers), in groups
+		// set apart (the WorldBuilder's river tool: the rivers' flow and their problems, group 0; the
+		// edge under the mouse, group 1). An empty group is none.
+		struct GroundLine
+		{
+			float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+			Color color{ 1, 1, 1 };
+			float alpha = 1, width = 3; // (width in pixels)
+			bool arrow = false;  // a chevron at its middle, pointing from (x0, y0) to (x1, y1)
+			bool dashed = false;
+		};
+		struct GroundRing
+		{
+			float x = 0, y = 0, radius = 0.2f; // (in plots)
+			Color color{ 1, 1, 1 };
+			float alpha = 1, width = 2;
+		};
+		void setGroundLines(int group, std::vector<GroundLine> lines, std::vector<GroundRing> rings);
 
 		// Art that could not be loaded, once per asset.
 		const std::vector<std::string>& problems() const;
