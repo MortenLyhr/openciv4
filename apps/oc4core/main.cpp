@@ -476,6 +476,30 @@ namespace
 		return o;
 	}
 
+	// A save that cannot be played, as main()'s cannotLoad tells it ("\t<why>\t<the file>[\t<its mod>]"), in English: the menu's words
+	// in oc4menu.py's _said, for the log and for a program that has no menu to say it in.
+	std::string saidInEnglish(const std::string& why)
+	{
+		std::vector<std::string> part;
+		for (size_t at = 1, end; at <= why.size(); at = end + 1)
+			part.push_back(why.substr(at, (end = std::min(why.find('\t', at), why.size())) - at));
+		const std::string name = part.size() > 1 ? part[1] : std::string(), kind = part.empty() ? std::string() : part[0];
+		if (kind == "missing")
+			return "Load Failed. " + name + ": The specified file does not exist.";
+		if (kind == "version")
+			return "Load Failed. " + name + " is from another version of the game, which cannot be read here.";
+		if (kind == "mod")
+		{
+			std::string mod = part.size() > 2 ? part[2] : std::string(); // (Mods\Name\: its name)
+			while (!mod.empty() && (mod.back() == '\\' || mod.back() == '/'))
+				mod.pop_back();
+			return "Load Failed. " + name + " needs the mod " + mod.substr(mod.find_last_of("\\/") + 1) + ", which is not here.";
+		}
+		if (kind == "damaged")
+			return "Load Failed. " + name + " cannot be read: it is damaged, or it is not a saved game.";
+		return why;
+	}
+
 	bool stage(const char* name, const std::function<bool()>& fn)
 	{
 		const auto t0 = std::chrono::steady_clock::now();
@@ -3101,8 +3125,38 @@ int wmain(int argc, wchar_t** argv)
 			startAgain(opt, *mod, then);
 			return true;
 		};
-		if (!opt.load.empty() && opt.join.empty() && loadElsewhere(opt.load, opt.hostPort, opt.humans))
-			return 0;
+		// Why a save cannot be played here; empty when it can (or another mod's program plays it). Told as "\t<why>\t<the file>[\t<its mod>]",
+		// which the menu says in the player's language (oc4menu.py's _said); saidInEnglish for the log and for a program without the menu.
+		const auto cannotLoad = [&](const fs::path& save) -> std::string {
+			const std::string name = utf8Path(save.filename());
+			std::error_code ec;
+			if (!fs::is_regular_file(save, ec))
+				return "\tmissing\t" + name;
+			try
+			{
+				const std::string folder = host::SaveFile::read(save).modFolder;
+				if (_stricmp(folder.c_str(), modFolder.c_str()) != 0 && !otherMod(save))
+					return "\tmod\t" + name + "\t" + folder;
+			}
+			catch (const std::exception& e)
+			{
+				// (another version: a number as the game's own are, 302 now; anything else at the start is no save of the game)
+				const std::string said = e.what(), version = "unsupported save version ";
+				const long number = said.starts_with(version) ? std::strtol(said.c_str() + version.size(), nullptr, 10) : 0;
+				return (number > 0 && number < 10000 ? "\tversion\t" : "\tdamaged\t") + name;
+			}
+			return {};
+		};
+		// A save asked for at the start that cannot be played: the menu's Load page, saying why, as for one chosen there.
+		std::string unplayable;
+		if (!opt.load.empty() && opt.join.empty())
+		{
+			unplayable = cannotLoad(opt.load);
+			if (!unplayable.empty() && (opt.turns > 0 || !opt.view)) // (no menu to go back to)
+				throw std::runtime_error(saidInEnglish(unplayable));
+			if (unplayable.empty() && loadElsewhere(opt.load, opt.hostPort, opt.humans))
+				return 0;
+		}
 		const AssetResolver assets = AssetResolver::forInstall(opt.civ4Root, modDir ? std::optional(*modDir / "Assets") : std::nullopt);
 
 		// The original engine's surroundings: it runs in the Beyond the Sword folder, where
@@ -3236,7 +3290,14 @@ int wmain(int argc, wchar_t** argv)
 			// for the main menu or another save goes on in the same window, as the original's.
 			Options played = opt;
 			std::optional<render::MapWindow> menuWindow;
-			std::string message; // (a save that cannot be played here: the menu again, saying why)
+			std::string message = unplayable; // (a save that cannot be played here: the menu again, saying why)
+			if (!unplayable.empty())
+			{
+				std::printf("\nmenu: %s\n", saidInEnglish(unplayable).c_str());
+				played.load.clear();
+				played.menu = true;
+				played.menuPage = "load";
+			}
 			for (bool first = true;; first = false)
 			{
 				if (played.menu)
@@ -3331,6 +3392,8 @@ int wmain(int argc, wchar_t** argv)
 						}
 						try
 						{
+							if (const std::string why = cannotLoad(choice->save); !why.empty())
+								throw std::runtime_error(why);
 							if (loadElsewhere(choice->save, played.hostPort, played.humans))
 								return 0;
 							session.checkSave(choice->save);
@@ -3341,7 +3404,7 @@ int wmain(int argc, wchar_t** argv)
 						{
 							message = e.what();
 							menuOpt.menuPage = "load";
-							std::printf("\nmenu: %s\n", message.c_str());
+							std::printf("\nmenu: %s\n", saidInEnglish(message).c_str());
 						}
 					}
 				}
@@ -3494,10 +3557,12 @@ int wmain(int argc, wchar_t** argv)
 				if (!played.load.empty())
 				{
 					// (another mod's save: that mod's program, as the original restarts into its mod)
-					if (loadElsewhere(played.load, 0, played.humans))
-						return 0;
 					try
 					{
+						if (const std::string why = cannotLoad(played.load); !why.empty())
+							throw std::runtime_error(why);
+						if (loadElsewhere(played.load, 0, played.humans))
+							return 0;
 						session.checkSave(played.load);
 					}
 					catch (const std::exception& e)
@@ -3506,7 +3571,7 @@ int wmain(int argc, wchar_t** argv)
 						played.load.clear();
 						played.menu = true;
 						played.menuPage = "load";
-						std::printf("\nmenu: %s\n", message.c_str());
+						std::printf("\nmenu: %s\n", saidInEnglish(message).c_str());
 					}
 				}
 			}

@@ -36,6 +36,24 @@ def _gc():
 	return _cpe.CyGlobalContext()
 
 
+def _said(message):
+	"""A save that cannot be played, as main.cpp's cannotLoad tells it ("\t<why>\t<the file>[\t<its mod>]"): the game's own
+	"Load Failed." first, then why (its saidInEnglish has the same words). Other messages stay as they are."""
+	if not message.startswith(u'\t'):
+		return message
+	part = message[1:].split(u'\t')
+	why, name = part[0], len(part) > 1 and part[1] or u''
+	if why == u'missing':
+		said = u'%s: %s' % (name, _t('TXT_KEY_LOADSAVE_FILE_NOT_EXIST', u'The specified file does not exist.').replace(u'[NEWLINE]', u'\n').split(u'\n')[0])
+	elif why == u'version':
+		said = u'%s is from another version of the game, which cannot be read here.' % name
+	elif why == u'mod':
+		said = u'%s needs the mod %s, which is not here.' % (name, (len(part) > 2 and part[2] or u'').replace(u'/', u'\\').rstrip(u'\\').split(u'\\')[-1])
+	else:
+		said = u'%s cannot be read: it is damaged, or it is not a saved game.' % name
+	return _t('TXT_KEY_MAIN_MENU_LOAD_FAILED', u'Load Failed.') + u' ' + said
+
+
 def _t(key, fallback):
 	text = _cpe.CyTranslator().getText(key, ())
 	return text if text and text != key else fallback
@@ -66,7 +84,7 @@ def show(title, maps, folders, message='', page='', mods=(), installable=()):
 	_state['installable'] = [tuple(_u(part) for part in (m + '\t').split('\t')[:4]) for m in installable if m.count('\t') >= 2]
 	_state['choice'] = None
 	_state['lists'] = {}
-	_state['message'] = _u(message)
+	_state['message'] = _said(_u(message))
 	_state['page'] = page if page in ('new', 'custom', 'load', 'mods', 'install') else 'load' if message else 'main'
 	_draw()
 
