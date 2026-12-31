@@ -329,6 +329,7 @@ add_executable(oc4core
 	"${CMAKE_BINARY_DIR}/generated/RulesMark.h"
 	apps/oc4core/main.cpp
 	apps/oc4core/Audio.cpp
+	apps/oc4core/PackRead.cpp
 	apps/oc4core/Sounds.cpp
 	apps/oc4core/PlayerView.cpp
 	apps/oc4core/Told.cpp

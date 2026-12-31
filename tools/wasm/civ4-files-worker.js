@@ -77,17 +77,35 @@ async function importFiles(root, files, total, add) {
 	index.close();
 }
 
-// Answers the page's reads for good: control is [state (1 asked, 2 answered), length], then the offset. It waits a short while at a time, as
-// Safari does not end a worker in the middle of a wait: the program would be gone, and its worker keep the files locked.
-function serve(pack, shared) {
+// Answers the page's reads for good: control is [state (1 asked, 2 answered, 3 a thread's channel to open), length], then the offset.
+// The program's other threads ask through a channel in its own memory (apps/oc4core/PackRead.cpp): words [bell, state, length, dest],
+// then the offset; the bytes go straight to dest. Once that is open, the page rings the channel's bell too, and the worker waits on it.
+// It waits a short while at a time, as Safari does not end a worker in the middle of a wait: the program would be gone, and its worker keep
+// the files locked.
+function serve(pack, shared, memory) {
 	const control = new Int32Array(shared, 0, 2), offset = new Float64Array(shared, 8, 1);
+	let channel = -1, words = null;
+	const heap = () => (words && words.buffer.byteLength === memory.buffer.byteLength ? words : (words = new Int32Array(memory.buffer)));
 	for (;;) {
-		Atomics.wait(control, 0, 0, 100);
-		Atomics.wait(control, 0, 2, 100);
-		if (Atomics.load(control, 0) !== 1)
-			continue;
-		control[1] = pack.read(new Uint8Array(shared, 16, control[1]), { at: offset[0] });
-		Atomics.store(control, 0, 2);
+		const bell = channel >= 0 ? Atomics.load(heap(), channel) : 0; // (before looking: a ring after it ends the wait at once)
+		const asked = Atomics.load(control, 0);
+		if (asked === 1) {
+			control[1] = pack.read(new Uint8Array(shared, 16, control[1]), { at: offset[0] });
+			Atomics.store(control, 0, 2);
+		} else if (asked === 3) {
+			channel = memory ? offset[0] >> 2 : -1;
+			control[1] = channel >= 0 ? 1 : 0;
+			Atomics.store(control, 0, 2);
+		} else if (channel >= 0 && Atomics.load(heap(), channel + 1) === 1) {
+			const h = heap(), length = h[channel + 2], dest = h[channel + 3] >>> 0;
+			const at = new Float64Array(h.buffer, (channel + 4) * 4, 1)[0];
+			h[channel + 2] = pack.read(new Uint8Array(h.buffer, dest, length), { at });
+			Atomics.store(h, channel + 1, 2);
+			Atomics.notify(h, channel + 1);
+		} else if (channel >= 0)
+			Atomics.wait(heap(), channel, bell, 100);
+		else
+			Atomics.wait(control, 0, asked, 100);
 	}
 }
 
@@ -101,7 +119,7 @@ onmessage = async ({ data }) => {
 		if (found && !data.shared) // (only copied, by start.js)
 			found.pack.close();
 		else if (found)
-			serve(found.pack, data.shared);
+			serve(found.pack, data.shared, data.memory);
 	} catch (e) {
 		postMessage({ error: e.message });
 	}
