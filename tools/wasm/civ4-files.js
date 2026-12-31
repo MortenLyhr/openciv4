@@ -12,13 +12,40 @@ const civ4Files = {
 			new Float64Array(this.shared, 8, 1)[0] = at;
 			control[1] = Math.max(length, least);
 			Atomics.store(control, 0, 1);
-			Atomics.notify(control, 0);
+			this.ring(control);
 			while (Atomics.load(control, 0) !== 2);
 			this.start = at;
 			this.length = control[1];
 		}
 		const from = at - this.start;
 		return new Uint8Array(this.shared, 16 + from, Math.max(0, Math.min(length, this.length - from)));
+	},
+
+	// The worker waits on the page's control word until a thread's channel is open (PackRead.cpp), then on that channel's bell.
+	channel: -1,
+	ring(control) {
+		Atomics.notify(control, 0);
+		if (this.channel >= 0) {
+			Atomics.add(HEAP32, this.channel, 1);
+			Atomics.notify(HEAP32, this.channel);
+		}
+	},
+
+	// Opens the way for the program's other threads to ask the worker themselves: `channel` is the address of its words.
+	offMain(channel) {
+		if (this.channel >= 0)
+			return 1;
+		if (!this.shared)
+			return 0;
+		const control = new Int32Array(this.shared, 0, 2);
+		new Float64Array(this.shared, 8, 1)[0] = channel;
+		Atomics.store(control, 0, 3);
+		Atomics.notify(control, 0);
+		while (Atomics.load(control, 0) !== 2);
+		if (!control[1]) // (a worker given no memory)
+			return 0;
+		this.channel = channel >> 2;
+		return 1;
 	},
 
 	mount(mount) {
@@ -137,7 +164,7 @@ Module['preRun'] = [].concat(Module['preRun'] || [], () => {
 			if (!files) {
 				localStorage.setItem('oc4NoMovies', '1');
 				Module.setStatus('Starting…');
-				worker.postMessage({ shared: civ4Files.shared });
+				worker.postMessage({ shared: civ4Files.shared, memory: wasmMemory });
 				return;
 			}
 			const has = folder => files.some(([path]) => path.startsWith(folder));
@@ -152,7 +179,7 @@ Module['preRun'] = [].concat(Module['preRun'] || [], () => {
 				}
 				Module.setStatus('Copying the game\'s files…', 0);
 				await navigator.storage.persist();
-				worker.postMessage({ shared: civ4Files.shared, files, total });
+				worker.postMessage({ shared: civ4Files.shared, memory: wasmMemory, files, total });
 				return;
 			}
 			message = 'That folder is not it: it has no Assets, Warlords/Assets and Beyond the Sword/Assets. ' + intro;
@@ -193,7 +220,7 @@ Module['preRun'] = [].concat(Module['preRun'] || [], () => {
 			ask('The game\'s movies play here now, but your files were copied without them. Choose the folder of your Civilization IV: ' +
 				'Beyond the Sword again to copy its files once more, with the movies (0.4 GB more).', 'Play without the movies');
 		else
-			worker.postMessage({ shared: civ4Files.shared });
+			worker.postMessage({ shared: civ4Files.shared, memory: wasmMemory });
 	});
 });
 

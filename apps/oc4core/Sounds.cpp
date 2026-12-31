@@ -1,5 +1,7 @@
 #include "Sounds.h"
 
+#include "PackRead.h"
+
 #include "audio/Audio.h"
 #include "core/FileUtil.h"
 
@@ -13,6 +15,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <future>
 #include <map>
 #include <mutex>
@@ -349,29 +352,40 @@ namespace oc4::host
 			auto it = loading.find(file);
 			if (it == loading.end())
 			{
-				std::shared_ptr<std::vector<std::byte>> bytes;
+				// The file is read where it is decoded, on another thread: on the main thread a track's bytes held
+				// a slow PC's page for 0.7-1.2 s (docs/performance-plan.md, the r12-prof runs).
+				std::function<std::vector<std::byte>()> read;
 				if (pathFromUtf8(file).is_absolute())
 				{
 					// (the player's own music, from their folder)
-					std::ifstream in(pathFromUtf8(file), std::ios::binary);
-					if (!in)
+					std::error_code error;
+					if (!std::filesystem::is_regular_file(pathFromUtf8(file), error))
 						return cache[file] = nullptr;
-					bytes = std::make_shared<std::vector<std::byte>>();
-					in.seekg(0, std::ios::end);
-					bytes->resize(size_t(in.tellg()));
-					in.seekg(0);
-					in.read(reinterpret_cast<char*>(bytes->data()), std::streamsize(bytes->size()));
+					read = [path = pathFromUtf8(file)] { return readWholeFile(path); };
 				}
 				else
 				{
 					const auto loc = assets.locate(file);
 					if (!loc)
 						return cache[file] = nullptr;
-					bytes = std::make_shared<std::vector<std::byte>>(assets.read(*loc));
+					if (const auto range = packRange(assets, *loc)) // (in the browser: from the files worker itself)
+						read = [range = *range] { return readPack(range); };
+					else
+						read = [&assets = assets, loc = *loc] { return assets.read(loc); };
 				}
-				it = loading.emplace(file, std::async(std::launch::async, [bytes, file]() -> PcmPtr {
+				it = loading.emplace(file, std::async(std::launch::async, [read = std::move(read), file]() -> PcmPtr {
+					std::vector<std::byte> bytes;
+					try
+					{
+						bytes = read();
+					}
+					catch (const std::exception& e)
+					{
+						std::fprintf(stderr, "[oc4core] sound %s: %s\n", file.c_str(), e.what());
+						return nullptr;
+					}
 					std::string error;
-					auto pcm = audio::decode(*bytes, &error);
+					auto pcm = audio::decode(bytes, &error);
 					if (!pcm)
 					{
 						std::fprintf(stderr, "[oc4core] sound %s: %s\n", file.c_str(), error.c_str());

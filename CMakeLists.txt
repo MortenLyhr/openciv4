@@ -304,6 +304,7 @@ set_target_properties(oc4_zlib PROPERTIES FOLDER "libs")
 add_executable(oc4core
 	apps/oc4core/main.cpp
 	apps/oc4core/Audio.cpp
+	apps/oc4core/PackRead.cpp
 	apps/oc4core/Sounds.cpp
 	apps/oc4core/CrashHandler.cpp
 	apps/oc4core/DataStream.cpp
