@@ -769,7 +769,12 @@ namespace
 		if (kind == "version")
 			return "Load Failed. " + name + " is from another version of the game, which cannot be read here.";
 		if (kind == "mod")
-			return "Load Failed. " + name + " needs the mod " + (part.size() > 2 ? part[2] : std::string()) + ", which is not here.";
+		{
+			std::string mod = part.size() > 2 ? part[2] : std::string(); // (Mods\Name\: its name)
+			while (!mod.empty() && (mod.back() == '\\' || mod.back() == '/'))
+				mod.pop_back();
+			return "Load Failed. " + name + " needs the mod " + mod.substr(mod.find_last_of("\\/") + 1) + ", which is not here.";
+		}
 		if (kind == "damaged")
 			return "Load Failed. " + name + " cannot be read: it is damaged, or it is not a saved game.";
 		return why;
@@ -5100,7 +5105,10 @@ int wmain(int argc, wchar_t** argv)
 			}
 			catch (const std::exception& e)
 			{
-				return (std::string(e.what()).starts_with("unsupported save version") ? "\tversion\t" : "\tdamaged\t") + name;
+				// (another version: a number as the game's own are, 302 now; anything else at the start is no save of the game)
+				const std::string said = e.what(), version = "unsupported save version ";
+				const long number = said.starts_with(version) ? std::strtol(said.c_str() + version.size(), nullptr, 10) : 0;
+				return (number > 0 && number < 10000 ? "\tversion\t" : "\tdamaged\t") + name;
 			}
 			return {};
 		};
