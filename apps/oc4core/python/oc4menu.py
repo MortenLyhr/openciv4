@@ -51,6 +51,26 @@ def _t(key, fallback):
 	return text if text and text != key else fallback
 
 
+def _said(message):
+	"""A save that cannot be played, as main.cpp's cannotLoad tells it ("\t<why>\t<the file>[\t<its mod>]"), in the player's words:
+	the game's own "Load Failed." first, then why (its saidInEnglish has the same in English). Other messages stay as they are."""
+	if not message.startswith(u'\t'):
+		return message
+	part = message[1:].split(u'\t')
+	why, name = part[0], len(part) > 1 and part[1] or u''
+	if why == u'missing':
+		text = _t('TXT_KEY_LOADSAVE_FILE_NOT_EXIST', u'The specified file does not exist.').replace(u'[NEWLINE]', u'\n').split(u'\n')[0]
+		said = u'%s: %s' % (name, text)
+	elif why == u'version':
+		said = _own(u'%s is from another version of the game, which cannot be read here.', u"%s vient d'une autre version du jeu, qui ne peut pas \xeatre lue ici.") % name
+	elif why == u'mod':
+		mod = (len(part) > 2 and part[2] or u'').replace(u'/', u'\\').rstrip(u'\\').split(u'\\')[-1]
+		said = _own(u'%s needs the mod %s, which is not here.', u"%s a besoin du mod %s, qui n'est pas ici.") % (name, mod)
+	else:
+		said = _own(u'%s cannot be read: it is damaged, or it is not a saved game.', u"%s ne peut pas \xeatre lu : il est endommag\xe9, ou ce n'est pas une partie sauvegard\xe9e.") % name
+	return _t('TXT_KEY_MAIN_MENU_LOAD_FAILED', u'Load Failed.') + u' ' + said
+
+
 def _own(english, french):
 	"""openciv4's own words, which the game's texts do not have, in the game's language (oc4words has the others)."""
 	try:
@@ -92,7 +112,7 @@ def show(title, maps, folders, message='', page='', mods=()):
 	_state['updating'] = u''
 	_state['choice'] = None
 	_state['lists'] = {}
-	_state['message'] = _u(message)
+	_state['message'] = _said(_u(message))
 	if page.startswith('scenarioat'): # (a mod loaded for one of its scenarios: on with that one)
 		at = [i for i, s in enumerate(_scenarios()) if _placeOf(s['path'], None) == page]
 		page, _state['scenario'] = 'scenarios', at and at[0] or 0
