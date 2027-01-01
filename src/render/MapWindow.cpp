@@ -3029,7 +3029,7 @@ namespace oc4::render
 				return true;
 			};
 			// (the copy of a point nearest the camera, in plots)
-			const auto near = [&](float px) {
+			const auto nearestX = [&](float px) {
 				if (!wrap)
 					return 0.0f;
 				const float w = worldW / size, cx = camera.target.x / size;
@@ -3052,7 +3052,7 @@ namespace oc4::render
 			{
 				for (const auto& l : marks.first)
 				{
-					const float dx = near((l.x0 + l.x1) / 2), x0 = l.x0 + dx, x1 = l.x1 + dx;
+					const float dx = nearestX((l.x0 + l.x1) / 2), x0 = l.x0 + dx, x1 = l.x1 + dx;
 					if (l.dashed)
 					{
 						constexpr int pieces = 4;
@@ -3078,7 +3078,7 @@ namespace oc4::render
 				}
 				for (const auto& r : marks.second)
 				{
-					const float dx = near(r.x);
+					const float dx = nearestX(r.x);
 					constexpr int n = 20;
 					std::vector<std::array<float, 2>> pts;
 					for (int i = 0; i <= n; ++i)
