@@ -12,7 +12,7 @@
 		},
 		"art": "32598c5aa8f5df017c81",
 		"new": [
-			"In WorldBuilder, a new river now flows the right way by itself: into a river it meets, to the sea or a lake, or downhill. Click a river to turn it the other way.",
+			"In WorldBuilder, a river you draw now picks its direction by itself: to the sea first, then into a river it meets, to a lake, or downhill. Click a river to turn it the other way.",
 			"Multiplayer: when the last player is defeated, every player's game now stops at the same turn.",
 			"The game no longer stops for a moment when a music track or a new sound starts: sound files are now read in the background.",
 			"A saved game that cannot be opened now takes you to Load Game, which says why: the file is missing or damaged, it is from another version, or it needs a mod that is not here."
