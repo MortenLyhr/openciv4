@@ -1,5 +1,21 @@
 [
 	{
+		"version": "0.16.1",
+		"date": "2027-01-01",
+		"rules": "7c663e57251cc12a",
+		"server": "0.14.0",
+		"mods": {
+			"BUG Mod": "38048ccc513217521eaf",
+			"BULL": "245692c24bfc771156bf",
+			"BUG + BULL": "6af8b02744b52b6135f8",
+			"AdvCiv": "162096dda27c99c63f1c"
+		},
+		"art": "32598c5aa8f5df017c81",
+		"new": [
+			"Multiplayer: a paused or finished game no longer loses its links to the host."
+		]
+	},
+	{
 		"version": "0.16.0",
 		"date": "2027-01-01",
 		"rules": "7c663e57251cc12a",
