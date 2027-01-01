@@ -1,5 +1,24 @@
 [
 	{
+		"version": "0.16.0",
+		"date": "2027-01-01",
+		"rules": "7c663e57251cc12a",
+		"server": "0.14.0",
+		"mods": {
+			"BUG Mod": "38048ccc513217521eaf",
+			"BULL": "245692c24bfc771156bf",
+			"BUG + BULL": "6af8b02744b52b6135f8",
+			"AdvCiv": "162096dda27c99c63f1c"
+		},
+		"art": "32598c5aa8f5df017c81",
+		"new": [
+			"In WorldBuilder, a new river now flows the right way by itself: into a river it meets, to the sea or a lake, or downhill. Click a river to turn it the other way.",
+			"Multiplayer: when the last player is defeated, every player's game now stops at the same turn.",
+			"The game no longer stops for a moment when a music track or a new sound starts: sound files are now read in the background.",
+			"A saved game that cannot be opened now takes you to Load Game, which says why: the file is missing or damaged, it is from another version, or it needs a mod that is not here."
+		]
+	},
+	{
 		"version": "0.15.0",
 		"date": "2026-12-30",
 		"rules": "7c663e57251cc12a",
