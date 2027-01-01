@@ -296,5 +296,24 @@ check('over a river, its mark shows the river a click would turn, the other way'
 t.frame(3.0, 3.5, False, False, True)
 check('...with Shift, only that edge as it is (a click is the menu)', len(t.marks()[3]) == 1 and t.marks()[3][0][1] > t.marks()[3][0][3])
 
+# 17. Drawn across a river (x = 3, flowing south), from the lake's corner (1, 2) east to (5, 2):
+# each side flows into the river, the lake's side out of the lake (the user's case, 2027-01-01).
+def river3():
+	t = fresh()
+	for y in range(0, 6):
+		p(2, y).setWOfRiver(True, C.CARDINALDIRECTION_SOUTH)
+	return t
+for pts, how in (([(1.1, 2.0), (4.9, 2.0)], 'east'), ([(4.9, 2.0), (1.1, 2.0)], 'west')):
+	t = river3()
+	drag(t, pts)
+	E, Wd = C.CARDINALDIRECTION_EAST, C.CARDINALDIRECTION_WEST
+	check('across a river, drawn %s: both sides flow into it' % how, [p(x, 2).we for x in range(1, 5)] == [E, E, Wd, Wd] and t.r.problems() == [])
+# The sea before a river: from the river's side (corner (3, 2)) to the sea's corner (6, 2), drawn
+# either way, it flows to the sea; the river splits there, which is marked.
+for pts, how in (([(3.1, 2.0), (5.9, 2.0)], 'towards the sea'), ([(5.9, 2.0), (3.1, 2.0)], 'from the sea')):
+	t = river3()
+	drag(t, pts)
+	check('between a river and the sea, drawn %s: to the sea, a split marked' % how, [p(x, 2).we for x in range(3, 6)] == [C.CARDINALDIRECTION_EAST] * 3 and ('split', (3, 2)) in t.r.problems())
+
 print('%d failed' % len(fails))
 sys.exit(1 if fails else 0)

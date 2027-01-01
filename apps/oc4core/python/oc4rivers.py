@@ -14,9 +14,10 @@
 ## same file. The rules are the game core's own, as its map maker keeps them
 ## (CvMapGenerator::doRiver, CvPlot::hasCoastAtSECorner): a river runs only between two land
 ## plots, ends where its corner touches water, and does not split. A stroke's new river flows
-## one way as a whole: so that the river stays whole (into a river it meets, on from a mouth, up
-## from a source), else to the water it touches (the sea before a lake), else downhill (the map
-## maker's own heights), else the way it was dragged. A click on a river turns it round: the
+## one way as a whole: to the sea it touches, else so that the river stays whole (into a river it
+## meets, on from a mouth, up from a source), else to a lake it touches, else downhill (the map
+## maker's own heights), else the way it was dragged. Drawn across a river, each side of it flows
+## into that river. A click on a river turns it round: the
 ## river through that edge, from where it starts to where it ends, up the longer branch where two
 ## meet, so that a join stays a join and no river flows two ways. Over a river, its mark shows what
 ## a click would make. (A click with Shift, Ctrl or Alt that does not move is the WorldBuilder's
@@ -234,12 +235,14 @@ class Rivers(object):
 	def orient(self, a, b, mine=(), drag=0):
 		"""Which way a new stretch of river between the corners a and b flows: +1 from a to b, -1
 		from b to a. mine: its own edges (not counted as river there already). The first that says:
-		1. it stays one river: into a river it meets, on from where one ends, up from where one
+		1. to the sea, the end touching water that is not a lake (the map maker's river ends at the
+		first water it touches, CvPlot::hasCoastAtSECorner), even when the other end meets a river
+		(the user's choice, 2027-01-01: then that river splits there, which is marked);
+		2. it stays one river: into a river it meets, on from where one ends, up from where one
 		starts, never a split (as the map maker's, which stops where it meets another river);
-		2. to the water: the end touching water, the sea before a lake (the map maker's river ends at
-		the first water it touches, CvPlot::hasCoastAtSECorner);
-		3. downhill (the map maker's river goes to its lowest neighbour each step);
-		4. the way it was drawn (drag: +1 from a to b)."""
+		3. to the water: the end touching a lake;
+		4. downhill (the map maker's river goes to its lowest neighbour each step);
+		5. the way it was drawn (drag: +1 from a to b)."""
 		def good(c, mouth):
 			if self.wet(c):
 				return 0
@@ -247,16 +250,15 @@ class Rivers(object):
 			if mouth:
 				return 1 if o else -1 if i else 0
 			return -1 if o else 1 if i else 0
+		oa, ob = self.ocean(a), self.ocean(b)
+		if oa != ob:
+			return 1 if ob else -1
 		s1, s2 = good(b, True) + good(a, False), good(a, True) + good(b, False)
 		if s1 != s2:
 			return 1 if s1 > s2 else -1
 		wa, wb = self.wet(a), self.wet(b)
 		if wa != wb:
 			return 1 if wb else -1
-		if wa and wb:
-			oa, ob = self.ocean(a), self.ocean(b)
-			if oa != ob:
-				return 1 if ob else -1
 		ha, hb = self.height(a), self.height(b)
 		if ha != hb:
 			return 1 if ha > hb else -1
@@ -466,13 +468,27 @@ class Tool(object):
 				drag = d0 if r.corner(r.ends(e)[0]) == a else -d0
 			else:
 				drag = 1 if order[walk[0][0]] < order[walk[-1][0]] else -1
-			d = r.orient(a, b, part, drag)
-			for e, frm in walk:
-				way = 1 if r.corner(r.ends(e)[0]) == frm else -1
-				if d < 0:
-					way = -way
-				if r.get(e) != way:
-					r.set(e, way)
+			# (cut where it meets a river already there: each piece flows as its own ends say, so a
+			# stroke drawn across a river flows into it from both sides)
+			pieces, cur = [], []
+			for i, (e, frm) in enumerate(walk):
+				if cur and any(x not in part and r.get(x) is not None for x, _ in r.at(frm)):
+					pieces.append(cur)
+					cur = []
+				cur.append((e, frm))
+			pieces.append(cur)
+			for piece in pieces:
+				pa = piece[0][1]
+				p, q = r.ends(piece[-1][0])
+				p, q = r.corner(p), r.corner(q)
+				pb = q if p == piece[-1][1] else p
+				d = r.orient(pa, pb, part, drag)
+				for e, frm in piece:
+					way = 1 if r.corner(r.ends(e)[0]) == frm else -1
+					if d < 0:
+						way = -way
+					if r.get(e) != way:
+						r.set(e, way)
 
 	def _keep(self):
 		"""The stroke just ended, one step of undo."""
