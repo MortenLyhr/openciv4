@@ -2009,6 +2009,9 @@ static WGPUBindGroupLayout UniformLayout(WGPUDevice device, WGPUShaderStage visi
 static SDL_GPUDevice *WEBGPU_CreateDevice(bool debugMode, bool preferLowPower, SDL_PropertiesID props)
 {
     WebGPURenderer *r = SDL_calloc(1, sizeof(WebGPURenderer));
+    // (the blit cache grows by doubling its capacity, so it must not start at none: as SDL's own drivers)
+    r->blit_pipeline_capacity = 2;
+    r->blit_pipelines = SDL_calloc(r->blit_pipeline_capacity, sizeof(BlitPipelineCacheEntry));
     WGPUInstanceDescriptor id = WGPU_INSTANCE_DESCRIPTOR_INIT;
     const WGPUInstanceFeatureName timedWait = WGPUInstanceFeatureName_TimedWaitAny;
     r->timed_wait = wgpuHasInstanceFeature(timedWait);
