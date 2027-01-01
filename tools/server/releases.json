@@ -12,7 +12,7 @@
 		},
 		"art": "32598c5aa8f5df017c81",
 		"new": [
-			"Multiplayer: a paused or finished game no longer loses its links to the host."
+			"Multiplayer: the link to the host no longer breaks every few seconds while the game is paused or after it has ended."
 		]
 	},
 	{
