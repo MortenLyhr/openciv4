@@ -3647,8 +3647,11 @@ namespace
 					// (multiplayer: the host waits for the slowest player, so a computer that draws
 					// fewer pictures a second than the game has frames would slow everyone down: it
 					// runs a few of those that wait between two pictures)
+					// (not past the end of the game: the others' games stop at the update that ends it, below, and the
+					// player who was defeated last would play on alone, a turn with each update, since no human has a turn)
 					const host::Net& net = host::Net::get();
-					for (int more = 0; more < 4 && net.active() && net.framesWaiting() > 1 && !host::Entities::battleWait(); ++more)
+					for (int more = 0; more < 4 && net.active() && net.framesWaiting() > 1 && !host::Entities::battleWait() &&
+						GC.getGame().getGameState() != GAMESTATE_OVER; ++more)
 						session.update();
 				});
 				if (!worker.finishWithin(std::chrono::milliseconds(20)))
