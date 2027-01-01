@@ -268,6 +268,10 @@ namespace oc4::host
 		// The host: players whose link broke (the game is the host's to pause, or to give their
 		// seats to the AI in a frame of their own).
 		std::vector<int> takeLostSeats();
+		// A ping every second over each link, from now on: a link that hears nothing for 8 s counts as broken (Net.cpp,
+		// timeoutSeconds), and a host sends nothing else when no frames go out: paused, or the game over. A host who
+		// lets the players in with acceptPlayers pings already, and so does every player; once is enough.
+		void startPinging();
 		// The host: no frames while paused (every game stands still, the links kept alive).
 		void setPaused(bool paused) { m_paused = paused; }
 		bool paused() const { return m_paused; }
@@ -428,7 +432,6 @@ namespace oc4::host
 		void writeReport(const std::string& text, int seat) const;
 		void lose(Link& link);
 		void gone(Link& link); // (m_mutex held)
-		void startPinging();
 		void pingLoop();
 		void tellPings();
 

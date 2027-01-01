@@ -218,6 +218,7 @@ except Exception, e:
 		session.setupMultiplayer(seats, NO_PLAYER);
 		session.python().run(kWithoutPlayer);
 		net.start();
+		net.startPinging(); // (the players come by welcome, which starts no pings: a paused or finished game sends nothing else)
 
 		// (the program that started it says "end", or closes the input: then the game only stops, and the players wait for it)
 		std::thread([] {

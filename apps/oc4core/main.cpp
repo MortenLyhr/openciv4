@@ -5698,6 +5698,9 @@ int wmain(int argc, wchar_t** argv)
 					net.welcome(others, humans, {});
 					session.setupMultiplayer(humans, me);
 					net.start();
+					// (the players of the server's game come by welcome, not acceptPlayers, which starts the pings: without them
+					// every link broke 8 s after the last frame, and again every 9 s, once the game was over)
+					net.startPinging();
 					played.hostPort = 1;
 					std::printf("  multiplayer: this player hosts the server's game, seat %d of %d\n", me, played.humans);
 				}
@@ -5870,6 +5873,7 @@ int wmain(int argc, wchar_t** argv)
 						session.setupMultiplayer(humans, int(mine));
 						playedBefore().remember(mapSeed, int(mine));
 						net.start();
+						net.startPinging(); // (as above: these players came by welcome too)
 					}
 				}
 				else if (!played.join.empty())
