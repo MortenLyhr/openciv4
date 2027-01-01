@@ -12,13 +12,40 @@ const civ4Files = {
 			new Float64Array(this.shared, 8, 1)[0] = at;
 			control[1] = Math.max(length, least);
 			Atomics.store(control, 0, 1);
-			Atomics.notify(control, 0);
+			this.ring(control);
 			while (Atomics.load(control, 0) !== 2);
 			this.start = at;
 			this.length = control[1];
 		}
 		const from = at - this.start;
 		return new Uint8Array(this.shared, 16 + from, Math.max(0, Math.min(length, this.length - from)));
+	},
+
+	// The worker waits on the page's control word until a thread's channel is open (PackRead.cpp), then on that channel's bell.
+	channel: -1,
+	ring(control) {
+		Atomics.notify(control, 0);
+		if (this.channel >= 0) {
+			Atomics.add(HEAP32, this.channel, 1);
+			Atomics.notify(HEAP32, this.channel);
+		}
+	},
+
+	// Opens the way for the program's other threads to ask the worker themselves: `channel` is the address of its words.
+	offMain(channel) {
+		if (this.channel >= 0)
+			return 1;
+		if (!this.shared)
+			return 0;
+		const control = new Int32Array(this.shared, 0, 2);
+		new Float64Array(this.shared, 8, 1)[0] = channel;
+		Atomics.store(control, 0, 3);
+		Atomics.notify(control, 0);
+		while (Atomics.load(control, 0) !== 2);
+		if (!control[1]) // (a worker given no memory)
+			return 0;
+		this.channel = channel >> 2;
+		return 1;
 	},
 
 	mount(mount) {
@@ -115,7 +142,7 @@ Module['preRun'] = [].concat(Module['preRun'] || [], async () => {
 			});
 		}
 	};
-	worker.postMessage({ shared: civ4Files.shared });
+	worker.postMessage({ shared: civ4Files.shared, memory: wasmMemory });
 });
 
 // main() waits for the page through JSPI (the next frame, a pause, the graphics card), its call stack put aside meanwhile. A browser keeps a stack that
